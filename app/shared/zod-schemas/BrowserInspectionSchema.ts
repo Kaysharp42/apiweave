@@ -4,9 +4,10 @@ import { RunArtifactSchema } from "./RunArtifactSchema"
 
 /**
  * What `browser.inspect` returns: the run it made or resumed, and the page that
- * run left open. Every page string went through the run's masker; the URL keeps
- * plain query parameters, with userinfo, the fragment and secret-named
- * parameters withheld. A run still pending or running at the wait deadline
+ * run left open. Every page string went through the run's masker, and the URL
+ * is kept as visited, losing only embedded userinfo; over MCP the read
+ * sanitizer then withholds its secret-named query parameters and fragment, as
+ * it does for every `url` field. A run still pending or running at the wait deadline
  * returns no page (terminal: false) and is continued by runId; a finished
  * run's page stays readable by its runId until the kept page expires.
  */

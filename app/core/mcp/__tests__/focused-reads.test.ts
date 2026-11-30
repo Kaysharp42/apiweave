@@ -1870,4 +1870,79 @@ describe("Phase 2 — browser step evidence", () => {
     expect(text).not.toContain(secretValue)
     await client.close()
   })
+
+  /**
+   * Run history keeps addresses as visited; an agent read withholds
+   * secret-named query parameters in every address field — the compared
+   * values of `expect-url` and an extracted url included, not just `url`.
+   */
+  it("withholds a secret-named query parameter in every address field an agent reads, keeping run history whole", async () => {
+    const { workspaceId, workflowId } = await seedBrowserWorkflow()
+    const address = "https://example.test/callback?access_token=abc&page=2"
+    const run = runRepository.create({ workspaceId, workflowId })
+    runRepository.update(run.runId, {
+      status: "failed",
+      results: [
+        {
+          nodeId: "signin",
+          status: "failed",
+          duration: 300,
+          error: "Browser step: the page URL did not equal the expected URL within 10s",
+          browser: { action: "expect-url", url: address, expected: address, actual: address },
+        },
+        {
+          nodeId: "where",
+          status: "failed",
+          duration: 10,
+          error: "Browser step: extract failed",
+          browser: { action: "extract", url: address, actual: address },
+        },
+        {
+          nodeId: "label",
+          status: "failed",
+          duration: 10,
+          error: "Browser step: expect-text failed",
+          // Not an address action: page text is left as stored.
+          browser: { action: "expect-text", expected: "token=abc", actual: "token=abc" },
+        },
+      ],
+      failedNodes: ["signin", "where", "label"],
+    })
+
+    const client = await connectClient()
+    const evidenceText = textOf(await client.callTool({
+      name: "runs_getNodeResult",
+      arguments: { workspaceId, runId: run.runId, nodeIds: ["signin", "where", "label"], sections: ["browser"] },
+    }) as { content: Array<{ type: string; text?: string }> })
+    const debugText = textOf(await client.callTool({
+      name: "workflows_debugContext",
+      arguments: { workspaceId, workflowId, runId: run.runId },
+    }) as { content: Array<{ type: string; text?: string }> })
+    await client.close()
+
+    const withheld = "https://example.test/callback?access_token=<SECRET>&page=2"
+    const evidencePage = JSON.parse(evidenceText) as { items: Array<{ nodeId: string; browser: { url?: string; expected?: string; actual?: string } }> }
+    const byNode = new Map(evidencePage.items.map((item) => [item.nodeId, item.browser]))
+    // URL query values serialize form-encoded, so decode before reading the mask.
+    const decoded = (value: string | undefined): string => decodeURIComponent(value ?? "")
+    expect(decoded(byNode.get("signin")?.url)).toBe(withheld)
+    expect(decoded(byNode.get("signin")?.expected)).toBe(withheld)
+    expect(decoded(byNode.get("signin")?.actual)).toBe(withheld)
+    expect(decoded(byNode.get("where")?.actual)).toBe(withheld)
+    expect(byNode.get("label")).toMatchObject({ expected: "token=abc", actual: "token=abc" })
+
+    // The debug overview shapes browser evidence the same way (only graph nodes
+    // carry evidence there, and the seeded graph holds `signin`).
+    const debug = JSON.parse(debugText) as { evidence: Array<{ nodeId: string; browser?: { url?: string; expected?: string; actual?: string } }> }
+    const debugBrowser = debug.evidence.find((item) => item.nodeId === "signin")?.browser
+    expect(decoded(debugBrowser?.url)).toBe(withheld)
+    expect(decoded(debugBrowser?.expected)).toBe(withheld)
+    expect(decoded(debugBrowser?.actual)).toBe(withheld)
+    expect(`${evidenceText}${debugText}`).not.toContain("access_token=abc")
+
+    // Run history itself is untouched: the read masks what it hands out, not what is stored.
+    const stored = runRepository.getById(run.runId)!
+    expect(stored.results.find((result) => result.nodeId === "signin")?.browser).toMatchObject({ url: address, expected: address, actual: address })
+    expect(stored.results.find((result) => result.nodeId === "where")?.browser?.actual).toBe(address)
+  })
 })

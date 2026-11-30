@@ -8,7 +8,7 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { RunHistoryCursor } from "../repositories/RunRepository"
 import { EVIDENCE_PREVIEW_DEFAULT_BYTES, INLINE_RESULT_BUDGET_BYTES, CALL_EVIDENCE_MAX_ITERATIONS, truncateUtf8, truncateUtf8Marked } from "./read_budgets"
 import { scopeAriaSnapshot } from "./aria_scope"
-import { sanitizeAgentReadValue } from "./secret_utils"
+import { isAbsoluteUrl, sanitizeAgentReadValue, sanitizeUrlForExport } from "./secret_utils"
 import { assertCursorSnapshot, cursorScope, openKeysetCursor, sealCursor } from "../ipc/opaque_cursor"
 
 /* ------------------------------------------------------------------------- *
@@ -251,6 +251,12 @@ function buildResponseEvidence(
  * The identity and compared text of a browser step, shared by the node-evidence
  * read and the debug-context summary: both cut page text to their own byte
  * budget and carry the same fields, so the two reads agree on a step.
+ *
+ * Run history keeps a step's addresses as visited. An agent read withholds
+ * secret-named query parameters in every field named `url` (the transport's
+ * {@link sanitizeAgentReadValue}), so a compared value that is itself a page
+ * address gets that same treatment here, before it is cut: otherwise the page
+ * address an agent sees masked in `url` arrives whole in `actual` beside it.
  */
 export function browserEvidenceSummary(
   browser: NonNullable<RunResult["browser"]>,
@@ -262,13 +268,28 @@ export function browserEvidenceSummary(
   expected?: string
   actual?: string
 } {
+  const text = (value: string): string =>
+    truncateUtf8Marked(isAddressValue(browser.action, value) ? sanitizeUrlForExport(value) : value, maxTextBytes)
   return {
     action: browser.action,
     ...(browser.url !== undefined ? { url: browser.url } : {}),
     ...(browser.title !== undefined ? { title: browser.title } : {}),
-    ...(browser.expected !== undefined ? { expected: truncateUtf8Marked(browser.expected, maxTextBytes) } : {}),
-    ...(browser.actual !== undefined ? { actual: truncateUtf8Marked(browser.actual, maxTextBytes) } : {}),
+    ...(browser.expected !== undefined ? { expected: text(browser.expected) } : {}),
+    ...(browser.actual !== undefined ? { actual: text(browser.actual) } : {}),
   }
+}
+
+/**
+ * Whether a browser step's compared value is a page address. Both values of
+ * `expect-url` are, whatever their shape — they are the same kind of value a
+ * `url` field holds, and get the same treatment. `extract` does not store which
+ * part of the page it read, so its value counts as an address when it is one:
+ * an absolute URL, which `from: "url"` always is (an extracted link is an
+ * address too). Any other extracted text is left as stored.
+ */
+function isAddressValue(action: string, value: string): boolean {
+  if (action === "expect-url") return true
+  return action === "extract" && isAbsoluteUrl(value)
 }
 
 /**

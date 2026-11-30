@@ -1063,10 +1063,9 @@ function sanitizeRequestMetadata(request: JsonValue | undefined): JsonValue {
   if (request === null || typeof request !== "object" || Array.isArray(request)) return request ?? null
   const url = request["url"]
   if (typeof url !== "string") return request
-  // Per parameter, on top of the masker that already ran: plain parameters
-  // stay legible so the evidence still says which page it was, while
-  // userinfo, the fragment, secret-named and credential-looking parameters
-  // are withheld.
+  // On top of the masker that already ran, only embedded userinfo is dropped:
+  // run history keeps the address as sent, so the evidence still says which
+  // page it was and which filters applied.
   return { ...request, url: redactUrlForRunHistory(url) }
 }
 

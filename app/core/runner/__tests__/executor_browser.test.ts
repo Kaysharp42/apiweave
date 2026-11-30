@@ -466,6 +466,23 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     expect(result(stored, "open")?.browser?.url).toBe(`${base}/dashboard?status=open&q=red%20shoes&code=abc123#/list`)
   })
 
+  it("keeps an expect-url step's compared addresses and an extracted url as visited", async () => {
+    const address = `${base}/dashboard?access_token=abc&page=2`
+    const workflowId = create([
+      step("open", { action: "navigate", url: address }),
+      step("on-dashboard", { action: "expect-url", url: address, match: "equals" }),
+      step("where", { action: "extract", from: "url", variable: "where" }),
+    ])
+
+    const stored = await run(workflowId)
+
+    expect(stored.status, JSON.stringify(stored.results.map((r) => [r.nodeId, r.error]))).toBe("completed")
+    // A secret-named parameter is not the run's own secret: history stores it.
+    // Agent reads withhold it (see the focused-reads MCP test).
+    expect(result(stored, "on-dashboard")?.browser).toMatchObject({ expected: address, actual: address })
+    expect(result(stored, "where")?.browser?.actual).toBe(address)
+  })
+
   it("takes no evidence of a step that passed when the run is cancelled while its page settles", async () => {
     let release: () => void = () => undefined
     const held = new Promise<void>((resolve) => {

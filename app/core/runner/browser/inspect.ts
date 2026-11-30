@@ -8,7 +8,7 @@ const SETTLE_MAX_MS = 3_000
 
 /** The page a run left open, as `browser_inspect` returns it: every string already through the run's masker. */
 export interface InspectedPage {
-  /** Every query value but the plainly navigational ones, userinfo and the fragment withheld, as run history stores URLs. */
+  /** As visited, losing only embedded userinfo, as run history stores URLs. An MCP read withholds secret-named query parameters and the fragment. */
   readonly url: string
   readonly title: string
   readonly ariaSnapshot?: string

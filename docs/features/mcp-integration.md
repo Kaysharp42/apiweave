@@ -588,12 +588,17 @@ Run tools return operational metadata suitable for an agent to monitor a run:
 Run responses intentionally omit raw request/response and variable content —
 except `runs_getNodeResult`, which returns one node's stored request/response,
 or a browser step's page address, values and masked ARIA snapshot, under the
-standard secret-redaction pass. A page address or request URL is kept as the
-run visited or sent it, query and fragment included, losing only embedded
-userinfo: a value resolved from a secret reads `<SECRET>`, but a value a server
-put in the address (a sign-in code, a signed link, a session id) is stored and
-returned as it was. Use the desktop response inspector when full
-payloads for other nodes are needed.
+standard secret-redaction pass. Run history keeps a page address or request URL
+as the run visited or sent it, query and fragment included, losing only
+embedded userinfo: a value resolved from a secret reads `<SECRET>`, but a value
+a server put in the address (a sign-in code, a signed link, a session id) is
+stored as it was. Over MCP, secret-named query parameters are withheld in every
+address field — any field named `url`, a browser `expect-url` step's `expected`
+and `actual`, and an `extract` step's `actual` when it is a URL: such a
+parameter's value (or one that looks like a credential) reads `<SECRET>`, the
+fragment and any credential-looking path segment are dropped, and other
+parameters are kept. Use the desktop response inspector when whole addresses or
+full payloads for other nodes are needed.
 
 Run tools do not push updates themselves. A session client can subscribe to the
 run resource for `notifications/resources/updated` change signals (see
