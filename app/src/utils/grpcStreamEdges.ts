@@ -39,15 +39,8 @@ export function reconcileGrpcStreamEdges(
   const rewritten = new Map<CanvasEdge, CanvasEdge>();
   for (const edge of edges) {
     if (edge.source !== nodeId) continue;
-    const handle = edge.sourceHandle ?? null;
-    if (callType === "server-streaming") {
-      // "" is how the analyzer spells "no handle"; ReactFlow's own edges use null.
-      if (handle === null || handle === "") {
-        rewritten.set(edge, { ...edge, sourceHandle: "ready" });
-      }
-    } else if (handle === "ready" || handle === "complete") {
-      rewritten.set(edge, { ...edge, sourceHandle: null });
-    }
+    const replacement = rewriteStreamHandle(edge, callType);
+    if (replacement !== undefined) rewritten.set(edge, replacement);
   }
   if (rewritten.size === 0) return edges;
 
@@ -63,6 +56,24 @@ export function reconcileGrpcStreamEdges(
     }
   }
   return next;
+}
+
+/**
+ * The edge a node's outgoing `edge` becomes under `callType`, or `undefined`
+ * when its handle already names a branch that call type follows.
+ */
+function rewriteStreamHandle(
+  edge: CanvasEdge,
+  callType: GrpcCallType,
+): CanvasEdge | undefined {
+  const handle = edge.sourceHandle ?? null;
+  if (callType === "server-streaming") {
+    // "" is how the analyzer spells "no handle"; ReactFlow's own edges use null.
+    const unnamed = handle === null || handle === "";
+    return unnamed ? { ...edge, sourceHandle: "ready" } : undefined;
+  }
+  const named = handle === "ready" || handle === "complete";
+  return named ? { ...edge, sourceHandle: null } : undefined;
 }
 
 /**
