@@ -529,7 +529,7 @@ export const requestsAndDataChapter: TutorialChapter = {
           instruction:
             "Secret values are scrubbed before any result is persisted, never appear in .aweproject exports, never leave this machine, and are never returned by any read API or MCP tool.",
           detail:
-            "Only values the run took from {{secrets.*}} are masked. A value a site puts in an address itself (a sign-in code, a signed download link, a session id in the URL) is not one of your secrets, so run history keeps it as it was, and agents connected over MCP can read it. Report files leave the query out of every address.",
+            "Only values the run took from {{secrets.*}} are masked. A value a site puts in an address itself (a sign-in code, a signed download link, a session id in the URL) is not one of your secrets, so run history keeps it as it was, and agents connected over MCP can read it unless its query parameter is named like a credential (such as access_token): agents get that value withheld, and the fragment dropped, in every address. Report files leave the query out of every address.",
         },
       ],
       example: {

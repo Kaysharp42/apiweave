@@ -64,7 +64,7 @@
     "@floating-ui/react": "^0.27.20",
     "@fontsource/inter": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
-    "@grpc/grpc-js": "^1.14.7",
+    "@grpc/grpc-js": "1.14.7",
     "@grpc/proto-loader": "^0.8.1",
     "@grpc/reflection": "^1.0.4",
     "@headlessui/react": "^2.2.9",
@@ -221,7 +221,7 @@
     }
   },
   "allowScripts": {
-    "better-sqlite3@13.0.3": true,
+    "better-sqlite3@13.0.3": false,
     "electron@44.10.1": true,
     "electron-winstaller@5.4.0": true,
     "esbuild@0.28.2": true,

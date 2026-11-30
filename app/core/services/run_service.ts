@@ -35,7 +35,8 @@ export interface RunTrigger extends IterationScheduler, LoadScheduler {
 
 /**
  * The check every run the service starts passes first: a run that would read
- * an environment variable or a secret that is not set, or is empty, is refused
+ * an environment variable that is not set, or a secret that is not set or is
+ * empty, is refused
  * before anything is sent, rather than sent with the placeholder in it.
  */
 export interface RunInputGate {
@@ -182,7 +183,7 @@ export class RunService {
     return this.inputs.check(workspaceId, workflowId, selectedEnvironmentId)
   }
 
-  /** Refuse a run that would read values that are not set or empty — see {@link RunInputGate}. */
+  /** Refuse a run that would read values it has none for — see {@link RunInputGate}. */
   private async requireInputs(
     workspaceId: string,
     workflowId: string,
@@ -212,16 +213,18 @@ export class RunService {
     waitOptions: RunWaitOptions = {},
   ): Promise<Run> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
-    await this.requireInputs(workspaceId, input.workflowId, input.selectedEnvironmentId, options.agent)
     // Immediate by default at the service layer: existing callers (renderer via
     // waitMs:0, unit tests, scheduler field writes) expect the queued snapshot
     // back, not a bounded wait. The IPC/MCP `runs.create` handler applies the
     // agent-facing 10s default when the caller omits `waitMs`.
     const waitMs = options.waitMs === undefined ? 0 : normalizeWaitMs(options.waitMs)
     if (options.operationId !== undefined) {
+      // Checks the inputs only when it would enqueue: a retry of a run already
+      // started returns that run, whatever has changed since.
       const run = await this.createRunDeduped(workspaceId, input, options.operationId, waitMs, waitOptions.signal, options.agent)
       return run
     }
+    await this.requireInputs(workspaceId, input.workflowId, input.selectedEnvironmentId, options.agent)
     const run = await this.enqueueRun(workspaceId, input, options.agent)
     if (waitMs === 0) return run
     return this.waitForRun(workspaceId, run.runId, waitMs, waitOptions)
@@ -655,7 +658,11 @@ export class RunService {
       if (waitMs === 0) return this.mustGet(workspaceId, run.runId)
       return this.waitForRun(workspaceId, run.runId, waitMs, signal !== undefined ? { signal } : {})
     }
+    // The input check runs inside the in-flight promise, so the lookup above
+    // and this registration stay one synchronous step: a racing retry shares
+    // this attempt — its refusal included — instead of starting a second one.
     const pending = (async (): Promise<Run> => {
+      await this.requireInputs(workspaceId, input.workflowId, input.selectedEnvironmentId, agent)
       const run = await this.enqueueRun(workspaceId, input, agent)
       this.createDedup.set(key, { canonical, runId: run.runId })
       if (this.createDedup.size > MAX_DEDUP_ENTRIES) {

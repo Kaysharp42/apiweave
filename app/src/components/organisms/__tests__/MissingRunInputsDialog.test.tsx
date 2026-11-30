@@ -30,7 +30,7 @@ const check: RunInputCheck = {
       storedIn: null,
       usedBy: [use, { ...use, workflowId: "wf-2", workflowName: "Auth", nodeId: "n2", nodeLabel: "Token" }],
     },
-    { kind: "env", name: "TENANT", reason: "empty", storedIn: null, usedBy: [use] },
+    { kind: "env", name: "TENANT", reason: "unset", storedIn: null, usedBy: [use] },
     { kind: "secret", name: "API_KEY", reason: "unset", storedIn: null, usedBy: [use] },
     { kind: "secret", name: "PASSWORD", reason: "empty", storedIn: "environment", usedBy: [use] },
   ],
@@ -68,9 +68,12 @@ describe("MissingRunInputsDialog", () => {
     act(() => useMissingRunInputsStore.getState().show(refusal, null));
 
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("“Login” was not run: it reads environment variables or secrets that are not set or are empty. Nothing was sent.");
+    expect(dialog).toHaveTextContent(
+      "“Login” was not run: it reads environment variables that are not set, or secrets that are not set or are empty. Nothing was sent.",
+    );
+    expect(dialog).toHaveTextContent("Not defined, or null, in “Dev”");
     expect(dialog).toHaveTextContent("{{env.BASE_URL}}Not set · used by Sign in, Token (in “Auth”)");
-    expect(dialog).toHaveTextContent("{{env.TENANT}}Empty · used by Sign in");
+    expect(dialog).toHaveTextContent("{{env.TENANT}}Not set · used by Sign in");
     expect(dialog).toHaveTextContent("{{secrets.API_KEY}}Not set");
     expect(dialog).toHaveTextContent("{{secrets.PASSWORD}}Empty");
   });
@@ -80,7 +83,7 @@ describe("MissingRunInputsDialog", () => {
     act(() => useMissingRunInputsStore.getState().show(refusal, "claude-code"));
 
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("claude-code tried to run “Login”, but it reads environment variables or secrets");
+    expect(dialog).toHaveTextContent("claude-code tried to run “Login”, but it reads environment variables that are not set, or secrets");
     expect(dialog).toHaveTextContent("an agent cannot add or read secrets");
   });
 

@@ -79,7 +79,7 @@ export const debugAndObserveChapter: TutorialChapter = {
           instruction:
             "Know that each completed node is persisted through the run repository and every resolved secret value is scrubbed before persistence.",
           detail:
-            "Run history stays on this machine (Git sync never commits it), and agents connected over MCP can read it. Addresses are kept whole, query and fragment included, so a value a site put in an address itself — a sign-in code, a signed download link, a session id — is stored as it was: only your {{secrets.*}} values are masked. Report files leave the query out.",
+            "Run history stays on this machine (Git sync never commits it), and agents connected over MCP can read it. Addresses are kept whole, query and fragment included, so a value a site put in an address itself — a sign-in code, a signed download link, a session id — is stored as it was: only your {{secrets.*}} values are masked. Agents read every address without its fragment and with the value of each query parameter named like a credential (such as access_token) withheld; other parameters stay readable. Report files leave the query out.",
         },
       ],
       example: {

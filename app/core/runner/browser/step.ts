@@ -595,11 +595,11 @@ function detailOf(error: unknown): string | undefined {
 }
 
 /**
- * Where the page is: its redacted url and its title. Read after a
- * step, and again of the settled page when its evidence is taken, so both say
- * which page they belong to. Plain query parameters stay legible; userinfo,
- * the fragment and secret-named parameters are withheld, on top of the run's
- * own secret-value masker.
+ * Where the page is: its url and its title. Read after a step, and again of
+ * the settled page when its evidence is taken, so both say which page they
+ * belong to. The url is kept as visited — path, query and fragment — losing
+ * only embedded userinfo ({@link redactUrlForRunHistory}); the run's own
+ * secret-value masker still runs over it before it is stored.
  */
 export async function pageFacts(page: Page): Promise<Pick<BrowserStepResult, "url" | "title">> {
   const url = page.url()

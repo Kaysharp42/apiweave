@@ -44,6 +44,7 @@ import {
   NodePresetService,
   RunService,
   RunInputChecker,
+  secretStateOf,
   type RunInputGate,
   ProjectRunService,
   SecretService,
@@ -109,6 +110,7 @@ import {
   agentRunApprovalText,
 } from "./agent_run_approval"
 import { askRendererToClose, createQuitGate, type CloseRequestTarget } from "./close_handshake"
+import { RunInputsNoticeThrottle } from "./run_inputs_notice"
 import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin } from "./background"
 import { installMcpLauncher } from "./mcp_launcher"
 import { registerAgentConnectionHandlers } from "./mcp_agent_connections"
@@ -710,8 +712,8 @@ if (!hasSingleInstanceLock) {
     // run-event broker gives runs.create/wait their event-driven observation
     // without DB polling; a disconnect or deadline never cancels the run.
     const workflowService = new WorkflowService(workflows, scopeResolver, collections, environments)
-    // Every run is checked for `{{env.*}}` and `{{secrets.*}}` that are not
-    // set or are empty before it starts: workflow runs, project runs and
+    // Every run is checked for `{{env.*}}` that are not set and `{{secrets.*}}`
+    // that are not set or are empty before it starts: workflow runs, project runs and
     // browser inspections. The renderer checks before its own runs and shows
     // the result itself; an agent's refused run is pushed to the window,
     // because only the user can add the secrets it lacks.
@@ -719,20 +721,18 @@ if (!hasSingleInstanceLock) {
       workflows,
       environments,
       // Opened here only to see whether the value is blank; it never leaves main.
-      secretState: async (name, chain) => {
-        const { plaintext, scopeType } = await secretService.resolvePlaintext(name, chain)
-        if (plaintext === null) return { state: "unset" }
-        if (plaintext.trim() === "" && scopeType !== null) return { state: "empty", storedIn: scopeType }
-        return { state: "set" }
-      },
+      secretState: async (name, chain) => secretStateOf(await secretService.resolvePlaintext(name, chain)),
     })
+    // An agent retrying a refused run in a loop raises the window once per
+    // workflow per cooldown, not on every attempt.
+    const runInputsNotice = new RunInputsNoticeThrottle()
     const runInputGate: RunInputGate = {
       check: (workspaceId, workflowId, selectedEnvironmentId) => runInputs.check(workspaceId, workflowId, selectedEnvironmentId),
       refused: (refusal, agent) => {
         if (agent === undefined) return
         mcpLog.info(`agent ${refusal.target.kind} run of '${refusal.target.name}' refused: values not set`)
         const win = mainWindow
-        if (win === null || win.isDestroyed()) return
+        if (win === null || win.isDestroyed() || !runInputsNotice.admit(refusal)) return
         if (!win.isFocused()) win.flashFrame(true)
         win.webContents.send(RUN_INPUTS_MISSING_CHANNEL, { agent, refusal } satisfies RunInputsMissingEvent)
       },

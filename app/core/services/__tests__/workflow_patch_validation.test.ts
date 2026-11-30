@@ -7,6 +7,8 @@ import { initDatabase, type InitializedDatabase } from "../../db"
 import { CollectionRepository, EnvironmentRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import { ScopeResolver } from "../scope_resolver"
 import { ValidationError } from "../../ipc/errors"
+// The canvas's rewrite on a gRPC call-type change, checked against the write it feeds.
+import { reconcileGrpcStreamEdges } from "../../../src/utils/grpcStreamEdges"
 
 const upserts = [
   { nodeId: "ok", type: "delay", position: { x: 0, y: 0 }, config: { duration: 2 } },
@@ -421,6 +423,69 @@ describe("edge integrity on every write", () => {
 
     expect(saved.rev).toBe(stored.rev + 1)
     expect(saved.edges.map((edge) => edge.edgeId)).toEqual(["e1", "e9"])
+  })
+
+  /**
+   * Switching a gRPC node's call type rewrites its edges on the canvas, and
+   * the canvas then autosaves the whole graph. Two edges that collapse into
+   * one connection would be a new duplicate, refused on every save after.
+   */
+  it.each([
+    {
+      callType: "unary" as const,
+      from: "server-streaming",
+      edges: [
+        { edgeId: "e2", source: "rpc", target: "end", sourceHandle: "ready" },
+        { edgeId: "e3", source: "rpc", target: "end", sourceHandle: "complete" },
+      ],
+    },
+    {
+      callType: "server-streaming" as const,
+      from: "unary",
+      edges: [
+        { edgeId: "e2", source: "rpc", target: "end" },
+        { edgeId: "e3", source: "rpc", target: "end", sourceHandle: "ready" },
+      ],
+    },
+  ])("saves the canvas graph after a gRPC node becomes $callType", async ({ callType, from, edges }) => {
+    const grpcConfig = { target: "localhost:50051", service: "shop.Orders", method: "Watch", schemaSource: "reflection" }
+    const stored = workflows.create({
+      workspaceId,
+      name: "gRPC call type",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "rpc", type: "grpc", position: { x: 100, y: 0 }, config: { ...grpcConfig, callType: from } },
+        { nodeId: "end", type: "end", position: { x: 200, y: 0 } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "rpc" }, ...edges],
+    })
+
+    // The canvas's own rewrite, then the canvas's own save mapping.
+    const canvasEdges = stored.edges.map((edge) => ({
+      id: edge.edgeId,
+      source: edge.source,
+      target: edge.target,
+      sourceHandle: edge.sourceHandle ?? null,
+      targetHandle: edge.targetHandle ?? null,
+    }))
+    const reconciled = reconcileGrpcStreamEdges(canvasEdges, "rpc", callType)
+
+    const saved = await service.update(workspaceId, stored.workflowId, {
+      nodes: stored.nodes.map((node) => node.nodeId === "rpc"
+        ? { ...node, config: { ...grpcConfig, callType } }
+        : node),
+      edges: reconciled.map((edge) => ({
+        edgeId: edge.id,
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: edge.sourceHandle ?? null,
+        targetHandle: edge.targetHandle ?? null,
+      })),
+    })
+
+    expect(saved.rev).toBe(stored.rev + 1)
+    expect(saved.edges.filter((edge) => edge.source === "rpc")).toHaveLength(1)
+    expect(analyzeWorkflowGraph(saved).diagnostics.map((item) => item.code)).not.toContain("duplicate_edge")
   })
 
   it("rejects a carried-over edge whose node this update removes", async () => {

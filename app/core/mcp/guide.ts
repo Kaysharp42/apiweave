@@ -863,8 +863,9 @@ an entry with its value replaced:
 The entry is still there, so you can tell "stored, value withheld" from "never
 saved". Request bodies are redacted leaf by leaf: a plain JSON body comes back
 as written, and only the fields that name or look like credentials are replaced.
-Cookie values are always withheld. URLs keep their shape, losing only embedded
-userinfo, a fragment, and secret-named query parameters.
+Cookie values are always withheld. Addresses keep their shape; what they lose
+over this bridge is listed under Run reads below, and is the same for every
+address field.
 
 \`{{secrets.NAME}}\` references survive verbatim everywhere — a reference is not a
 secret, and seeing it is how you know which credential a request uses.
@@ -898,11 +899,7 @@ masked ARIA snapshot. \`browser_inspect\` returns the page its run left open —
 URL, title and masked ARIA snapshot — and with \`screenshot: true\` the
 viewport JPEG, painted over the same way. All three run the same
 secret-redaction pass every other read gets, and bodies travel as previews,
-never whole. A URL in run evidence is kept as the run visited or sent it —
-path, query and fragment — losing only embedded userinfo, so a filter reads as
-it was; a value the run resolved from a secret reads \`<SECRET>\`, but one a
-server put in an address (a sign-in code, a signed link) is stored as it was.
-One exception in the run summaries themselves: a failed browser
+never whole. One exception in the run summaries themselves: a failed browser
 step in \`runs_create\`, \`runs_wait\` or \`runs_get\` carries its action, page URL
 and title and the runner's own failure message, plus a \`nextRead\` pointing at
 its evidence. A second, opt-in: \`runs_get\` with \`variables: true\` also
@@ -913,6 +910,21 @@ with entries that did not fit named in \`omittedVariableNames\`. They were
 masked before storage, so a value the run resolved from a secret reads
 \`<SECRET>\`. Everything else about runs stays metadata-only; to see other
 payloads, open the run in the desktop app.
+
+Addresses: run history keeps an address as the run visited or sent it, losing
+only embedded userinfo — a value the run resolved from a secret reads
+\`<SECRET>\`, but one a server put in an address (a sign-in code, a signed link)
+is stored as it was. Over this bridge, secret-named query parameters are
+withheld in every address field: any field named \`url\`, a browser
+\`expect-url\` step's \`expected\` and \`actual\`, and an \`extract\` step's
+\`actual\` when it is a URL. In those fields the value of a query parameter
+whose name suggests a credential (\`access_token\`, \`password\`, \`api_key\`) or
+whose value looks like one reads \`<SECRET>\` (form-encoded, \`%3CSECRET%3E\`),
+the fragment is dropped, and so is a path segment that looks like a
+credential; other parameters and the path are kept, so \`?page=2\` still reads.
+A run variable that holds an address (\`runs_get\` with \`variables: true\`) is
+not an address field: it reads as stored unless its name suggests a
+credential. To see an address whole, open the run in the desktop app.
 
 This is why \`assertion_suggest\` exists: it reads the stored response
 server-side and returns *rules*, so you get verified paths without the payload.

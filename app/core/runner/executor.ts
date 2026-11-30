@@ -3222,7 +3222,7 @@ export class WorkflowExecutor {
   private resolvePlaceholderValue(varPath: string): unknown {
     const scope = /^(env|variables|data)\.(.*)$/s.exec(varPath)
     if (scope) return this.readScopedValue(scope[1]!, scope[2]!)
-    if (varPath.startsWith("prev")) {
+    if (isPrevReference(varPath)) {
       const entry = this.prevEntry(varPath)
       if (entry === undefined) return undefined
       const value = readDotPath(entry.result, entry.path)
@@ -3354,7 +3354,7 @@ export class WorkflowExecutor {
         return value !== undefined && value !== null ? placeholderText(value) : match
       }
 
-      if (varPath.startsWith("prev")) return this.resolvePrevPlaceholder(varPath, match)
+      if (isPrevReference(varPath)) return this.resolvePrevPlaceholder(varPath, match)
 
       // Direct node ID access
       const { nodeId, path } = splitNodePath(varPath)
@@ -4072,6 +4072,15 @@ export function effectiveContract(config: Readonly<Record<string, unknown>> | un
   const configured = config?.["contract"]
   if (configured === "off" || configured === "warn" || configured === "fail") return configured
   return config?.["openapiMeta"] !== undefined ? "fail" : "off"
+}
+
+/**
+ * Whether a placeholder path is a `{{prev…}}` reference: `prev` itself,
+ * `prev.…` or `prev[i]…`. A node id that merely begins with "prev" (`preview`,
+ * `prev_node`) is a direct node reference, not the previous result.
+ */
+function isPrevReference(varPath: string): boolean {
+  return /^prev(?:$|[.[])/.test(varPath)
 }
 
 function toAssertionSource(value: string | undefined): AssertionSource {

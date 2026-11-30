@@ -9,7 +9,7 @@ import { z } from "zod"
 export const BrowserStepResultSchema = z
   .object({
     action: z.string().min(1),
-    /** The page URL after the step, without its query string. */
+    /** The page URL after the step, as visited, without embedded userinfo. */
     url: z.string().optional(),
     /** The page title after the step. */
     title: z.string().optional(),

@@ -9,11 +9,11 @@ import {
   WorkspaceRepository,
 } from "../../repositories"
 import { ProjectRunner, type ProjectRunScheduler } from "../../runner/project_runner"
-import { RunInputChecker, describeMissingRunInputs, type SecretState } from "../run_input_check"
+import { RunInputChecker, describeMissingRunInputs, secretStateOf, type SecretState } from "../run_input_check"
 import { MissingRunInputsError, RunService, type RunInputGate, type RunTrigger } from "../run_service"
 import { ProjectRunService } from "../project_run_service"
 import { ScopeResolver } from "../scope_resolver"
-import { ValidationError } from "../../ipc/errors"
+import { NotFoundError, ValidationError } from "../../ipc/errors"
 import type { RunInputsRefusal } from "@shared/types/RunInputsRefusal"
 
 let db: InitializedDatabase
@@ -35,14 +35,14 @@ beforeEach(() => {
 
 afterEach(() => db.close())
 
-/** The environment > workspace chain over `stored`, the way main opens it. */
+/** The environment > workspace chain over `stored`, read into a state the way main reads it. */
 async function secretState(name: string, chain: { environmentId?: string; workspaceId: string }): Promise<SecretState> {
   const scopes: ["environment" | "workspace", string | undefined][] = [["environment", chain.environmentId], ["workspace", chain.workspaceId]]
-  for (const [scope, id] of scopes) {
-    const value = id === undefined ? undefined : stored.get(`${name}@${id}`)
-    if (value !== undefined) return value.trim() === "" ? { state: "empty", storedIn: scope } : { state: "set" }
+  for (const [scopeType, id] of scopes) {
+    const plaintext = id === undefined ? undefined : stored.get(`${name}@${id}`)
+    if (plaintext !== undefined) return secretStateOf({ plaintext, scopeType })
   }
-  return { state: "unset" }
+  return secretStateOf({ plaintext: null, scopeType: null })
 }
 
 function checker(): RunInputChecker {
@@ -93,34 +93,56 @@ describe("RunInputChecker", () => {
     ])
   })
 
-  it("names empty env variables and empty secrets, with the scope an empty secret sits in", async () => {
-    const env = environments.create({ workspaceId, name: "Dev", variables: { BLANK: "  ", NULLED: null, ZERO: 0, OFF: false } })
-    stored.set(`ENV_EMPTY@${env.environmentId}`, "")
-    stored.set(`WS_EMPTY@${workspaceId}`, " ")
-    const id = workflow("w", [
-      http("a", { url: "{{env.BLANK}}{{env.NULLED}}{{env.ZERO}}{{env.OFF}}", headers: { a: "{{secrets.ENV_EMPTY}}", b: "{{secrets.WS_EMPTY}}" } }),
-    ])
+  it("counts an env variable as missing only when the runner could not substitute it: null, not blank text", async () => {
+    const env = environments.create({ workspaceId, name: "Dev", variables: { EMPTY: "", BLANK: "  ", NULLED: null, ZERO: 0, OFF: false } })
+    const id = workflow("w", [http("a", { url: "{{env.EMPTY}}{{env.BLANK}}{{env.NULLED}}{{env.ZERO}}{{env.OFF}}" })])
 
     const missing = (await checker().check(workspaceId, id, env.environmentId)).missing
 
     expect(missing.map(({ kind, name, reason, storedIn }) => ({ kind, name, reason, storedIn }))).toEqual([
-      { kind: "env", name: "BLANK", reason: "empty", storedIn: null },
-      { kind: "env", name: "NULLED", reason: "empty", storedIn: null },
+      { kind: "env", name: "NULLED", reason: "unset", storedIn: null },
+    ])
+  })
+
+  it("names empty secrets, with the scope an empty secret sits in", async () => {
+    const env = environments.create({ workspaceId, name: "Dev", variables: {} })
+    stored.set(`ENV_EMPTY@${env.environmentId}`, "")
+    stored.set(`WS_EMPTY@${workspaceId}`, " ")
+    const id = workflow("w", [http("a", { headers: { a: "{{secrets.ENV_EMPTY}}", b: "{{secrets.WS_EMPTY}}" } })])
+
+    const missing = (await checker().check(workspaceId, id, env.environmentId)).missing
+
+    expect(missing.map(({ kind, name, reason, storedIn }) => ({ kind, name, reason, storedIn }))).toEqual([
       { kind: "secret", name: "ENV_EMPTY", reason: "empty", storedIn: "environment" },
       { kind: "secret", name: "WS_EMPTY", reason: "empty", storedIn: "workspace" },
     ])
   })
 
-  it("reads an environment as a run does: a variable it blanks hides the one it inherits", async () => {
-    const base = environments.create({ workspaceId, name: "Base", variables: { BASE_URL: "http://x", TOKEN: "t" } })
-    const env = environments.create({ workspaceId, name: "Dev", baseEnvironmentId: base.environmentId, variables: { TOKEN: "" } })
+  it("reads an environment as a run does: a variable it nulls hides the one it inherits, one it blanks is set", async () => {
+    const base = environments.create({ workspaceId, name: "Base", variables: { BASE_URL: "http://x", TOKEN: "t", SUFFIX: "s" } })
+    const env = environments.create({ workspaceId, name: "Dev", baseEnvironmentId: base.environmentId, variables: { TOKEN: null, SUFFIX: "" } })
     stored.set(`ENV_KEY@${env.environmentId}`, "k")
     stored.set(`WS_KEY@${workspaceId}`, "k")
-    const id = workflow("w", [http("a", { url: "{{env.BASE_URL}}", headers: { a: "{{secrets.ENV_KEY}}", b: "{{secrets.WS_KEY}}", c: "{{env.TOKEN}}" } })])
+    const id = workflow("w", [
+      http("a", { url: "{{env.BASE_URL}}{{env.SUFFIX}}", headers: { a: "{{secrets.ENV_KEY}}", b: "{{secrets.WS_KEY}}", c: "{{env.TOKEN}}" } }),
+    ])
 
     const missing = (await checker().check(workspaceId, id, env.environmentId)).missing
 
-    expect(missing.map(({ name, reason }) => ({ name, reason }))).toEqual([{ name: "TOKEN", reason: "empty" }])
+    expect(missing.map(({ name, reason }) => ({ name, reason }))).toEqual([{ name: "TOKEN", reason: "unset" }])
+  })
+
+  it("fails as not found, naming it, for an environment that does not exist or is in another workspace", async () => {
+    const other = workspaces.create({ name: "o", slug: "o" }).workspaceId
+    const elsewhere = environments.create({ workspaceId: other, name: "Theirs", variables: {} })
+    const id = workflow("w", [http("a", { url: "{{env.BASE_URL}}" })], { selectedEnvironmentId: elsewhere.environmentId })
+
+    const error = await checker().check(workspaceId, id, "env-gone").catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(NotFoundError)
+    expect((error as NotFoundError).message).toBe("environment env-gone not found")
+    // The workflow's saved environment, read when the request names none, fails the same way.
+    await expect(checker().check(workspaceId, id, undefined)).rejects.toThrow(`environment ${elsewhere.environmentId} not found`)
+    await expect(checker().check(workspaceId, id, null)).resolves.toMatchObject({ environment: null })
   })
 
   it("uses the workflow's saved environment unless told otherwise, and none when told null", async () => {
@@ -161,16 +183,31 @@ describe("RunInputChecker", () => {
   })
 
   it("says who can fix what, for a reader that sees only the message", async () => {
-    const env = environments.create({ workspaceId, name: "Dev", variables: { EMPTY: "" } })
-    const id = workflow("Login", [http("a", { url: "{{env.BASE_URL}}{{env.EMPTY}}", headers: { k: "{{secrets.KEY}}" } })])
+    const env = environments.create({ workspaceId, name: "Dev", variables: { EMPTY: "", NULLED: null } })
+    stored.set(`BLANK@${workspaceId}`, " ")
+    const id = workflow("Login", [
+      http("a", { url: "{{env.BASE_URL}}{{env.EMPTY}}{{env.NULLED}}", headers: { k: "{{secrets.KEY}}", b: "{{secrets.BLANK}}" } }),
+    ])
     const check = await checker().check(workspaceId, id, env.environmentId)
 
     const message = describeMissingRunInputs({ target: { kind: "workflow", name: "Login" }, checks: [check] })
 
     expect(message).toContain("Nothing was sent")
-    expect(message).toContain(`{{env.BASE_URL}}, {{env.EMPTY}} (empty) are not set or are empty in environment 'Dev' (${env.environmentId})`)
-    expect(message).toContain("{{secrets.KEY}}")
+    expect(message).toContain(`environment variables {{env.BASE_URL}}, {{env.NULLED}} are not set (missing, or null) in environment 'Dev' (${env.environmentId})`)
+    expect(message).not.toContain("{{env.EMPTY}}")
+    expect(message).toContain("secrets {{secrets.BLANK}} (empty), {{secrets.KEY}} have no value")
     expect(message).toContain("Only the user can add or change a secret")
+  })
+})
+
+describe("secretStateOf", () => {
+  it("reads a resolved secret as unset, empty in the scope that holds it, or set", () => {
+    expect(secretStateOf({ plaintext: null, scopeType: null })).toEqual({ state: "unset" })
+    // A stored name with no ciphertext resolves to a scope but no value: still unset.
+    expect(secretStateOf({ plaintext: null, scopeType: "workspace" })).toEqual({ state: "unset" })
+    expect(secretStateOf({ plaintext: "", scopeType: "environment" })).toEqual({ state: "empty", storedIn: "environment" })
+    expect(secretStateOf({ plaintext: " \t\n", scopeType: "workspace" })).toEqual({ state: "empty", storedIn: "workspace" })
+    expect(secretStateOf({ plaintext: " value ", scopeType: "workspace" })).toEqual({ state: "set" })
   })
 })
 
@@ -221,6 +258,56 @@ describe("RunService refuses a run that reads unset or empty values", () => {
     expect(enqueue).not.toHaveBeenCalled()
   })
 
+  it("returns the run a retried operationId already started, even when its inputs have since gone", async () => {
+    const env = environments.create({ workspaceId, name: "Dev", variables: { BASE_URL: "http://x" } })
+    const id = workflow("Login", [http("a", { url: "{{env.BASE_URL}}" })])
+    const runs = new RunRepository(db.kvStore)
+    const enqueue = vi.fn(() => runs.create({ workspaceId, workflowId: id, selectedEnvironmentId: env.environmentId }).runId)
+    const trigger = { enqueue, cancel: () => false } as unknown as RunTrigger
+    const scope = new ScopeResolver({ workspaceExists: () => true, environmentExists: () => true })
+    const refused = vi.fn()
+    const runService = new RunService(runs, scope, trigger, undefined, gate(refused))
+    const input = { workflowId: id, selectedEnvironmentId: env.environmentId }
+
+    const first = await runService.createRun(workspaceId, input, { operationId: "op-1", agent: "claude-code" })
+    environments.update(env.environmentId, { variables: {} })
+    const retried = await runService.createRun(workspaceId, input, { operationId: "op-1", agent: "claude-code" })
+
+    expect(retried.runId).toBe(first.runId)
+    expect(enqueue).toHaveBeenCalledTimes(1)
+    expect(refused).not.toHaveBeenCalled()
+    // A new operation is checked as usual.
+    await expect(runService.createRun(workspaceId, input, { operationId: "op-2" })).rejects.toBeInstanceOf(MissingRunInputsError)
+  })
+
+  it("refuses racing first attempts of one operationId once, without enqueueing", async () => {
+    const id = workflow("Login", [http("a", { url: "{{env.BASE_URL}}" })])
+    const refused = vi.fn()
+    const { runService, enqueue } = service(refused)
+
+    const results = await Promise.allSettled([
+      runService.createRun(workspaceId, { workflowId: id }, { operationId: "op-1" }),
+      runService.createRun(workspaceId, { workflowId: id }, { operationId: "op-1" }),
+    ])
+
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"])
+    expect(refused).toHaveBeenCalledTimes(1)
+    expect(enqueue).not.toHaveBeenCalled()
+  })
+
+  it("names a requested environment that does not exist, rather than calling the run environment-less", async () => {
+    const id = workflow("Login", [http("a", { url: "{{env.BASE_URL}}" })])
+    const refused = vi.fn()
+    const { runService, enqueue } = service(refused)
+
+    const error = await runService.createRun(workspaceId, { workflowId: id, selectedEnvironmentId: "env-gone" }).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(NotFoundError)
+    expect((error as Error).message).toBe("environment env-gone not found")
+    expect(refused).not.toHaveBeenCalled()
+    expect(enqueue).not.toHaveBeenCalled()
+  })
+
   it("and lets a run whose values are all set through", async () => {
     const env = environments.create({ workspaceId, name: "Dev", variables: { BASE_URL: "http://x" } })
     const id = workflow("Login", [http("a", { url: "{{env.BASE_URL}}" })])
@@ -262,6 +349,21 @@ describe("ProjectRunService refuses a project whose workflows read unset or empt
     expect(refusal.checks.map((check) => [check.workflowId, check.missing.map((item) => item.name)])).toEqual([[lacking, ["KEY"]]])
     expect((error as Error).message).toContain("Project 'Smoke' not started")
     expect(refused).toHaveBeenCalledWith(refusal, "claude-code")
+    expect(enqueue).not.toHaveBeenCalled()
+    expect(projectRuns.listByProject(projectId)).toEqual([])
+  })
+
+  it("names an environment that does not exist, before any workflow runs", async () => {
+    const refused = vi.fn()
+    const { service, collections, projectRuns, enqueue } = setup(refused)
+    const projectId = collections.create({ workspaceId, name: "Smoke" }).collectionId
+    workflow("Fine", [http("a", { url: "{{env.BASE_URL}}" })], { collectionId: projectId })
+
+    const error = await service.start(workspaceId, projectId, "env-gone").catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(NotFoundError)
+    expect((error as Error).message).toBe("environment env-gone not found")
+    expect(refused).not.toHaveBeenCalled()
     expect(enqueue).not.toHaveBeenCalled()
     expect(projectRuns.listByProject(projectId)).toEqual([])
   })

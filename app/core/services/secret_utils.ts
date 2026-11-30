@@ -384,6 +384,11 @@ function sanitizeExportVariableValue(value: JsonValue, key: string | null): Json
  */
 const ABSOLUTE_URL_START_RE = /^[a-z][a-z0-9+.-]*:\/\//i
 
+/** Whether a string begins with a URL scheme and `//`: an absolute address. */
+export function isAbsoluteUrl(value: string): boolean {
+  return ABSOLUTE_URL_START_RE.test(value)
+}
+
 // Under a secret-named key, a URL-shaped value survives export only as a
 // credential-free reference; a literal one is withheld whole rather than
 // exported (the surgical URL redaction below handles the non-secret-key case).
@@ -400,7 +405,7 @@ function sanitizeExportVariableString(value: string, key: string | null): JsonVa
   // "reference". The URL walk is itself reference-aware, and running it before
   // the plain reference check is what stops a reference elsewhere in the URL
   // from laundering a literal secret query value (`?password=abc1234`).
-  if (ABSOLUTE_URL_START_RE.test(value) || isTemplatedUrl(value)) {
+  if (isAbsoluteUrl(value) || isTemplatedUrl(value)) {
     if (isLiteralSecretKeyUrl(value, key)) {
       return SECRET_PLACEHOLDER
     }
@@ -598,12 +603,18 @@ function sanitizeBodyForAgentRead(body: string): string {
 }
 
 /**
- * Strip credentials and tokens embedded in a URL: userinfo, secret-looking query
- * params, and the fragment (OAuth implicit-flow tokens live in `#access_token=`).
- * `{{...}}` references are preserved byte-for-byte (see
- * {@link sanitizeUrlWithReferences}).
+ * Strip credentials and tokens embedded in a URL: userinfo, the fragment (OAuth
+ * implicit-flow tokens live in `#access_token=`), a path segment that looks
+ * like a credential, and the value of every query parameter whose name is
+ * secret-like or whose value looks like a credential. Other parameters are
+ * kept. `{{...}}` references are preserved byte-for-byte (see
+ * {@link sanitizeUrlWithReferences}). A value that does not parse as a URL is
+ * withheld whole only when it carries credential material.
+ *
+ * Applied to every field named `url` in an export and in an agent read, and to
+ * a browser step's address-valued evidence in an agent read (`run_evidence.ts`).
  */
-function sanitizeUrlForExport(value: string): string {
+export function sanitizeUrlForExport(value: string): string {
   return sanitizeUrlWithReferences(value, SECRET_PLACEHOLDER, isSecretKey)
 }
 

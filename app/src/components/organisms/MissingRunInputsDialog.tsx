@@ -35,7 +35,7 @@ function introText(refusal: RunInputsRefusal, agent: string | null): string {
     target.kind === "project"
       ? `${checks.length} of its ${checks.length === 1 ? "workflows reads" : "workflows read"}`
       : "it reads";
-  const why = `${reads} environment variables or secrets that are not set or are empty`;
+  const why = `${reads} environment variables that are not set, or secrets that are not set or are empty`;
   return agent === null
     ? `${subject.charAt(0).toUpperCase()}${subject.slice(1)} was not run: ${why}. Nothing was sent.`
     : `${agent} tried to run ${subject}, but ${why}, so it was not run and nothing was sent. Fix them below, then ask the agent to run it again — an agent cannot add or read secrets.`;
@@ -134,7 +134,7 @@ function RunInputCheckSection(props: RunInputCheckSectionProps) {
             <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
               {environment === null
                 ? "This run has no environment. Pick one, or create one that defines these."
-                : `Not defined, or empty, in “${environment.name}” and the environments it extends. Give them a value in that environment.`}
+                : `Not defined, or null, in “${environment.name}” and the environments it extends. Give them a value in that environment.`}
             </p>
             <ul className="divide-y divide-border dark:divide-border-dark">
               {env.map((input) => (
