@@ -39,11 +39,6 @@
     "audit:types": "node scripts/audit-types.mjs",
     "doctor": "react-doctor",
     "qa:ui": "playwright test",
-    "capture:media": "playwright test --config=tools/marketing-capture/playwright.config.ts capture.spec.ts",
-    "capture:demo": "playwright test --config=tools/marketing-capture/playwright.config.ts demo.spec.ts",
-    "capture:encode": "node tools/marketing-capture/encode.mjs",
-    "capture:validate": "node tools/marketing-capture/validate.mjs",
-    "capture:all": "npm run capture:media && npm run capture:demo && npm run capture:encode && npm run capture:validate",
     "mcp:baseline": "tsx --tsconfig tsconfig.desktop.json core/mcp/harness/run-baseline.cts"
   },
   "dependencies": {
@@ -62,7 +57,7 @@
     "@cfworker/json-schema": "^4.1.4",
     "@dagrejs/dagre": "^3.1.3",
     "@floating-ui/react": "^0.27.20",
-    "@fontsource/inter": "^5.3.0",
+    "@fontsource-variable/dm-sans": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@grpc/grpc-js": "1.14.7",
     "@grpc/proto-loader": "^0.8.1",

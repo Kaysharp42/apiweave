@@ -1,7 +1,7 @@
 # APIWeave Design System
 
 > **Established:** 2026-02-09 (Phase 1)
-> **Updated:** 2026-11-09 (palette pointers to DESIGN.md for 1.0)
+> **Updated:** 2026-11-30 (new palette, DM Sans, materials, canvas accent swap)
 > **Component Library:** DaisyUI 5.x (Tailwind CSS plugin) + Custom Atoms/Molecules
 > **Architecture:** Atomic Design (atoms → molecules → organisms → layout → pages)
 > **Language:** TypeScript (strict mode)
@@ -44,20 +44,20 @@ values into components or into this file; use the token names below.
 
 | Family       | Tokens                                                                                                      | Notes                                                      |
 | ------------ | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Brand        | `primary`, `primary-hover`, `primary-light`, `primary-dark`, `on-primary`                                   | One ink-teal accent. See the note on `primary-dark` below. |
-| Surfaces     | `surface`, `surface-raised`, `surface-overlay`, `surface-sunken`                                            | Warm paper in light mode, zinc in dark mode.               |
+| Brand        | `primary`, `primary-light`, `on-primary` (+ `--aw-primary-hover`)                                           | Green in dark, burnt orange in light. Swapped out on the canvas. |
+| Selection    | `--aw-select`                                                                                               | Neutral ink for canvas selection, handles, focus, connection line. |
+| Surfaces     | `surface`, `surface-raised`, `surface-overlay`, `surface-sunken`                                            | Near-black cool in dark; grey ground with white panels in light. |
 | Text         | `text-primary`, `text-secondary`, `text-muted`                                                              | Each has a `-dark` counterpart for the `dark:` variant.    |
-| Borders      | `border`, `border-focus`                                                                                    | Hairline borders, not shadows, separate surfaces.          |
+| Borders      | `border`, `border-focus`                                                                                    | Hairlines are alphas of the tint.                          |
 | Status       | `status-success`, `status-error`, `status-warning`, `status-running`, `status-info`                         | Separate light and dark values.                            |
-| HTTP methods | `method-get`, `method-post`, `method-put`, `method-patch`, `method-delete`, `method-head`, `method-options` | Always paired with the uppercase method label.             |
+| HTTP methods | `method-get`, `method-post`, `method-put`, `method-patch`, `method-delete`, `method-head`, `method-options` | Theme-aware through `--aw-method-*`. Paired with the method label. |
 
-**`primary-light` vs `primary-dark`.** `primary-light` switches with the theme:
-a teal in light mode and the bright teal of `--aw-primary-light` in dark mode,
-so `text-primary dark:text-primary-light` is the pattern for accent text that
-must read on both surfaces. `primary-dark` is a fixed deep ink-teal that does
-**not** change in dark mode. It is for deep emphasis on light surfaces only.
-Never use it as a dark-mode text colour (`dark:text-primary-dark`) or on a dark
-surface: it is nearly invisible there.
+**Every brand utility follows the theme.** `--color-primary` is
+`var(--aw-primary)`, so `text-primary`, `bg-primary` and `bg-primary/10` read the
+accent at the element they paint. That is what lets `.react-flow` swap the
+accent for `--aw-select` (DESIGN.md §2, the No-Accent Canvas Rule): inside the
+canvas every accent consumer draws the neutral selection ink, and green is
+left meaning "passed". `status-hue.test.ts` guards the swap.
 
 `status-running` must stay off the outcome hues. It was briefly set to the success green — a run in flight and a run that passed being "the same story at different stages" — and the result was a node that sat there green-bordered with a green spinner, indistinguishable from a pass, then flipped to a red `400`. A status colour that has to be withdrawn was never reporting. `status-hue.test.ts` guards the invariant, not the hex.
 
@@ -65,12 +65,18 @@ surface: it is nearly invisible there.
 
 ## Typography
 
-One proportional family (Inter) plus JetBrains Mono for code — see DESIGN.md §3.
+One proportional family (DM Sans, variable, optical size pinned to 14) plus
+JetBrains Mono for code — see DESIGN.md §3. Both are bundled
+(`@fontsource-variable/dm-sans/opsz.css`, `@fontsource/jetbrains-mono`) and
+imported in `src/main.tsx`.
 
-| Role     | Font Family    | Weights       | Usage                                   |
-| -------- | -------------- | ------------- | --------------------------------------- |
-| **UI**   | Inter          | 400, 500, 600 | Body, headings, labels, buttons, inputs |
-| **Code** | JetBrains Mono | 400, 500, 600 | Code blocks, JSON, URLs, monospace      |
+| Role     | Font Family      | Weights       | Usage                                   |
+| -------- | ---------------- | ------------- | --------------------------------------- |
+| **UI**   | DM Sans Variable | 400, 500, 600 | Body, headings, labels, buttons, inputs |
+| **Code** | JetBrains Mono   | 400, 500, 600 | Code blocks, JSON, URLs, monospace      |
+
+The target scale is 11/12/13/15/22/30 (DESIGN.md §3); the steps below are what
+ESLint enforces until the primitives phase lands the 13px body.
 
 ### Size Scale
 
@@ -120,8 +126,8 @@ smallest size allowed anywhere in the app.**
 
 Two custom themes are defined in `src/index.css` with `@plugin "daisyui/theme"`:
 
-- `apiweave` (light): ink-teal primary on warm paper surfaces.
-- `apiweave-dark` (dark): bright teal primary on zinc surfaces.
+- `apiweave` (light): burnt-orange primary on a grey ground with white panels.
+- `apiweave-dark` (dark): green primary on near-black cool surfaces.
 
 Both take their values from the same tokens as the Tailwind colours; see
 [Color Tokens](#color-tokens) and DESIGN.md.
@@ -150,12 +156,18 @@ var(--aw-surface)           /* Page background */
 var(--aw-surface-raised)    /* Card/panel background */
 var(--aw-text-primary)      /* Main text color */
 var(--aw-border)            /* Default border color */
-var(--aw-primary)           /* Brand primary */
+var(--aw-primary)           /* Brand accent — the selection ink inside .react-flow */
+var(--aw-select)            /* Neutral selection ink */
 var(--aw-status-success)    /* Success state */
-var(--aw-transition-normal) /* 300ms ease-in-out */
-var(--aw-shadow-node)       /* Node drop shadow */
-var(--aw-radius-lg)         /* 0.25rem border radius */
+var(--aw-transition-normal) /* 180ms on --aw-ease-chrome */
+var(--aw-shadow-float)      /* The one floating-surface shadow */
+var(--aw-lit)               /* A panel's lit edge */
+var(--aw-well)              /* Recessed fill behind segmented controls, tabs, switches */
+var(--aw-inset)             /* A well's edge */
+var(--aw-radius-lg)         /* 10px — cards, menus, popovers */
 ```
+
+Chrome radius: `--aw-radius-sm` 3px, `-md` 6px, `-lg` 10px, `-xl` 14px.
 
 Node-layer only (see DESIGN.md §7):
 
@@ -176,6 +188,10 @@ These properties automatically switch values between light and dark themes.
 
 | Token                  | Usage                                                                |
 | ---------------------- | -------------------------------------------------------------------- |
+| `shadow-lit`           | A panel's lit edge (`--aw-lit`). Panels and cards at rest            |
+| `shadow-inset`         | A well's recessed edge (`--aw-inset`)                                |
+| `shadow-overlay`       | A control lifted under the pointer. Not a floating surface           |
+| `shadow-float`         | Menus, popovers, dialogs, toasts. `shadow-modal`/`-popover` alias it |
 | `shadow-node`          | Legacy node shadow — still used outside the node shell               |
 | `shadow-node-hover`    | Node hover state                                                     |
 | `shadow-node-selected` | Node selected ring                                                   |
@@ -184,7 +200,7 @@ These properties automatically switch values between light and dark themes.
 | `shadow-glow-error`    | Error state ring + halo (red). Persists until the node re-runs        |
 | `shadow-glow-warning`  | Warning / retry state ring + halo                                    |
 | `shadow-glow-success`  | Success ring + halo — only during the 600ms settle                   |
-| `shadow-glow-select`   | Selection ring (ink-teal). Composes with any state glow               |
+| `shadow-glow-select`   | Selection ring (neutral `--aw-select`). Composes with any state glow  |
 
 Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the palette stays single-sourced. They apply to non-idle or selected **nodes** only — never to chrome, never to an idle node. See DESIGN.md §7.
 
@@ -208,9 +224,10 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `--aw-dur-normal`        | 260ms — run strip enter, expand                                |
 | `--aw-dur-settle`        | 600ms — success glow fade-out                                  |
 | `--aw-dur-edge-fill`     | 700ms — edge traversal, source→target (see note below)         |
-| `--aw-transition-fast`   | 150ms — micro-interactions                                     |
-| `--aw-transition-normal` | 300ms — standard transitions                                   |
-| `--aw-transition-slow`   | 500ms — layout shifts                                          |
+| `--aw-ease-chrome`       | `cubic-bezier(0.2, 0.7, 0.2, 1)` — all chrome motion           |
+| `--aw-transition-fast`   | 120ms — hover, press, colour                                   |
+| `--aw-transition-normal` | 180ms — standard transitions                                   |
+| `--aw-transition-slow`   | 260ms — collapse/expand, layout shifts                         |
 
 `animate-pulse-border` is **retired.** It animated `border-color` in a loop, which forces a repaint per frame on every visible node. The running state is now a border color crossfade plus `animate-node-breathe` on a dedicated glow layer.
 
@@ -396,9 +413,8 @@ app/
 
 ## Full Redesign Contract
 
-> **Status:** Implemented. The tokens it describes are the ones in DESIGN.md and `src/styles/base.css`.
+> **Status:** Being rolled out in layers (2026-11-30). Palette, fonts, chrome motion, radius tokens and the canvas accent swap are landed; primitives, shell and type scale are in progress. DESIGN.md is the target.
 > **Scope:** Intent, rules, and constraints for the redesign.
-> **Date:** 2026-06-04
 
 This contract is the single source of truth for all redesign decisions. Any deviation requires explicit amendment.
 
@@ -406,9 +422,9 @@ This contract is the single source of truth for all redesign decisions. Any devi
 
 ### 1. Palette Intent
 
-- **Balanced light/dark mode** — both themes are first-class citizens. The app is NOT dark-only or OLED-only. Light mode is the default; dark mode is an equally polished alternative.
-- **Warm neutral surfaces** — warm paper tones in light mode and zinc neutrals in dark mode, to reduce eye strain in long sessions.
-- **Ink-teal primary** — a single deep teal accent in light mode and a bright teal in dark mode. The values are in DESIGN.md.
+- **Dark first, light complete** — dark is the default look; light is a full theme with its own accent, not an inversion.
+- **Near-black cool surfaces** in dark; a soft grey ground with white panels in light.
+- **One accent per theme** — green in dark, burnt orange in light. Never on the canvas, where `--aw-select` replaces it.
 - **Semantic status colors** — success, error, warning, running, and info must be distinguishable by users with color-vision deficiencies (never rely on hue alone).
 
 **Token rules:**
@@ -420,14 +436,13 @@ This contract is the single source of truth for all redesign decisions. Any devi
 
 ### 2. Typography
 
-- **Inter** — the one family for all UI and display text (body, headings, labels, buttons, inputs), bundled with the app.
+- **DM Sans** — the one family for all UI and display text (body, headings, labels, buttons, inputs), bundled with the app, optical size pinned to 14.
 - **JetBrains Mono** — the dedicated monospace font for code blocks, JSON, URLs, and any monospace context, also bundled.
-- **Size scale:** the four steps and the 11px floor in [Size Scale](#size-scale) above. Display and headline sizes are fluid (`clamp()`); see DESIGN.md §3.
+- **Size scale:** target 11/12/13/15/22/30 (DESIGN.md §3); currently enforced steps in [Size Scale](#size-scale) above. No uppercase, no positive tracking, `tabular-nums` on numbers.
 - **Weight scale:**
   - `regular`: 400
   - `medium`: 500
   - `semibold`: 600
-  - `bold`: 700
 - **Line-height scale:**
   - `tight`: 1.25 (headings, badges)
   - `normal`: 1.5 (body text)
@@ -435,8 +450,8 @@ This contract is the single source of truth for all redesign decisions. Any devi
 
 **Tailwind mapping:**
 
-- `font-sans` → Inter
-- `font-display` → Inter (unified with sans)
+- `font-sans` → DM Sans Variable
+- `font-display` → DM Sans Variable (unified with sans)
 - `font-mono` → JetBrains Mono
 
 ---
@@ -478,37 +493,33 @@ This contract is the single source of truth for all redesign decisions. Any devi
 
 ### 5. Elevation/Shadow Scale
 
-Shadows must be theme-aware (different opacity/multiplier for light vs. dark).
+Elevation is binary: on the page (lit edge) or floating (one shadow). Values are per theme in `src/styles/base.css`.
 
-| Level       | Light Mode                                                   | Dark Mode                                                   | Usage                            |
-| ----------- | ------------------------------------------------------------ | ----------------------------------------------------------- | -------------------------------- |
-| **Flat**    | none                                                         | none                                                        | Base surfaces, inactive nodes    |
-| **Raised**  | `0 1px 3px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04)`     | `0 1px 3px rgba(0,0,0,0.25), 0 1px 2px rgba(0,0,0,0.15)`    | Cards, panels, buttons           |
-| **Overlay** | `0 4px 6px rgba(0,0,0,0.06), 0 2px 4px rgba(0,0,0,0.04)`     | `0 4px 6px rgba(0,0,0,0.25), 0 2px 4px rgba(0,0,0,0.15)`    | Dropdowns, popovers, tooltips    |
-| **Modal**   | `0 10px 25px rgba(0,0,0,0.1), 0 8px 10px rgba(0,0,0,0.04)`   | `0 10px 25px rgba(0,0,0,0.35), 0 8px 10px rgba(0,0,0,0.2)`  | Modals, dialogs, slide panels    |
-| **Popover** | `0 20px 50px rgba(0,0,0,0.12), 0 12px 24px rgba(0,0,0,0.06)` | `0 20px 50px rgba(0,0,0,0.4), 0 12px 24px rgba(0,0,0,0.25)` | Context menus, floating palettes |
+| Level      | Token               | Usage                                         |
+| ---------- | ------------------- | --------------------------------------------- |
+| **Lit**    | `--aw-lit`          | Panels, cards, sidebar, secondary buttons     |
+| **Well**   | `--aw-well` + `--aw-inset` | Segmented controls, tab strips, switches, inputs |
+| **Lifted** | `--aw-shadow-overlay` | A control under the pointer                 |
+| **Float**  | `--aw-shadow-float` | Menus, popovers, dialogs, toasts              |
 
-**Token mapping:**
-
-- `shadow-node` → Raised level
-- `shadow-node-hover` → Overlay level
-- `shadow-node-selected` → 2px ring (not a shadow; uses primary color at 50% opacity)
+- `shadow-node-selected` → 2px ring in `--aw-select` (not a shadow).
+- No `backdrop-filter` anywhere.
 
 ---
 
 ### 6. Radius Scale
 
-**Chrome scale** — sharp, Swiss. Two separate things share these names, and they do not have the same values:
+**Chrome scale** — four values:
 
-| CSS property      | Value          | Consumed by                                    |
-| ----------------- | -------------- | ---------------------------------------------- |
-| `--aw-radius-sm`  | `0`            | Raw CSS — ReactFlow controls, minimap, focus rings |
-| `--aw-radius-md`  | 0.125rem (2px) | Raw CSS — `.aw-focus-ring`                     |
-| `--aw-radius-lg`  | 0.25rem (4px)  | Raw CSS                                        |
-| `--aw-radius-xl`  | 0.5rem (8px)   | Raw CSS                                        |
-| `--aw-radius-full`| 9999px         | Raw CSS                                        |
+| CSS property      | Value  | Consumed by                                    |
+| ----------------- | ------ | ---------------------------------------------- |
+| `--aw-radius-sm`  | 3px    | Chips, badges, keyboard hints; ReactFlow controls, minimap |
+| `--aw-radius-md`  | 6px    | Buttons, inputs, menu items, segments; `.aw-focus-ring` |
+| `--aw-radius-lg`  | 10px   | Cards, menus, popovers                         |
+| `--aw-radius-xl`  | 14px   | Panels, dialogs                                |
+| `--aw-radius-full`| 9999px | Pills, dots                                    |
 
-Tailwind's `rounded-xs` / `rounded-sm` / `rounded-md` / `rounded-lg` / `rounded-xl` classes are **not** wired to these properties — the `@theme` block in `src/index.css` adds the node family only, so the chrome classes keep Tailwind 4's stock scale (2px / 4px / 6px / 8px / 12px). Component markup uses the classes; raw CSS uses the properties.
+Tailwind's `rounded-*` classes are not yet wired to these properties; the primitives phase moves each component onto them explicitly rather than retargeting Tailwind's stock scale under 400 call sites.
 
 **Node scale** — the canvas only. A separate family, wired to Tailwind, so the chrome scale above never has to move:
 
@@ -520,7 +531,7 @@ Tailwind's `rounded-xs` / `rounded-sm` / `rounded-md` / `rounded-lg` / `rounded-
 | `rounded-node-chip`| `--aw-radius-node-chip`  | 6px    | Method pill, count badges, type chips       |
 | `rounded-node-rail`| `--aw-radius-node-rail`  | 9999px | Progress rail, status dot, midpoint circles |
 
-`--aw-radius-sm` stays `0`. The node family is additive and scoped by name; using `rounded-node*` outside `components/nodes/` or `components/atoms/flow/` is a doctrine violation. See DESIGN.md §7.
+The node family is additive and scoped by name; using `rounded-node*` outside `components/nodes/` or `components/atoms/flow/` is a doctrine violation. See DESIGN.md §7.
 
 ---
 
@@ -528,11 +539,11 @@ Tailwind's `rounded-xs` / `rounded-sm` / `rounded-md` / `rounded-lg` / `rounded-
 
 | Token    | Duration | Easing      | Usage                                                                   |
 | -------- | -------- | ----------- | ----------------------------------------------------------------------- |
-| `fast`   | 150ms    | ease-in-out | Micro-interactions: button hovers, icon swaps, focus shifts             |
-| `normal` | 300ms    | ease-in-out | Standard transitions: panel expand/collapse, tab switches, theme toggle |
-| `slow`   | 500ms    | ease-in-out | Layout shifts: sidebar collapse, modal enter/exit, slide panels         |
+| `fast`   | 120ms    | `--aw-ease-chrome` | Micro-interactions: button hovers, icon swaps, focus shifts      |
+| `normal` | 180ms    | `--aw-ease-chrome` | Standard transitions: tab switches, menus, theme toggle          |
+| `slow`   | 260ms    | `--aw-ease-chrome` | Layout shifts: sidebar collapse, card expand, dialog enter/exit  |
 
-- **All chrome transitions use `ease-in-out`** for consistency.
+- **All chrome transitions use one decelerating curve**, `cubic-bezier(0.2, 0.7, 0.2, 1)`.
 - **`prefers-reduced-motion` fallback:** when the user has requested reduced motion, ALL nonessential animations are disabled. Essential feedback (focus rings, status changes) remain instant (0ms). No animated skeletons, no pulsing borders, no entrance animations.
 
 #### Node layer motion
@@ -550,7 +561,7 @@ The canvas uses the four-step easing/duration set in the Animations table above 
 ### 8. Focus Ring Rules
 
 - **2px ring/outline** — all interactive elements (buttons, inputs, links, checkboxes, radio buttons, tabs, nodes) must show a visible focus indicator.
-- **Visible in both themes** — the ring is `--aw-primary`, which switches between the light and dark teal with the theme. The canonical classes are `focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)`; ESLint rejects the legacy `focus:ring-*` spelling.
+- **Visible in both themes** — the ring is `--aw-primary`, which follows the theme's accent in the chrome and is the neutral selection ink on the canvas. The canonical classes are `focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)`; ESLint rejects the legacy `focus:ring-*` spelling.
 - **Contrast requirements:** focus rings and non-text UI elements (icons, borders, checkboxes) must achieve at least **3:1** contrast against adjacent colors.
 - **`focus-visible` preferred over `focus`** — focus styles should only appear on keyboard navigation, not on mouse click.
 - **Outline offset:** 2px from the element edge.
@@ -569,7 +580,7 @@ The canvas uses the four-step easing/duration set in the Animations table above 
 - **Never color alone** — a status indicator that relies solely on hue fails WCAG 1.4.1 (Use of Color).
 - **Never motion alone, either** — a state that is only distinguishable while it is animating is not distinguishable in a screenshot, under `prefers-reduced-motion`, or by a user who looked away. This is why `running` is amber and `success` is green: they differ by hue in a still frame.
 - **One fact, one rendering.** Multi-channel means the status survives the loss of any one channel — not that it is drawn three separate times. On the node layer, a status badge *and* a colored dot *and* an icon is redundancy, not accessibility: a node renders one 16px status affordance, plus the border and glow that state implies. Elsewhere, `StatusBadge` remains the single renderer.
-- **HTTP methods** use distinct colors (the `method-*` tokens) plus uppercase text labels: GET green, POST blue, PUT amber, PATCH violet, DELETE red, HEAD teal, OPTIONS violet. The values are in DESIGN.md.
+- **HTTP methods** use distinct colors (the theme-aware `method-*` tokens) plus the method name: GET green, POST blue, PUT amber, PATCH violet, DELETE red, HEAD teal, OPTIONS violet. The values are in DESIGN.md.
 
 ---
 
@@ -592,7 +603,7 @@ The canvas uses the four-step easing/duration set in the Animations table above 
 
 For chrome (panels, cards, list rows, form fields):
 
-- **Selected state** — 2px ring using primary color at 50% opacity; background shift to `surface-overlay`; elevation bump to Overlay shadow level; optional icon color change to primary.
+- **Selected state** — a lit plate (`surface-raised` + `--aw-lit`) with ink text and an accent icon; no ring, no elevation change.
 - **Error state** — 2px ring using `status-error` at 50% opacity; background tint using `status-error` at 5–10% opacity; icon change to `XCircle` or `AlertTriangle`; text label includes the error message.
 - **Running state** — `status-running` border; icon shows `Loader2` with `animate-spin`; text label shows "Running…" or a progress indicator.
 

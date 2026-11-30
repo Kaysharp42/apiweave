@@ -153,11 +153,11 @@ After EVERY phase:
 
 ### Color Tokens
 
-The palette lives in **DESIGN.md** (front matter and §2): warm paper surfaces in light mode, zinc in dark mode, and one ink-teal accent. The values are the `--aw-*` custom properties in `src/styles/base.css`, mapped to Tailwind colours in the `@theme` block of `src/index.css`. Use the token classes (`bg-primary`, `bg-surface-raised`, `text-text-secondary`, `border-border`, `text-status-error`, …) and never copy hex values. For accent text that must read in both themes, use `text-primary dark:text-primary-light`; `primary-dark` is a fixed deep teal for light surfaces and is not a dark-mode text colour. `app/DESIGN_SYSTEM.md` lists the token families.
+The palette lives in **DESIGN.md** (front matter and §2): near-black cool surfaces in dark (the default), a grey ground with white panels in light, and one accent per theme — green in dark, burnt orange in light. The values are the `--aw-*` custom properties in `src/styles/base.css`, mapped to Tailwind colours in the `@theme` block of `src/index.css`. Use the token classes (`bg-primary`, `bg-surface-raised`, `text-text-secondary`, `border-border`, `text-status-error`, …) and never copy hex values. Every brand utility follows the theme. **The canvas has no accent:** `.react-flow` swaps `--aw-primary` for the neutral `--aw-select`, so green on the canvas only ever means "passed" — never style canvas selection or focus with a status colour. `app/DESIGN_SYSTEM.md` lists the token families.
 
 ### Typography
 
-- **UI**: Inter (`font-sans`) — all body text, labels, headings, inputs
+- **UI**: DM Sans Variable (`font-sans`, optical size pinned to 14) — all body text, labels, headings, inputs
 - **Code**: JetBrains Mono (`font-mono`) — code blocks, JSON, URLs
 - **Size floor**: 11px. `text-2xs` (11px) → `text-xs` (12px) → `text-sm` (14px) → `text-base` (16px). An arbitrary `text-[Npx]` fails lint. See DESIGN.md §3.
 

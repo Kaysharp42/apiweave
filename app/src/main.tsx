@@ -3,15 +3,12 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { UpdateStatusProvider } from "./contexts/UpdateStatusContext";
 import { TitleBar } from "./components/layout/TitleBar";
-// Bundled fonts: Inter for the UI and JetBrains Mono for code. Imported through
+// Bundled fonts: DM Sans for the UI and JetBrains Mono for code. Imported through
 // Vite rather than CSS @import so the font files are content-hashed and served
 // from app://local; the app makes no third-party font request on launch.
-import "@fontsource/inter/latin-300.css";
-import "@fontsource/inter/latin-400.css";
-import "@fontsource/inter/latin-500.css";
-import "@fontsource/inter/latin-600.css";
-import "@fontsource/inter/latin-700.css";
-import "@fontsource/inter/latin-800.css";
+// `opsz.css` is the variable face with both the weight and optical-size axes;
+// base.css pins the optical size (DESIGN.md §3).
+import "@fontsource-variable/dm-sans/opsz.css";
 import "@fontsource/jetbrains-mono/latin-400.css";
 import "@fontsource/jetbrains-mono/latin-500.css";
 import "@fontsource/jetbrains-mono/latin-600.css";

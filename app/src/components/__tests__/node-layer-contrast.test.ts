@@ -33,7 +33,8 @@ const FOREGROUND: Check[] = [
   { what: "error glyph + border", token: "aw-status-error", floor: 3 },
   { what: "warning glyph + border", token: "aw-status-warning", floor: 3 },
   { what: "assertion tile hue", token: "aw-status-info", floor: 3 },
-  { what: "focus ring / selection", token: "aw-primary", floor: 3 },
+  // The canvas swaps the accent for --aw-select (index.css `.react-flow`).
+  { what: "focus ring / selection", token: "aw-select", floor: 3 },
 ];
 
 describe("node layer contrast", () => {

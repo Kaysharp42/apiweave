@@ -19,24 +19,22 @@
      flip is this line plus the surfaces; nothing else has a twin to drift.
      Channels are space-separated because every consumer is `rgb(… / a)`:
      the legacy comma form `rgba(var(--x), .1)` cannot take a channel var. */
-  --aw-tint-rgb: 58 48 38; /* warm near-black — the ink side */
+  --aw-tint-rgb: 30 30 24; /* neutral near-black — the ink side */
 
-  /* The alphas the quiet roles are drawn at. Per theme, because they are what
-     pays for the warmth: a warm ink is lighter than zinc-950, so the same
-     alpha over a warm ground reads weaker. Light needs more of the tint to
-     hold its contrast floors; dark keeps the quieter values it already had. */
-  --aw-a-border: 0.1;
-  --aw-a-secondary: 0.78;
-  --aw-a-muted: 0.6;
+  /* The alphas the quiet roles are drawn at. Per theme: a dark ink over a
+     light ground needs more of itself to hold the contrast floors than a
+     luminous tint over a dark one. */
+  --aw-a-border: 0.13;
+  --aw-a-secondary: 0.82;
+  --aw-a-muted: 0.55;
 
   /* Surfaces — the one palette a theme still owns outright. Channels rather
      than hexes so Tailwind can still take an opacity modifier (bg-surface/90).
-     No light surface reaches 255: an app someone sits in front of all day
-     should not be the brightest thing the screen can do. */
-  --aw-surface-rgb: 251 248 243; /* #fbf8f3 — page   */
-  --aw-surface-raised-rgb: 253 251 247; /* #fdfbf7 — cards  */
-  --aw-surface-overlay-rgb: 243 239 231; /* #f3efe7 — hover  */
-  --aw-surface-sunken-rgb: 245 241 234; /* #f5f1ea — canvas */
+     Light: a soft grey ground with white panels on it (DESIGN.md §2). */
+  --aw-surface-rgb: 242 242 239; /* #f2f2ef — page   */
+  --aw-surface-raised-rgb: 255 255 255; /* #ffffff — panels */
+  --aw-surface-overlay-rgb: 236 236 232; /* #ecece8 — hover  */
+  --aw-surface-sunken-rgb: 242 242 239; /* #f2f2ef — canvas */
 
   /* Composed, for the stylesheets that want a colour and not channels. */
   --aw-surface: rgb(var(--aw-surface-rgb));
@@ -44,9 +42,9 @@
   --aw-surface-overlay: rgb(var(--aw-surface-overlay-rgb));
   --aw-surface-sunken: rgb(var(--aw-surface-sunken-rgb));
 
-  /* Text — strong ink is the tint at full strength, so it needs no per-theme
-     hex of its own; the quiet roles are alphas of the same tint. */
-  --aw-text-primary: rgb(var(--aw-tint-rgb));
+  /* Text — strong ink is its own value per theme, a touch more neutral than
+     the tint; the quiet roles are alphas of the tint. */
+  --aw-text-primary: #17181a;
   --aw-text-secondary: rgb(var(--aw-tint-rgb) / var(--aw-a-secondary));
   --aw-text-muted: rgb(var(--aw-tint-rgb) / var(--aw-a-muted));
 
@@ -54,7 +52,7 @@
      --aw-surface-overlay. Those two roles collided at #27272a in dark under
      the paired palettes, which is why a hover fill grew a visible edge. */
   --aw-border: rgb(var(--aw-tint-rgb) / var(--aw-a-border));
-  --aw-border-focus: #0d5c6e;
+  --aw-border-focus: #903e14;
 
   /* Scrollbars — the border tint at a weight that reads as a moving thumb.
      The 10% hairline alpha disappears here, so these are their own token
@@ -62,15 +60,24 @@
   --aw-scrollbar-thumb: rgb(var(--aw-tint-rgb) / 0.22);
   --aw-scrollbar-thumb-hover: rgb(var(--aw-tint-rgb) / 0.38);
 
-  /* Brand / Primary — single ink-teal accent */
-  --aw-primary: #0d5c6e;
-  --aw-primary-light: #0f766e;
-  --aw-primary-hover: #0b4a59;
+  /* Brand / Primary — one accent per theme: green in dark, burnt orange in
+     light (a green that reads as text on a light ground would be a different,
+     muddier green). The chrome accent only — the canvas swaps it for
+     --aw-select (index.css, `.react-flow`), so on the canvas green means
+     "passed" and nothing else. */
+  --aw-primary: #903e14;
+  --aw-primary-light: #903e14;
+  --aw-primary-hover: #7f3712;
   /* The foreground that sits on a primary fill: button labels, icon glyphs,
-     toggle thumbs. White on ink-teal reads 7.7:1; the dark theme's luminous
-     teal needs deep ink instead, so this is a per-theme value rather than a
+     toggle thumbs. White on the light accent; the dark theme's luminous green
+     needs deep ink instead, so this is a per-theme value rather than a
      `text-white` utility repeated at every call site. */
   --aw-on-primary: #ffffff;
+
+  /* Selection, focus and the live connection line on the canvas: a neutral,
+     high-contrast ink, never a hue — so a selected node can never be mistaken
+     for a passed one. Guarded by status-hue.test.ts. */
+  --aw-select: #45484e;
 
   /* Status colors — desaturated, used sparingly.
      Running is amber because it is the one state whose outcome is not known
@@ -84,18 +91,18 @@
      neither has to be withdrawn.
      Distinct from `warning` by hue (yellow vs orange) and, per the no-colour-only
      rule, by glyph: a spinner is not a warning triangle. */
-  --aw-status-success: #15803d;
-  --aw-status-error: #b91c1c;
-  --aw-status-warning: #b45309;
+  --aw-status-success: #16803c;
+  --aw-status-error: #c42b33;
+  --aw-status-warning: #8a5a00;
   --aw-status-running: #a16207;
-  --aw-status-info: #1d4ed8;
+  --aw-status-info: #0b6fa4;
 
-  /* HTTP method colors — desaturated */
-  --aw-method-get: #15803d;
-  --aw-method-post: #1d4ed8;
-  --aw-method-put: #b45309;
+  /* HTTP method colors — the status family, so GET reads as the same green */
+  --aw-method-get: #16803c;
+  --aw-method-post: #0b6fa4;
+  --aw-method-put: #8a5a00;
   --aw-method-patch: #6d28d9;
-  --aw-method-delete: #b91c1c;
+  --aw-method-delete: #c42b33;
   --aw-method-head: #0f766e;
   --aw-method-options: #6d28d9;
 
@@ -110,25 +117,39 @@
   --aw-nav-expanded: 146px;
   --aw-sidebar-width: 380px;
 
-  /* Transitions */
-  --aw-transition-fast: 150ms ease-in-out;
-  --aw-transition-normal: 300ms ease-in-out;
-  --aw-transition-slow: 500ms ease-in-out;
+  /* Transitions — chrome motion: three durations on one decelerating curve */
+  --aw-ease-chrome: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --aw-transition-fast: 120ms var(--aw-ease-chrome);
+  --aw-transition-normal: 180ms var(--aw-ease-chrome);
+  --aw-transition-slow: 260ms var(--aw-ease-chrome);
 
-  /* Shadows — Swiss minimalism: minimal, separation via borders */
-  --aw-shadow-node: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --aw-shadow-node-hover: 0 2px 4px rgba(0, 0, 0, 0.06);
-  --aw-shadow-node-selected: 0 0 0 2px var(--aw-primary);
+  /* Shadows. Panels are lit, not lifted: only floating things (menus,
+     popovers, dialogs, toasts) cast a shadow, and all of them cast the same
+     one. */
+  --aw-shadow-node: 0 1px 2px rgb(30 30 24 / 0.05);
+  --aw-shadow-node-hover: 0 2px 4px rgb(30 30 24 / 0.07);
+  --aw-shadow-node-selected: 0 0 0 2px var(--aw-select);
   --aw-shadow-raised: none;
-  --aw-shadow-overlay: 0 2px 8px rgba(0, 0, 0, 0.04);
-  --aw-shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.08);
-  --aw-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.1);
+  --aw-shadow-float: 0 18px 44px -14px rgb(30 30 24 / 0.28), 0 2px 6px rgb(30 30 24 / 0.08);
+  /* A control lifted under the pointer — not a floating surface. */
+  --aw-shadow-overlay: 0 1px 2px rgb(30 30 24 / 0.06);
+  --aw-shadow-modal: var(--aw-shadow-float);
+  --aw-shadow-popover: var(--aw-shadow-float);
 
-  /* Border radius — sharp (Swiss) */
-  --aw-radius-sm: 0;
-  --aw-radius-md: 0.125rem;
-  --aw-radius-lg: 0.25rem;
-  --aw-radius-xl: 0.5rem;
+  /* Materials — consumed by the primitives (DESIGN.md §4).
+     --aw-lit:   a panel's edge: a hairline ring plus a soft drop in light, an
+                 inset top highlight plus an inset ring in dark.
+     --aw-well:  the recessed fill behind a segmented control or a tab strip.
+     --aw-inset: the edge of a well. */
+  --aw-lit: 0 0 0 1px rgb(30 30 24 / 0.075), 0 1px 2px rgb(30 30 24 / 0.05);
+  --aw-well: rgb(30 30 24 / 0.045);
+  --aw-inset: inset 0 1px 2px rgb(30 30 24 / 0.1), inset 0 0 0 1px rgb(30 30 24 / 0.05);
+
+  /* Border radius — the chrome scale: chips, controls, cards, panels */
+  --aw-radius-sm: 3px;
+  --aw-radius-md: 6px;
+  --aw-radius-lg: 10px;
+  --aw-radius-xl: 14px;
   --aw-radius-full: 9999px;
 
   /* Focus ring */
@@ -178,7 +199,7 @@
     0 0 0 1px color-mix(in srgb, var(--aw-status-success) 75%, transparent),
     0 0 16px -8px color-mix(in srgb, var(--aw-status-success) 55%, transparent);
   --aw-glow-select: 0 0 0 2px
-    color-mix(in srgb, var(--aw-primary) 60%, transparent);
+    color-mix(in srgb, var(--aw-select) 60%, transparent);
 
   /* Node motion — the canvas uses this four-step set rather than the
      three ease-in-out chrome transitions above. */
@@ -204,55 +225,61 @@
    ────────────────────────────────────────────── */
 .dark,
 [data-theme="apiweave-dark"] {
-  --aw-tint-rgb: 250 250 250; /* the whole flip, one line */
+  --aw-tint-rgb: 214 228 240; /* a cool near-white — the whole flip, one line */
 
-  /* Dark is not warmed: the warmth answers an all-day white page, and a
-     near-black surface never had that problem. */
-  --aw-surface-rgb: 9 9 11;
-  --aw-surface-raised-rgb: 24 24 27;
-  --aw-surface-overlay-rgb: 39 39 42;
-  --aw-surface-sunken-rgb: 9 9 11; /* the canvas is already the darkest thing */
+  /* Near-black with a faint cool cast: the page, the panels on it, the
+     hover/floating step, and the canvas one step below the page. */
+  --aw-surface-rgb: 12 13 15;
+  --aw-surface-raised-rgb: 20 22 24;
+  --aw-surface-overlay-rgb: 27 30 33;
+  --aw-surface-sunken-rgb: 8 9 10;
 
   /* Quieter than light: a luminous tint on near-black does not need as much
      of itself to be read. Every colour role inherits from :root. */
-  --aw-a-secondary: 0.65;
-  --aw-a-muted: 0.45;
+  --aw-a-border: 0.11;
+  --aw-a-secondary: 0.75;
+  --aw-a-muted: 0.54;
 
-  --aw-border-focus: #2dd4bf;
+  --aw-text-primary: #eef0f2;
 
-  --aw-primary: #2dd4bf;
-  /* The dark accent is already the luminous teal, so the "light" emphasis role
-     is that same value rather than a dimmer twin: #0d5c6e read at 2.3:1 on
-     zinc-900, which is why every `dark:text-primary-light` (secondary button
-     labels, active nav items, links, focus outlines) failed AA. */
-  --aw-primary-light: #2dd4bf;
-  --aw-primary-hover: #5eead4;
-  --aw-on-primary: #0b3d49;
+  --aw-border-focus: #5dde89;
 
-  --aw-status-success: #4ade80;
-  --aw-status-error: #f87171;
-  --aw-status-warning: #fbbf24;
+  /* The dark accent is already luminous, so the "light" emphasis role is the
+     same value rather than a dimmer twin. */
+  --aw-primary: #5dde89;
+  --aw-primary-light: #5dde89;
+  --aw-primary-hover: #7de5a1;
+  --aw-on-primary: #07160e;
+
+  --aw-select: #d6e4f0;
+
+  /* Success is the accent's own green: in the chrome it is one colour; on the
+     canvas the accent is swapped out, so green is left meaning "passed". */
+  --aw-status-success: #5dde89;
+  --aw-status-error: #ff6b6b;
+  --aw-status-warning: #f2b84b;
   --aw-status-running: #facc15;
-  --aw-status-info: #3b82f6;
+  --aw-status-info: #67d8ff;
 
-  --aw-method-get: #4ade80;
-  --aw-method-post: #60a5fa;
-  --aw-method-put: #fbbf24;
+  --aw-method-get: #5dde89;
+  --aw-method-post: #67d8ff;
+  --aw-method-put: #f2b84b;
   --aw-method-patch: #a78bfa;
-  --aw-method-delete: #f87171;
+  --aw-method-delete: #ff6b6b;
   --aw-method-head: #2dd4bf;
   --aw-method-options: #a78bfa;
 
   --aw-branch-edge: #a78bfa;
   --aw-branch-label: #e9d5ff;
 
-  --aw-shadow-node: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --aw-shadow-node-hover: 0 2px 4px rgba(0, 0, 0, 0.5);
-  --aw-shadow-node-selected: 0 0 0 2px var(--aw-primary);
-  --aw-shadow-raised: none;
-  --aw-shadow-overlay: 0 2px 8px rgba(0, 0, 0, 0.4);
-  --aw-shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.5);
-  --aw-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.6);
+  --aw-shadow-node: 0 1px 2px rgb(0 0 0 / 0.4);
+  --aw-shadow-node-hover: 0 2px 4px rgb(0 0 0 / 0.5);
+  --aw-shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.4);
+  --aw-shadow-float: 0 18px 44px -14px rgb(0 0 0 / 0.7), 0 2px 6px rgb(0 0 0 / 0.3);
+
+  --aw-lit: inset 0 1px 0 rgb(255 255 255 / 0.065), inset 0 0 0 1px rgb(214 228 240 / 0.045);
+  --aw-well: rgb(0 0 0 / 0.26);
+  --aw-inset: inset 0 1px 2px rgb(0 0 0 / 0.45), 0 1px 0 rgb(255 255 255 / 0.035);
 
   /* ── Node layer, dark ────────────────────────
      Radius and motion tokens are theme-independent and inherit from
@@ -286,13 +313,15 @@
 /* Apply design system fonts */
 body {
   font-family:
-    "Inter",
+    "DM Sans Variable",
     system-ui,
     -apple-system,
-    BlinkMacSystemFont,
     "Segoe UI",
-    Roboto,
     sans-serif;
+  /* DM Sans has an optical-size axis; pinned to the text cut so 11px meta
+     and 22px titles share one drawing (DESIGN.md §3). No faux styles. */
+  font-variation-settings: "opsz" 14;
+  font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: var(--aw-surface);
@@ -319,7 +348,7 @@ button:not(:disabled),
   color: var(--aw-text-muted);
 }
 
-/* Headings use display font (Inter — single family, weight-driven hierarchy) */
+/* Headings use the same family — one family, weight-driven hierarchy */
 h1,
 h2,
 h3,
@@ -327,15 +356,16 @@ h4,
 h5,
 h6,
 .font-display {
-  font-family: "Inter", system-ui, sans-serif;
+  font-family: "DM Sans Variable", system-ui, sans-serif;
 }
 
-/* Code blocks use mono font */
+/* Code blocks use mono font. The optical-size pin is DM Sans's own axis. */
 code,
 pre,
 .font-mono,
 .monaco-editor {
-  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  font-variation-settings: normal;
 }
 
 /* Smooth transitions for theme switching */

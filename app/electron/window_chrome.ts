@@ -8,8 +8,8 @@ import type { WindowChromeState } from "@shared/types/WindowChromeState"
  * wrong colour while the window paints.
  */
 const WINDOW_COLORS = {
-  dark: { background: "#09090b", titleBar: "#18181b", symbols: "#fafafa" },
-  light: { background: "#fbf8f3", titleBar: "#fdfbf7", symbols: "#3a3026" },
+  dark: { background: "#0c0d0f", titleBar: "#141618", symbols: "#eef0f2" },
+  light: { background: "#f2f2ef", titleBar: "#ffffff", symbols: "#17181a" },
 } as const
 
 /**
@@ -19,8 +19,8 @@ const WINDOW_COLORS = {
  * over their colours instead. Change both together.
  */
 const BACKDROP = {
-  dark: { color: "#09090b", opacity: 0.8 },
-  light: { color: "#3a3026", opacity: 0.4 },
+  dark: { color: "#0c0d0f", opacity: 0.8 },
+  light: { color: "#17181a", opacity: 0.4 },
 } as const
 
 /** `h-header` in index.css — the native overlay is exactly as tall as the bar it covers. */

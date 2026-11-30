@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { contrast, isDeclared, tokenColor } from "./themeTokens";
+import { contrast, isDeclared, over, tokenColor } from "./themeTokens";
 
 /**
  * WCAG contrast for every text role against every surface, in both themes.
@@ -116,6 +116,27 @@ describe("theme contrast", () => {
       tokenColor("aw-status-error", "light"),
     );
   });
+});
+
+describe("accent text on its own tint", () => {
+  // Badges, chips, active tabs and their hover states draw `text-primary` on a
+  // `bg-primary/10`, `/15` or `/20` wash of the same accent. That pair is darker
+  // than any bare surface, so an accent that clears 4.5:1 on the surfaces can
+  // still fail here — axe caught exactly that on the environments "Active" badge.
+  for (const theme of ["light", "dark"] as const) {
+    describe(theme, () => {
+      for (const surface of SURFACES) {
+        for (const wash of [0.1, 0.15, 0.2]) {
+          it(`accent on a ${wash * 100}% accent wash over ${surface.what} clears 4.5:1`, () => {
+            const accent = tokenColor("aw-primary", theme);
+            const ground = over({ ...accent, a: wash }, tokenColor(surface.token, theme));
+            const ratio = contrast(accent, ground);
+            expect(ratio, `${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+          });
+        }
+      }
+    });
+  }
 });
 
 describe("primary fill", () => {

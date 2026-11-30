@@ -77,29 +77,29 @@
   prefersdark: false;
   color-scheme: light;
 
-  --color-primary: #0d5c6e;
+  --color-primary: #903e14;
   --color-primary-content: #ffffff;
-  --color-secondary: #0f766e;
+  --color-secondary: #7f3712;
   --color-secondary-content: #ffffff;
-  --color-accent: #0d5c6e;
+  --color-accent: #903e14;
   --color-accent-content: #ffffff;
-  --color-neutral: #18181b;
-  --color-neutral-content: #fafafa;
-  --color-base-100: #fbf8f3;
-  --color-base-200: #f3efe7;
-  --color-base-300: #eae7e2;
-  --color-base-content: #3a3026;
-  --color-info: #1d4ed8;
+  --color-neutral: #17181a;
+  --color-neutral-content: #eef0f2;
+  --color-base-100: #f2f2ef;
+  --color-base-200: #ffffff;
+  --color-base-300: #ecece8;
+  --color-base-content: #17181a;
+  --color-info: #0b6fa4;
   --color-info-content: #ffffff;
-  --color-success: #15803d;
+  --color-success: #16803c;
   --color-success-content: #ffffff;
-  --color-warning: #b45309;
+  --color-warning: #8a5a00;
   --color-warning-content: #ffffff;
-  --color-error: #b91c1c;
+  --color-error: #c42b33;
   --color-error-content: #ffffff;
-  --radius-selector: 0.5rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.5rem;
+  --radius-selector: 10px;
+  --radius-field: 6px;
+  --radius-box: 10px;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -113,29 +113,29 @@
   prefersdark: false;
   color-scheme: dark;
 
-  --color-primary: #2dd4bf;
-  --color-primary-content: #042f2e;
-  --color-secondary: #0d5c6e;
-  --color-secondary-content: #fafafa;
-  --color-accent: #2dd4bf;
-  --color-accent-content: #042f2e;
-  --color-neutral: #27272a;
-  --color-neutral-content: #fafafa;
-  --color-base-100: #09090b;
-  --color-base-200: #18181b;
-  --color-base-300: #27272a;
-  --color-base-content: #fafafa;
-  --color-info: #3b82f6;
-  --color-info-content: #ffffff;
-  --color-success: #4ade80;
-  --color-success-content: #052e16;
-  --color-warning: #fbbf24;
-  --color-warning-content: #1c1917;
-  --color-error: #f87171;
-  --color-error-content: #450a0a;
-  --radius-selector: 0.5rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.5rem;
+  --color-primary: #5dde89;
+  --color-primary-content: #07160e;
+  --color-secondary: #7de5a1;
+  --color-secondary-content: #07160e;
+  --color-accent: #5dde89;
+  --color-accent-content: #07160e;
+  --color-neutral: #1b1e21;
+  --color-neutral-content: #eef0f2;
+  --color-base-100: #0c0d0f;
+  --color-base-200: #141618;
+  --color-base-300: #1b1e21;
+  --color-base-content: #eef0f2;
+  --color-info: #67d8ff;
+  --color-info-content: #04141c;
+  --color-success: #5dde89;
+  --color-success-content: #07160e;
+  --color-warning: #f2b84b;
+  --color-warning-content: #1c1405;
+  --color-error: #ff6b6b;
+  --color-error-content: #2a0707;
+  --radius-selector: 10px;
+  --radius-field: 6px;
+  --radius-box: 10px;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -146,8 +146,9 @@
 /*
   Tailwind 4 theme. `inline` makes each utility carry its own value rather than
   referring to the emitted `--color-*` variable — daisyUI themes also define
-  `--color-primary` on `:root`, and inlining is what keeps `text-primary` on the
-  static ink-teal palette instead of inheriting daisyUI's dark accent.
+  `--color-primary` on `:root`, and inlining is what makes `text-primary` read
+  `--aw-primary` at the element it paints. That is what lets the canvas swap
+  the accent out (see `.react-flow` below).
 */
 @theme inline {
   /* Named widths/heights — Tailwind 4 reads each of these namespaces directly. */
@@ -175,10 +176,8 @@
     transparent)`. A `rgb(...)` string that Tailwind cannot parse would make it
     drop the modified utility altogether, silently.
   */
-  --color-primary: #0d5c6e;
+  --color-primary: var(--aw-primary);
   --color-primary-light: var(--aw-primary-light);
-  --color-primary-dark: #0b3d49;
-  --color-primary-hover: #0b4a59;
   --color-on-primary: var(--aw-on-primary);
 
   --color-surface: rgb(var(--aw-surface-rgb));
@@ -218,19 +217,17 @@
   --color-status-running: var(--aw-status-running);
   --color-status-info: var(--aw-status-info);
 
-  --color-method-get: #15803d;
-  --color-method-post: #1d4ed8;
-  --color-method-put: #b45309;
-  --color-method-patch: #6d28d9;
-  --color-method-delete: #b91c1c;
-  --color-method-head: #0f766e;
-  --color-method-options: #6d28d9;
+  --color-method-get: var(--aw-method-get);
+  --color-method-post: var(--aw-method-post);
+  --color-method-put: var(--aw-method-put);
+  --color-method-patch: var(--aw-method-patch);
+  --color-method-delete: var(--aw-method-delete);
+  --color-method-head: var(--aw-method-head);
+  --color-method-options: var(--aw-method-options);
 
-  --font-sans:
-    Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    sans-serif;
-  --font-display: Inter, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  --font-sans: "DM Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "DM Sans Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
 
   /*
     Type scale. `2xs` is the floor: nothing in the app is smaller than 11px.
@@ -247,13 +244,16 @@
   --radius-node-chip: var(--aw-radius-node-chip);
   --radius-node-rail: var(--aw-radius-node-rail);
 
-  --shadow-node: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-node-hover: 0 2px 4px rgba(0, 0, 0, 0.06);
-  --shadow-node-selected: 0 0 0 2px var(--aw-primary);
-  --shadow-raised: none;
-  --shadow-overlay: 0 2px 8px rgba(0, 0, 0, 0.04);
-  --shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.08);
-  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.1);
+  --shadow-node: var(--aw-shadow-node);
+  --shadow-node-hover: var(--aw-shadow-node-hover);
+  --shadow-node-selected: var(--aw-shadow-node-selected);
+  --shadow-raised: var(--aw-shadow-raised);
+  --shadow-overlay: var(--aw-shadow-overlay);
+  --shadow-modal: var(--aw-shadow-modal);
+  --shadow-popover: var(--aw-shadow-popover);
+  --shadow-float: var(--aw-shadow-float);
+  --shadow-lit: var(--aw-lit);
+  --shadow-inset: var(--aw-inset);
   --shadow-node-raised: var(--aw-shadow-node-raised);
   --shadow-glow-running: var(--aw-glow-running);
   --shadow-glow-error: var(--aw-glow-error);
@@ -362,6 +362,17 @@
 .react-flow {
   /* The attribution's painted plate — see the attribution rule below. */
   --xy-attribution-background-color: transparent;
+
+  /* No accent on the canvas. Green is the chrome's accent and also "passed";
+     on the canvas only the second meaning may exist, so everything that would
+     paint the accent here — selection box, handles on approach, the live
+     connection line, focus outlines, links and primary buttons inside nodes —
+     paints the neutral selection ink instead. Every consumer reads
+     `var(--aw-primary)` (or a utility that inlines it) at the element, so this
+     one swap reaches all of them. Guarded by status-hue.test.ts. */
+  --aw-primary: var(--aw-select);
+  --aw-primary-light: var(--aw-select);
+  --aw-primary-hover: var(--aw-select);
 }
 
 /* ──────────────────────────────────────────────
