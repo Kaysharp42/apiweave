@@ -67,8 +67,15 @@ See the [CI guide](https://github.com/Kaysharp42/apiweave/blob/main/docs/guides/
 `,
 )
 
-const npm = process.platform === "win32" ? "npm.cmd" : "npm"
-const packed = execFileSync(npm, ["pack", "--pack-destination", path.join(appDir, "dist")], {
+// Run the npm that launched this script through Node itself. Spawning
+// `npm.cmd` directly is refused on Windows (EINVAL) since Node's .cmd/.bat
+// hardening, and a shell would split the destination path at its spaces.
+const npmCli = process.env.npm_execpath
+if (!npmCli) {
+  console.error("run this through `npm run build:cli:package`")
+  process.exit(1)
+}
+const packed = execFileSync(process.execPath, [npmCli, "pack", "--pack-destination", path.join(appDir, "dist")], {
   cwd: packageDir,
   encoding: "utf8",
 })
