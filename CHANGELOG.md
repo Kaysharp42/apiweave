@@ -16,14 +16,18 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **A run that would send a missing value is stopped first.** Before a
   workflow run, a project run or an agent's `browser_inspect` starts,
   APIWeave checks every `{{env.NAME}}` and `{{secrets.NAME}}` it would read,
-  in the workflow and every workflow it calls. If any is not set or is empty,
-  nothing is sent and a dialog lists each one, whether it is unset or empty,
-  the steps that read it, and where to fix it: an environment variable opens
-  its environment's editor, and a secret is saved right from the dialog. An
-  agent's refused run shows you the same dialog, and the agent gets an error
-  naming what is missing. It can set an environment variable but never a
-  secret. Agents can ask the same question without running, with the new
-  `runs_checkInputs` tool. See
+  in the workflow and every workflow it calls. If an environment variable is
+  not defined (or is null), or a secret has no value or an empty one, nothing
+  is sent and a dialog lists each one, whether it is unset or empty, the steps
+  that read it, and where to fix it: an environment variable opens its
+  environment's editor, and a secret is saved right from the dialog. An
+  environment variable set to an empty string is sent as written, so it does
+  not stop a run. An agent's refused run shows you the same dialog, at most
+  once every 30 seconds for the same workflow or project, and the agent gets
+  an error naming what is missing. It can set an environment variable but
+  never a secret. Agents can ask the same question without running, with the
+  new `runs_checkInputs` tool. A run that names an environment that does not
+  exist is refused as not found. See
   [MCP Integration](docs/features/mcp-integration.md).
 
 ### Fixed

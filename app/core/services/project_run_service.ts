@@ -21,7 +21,7 @@ export class ProjectRunService {
 
   /**
    * Starts the run and returns at once with it `running`; progress arrives through the runner's `onChange`.
-   * Refused before anything is sent when any workflow it would run reads a value that is not set or empty.
+   * Refused before anything is sent when any workflow it would run reads an environment variable that is not set, or a secret that is not set or is empty.
    */
   async start(workspaceId: string, projectId: string, environmentId: string | null, agent?: string): Promise<ProjectRun> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)

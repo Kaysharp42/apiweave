@@ -12,20 +12,33 @@ export const RunInputUseSchema = z
 
 /**
  * A `{{env.NAME}}` or `{{secrets.NAME}}` a run would read without a usable
- * value: `unset` when nothing defines it, `empty` when what defines it is
- * blank. `storedIn` is the scope an empty secret was found in — the one to
- * give it a value in — and null otherwise. Names only: a check never returns
- * a value.
+ * value. An environment variable is only ever `unset` — not defined, or null —
+ * because the runner sends any other value, `""` included, as written. A
+ * secret is `unset` when no scope holds it and `empty` when the one that wins
+ * holds blank text; `storedIn` is the scope an empty secret was found in — the
+ * one to give it a value in — and null otherwise. Names only: a check never
+ * returns a value.
  */
-export const MissingRunInputSchema = z
-  .object({
-    kind: z.enum(["env", "secret"]),
-    name: z.string().min(1),
-    reason: z.enum(["unset", "empty"]),
-    storedIn: z.enum(["environment", "workspace"]).nullable(),
-    usedBy: z.array(RunInputUseSchema),
-  })
-  .strict()
+export const MissingRunInputSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("env"),
+      name: z.string().min(1),
+      reason: z.literal("unset"),
+      storedIn: z.null(),
+      usedBy: z.array(RunInputUseSchema),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("secret"),
+      name: z.string().min(1),
+      reason: z.enum(["unset", "empty"]),
+      storedIn: z.enum(["environment", "workspace"]).nullable(),
+      usedBy: z.array(RunInputUseSchema),
+    })
+    .strict(),
+])
 
 /**
  * What a run of a workflow would read that has no value, found before

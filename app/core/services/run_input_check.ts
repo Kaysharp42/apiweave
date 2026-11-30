@@ -18,6 +18,19 @@ export type SecretState =
   | { readonly state: "empty"; readonly storedIn: "environment" | "workspace" }
   | { readonly state: "set" }
 
+/**
+ * A secret's state from what resolving it down the chain found. A blank value
+ * is empty only when a scope holds it; a name with no value is unset.
+ */
+export function secretStateOf(resolved: {
+  readonly plaintext: string | null
+  readonly scopeType: "environment" | "workspace" | null
+}): SecretState {
+  if (resolved.plaintext === null) return { state: "unset" }
+  if (resolved.plaintext.trim() === "" && resolved.scopeType !== null) return { state: "empty", storedIn: resolved.scopeType }
+  return { state: "set" }
+}
+
 /** Where a check reads from. Nothing here hands a secret's value out of main. */
 export interface RunInputSources {
   readonly workflows: { getByIdInWorkspace(workflowId: string, workspaceId: string): Workflow | undefined }
@@ -37,11 +50,6 @@ export interface RunInputSources {
  */
 const REFERENCE_RE = /\{\{\s*(env|secrets)\.([^{}]*?)\s*\}\}/g
 const SECRET_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
-
-/** A value that would go out as nothing: null, or text that is only whitespace. */
-export function isBlank(value: JsonValue | undefined): boolean {
-  return value === null || (typeof value === "string" && value.trim() === "")
-}
 
 /**
  * What a run would read that has no usable value, found before anything is sent.
@@ -69,8 +77,12 @@ export class RunInputChecker {
     const missing: MissingRunInput[] = []
     for (const [key, usedBy] of collectReferences(workflow, workspaceId, this.sources.workflows)) {
       const [kind, name] = splitKey(key)
-      const gap = kind === "env" ? envGap(variables, name) : secretGap(await this.sources.secretState(name, chain))
-      if (gap !== undefined) missing.push({ kind, name, ...gap, usedBy })
+      if (kind === "env") {
+        if (envMissing(variables, name)) missing.push({ kind, name, reason: "unset", storedIn: null, usedBy })
+      } else {
+        const gap = secretGap(await this.sources.secretState(name, chain))
+        if (gap !== undefined) missing.push({ kind, name, ...gap, usedBy })
+      }
     }
     missing.sort((left, right) => (left.kind === right.kind ? left.name.localeCompare(right.name) : left.kind === "env" ? -1 : 1))
 
@@ -83,22 +95,32 @@ export class RunInputChecker {
     }
   }
 
+  /**
+   * The environment the run would use, or undefined when it runs with none.
+   * One that does not exist, or is in another workspace, fails the check the
+   * way the run itself would fail, rather than reading as "no environment".
+   */
   private environmentFor(workspaceId: string, workflow: Workflow, selectedEnvironmentId: string | null | undefined): Environment | undefined {
     const environmentId = selectedEnvironmentId === undefined ? workflow.selectedEnvironmentId ?? null : selectedEnvironmentId
-    const found = environmentId === null ? undefined : this.sources.environments.getById(environmentId)
-    // An environment from another workspace is one this run cannot use.
-    return found !== undefined && found.workspaceId === workspaceId ? found : undefined
+    if (environmentId === null) return undefined
+    const found = this.sources.environments.getById(environmentId)
+    if (found === undefined || found.workspaceId !== workspaceId) throw new NotFoundError(`environment ${environmentId} not found`)
+    return found
   }
 }
 
-type Gap = Pick<MissingRunInput, "reason" | "storedIn">
+type SecretGap = Pick<Extract<MissingRunInput, { kind: "secret" }>, "reason" | "storedIn">
 
-function envGap(variables: Record<string, JsonValue>, name: string): Gap | undefined {
-  if (!Object.hasOwn(variables, name)) return { reason: "unset", storedIn: null }
-  return isBlank(variables[name]) ? { reason: "empty", storedIn: null } : undefined
+/**
+ * Missing only when the runner could not substitute it: no such variable, or
+ * one that is null. Any other value — `""` and whitespace included — is sent
+ * as written, so it counts as set.
+ */
+function envMissing(variables: Record<string, JsonValue>, name: string): boolean {
+  return !Object.hasOwn(variables, name) || variables[name] === null
 }
 
-function secretGap(secret: SecretState): Gap | undefined {
+function secretGap(secret: SecretState): SecretGap | undefined {
   if (secret.state === "unset") return { reason: "unset", storedIn: null }
   return secret.state === "empty" ? { reason: "empty", storedIn: secret.storedIn } : undefined
 }
@@ -172,7 +194,7 @@ function splitKey(key: string): [MissingRunInput["kind"], string] {
  */
 export function describeMissingRunInputs(refusal: RunInputsRefusal): string {
   const what = refusal.target.kind === "project" ? `Project '${refusal.target.name}' not started` : "Run not started"
-  const parts = [`${what}: it reads environment variables or secrets that are not set or are empty. Nothing was sent.`]
+  const parts = [`${what}: it reads environment variables that are not set, or secrets that are not set or are empty. Nothing was sent.`]
   for (const check of refusal.checks) {
     const env = check.missing.filter((item) => item.kind === "env")
     const secrets = check.missing.filter((item) => item.kind === "secret")
@@ -181,7 +203,7 @@ export function describeMissingRunInputs(refusal: RunInputsRefusal): string {
       parts.push(
         check.environment === null
           ? `${where}environment variables ${list(env, "env")} need an environment, and this run has none.`
-          : `${where}environment variables ${list(env, "env")} are not set or are empty in environment '${check.environment.name}' (${check.environment.environmentId}).`,
+          : `${where}environment variables ${list(env, "env")} are not set (missing, or null) in environment '${check.environment.name}' (${check.environment.environmentId}).`,
       )
     }
     if (secrets.length > 0) {
