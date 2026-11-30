@@ -29,6 +29,63 @@ project adheres to [Semantic Versioning](https://semver.org/).
   new `runs_checkInputs` tool. A run that names an environment that does not
   exist is refused as not found. See
   [MCP Integration](docs/features/mcp-integration.md).
+- **Browser steps check their own work.** A `select` step reads the native
+  `<select>` back and fails if the page changed it back. `expect-value` takes
+  `match` like the other checks. A locator that finds several elements names
+  the candidates in its error, and a click blocked by another element hints at
+  a hidden input. A step's evidence says when the page was still changing.
+- **A `fill` step's evidence records what was typed.** A value from a secret,
+  or typed into a password field, reads `<SECRET>`.
+- **Agents can read a run's final variables.** `runs_get` with
+  `variables: true` returns the variables a finished run ended with — output
+  mappings, `aw.variables.set` and extractor values — masked like every read
+  and capped at 8 KiB, naming any that did not fit.
+- **Easier follow-up reads for agents.** A page from `browser_inspect` stays
+  readable by its `runId` for 10 minutes after its last read, so another scope
+  or byte window costs no second run or approval, and `scope: "auto"` notes
+  content outside the main landmark. `workflows_debugContext` accepts a
+  `runId` alone. A node config key that belongs elsewhere (`description`,
+  `position`, `label`, `parentId`) is refused with a hint saying where it
+  goes.
+
+### Changed
+
+- **Workflow writes refuse broken edges.** Creating, updating or patching a
+  workflow over MCP rejects an edge with a missing endpoint, a repeated edge
+  id or the same connection as another edge, and names it. An edge to a
+  missing node used to be dropped silently while the write still listed it as
+  touched, and a duplicate edge ran its target once per copy, at the same
+  time. A new `duplicate_edge` diagnostic reports graphs that already hold
+  one. Saving from the canvas checks only the edges it adds or changes, so an
+  edge already stored never blocks a save; importing a repository and Git sync
+  still accept such graphs and diagnose them.
+- **Call Workflow passes data as typed, and fails where it breaks.** An input
+  mapping whose placeholder does not resolve in the calling workflow now fails
+  the Call Workflow step with a message naming it, instead of handing the
+  called workflow the literal `{{…}}` text. A mapping that is exactly one
+  placeholder keeps its type, so an object, array, number or boolean reaches
+  the called workflow as one: a script there that called `JSON.parse` on such
+  a value must use it directly. Indexes such as `{{variables.items[0]}}` now
+  resolve in `variables`, `env` and `data` everywhere.
+- **Run history keeps addresses as visited; reports withhold them.** A page
+  address or request URL is stored with its path, query and fragment, losing
+  only embedded `user:password@`, and the run's own secret values read
+  `<SECRET>` wherever they appear. A value a server puts in an address, such
+  as a sign-in code or a signed link, is therefore stored as it was. Over MCP,
+  secret-named and credential-looking query parameters are withheld in every
+  address field and the fragment is dropped. JUnit and HTML report files,
+  which leave the app, withhold every query and fragment.
+- **Agent defaults and guides.** `secrets_list` defaults to the workspace
+  scope. Diagnosis no longer warns about variables a script sets with
+  `aw.variables.set` or that a calling workflow passes in. A masked variable
+  read through a path is refused when a run is resumed. The MCP guide covers
+  `guides_get`, filing workflows in projects, waiting on runs, shared logins
+  and refused saves.
+
+### Removed
+
+- **A project's `projectId` field.** It was never used; `projects_create` and
+  `projects_update` now reject it.
 
 ### Fixed
 
@@ -45,6 +102,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
   between server-streaming and another call type could turn two edges to the
   same step into the same connection, which every save then refused. The
   duplicate is dropped and the branch keeps one edge.
+- **An open workflow no longer saves when nothing changed.** Autosave counted
+  what the canvas only displays — branch counts, run status — as a change, so
+  an open workflow kept bumping its revision under an agent editing it. It now skips a
+  save equal to the stored copy, and extractor names are no longer written
+  into the workflow's variables.
 
 ## [1.2.0] — 2026-11-25
 
