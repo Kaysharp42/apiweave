@@ -1,5 +1,6 @@
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { GrpcCallType } from "../types/GrpcCallType";
+import { hasDuplicateConnection } from "./canvasConnections";
 
 /**
  * Rewrite a gRPC node's outgoing edges when its call type changes, so the
@@ -16,9 +17,16 @@ import type { GrpcCallType } from "../types/GrpcCallType";
  * named handles become unnamed again, because that node has one unnamed output.
  *
  * Edge ids are deliberately untouched: they are opaque identity (run state and
- * revisions key on them), not a second encoding of the handle, and rebuilding
- * them from their endpoints would hand two parallel edges that both become
- * `ready` the same id.
+ * revisions key on them), not a second encoding of the handle.
+ *
+ * Rewriting can fold two edges into one connection: `ready` and `complete` to
+ * the same target both become unnamed, and an unnamed edge becomes `ready`
+ * beside an existing `ready` edge to that target. A graph write refuses two
+ * edges with the same connection (they would run the target twice), so a
+ * rewritten edge that lands on a connection the node already has is dropped.
+ * An edge this rewrite did not touch is always kept, and so is the first
+ * rewritten edge for a connection, so the branch survives under an id it
+ * already had.
  *
  * Returns `edges` itself when nothing changed, so a save that only edited an
  * address or a header does not touch canvas state.
@@ -28,21 +36,33 @@ export function reconcileGrpcStreamEdges(
   nodeId: string,
   callType: GrpcCallType,
 ): CanvasEdge[] {
-  let changed = false;
-  const next = edges.map((edge) => {
-    if (edge.source !== nodeId) return edge;
+  const rewritten = new Map<CanvasEdge, CanvasEdge>();
+  for (const edge of edges) {
+    if (edge.source !== nodeId) continue;
     const handle = edge.sourceHandle ?? null;
     if (callType === "server-streaming") {
       // "" is how the analyzer spells "no handle"; ReactFlow's own edges use null.
-      if (handle !== null && handle !== "") return edge;
-      changed = true;
-      return { ...edge, sourceHandle: "ready" };
+      if (handle === null || handle === "") {
+        rewritten.set(edge, { ...edge, sourceHandle: "ready" });
+      }
+    } else if (handle === "ready" || handle === "complete") {
+      rewritten.set(edge, { ...edge, sourceHandle: null });
     }
-    if (handle !== "ready" && handle !== "complete") return edge;
-    changed = true;
-    return { ...edge, sourceHandle: null };
-  });
-  return changed ? next : edges;
+  }
+  if (rewritten.size === 0) return edges;
+
+  const kept = edges.filter((edge) => !rewritten.has(edge));
+  const next: CanvasEdge[] = [];
+  for (const edge of edges) {
+    const replacement = rewritten.get(edge);
+    if (replacement === undefined) {
+      next.push(edge);
+    } else if (!hasDuplicateConnection(kept, replacement)) {
+      kept.push(replacement);
+      next.push(replacement);
+    }
+  }
+  return next;
 }
 
 /**

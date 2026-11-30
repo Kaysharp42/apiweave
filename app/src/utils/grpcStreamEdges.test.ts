@@ -57,6 +57,48 @@ describe("reconcileGrpcStreamEdges", () => {
     expect(next[4]?.sourceHandle).toBe("ready");
   });
 
+  it("drops a ready/complete pair to one target down to one unnamed edge when the call becomes unary", () => {
+    const edges = [
+      edge("e1", GRPC, "end-1", "ready"),
+      edge("e2", GRPC, "end-1", "complete"),
+      edge("e3", GRPC, "end-2", "complete"),
+    ];
+
+    const next = reconcileGrpcStreamEdges(edges, GRPC, "unary");
+
+    expect(next.map((e) => [e.id, e.target, e.sourceHandle])).toEqual([
+      ["e1", "end-1", null],
+      ["e3", "end-2", null],
+    ]);
+  });
+
+  it("keeps the existing ready edge when an unnamed edge to the same target would become ready", () => {
+    const edges = [
+      edge("e1", GRPC, "end-1", null),
+      edge("e2", GRPC, "end-1", "ready"),
+      edge("e3", GRPC, "end-1", "complete"),
+    ];
+
+    const next = reconcileGrpcStreamEdges(edges, GRPC, "server-streaming");
+
+    // e1 is dropped even though it comes first: e2 already is that connection.
+    expect(next.map((e) => [e.id, e.sourceHandle])).toEqual([
+      ["e2", "ready"],
+      ["e3", "complete"],
+    ]);
+  });
+
+  it("does not merge edges that reach the same target through different input handles", () => {
+    const edges: CanvasEdge[] = [
+      { ...edge("e1", GRPC, "merge-1", "ready"), targetHandle: "branch-1" },
+      { ...edge("e2", GRPC, "merge-1", "complete"), targetHandle: "branch-2" },
+    ];
+
+    const next = reconcileGrpcStreamEdges(edges, GRPC, "unary");
+
+    expect(next.map((e) => e.id)).toEqual(["e1", "e2"]);
+  });
+
   it("returns the same array when the edges already match the call type", () => {
     const unnamed: CanvasEdge[] = [
       edge("e1", GRPC, "end-1", null),
