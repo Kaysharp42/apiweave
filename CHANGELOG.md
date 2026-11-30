@@ -37,6 +37,14 @@ project adheres to [Semantic Versioning](https://semver.org/).
   `10.0.0.5:443` with `UNAVAILABLE`, because the gRPC library sent the IP as
   the TLS server name, which those Node.js versions refuse. The upstream fix is
   applied until the library releases it.
+- **A node whose id starts with `prev` is read by its id.** `{{preview.…}}` or
+  `{{prevalidate.…}}` was taken for `{{prev.…}}` and resolved to nothing, in
+  request text, a For Each's items and a Call Workflow's input mapping. Only
+  `{{prev}}`, `{{prev.…}}` and `{{prev[…]}}` now mean the previous node.
+- **Changing a gRPC node's call type no longer breaks saving.** Switching
+  between server-streaming and another call type could turn two edges to the
+  same step into the same connection, which every save then refused. The
+  duplicate is dropped and the branch keeps one edge.
 
 ## [1.2.0] — 2026-11-25
 
