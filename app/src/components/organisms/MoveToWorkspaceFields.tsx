@@ -43,7 +43,7 @@ export function MoveToWorkspaceFields({
 }: MoveToWorkspaceFieldsProps) {
   if (isLoadingWorkspaces) {
     return (
-      <div className="flex items-center gap-2 py-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+      <div className="flex items-center gap-2 py-2 text-xs text-text-secondary">
         <Spinner size="xs" /> Loading workspaces…
       </div>
     );
@@ -51,7 +51,7 @@ export function MoveToWorkspaceFields({
 
   if (candidates.length === 0) {
     return (
-      <p className="text-body text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary">
         There is no other workspace to move this {itemKind} into. Create one
         first from the workspace switcher.
       </p>

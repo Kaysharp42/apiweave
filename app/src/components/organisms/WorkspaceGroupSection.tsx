@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { ChevronRight, Layers } from "lucide-react";
-import { Badge } from "../atoms/Badge";
+import { Layers } from "lucide-react";
+import { Card } from "../molecules/Card";
 import { EmptyState } from "../molecules/EmptyState";
 
 interface WorkspaceGroupSectionProps {
@@ -15,10 +15,11 @@ interface WorkspaceGroupSectionProps {
 }
 
 /**
- * The collapsible per-workspace section both settings lists render.
+ * The per-workspace card both workspace-settings pages render.
  *
- * `<details>` does the collapsing. It is open by default and remembers nothing,
- * which is right for a list this short and saves an accordion's worth of state.
+ * One card per workspace, not a `<details>` group: the active workspace's card
+ * opens because it is the one the user can act on, and every other workspace
+ * stays collapsed so a long list of names cannot bury it.
  */
 export function WorkspaceGroupSection({
   workspaceId,
@@ -28,33 +29,21 @@ export function WorkspaceGroupSection({
   children,
 }: WorkspaceGroupSectionProps) {
   return (
-    <details
+    <Card
       key={workspaceId}
-      open
-      className="group/ws rounded-sm border border-border dark:border-border-dark"
+      title={name}
+      description={
+        <>
+          {isActive ? "Active · editable here" : "Copy or move only"}
+          {summaryEnd !== undefined && <> · {summaryEnd}</>}
+        </>
+      }
+      collapsible
+      defaultExpanded={isActive}
+      flush
     >
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 rounded-sm bg-surface-overlay dark:bg-surface-dark-overlay">
-        <ChevronRight
-          className="w-4 h-4 shrink-0 text-text-muted transition-transform group-open/ws:rotate-90"
-          aria-hidden="true"
-        />
-        <span className="text-body font-semibold text-text-primary dark:text-text-primary-dark truncate">
-          {name}
-        </span>
-        {isActive && (
-          <Badge variant="primary" size="xs">
-            Active
-          </Badge>
-        )}
-        {summaryEnd && (
-          <span className="ml-auto text-xs text-text-secondary dark:text-text-secondary-dark">
-            {summaryEnd}
-          </span>
-        )}
-      </summary>
-
-      <div className="p-3">{children}</div>
-    </details>
+      {children}
+    </Card>
   );
 }
 
@@ -77,7 +66,7 @@ interface WorkspaceGroupListProps {
 }
 
 /**
- * The list every workspace-settings page renders: one collapsible section per
+ * The list every workspace-settings page renders: one collapsible card per
  * workspace, or the no-workspaces prompt when there is nothing to group yet.
  */
 export function WorkspaceGroupList({
@@ -88,7 +77,7 @@ export function WorkspaceGroupList({
   if (groups.length === 0) {
     return (
       <EmptyState
-        icon={<Layers className="w-12 h-12 text-text-muted" strokeWidth={1.5} />}
+        icon={<Layers className="h-8 w-8 text-text-muted" strokeWidth={1.5} />}
         title="No workspaces"
         description={emptyDescription}
       />
@@ -96,7 +85,7 @@ export function WorkspaceGroupList({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {groups.map((group) => (
         <WorkspaceGroupSection
           key={group.workspaceId}

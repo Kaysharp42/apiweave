@@ -158,17 +158,17 @@ export function MoveToWorkspaceDialog({
 /** The "what you lose" block. Split out to keep the dialog body readable. */
 function MoveWarnings({ warnings }: { readonly warnings: readonly string[] }) {
   return (
-    <div className="rounded-xs border border-status-warning/40 bg-status-warning/10 p-3">
+    <div className="rounded-(--aw-radius-md) border border-status-warning/40 bg-status-warning/10 p-3">
       <div className="flex items-center gap-2">
         <AlertTriangle
-          className="h-3.5 w-3.5 shrink-0 text-status-warning dark:text-(--aw-status-warning)"
+          className="h-3.5 w-3.5 shrink-0 text-status-warning"
           aria-hidden="true"
         />
-        <span className="text-xs font-semibold text-text-primary dark:text-text-primary-dark">
+        <span className="text-xs font-semibold text-text-primary">
           This move cannot be undone by moving it back
         </span>
       </div>
-      <ul className="mt-2 list-disc space-y-1 pl-8 text-xs text-text-secondary dark:text-text-secondary-dark">
+      <ul className="mt-2 list-disc space-y-1 pl-8 text-xs text-text-secondary">
         {warnings.map((warning) => (
           <li key={warning}>{warning}</li>
         ))}
