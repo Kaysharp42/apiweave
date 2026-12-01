@@ -2,7 +2,7 @@
 
 > **Branch:** `Kaysharp42/UI-rework` (app). Website work happens in the private
 > `apiweave-cloud` repo, on a fresh branch off its `origin/main`.
-> **Last updated:** 2026-12-01, end of Phase 3.
+> **Last updated:** 2026-12-01, end of Phase 1b.
 > **Research reports:** [`docs/plans/ui-rework/`](ui-rework/) (index below).
 
 This is the handoff document. Everything needed to continue on another machine
@@ -69,10 +69,10 @@ Later decisions (answered by the owner on 2026-12-01):
 | R | Research: OpenMouse app + website, APIWeave app + website, impact analysis | ✅ done — reports 01–06 |
 | 0 | Doctrine: `DESIGN.md`, `PRODUCT.md`, `app/DESIGN_SYSTEM.md`, `apiweave-context.md`, guard tests | ✅ done |
 | 1 | Tokens + fonts (values only, no component edits) | ✅ done |
-| 1b | Themes ×7 + pre-paint theme init | ⏭ **next** (why: §6 Phase 1b) |
+| 1b | Themes ×7 + pre-paint theme init | ✅ done |
 | 2 | Core primitives (~25 components) + 13px type scale | ✅ done |
 | 3 | Shell: 248/68 sidebar, no top bar, floating status bar, toasts, ASCII field | ✅ done (manual window testing on the three OSes outstanding) |
-| 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ☐ after 1b |
+| 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ⏭ **next** |
 | 5 | Node layer materials (owner: yes) | ☐ |
 | W1–W3 | Website rework | ☐ |
 | V | Video + stills rework | ☐ (app Phases 2–3 are done, so it can start; the default theme stays `system`, so footage can pick either light or dark) |
@@ -200,15 +200,17 @@ Open follow-ups (from the Phase 3 reviews; none blocks Phase 1b):
 - [ ] **ASCII field:** sweep travel/direction and sizing from the host's width are author choices; confirm with the owner. `AsciiField.tsx` hard-codes the font family string (`"JetBrains Mono", ui-monospace, monospace`) instead of reading the mono token.
 - [ ] **Dead tokens:** `--aw-header-height` (48px) in `base.css` has no reader since `MainHeader` went; `--aw-nav-collapsed` / `--aw-nav-expanded` mirror `SidebarWidths` but nothing reads them. Remove, or make the sidebar read them. The old list pane's widths are dead too: `--aw-sidebar-width` (`base.css`), `--width-sidebar-default` and `--max-width-sidebar` (`index.css`).
 
-### Phase 1b — themes ×7 + pre-paint
+### Phase 1b — themes ×7 + pre-paint ✅
 
-Next. It can run before or after Phase 4, and should go first: it is small and self-contained (`base.css` blocks, the theme preference, `index.html` pre-paint, `window_chrome.ts`), and Phase 4 restyles the settings pages that hold the theme picker and sweeps `dark:` utilities. With all seven themes in place first, Phase 4 can check each page against every theme once rather than again later. The default-theme decision (§3) also belongs here.
+Done in `e16f9780`, `405af8d8` and `3cfa0a65`. Default stays `system` (owner, §3).
 
-- [ ] Add `[data-interface-theme="oled|mono|catppuccin-frappe|catppuccin-macchiato|catppuccin-mocha"]` blocks to `base.css` that re-declare the same `--aw-*` names (values: `01-design-tokens.md` theme tables). Check each against the contrast floors (adjust accents the way light's was adjusted).
-- [ ] Theme preference: extend `ThemePreference` (`system | light | dark | oled | mono | catppuccin-*`), `useThemePreference.ts`, the Canvas settings UI, and the sidebar footer's theme button (`SidebarFooter.tsx`), which today only flips light ↔ dark. `.dark` stays on for every non-light theme. `AsciiField` re-reads the accent only when `class`, `data-theme` or `style` on `<html>` changes (`THEME_ATTRIBUTES`): add `data-interface-theme` there, or switching between two dark themes leaves the field in the old accent.
-- [ ] Pre-paint: a tiny inline script in `app/index.html` that reads the stored preference and sets the class/attribute before first paint (no flash). Mirror native chrome colours per theme in `window_chrome.ts`.
-- [ ] Extend `themeTokens.ts` + `theme-contrast.test.ts` to sweep every theme.
-- [x] Owner decision: default theme stays `system` (§3).
+- [x] Five `[data-interface-theme=…]` blocks in `base.css` after `.dark` (oled, mono, catppuccin-frappe, -macchiato, -mocha), same `--aw-*` names, `.dark` kept on. Dark's materials now read `--aw-shade-rgb` / `--aw-surface-float-rgb`, so a theme declares only a palette; dark and light compute to the same values as before (151 variables diffed). Contrast changes, lightness only: frappe accent `#ca9ee6`→`#dfc5f0`, frappe error `#e78284`→`#e88a8c`, macchiato accent `#c6a0f6`→`#cdacf7`; mocha `running` `#facc15` (its spec yellow is also its warning). Per-theme neutral `--aw-select`. Catppuccin: page = base, panels = mantle (as the spec maps it), floats = the overlay step (`405af8d8`; mantle made menus vanish into the sidebar, surface-0 fails 4.5:1).
+- [x] daisyUI's `--color-*` follow the theme tokens on `:root[data-interface-theme]` (otherwise `checkbox-primary`, the JSON viewer and `*-warning` utilities showed dark's colours).
+- [x] `ThemePreference` = `system | light | dark | oled | mono | catppuccin-*` (`shared/types/ThemeId.ts`, `shared/constants/themeIds.ts`); Canvas settings picker through `ButtonSelect`; sidebar footer `ThemeMenu` (a Headless UI RadioGroup of all eight in a popover). `AsciiField` watches `data-interface-theme`.
+- [x] Pre-paint: an inline classic script in `app/index.html`, its sha256 in the CSP (`electron/web_security.ts`, no `unsafe-inline`); a test recomputes the hash and checks the script lists every theme id. `window_chrome.ts` mirrors each theme's ground, panel and ink (tied to `base.css` by a test); main stores the last resolved theme (`window.theme` in `app_settings`) and opens the next window in it.
+- [x] `themeTokens.ts` resolves each theme's cascade; contrast, node-layer and status-hue sweeps run over every theme; a guard keeps floats above panels in every dark-family theme.
+
+Left for Phase 4: Monaco editors use stock `vs-dark` in every dark-family theme (neutral grey blocks in Catppuccin/OLED) — build an editor theme from the tokens (`HTTPRequestConfigPanel.tsx`, `MergeCompare.tsx`, `GraphqlBodyEditor.tsx`, …). Inside a float, `hover:bg-surface-overlay` (e.g. `SearchInput.tsx`) no longer shows, since float = overlay in every dark-family theme — use `bg-surface-hover`. With `system`, an OS light/dark flip while the app is closed shows the old window colour until the renderer's first chrome update.
 
 ### Phase 4 — pages + long tail
 
