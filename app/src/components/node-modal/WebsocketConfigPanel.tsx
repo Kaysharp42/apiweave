@@ -1,15 +1,26 @@
 import { useEffect, useState } from "react";
-import { Cable, MessageSquare, Settings, SlidersHorizontal } from "lucide-react";
+import {
+  Cable,
+  MessageSquare,
+  Settings,
+  SlidersHorizontal,
+} from "lucide-react";
 import { Input } from "../atoms/Input";
 import { TemplateInput } from "../molecules/TemplateAutocomplete";
 import { Button } from "../atoms/Button";
-import { Toggle } from "../atoms/Toggle";
+import ButtonSelect from "../ButtonSelect";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
 import { KeyValueEditor } from "../molecules/KeyValueEditor";
+import { Notice } from "../molecules/Notice";
 import { StreamFinishConditionsEditor } from "../molecules/StreamFinishConditionsEditor";
-import ButtonSelect from "../ButtonSelect";
-import type { KeyValuePair, NodeModalWebsocketConfig, SelectOption, WebsocketConfigPanelProps } from "../../types";
+import { SwitchRow } from "../molecules/SwitchRow";
+import type {
+  KeyValuePair,
+  NodeModalWebsocketConfig,
+  SelectOption,
+  WebsocketConfigPanelProps,
+} from "../../types";
 
 function createCardIcon(Icon: typeof Cable) {
   return function CardIcon({ className }: { className?: string | undefined }) {
@@ -25,7 +36,9 @@ const MessageCardIcon = createCardIcon(MessageSquare);
 type WebsocketMessage = NodeModalWebsocketConfig["messages"][number];
 
 // fallow-ignore-next-line complexity -- each fallback is an independent persisted WebSocket setting; a generic defaults layer would hide the panel's complete configuration shape.
-function defaultConfig(config: Partial<NodeModalWebsocketConfig>): NodeModalWebsocketConfig {
+function defaultConfig(
+  config: Partial<NodeModalWebsocketConfig>,
+): NodeModalWebsocketConfig {
   return {
     url: config.url ?? "",
     queryParams: config.queryParams ?? [],
@@ -52,8 +65,22 @@ function nonNegativeInteger(value: string, fallback: number): number {
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-function numberInput(min: number, max: number, value: number, onChange: (value: string) => void) {
-  return <Input type="number" min={min} max={max} value={value} onChange={(event) => onChange(event.target.value)} className="max-w-40 font-mono" />;
+function numberInput(
+  min: number,
+  max: number,
+  value: number,
+  onChange: (value: string) => void,
+) {
+  return (
+    <Input
+      type="number"
+      min={min}
+      max={max}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className="max-w-40 font-mono"
+    />
+  );
 }
 
 const MESSAGE_TYPE_OPTIONS: SelectOption[] = [
@@ -77,8 +104,14 @@ function extractorsFromPairs(pairs: KeyValuePair[]): Record<string, string> {
   );
 }
 
-export function WebsocketConfigPanel({ initialConfig, workingDataRef, activeTab }: WebsocketConfigPanelProps) {
-  const [config, setConfig] = useState<NodeModalWebsocketConfig>(() => defaultConfig(initialConfig));
+export function WebsocketConfigPanel({
+  initialConfig,
+  workingDataRef,
+  activeTab,
+}: WebsocketConfigPanelProps) {
+  const [config, setConfig] = useState<NodeModalWebsocketConfig>(() =>
+    defaultConfig(initialConfig),
+  );
   const [extractorRows, setExtractorRows] = useState<KeyValuePair[]>(() =>
     extractorPairs(initialConfig.extractors ?? {}),
   );
@@ -97,23 +130,48 @@ export function WebsocketConfigPanel({ initialConfig, workingDataRef, activeTab 
   if (activeTab === "endpoint") {
     return (
       <div className="space-y-4">
-        <Card title="WebSocket endpoint" icon={CableCardIcon}>
+        <Card title="WebSocket endpoint" icon={CableCardIcon} headingLevel={3}>
           <div className="space-y-4">
-            <FormField label="WebSocket URL" hint="ws:// or wss://. Supports variables and secrets.">
-              <TemplateInput value={config.url} onValueChange={(url) => updateConfig({ url })} placeholder="wss://{{env.HOST}}/socket" className="font-mono" />
+            <FormField
+              label="WebSocket URL"
+              hint="ws:// or wss://. Supports variables and secrets."
+            >
+              <TemplateInput
+                value={config.url}
+                onValueChange={(url) => updateConfig({ url })}
+                placeholder="wss://{{env.HOST}}/socket"
+                className="font-mono"
+              />
             </FormField>
-            <FormField label="Subprotocols" hint="Optional, comma-separated. Each is requested in the handshake.">
+            <FormField
+              label="Subprotocols"
+              hint="Optional, comma-separated. Each is requested in the handshake."
+            >
               <Input
                 value={config.subprotocols.join(", ")}
-                onChange={(event) => updateConfig({ subprotocols: event.target.value.split(",").map((value) => value.trim()).filter(Boolean) })}
+                onChange={(event) =>
+                  updateConfig({
+                    subprotocols: event.target.value
+                      .split(",")
+                      .map((value) => value.trim())
+                      .filter(Boolean),
+                  })
+                }
                 placeholder="graphql-transport-ws"
                 className="font-mono"
               />
             </FormField>
           </div>
         </Card>
-        <Card title="Query parameters" icon={SlidersCardIcon}>
-          <KeyValueEditor pairs={config.queryParams} onChange={(queryParams) => updateConfig({ queryParams: queryParams as KeyValuePair[] })} keyPlaceholder="topic" valuePlaceholder="orders" />
+        <Card title="Query parameters" icon={SlidersCardIcon} headingLevel={3}>
+          <KeyValueEditor
+            pairs={config.queryParams}
+            onChange={(queryParams) =>
+              updateConfig({ queryParams: queryParams as KeyValuePair[] })
+            }
+            keyPlaceholder="topic"
+            valuePlaceholder="orders"
+          />
         </Card>
       </div>
     );
@@ -121,9 +179,19 @@ export function WebsocketConfigPanel({ initialConfig, workingDataRef, activeTab 
 
   if (activeTab === "headers") {
     return (
-      <Card title="Handshake headers" icon={SlidersCardIcon}>
-        <FormField label="Headers" hint="Use Authorization and {{secrets.NAME}} references for authenticated sockets.">
-          <KeyValueEditor pairs={config.headers} onChange={(headers) => updateConfig({ headers: headers as KeyValuePair[] })} keyPlaceholder="Authorization" valuePlaceholder="Bearer {{secrets.API_TOKEN}}" />
+      <Card title="Handshake headers" icon={SlidersCardIcon} headingLevel={3}>
+        <FormField
+          label="Headers"
+          hint="Use Authorization and {{secrets.NAME}} references for authenticated sockets."
+        >
+          <KeyValueEditor
+            pairs={config.headers}
+            onChange={(headers) =>
+              updateConfig({ headers: headers as KeyValuePair[] })
+            }
+            keyPlaceholder="Authorization"
+            valuePlaceholder="Bearer {{secrets.API_TOKEN}}"
+          />
         </FormField>
       </Card>
     );
@@ -131,25 +199,50 @@ export function WebsocketConfigPanel({ initialConfig, workingDataRef, activeTab 
 
   if (activeTab === "messages") {
     const updateMessage = (index: number, patch: Partial<WebsocketMessage>) => {
-      updateConfig({ messages: config.messages.map((message, currentIndex) => currentIndex === index ? { ...message, ...patch } : message) });
+      updateConfig({
+        messages: config.messages.map((message, currentIndex) =>
+          currentIndex === index ? { ...message, ...patch } : message,
+        ),
+      });
     };
     const removeMessage = (index: number) => {
-      updateConfig({ messages: config.messages.filter((_, currentIndex) => currentIndex !== index) });
+      updateConfig({
+        messages: config.messages.filter(
+          (_, currentIndex) => currentIndex !== index,
+        ),
+      });
     };
     return (
-      <Card title="Outbound messages" icon={MessageCardIcon}>
+      <Card title="Outbound messages" icon={MessageCardIcon} headingLevel={3}>
         <div className="space-y-4">
-          <div className="rounded-xs border border-status-info/30 bg-status-info/10 p-3 text-body text-status-info dark:border-(--aw-status-info)/30 dark:bg-(--aw-status-info)/10 dark:text-(--aw-status-info)">
-            Messages are sent in order once the connection is open. A binary message sends the base64 <code className="font-mono">data</code>.
-          </div>
+          <Notice tone="info">
+            Messages are sent in order once the connection is open. A binary
+            message sends the base64 <code className="font-mono">data</code>.
+          </Notice>
           {config.messages.map((message, index) => (
-            <div key={index} className="space-y-3 rounded-xs border border-border bg-surface-overlay p-3 dark:border-border-dark dark:bg-surface-dark-overlay">
+            <div
+              key={index}
+              className="space-y-3 rounded-(--aw-radius-md) bg-well p-3 shadow-inset"
+            >
               <FormField label="Data">
-                <TemplateInput value={message.data} onValueChange={(data) => updateMessage(index, { data })} placeholder='{"action":"subscribe"}' className="font-mono" />
+                <TemplateInput
+                  value={message.data}
+                  onValueChange={(data) => updateMessage(index, { data })}
+                  placeholder='{"action":"subscribe"}'
+                  className="font-mono"
+                />
               </FormField>
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField label="Type">
-                  <ButtonSelect options={MESSAGE_TYPE_OPTIONS} value={message.type} onChange={(type) => updateMessage(index, { type: type as "text" | "binary" })} buttonClass="font-mono" />
+                  <ButtonSelect
+                    label="Type"
+                    options={MESSAGE_TYPE_OPTIONS}
+                    value={message.type}
+                    onChange={(type) =>
+                      updateMessage(index, { type: type as "text" | "binary" })
+                    }
+                    buttonClass="font-mono"
+                  />
                 </FormField>
                 <FormField label="Delay before send (ms)" hint="Optional.">
                   <Input
@@ -160,11 +253,18 @@ export function WebsocketConfigPanel({ initialConfig, workingDataRef, activeTab 
                     onChange={(event) => {
                       const parsed = Number.parseInt(event.target.value, 10);
                       updateConfig({
-                        messages: config.messages.map((current, currentIndex) => {
-                          if (currentIndex !== index) return current;
-                          const withoutDelay: WebsocketMessage = { data: current.data, type: current.type };
-                          return Number.isInteger(parsed) && parsed >= 0 ? { ...withoutDelay, delayMs: parsed } : withoutDelay;
-                        }),
+                        messages: config.messages.map(
+                          (current, currentIndex) => {
+                            if (currentIndex !== index) return current;
+                            const withoutDelay: WebsocketMessage = {
+                              data: current.data,
+                              type: current.type,
+                            };
+                            return Number.isInteger(parsed) && parsed >= 0
+                              ? { ...withoutDelay, delayMs: parsed }
+                              : withoutDelay;
+                          },
+                        ),
                       });
                     }}
                     placeholder="0"
@@ -172,10 +272,25 @@ export function WebsocketConfigPanel({ initialConfig, workingDataRef, activeTab 
                   />
                 </FormField>
               </div>
-              <Button variant="ghost" intent="error" size="xs" onClick={() => removeMessage(index)}>Remove message</Button>
+              <Button
+                variant="ghost"
+                intent="error"
+                size="xs"
+                onClick={() => removeMessage(index)}
+              >
+                Remove message
+              </Button>
             </div>
           ))}
-          <Button variant="secondary" size="sm" onClick={() => updateConfig({ messages: [...config.messages, emptyMessage()] })}>Add message</Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              updateConfig({ messages: [...config.messages, emptyMessage()] })
+            }
+          >
+            Add message
+          </Button>
         </div>
       </Card>
     );
@@ -183,39 +298,82 @@ export function WebsocketConfigPanel({ initialConfig, workingDataRef, activeTab 
 
   if (activeTab === "finish") {
     return (
-      <Card title="Finish trigger" icon={SettingsCardIcon}>
+      <Card title="Finish trigger" icon={SettingsCardIcon} headingLevel={3}>
         <StreamFinishConditionsEditor
           conditions={config.finishConditions}
           onChange={(finishConditions) => updateConfig({ finishConditions })}
-          hint={<>The connection closes when every rule matches the same message. Use <code className="font-mono">data.status</code> for JSON message data, or <code className="font-mono">data</code> and <code className="font-mono">type</code> for the raw message.</>}
+          hint={
+            <>
+              The connection closes when every rule matches the same message.
+              Use <code className="font-mono">data.status</code> for JSON
+              message data, or <code className="font-mono">data</code> and{" "}
+              <code className="font-mono">type</code> for the raw message.
+            </>
+          }
         />
       </Card>
     );
   }
 
   return (
-    <Card title="Stream limits" icon={SettingsCardIcon}>
-      <div className="space-y-4">
-        <FormField label="Timeout (seconds)" hint="Set to 0 to wait until a finish trigger matches. A finish rule is required when timeout is 0.">
-          {numberInput(0, 300, config.timeout, (value) => updateConfig({ timeout: nonNegativeInteger(value, config.timeout) }))}
-        </FormField>
-        <FormField label="Messages to collect" hint="The connection closes as soon as this many incoming messages arrive.">
-          {numberInput(1, 100, config.maxMessages, (value) => updateConfig({ maxMessages: positiveInteger(value, config.maxMessages) }))}
-        </FormField>
-        <Toggle label="Verify TLS certificates" checked={config.sslVerify} onChange={(event) => updateConfig({ sslVerify: event.target.checked })} />
-        <Toggle label="Continue if socket test fails" checked={config.continueOnFail} onChange={(event) => updateConfig({ continueOnFail: event.target.checked })} />
-        <FormField label="Extract variables" hint="Map a variable name to a path such as response.body.messages[0].data.">
-          <KeyValueEditor
-            pairs={extractorRows}
-            onChange={(pairs) => {
-              setExtractorRows(pairs);
-              updateConfig({ extractors: extractorsFromPairs(pairs) });
-            }}
-            keyPlaceholder="messagePayload"
-            valuePlaceholder="response.body.messages[0].data"
+    <div className="space-y-4">
+      <Card title="Stream limits" icon={SettingsCardIcon} headingLevel={3}>
+        <div className="space-y-4">
+          <FormField
+            label="Timeout (seconds)"
+            hint="Set to 0 to wait until a finish trigger matches. A finish rule is required when timeout is 0."
+          >
+            {numberInput(0, 300, config.timeout, (value) =>
+              updateConfig({
+                timeout: nonNegativeInteger(value, config.timeout),
+              }),
+            )}
+          </FormField>
+          <FormField
+            label="Messages to collect"
+            hint="The connection closes as soon as this many incoming messages arrive."
+          >
+            {numberInput(1, 100, config.maxMessages, (value) =>
+              updateConfig({
+                maxMessages: positiveInteger(value, config.maxMessages),
+              }),
+            )}
+          </FormField>
+          <FormField
+            label="Extract variables"
+            hint="Map a variable name to a path such as response.body.messages[0].data."
+          >
+            <KeyValueEditor
+              pairs={extractorRows}
+              onChange={(pairs) => {
+                setExtractorRows(pairs);
+                updateConfig({ extractors: extractorsFromPairs(pairs) });
+              }}
+              keyPlaceholder="messagePayload"
+              valuePlaceholder="response.body.messages[0].data"
+            />
+          </FormField>
+        </div>
+      </Card>
+      <Card
+        title="Stream behavior"
+        icon={SettingsCardIcon}
+        flush
+        headingLevel={3}
+      >
+        <div className="divide-y divide-border">
+          <SwitchRow
+            title="Verify TLS certificates"
+            checked={config.sslVerify}
+            onChange={(next) => updateConfig({ sslVerify: next })}
           />
-        </FormField>
-      </div>
-    </Card>
+          <SwitchRow
+            title="Continue if socket test fails"
+            checked={config.continueOnFail}
+            onChange={(next) => updateConfig({ continueOnFail: next })}
+          />
+        </div>
+      </Card>
+    </div>
   );
 }

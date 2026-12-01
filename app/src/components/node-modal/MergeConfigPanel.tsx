@@ -9,13 +9,18 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Button } from "../atoms/Button";
+import ButtonSelect from "../ButtonSelect";
 import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
 import { TemplateInput } from "../molecules/TemplateAutocomplete";
-import { Toggle } from "../atoms/Toggle";
 import { Tooltip } from "../atoms/Tooltip";
 import { Card } from "../molecules/Card";
+import { EmptyState } from "../molecules/EmptyState";
 import { FormField } from "../molecules/FormField";
+import { Notice } from "../molecules/Notice";
+import { Segmented } from "../molecules/Segmented";
+import { SettingRow } from "../molecules/SettingRow";
+import { SwitchRow } from "../molecules/SwitchRow";
 import type {
   MergeConditionType,
   MergeConfigPanelProps,
@@ -23,17 +28,17 @@ import type {
   NodeModalMergeConfig,
   NodeModalMergeStrategy,
   NodeModalMergeTabKey,
+  SelectOption,
 } from "../../types";
-import { Segmented } from "../molecules/Segmented";
 
-const CONDITION_OPERATORS = [
+const CONDITION_OPERATORS: SelectOption[] = [
   "equals",
   "notEquals",
   "contains",
   "gt",
   "lt",
   "exists",
-];
+].map((operator) => ({ label: operator, value: operator }));
 
 function createCardIcon(Icon: LucideIcon) {
   return function CardIcon({ className }: { className?: string }) {
@@ -167,65 +172,51 @@ export function MergeConfigPanel({
 
   const renderStrategy = () => (
     <div className="space-y-4">
-      <div className="grid gap-3 xl:grid-cols-2">
-        {STRATEGY_OPTIONS.map((option) => {
-          const selected = option.key === mergeStrategy;
-          const StrategyCardIcon = createCardIcon(option.icon);
-          return (
-            <Card
-              key={option.key}
-              title={option.title}
-              icon={StrategyCardIcon}
-              className={
-                selected
-                  ? "border-primary bg-primary/5 ring-2 ring-primary/20 dark:border-primary-light dark:bg-primary-light/10 dark:ring-primary-light/20"
-                  : ""
-              }
-              headerActions={
-                <Button
-                  variant={selected ? "primary" : "secondary"}
-                  size="xs"
-                  onClick={() => updateStrategy(option.key)}
-                >
-                  {selected ? "Selected" : "Select"}
-                </Button>
-              }
-            >
-              <p className="text-body text-text-secondary dark:text-text-secondary-dark">
-                {option.description}
-              </p>
-            </Card>
-          );
-        })}
-      </div>
-
-      <div className="rounded-xs border border-border bg-surface-overlay p-3 text-xs text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
-        <span className="font-semibold text-text-primary dark:text-text-primary-dark">
-          {STRATEGY_TIPS[mergeStrategy].split(":")[0]}:
-        </span>
-        {STRATEGY_TIPS[mergeStrategy].slice(4)}
-      </div>
+      <Card title="Merge strategy" icon={FilterCardIcon} flush headingLevel={3}>
+        <SettingRow
+          block
+          title="Strategy"
+          description={
+            STRATEGY_OPTIONS.find((option) => option.key === mergeStrategy)
+              ?.description ??
+            "How the node decides when the branches have finished."
+          }
+          control={
+            <Segmented<NodeModalMergeStrategy>
+              ariaLabel="Strategy"
+              options={STRATEGY_OPTIONS.map((option) => ({
+                value: option.key,
+                label: option.title,
+                icon: <option.icon />,
+              }))}
+              value={mergeStrategy}
+              onChange={updateStrategy}
+            />
+          }
+        />
+        <div className="px-4 pt-1 pb-3">
+          <Notice tone="info">{STRATEGY_TIPS[mergeStrategy]}</Notice>
+        </div>
+      </Card>
     </div>
   );
 
   const renderConditionsDisabled = () => (
-    <Tooltip
-      content="Conditions only apply to Conditional strategy"
-      placement="top"
-    >
-      <div className="rounded-xs border border-dashed border-border bg-surface-overlay p-6 text-center opacity-60 dark:border-border-dark dark:bg-surface-dark-overlay">
-        <Filter
-          className="mx-auto mb-3 h-8 w-8 text-text-muted dark:text-text-muted-dark"
-          aria-hidden="true"
+    <Card title="Conditions" icon={FilterCardIcon} flush headingLevel={3}>
+      <Tooltip
+        content="Conditions only apply to Conditional strategy"
+        placement="top"
+      >
+        <EmptyState
+          icon={
+            <Filter className="h-8 w-8 text-text-muted" strokeWidth={1.5} />
+          }
+          title="Conditions are available for Conditional strategy"
+          description="Switch the merge strategy to Conditional to add branch rules."
+          className="py-6"
         />
-        <p className="font-display text-heading font-semibold text-text-primary dark:text-text-primary-dark">
-          Conditions are available for Conditional strategy
-        </p>
-        <p className="mt-2 text-body text-text-secondary dark:text-text-secondary-dark">
-          Switch the merge strategy to Conditional to add branch rules.
-        </p>
-      </div>
-    </Tooltip>
+      </Tooltip>
+    </Card>
   );
 
   const renderConditions = () => {
@@ -233,24 +224,31 @@ export function MergeConfigPanel({
 
     return (
       <div className="space-y-4">
-        <Card title="Condition logic" icon={FilterCardIcon}>
-          <FormField
-            label="Evaluate with"
-            hint="AND requires every condition to pass; OR allows any passing condition."
-          >
-            <Segmented<NodeModalConditionLogic>
-              ariaLabel="Evaluate with"
-              options={[
-                { value: "AND", label: "AND" },
-                { value: "OR", label: "OR" },
-              ]}
-              value={conditionLogic}
-              onChange={(logic) => {
-                setConditionLogic(logic);
-                writeConfig(mergeStrategy, conditions, logic);
-              }}
-            />
-          </FormField>
+        <Card
+          title="Condition logic"
+          icon={FilterCardIcon}
+          flush
+          headingLevel={3}
+        >
+          <SettingRow
+            block
+            title="Evaluate with"
+            description="AND requires every condition to pass; OR allows any passing condition."
+            control={
+              <Segmented<NodeModalConditionLogic>
+                ariaLabel="Evaluate with"
+                options={[
+                  { value: "AND", label: "AND" },
+                  { value: "OR", label: "OR" },
+                ]}
+                value={conditionLogic}
+                onChange={(logic) => {
+                  setConditionLogic(logic);
+                  writeConfig(mergeStrategy, conditions, logic);
+                }}
+              />
+            }
+          />
         </Card>
 
         <div className="space-y-3">
@@ -259,6 +257,7 @@ export function MergeConfigPanel({
               key={`${condition.branchIndex}-${condition.field}-${condition.operator}-${condition.value}-${index}`}
               title={`Condition ${index + 1}`}
               icon={FilterCardIcon}
+              headingLevel={3}
               headerActions={
                 <IconButton
                   tooltip="Remove condition"
@@ -270,120 +269,106 @@ export function MergeConfigPanel({
                 </IconButton>
               }
             >
-              <div className="grid gap-4 xl:grid-cols-2">
-                <FormField
-                  label="Branch index"
-                  hint="Zero-based branch position from incoming edges."
-                >
-                  <Input
-                    type="number"
-                    value={condition.branchIndex}
-                    onChange={(event) =>
-                      updateCondition(index, {
-                        branchIndex: normalizeBranchIndex(event.target.value),
-                      })
-                    }
-                    min="0"
-                    className="font-mono"
-                  />
-                </FormField>
-                <FormField
-                  label="Field path"
-                  hint="Use paths like response.statusCode or response.body.id."
-                >
-                  <Input
-                    value={condition.field}
-                    onChange={(event) =>
-                      updateCondition(index, { field: event.target.value })
-                    }
-                    placeholder="response.body.total"
-                    className="font-mono"
-                  />
-                </FormField>
-              </div>
-
-              <FormField
-                label="Operator"
-                hint="Exists only checks that the field is present and hides value input."
-              >
-                <div className="flex flex-wrap gap-2">
-                  {CONDITION_OPERATORS.map((operator) => (
-                    <Button
-                      key={operator}
-                      variant={
-                        condition.operator === operator
-                          ? "primary"
-                          : "secondary"
-                      }
-                      size="xs"
-                      onClick={() =>
+              <div className="space-y-4">
+                <div className="grid gap-4 xl:grid-cols-2">
+                  <FormField
+                    label="Branch index"
+                    hint="Zero-based branch position from incoming edges."
+                  >
+                    <Input
+                      type="number"
+                      value={condition.branchIndex}
+                      onChange={(event) =>
                         updateCondition(index, {
-                          operator,
-                          value: operator === "exists" ? "" : condition.value,
+                          branchIndex: normalizeBranchIndex(event.target.value),
                         })
                       }
+                      min="0"
                       className="font-mono"
-                    >
-                      {operator}
-                    </Button>
-                  ))}
+                    />
+                  </FormField>
+                  <FormField
+                    label="Field path"
+                    hint="Use paths like response.statusCode or response.body.id."
+                  >
+                    <Input
+                      value={condition.field}
+                      onChange={(event) =>
+                        updateCondition(index, { field: event.target.value })
+                      }
+                      placeholder="response.body.total"
+                      className="font-mono"
+                    />
+                  </FormField>
                 </div>
-              </FormField>
 
-              {condition.operator !== "exists" && (
                 <FormField
-                  label="Value"
-                  hint="Supports literals and template variables."
+                  label="Operator"
+                  hint="Exists only checks that the field is present and hides value input."
                 >
-                  <TemplateInput
-                    value={condition.value}
-                    onValueChange={(value) => updateCondition(index, { value })}
-                    placeholder="42"
-                    className="font-mono"
+                  <ButtonSelect
+                    label="Operator"
+                    options={CONDITION_OPERATORS}
+                    value={condition.operator}
+                    onChange={(operator) =>
+                      updateCondition(index, {
+                        operator,
+                        value: operator === "exists" ? "" : condition.value,
+                      })
+                    }
+                    buttonClass="font-mono"
                   />
                 </FormField>
-              )}
+
+                {condition.operator !== "exists" && (
+                  <FormField
+                    label="Value"
+                    hint="Supports literals and template variables."
+                  >
+                    <TemplateInput
+                      value={condition.value}
+                      onValueChange={(value) =>
+                        updateCondition(index, { value })
+                      }
+                      placeholder="42"
+                      className="font-mono"
+                    />
+                  </FormField>
+                )}
+              </div>
             </Card>
           ))}
         </div>
 
         {conditions.length === 0 && (
-          <div className="rounded-xs border border-dashed border-border bg-surface-overlay py-8 text-center text-body text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
-            No conditions yet. Add one to gate conditional merge behavior.
-          </div>
+          <Card flush headingLevel={3}>
+            <EmptyState
+              title="No conditions yet"
+              description="Add one to gate conditional merge behavior."
+              className="py-6"
+            />
+          </Card>
         )}
 
-        <Button
-          variant="primary"
-          intent="success"
-          size="sm"
-          onClick={addCondition}
-        >
+        <Button variant="secondary" size="sm" onClick={addCondition}>
           <Filter className="h-4 w-4" aria-hidden="true" />
-          Add Condition
+          Add condition
         </Button>
       </div>
     );
   };
 
   const renderSettings = () => (
-    <Card title="Execution behavior" icon={InfoCardIcon}>
-      <FormField
-        label="Continue on failure"
-        hint="When enabled, merge failures can be reported while downstream recovery nodes continue."
-      >
-        <Toggle
-          label={
-            continueOnFail ? "Continue if merge fails" : "Stop if merge fails"
-          }
-          checked={continueOnFail}
-          onChange={(event) => {
-            const nextValue = event.target.checked;
-            setContinueOnFail(nextValue);
-            writeConfig(mergeStrategy, conditions, conditionLogic, nextValue);
-          }}
-        />
-      </FormField>
+    <Card title="Execution behavior" icon={InfoCardIcon} flush headingLevel={3}>
+      <SwitchRow
+        title="Continue on failure"
+        description="When enabled, merge failures can be reported while downstream recovery nodes continue."
+        checked={continueOnFail}
+        onChange={(nextValue) => {
+          setContinueOnFail(nextValue);
+          writeConfig(mergeStrategy, conditions, conditionLogic, nextValue);
+        }}
+      />
     </Card>
   );
 

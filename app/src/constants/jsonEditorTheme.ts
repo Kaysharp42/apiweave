@@ -1,0 +1,37 @@
+import type { Theme } from "json-edit-react";
+
+/**
+ * The one `json-edit-react` palette, in every theme.
+ *
+ * The values are `--aw-*` custom properties resolved by the theme on
+ * `<html>`, so the tree follows light, dark and the five interface themes
+ * without a hook or an `isDarkMode` prop. The roles mirror the Monaco JSON
+ * theme (`utils/monacoTheme.ts`): a key is the HTTP POST blue, a string is
+ * success, a number is PUT, and booleans and null are PATCH, which makes the
+ * tree and the editor read as one syntax.
+ *
+ * The container is transparent because the tree always sits in a well; the
+ * input is a field on that well and keeps the token look, without a border.
+ */
+export const JSON_EDITOR_THEME: Theme = {
+  styles: {
+    container: {
+      backgroundColor: "transparent",
+      color: "var(--aw-text-primary)",
+    },
+    property: { color: "var(--aw-method-post)" },
+    string: { color: "var(--aw-status-success)" },
+    number: { color: "var(--aw-method-put)" },
+    boolean: { color: "var(--aw-method-patch)" },
+    null: { color: "var(--aw-method-patch)" },
+    bracket: { color: "var(--color-text-secondary)" },
+    itemCount: { color: "var(--color-text-muted)" },
+    iconCollection: { color: "var(--color-text-secondary)" },
+    input: {
+      backgroundColor: "var(--aw-well)",
+      color: "var(--aw-text-primary)",
+    },
+    inputHighlight: "var(--color-surface-hover)",
+    error: { color: "var(--aw-status-error)" },
+  },
+};

@@ -36,14 +36,14 @@ export function NodeModalTitleBar({
   }, [nodeId, arrivedBy]);
 
   return (
-    <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3 dark:border-border-dark">
+    <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
       <NodeStepButton
         direction="previous"
         steps={steps.previous}
         onStep={(step) => steps.onStep("previous", step)}
         triggerRef={previousButtonRef}
       />
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xs border border-border bg-surface-overlay text-primary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-primary-light">
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-(--aw-radius-md) bg-well text-text-secondary">
         <Icon className="h-5 w-5" aria-hidden="true" />
       </div>
       <div className="min-w-0 flex-1">
@@ -53,10 +53,11 @@ export function NodeModalTitleBar({
         <Input
           key={nodeId}
           ref={nameRef}
+          variant="bare"
           defaultValue={nodeLabel}
           onChange={(event) => onLabelChange(event.target.value)}
           aria-label="Node name"
-          className="h-8 border-transparent bg-transparent px-0 font-display text-heading font-semibold hover:bg-surface-overlay focus:bg-surface-overlay dark:bg-transparent dark:hover:bg-surface-dark-overlay dark:focus:bg-surface-dark-overlay"
+          className="px-0 font-display text-heading font-semibold"
           placeholder="Enter node name"
         />
       </div>

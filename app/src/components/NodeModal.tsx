@@ -17,6 +17,8 @@ import {
   Timer,
 } from "lucide-react";
 import { Badge } from "./atoms/Badge";
+import { Card } from "./molecules/Card";
+import { EmptyState } from "./molecules/EmptyState";
 import { TemplateInput } from "./molecules/TemplateAutocomplete";
 import { Tooltip } from "./atoms/Tooltip";
 import { Modal } from "./molecules/Modal";
@@ -178,7 +180,9 @@ function draftFor(node: NodeModalProps["node"]): NodeEditorDraft {
   return { nodeId: node.id, working, applied: working.current };
 }
 
-function httpConfigFor(node: NodeModalProps["node"]): NodeModalHTTPRequestConfig {
+function httpConfigFor(
+  node: NodeModalProps["node"],
+): NodeModalHTTPRequestConfig {
   return normalizeHttpRequestConfig(
     (node.data.config || {}) as NodeModalHTTPRequestConfig,
   );
@@ -216,10 +220,12 @@ function NodeEditor({
   // Each node type keeps its own tab across steps, so walking a run on
   // Settings stays on Settings.
   const [activeTab, setActiveTab] = useState<NodeModalHttpTabKey>("params");
-  const [sseActiveTab, setSseActiveTab] = useState<NodeModalSseTabKey>("endpoint");
+  const [sseActiveTab, setSseActiveTab] =
+    useState<NodeModalSseTabKey>("endpoint");
   const [websocketActiveTab, setWebsocketActiveTab] =
     useState<NodeModalWebsocketTabKey>("endpoint");
-  const [grpcActiveTab, setGrpcActiveTab] = useState<NodeModalGrpcTabKey>("endpoint");
+  const [grpcActiveTab, setGrpcActiveTab] =
+    useState<NodeModalGrpcTabKey>("endpoint");
   const [browserActiveTab, setBrowserActiveTab] =
     useState<NodeModalBrowserTabKey>("step");
   const [assertionActiveTab, setAssertionActiveTab] =
@@ -293,7 +299,10 @@ function NodeEditor({
 
   const addExtractor = (variableName: string, responsePath: string) => {
     patchHttpConfig({
-      extractors: { ...(httpConfig.extractors ?? {}), [variableName]: responsePath },
+      extractors: {
+        ...(httpConfig.extractors ?? {}),
+        [variableName]: responsePath,
+      },
     });
   };
 
@@ -339,7 +348,7 @@ function NodeEditor({
           </Badge>
           {node.type === "assertion" && (
             <Tooltip content="Number of assertion rules configured for this node.">
-              <Badge variant="info" size="sm">
+              <Badge variant="secondary" size="sm">
                 <CheckCircle2 className="h-3 w-3" />
                 {assertionConfig.assertions?.length ?? 0} rules
               </Badge>
@@ -347,10 +356,7 @@ function NodeEditor({
           )}
           {node.type === "delay" && (
             <Tooltip content="Configured pause duration before the workflow continues.">
-              <Badge
-                variant="running"
-                size="sm"
-              >
+              <Badge variant="secondary" size="sm">
                 <Timer className="h-3 w-3" />
                 {formatDelayBadge(delayConfig.duration)}
               </Badge>
@@ -358,7 +364,7 @@ function NodeEditor({
           )}
           {node.type === "merge" && (
             <Tooltip content="Merge strategy used to synchronize incoming branches.">
-              <Badge variant="success" size="sm">
+              <Badge variant="secondary" size="sm">
                 <GitMerge className="h-3 w-3" />
                 Strategy: {mergeConfig.mergeStrategy ?? "all"}
               </Badge>
@@ -366,14 +372,14 @@ function NodeEditor({
           )}
           {node.type === "workflow" && (
             <Tooltip content="The workflow this node runs as a single step.">
-              <Badge variant={workflowCallConfig.targetWorkflowId ? "info" : "outline"} size="sm">
+              <Badge variant="secondary" size="sm">
                 {workflowCallConfig.targetWorkflowName ??
                   workflowCallConfig.targetWorkflowId ??
                   "No target"}
               </Badge>
             </Tooltip>
           )}
-          <span className="truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
+          <span className="truncate text-body font-semibold text-text-primary">
             {node.data.label}
           </span>
         </div>
@@ -413,7 +419,10 @@ function NodeEditor({
     if (node.type === "websocket") {
       return (
         <WebsocketConfigPanel
-          initialConfig={(node.data.config || EMPTY_CONFIG) as Partial<NodeModalWebsocketConfig>}
+          initialConfig={
+            (node.data.config ||
+              EMPTY_CONFIG) as Partial<NodeModalWebsocketConfig>
+          }
           workingDataRef={workingDataRef}
           activeTab={websocketActiveTab}
         />
@@ -423,7 +432,9 @@ function NodeEditor({
     if (node.type === "grpc") {
       return (
         <GrpcConfigPanel
-          initialConfig={(node.data.config || EMPTY_CONFIG) as Partial<NodeModalGrpcConfig>}
+          initialConfig={
+            (node.data.config || EMPTY_CONFIG) as Partial<NodeModalGrpcConfig>
+          }
           workingDataRef={workingDataRef}
           activeTab={grpcActiveTab}
         />
@@ -491,9 +502,13 @@ function NodeEditor({
 
     if (NO_CONFIG_TYPES.includes(node.type)) {
       return (
-        <div className="rounded-xs border border-dashed border-border bg-surface-overlay p-6 text-body text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
-          No configuration needed for {node.type} nodes.
-        </div>
+        <Card headingLevel={3} flush>
+          <EmptyState
+            title="No configuration needed"
+            description={`${getTypeLabel(node.type)} nodes have nothing to configure.`}
+            className="py-6"
+          />
+        </Card>
       );
     }
 
@@ -540,7 +555,10 @@ function NodeEditor({
                   readActual={(rule) =>
                     rule.sourceNodeId === null
                       ? undefined
-                      : readSnapshotActual(getNodeOutput(rule.sourceNodeId), rule)
+                      : readSnapshotActual(
+                          getNodeOutput(rule.sourceNodeId),
+                          rule,
+                        )
                   }
                   showDifferences
                 />
@@ -563,37 +581,37 @@ function NodeEditor({
       ? httpTabs
       : node.type === "sse"
         ? SSE_TABS
-      : node.type === "websocket"
-        ? WEBSOCKET_TABS
-      : node.type === "grpc"
-        ? GRPC_TABS
-      : node.type === "browser"
-        ? BROWSER_TABS
-      : node.type === "assertion"
-        ? ASSERTION_TABS
-        : node.type === "delay"
-          ? DELAY_TABS
-          : node.type === "merge"
-            ? MERGE_TABS
-            : [];
+        : node.type === "websocket"
+          ? WEBSOCKET_TABS
+          : node.type === "grpc"
+            ? GRPC_TABS
+            : node.type === "browser"
+              ? BROWSER_TABS
+              : node.type === "assertion"
+                ? ASSERTION_TABS
+                : node.type === "delay"
+                  ? DELAY_TABS
+                  : node.type === "merge"
+                    ? MERGE_TABS
+                    : [];
   const shellActiveTab =
     node.type === "http-request"
       ? activeTab
       : node.type === "sse"
         ? sseActiveTab
-      : node.type === "websocket"
-        ? websocketActiveTab
-      : node.type === "grpc"
-        ? grpcActiveTab
-      : node.type === "browser"
-        ? browserActiveTab
-      : node.type === "assertion"
-        ? assertionActiveTab
-        : node.type === "delay"
-          ? delayActiveTab
-          : node.type === "merge"
-            ? mergeActiveTab
-            : "";
+        : node.type === "websocket"
+          ? websocketActiveTab
+          : node.type === "grpc"
+            ? grpcActiveTab
+            : node.type === "browser"
+              ? browserActiveTab
+              : node.type === "assertion"
+                ? assertionActiveTab
+                : node.type === "delay"
+                  ? delayActiveTab
+                  : node.type === "merge"
+                    ? mergeActiveTab
+                    : "";
 
   return (
     <NodeModalShell
@@ -609,7 +627,8 @@ function NodeEditor({
         if (node.type === "sse") setSseActiveTab(tabKey as NodeModalSseTabKey);
         if (node.type === "websocket")
           setWebsocketActiveTab(tabKey as NodeModalWebsocketTabKey);
-        if (node.type === "grpc") setGrpcActiveTab(tabKey as NodeModalGrpcTabKey);
+        if (node.type === "grpc")
+          setGrpcActiveTab(tabKey as NodeModalGrpcTabKey);
         if (node.type === "browser")
           setBrowserActiveTab(tabKey as NodeModalBrowserTabKey);
         if (node.type === "assertion")
@@ -655,11 +674,7 @@ export function NodeModal({ open, ...editor }: NodeModalProps) {
       initialFocus={nameLabelRef}
       className="max-w-[1800px]!"
     >
-      <NodeEditor
-        ref={editorRef}
-        nameRef={nameLabelRef}
-        {...editor}
-      />
+      <NodeEditor ref={editorRef} nameRef={nameLabelRef} {...editor} />
     </Modal>
   );
 }

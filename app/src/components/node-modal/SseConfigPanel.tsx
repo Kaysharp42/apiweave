@@ -2,12 +2,16 @@ import { useEffect, useState } from "react";
 import { Cable, Settings, SlidersHorizontal } from "lucide-react";
 import { Input } from "../atoms/Input";
 import { TemplateInput } from "../molecules/TemplateAutocomplete";
-import { Toggle } from "../atoms/Toggle";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
 import { KeyValueEditor } from "../molecules/KeyValueEditor";
 import { StreamFinishConditionsEditor } from "../molecules/StreamFinishConditionsEditor";
-import type { KeyValuePair, NodeModalSseConfig, SseConfigPanelProps } from "../../types";
+import { SwitchRow } from "../molecules/SwitchRow";
+import type {
+  KeyValuePair,
+  NodeModalSseConfig,
+  SseConfigPanelProps,
+} from "../../types";
 
 function createCardIcon(Icon: typeof Cable) {
   return function CardIcon({ className }: { className?: string | undefined }) {
@@ -20,7 +24,9 @@ const SettingsCardIcon = createCardIcon(Settings);
 const SlidersCardIcon = createCardIcon(SlidersHorizontal);
 
 // fallow-ignore-next-line complexity -- each fallback is an independent persisted SSE setting; a generic defaults layer would hide the panel's complete configuration shape.
-function defaultConfig(config: Partial<NodeModalSseConfig>): NodeModalSseConfig {
+function defaultConfig(
+  config: Partial<NodeModalSseConfig>,
+): NodeModalSseConfig {
   return {
     url: config.url ?? "",
     queryParams: config.queryParams ?? [],
@@ -47,8 +53,22 @@ function nonNegativeInteger(value: string, fallback: number): number {
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-function numberInput(min: number, max: number, value: number, onChange: (value: string) => void) {
-  return <Input type="number" min={min} max={max} value={value} onChange={(event) => onChange(event.target.value)} className="max-w-40 font-mono" />;
+function numberInput(
+  min: number,
+  max: number,
+  value: number,
+  onChange: (value: string) => void,
+) {
+  return (
+    <Input
+      type="number"
+      min={min}
+      max={max}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className="max-w-40 font-mono"
+    />
+  );
 }
 
 function extractorPairs(extractors: Record<string, string>): KeyValuePair[] {
@@ -63,8 +83,14 @@ function extractorsFromPairs(pairs: KeyValuePair[]): Record<string, string> {
   );
 }
 
-export function SseConfigPanel({ initialConfig, workingDataRef, activeTab }: SseConfigPanelProps) {
-  const [config, setConfig] = useState<NodeModalSseConfig>(() => defaultConfig(initialConfig));
+export function SseConfigPanel({
+  initialConfig,
+  workingDataRef,
+  activeTab,
+}: SseConfigPanelProps) {
+  const [config, setConfig] = useState<NodeModalSseConfig>(() =>
+    defaultConfig(initialConfig),
+  );
   const [extractorRows, setExtractorRows] = useState<KeyValuePair[]>(() =>
     extractorPairs(initialConfig.extractors ?? {}),
   );
@@ -91,21 +117,51 @@ export function SseConfigPanel({ initialConfig, workingDataRef, activeTab }: Sse
   if (activeTab === "endpoint") {
     return (
       <div className="space-y-4">
-        <Card title="Stream endpoint" icon={CableCardIcon}>
+        <Card title="Stream endpoint" icon={CableCardIcon} headingLevel={3}>
           <div className="space-y-4">
-            <FormField label="SSE URL" hint="Uses GET with Accept: text/event-stream. Supports variables and secrets.">
-              <TemplateInput value={config.url} onValueChange={(url) => updateConfig({ url })} placeholder="{{env.BASE_URL}}/events" className="font-mono" />
+            <FormField
+              label="SSE URL"
+              hint="Uses GET with Accept: text/event-stream. Supports variables and secrets."
+            >
+              <TemplateInput
+                value={config.url}
+                onValueChange={(url) => updateConfig({ url })}
+                placeholder="{{env.BASE_URL}}/events"
+                className="font-mono"
+              />
             </FormField>
-            <FormField label="Event type" hint="Optional exact filter for the SSE event field. Other events are ignored.">
-              <Input value={config.eventType ?? ""} onChange={(event) => updateEventType(event.target.value)} placeholder="order.updated" className="font-mono" />
+            <FormField
+              label="Event type"
+              hint="Optional exact filter for the SSE event field. Other events are ignored."
+            >
+              <Input
+                value={config.eventType ?? ""}
+                onChange={(event) => updateEventType(event.target.value)}
+                placeholder="order.updated"
+                className="font-mono"
+              />
             </FormField>
-            <FormField label="Events to collect" hint="The connection closes as soon as this many matching events arrive.">
-              {numberInput(1, 100, config.maxEvents, (value) => updateConfig({ maxEvents: positiveInteger(value, config.maxEvents) }))}
+            <FormField
+              label="Events to collect"
+              hint="The connection closes as soon as this many matching events arrive."
+            >
+              {numberInput(1, 100, config.maxEvents, (value) =>
+                updateConfig({
+                  maxEvents: positiveInteger(value, config.maxEvents),
+                }),
+              )}
             </FormField>
           </div>
         </Card>
-        <Card title="Query parameters" icon={SlidersCardIcon}>
-          <KeyValueEditor pairs={config.queryParams} onChange={(queryParams) => updateConfig({ queryParams: queryParams as KeyValuePair[] })} keyPlaceholder="topic" valuePlaceholder="orders" />
+        <Card title="Query parameters" icon={SlidersCardIcon} headingLevel={3}>
+          <KeyValueEditor
+            pairs={config.queryParams}
+            onChange={(queryParams) =>
+              updateConfig({ queryParams: queryParams as KeyValuePair[] })
+            }
+            keyPlaceholder="topic"
+            valuePlaceholder="orders"
+          />
         </Card>
       </div>
     );
@@ -113,9 +169,19 @@ export function SseConfigPanel({ initialConfig, workingDataRef, activeTab }: Sse
 
   if (activeTab === "headers") {
     return (
-      <Card title="Request headers" icon={SlidersCardIcon}>
-        <FormField label="Headers" hint="Use Authorization and {{secrets.NAME}} references for authenticated streams.">
-          <KeyValueEditor pairs={config.headers} onChange={(headers) => updateConfig({ headers: headers as KeyValuePair[] })} keyPlaceholder="Authorization" valuePlaceholder="Bearer {{secrets.API_TOKEN}}" />
+      <Card title="Request headers" icon={SlidersCardIcon} headingLevel={3}>
+        <FormField
+          label="Headers"
+          hint="Use Authorization and {{secrets.NAME}} references for authenticated streams."
+        >
+          <KeyValueEditor
+            pairs={config.headers}
+            onChange={(headers) =>
+              updateConfig({ headers: headers as KeyValuePair[] })
+            }
+            keyPlaceholder="Authorization"
+            valuePlaceholder="Bearer {{secrets.API_TOKEN}}"
+          />
         </FormField>
       </Card>
     );
@@ -123,37 +189,78 @@ export function SseConfigPanel({ initialConfig, workingDataRef, activeTab }: Sse
 
   if (activeTab === "finish") {
     return (
-      <Card title="Finish trigger" icon={SettingsCardIcon}>
+      <Card title="Finish trigger" icon={SettingsCardIcon} headingLevel={3}>
         <StreamFinishConditionsEditor
           conditions={config.finishConditions}
           onChange={(finishConditions) => updateConfig({ finishConditions })}
-          hint={<>The listener closes when every rule matches the same event. Use <code className="font-mono">data.status</code> for JSON event data, or <code className="font-mono">data</code>, <code className="font-mono">event</code>, and <code className="font-mono">id</code> for event fields.</>}
+          hint={
+            <>
+              The listener closes when every rule matches the same event. Use{" "}
+              <code className="font-mono">data.status</code> for JSON event
+              data, or <code className="font-mono">data</code>,{" "}
+              <code className="font-mono">event</code>, and{" "}
+              <code className="font-mono">id</code> for event fields.
+            </>
+          }
         />
       </Card>
     );
   }
 
   return (
-    <Card title="Stream limits" icon={SettingsCardIcon}>
-      <div className="space-y-4">
-        <FormField label="Timeout (seconds)" hint="Set to 0 to wait until a finish trigger matches. A finish rule is required when timeout is 0.">
-          {numberInput(0, 300, config.timeout, (value) => updateConfig({ timeout: nonNegativeInteger(value, config.timeout) }))}
-        </FormField>
-        <Toggle label="Follow redirects" checked={config.followRedirects} onChange={(event) => updateConfig({ followRedirects: event.target.checked })} />
-        <Toggle label="Verify TLS certificates" checked={config.sslVerify} onChange={(event) => updateConfig({ sslVerify: event.target.checked })} />
-        <Toggle label="Continue if stream test fails" checked={config.continueOnFail} onChange={(event) => updateConfig({ continueOnFail: event.target.checked })} />
-        <FormField label="Extract variables" hint="Map a variable name to a path such as response.body.events[0].data.">
-          <KeyValueEditor
-            pairs={extractorRows}
-            onChange={(pairs) => {
-              setExtractorRows(pairs);
-              updateConfig({ extractors: extractorsFromPairs(pairs) });
-            }}
-            keyPlaceholder="eventPayload"
-            valuePlaceholder="response.body.events[0].data"
+    <div className="space-y-4">
+      <Card title="Stream limits" icon={SettingsCardIcon} headingLevel={3}>
+        <div className="space-y-4">
+          <FormField
+            label="Timeout (seconds)"
+            hint="Set to 0 to wait until a finish trigger matches. A finish rule is required when timeout is 0."
+          >
+            {numberInput(0, 300, config.timeout, (value) =>
+              updateConfig({
+                timeout: nonNegativeInteger(value, config.timeout),
+              }),
+            )}
+          </FormField>
+          <FormField
+            label="Extract variables"
+            hint="Map a variable name to a path such as response.body.events[0].data."
+          >
+            <KeyValueEditor
+              pairs={extractorRows}
+              onChange={(pairs) => {
+                setExtractorRows(pairs);
+                updateConfig({ extractors: extractorsFromPairs(pairs) });
+              }}
+              keyPlaceholder="eventPayload"
+              valuePlaceholder="response.body.events[0].data"
+            />
+          </FormField>
+        </div>
+      </Card>
+      <Card
+        title="Stream behavior"
+        icon={SettingsCardIcon}
+        flush
+        headingLevel={3}
+      >
+        <div className="divide-y divide-border">
+          <SwitchRow
+            title="Follow redirects"
+            checked={config.followRedirects}
+            onChange={(next) => updateConfig({ followRedirects: next })}
           />
-        </FormField>
-      </div>
-    </Card>
+          <SwitchRow
+            title="Verify TLS certificates"
+            checked={config.sslVerify}
+            onChange={(next) => updateConfig({ sslVerify: next })}
+          />
+          <SwitchRow
+            title="Continue if stream test fails"
+            checked={config.continueOnFail}
+            onChange={(next) => updateConfig({ continueOnFail: next })}
+          />
+        </div>
+      </Card>
+    </div>
   );
 }

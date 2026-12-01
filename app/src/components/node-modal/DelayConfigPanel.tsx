@@ -1,16 +1,17 @@
 import { useState, type JSX } from "react";
 import { Info, Shuffle, Timer, type LucideIcon } from "lucide-react";
 import { Input } from "../atoms/Input";
-import { Toggle } from "../atoms/Toggle";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
+import { Notice } from "../molecules/Notice";
+import { Segmented } from "../molecules/Segmented";
+import { SwitchRow } from "../molecules/SwitchRow";
 import type {
   DelayConfigPanelProps,
   DelayJitterConfig,
   NodeModalDelayConfig,
   NodeModalDelayTabKey,
 } from "../../types";
-import { Segmented } from "../molecules/Segmented";
 
 const DURATION_PRESETS = [100, 500, 1000, 5000, 10000, 30000];
 
@@ -87,148 +88,117 @@ export function DelayConfigPanel({
 
   const renderDuration = () => (
     <div className="space-y-4">
-      <Card title="Delay duration" icon={TimerCardIcon}>
-        <div className="space-y-4">
-          <FormField
-            label="Delay (ms)"
-            hint="The workflow pauses at this node before continuing."
-          >
-            <div className="flex flex-wrap items-center gap-3">
+      <Card title="Delay duration" icon={TimerCardIcon} headingLevel={3}>
+        <FormField
+          label="Delay (ms)"
+          hint="The workflow pauses at this node before continuing."
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <Input
+              type="number"
+              value={duration}
+              onChange={(event) =>
+                updateDuration(normalizeNumber(event.target.value, duration))
+              }
+              min="0"
+              step="100"
+              size="lg"
+              className="max-w-48 font-mono text-heading"
+            />
+            <span className="rounded-(--aw-radius-md) bg-well px-3 py-2 font-mono text-body text-text-secondary shadow-inset">
+              {formatDuration(duration)}
+            </span>
+          </div>
+        </FormField>
+
+        <Segmented
+          ariaLabel="Duration presets"
+          size="sm"
+          className="mt-4"
+          options={DURATION_PRESETS.map((preset) => ({
+            value: String(preset),
+            label: formatPresetLabel(preset),
+          }))}
+          value={String(duration)}
+          onChange={(preset) => updateDuration(Number(preset))}
+        />
+      </Card>
+
+      <Card title="Random jitter" icon={ShuffleCardIcon} flush headingLevel={3}>
+        <SwitchRow
+          title="Random jitter"
+          description="Randomize the delay between the bounds below on each run."
+          checked={jitterEnabled}
+          onChange={(nextEnabled) => {
+            setJitterEnabled(nextEnabled);
+            writeConfig(duration, nextEnabled, jitter);
+          }}
+        />
+        {jitterEnabled && (
+          <div className="grid gap-4 px-4 pt-1 pb-3 md:grid-cols-2">
+            <FormField
+              label="Min (ms)"
+              hint="Smallest possible randomized delay."
+            >
               <Input
                 type="number"
-                value={duration}
+                value={jitter.minMs}
                 onChange={(event) =>
-                  updateDuration(normalizeNumber(event.target.value, duration))
+                  updateJitter({
+                    minMs: normalizeNumber(event.target.value, jitter.minMs),
+                  })
                 }
                 min="0"
                 step="100"
-                size="lg"
-                className="max-w-48 font-mono text-heading"
+                className="font-mono"
               />
-              <span className="rounded-xs border border-border bg-surface-overlay px-3 py-2 font-mono text-body text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
-                {formatDuration(duration)}
-              </span>
-            </div>
-          </FormField>
-
-          <Segmented
-            ariaLabel="Duration presets"
-            size="sm"
-            options={DURATION_PRESETS.map((preset) => ({
-              value: String(preset),
-              label: formatPresetLabel(preset),
-            }))}
-            value={String(duration)}
-            onChange={(preset) => updateDuration(Number(preset))}
-          />
-        </div>
-      </Card>
-
-      <div className="border-t border-border dark:border-border-dark" />
-
-      <Card title="Random Jitter (optional)" icon={ShuffleCardIcon}>
-        <div className="space-y-4">
-          <FormField
-            label="Enable jitter"
-            hint="When enabled, executor can randomize the delay between min and max each run."
-          >
-            <Toggle
-              label={
-                jitterEnabled
-                  ? "Randomized delay enabled"
-                  : "Use fixed delay only"
-              }
-              checked={jitterEnabled}
-              onChange={(event) => {
-                const nextEnabled = event.target.checked;
-                setJitterEnabled(nextEnabled);
-                writeConfig(duration, nextEnabled, jitter);
-              }}
-            />
-          </FormField>
-
-          {jitterEnabled && (
-            <Card
-              title="Jitter bounds"
-              icon={ShuffleCardIcon}
-              className="bg-surface-overlay dark:bg-surface-dark-overlay"
+            </FormField>
+            <FormField
+              label="Max (ms)"
+              hint="Largest possible randomized delay."
             >
-              <div className="grid gap-4 md:grid-cols-2">
-                <FormField
-                  label="Min (ms)"
-                  hint="Smallest possible randomized delay."
-                >
-                  <Input
-                    type="number"
-                    value={jitter.minMs}
-                    onChange={(event) =>
-                      updateJitter({
-                        minMs: normalizeNumber(
-                          event.target.value,
-                          jitter.minMs,
-                        ),
-                      })
-                    }
-                    min="0"
-                    step="100"
-                    className="font-mono"
-                  />
-                </FormField>
-                <FormField
-                  label="Max (ms)"
-                  hint="Largest possible randomized delay."
-                >
-                  <Input
-                    type="number"
-                    value={jitter.maxMs}
-                    onChange={(event) =>
-                      updateJitter({
-                        maxMs: normalizeNumber(
-                          event.target.value,
-                          jitter.maxMs,
-                        ),
-                      })
-                    }
-                    min="0"
-                    step="100"
-                    className="font-mono"
-                  />
-                </FormField>
-              </div>
-            </Card>
-          )}
-        </div>
+              <Input
+                type="number"
+                value={jitter.maxMs}
+                onChange={(event) =>
+                  updateJitter({
+                    maxMs: normalizeNumber(event.target.value, jitter.maxMs),
+                  })
+                }
+                min="0"
+                step="100"
+                className="font-mono"
+              />
+            </FormField>
+          </div>
+        )}
       </Card>
     </div>
   );
 
   const renderSettings = () => (
     <div className="space-y-4">
-      <Card title="Execution behavior" icon={InfoCardIcon}>
-        <div className="space-y-4">
-          <FormField
-            label="Continue on failure"
-            hint="Delay failures are usually timeout or cancellation conditions; enable this only when downstream steps can recover."
-          >
-            <Toggle
-              label={
-                continueOnFail
-                  ? "Continue if the delay fails"
-                  : "Stop if the delay fails"
-              }
-              checked={continueOnFail}
-              onChange={(event) => {
-                const nextValue = event.target.checked;
-                setContinueOnFail(nextValue);
-                writeConfig(duration, jitterEnabled, jitter, nextValue);
-              }}
-            />
-          </FormField>
-          <div className="rounded-xs border border-status-info/30 bg-status-info/10 p-3 text-xs text-status-info dark:border-(--aw-status-info)/30 dark:bg-(--aw-status-info)/10 dark:text-(--aw-status-info)">
+      <Card
+        title="Execution behavior"
+        icon={InfoCardIcon}
+        flush
+        headingLevel={3}
+      >
+        <SwitchRow
+          title="Continue on failure"
+          description="Delay failures are usually timeout or cancellation conditions; enable this only when downstream steps can recover."
+          checked={continueOnFail}
+          onChange={(nextValue) => {
+            setContinueOnFail(nextValue);
+            writeConfig(duration, jitterEnabled, jitter, nextValue);
+          }}
+        />
+        <div className="px-4 pt-1 pb-3">
+          <Notice tone="info">
             Delays intentionally pause execution. Timeouts are external limits
             that can interrupt a run; this setting controls what happens if the
             delay node itself reports a failure.
-          </div>
+          </Notice>
         </div>
       </Card>
     </div>

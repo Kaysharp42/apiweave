@@ -1,11 +1,16 @@
 import { Accessibility, Camera, FileText, Scale } from "lucide-react";
 import { BrowserScreenshot } from "../molecules/BrowserScreenshot";
 import { Card } from "../molecules/Card";
-import { DetailField } from "../molecules/DetailField";
 import { EmptyState } from "../molecules/EmptyState";
+import { KeyValueList } from "../molecules/KeyValueList";
+import { Notice } from "../molecules/Notice";
 import { StatusBadge } from "../molecules/StatusBadge";
 import { formatDuration } from "../../utils/formatNodeMetrics";
-import type { BrowserOutputPanelProps, StatusBadgeProps } from "../../types";
+import type {
+  BrowserOutputPanelProps,
+  KeyValueItem,
+  StatusBadgeProps,
+} from "../../types";
 
 function createCardIcon(Icon: typeof Camera) {
   return function CardIcon({ className }: { className?: string | undefined }) {
@@ -18,20 +23,66 @@ const ScaleCardIcon = createCardIcon(Scale);
 const AccessibilityCardIcon = createCardIcon(Accessibility);
 
 function normalizeStatus(status: string): StatusBadgeProps["status"] {
-  return status === "running" || status === "success" || status === "error" || status === "warning" ? status : "idle";
+  return status === "running" ||
+    status === "success" ||
+    status === "error" ||
+    status === "warning"
+    ? status
+    : "idle";
 }
 
 /** A browser step's result: what it compared, where the page was, and on failure what the page looked like. */
-export function BrowserOutputPanel({ output, executionStatus = "idle", workspaceId }: BrowserOutputPanelProps) {
+export function BrowserOutputPanel({
+  output,
+  executionStatus = "idle",
+  workspaceId,
+}: BrowserOutputPanelProps) {
   const step = output?.browser;
   const screenshotId = step?.screenshotArtifactId;
 
+  const stepItems: KeyValueItem[] = [
+    ...(step?.title !== undefined
+      ? [{ label: "Page title", value: step.title }]
+      : []),
+    ...(step?.url !== undefined
+      ? [{ label: "Page address", value: step.url, mono: true, breakAll: true }]
+      : []),
+    { label: "Duration", value: formatDuration(output?.duration) ?? "–" },
+  ];
+
+  const expectedItems: KeyValueItem[] =
+    step?.expected !== undefined
+      ? [
+          {
+            label: "Expected",
+            value: step.expected,
+            mono: true,
+            breakAll: true,
+          },
+          {
+            label: "Found",
+            value: step.actual ?? "(nothing: the element was not found)",
+            mono: true,
+            breakAll: true,
+          },
+        ]
+      : [
+          {
+            label: "Value",
+            value: step?.actual ?? "(nothing: the element was not found)",
+            mono: true,
+            breakAll: true,
+          },
+        ];
+
   return (
-    <div className="flex h-full min-h-0 flex-col bg-surface dark:bg-surface-dark">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-raised px-4 py-3 dark:border-border-dark dark:bg-surface-dark-raised">
+    <div className="flex h-full min-h-0 flex-col bg-surface">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
-          <FileText className="h-4 w-4 text-text-muted dark:text-text-muted-dark" aria-hidden="true" />
-          <h3 className="font-mono text-xs font-semibold text-text-primary dark:text-text-primary-dark">Step result</h3>
+          <FileText className="h-4 w-4 text-text-muted" aria-hidden="true" />
+          <h3 className="text-xs font-semibold text-text-primary">
+            Step result
+          </h3>
         </div>
         <StatusBadge status={normalizeStatus(executionStatus)} size="sm" />
       </div>
@@ -39,7 +90,9 @@ export function BrowserOutputPanel({ output, executionStatus = "idle", workspace
       {output === null || output === undefined ? (
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">
           <EmptyState
-            icon={<FileText className="h-12 w-12 text-text-muted dark:text-text-muted-dark" strokeWidth={1.5} />}
+            icon={
+              <FileText className="h-8 w-8 text-text-muted" strokeWidth={1.5} />
+            }
             title="No result yet"
             description="Run the workflow to see what the page did."
             className="min-h-40 py-8"
@@ -48,45 +101,63 @@ export function BrowserOutputPanel({ output, executionStatus = "idle", workspace
       ) : (
         <div className="min-h-0 flex-1 space-y-4 overflow-auto p-4">
           {typeof output.error === "string" && output.error !== "" ? (
-            <p role="alert" className="text-body text-status-error dark:text-(--aw-status-error)">{output.error}</p>
+            <Notice tone="error">{output.error}</Notice>
           ) : null}
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            {step?.title !== undefined ? <DetailField label="Page title">{step.title}</DetailField> : null}
-            {step?.url !== undefined ? <DetailField label="Page address" mono breakAll>{step.url}</DetailField> : null}
-            <DetailField label="Duration">{formatDuration(output.duration) ?? "—"}</DetailField>
-          </div>
+          <Card flush headingLevel={3}>
+            <KeyValueList items={stepItems} />
+          </Card>
 
           {step?.expected !== undefined || step?.actual !== undefined ? (
-            <Card title={step?.expected !== undefined ? "Expected and found" : "Value read"} icon={ScaleCardIcon}>
-              <div className="grid gap-3 sm:grid-cols-2">
-                {step?.expected !== undefined ? <DetailField label="Expected" mono breakAll>{step.expected}</DetailField> : null}
-                <DetailField label={step?.expected !== undefined ? "Found" : "Value"} mono breakAll>{step?.actual ?? "(nothing: the element was not found)"}</DetailField>
-              </div>
+            <Card
+              title={
+                step?.expected !== undefined
+                  ? "Expected and found"
+                  : "Value read"
+              }
+              icon={ScaleCardIcon}
+              flush
+              headingLevel={3}
+            >
+              <KeyValueList items={expectedItems} />
             </Card>
           ) : null}
 
           {screenshotId !== undefined && workspaceId ? (
-            <Card title="Screenshot" icon={CameraCardIcon}>
-              <BrowserScreenshot workspaceId={workspaceId} artifactId={screenshotId} expandable />
+            <Card title="Screenshot" icon={CameraCardIcon} headingLevel={3}>
+              <BrowserScreenshot
+                workspaceId={workspaceId}
+                artifactId={screenshotId}
+                expandable
+              />
             </Card>
           ) : null}
 
           {step?.evidenceNote !== undefined ? (
-            <p className="text-xs text-text-secondary dark:text-text-secondary-dark">{step.evidenceNote}</p>
+            <p className="text-xs text-text-secondary">{step.evidenceNote}</p>
           ) : null}
 
           {step?.ariaSnapshot !== undefined ? (
-            <Card title="Page structure (accessibility tree)" icon={AccessibilityCardIcon}>
-              <pre className="max-h-96 overflow-auto rounded-xs border border-border bg-surface-overlay p-3 font-mono text-xs leading-relaxed text-text-primary whitespace-pre-wrap dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-primary-dark">
+            <Card
+              title="Page structure (accessibility tree)"
+              icon={AccessibilityCardIcon}
+              headingLevel={3}
+            >
+              <pre className="max-h-96 overflow-auto rounded-(--aw-radius-md) bg-well p-3 font-mono text-xs leading-relaxed text-text-primary whitespace-pre-wrap shadow-inset">
                 {step.ariaSnapshot}
               </pre>
             </Card>
           ) : null}
 
           {step?.detail !== undefined ? (
-            <Card title="Playwright's message" icon={ScaleCardIcon}>
-              <pre className="max-h-64 overflow-auto font-mono text-xs leading-relaxed text-text-secondary whitespace-pre-wrap dark:text-text-secondary-dark">{step.detail}</pre>
+            <Card
+              title="Playwright's message"
+              icon={ScaleCardIcon}
+              headingLevel={3}
+            >
+              <pre className="max-h-64 overflow-auto rounded-(--aw-radius-md) bg-well p-3 font-mono text-xs leading-relaxed text-text-secondary whitespace-pre-wrap shadow-inset">
+                {step.detail}
+              </pre>
             </Card>
           ) : null}
         </div>

@@ -4,10 +4,11 @@ import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
 import { Select } from "../atoms/Select";
-import { Toggle } from "../atoms/Toggle";
 import { TemplateInput } from "../molecules/TemplateAutocomplete";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
+import { Notice } from "../molecules/Notice";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { apiweave } from "../../utils/apiweaveClient";
 import { WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY } from "@shared/zod-schemas/WorkflowCallForEachSchema";
 import type { Workflow } from "../../types/Workflow";
@@ -49,23 +50,19 @@ function MappingCard({
   onAdd: () => void;
 }) {
   return (
-    <Card title={title} icon={InfoCardIcon}>
-      <p className="text-xs text-text-secondary dark:text-text-secondary-dark mb-3">
-        {description}
-      </p>
-      <div className="space-y-2 mb-3">
+    <Card title={title} icon={InfoCardIcon} headingLevel={3}>
+      <p className="mb-3 text-xs text-text-secondary">{description}</p>
+      <div className="mb-3 space-y-2">
         {Object.entries(mapping).map(([key, expr]) => (
           <div
             key={key}
-            className="flex items-center gap-2 p-2 bg-surface-overlay dark:bg-surface-dark-overlay rounded-sm"
+            className="flex items-center gap-2 rounded-(--aw-radius-md) bg-well p-2 shadow-inset"
           >
-            <span className="font-mono text-body text-text-secondary dark:text-text-secondary-dark shrink-0">
+            <span className="shrink-0 font-mono text-body text-text-secondary">
               {key}
             </span>
-            <span className="text-text-muted dark:text-text-muted-dark">
-              =
-            </span>
-            <span className="font-mono text-body text-text-primary dark:text-text-primary-dark flex-1 truncate">
+            <span className="text-text-muted">=</span>
+            <span className="flex-1 truncate font-mono text-body text-text-primary">
               {expr}
             </span>
             <IconButton
@@ -86,6 +83,7 @@ function MappingCard({
           size="sm"
           className="flex-1"
           placeholder={keyPlaceholder}
+          aria-label={`New ${title.toLowerCase()} key`}
         />
         {exprUsesTemplate ? (
           <TemplateInput
@@ -94,6 +92,7 @@ function MappingCard({
             size="sm"
             className="flex-1 font-mono"
             placeholder={exprPlaceholder}
+            aria-label={`New ${title.toLowerCase()} value`}
           />
         ) : (
           <Input
@@ -102,6 +101,7 @@ function MappingCard({
             size="sm"
             className="flex-1 font-mono"
             placeholder={exprPlaceholder}
+            aria-label={`New ${title.toLowerCase()} value`}
           />
         )}
         <Button variant="ghost" size="sm" onClick={onAdd}>
@@ -249,12 +249,8 @@ export function WorkflowCallConfigPanel({
 
   return (
     <div className="space-y-4">
-      <Card title="Target workflow" icon={InfoCardIcon}>
-        {loadError && (
-          <p className="text-xs text-status-error dark:text-status-error mb-2">
-            {loadError}
-          </p>
-        )}
+      <Card title="Target workflow" icon={InfoCardIcon} headingLevel={3}>
+        {loadError && <Notice tone="error">{loadError}</Notice>}
         <FormField
           label="Workflow"
           hint="Runs this workflow to completion as a single step, in-process."
@@ -263,7 +259,6 @@ export function WorkflowCallConfigPanel({
             value={targetWorkflowId ?? ""}
             onChange={(e) => handleTargetChange(e.target.value)}
             disabled={loading}
-            className="px-3 py-2 rounded-sm"
           >
             <option value="">
               {loading ? "Loading workflows…" : "Select a workflow"}
@@ -277,89 +272,97 @@ export function WorkflowCallConfigPanel({
         </FormField>
       </Card>
 
-      <Card title="For each" icon={InfoCardIcon}>
-        <Toggle
-          label="Run once per item"
+      <Card title="For each" icon={InfoCardIcon} flush headingLevel={3}>
+        <SwitchRow
+          title="Run once per item"
+          description="Call the target workflow once for every item in a list."
           checked={forEach !== undefined}
-          onChange={(event) => setForEachEnabled(event.target.checked)}
+          onChange={setForEachEnabled}
         />
         {forEach && (
-          <div className="mt-3 space-y-3">
-            <FormField
-              label="Items"
-              hint="A placeholder or JSON array literal that resolves to the items to iterate."
-            >
-              <TemplateInput
-                value={forEach.items}
-                onValueChange={(value) => patchForEach({ items: value })}
-                size="sm"
-                className="font-mono"
-                placeholder="{{variables.userIds}}"
-              />
-            </FormField>
-            <div className="grid gap-3 sm:grid-cols-2">
+          <>
+            <div className="space-y-3 px-4 pt-1 pb-3">
               <FormField
-                label="Item variable"
-                hint="The child variable receiving the current item."
+                label="Items"
+                hint="A placeholder or JSON array literal that resolves to the items to iterate."
               >
-                <Input
-                  value={forEach.itemVariable}
-                  onChange={(event) =>
-                    patchForEach({ itemVariable: event.target.value })
-                  }
+                <TemplateInput
+                  value={forEach.items}
+                  onValueChange={(value) => patchForEach({ items: value })}
                   size="sm"
                   className="font-mono"
-                  placeholder="userId"
+                  placeholder="{{variables.userIds}}"
                 />
               </FormField>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FormField
+                  label="Item variable"
+                  hint="The child variable receiving the current item."
+                >
+                  <Input
+                    value={forEach.itemVariable}
+                    onChange={(event) =>
+                      patchForEach({ itemVariable: event.target.value })
+                    }
+                    size="sm"
+                    className="font-mono"
+                    placeholder="userId"
+                  />
+                </FormField>
+                <FormField
+                  label="Index variable"
+                  hint="Optional; the item's zero-based index."
+                >
+                  <Input
+                    value={forEach.indexVariable ?? ""}
+                    onChange={(event) => {
+                      const { indexVariable: _drop, ...rest } = forEach;
+                      void _drop;
+                      const next: WorkflowCallForEach = event.target.value
+                        ? { ...rest, indexVariable: event.target.value }
+                        : rest;
+                      setForEach(next);
+                      writeConfig(
+                        undefined,
+                        undefined,
+                        undefined,
+                        undefined,
+                        next,
+                      );
+                    }}
+                    size="sm"
+                    className="font-mono"
+                    placeholder="index"
+                  />
+                </FormField>
+              </div>
               <FormField
-                label="Index variable"
-                hint="Optional; the item's zero-based index."
+                label="Concurrency"
+                hint="How many iterations run at once, from 1 to 16."
               >
                 <Input
-                  value={forEach.indexVariable ?? ""}
-                  onChange={(event) => {
-                    const { indexVariable: _drop, ...rest } = forEach;
-                    void _drop;
-                    const next: WorkflowCallForEach = event.target.value
-                      ? { ...rest, indexVariable: event.target.value }
-                      : rest;
-                    setForEach(next);
-                    writeConfig(undefined, undefined, undefined, undefined, next);
-                  }}
-                  size="sm"
-                  className="font-mono"
-                  placeholder="index"
+                  type="number"
+                  min={1}
+                  max={WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY}
+                  value={forEach.concurrency ?? 1}
+                  onChange={(event) =>
+                    patchForEach({
+                      concurrency: Math.min(
+                        Math.max(Number(event.target.value) || 1, 1),
+                        WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY,
+                      ),
+                    })
+                  }
                 />
               </FormField>
             </div>
-            <FormField
-              label="Concurrency"
-              hint="How many iterations run at once, from 1 to 16."
-            >
-              <Input
-                type="number"
-                min={1}
-                max={WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY}
-                value={forEach.concurrency ?? 1}
-                onChange={(event) =>
-                  patchForEach({
-                    concurrency: Math.min(
-                      Math.max(Number(event.target.value) || 1, 1),
-                      WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY,
-                    ),
-                  })
-                }
-              />
-            </FormField>
-            <Toggle
-              label="Stop on failure"
+            <SwitchRow
+              title="Stop on failure"
+              description="Stop the remaining iterations when one item fails."
               checked={forEach.stopOnFailure ?? true}
-              onChange={(event) =>
-                patchForEach({ stopOnFailure: event.target.checked })
-              }
+              onChange={(next) => patchForEach({ stopOnFailure: next })}
             />
-          </div>
+          </>
         )}
       </Card>
 

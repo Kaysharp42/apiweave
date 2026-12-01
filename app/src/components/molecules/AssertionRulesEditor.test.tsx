@@ -21,6 +21,13 @@ function Harness({ initial, onRules }: { initial: AssertionItem[]; onRules: (rul
 const bodyRule: AssertionItem = { source: "prev", path: "response.body.id", operator: "equals", expectedValue: "" };
 
 describe("AssertionRulesEditor new operators", () => {
+  test("names the source menu by its field", () => {
+    render(<Harness initial={[bodyRule]} onRules={() => {}} />);
+    expect(
+      screen.getByRole("button", { name: "Source: Previous result" }),
+    ).toBeInTheDocument();
+  });
+
   test("offers matches, notMatches, type and matchesSchema", () => {
     render(<Harness initial={[bodyRule]} onRules={() => {}} />);
     for (const operator of ["matches", "notMatches", "type", "matchesSchema"]) {
@@ -40,7 +47,7 @@ describe("AssertionRulesEditor new operators", () => {
     let latest: AssertionItem[] = [];
     render(<Harness initial={[bodyRule]} onRules={(rules) => (latest = rules)} />);
     fireEvent.click(screen.getByRole("button", { name: "type" }));
-    fireEvent.click(screen.getByRole("button", { name: "Choose a type" }));
+    fireEvent.click(screen.getByRole("button", { name: "Expected type: Choose a type" }));
     fireEvent.click(screen.getByRole("option", { name: "integer" }));
     expect(latest[0]).toMatchObject({ operator: "type", expectedValue: "integer" });
   });

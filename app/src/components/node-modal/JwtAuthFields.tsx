@@ -54,13 +54,14 @@ export function JwtAuthFields({
   const hmac = config.algorithm === "HS256";
   return (
     <div className="space-y-4">
-      <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
-        A fresh token is signed for every request. It is masked in run
-        results like a secret.
+      <p className="text-xs text-text-secondary">
+        A fresh token is signed for every request. It is masked in run results
+        like a secret.
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         <FormField label="Algorithm">
           <ButtonSelect
+            label="Algorithm"
             options={ALGORITHM_OPTIONS}
             value={config.algorithm}
             onChange={(algorithm) =>
@@ -123,7 +124,10 @@ export function JwtAuthFields({
             className="font-mono"
           />
         </FormField>
-        <FormField label="Prefix" hint="Before the token. Empty: the bare token.">
+        <FormField
+          label="Prefix"
+          hint="Before the token. Empty: the bare token."
+        >
           <Input
             value={config.prefix ?? "Bearer"}
             onChange={(event) => onChange({ prefix: event.target.value })}

@@ -153,7 +153,7 @@ function TokenControls({ config, ready }: OAuth2TokenControlsProps) {
           </Button>
         )}
       </div>
-      <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-xs text-text-secondary">
         {busy
           ? "Waiting for you to sign in in your browser…"
           : status?.stored
@@ -164,10 +164,7 @@ function TokenControls({ config, ready }: OAuth2TokenControlsProps) {
   );
 }
 
-export function OAuth2AuthFields({
-  config,
-  onChange,
-}: OAuth2AuthFieldsProps) {
+export function OAuth2AuthFields({ config, onChange }: OAuth2AuthFieldsProps) {
   const problems = oauth2Problems(config);
   const authorizationCode = config.grantType === "authorization_code";
   return (
@@ -182,6 +179,7 @@ export function OAuth2AuthFields({
           }
         >
           <ButtonSelect
+            label="Grant type"
             options={GRANT_OPTIONS}
             value={config.grantType}
             onChange={(grantType) =>
@@ -193,6 +191,7 @@ export function OAuth2AuthFields({
         </FormField>
         <FormField label="Client authentication">
           <ButtonSelect
+            label="Client authentication"
             options={CLIENT_AUTH_OPTIONS}
             value={config.clientAuth ?? "basic"}
             onChange={(clientAuth) =>

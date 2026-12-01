@@ -34,14 +34,13 @@ import type {
   TabItem,
   ResponseInspectorProps,
 } from "../../types";
-import { useDarkMode } from "../../hooks/useDarkMode";
-import { useJsonEditorDarkTheme } from "../../hooks/useJsonEditorDarkTheme";
 import { suggestVariableName } from "../../utils/extractorVariableName";
 import { previewValue } from "../../utils/previewValue";
 import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
+import { JSON_EDITOR_THEME } from "../../constants/jsonEditorTheme";
 import { Card } from "./Card";
 import { EmptyState } from "./EmptyState";
 import { PanelTabs } from "./PanelTabs";
@@ -284,7 +283,7 @@ function ExtractedValueNode({
           type="button"
           title={`Remove {{variables.${variableName}}}`}
           onClick={() => componentProps?.onRemove?.(variableName)}
-          className="rounded-xs border border-primary/40 bg-primary/10 px-1.5 py-px font-mono text-2xs leading-4 text-primary transition-colors duration-chrome-fast ease-chrome hover:border-status-error hover:text-status-error dark:border-primary-light/40 dark:bg-primary-light/10 dark:text-primary-light dark:hover:border-(--aw-status-error) dark:hover:text-(--aw-status-error)"
+          className="rounded-(--aw-radius-sm) bg-surface-hover px-1.5 py-px font-mono text-2xs leading-4 text-text-secondary transition-colors duration-chrome-fast ease-chrome hover:text-status-error"
         >
           {`{{${variableName}}}`}
         </button>
@@ -489,7 +488,6 @@ export function ResponseInspector({
   const [copied, setCopied] = useState(false);
   const [pendingExtraction, setPendingExtraction] =
     useState<PendingExtraction | null>(null);
-  const isDarkMode = useDarkMode();
 
   const effectiveMetadata = getEffectiveMetadata(response, metadata);
   const contentType = getContentType(response, metadata);
@@ -625,24 +623,17 @@ export function ResponseInspector({
     });
   };
 
-  const jsonEditorTheme = useJsonEditorDarkTheme(isDarkMode);
-
   if (!response) {
     return (
-      <Card title="Response inspector" icon={EyeCardIcon}>
-        <div className="rounded-xs border border-dashed border-border bg-surface-overlay dark:border-border-dark dark:bg-surface-dark-overlay">
-          <EmptyState
-            icon={
-              <Gauge
-                className="h-10 w-10 text-text-muted dark:text-text-muted-dark"
-                strokeWidth={1.75}
-              />
-            }
-            title="No response captured yet"
-            description="Run this HTTP node and select a completed execution to inspect headers, body, cookies, and timing details."
-            className="min-h-40 py-8"
-          />
-        </div>
+      <Card title="Response inspector" icon={EyeCardIcon} headingLevel={3}>
+        <EmptyState
+          icon={
+            <Gauge className="h-8 w-8 text-text-muted" strokeWidth={1.75} />
+          }
+          title="No response captured yet"
+          description="Run this HTTP node and select a completed execution to inspect headers, body, cookies, and timing details."
+          className="min-h-40 py-8"
+        />
       </Card>
     );
   }
@@ -684,6 +675,7 @@ export function ResponseInspector({
       <Card
         title={`Headers (${filteredHeaders.length})`}
         icon={ListFilterCardIcon}
+        headingLevel={3}
       >
         <div className="space-y-3">
           <Input
@@ -694,18 +686,18 @@ export function ResponseInspector({
             aria-label="Filter response headers"
           />
 
-          <div className="overflow-auto rounded-xs border border-border dark:border-border-dark">
-            <table className="min-w-full divide-y divide-border dark:divide-border-dark text-body">
-              <thead className="bg-surface-overlay dark:bg-surface-dark-overlay text-left text-xs text-text-secondary dark:text-text-secondary-dark">
+          <div className="overflow-auto rounded-(--aw-radius-md)">
+            <table className="min-w-full divide-y divide-border text-body">
+              <thead className="bg-surface-overlay text-left text-xs text-text-secondary">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Name</th>
                   <th className="px-3 py-2 font-semibold">Value</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border dark:divide-border-dark text-text-primary dark:text-text-primary-dark">
+              <tbody className="divide-y divide-border text-text-primary">
                 {filteredHeaders.map(([key, value]) => (
                   <tr key={key}>
-                    <td className="px-3 py-2 align-top font-mono text-xs font-semibold text-primary dark:text-primary-light truncate max-w-[200px]">
+                    <td className="px-3 py-2 align-top font-mono text-xs font-semibold text-text-primary truncate max-w-[200px]">
                       {key}
                     </td>
                     <td className="px-3 py-2 align-top font-mono text-xs break-all">
@@ -717,7 +709,7 @@ export function ResponseInspector({
                   <tr>
                     <td
                       colSpan={2}
-                      className="px-3 py-6 text-center text-body text-text-secondary dark:text-text-secondary-dark"
+                      className="px-3 py-6 text-center text-body text-text-secondary"
                     >
                       No headers match the current filter.
                     </td>
@@ -732,10 +724,14 @@ export function ResponseInspector({
   );
 
   const renderCookies = () => (
-    <Card title={`Cookies (${cookieRows.length})`} icon={CookieCardIcon}>
-      <div className="overflow-auto rounded-xs border border-border dark:border-border-dark">
-        <table className="min-w-full divide-y divide-border dark:divide-border-dark text-body">
-          <thead className="bg-surface-overlay dark:bg-surface-dark-overlay text-left text-xs text-text-secondary dark:text-text-secondary-dark">
+    <Card
+      title={`Cookies (${cookieRows.length})`}
+      icon={CookieCardIcon}
+      headingLevel={3}
+    >
+      <div className="overflow-auto rounded-(--aw-radius-md)">
+        <table className="min-w-full divide-y divide-border text-body">
+          <thead className="bg-surface-overlay text-left text-xs text-text-secondary">
             <tr>
               <th className="px-3 py-2 font-semibold">Name</th>
               <th className="px-3 py-2 font-semibold">Value</th>
@@ -745,12 +741,12 @@ export function ResponseInspector({
               <th className="px-3 py-2 font-semibold">Expires</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border dark:divide-border-dark text-text-primary dark:text-text-primary-dark">
+          <tbody className="divide-y divide-border text-text-primary">
             {cookieRows.map((cookieRow) => (
               <tr
                 key={`${cookieRow.name}-${cookieRow.domain ?? ""}-${cookieRow.path ?? ""}`}
               >
-                <td className="px-3 py-2 align-top font-mono text-xs font-semibold text-primary dark:text-primary-light truncate max-w-[150px]">
+                <td className="px-3 py-2 align-top font-mono text-xs font-semibold text-text-primary truncate max-w-[150px]">
                   {cookieRow.name}
                 </td>
                 <td className="px-3 py-2 align-top font-mono text-xs break-all">
@@ -761,16 +757,14 @@ export function ResponseInspector({
                     {cookieRow.attributes.map((attribute) => (
                       <Badge
                         key={`${cookieRow.name}-${attribute}`}
-                        variant="outline"
+                        variant="secondary"
                         size="xs"
                       >
                         {attribute}
                       </Badge>
                     ))}
                     {cookieRow.attributes.length === 0 && (
-                      <span className="text-xs text-text-secondary dark:text-text-secondary-dark">
-                        None
-                      </span>
+                      <span className="text-xs text-text-secondary">None</span>
                     )}
                   </div>
                 </td>
@@ -789,7 +783,7 @@ export function ResponseInspector({
               <tr>
                 <td
                   colSpan={6}
-                  className="px-3 py-6 text-center text-body text-text-secondary dark:text-text-secondary-dark"
+                  className="px-3 py-6 text-center text-body text-text-secondary"
                 >
                   No cookies were returned.
                 </td>
@@ -807,9 +801,10 @@ export function ResponseInspector({
         <Card
           title="JSON preview"
           icon={BracesCardIcon}
+          headingLevel={3}
           className="flex min-h-0 flex-col *:last:min-h-0 *:last:flex-1"
         >
-          <div className="h-full overflow-auto rounded-xs border border-border bg-surface-raised p-3 dark:border-border-dark dark:bg-surface-dark-raised">
+          <div className="h-full overflow-auto rounded-(--aw-radius-md) bg-well p-3 shadow-inset">
             <JsonViewer
               key={treeKey}
               data={treeData}
@@ -818,7 +813,7 @@ export function ResponseInspector({
               customButtons={PREVIEW_TREE_CUSTOM_BUTTONS}
               rootName="body"
               {...treeProps}
-              {...(jsonEditorTheme ? { theme: jsonEditorTheme } : {})}
+              theme={JSON_EDITOR_THEME}
             />
           </div>
         </Card>
@@ -827,14 +822,14 @@ export function ResponseInspector({
 
     if (showHtmlPreview) {
       return (
-        <Card title="HTML preview" icon={EyeCardIcon}>
+        <Card title="HTML preview" icon={EyeCardIcon} headingLevel={3}>
           {/* ponytail: empty sandbox = fully inert (no scripts, no same-origin). Previewing an
               untrusted API response must never execute its scripts. Do not re-add allow-scripts. */}
           <iframe
             title="Response HTML preview"
             srcDoc={bodyText}
             sandbox=""
-            className="h-96 w-full rounded-xs border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised"
+            className="h-96 w-full rounded-(--aw-radius-md) bg-surface-raised"
           />
         </Card>
       );
@@ -842,8 +837,8 @@ export function ResponseInspector({
 
     if (showImagePreview) {
       return (
-        <Card title="Image preview" icon={EyeCardIcon}>
-          <div className="flex min-h-64 items-center justify-center rounded-xs border border-border bg-surface-overlay p-4 dark:border-border-dark dark:bg-surface-dark-overlay">
+        <Card title="Image preview" icon={EyeCardIcon} headingLevel={3}>
+          <div className="flex min-h-64 items-center justify-center rounded-(--aw-radius-md) bg-well p-4 shadow-inset">
             <img
               src={getImageSource(contentType, bodyText)}
               alt="Response preview"
@@ -856,8 +851,8 @@ export function ResponseInspector({
 
     if (showTextPreview && !showBinaryPreview) {
       return (
-        <Card title="Text preview" icon={FileCodeCardIcon}>
-          <pre className="max-h-96 overflow-auto rounded-xs border border-border bg-surface-overlay p-3 font-mono text-xs text-text-primary whitespace-pre-wrap wrap-break-word dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-primary-dark">
+        <Card title="Text preview" icon={FileCodeCardIcon} headingLevel={3}>
+          <pre className="max-h-96 overflow-auto rounded-(--aw-radius-md) bg-well p-3 font-mono text-xs text-text-primary whitespace-pre-wrap wrap-break-word shadow-inset">
             {bodyText}
           </pre>
         </Card>
@@ -865,13 +860,17 @@ export function ResponseInspector({
     }
 
     return (
-      <Card title="Binary preview" icon={HardDriveDownloadCardIcon}>
-        <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xs border border-dashed border-border bg-surface-overlay p-6 text-center dark:border-border-dark dark:bg-surface-dark-overlay">
-          <HardDriveDownload className="h-8 w-8 text-text-secondary dark:text-text-secondary-dark" />
-          <p className="text-body font-medium text-text-primary dark:text-text-primary-dark">
+      <Card
+        title="Binary preview"
+        icon={HardDriveDownloadCardIcon}
+        headingLevel={3}
+      >
+        <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-(--aw-radius-md) bg-well p-6 text-center shadow-inset">
+          <HardDriveDownload className="h-8 w-8 text-text-secondary" />
+          <p className="text-body font-medium text-text-primary">
             Binary content -- download to view
           </p>
-          <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+          <p className="text-xs text-text-secondary">
             Preview is disabled for non-text response bodies.
           </p>
         </div>
@@ -881,7 +880,7 @@ export function ResponseInspector({
 
   return (
     <div className="flex h-full flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xs border border-border bg-surface-raised px-3.5 py-2.5 dark:border-border-dark dark:bg-surface-dark-raised">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge
             variant={
@@ -894,17 +893,17 @@ export function ResponseInspector({
             {response.status}
           </Badge>
           {contentType && (
-            <Badge variant="outline" size="sm">
+            <Badge variant="secondary" size="sm">
               {contentType}
             </Badge>
           )}
-          <Badge variant="outline" size="sm">
+          <Badge variant="secondary" size="sm" className="tabular-nums">
             <Clock className="mr-1 h-3 w-3" />
             {effectiveMetadata?.responseTimeMs ?? response.responseTime} ms
           </Badge>
           {effectiveMetadata?.redirectCount !== undefined &&
             effectiveMetadata.redirectCount > 0 && (
-              <Badge variant="info" size="sm">
+              <Badge variant="secondary" size="sm">
                 {effectiveMetadata.redirectCount} redirects
               </Badge>
             )}
@@ -933,12 +932,13 @@ export function ResponseInspector({
           <Card
             title="Response body tree"
             icon={BracesCardIcon}
+            headingLevel={3}
             {...(onAddExtractor
               ? {
                   headerActions: (
-                    <span className="flex items-center gap-1.5 text-2xs text-text-secondary dark:text-text-secondary-dark">
+                    <span className="flex items-center gap-1.5 text-2xs text-text-secondary">
                       <Variable
-                        className="h-3.5 w-3.5 text-primary dark:text-primary-light"
+                        className="h-3.5 w-3.5 text-text-secondary"
                         aria-hidden="true"
                       />
                       Hover any value to copy it or save it as a variable
@@ -949,7 +949,7 @@ export function ResponseInspector({
             className="flex min-h-0 flex-col *:last:min-h-0 *:last:flex-1"
           >
             <div
-              className={`h-full overflow-auto rounded-xs border border-border bg-surface-raised p-3 dark:border-border-dark dark:bg-surface-dark-raised ${JSON_TREE_ACTION_RESET}`}
+              className={`h-full overflow-auto rounded-(--aw-radius-md) bg-well p-3 shadow-inset ${JSON_TREE_ACTION_RESET}`}
             >
               <JsonViewer
                 key={treeKey}
@@ -966,7 +966,7 @@ export function ResponseInspector({
                     JsonEditorProps["customNodeDefinitions"]
                   >
                 }
-                {...(jsonEditorTheme ? { theme: jsonEditorTheme } : {})}
+                theme={JSON_EDITOR_THEME}
               />
             </div>
           </Card>
@@ -976,6 +976,7 @@ export function ResponseInspector({
           <Card
             title="Raw body"
             icon={FileCodeCardIcon}
+            headingLevel={3}
             className="flex min-h-0 flex-col *:last:min-h-0 *:last:flex-1"
             headerActions={
               <IconButton
@@ -987,7 +988,7 @@ export function ResponseInspector({
               </IconButton>
             }
           >
-            <pre className="h-full overflow-auto rounded-xs border border-border bg-surface-overlay p-3 font-mono text-xs text-text-primary whitespace-pre-wrap wrap-break-word dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-primary-dark">
+            <pre className="h-full overflow-auto rounded-(--aw-radius-md) bg-well p-3 font-mono text-xs text-text-primary whitespace-pre-wrap wrap-break-word shadow-inset">
               {bodyText}
             </pre>
           </Card>
@@ -1001,8 +1002,13 @@ export function ResponseInspector({
             {metricRows.map((metricRow) => {
               const Icon = metricRow.icon;
               return (
-                <Card key={metricRow.label} title={metricRow.label} icon={Icon}>
-                  <p className="font-mono text-heading font-semibold text-text-primary dark:text-text-primary-dark truncate">
+                <Card
+                  key={metricRow.label}
+                  title={metricRow.label}
+                  icon={Icon}
+                  headingLevel={3}
+                >
+                  <p className="font-mono text-heading font-semibold text-text-primary truncate">
                     {metricRow.value}
                   </p>
                 </Card>

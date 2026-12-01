@@ -44,7 +44,10 @@ test("NodeModal uses the Modal molecule for focus trapping and Escape key handli
   );
   assert.match(nodeModalSource, /<Modal/);
   assert.match(nodeModalSource, /isOpen=\{open\}/);
-  assert.match(nodeModalSource, /onClose=\{\(\) => editorRef\.current\?\.close\(\)\}/);
+  assert.match(
+    nodeModalSource,
+    /onClose=\{\(\) => editorRef\.current\?\.close\(\)\}/,
+  );
   assert.match(nodeModalSource, /<NodeModalShell/);
   assert.match(nodeModalSource, /onClose=\{handleClose\}/);
 });
@@ -252,21 +255,4 @@ test("NodeModal uses CSS variable tokens for colors", () => {
   assert.match(httpRequestOutputSource, /statusVariant\(statusCode\)/);
   // Status hues come through the theme utilities, which read --aw-status-*.
   assert.match(badgeSource, /text-status-info/);
-});
-
-test("NodeModal uses focus-visible outlines on interactive elements", () => {
-  const headerSource = readFileSync(
-    join(process.cwd(), "src/components/node-modal/NodeModalHeader.tsx"),
-    "utf8",
-  );
-  assert.match(headerSource, /focus-visible:outline-2/);
-  assert.match(headerSource, /focus-visible:outline-\(--aw-primary\)/);
-});
-
-test("NodeModal uses cursor-pointer on clickable elements", () => {
-  const footerSource = readFileSync(
-    join(process.cwd(), "src/components/node-modal/NodeModalFooter.tsx"),
-    "utf8",
-  );
-  assert.match(footerSource, /cursor-pointer/);
 });

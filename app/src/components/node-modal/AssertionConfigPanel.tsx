@@ -1,16 +1,16 @@
 import { useState, type JSX } from "react";
 import { CheckCircle2 } from "lucide-react";
-import { Toggle } from "../atoms/Toggle";
 import { AssertionRulesEditor } from "../molecules/AssertionRulesEditor";
 import { Card } from "../molecules/Card";
-import { FormField } from "../molecules/FormField";
+import { SettingRow } from "../molecules/SettingRow";
+import { SwitchRow } from "../molecules/SwitchRow";
+import { Segmented } from "../molecules/Segmented";
 import type {
   AssertionConfigPanelProps,
   AssertionItem,
   NodeModalAssertionFailureMode,
   NodeModalAssertionTabKey,
 } from "../../types";
-import { Segmented } from "../molecules/Segmented";
 
 function CheckCircleCardIcon({ className }: { className?: string }) {
   return <CheckCircle2 className={className} />;
@@ -57,44 +57,41 @@ export function AssertionConfigPanel({
 
   const renderSettings = () => (
     <div className="space-y-4">
-      <Card title="Failure behavior" icon={CheckCircleCardIcon}>
-        <div className="space-y-4">
-          <FormField
-            label="Continue on failure"
-            hint="When enabled, failed assertions are recorded but the workflow can proceed to downstream nodes."
-          >
-            <Toggle
-              label={
-                continueOnFail
-                  ? "Continue after failed assertions"
-                  : "Stop workflow on assertion failure"
-              }
-              checked={continueOnFail}
-              onChange={(event) => {
-                const nextValue = event.target.checked;
-                setContinueOnFail(nextValue);
-                writeConfig(assertions, nextValue, failureMode);
-              }}
-            />
-          </FormField>
-
-          <FormField
-            label="Failure mode"
-            hint="Stop on first failure is faster; run all gives a fuller report for test suites."
-          >
-            <Segmented<NodeModalAssertionFailureMode>
-              ariaLabel="Failure mode"
-              options={[
-                { value: "first", label: "Stop on first failure" },
-                { value: "all", label: "Run all, report failures" },
-              ]}
-              value={failureMode}
-              onChange={(value) => {
-                setFailureMode(value);
-                writeConfig(assertions, continueOnFail, value);
-              }}
-            />
-          </FormField>
+      <Card
+        title="Failure behavior"
+        icon={CheckCircleCardIcon}
+        flush
+        headingLevel={3}
+      >
+        <div className="divide-y divide-border">
+          <SwitchRow
+            title="Continue on failure"
+            description="Record failed assertions but let the workflow continue to downstream nodes."
+            checked={continueOnFail}
+            onChange={(nextValue) => {
+              setContinueOnFail(nextValue);
+              writeConfig(assertions, nextValue, failureMode);
+            }}
+          />
+          <SettingRow
+            block
+            title="Failure mode"
+            description="Stop on first failure is faster; run all gives a fuller report for test suites."
+            control={
+              <Segmented<NodeModalAssertionFailureMode>
+                ariaLabel="Failure mode"
+                options={[
+                  { value: "first", label: "Stop on first failure" },
+                  { value: "all", label: "Run all, report failures" },
+                ]}
+                value={failureMode}
+                onChange={(value) => {
+                  setFailureMode(value);
+                  writeConfig(assertions, continueOnFail, value);
+                }}
+              />
+            }
+          />
         </div>
       </Card>
     </div>
