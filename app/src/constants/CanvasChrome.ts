@@ -1,5 +1,6 @@
 /**
- * Geometry for the fixtures that float in the canvas corners.
+ * Geometry for the fixtures that float in the canvas corners, and for the
+ * shell chrome that floats over the bottom of the main column.
  *
  * The minimap and the floating action stack share the bottom-right corner but
  * are rendered by different components, so neither could see the other's size
@@ -11,6 +12,55 @@
 export const CanvasCornerGutter = 12;
 
 export const MiniMapSize = { width: 160, height: 100 } as const;
+
+/**
+ * The floating status bar's own geometry, in the main column's coordinates.
+ *
+ * `height` is also written on the element, so this is the rendered height and
+ * not an estimate: 12px text on its 18px line, centred in 30px. Anything docked
+ * above the bar (the run-follow pill, the toaster) derives from these, which is
+ * why there is no second "status bar" number anywhere.
+ */
+export const StatusBarGeometry = {
+  bottom: 16,
+  height: 30,
+  gap: 8,
+} as const;
+
+/**
+ * Distance from the main column's floor to the bottom edge of anything stacked
+ * above the status bar.
+ */
+export const StatusBarClearance =
+  StatusBarGeometry.bottom + StatusBarGeometry.height + StatusBarGeometry.gap;
+
+/**
+ * The run-follow pill's height: 13px text on its 19px line, 6px of vertical
+ * padding and a 1px border each side. Written on the pill rather than left to
+ * those three sums, so anything measuring the canvas floor reads one fact.
+ */
+export const RunFollowPillHeight = 33;
+
+/** The shell footer's height (`--aw-footer-height`), for window-relative chrome. */
+export const ShellFooterHeight = 32;
+
+/** The Add-nodes action stack is one 36px control wide. */
+const ActionStackWidth = 36;
+
+/**
+ * Sonner's offsets, in window coordinates.
+ *
+ * The default stack sits above the status bar and left of the canvas action
+ * stack. Only a visible minimap needs more room, so the right inset moves out
+ * past the map then; the run-follow pill is deliberately not cleared, because
+ * it only exists mid-run after a camera move and lifting the whole stack for it
+ * would leave toasts floating in the middle of the canvas.
+ */
+export const ToastOffsets = {
+  bottom: ShellFooterHeight + StatusBarClearance,
+  right: CanvasCornerGutter + ActionStackWidth + 8,
+  minimapRight: CanvasCornerGutter + MiniMapSize.width + 8,
+} as const;
 
 /**
  * Bottom offset for the action stack — one gutter above the minimap when it is

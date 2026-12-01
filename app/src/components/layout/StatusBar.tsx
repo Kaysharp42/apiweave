@@ -1,0 +1,109 @@
+import { useFooterStatus } from "../../hooks/useFooterStatus";
+import { useWorkspaceTabs } from "../../hooks/useWorkspaceTabs";
+import { StatusBarGeometry } from "../../constants/CanvasChrome";
+import type { FooterRunPhase, StatusBarProps } from "../../types";
+
+/** The status token each run phase paints; the dot follows it. */
+const RUN_COLOR: Readonly<Record<FooterRunPhase, string>> = {
+  running: "text-status-info",
+  completed: "text-status-success",
+  failed: "text-status-error",
+  cancelled: "text-status-warning",
+  interrupted: "text-status-warning",
+};
+
+/**
+ * The floating status bar: the active tab's run state and, while the canvas is
+ * in front, its save state. Bottom centre of the main column, at the same inset
+ * on every route.
+ *
+ * Display-only, by design. The save model is the 700ms autosave plus the
+ * toolbar's Save and Ctrl+S; this bar reports, and has no control that could
+ * stage, apply or save anything. It reads the same two sources of truth as the
+ * rest of the chrome — `RunStatusStore` for the run and the tab's `isDirty` for
+ * the draft — rather than keeping state of its own.
+ *
+ * A page route covers the canvas but not the tab, so the save state describes
+ * something the user cannot see: there the bar shows the run only, and with
+ * neither a run nor a canvas there is nothing to show at all.
+ *
+ * `pointer-events-none`: it floats over the canvas and must never take a drag,
+ * a selection or a pan from underneath. It also sits at `z-20`, under the
+ * tutorial companion and the canvas toolbar, so a lesson's instructions or the
+ * run controls always win where they overlap.
+ */
+export function StatusBar({ canvasVisible }: StatusBarProps) {
+  const run = useFooterStatus();
+  const { activeTab } = useWorkspaceTabs();
+
+  const showSave = canvasVisible && activeTab !== undefined;
+  if (run === null && !showSave) return null;
+
+  const dirty = activeTab?.isDirty ?? false;
+
+  return (
+    <div
+      style={{
+        bottom: StatusBarGeometry.bottom,
+        height: StatusBarGeometry.height,
+      }}
+      className="pointer-events-none absolute left-1/2 z-20 flex -translate-x-1/2 items-center whitespace-nowrap rounded-lg bg-surface-float px-3 text-xs text-text-secondary shadow-float dark:text-text-secondary-dark"
+    >
+      {/* Only the run is a live region. The save state flips on every edit
+          and back ~700ms later; announcing it would talk over the user's
+          typing, and the tab's dirty dot already carries it. The region is
+          always mounted so the first run is announced too. */}
+      <span
+        role="status"
+        aria-atomic="true"
+        // Empty while there is no run, so it must not take a flex gap: the
+        // spacing lives on the run segment and only when the save state follows.
+        className={
+          run === null
+            ? undefined
+            : `flex items-center gap-2.5${showSave ? " mr-2.5" : ""}`
+        }
+      >
+        {run !== null && (
+          <>
+            <span
+              className={`flex items-center gap-1.5 ${RUN_COLOR[run.phase]}`}
+            >
+              <span
+                aria-hidden="true"
+                className={[
+                  "h-1.5 w-1.5 rounded-full bg-current",
+                  run.phase === "running"
+                    ? "animate-pulse motion-reduce:animate-none"
+                    : "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              />
+              <span className="tabular-nums">{run.label}</span>
+            </span>
+            {showSave && (
+              <span
+                aria-hidden="true"
+                className="h-3 w-px bg-border dark:bg-border-dark"
+              />
+            )}
+          </>
+        )}
+      </span>
+
+      {showSave && (
+        <span className="flex items-center gap-1.5">
+          <span
+            aria-hidden="true"
+            className={[
+              "h-1.5 w-1.5 rounded-full",
+              dirty ? "bg-status-warning" : "bg-status-success",
+            ].join(" ")}
+          />
+          <span>{dirty ? "Unsaved changes" : "Saved"}</span>
+        </span>
+      )}
+    </div>
+  );
+}

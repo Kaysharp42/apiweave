@@ -24,10 +24,5 @@ export interface TutorialLibraryProps {
    * the two do not both offer the same action.
    */
   readonly showBackToWorkspace?: boolean;
-  /**
-   * Whether the library is the whole view, so its header row runs to the
-   * window's right edge and must keep clear of the native window controls.
-   */
-  readonly reservesWindowControls?: boolean;
   readonly onSelectLesson: (lessonId: string) => void;
 }

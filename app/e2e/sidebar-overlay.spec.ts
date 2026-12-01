@@ -1,0 +1,161 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  DESKTOP_WORKFLOW,
+  installDesktopIpc,
+  navigateDesktop,
+  sidebarWorkflowButton,
+} from "./fixtures/desktop";
+
+/** The sidebar landmark, in the flow and as the overlay. */
+const sidebar = (page: Page) =>
+  page.getByRole("complementary", { name: "Sidebar" });
+
+/** The overlay drawer. It takes its name from the sidebar's `<aside>`. */
+const overlay = (page: Page) =>
+  page.getByRole("dialog", { name: "Sidebar" });
+
+async function focusedInside(page: Page, locator: Locator): Promise<boolean> {
+  return locator.evaluate(
+    (element) => element.contains(document.activeElement),
+  );
+}
+
+/** Load the shell at a width, with the sidebar's data in place. */
+async function openShell(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 760 });
+  await installDesktopIpc(page);
+  await navigateDesktop(page, "/personal/workflows");
+  await expect(page.getByRole("button", { name: "Workflows" }).first()).toBeVisible();
+  await expect(sidebar(page)).toBeVisible();
+}
+
+/** Tab this many times, failing the moment focus leaves the overlay. */
+async function expectTabStaysInside(
+  page: Page,
+  dialog: Locator,
+  presses: number,
+): Promise<void> {
+  for (let index = 0; index < presses; index += 1) {
+    await page.keyboard.press("Tab");
+    expect(await focusedInside(page, dialog)).toBe(true);
+  }
+}
+
+test.describe("sidebar overlay", () => {
+  test("the docked sidebar is not a dialog and Tab leaves it", async ({
+    page,
+  }) => {
+    await openShell(page, 1280);
+    await expect(overlay(page)).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Workflows" }).first().focus();
+    let leftSidebar = false;
+    for (let index = 0; index < 40; index += 1) {
+      await page.keyboard.press("Tab");
+      const inside = await sidebar(page).evaluate((element) =>
+        element.contains(document.activeElement),
+      );
+      if (!inside) {
+        leftSidebar = true;
+        break;
+      }
+    }
+    expect(leftSidebar).toBe(true);
+  });
+
+  test("a rail section opens one dialog, traps Tab, and Escape returns focus", async ({
+    page,
+  }) => {
+    await openShell(page, 1280);
+    await page.getByRole("button", { name: "Collapse Navigation" }).click();
+    await expect(sidebar(page)).toHaveAttribute("data-collapsed", "true");
+    await expect(overlay(page)).toHaveCount(0);
+
+    // A section click in the rail reveals the list as the temporary overlay
+    // without spending the user's rail preference.
+    const projects = page.getByRole("button", { name: "Projects" }).first();
+    await projects.focus();
+    await page.keyboard.press("Enter");
+
+    await expect(overlay(page)).toHaveCount(1);
+    await expect(sidebar(page)).toHaveAttribute("data-collapsed", "false");
+    expect(await focusedInside(page, overlay(page))).toBe(true);
+    await expectTabStaysInside(page, overlay(page), 25);
+
+    await page.keyboard.press("Escape");
+
+    await expect(overlay(page)).toHaveCount(0);
+    await expect(sidebar(page)).toHaveAttribute("data-collapsed", "true");
+    await expect(projects).toBeFocused();
+  });
+
+  test("the narrow toggle and Ctrl+B both open the overlay, Escape closes it and returns focus", async ({
+    page,
+  }) => {
+    await openShell(page, 800);
+
+    const toggle = page.getByRole("button", { name: "Toggle sidebar" });
+    await toggle.click();
+
+    await expect(overlay(page)).toHaveCount(1);
+    expect(await focusedInside(page, overlay(page))).toBe(true);
+    await expectTabStaysInside(page, overlay(page), 25);
+
+    await page.keyboard.press("Escape");
+    await expect(overlay(page)).toHaveCount(0);
+    await expect(toggle).toBeFocused();
+
+    await page.keyboard.press("Control+b");
+    await expect(overlay(page)).toHaveCount(1);
+    expect(await focusedInside(page, overlay(page))).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(overlay(page)).toHaveCount(0);
+  });
+
+  test("a row context menu inside the overlay closes alone on Escape", async ({
+    page,
+  }) => {
+    await openShell(page, 800);
+    await page.getByRole("button", { name: "Toggle sidebar" }).click();
+    await expect(overlay(page)).toHaveCount(1);
+
+    const row = sidebarWorkflowButton(page, DESKTOP_WORKFLOW.name);
+    await row.focus();
+    await page.keyboard.press("Shift+F10");
+    await expect(page.getByRole("menu")).toHaveCount(1);
+
+    await page.keyboard.press("Escape");
+
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(overlay(page)).toHaveCount(1);
+  });
+
+  test("a New Workflow prompt inside the overlay closes alone on Escape", async ({
+    page,
+  }) => {
+    await openShell(page, 800);
+    await page.getByRole("button", { name: "Toggle sidebar" }).click();
+    await expect(overlay(page)).toHaveCount(1);
+
+    await overlay(page).getByRole("button", { name: "New Workflow" }).click();
+    const prompt = page.getByRole("dialog", { name: "New Workflow" });
+    // The dialog's own box is the positioning wrapper; its panel is the visible
+    // part, so assert on the field rather than on the wrapper's visibility.
+    await expect(prompt.getByRole("textbox", { name: "New Workflow" })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(2);
+
+    await page.keyboard.press("Escape");
+
+    await expect(prompt).toHaveCount(0);
+    await expect(overlay(page)).toHaveCount(1);
+    // Focus goes back to the prompt's trigger once its leave transition ends;
+    // the overlay's own Escape handler needs focus inside it to hear the key.
+    await expect(
+      overlay(page).getByRole("button", { name: "New Workflow" }),
+    ).toBeFocused();
+
+    await page.keyboard.press("Escape");
+    await expect(overlay(page)).toHaveCount(0);
+  });
+});

@@ -12,6 +12,7 @@ import { RotateCcw } from "lucide-react";
 import { Button } from "../components/atoms/Button";
 import { ConfirmDialog } from "../components/molecules/ConfirmDialog";
 import { EmptyState } from "../components/molecules/EmptyState";
+import { PageColumn } from "../components/layout/PageColumn";
 import { TutorialLessonView } from "../components/TutorialLessonView";
 import { TutorialLibrary } from "../components/TutorialLibrary";
 import { useElementWidth } from "../hooks/useElementWidth";
@@ -388,7 +389,6 @@ export function TutorialPage() {
       headingRef={libraryHeadingRef}
       onBackToWorkspace={() => navigate(workspaceHref)}
       showBackToWorkspace={!isWide || lesson === null}
-      reservesWindowControls={!isWide}
       onSelectLesson={selectLesson}
     />
   );
@@ -466,36 +466,38 @@ export function TutorialPage() {
     ) : null;
 
   return (
-    <div
-      ref={containerRef}
-      className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-surface dark:bg-surface-dark"
-    >
-      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-        <TutorialPageContent
-          isWide={isWide}
-          library={library}
-          lessonArticle={lessonArticle}
-          lessonNotFound={lessonNotFound}
-          notFound={notFound}
-          selectPrompt={selectPrompt}
-          resetButton={resetButton}
+    <PageColumn fill>
+      <div
+        ref={containerRef}
+        className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+      >
+        <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+          <TutorialPageContent
+            isWide={isWide}
+            library={library}
+            lessonArticle={lessonArticle}
+            lessonNotFound={lessonNotFound}
+            notFound={notFound}
+            selectPrompt={selectPrompt}
+            resetButton={resetButton}
+          />
+        </div>
+
+        <ConfirmDialog
+          open={showResetConfirm}
+          onClose={() => setShowResetConfirm(false)}
+          onConfirm={() => {
+            resetProgress();
+            setShowResetConfirm(false);
+          }}
+          title="Reset tutorial progress?"
+          message="This clears every completed lesson and the resume position. It does not touch your workflows."
+          confirmLabel="Reset"
+          cancelLabel="Cancel"
+          intent="warning"
         />
       </div>
-
-      <ConfirmDialog
-        open={showResetConfirm}
-        onClose={() => setShowResetConfirm(false)}
-        onConfirm={() => {
-          resetProgress();
-          setShowResetConfirm(false);
-        }}
-        title="Reset tutorial progress?"
-        message="This clears every completed lesson and the resume position. It does not touch your workflows."
-        confirmLabel="Reset"
-        cancelLabel="Cancel"
-        intent="warning"
-      />
-    </div>
+    </PageColumn>
   );
 }
 

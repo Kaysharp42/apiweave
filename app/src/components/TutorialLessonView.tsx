@@ -13,7 +13,6 @@ import {
 import { Link } from "react-router";
 import { Badge } from "./atoms/Badge";
 import { Button } from "./atoms/Button";
-import { dragStyle, noDragStyle } from "../utils/windowDragStyles";
 import { TutorialCodeBlock } from "./molecules/TutorialCodeBlock";
 import { TutorialStepList } from "./molecules/TutorialStepList";
 import type { TutorialLessonViewProps, TutorialSectionProps } from "../types";
@@ -55,24 +54,19 @@ function TutorialLessonHeader({
 >) {
   return (
     <>
-      <div
-        style={dragStyle}
-        className="aw-drag-row mb-3 flex flex-wrap items-center gap-2"
-      >
+      <div className="mb-3 flex flex-wrap items-center gap-2">
         {showBackToLibrary && (
           <Button
             variant="ghost"
             size="sm"
             onClick={onBackToLibrary}
             icon={<ArrowLeft className="h-4 w-4" />}
-            style={noDragStyle}
           >
             All lessons
           </Button>
         )}
         <Link
           to={libraryHref}
-          style={noDragStyle}
           className="inline-flex items-center gap-1.5 rounded-xs px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-overlay hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-secondary-dark dark:hover:bg-surface-dark-overlay dark:hover:text-text-primary-dark"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -80,9 +74,7 @@ function TutorialLessonHeader({
         </Link>
       </div>
 
-      {/* The article's drag surface: its title block, which has no controls.
-          The back links above it stay interactive. */}
-      <div style={dragStyle}>
+      <div>
         <p className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
           {chapterTitle}
         </p>

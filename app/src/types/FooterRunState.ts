@@ -1,6 +1,6 @@
 import type { FooterRunPhase } from "./FooterRunPhase";
 
-/** The latest run of one workflow, as the footer can report it. */
+/** The latest run of one workflow, as the status bar can report it. */
 export interface FooterRunState {
   readonly runId: string;
   readonly phase: FooterRunPhase;

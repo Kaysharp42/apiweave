@@ -9,9 +9,11 @@ import { Spinner } from "../components/atoms/Spinner";
 import { EmptyState } from "../components/molecules/EmptyState";
 import { PromptDialog } from "../components/molecules/PromptDialog";
 import { ProjectRunPanel } from "../components/organisms/ProjectRunPanel";
+import { PageColumn } from "../components/layout/PageColumn";
+import { PageTitle } from "../components/layout/PageTitle";
 import useCanvasStore from "../stores/CanvasStore";
 import { useWorkspace } from "../contexts/WorkspaceContext";
-import { dragStyle, noDragStyle } from "../utils/windowDragStyles";
+import { noDragStyle } from "../utils/windowDragStyles";
 import { apiweave } from "../utils/apiweaveClient";
 import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
 import { toast } from "sonner";
@@ -83,31 +85,25 @@ export function WorkspaceProjectPage() {
   // workflow in or out over MCP has to re-run this load.
   useAgentWriteRefresh(["projects", "workflows"], loadData);
 
-  // The loading and not-found states still need the main column's drag surface:
-  // the loaded state's breadcrumb row is it, and none of these early returns
-  // may leave the window without a place to grab.
-  const backRow = (to: string) => (
-    <div
-      style={dragStyle}
-      className="aw-top-row aw-drag-row-6 flex items-center gap-2 py-4 pl-6 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark"
+  // Every state of the page keeps the main column's drag row: `PageColumn`
+  // supplies it, and the Back control opts out of dragging. None of these
+  // early returns may leave the window without a place to grab.
+  const backButton = (to: string) => (
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={() => navigate(to)}
+      icon={<ArrowLeft className="w-4 h-4" />}
+      style={noDragStyle}
     >
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => navigate(to)}
-        icon={<ArrowLeft className="w-4 h-4" />}
-        style={noDragStyle}
-      >
-        Back
-      </Button>
-    </div>
+      Back
+    </Button>
   );
 
   // 404 / unauthorized: workspace not found or not accessible
   if (!isWorkspaceLoading && !currentWorkspace) {
     return (
-      <div className="flex flex-col h-full overflow-auto">
-        {backRow("/")}
+      <PageColumn head={backButton("/")} fill>
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8">
           <FolderKanban
             className="w-16 h-16 text-text-muted dark:text-text-muted-dark"
@@ -128,25 +124,29 @@ export function WorkspaceProjectPage() {
             Go to Home
           </Button>
         </div>
-      </div>
+      </PageColumn>
     );
   }
 
   if (isLoading) {
     return (
-      <div className="flex flex-col h-full overflow-auto">
-        {backRow(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
+      <PageColumn
+        head={backButton(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
+        fill
+      >
         <div className="flex flex-1 items-center justify-center">
           <Spinner size="md" />
         </div>
-      </div>
+      </PageColumn>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="flex flex-col h-full overflow-auto">
-        {backRow(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
+      <PageColumn
+        head={backButton(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
+        fill
+      >
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8">
           <FolderKanban
             className="w-16 h-16 text-text-muted dark:text-text-muted-dark"
@@ -170,7 +170,7 @@ export function WorkspaceProjectPage() {
             Back to Workflows
           </Button>
         </div>
-      </div>
+      </PageColumn>
     );
   }
 
@@ -224,40 +224,39 @@ export function WorkspaceProjectPage() {
   };
 
   return (
-    <div className="flex flex-col h-full overflow-auto">
-      {/* Breadcrumb */}
-      <div
-        style={dragStyle}
-        className="aw-top-row aw-drag-row-6 flex items-center gap-2 py-4 pl-6 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark"
-      >
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
-          icon={<ArrowLeft className="w-4 h-4" />}
-          style={noDragStyle}
-        >
-          Back
-        </Button>
-        <span className="text-text-muted dark:text-text-muted-dark">/</span>
-        <span className="text-body text-text-secondary dark:text-text-secondary-dark">
-          {currentOrg?.name ?? "Personal"}
-        </span>
-        <span className="text-text-muted dark:text-text-muted-dark">/</span>
-        <span className="text-body text-text-secondary dark:text-text-secondary-dark">
-          {currentWorkspace?.name ?? workspaceSlug}
-        </span>
-        <span className="text-text-muted dark:text-text-muted-dark">/</span>
-        <span className="text-body font-medium text-text-primary dark:text-text-primary-dark">
-          {project.name}
-        </span>
-      </div>
-
-      {/* Project header */}
-      <div className="px-6 py-8 border-b border-border dark:border-border-dark">
-        <div className="flex items-center gap-3">
+    <PageColumn
+      head={
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              navigate(`/${orgSlugValue}/${wsSlugValue}/workflows`)
+            }
+            icon={<ArrowLeft className="w-4 h-4" />}
+            style={noDragStyle}
+          >
+            Back
+          </Button>
+          <span className="text-text-muted dark:text-text-muted-dark">/</span>
+          <span className="text-xs text-text-secondary dark:text-text-secondary-dark">
+            {currentOrg?.name ?? "Personal"}
+          </span>
+          <span className="text-text-muted dark:text-text-muted-dark">/</span>
+          <span className="text-xs text-text-secondary dark:text-text-secondary-dark">
+            {currentWorkspace?.name ?? workspaceSlug}
+          </span>
+          <span className="text-text-muted dark:text-text-muted-dark">/</span>
+          <span className="truncate text-xs font-medium text-text-primary dark:text-text-primary-dark">
+            {project.name}
+          </span>
+        </>
+      }
+    >
+      <PageTitle
+        icon={
           <div
-            className="w-10 h-10 rounded-sm flex items-center justify-center border border-border dark:border-border-dark"
+            className="flex h-10 w-10 items-center justify-center rounded-sm border border-border dark:border-border-dark"
             style={{
               backgroundColor: project.color
                 ? `${project.color}20`
@@ -265,28 +264,22 @@ export function WorkspaceProjectPage() {
             }}
           >
             <FolderKanban
-              className="w-5 h-5"
+              className="h-5 w-5"
               style={{ color: project.color ?? "var(--aw-primary)" }}
             />
           </div>
-          <div>
-            <h1 className="text-title font-display font-bold tracking-tight text-text-primary dark:text-text-primary-dark">
-              {project.name}
-            </h1>
-            {project.description && (
-              <p className="text-body text-text-secondary dark:text-text-secondary-dark mt-0.5">
-                {project.description}
-              </p>
-            )}
-          </div>
-          <Badge variant="ghost" size="sm" className="ml-auto">
+        }
+        title={project.name}
+        subtitle={project.description ?? undefined}
+        actions={
+          <Badge variant="ghost" size="sm">
             {workflows.length} workflow{workflows.length !== 1 ? "s" : ""}
           </Badge>
-        </div>
-      </div>
+        }
+      />
 
       {workflows.length > 0 && projectId && (
-        <div className="px-6 pt-6">
+        <div>
           <ProjectRunPanel
             workspaceId={wsId}
             projectId={projectId}
@@ -302,7 +295,7 @@ export function WorkspaceProjectPage() {
       )}
 
       {/* Workflow list */}
-      <div className="px-6 py-6">
+      <div className="mt-6">
         {workflows.length === 0 ? (
           <Card className="p-8">
             <EmptyState
@@ -406,7 +399,7 @@ export function WorkspaceProjectPage() {
         placeholder="My Workflow"
         submitLabel="Create & Assign"
       />
-    </div>
+    </PageColumn>
   );
 }
 

@@ -31,6 +31,7 @@ import { useNavigationSelection } from "../../hooks/useNavigationControls";
 import { useSidebarRowActions } from "../../hooks/useSidebarRowActions";
 import { getLogger } from "../../utils/logger";
 import type { SidebarProps } from "../../types";
+import { SIDEBAR_LABEL_ID } from "../../constants/SidebarNav";
 
 const sidebarLog = getLogger("Sidebar");
 
@@ -358,6 +359,7 @@ export function Sidebar({
   return (
     <>
       <aside
+        id={SIDEBAR_LABEL_ID}
         data-collapsed={collapsed}
         className="flex h-full w-full flex-col overflow-hidden bg-surface text-text-primary dark:bg-surface-dark dark:text-text-primary-dark"
         aria-label="Sidebar"

@@ -2,7 +2,8 @@ import { Suspense, type ComponentType } from "react";
 import { Navigate, useParams } from "react-router";
 import { APP_SETTINGS_SECTIONS } from "../constants/appSettingsSections";
 import { Spinner } from "../components/atoms/Spinner";
-import { dragStyle } from "../utils/windowDragStyles";
+import { PageColumn } from "../components/layout/PageColumn";
+import { PageTitle } from "../components/layout/PageTitle";
 import type { AppSettingsSectionMeta } from "../types";
 import { lazyNamed } from "../utils/lazyNamed";
 
@@ -74,38 +75,29 @@ export function AppSettingsPage() {
   const { icon: Icon, title, subtitle, width } = entry;
 
   return (
-    <div className="flex flex-col h-full">
-      <div
-        style={dragStyle}
-        className="aw-top-row aw-drag-row-6 flex items-center gap-3 py-6 pl-6 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark"
-      >
-        <Icon
-          className="w-5 h-5 text-text-secondary dark:text-text-secondary-dark"
-          aria-hidden="true"
-        />
-        <div>
-          <h1 className="text-title font-bold font-display tracking-tight text-text-primary dark:text-text-primary-dark">
-            {title}
-          </h1>
-          <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
-            {subtitle}
-          </p>
-        </div>
-      </div>
+    <PageColumn>
+      <PageTitle
+        icon={
+          <Icon
+            className="h-5 w-5 text-text-secondary dark:text-text-secondary-dark"
+            aria-hidden="true"
+          />
+        }
+        title={title}
+        subtitle={subtitle}
+      />
 
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className={width}>
-          <Suspense
-            fallback={
-              <div className="flex justify-center p-6">
-                <Spinner size="lg" />
-              </div>
-            }
-          >
-            <Panel />
-          </Suspense>
-        </div>
+      <div className={width}>
+        <Suspense
+          fallback={
+            <div className="flex justify-center p-6">
+              <Spinner size="lg" />
+            </div>
+          }
+        >
+          <Panel />
+        </Suspense>
       </div>
-    </div>
+    </PageColumn>
   );
 }

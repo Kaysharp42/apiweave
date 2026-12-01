@@ -2,9 +2,7 @@ import {
   lazy,
   Suspense,
   useEffect,
-  useMemo,
   useRef,
-  useState,
   type ReactNode,
 } from "react";
 import { Allotment, LayoutPriority } from "allotment";
@@ -13,9 +11,10 @@ import { useLocation } from "react-router";
 import { SidebarDock } from "./SidebarDock";
 import { Workspace } from "./Workspace";
 import { MainFooter } from "./MainFooter";
+import { StatusBar } from "./StatusBar";
 import { useShallow } from "zustand/react/shallow";
 import { AgentSessionsProvider } from "../../contexts/AgentSessionsContext";
-import { CanvasSurfaceContext } from "../../contexts/CanvasSurfaceContext";
+import useCanvasSurfaceStore from "../../stores/CanvasSurfaceStore";
 import { useOpenAgentSessionId } from "../../hooks/useAgentDockControls";
 import { useNavigationSelection, useSidebarOverlayControls } from "../../hooks/useNavigationControls";
 import { useSidebarChrome } from "../../hooks/useSidebarChrome";
@@ -120,10 +119,9 @@ export function MainLayout({ children }: MainLayoutProps) {
   }, [isCompact, setSidebarOverlayOpen]);
 
   // Set by whichever page route currently covers the canvas; see
-  // `CanvasSurfaceContext` for why the surface reports this instead of the
+  // `CanvasSurfaceStore` for why the surface reports this instead of the
   // layout matching the path.
-  const [isCanvasCovered, setCanvasCovered] = useState(false);
-  const canvasSurface = useMemo(() => ({ setCovered: setCanvasCovered }), []);
+  const isCanvasCovered = useCanvasSurfaceStore((state) => state.isCovered);
 
   // The content region the companion measures and can make inert. Held here so
   // the host and the inert helper operate on the same element.
@@ -180,6 +178,12 @@ export function MainLayout({ children }: MainLayoutProps) {
         <Suspense fallback={null}>
           <TutorialCompanionHost contentRef={contentRegionRef} />
         </Suspense>
+
+        {/* Chrome over the main column, not the canvas: it reads the active
+            tab's run and save state and reports it at one inset on every route.
+            On a page route only the run is reported; the run-follow pill is
+            moved up to stay clear of it. */}
+        <StatusBar canvasVisible={!isCanvasCovered} />
       </main>
     </div>
   );
@@ -191,33 +195,31 @@ export function MainLayout({ children }: MainLayoutProps) {
     // layout route, so this provider and the terminal's MessagePort under it are
     // created once per session rather than once per route.
     <AgentSessionsProvider>
-      <CanvasSurfaceContext.Provider value={canvasSurface}>
-        {/* Skip to main content link */}
-        <a
-          href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-sm focus:border focus:border-border focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-text-primary focus:outline-2 focus:outline-(--aw-primary) focus:outline-offset-2 dark:focus:border-border-dark dark:focus:bg-surface-dark-raised dark:focus:text-text-primary-dark"
-        >
-          Skip to main content
-        </a>
+      {/* Skip to main content link */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-sm focus:border focus:border-border focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-text-primary focus:outline-2 focus:outline-(--aw-primary) focus:outline-offset-2 dark:focus:border-border-dark dark:focus:bg-surface-dark-raised dark:focus:text-text-primary-dark"
+      >
+        Skip to main content
+      </a>
 
-        <div className="flex flex-1 min-h-0 overflow-hidden bg-surface dark:bg-surface-dark">
-          {isCompact ? (
-            <CompactShell>{content}</CompactShell>
-          ) : (
-            <DesktopSplit>{content}</DesktopSplit>
-          )}
-        </div>
+      <div className="flex flex-1 min-h-0 overflow-hidden bg-surface dark:bg-surface-dark">
+        {isCompact ? (
+          <CompactShell>{content}</CompactShell>
+        ) : (
+          <DesktopSplit>{content}</DesktopSplit>
+        )}
+      </div>
 
-        <HorizontalDivider />
+      <HorizontalDivider />
 
-        <footer>
-          <MainFooter />
-        </footer>
+      <footer>
+        <MainFooter />
+      </footer>
 
-        {/* App-wide, opened from the footer's version pill or the command
-            palette; renders nothing while closed. */}
-        <AboutDialog />
-      </CanvasSurfaceContext.Provider>
+      {/* App-wide, opened from the footer's version pill or the command
+          palette; renders nothing while closed. */}
+      <AboutDialog />
     </AgentSessionsProvider>
   );
 }

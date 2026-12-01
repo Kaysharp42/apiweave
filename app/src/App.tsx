@@ -1,15 +1,12 @@
 import {
   lazy,
-  Suspense,
   useState,
   useEffect,
   useLayoutEffect,
-  useContext,
   useMemo,
 } from "react";
 import { HashRouter, Routes, Route, Navigate, Outlet } from "react-router";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { Spinner } from "./components/atoms/Spinner";
 import { PaletteProvider } from "./contexts/PaletteContext";
 import { WorkspaceProvider } from "./contexts/WorkspaceContext";
 import { Toast } from "./components/atoms/Toast";
@@ -25,13 +22,13 @@ import { useWindowTitle } from "./hooks/useWindowTitle";
 import { apiweave, desktop } from "./utils/apiweaveClient";
 import { getLastWorkspaceSlug } from "./utils/workspacePreference";
 import type { Workspace } from "./types/Workspace";
-import { CanvasSurfaceContext } from "./contexts/CanvasSurfaceContext";
+import useCanvasSurfaceStore from "./stores/CanvasSurfaceStore";
 import { AppContext } from "./contexts/AppContext";
 import type { WorkspacePageRouteProps } from "./types/WorkspacePageRouteProps";
 import { useThemePreference } from "./hooks/useThemePreference";
-import { dragStyle } from "./utils/windowDragStyles";
 import { getStoredValue, setStoredValue } from "./utils/storedValue";
 import { lazyNamed } from "./utils/lazyNamed";
+import { PageRouteFrame } from "./components/layout/PageRouteFrame";
 
 // The settings and tutorial screens are their own chunks: the canvas is the
 // app's steady state, and a session that never opens Settings should not parse
@@ -231,14 +228,15 @@ const CanvasRoute = () => null;
  *   paints this surface, with no frame showing both.
  *
  * The surface is absolute and opaque so the canvas keeps its own box underneath
- * and never sees a resize — see the note on `content` in `MainLayout`.
+ * and never sees a resize — see the note on `content` in `MainLayout` and on
+ * `PageRouteFrame`, which also mounts the ASCII field for page routes only.
  */
 function WorkspacePageRoute({
   children,
   navState = "settings",
 }: WorkspacePageRouteProps) {
   const setNavState = useNavigationStore((state) => state.setNavState);
-  const { setCovered } = useContext(CanvasSurfaceContext);
+  const setCovered = useCanvasSurfaceStore((state) => state.setCovered);
 
   useEffect(() => {
     setNavState(navState);
@@ -250,22 +248,7 @@ function WorkspacePageRoute({
   }, [setCovered]);
 
   return (
-    <div className="absolute inset-0 z-10 overflow-hidden bg-surface dark:bg-surface-dark">
-      <Suspense
-        fallback={
-          // The page head is in the lazy chunk, so the loading state is its
-          // own drag surface until the page arrives.
-          <div
-            style={dragStyle}
-            className="flex h-full items-center justify-center"
-          >
-            <Spinner size="lg" />
-          </div>
-        }
-      >
-        {children}
-      </Suspense>
-    </div>
+    <PageRouteFrame>{children}</PageRouteFrame>
   );
 }
 

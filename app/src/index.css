@@ -811,36 +811,12 @@ div.sash::before {
 }
 
 /* ──────────────────────────────────────────────
-   Sonner toasts — Electron frameless drag fix
+   Sonner toasts — float material
    ──────────────────────────────────────────────
-   The app shell's window drag regions are at the top of the sidebar and of the
-   main column. Toasts share that plane with the window chrome in some layouts;
-   without no-drag a close button's clicks can be consumed as window drags and
-   the toast appears not to close. Pointer-events must also stay auto on the
-   toast and its close button even when the toaster is collapsed.
-   ────────────────────────────────────────────── */
-[data-sonner-toaster],
-[data-sonner-toast],
-[data-sonner-toast] [data-close-button] {
-  -webkit-app-region: no-drag;
-}
-
-[data-sonner-toaster] {
-  pointer-events: auto;
-}
-
-[data-sonner-toast] {
-  pointer-events: auto;
-}
-
-[data-sonner-toast] [data-close-button] {
-  pointer-events: auto !important;
-  cursor: pointer;
-}
-
-/* Toasts float, so they cast the one float shadow (DESIGN.md §4). Sonner's
+   Toasts float, so they cast the one float shadow (DESIGN.md §4). Sonner's
    own rule is `[data-sonner-toast][data-styled=true]` and its stylesheet is
-   injected after this one; the toaster ancestor wins on specificity. */
+   injected after this one; the toaster ancestor wins on specificity.
+   ────────────────────────────────────────────── */
 [data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
   box-shadow: var(--aw-shadow-float);
 }

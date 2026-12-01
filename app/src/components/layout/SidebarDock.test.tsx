@@ -6,6 +6,7 @@ import { SidebarDock } from "./SidebarDock";
 import { useSidebarChrome, AUTO_RAIL_QUERY } from "../../hooks/useSidebarChrome";
 import useNavigationStore from "../../stores/NavigationStore";
 import { PromptDialog } from "../molecules/PromptDialog";
+import { SIDEBAR_LABEL_ID } from "../../constants/SidebarNav";
 import type { SidebarChromeState } from "../../types";
 
 function mockViewport(matchesAutoRail: boolean) {
@@ -59,7 +60,14 @@ function Harness({ chromeRef, children }: HarnessProps) {
       <button type="button" data-testid="expand" onClick={chrome.onToggle}>
         expand
       </button>
-      <SidebarDock chrome={chrome}>{children}</SidebarDock>
+      <SidebarDock chrome={chrome}>
+        {children}
+        {/* In the app this id is on the sidebar's `<aside>`; the harness's
+            child is a stand-in, so it carries the dialog's name target. */}
+        <span id={SIDEBAR_LABEL_ID} className="sr-only">
+          Sidebar
+        </span>
+      </SidebarDock>
     </>
   );
 }

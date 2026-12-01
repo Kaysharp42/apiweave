@@ -1,6 +1,6 @@
 import { FocusTrap, FocusTrapFeatures } from "@headlessui/react";
 import type { KeyboardEvent } from "react";
-import { SidebarWidths } from "../../constants/SidebarNav";
+import { SidebarWidths, SIDEBAR_LABEL_ID } from "../../constants/SidebarNav";
 import type { SidebarDockProps } from "../../types";
 
 /**
@@ -82,7 +82,9 @@ export function SidebarDock({ chrome, children }: SidebarDockProps) {
           role: "dialog",
           tabIndex: -1,
           "aria-modal": true,
-          "aria-label": "Sidebar",
+          // The sidebar's own `<aside>` carries the name; repeating it here is
+          // what made a screen reader announce "Sidebar" twice.
+          "aria-labelledby": SIDEBAR_LABEL_ID,
           onKeyDown: handleOverlayKeyDown,
         })}
       >

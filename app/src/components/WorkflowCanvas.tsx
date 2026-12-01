@@ -117,7 +117,11 @@ import {
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema";
 import { useNodeBranchCounts } from "../hooks/useNodeBranchCounts";
 import { useSwaggerRefresh } from "../hooks/useSwaggerRefresh";
-import { CanvasCornerGutter, MiniMapSize } from "../constants/CanvasChrome";
+import {
+  CanvasCornerGutter,
+  MiniMapSize,
+  StatusBarClearance,
+} from "../constants/CanvasChrome";
 import {
   describeThrownSaveError,
   readSaveFailure,
@@ -2154,9 +2158,16 @@ function WorkflowCanvas({
 
         {/* Only while a run is still going and the user has taken the camera:
             the way back has to be one click, or looking at something mid-run
-            costs you the rest of the run. */}
+            costs you the rest of the run.
+
+            Lifted above the floating status bar by the same shared clearance
+            the bar's own geometry defines: the two are centred on the same
+            line, so one number keeps the pill off it at every width. */}
         {isFollowingRun && isFollowSuspended && (
-          <FlowPanel position="bottom-center">
+          <FlowPanel
+            position="bottom-center"
+            style={{ marginBottom: StatusBarClearance }}
+          >
             <RunFollowPill onResume={resumeFollow} />
           </FlowPanel>
         )}

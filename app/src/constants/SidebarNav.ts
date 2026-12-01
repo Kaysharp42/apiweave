@@ -17,6 +17,13 @@ export const SidebarNavItems: Record<string, SidebarNavItemConfig> = {
 } as const;
 
 /**
+ * The id of the sidebar's own landmark. The overlay dialog takes its name from
+ * this element (`aria-labelledby`) rather than repeating the label, so opening
+ * the drawer does not put the same name on two nested landmarks.
+ */
+export const SIDEBAR_LABEL_ID = "sidebar-panel";
+
+/**
  * The sidebar's two widths (DESIGN.md §5 Navigation): a 248px column that holds
  * the global navigation and the workflow list, and the 68px icon rail it
  * collapses to. The rail is wide enough for the macOS traffic lights, which sit
