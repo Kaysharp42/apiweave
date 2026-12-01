@@ -340,7 +340,7 @@ interface SettingRowProps {
   readonly control: ReactNode;           // right-aligned, shrink-0
   /** Control under the text at full width (long selects, inputs). */
   readonly block?: boolean;
-  readonly disabled?: boolean;           // dims the text to 50%, never recolours
+  readonly disabled?: boolean;           // the control shows disabled; the text keeps full contrast (owner, 2026-12-01)
 }
 ```
 
@@ -1582,8 +1582,8 @@ Paths are under `app/src/` unless they start with `e2e/`.
 | **C** Environments + Secrets | §6.1–6.2 | `pages/{WorkspaceEnvironmentsPage,WorkspaceSecretsPage}.tsx`, `components/organisms/{ScopedEnvironmentList,WorkspaceEnvironmentGroups,WorkspaceSecretGroups,WorkspaceGroupSection,SecretDetailsCard,EnvironmentForm,DuplicateItemDialog,MoveToWorkspaceDialog,MoveToWorkspaceFields}.tsx`, `components/{ScopedSecretList,SecretForm}.tsx`; delete `components/atoms/EnvironmentScopeBadge.tsx`, `components/ScopeBadge.tsx` and their props types/exports; their tests | `pages/__tests__/WorkspaceEnvironmentsPage.test.ts`, `organisms/__tests__/{WorkspaceEnvironmentsPage,EnvironmentForm}.test.tsx`, `components/__tests__/ScopedSecretList.test.tsx`, `src/__tests__/task10-secret-write-only.test.ts`; e2e `settings-pages`, `accessibility`, `sidebar-row-actions` |
 | **D** Version history | §6.3 | `pages/WorkspaceVersionHistoryPage.tsx`, `components/organisms/VersionHistoryPanel.tsx`; `components/molecules/{MergeCompare,MergeValueControl}.tsx` (container only: the Monaco ground is computed over the raised panel, but these sit on the float in a Modal, so in dark themes the editor is a shade darker than the dialog's fields — give the editor container the field well over the float, e.g. a wrapper class that sets Monaco's `--vscode-editor-background` / `.monaco-editor-background` to the well-over-float colour; never edit `utils/monacoTheme.ts`); **sweep only**: `components/organisms/{GitAuthorForm,GitRemotePicker,RemoteBranchChooser,GitSyncStatusCard}.tsx` | `organisms/VersionHistoryPanel.test.tsx`, `organisms/__tests__/OpenWorkspaceFromGitModal.test.tsx`, `organisms/MergeView.test.tsx`, `layout/GitSyncControl.test.tsx`; e2e `git-sync-status`, `git-sync-merge` |
 | **E** Project | §6.4 | `pages/WorkspaceProjectPage.tsx`, new `pages/__tests__/WorkspaceProjectPage.test.tsx`, new `hooks/useProjectRun.ts`, `components/organisms/ProjectRunPanel.tsx` → `ProjectRunCards.tsx`, `types/ProjectRunPanelProps.ts` → `ProjectRunCardsProps.ts`, its test (renamed) | the two tests; e2e `sidebar-row-actions` |
-| **G** Node modal I | §7.1, §7.2 (non-Monaco files), §7.3 | `components/node-modal/{NodeModalShell,NodeModalTitleBar,index}.ts(x)`; delete `node-modal/NodeModal{Header,Footer}.tsx`; `node-modal/{Assertion,Delay,Merge,WorkflowCall,Sse,Websocket,Grpc,Browser}ConfigPanel.tsx`; `node-modal/{NodeOutputPanel,HttpRequestOutputPanel,BrowserOutputPanel,ScriptOutcomes,ValueViolations,SnapshotReview,SecretNameField}.tsx`; `node-modal/*AuthFields.tsx`; `components/NodeModal.tsx`, `components/NodeModal.test.ts`; `components/molecules/{KeyValueEditor,ResponseInspector}.tsx`; delete `hooks/useJsonEditorDarkTheme.ts`; new `constants/jsonEditorTheme.ts` + test | `components/NodeModal*.test.*`, `node-modal/*.test.tsx`, `molecules/ResponseInspector*.test.*`, `constants/jsonEditorTheme.test.ts`; e2e `node-modal`, `accessibility` |
-| **G2** Node modal II | §7.2 (Monaco bullet) | `components/node-modal/{HTTPRequestConfigPanel,GraphqlBodyEditor,JsonrpcBodyEditor,SoapBodyEditor,HttpScriptsEditor}.tsx` + tests. Never `lazyMonaco.ts`, `config/monaco.ts`, `utils/monacoTheme.ts` | `node-modal/*.test.*`, `utils/monacoTheme.test.ts`; e2e `node-modal`, `template-autocomplete` |
+| **G** Node modal I | §7.1, §7.2 (non-Monaco files), §7.3, §10.4 | `components/node-modal/{NodeModalShell,NodeModalTitleBar,index}.ts(x)`; delete `node-modal/NodeModal{Header,Footer}.tsx`; `node-modal/{Assertion,Delay,Merge,WorkflowCall,Sse,Websocket,Grpc,Browser}ConfigPanel.tsx`; `node-modal/{NodeOutputPanel,HttpRequestOutputPanel,BrowserOutputPanel,ScriptOutcomes,ValueViolations,SnapshotReview,SecretNameField}.tsx`; `node-modal/*AuthFields.tsx`; `components/molecules/{AssertionRulesEditor,BrowserLocatorEditor,StreamFinishConditionsEditor}.tsx` (naming only, §10.4); `components/NodeModal.tsx`, `components/NodeModal.test.ts`; `components/molecules/{KeyValueEditor,ResponseInspector}.tsx`; delete `hooks/useJsonEditorDarkTheme.ts`; new `constants/jsonEditorTheme.ts` + test | `components/NodeModal*.test.*`, `node-modal/*.test.tsx`, `molecules/ResponseInspector*.test.*`, `constants/jsonEditorTheme.test.ts`; e2e `node-modal`, `accessibility` |
+| **G2** Node modal II | §7.2 (Monaco bullet), §10.4 | `components/node-modal/{HTTPRequestConfigPanel,GraphqlBodyEditor,JsonrpcBodyEditor,SoapBodyEditor,HttpScriptsEditor}.tsx` + tests. Never `lazyMonaco.ts`, `config/monaco.ts`, `utils/monacoTheme.ts` | `node-modal/*.test.*`, `utils/monacoTheme.test.ts`; e2e `node-modal`, `template-autocomplete` |
 | **H** Right panel | §7.4 | `components/layout/WorkspaceCanvasPane.tsx` (header markup only), `components/{WorkflowSettingsPanel,VariablesPanel,DynamicFunctionsHelper}.tsx`, new `components/__tests__/WorkflowSettingsPanel.test.tsx` | `layout/__tests__/{Workspace,DesktopSplit}.test.tsx`, `components/__tests__/VariablesPanel.test.tsx`; e2e `node-modal` |
 | **I** Tutorials | §6.5 | `pages/TutorialPage.tsx`, `components/{TutorialLibrary,TutorialLessonView}.tsx`, `components/molecules/{TutorialCodeBlock,TutorialStepList}.tsx` | `pages/{TutorialPage,TutorialHashRouter}.test.tsx`, `components/TutorialCompanion*.test.tsx`; e2e `tutorial` |
 | **S** Save status | §9.6 | `components/layout/StatusBar.tsx` + test, `stores/TabStore.ts` + test, `types/WorkspaceTab.ts`, new `types/TabSaveState.ts`, new `utils/trackSaveState.ts` + test, `components/WorkflowCanvas.tsx` (the `saveWorkflow` callback only); docs: `DESIGN.md` §5 status bar bullet, `app/DESIGN_SYSTEM.md` `StatusBar` row | `layout/StatusBar.test.tsx`, `stores/TabStore.test.ts`, `utils/trackSaveState.test.ts`, `hooks/useAutoSave.test.tsx`, `components/__tests__/WorkflowCanvas.invariants.test.ts`; e2e `canvas-undo`, `desktop-smoke` |
@@ -1739,6 +1739,32 @@ minimap now sits flush against the window. The main column gains 32px.
 | 3 | "Save failed" for refused saves | Yes: conflicts, validation errors and the destructive-autosave guard all show it |
 | 4 | Status bar "running" colour | Amber (`status-running`) |
 | 5 | Small visible changes (sentence case; Globe icon; crumbs; "Run history" card only with >1 run; Tutorials back button in the drag row; agent form scroll/focus; "Report" menu; light JSON tree colours) | Accept all |
+
+### 10.4 Slice 0 review leftovers (assigned)
+
+- **Disabled rows** (owner, 2026-12-01): a disabled `SettingRow`/`SwitchRow`
+  never dims its text; only the control shows disabled. Dimmed text failed
+  axe contrast (2.5:1) while the MCP page loads. Done in slice 0b.
+- **`FormField error`** sets `aria-invalid` on the control that took the
+  field's id, and the error edge (`FIELD_ERROR_CLASS`) must be visible.
+  Done in slice 0b.
+- **Non-native controls inside a `FormField`** (ButtonSelect, Segmented,
+  OptionSelect, Monaco, custom pickers) get no name from the field label,
+  because only `Input`/`TextArea`/`Select`/`Toggle` take its id. Each one
+  passes its own name, set to the field's label text (`label=`,
+  `ariaLabel=`, `aria-label=`; Monaco through its `ariaLabel` option).
+  G owns: `node-modal/{Assertion,Browser,Delay,Grpc,Merge,Sse,Websocket}ConfigPanel.tsx`,
+  `node-modal/{Jwt,OAuth2}AuthFields.tsx`,
+  `molecules/{AssertionRulesEditor,BrowserLocatorEditor,StreamFinishConditionsEditor}.tsx`.
+  G2 owns: `node-modal/{HTTPRequestConfigPanel,GraphqlBodyEditor,JsonrpcBodyEditor,SoapBodyEditor,HttpScriptsEditor}.tsx`.
+  Add a test per slice that the named controls are reachable by
+  `getByRole(…, { name })`.
+- **Form-data rows** (`HTTPRequestConfigPanel.tsx` ~1209, G2): each row's
+  key and value inputs get `aria-label` "Field name N" / "Field value N",
+  its toggle "Include row N", and its remove button "Remove row N".
+- **§4.7 `satisfies`**: E and F, when they delete their local status maps,
+  check that the statuses they render are keys of `RUN_STATUS_BADGE` /
+  `NODE_RESULT_BADGE` with a `satisfies` or typed lookup.
 
 ### 10.3 Still open
 
