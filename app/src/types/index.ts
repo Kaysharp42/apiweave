@@ -90,6 +90,7 @@ export type { FooterRunState } from "./FooterRunState";
 export type { ApiResponse } from "./ApiResponse";
 export type { AssertionResult } from "./AssertionResult";
 export type { WorkspaceTab } from "./WorkspaceTab";
+export type { TabSaveState } from "./TabSaveState";
 export type { WorkspaceTabsView } from "./WorkspaceTabsView";
 export type { AgentSessionsContextValue } from "./AgentSessionsContextValue";
 export type { OpeningViewportInput } from "./OpeningViewportInput";

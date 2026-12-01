@@ -129,6 +129,7 @@ import {
 import { apiweave, IpcError } from "../utils/apiweaveClient";
 import { restoreAfterSave } from "../utils/restoreAfterSave";
 import { markTabCleanIfSaved } from "../utils/markTabCleanIfSaved";
+import { trackSaveState } from "../utils/trackSaveState";
 import { autoLayoutRootNodes } from "../utils/autoLayout";
 import {
   OPENING_VIEW_PADDING,
@@ -1602,11 +1603,13 @@ function WorkflowCanvas({
   /** `overwrite` drops the revision check: the user chose to replace a newer server copy. */
   const saveWorkflow = useCallback(
     (silent = false, overwrite = false): Promise<boolean> => {
-      const sent = saveQueueRef.current.then(() => sendSave(silent, overwrite));
+      const sent = saveQueueRef.current.then(() =>
+        trackSaveState(workflowId, () => sendSave(silent, overwrite)),
+      );
       saveQueueRef.current = sent;
       return sent;
     },
-    [sendSave],
+    [sendSave, workflowId],
   );
 
   // Keep the run hook's flush pointer at the latest saveWorkflow closure.

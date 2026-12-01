@@ -5,7 +5,7 @@ import type { FooterRunPhase, StatusBarProps } from "../../types";
 
 /** The status token each run phase paints; the dot follows it. */
 const RUN_COLOR: Readonly<Record<FooterRunPhase, string>> = {
-  running: "text-status-info",
+  running: "text-status-running",
   completed: "text-status-success",
   failed: "text-status-error",
   cancelled: "text-status-warning",
@@ -20,8 +20,8 @@ const RUN_COLOR: Readonly<Record<FooterRunPhase, string>> = {
  * Display-only, by design. The save model is the 700ms autosave plus the
  * toolbar's Save and Ctrl+S; this bar reports, and has no control that could
  * stage, apply or save anything. It reads the same two sources of truth as the
- * rest of the chrome — `RunStatusStore` for the run and the tab's `isDirty` for
- * the draft — rather than keeping state of its own.
+ * rest of the chrome — `RunStatusStore` for the run, and the tab's `isDirty`
+ * and `saveState` for the draft — rather than keeping state of its own.
  *
  * A page route covers the canvas but not the tab, so the save state describes
  * something the user cannot see: there the bar shows the run only, and with
@@ -40,6 +40,21 @@ export function StatusBar({ canvasVisible }: StatusBarProps) {
   if (run === null && !showSave) return null;
 
   const dirty = activeTab?.isDirty ?? false;
+  const saveState = activeTab?.saveState;
+  // Precedence: a refusal outranks a save in flight, which outranks the dirty
+  // flag it would otherwise read. "Saving…" and "Save failed" are both about a
+  // save that is already happening or has already been refused.
+  const save =
+    saveState === "failed"
+      ? { dot: "bg-status-error", text: "Save failed" }
+      : saveState === "saving"
+        ? {
+            dot: "bg-text-muted animate-pulse motion-reduce:animate-none",
+            text: "Saving…",
+          }
+        : dirty
+          ? { dot: "bg-status-warning", text: "Unsaved changes" }
+          : { dot: "bg-status-success", text: "Saved" };
 
   return (
     <div
@@ -47,7 +62,7 @@ export function StatusBar({ canvasVisible }: StatusBarProps) {
         bottom: StatusBarGeometry.bottom,
         height: StatusBarGeometry.height,
       }}
-      className="pointer-events-none absolute left-1/2 z-20 flex -translate-x-1/2 items-center whitespace-nowrap rounded-lg bg-surface-float px-3 text-xs text-text-secondary shadow-float dark:text-text-secondary-dark"
+      className="pointer-events-none absolute left-1/2 z-20 flex -translate-x-1/2 items-center whitespace-nowrap rounded-(--aw-radius-lg) bg-surface-float px-3 text-xs text-text-secondary shadow-float"
     >
       {/* Only the run is a live region. The save state flips on every edit
           and back ~700ms later; announcing it would talk over the user's
@@ -83,10 +98,7 @@ export function StatusBar({ canvasVisible }: StatusBarProps) {
               <span className="tabular-nums">{run.label}</span>
             </span>
             {showSave && (
-              <span
-                aria-hidden="true"
-                className="h-3 w-px bg-border dark:bg-border-dark"
-              />
+              <span aria-hidden="true" className="h-3 w-px bg-border" />
             )}
           </>
         )}
@@ -96,12 +108,9 @@ export function StatusBar({ canvasVisible }: StatusBarProps) {
         <span className="flex items-center gap-1.5">
           <span
             aria-hidden="true"
-            className={[
-              "h-1.5 w-1.5 rounded-full",
-              dirty ? "bg-status-warning" : "bg-status-success",
-            ].join(" ")}
+            className={["h-1.5 w-1.5 rounded-full", save.dot].join(" ")}
           />
-          <span>{dirty ? "Unsaved changes" : "Saved"}</span>
+          <span>{save.text}</span>
         </span>
       )}
     </div>

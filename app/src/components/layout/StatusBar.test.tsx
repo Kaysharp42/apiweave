@@ -84,6 +84,64 @@ describe("StatusBar", () => {
     expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
   });
 
+  it("reports a save in flight above the dirty flag", () => {
+    view.activeTab = { ...TAB, isDirty: true, saveState: "saving" };
+    view.run = null;
+
+    render(<StatusBar canvasVisible />);
+
+    const text = screen.getByText("Saving…");
+    expect(text.previousElementSibling).toHaveClass(
+      "bg-text-muted",
+      "animate-pulse",
+      "motion-reduce:animate-none",
+    );
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+  });
+
+  it("reports a refused save above the dirty flag", () => {
+    view.activeTab = { ...TAB, isDirty: true, saveState: "failed" };
+    view.run = null;
+
+    render(<StatusBar canvasVisible />);
+
+    const text = screen.getByText("Save failed");
+    expect(text.previousElementSibling).toHaveClass("bg-status-error");
+    expect(screen.queryByText("Unsaved changes")).not.toBeInTheDocument();
+  });
+
+  it("still reports a failed save on a tab whose edits were already marked clean", () => {
+    view.activeTab = { ...TAB, isDirty: false, saveState: "failed" };
+    view.run = null;
+
+    render(<StatusBar canvasVisible />);
+
+    expect(screen.getByText("Save failed")).toBeInTheDocument();
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+  });
+
+  it("keeps the save report out of the run's live region", () => {
+    view.activeTab = { ...TAB, isDirty: true, saveState: "failed" };
+    view.run = { phase: "running", label: "Running…" };
+
+    render(<StatusBar canvasVisible />);
+
+    const live = screen.getByRole("status");
+    expect(within(live).queryByText("Save failed")).toBeNull();
+    expect(screen.getByText("Save failed")).toBeInTheDocument();
+  });
+
+  it("paints a running phase amber, never blue", () => {
+    view.activeTab = TAB;
+    view.run = { phase: "running", label: "Running…" };
+
+    render(<StatusBar canvasVisible />);
+
+    const phase = screen.getByText("Running…").parentElement;
+    expect(phase).toHaveClass("text-status-running");
+    expect(phase).not.toHaveClass("text-status-info");
+  });
+
   it("keeps the same inset on both routes", () => {
     view.activeTab = TAB;
     view.run = { phase: "running", label: "Running…" };

@@ -338,7 +338,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `SidebarNav`     | `layout/SidebarNav.tsx`     | Workflows, Projects, Agents, Settings rows (lit plate + accent icon when active; tooltips in the rail) and the collapse control. |
 | `SidebarHeader`  | `layout/SidebarHeader.tsx`  | Sidebar section head: workspace switcher, create/import actions, search. |
 | `SidebarFooter`  | `layout/SidebarFooter.tsx`  | Sidebar foot: Tutorials, theme menu, git account, git sync; one icon column in the rail. |
-| `StatusBar`      | `layout/StatusBar.tsx`      | Display-only float, bottom centre of the main column: run state (the live region) and, on the canvas only, save state. |
+| `StatusBar`      | `layout/StatusBar.tsx`      | Display-only float, bottom centre of the main column: run state (the live region) and, on the canvas only, save state ("Saving…" / "Save failed" / "Unsaved changes" / "Saved"). |
 | `PageColumn`     | `layout/PageColumn.tsx`     | Every page route's layout: one `--aw-top-row` drag row (`head`), then a centred 1160px column or 880px with `size="narrow"` (`fill` for pages that manage their own scroll). |
 | `PageTitle`      | `layout/PageTitle.tsx`      | A page's title block (icon, 22px semibold title, subtitle, `meta` line, actions) inside `PageColumn`, under the drag row. |
 | `PageRouteFrame` | `layout/PageRouteFrame.tsx` | The opaque surface a page route paints over the kept-mounted canvas; mounts `AsciiField` behind it and a drag-surface lazy fallback. |

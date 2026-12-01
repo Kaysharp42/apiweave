@@ -426,8 +426,11 @@ the `--aw-top-row` block in `index.css`. Change it there.
 - **Floating status bar:** a 30px float centred at the bottom of the main
   column, 16px above its floor, on every route. It shows the run state (the
   only live region) and, while the canvas is in front, the save state of the
-  active tab ("Saved" / "Unsaved changes"). On a page route the tab is hidden,
-  so the bar reports the run only, or nothing. Display-only: no controls, never
+  active tab ("Saving…" / "Save failed" / "Unsaved changes" / "Saved"). A
+  refused save — a conflict, a validation error, the destructive-autosave
+  guard — reads "Save failed" until a save succeeds or the canvas is reloaded
+  from the server ("Load latest"). On a page route the tab is hidden, so the
+  bar reports the run only, or nothing. Display-only: no controls, never
   hit-tested, and it never stages changes. The run-follow pill sits above it.
 - **Toasts:** bottom-right, float material, at most four, 300px wide. They sit
   just above the status bar (86px from the window floor) and clear the canvas
