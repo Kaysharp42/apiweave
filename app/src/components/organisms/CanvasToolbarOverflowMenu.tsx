@@ -45,9 +45,9 @@ export function CanvasToolbarOverflowMenu({
       <MenuButton
         as={Button}
         variant="ghost"
-        size="sm"
+        size="md"
         aria-label="More actions"
-        className="h-8 w-8 shrink-0 p-0!"
+        className="w-8 p-0!"
       >
         <MoreHorizontal className="h-4 w-4 shrink-0" />
       </MenuButton>

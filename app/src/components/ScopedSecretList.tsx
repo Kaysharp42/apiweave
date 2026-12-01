@@ -220,7 +220,7 @@ export function ScopedSecretList({
 
   if (error) {
     return (
-      <div className="text-sm text-status-error py-4" role="alert">
+      <div className="text-body text-status-error py-4" role="alert">
         {error}
       </div>
     );
@@ -248,7 +248,7 @@ export function ScopedSecretList({
 
   return (
     <div className={className}>
-      <table className="w-full text-sm">
+      <table className="w-full text-body">
         <thead>
           <tr className="border-b border-border dark:border-border-dark">
             <th className="text-left py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark uppercase tracking-wider">

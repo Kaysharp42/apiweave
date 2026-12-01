@@ -74,7 +74,7 @@ function ScriptEditor({
       <div className="overflow-hidden rounded-xs border border-border dark:border-border-dark">
         <Suspense
           fallback={
-            <div className="flex h-60 items-center justify-center text-sm text-text-secondary dark:text-text-secondary-dark">
+            <div className="flex h-60 items-center justify-center text-body text-text-secondary dark:text-text-secondary-dark">
               Loading editor…
             </div>
           }

@@ -170,7 +170,7 @@ export default function HistoryModal({
       footer={
         nextCursor !== null && (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             fullWidth
             loading={isLoading}
@@ -197,7 +197,7 @@ export default function HistoryModal({
       {isLoading && runs.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 py-12">
           <Spinner size="lg" />
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="text-body text-text-secondary dark:text-text-secondary-dark">
             Loading history…
           </p>
         </div>

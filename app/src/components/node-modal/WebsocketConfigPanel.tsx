@@ -139,7 +139,7 @@ export function WebsocketConfigPanel({ initialConfig, workingDataRef, activeTab 
     return (
       <Card title="Outbound messages" icon={MessageCardIcon}>
         <div className="space-y-4">
-          <div className="rounded-xs border border-status-info/30 bg-status-info/10 p-3 text-sm text-status-info dark:border-(--aw-status-info)/30 dark:bg-(--aw-status-info)/10 dark:text-(--aw-status-info)">
+          <div className="rounded-xs border border-status-info/30 bg-status-info/10 p-3 text-body text-status-info dark:border-(--aw-status-info)/30 dark:bg-(--aw-status-info)/10 dark:text-(--aw-status-info)">
             Messages are sent in order once the connection is open. A binary message sends the base64 <code className="font-mono">data</code>.
           </div>
           {config.messages.map((message, index) => (
@@ -149,7 +149,7 @@ export function WebsocketConfigPanel({ initialConfig, workingDataRef, activeTab 
               </FormField>
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField label="Type">
-                  <ButtonSelect options={MESSAGE_TYPE_OPTIONS} value={message.type} onChange={(type) => updateMessage(index, { type: type as "text" | "binary" })} buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-sm text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark" />
+                  <ButtonSelect options={MESSAGE_TYPE_OPTIONS} value={message.type} onChange={(type) => updateMessage(index, { type: type as "text" | "binary" })} buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark" />
                 </FormField>
                 <FormField label="Delay before send (ms)" hint="Optional.">
                   <Input

@@ -238,7 +238,7 @@ export function EnvironmentForm({
 
             {inheritedGroups.length > 0 && (
               <div className="space-y-2">
-                <div className="block text-sm font-medium text-text-secondary dark:text-text-secondary-dark">
+                <div className="block text-body font-medium text-text-secondary dark:text-text-secondary-dark">
                   Inherited Variables
                 </div>
                 {inheritedGroups.map(({ source, variables }) => (
@@ -255,13 +255,13 @@ export function EnvironmentForm({
                             : ""
                         }`}
                       >
-                        <span className="font-mono text-sm text-text-secondary dark:text-text-secondary-dark shrink-0">
+                        <span className="font-mono text-body text-text-secondary dark:text-text-secondary-dark shrink-0">
                           {key}
                         </span>
                         <span className="text-text-muted dark:text-text-muted-dark">
                           =
                         </span>
-                        <span className="font-mono text-sm text-text-primary dark:text-text-primary-dark flex-1 truncate">
+                        <span className="font-mono text-body text-text-primary dark:text-text-primary-dark flex-1 truncate">
                           {value}
                         </span>
                         {Object.prototype.hasOwnProperty.call(form.variables, key) && (
@@ -278,13 +278,13 @@ export function EnvironmentForm({
 
             <div>
               <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-sm font-medium text-text-secondary dark:text-text-secondary-dark">
+                <span className="text-body font-medium text-text-secondary dark:text-text-secondary-dark">
                   Variables
                 </span>
                 <div className="flex gap-2">
                   {environment && (
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="xs"
                       icon={<Upload className="w-3 h-3" />}
                       onClick={() => setShowImport(true)}
@@ -293,7 +293,7 @@ export function EnvironmentForm({
                     </Button>
                   )}
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="xs"
                     icon={<Download className="w-3 h-3" />}
                     disabled={Object.keys(form.variables).length === 0}
@@ -361,13 +361,13 @@ export function EnvironmentForm({
                       className="group flex items-center gap-2 p-2 bg-surface-overlay dark:bg-surface-dark-overlay rounded-sm cursor-text"
                       title="Double-click to edit"
                     >
-                      <span className="font-mono text-sm text-text-secondary dark:text-text-secondary-dark shrink-0">
+                      <span className="font-mono text-body text-text-secondary dark:text-text-secondary-dark shrink-0">
                         {key}
                       </span>
                       <span className="text-text-muted dark:text-text-muted-dark">
                         =
                       </span>
-                      <span className="font-mono text-sm text-text-primary dark:text-text-primary-dark flex-1 truncate">
+                      <span className="font-mono text-body text-text-primary dark:text-text-primary-dark flex-1 truncate">
                         {value}
                       </span>
                       <IconButton
@@ -431,11 +431,11 @@ export function EnvironmentForm({
             {environment && (
               <div className="pt-4 border-t border-border dark:border-border-dark">
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-sm font-medium text-text-secondary dark:text-text-secondary-dark">
+                  <span className="text-body font-medium text-text-secondary dark:text-text-secondary-dark">
                     Secrets
                   </span>
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="xs"
                     onClick={() => setShowSecretsPanel(true)}
                   >
@@ -473,7 +473,7 @@ export function EnvironmentForm({
                     onChange={() => toggleWorkspace(ws.workspaceId)}
                   />
                   <div className="min-w-0">
-                    <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+                    <span className="text-body font-medium text-text-primary dark:text-text-primary-dark">
                       {ws.name}
                     </span>
                     <span className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">

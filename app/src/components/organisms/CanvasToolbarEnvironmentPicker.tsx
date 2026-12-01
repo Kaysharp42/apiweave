@@ -5,7 +5,7 @@ import type { CanvasToolbarEnvironmentPickerProps } from "../../types";
 
 /** The environment picker with its name showing. */
 const ENVIRONMENT_TRIGGER_CLASS =
-  "flex w-full min-w-0 items-center gap-1.5 px-2.5 py-1.5 text-sm font-medium rounded-sm bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark border border-border dark:border-border-dark hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors motion-reduce:transition-none h-8 whitespace-nowrap";
+  "flex w-full min-w-0 items-center gap-1.5 px-2.5 py-1.5 text-body font-medium rounded-sm bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark border border-border dark:border-border-dark hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors motion-reduce:transition-none h-8 whitespace-nowrap";
 
 /** The same picker at the last density step: a globe, named by its tooltip. */
 const ENVIRONMENT_ICON_TRIGGER_CLASS =

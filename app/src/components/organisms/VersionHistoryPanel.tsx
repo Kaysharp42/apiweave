@@ -52,7 +52,7 @@ interface UntrackedProps {
 function Untracked({ busy, onTrack }: UntrackedProps) {
   return (
     <div className="space-y-3">
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary dark:text-text-secondary-dark">
         Keep every change to this workspace as a commit in a local git
         repository, browsable with any git tool. Secret values never leave this
         device.

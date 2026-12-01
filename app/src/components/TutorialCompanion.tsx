@@ -101,7 +101,7 @@ function TutorialCompanionHeader({
           className="h-4 w-4 shrink-0 text-primary dark:text-primary-light"
           aria-hidden="true"
         />
-        <h2 className="min-w-0 truncate text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+        <h2 className="min-w-0 truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
           Follow along
         </h2>
       </div>
@@ -162,10 +162,10 @@ function TutorialCompanionBody({
         Step {stepIndex + 1} of {stepCount}
       </p>
 
-      <h3 className="mt-3 text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+      <h3 className="mt-3 text-body font-semibold text-text-primary dark:text-text-primary-dark">
         {step.title}
       </h3>
-      <p className="mt-1 text-sm leading-relaxed text-text-secondary dark:text-text-secondary-dark">
+      <p className="mt-1 text-body leading-relaxed text-text-secondary dark:text-text-secondary-dark">
         {step.instruction}
       </p>
       {step.detail !== undefined && (

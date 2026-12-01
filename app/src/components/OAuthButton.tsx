@@ -23,7 +23,7 @@ export function OAuthButton({
 
   return (
     <Button
-      variant="outline"
+      variant="secondary"
       fullWidth
       size="lg"
       data-provider={id}

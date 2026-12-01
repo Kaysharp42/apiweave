@@ -18,7 +18,7 @@ export function NodeStepMenuItem({ step, index, active, onHover, onPick }: NodeS
       onClick={() => onPick(step)}
       onMouseEnter={() => onHover(index)}
       className={[
-        "flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-sm text-text-primary dark:text-text-primary-dark",
+        "flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-body text-text-primary dark:text-text-primary-dark",
         active ? "bg-surface-overlay dark:bg-surface-dark-overlay" : "",
       ].join(" ")}
     >

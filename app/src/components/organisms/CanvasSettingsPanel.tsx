@@ -23,7 +23,7 @@ const GRID_MIN = 8;
 const GRID_MAX = 96;
 
 const selectButtonClass =
-  "flex w-full min-w-0 items-center justify-between gap-1.5 rounded-xs border border-border bg-surface-raised px-2.5 py-1.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-overlay dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay motion-reduce:transition-none h-9 whitespace-nowrap";
+  "flex w-full min-w-0 items-center justify-between gap-1.5 rounded-xs border border-border bg-surface-raised px-2.5 py-1.5 text-body font-medium text-text-primary transition-colors hover:bg-surface-overlay dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay motion-reduce:transition-none h-9 whitespace-nowrap";
 
 /**
  * Editing and canvas interaction preferences, plus the app's appearance.
@@ -53,7 +53,7 @@ export function CanvasSettingsPanel() {
     <div className="space-y-6">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+          <p className="text-body font-medium text-text-primary dark:text-text-primary-dark">
             Theme
           </p>
           <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -81,7 +81,7 @@ export function CanvasSettingsPanel() {
 
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+          <p className="text-body font-medium text-text-primary dark:text-text-primary-dark">
             Left-drag on empty canvas
           </p>
           <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -137,7 +137,7 @@ export function CanvasSettingsPanel() {
       {snapToGrid && (
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+            <p className="text-body font-medium text-text-primary dark:text-text-primary-dark">
               Grid size
             </p>
             <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">

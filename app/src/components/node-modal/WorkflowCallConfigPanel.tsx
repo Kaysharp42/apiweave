@@ -59,13 +59,13 @@ function MappingCard({
             key={key}
             className="flex items-center gap-2 p-2 bg-surface-overlay dark:bg-surface-dark-overlay rounded-sm"
           >
-            <span className="font-mono text-sm text-text-secondary dark:text-text-secondary-dark shrink-0">
+            <span className="font-mono text-body text-text-secondary dark:text-text-secondary-dark shrink-0">
               {key}
             </span>
             <span className="text-text-muted dark:text-text-muted-dark">
               =
             </span>
-            <span className="font-mono text-sm text-text-primary dark:text-text-primary-dark flex-1 truncate">
+            <span className="font-mono text-body text-text-primary dark:text-text-primary-dark flex-1 truncate">
               {expr}
             </span>
             <IconButton

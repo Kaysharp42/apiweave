@@ -21,7 +21,7 @@ export function MergeViewHeader({
   return (
     <header className="space-y-2 border-b border-border px-5 py-3 dark:border-border-dark">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
           This device <span aria-hidden="true">↔</span>{" "}
           {remoteHost(status.remoteUrl) ?? "the remote"}
           <span className="sr-only"> are being merged</span>
@@ -43,7 +43,7 @@ export function MergeViewHeader({
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          variant="outline"
+          variant="secondary"
           size="xs"
           disabled={disabled || !canAcceptAll}
           onClick={() => onAcceptAll("ours")}
@@ -51,7 +51,7 @@ export function MergeViewHeader({
           Accept all yours
         </Button>
         <Button
-          variant="outline"
+          variant="secondary"
           size="xs"
           disabled={disabled || !canAcceptAll}
           onClick={() => onAcceptAll("theirs")}

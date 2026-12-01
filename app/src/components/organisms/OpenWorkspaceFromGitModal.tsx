@@ -145,14 +145,14 @@ export function OpenWorkspaceFromGitModal({
         {serverError !== null && (
           <div
             role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:bg-status-error/20"
+            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-body text-status-error dark:bg-status-error/20"
           >
             {serverError}
           </div>
         )}
 
         {outcome.kind === "duplicate" && (
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="text-body text-text-secondary dark:text-text-secondary-dark">
             This workspace is already in APIWeave:{" "}
             <strong className="font-semibold text-text-primary dark:text-text-primary-dark">
               {outcome.workspace.name}
@@ -163,11 +163,11 @@ export function OpenWorkspaceFromGitModal({
 
         {outcome.kind === "pending" && (
           <div className="space-y-3">
-            <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+            <p className="text-body text-text-secondary dark:text-text-secondary-dark">
               The workspace was opened, with a few things to review before you
               switch to it:
             </p>
-            <ul className="list-disc space-y-1.5 pl-5 text-sm text-text-secondary dark:text-text-secondary-dark">
+            <ul className="list-disc space-y-1.5 pl-5 text-body text-text-secondary dark:text-text-secondary-dark">
               {outcome.workspace.warnings.map((warning, index) => (
                 <li key={`${index}:${warning}`}>{warning}</li>
               ))}
@@ -177,7 +177,7 @@ export function OpenWorkspaceFromGitModal({
 
         {outcome.kind === "form" && (
           <form id={FORM_ID} onSubmit={handleSubmit} className="space-y-4">
-            <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+            <p className="text-body text-text-secondary dark:text-text-secondary-dark">
               The workspace and its API tests are cloned from the repository
               into this app, and sync with it as the account you choose.
             </p>

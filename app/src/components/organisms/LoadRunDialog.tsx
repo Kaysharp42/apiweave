@@ -42,7 +42,7 @@ function DataFileRow({ file, rows, onSelect, onClear }: DataFileRowProps) {
     <div className="flex items-center gap-3 rounded-sm border border-border px-3 py-2.5 dark:border-border-dark">
       <FileSpreadsheet className="h-4 w-4 shrink-0 text-text-muted dark:text-text-muted-dark" aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm text-text-primary dark:text-text-primary-dark">
+        <p className="truncate text-body text-text-primary dark:text-text-primary-dark">
           {hasFile ? file.name : "No data file"}
         </p>
         <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -63,7 +63,7 @@ function DataFileRow({ file, rows, onSelect, onClear }: DataFileRowProps) {
           <X className="h-4 w-4" aria-hidden="true" />
         </IconButton>
       )}
-      <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+      <Button variant="secondary" size="sm" onClick={() => fileInputRef.current?.click()}>
         {hasFile ? "Replace…" : "Choose file…"}
       </Button>
       <input
@@ -165,7 +165,7 @@ export function LoadRunDialog({ isOpen, onClose, onStart }: LoadRunDialogProps) 
       }
     >
       <form id={formId} noValidate onSubmit={submit} className="flex flex-col gap-6 p-5">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
           Runs the workflow many times in parallel and reports per-step latency
           percentiles and throughput. Only the first failure of each step is kept.
         </p>
@@ -173,7 +173,7 @@ export function LoadRunDialog({ isOpen, onClose, onStart }: LoadRunDialogProps) 
         {error !== undefined && (
           <div
             role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:bg-status-error/20"
+            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-body text-status-error dark:bg-status-error/20"
           >
             {error}
           </div>

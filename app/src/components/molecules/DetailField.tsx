@@ -18,7 +18,7 @@ export function DetailField({ label, children, mono, breakAll }: DetailFieldProp
       </span>
       <p
         className={[
-          "text-sm text-text-primary dark:text-text-primary-dark",
+          "text-body text-text-primary dark:text-text-primary-dark",
           mono ? "font-mono" : "",
           breakAll ? "break-all" : "",
         ]

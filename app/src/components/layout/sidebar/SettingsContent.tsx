@@ -48,7 +48,7 @@ function SettingItem({
       <button type="button" className={settingItemClass} onClick={onClick}>
         <Icon className="w-4 h-4 text-text-muted dark:text-text-muted-dark shrink-0" />
         <div className="min-w-0 text-left">
-          <div className="font-medium text-text-primary dark:text-text-primary-dark text-sm">
+          <div className="font-medium text-text-primary dark:text-text-primary-dark text-body">
             {title}
           </div>
           <div className="text-xs text-text-secondary dark:text-text-secondary-dark">

@@ -291,7 +291,7 @@ function JsonBodyEditor({
         </div>
         <Suspense
           fallback={
-            <div className="flex h-96 items-center justify-center text-sm text-text-secondary dark:text-text-secondary-dark">
+            <div className="flex h-96 items-center justify-center text-body text-text-secondary dark:text-text-secondary-dark">
               Loading editor…
             </div>
           }
@@ -333,7 +333,7 @@ function JsonBodyEditor({
 }
 
 const SELECT_BUTTON_CLASS =
-  "flex h-10 w-full cursor-pointer items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-sm text-text-primary transition-[border-color,outline,background-color] duration-(--aw-transition-fast) ease-in-out hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay";
+  "flex h-10 w-full cursor-pointer items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary transition-[border-color,outline,background-color] duration-chrome-fast ease-chrome hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay";
 
 function createCardIcon(Icon: LucideIcon) {
   return function CardIcon({ className }: { className?: string }) {
@@ -546,7 +546,7 @@ function ResponseSchemaSettings({
             key={key}
             className="flex items-center justify-between gap-2 rounded-xs border border-border px-3 py-2 dark:border-border-dark"
           >
-            <span className="font-mono text-sm text-text-primary dark:text-text-primary-dark">
+            <span className="font-mono text-body text-text-primary dark:text-text-primary-dark">
               Status {key}
             </span>
             <Button
@@ -1120,7 +1120,7 @@ export function HTTPRequestConfigPanel({
           ))}
           {extractorEntries.length === 0 && (
             <div className="rounded-xs border border-dashed border-border bg-surface-overlay px-3 py-4 dark:border-border-dark dark:bg-surface-dark-overlay">
-              <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+              <p className="text-body text-text-secondary dark:text-text-secondary-dark">
                 No response variables yet.
               </p>
               <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -1150,7 +1150,7 @@ export function HTTPRequestConfigPanel({
           />
         ) : (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             fullWidth
             onClick={() => setShowManualExtractorForm(true)}
@@ -1201,7 +1201,7 @@ export function HTTPRequestConfigPanel({
       )}
       {activeTab === "settings" && renderSettings()}
       {jsonError && activeTab === "body" && (
-        <div className="flex items-center gap-2 rounded-xs border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:border-(--aw-status-error)/30 dark:bg-(--aw-status-error)/10 dark:text-(--aw-status-error)">
+        <div className="flex items-center gap-2 rounded-xs border border-status-error/30 bg-status-error/10 px-3 py-2 text-body text-status-error dark:border-(--aw-status-error)/30 dark:bg-(--aw-status-error)/10 dark:text-(--aw-status-error)">
           <AlertTriangle className="h-4 w-4" />
           {jsonError}
         </div>

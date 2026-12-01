@@ -30,7 +30,7 @@ export function FormField({
     <div className={`flex flex-col w-full ${className}`}>
       {label && (
         <label htmlFor={id} className="label py-1 px-0">
-          <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+          <span className="text-body font-medium text-text-primary dark:text-text-primary-dark">
             {label}
             {required && (
               <span className="text-status-error ml-0.5" aria-hidden="true">

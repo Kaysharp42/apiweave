@@ -137,7 +137,7 @@ export function CanvasNodeContextMenu({
           onChange={(event) => setQuery(event.target.value)}
           aria-label="Search nodes"
           placeholder="Add node…"
-          className="min-w-0 flex-1 bg-transparent text-sm text-text-primary placeholder:text-text-muted focus:outline-hidden dark:text-text-primary-dark dark:placeholder:text-text-muted-dark"
+          className="min-w-0 flex-1 bg-transparent text-body text-text-primary placeholder:text-text-muted focus:outline-hidden dark:text-text-primary-dark dark:placeholder:text-text-muted-dark"
         />
         <kbd className="rounded-sm border border-border px-1 font-mono text-2xs leading-4 text-text-muted dark:border-border-dark dark:text-text-muted-dark">
           esc

@@ -219,7 +219,7 @@ export function TabBar() {
                 onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
                 onContextMenu={(e) => handleContextMenu(e, tab.id)}
                 className={[
-                  "relative flex items-center gap-1.5 px-3 h-full text-sm whitespace-nowrap transition-colors min-w-0 flex-1 cursor-pointer",
+                  "relative flex items-center gap-1.5 px-3 h-full text-body whitespace-nowrap transition-colors min-w-0 flex-1 cursor-pointer",
                   "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2",
                   isActive
                     ? "bg-surface-raised dark:bg-surface-dark-raised text-primary dark:text-primary-light font-medium"

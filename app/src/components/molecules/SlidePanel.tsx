@@ -48,7 +48,7 @@ export function SlidePanel({
                   ${isRight ? "border-l" : "border-r"} shadow-modal`}
               >
                 <div className="flex items-center justify-between border-b border-border bg-surface-overlay px-4 py-3 dark:border-border-dark dark:bg-surface-dark-overlay">
-                  <Dialog.Title className="truncate text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+                  <Dialog.Title className="truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
                     {title}
                   </Dialog.Title>
                   {showClose && (

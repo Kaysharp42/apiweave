@@ -15,8 +15,8 @@ export function SearchInput({
 
   const sizeClass: Record<string, string> = {
     xs: "h-7 text-xs",
-    sm: "h-8 text-sm",
-    md: "h-10 text-sm",
+    sm: "h-8 text-body",
+    md: "h-10 text-body",
   };
 
   const iconSize: Record<string, string> = {
@@ -42,8 +42,8 @@ export function SearchInput({
         placeholder={placeholder}
         autoFocus={autoFocus}
         className={[
-          "w-full rounded-xs border border-border pl-8 pr-7 transition-[border-color,outline] duration-(--aw-transition-fast)",
-          sizeClass[size] ?? "h-8 text-sm",
+          "w-full rounded-xs border border-border pl-8 pr-7 transition-[border-color,outline] duration-chrome-fast ease-chrome",
+          sizeClass[size] ?? "h-8 text-body",
           "bg-surface-raised dark:bg-surface-dark-raised",
           "text-text-primary dark:text-text-primary-dark",
           "placeholder:text-text-muted dark:placeholder:text-text-muted-dark",

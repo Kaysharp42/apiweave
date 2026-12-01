@@ -64,10 +64,10 @@ function RecordingStatus(props: CanvasToolbarRecordProps) {
       <Button
         variant="ghost"
         intent="error"
-        size="sm"
+        size="md"
         onClick={props.onStop}
         disabled={props.stopping}
-        className="h-8 whitespace-nowrap"
+        className="whitespace-nowrap"
         aria-label={stopAriaLabel(props.state)}
         icon={stopIcon(props.stopping)}
       >

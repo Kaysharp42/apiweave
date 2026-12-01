@@ -25,7 +25,7 @@ export function ImportFilePicker({
         onFileSelect={onFileSelect}
       />
       {file !== null && (
-        <p className="mt-3 flex items-center justify-center gap-1 text-sm text-status-success">
+        <p className="mt-3 flex items-center justify-center gap-1 text-body text-status-success">
           <CheckCircle className="w-4 h-4" aria-hidden="true" />
           <span>{file.name}</span>
         </p>

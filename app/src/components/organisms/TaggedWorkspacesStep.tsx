@@ -18,7 +18,7 @@ function OutcomeRow({
 }) {
   if (outcome.kind === "failed") {
     return (
-      <li className="flex items-start gap-2 text-sm">
+      <li className="flex items-start gap-2 text-body">
         <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-status-error" aria-hidden="true" />
         <span className="min-w-0 text-text-primary dark:text-text-primary-dark">
           <span className="font-mono">{fullName}</span>
@@ -28,7 +28,7 @@ function OutcomeRow({
     );
   }
   return (
-    <li className="flex items-start gap-2 text-sm">
+    <li className="flex items-start gap-2 text-body">
       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-success" aria-hidden="true" />
       <span className="min-w-0 text-text-primary dark:text-text-primary-dark">
         <span className="font-mono">{fullName}</span>
@@ -60,7 +60,7 @@ export function TaggedWorkspacesStep({ account, feed }: TaggedWorkspacesStepProp
   const list = (() => {
     if (feed.loading) {
       return (
-        <div className={`flex items-center gap-2 text-sm ${SECONDARY}`}>
+        <div className={`flex items-center gap-2 text-body ${SECONDARY}`}>
           <Spinner size="sm" />
           Looking for workspaces this account keeps in git…
         </div>
@@ -68,14 +68,14 @@ export function TaggedWorkspacesStep({ account, feed }: TaggedWorkspacesStepProp
     }
     if (feed.failure !== null) {
       return (
-        <p className={`text-sm ${SECONDARY}`}>
+        <p className={`text-body ${SECONDARY}`}>
           The account's workspace repositories could not be listed: {feed.failure}
         </p>
       );
     }
     if (feed.repositories.length === 0) {
       return (
-        <p className={`text-sm ${SECONDARY}`}>
+        <p className={`text-body ${SECONDARY}`}>
           No repository this account has tagged <code className="font-mono">apiweave-workspace</code>{" "}
           holds a workspace that is not already here.
         </p>
@@ -83,7 +83,7 @@ export function TaggedWorkspacesStep({ account, feed }: TaggedWorkspacesStepProp
     }
     return (
       <div className="space-y-2">
-        <p className={`text-sm ${SECONDARY}`}>
+        <p className={`text-body ${SECONDARY}`}>
           These repositories tagged <code className="font-mono">apiweave-workspace</code> hold
           workspaces that are not on this computer yet. Open the ones you want here.
         </p>
@@ -101,7 +101,7 @@ export function TaggedWorkspacesStep({ account, feed }: TaggedWorkspacesStepProp
             }
             if (feed.opening === repository.fullName) {
               return (
-                <li key={repository.fullName} className="flex items-center gap-2 text-sm">
+                <li key={repository.fullName} className="flex items-center gap-2 text-body">
                   <Spinner size="sm" />
                   <span className="font-mono text-text-primary dark:text-text-primary-dark">
                     Opening {repository.fullName}…
@@ -111,7 +111,7 @@ export function TaggedWorkspacesStep({ account, feed }: TaggedWorkspacesStepProp
             }
             if (tried) {
               return (
-                <li key={repository.fullName} className={`flex items-center gap-2 text-sm ${SECONDARY}`}>
+                <li key={repository.fullName} className={`flex items-center gap-2 text-body ${SECONDARY}`}>
                   <CircleDot className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span className="font-mono">{repository.fullName}</span>
                   {!feed.selected.has(repository.fullName) && <span>(not opened)</span>}
@@ -135,7 +135,7 @@ export function TaggedWorkspacesStep({ account, feed }: TaggedWorkspacesStepProp
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-text-primary dark:text-text-primary-dark">
+      <p className="text-body text-text-primary dark:text-text-primary-dark">
         Signed in to {account.host} as{" "}
         <strong className="font-semibold">{account.login}</strong>.
       </p>

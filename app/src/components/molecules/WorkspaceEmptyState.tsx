@@ -40,10 +40,10 @@ export function WorkspaceEmptyState({
 
       {/* Text */}
       <div className="text-center space-y-2 max-w-sm">
-        <h2 className="font-sans text-2xl font-semibold text-text-primary dark:text-text-primary-dark">
+        <h2 className="font-sans text-title font-semibold text-text-primary dark:text-text-primary-dark">
           Welcome to APIWeave
         </h2>
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark leading-relaxed">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark leading-relaxed">
           Build visual API test flows, chain requests with variables, and run
           them against the environment you choose.
         </p>
@@ -92,7 +92,7 @@ export function WorkspaceEmptyState({
 
         {onOpenTutorials && (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             fullWidth
             onClick={onOpenTutorials}
@@ -104,7 +104,7 @@ export function WorkspaceEmptyState({
 
         {onImport && (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             fullWidth
             onClick={onImport}
@@ -116,7 +116,7 @@ export function WorkspaceEmptyState({
 
         {onOpenCollection && (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             fullWidth
             onClick={onOpenCollection}
@@ -128,7 +128,7 @@ export function WorkspaceEmptyState({
 
         {onOpenFromGit && (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             fullWidth
             onClick={onOpenFromGit}

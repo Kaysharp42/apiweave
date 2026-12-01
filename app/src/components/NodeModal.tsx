@@ -311,7 +311,7 @@ function NodeEditor({
         onChange={(method) => {
           if (isHttpMethod(method)) patchHttpConfig({ method });
         }}
-        buttonClass="flex h-10 w-full cursor-pointer items-center justify-between rounded-xs border border-border bg-surface-overlay px-3 font-mono text-xs font-semibold text-text-primary transition-[border-color,outline,background-color] duration-(--aw-transition-fast) ease-in-out hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-primary-dark dark:hover:bg-surface-dark-raised"
+        buttonClass="flex h-10 w-full cursor-pointer items-center justify-between rounded-xs border border-border bg-surface-overlay px-3 font-mono text-xs font-semibold text-text-primary transition-[border-color,outline,background-color] duration-chrome-fast ease-chrome hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-primary-dark dark:hover:bg-surface-dark-raised"
         containerClass="w-28 shrink-0"
       />
       <TemplateInput
@@ -374,7 +374,7 @@ function NodeEditor({
               </Badge>
             </Tooltip>
           )}
-          <span className="truncate text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+          <span className="truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
             {node.data.label}
           </span>
         </div>
@@ -492,7 +492,7 @@ function NodeEditor({
 
     if (NO_CONFIG_TYPES.includes(node.type)) {
       return (
-        <div className="rounded-xs border border-dashed border-border bg-surface-overlay p-6 text-sm text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
+        <div className="rounded-xs border border-dashed border-border bg-surface-overlay p-6 text-body text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
           No configuration needed for {node.type} nodes.
         </div>
       );

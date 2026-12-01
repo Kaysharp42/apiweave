@@ -35,7 +35,7 @@ export function IconSwitch({
       onClick={() => onCheckedChange(!checked)}
       className={[
         "relative inline-flex h-7 w-14 shrink-0 items-center rounded-xs border p-0.5",
-        "transition-[box-shadow,background-color,border-color] duration-(--aw-transition-fast) ease-in-out",
+        "transition-[box-shadow,background-color,border-color] duration-chrome-fast ease-chrome",
         "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
         checked
           ? intentClassName[intent]
@@ -57,7 +57,7 @@ export function IconSwitch({
       </span>
       <span
         className={[
-          "pointer-events-none z-10 flex h-6 w-6 items-center justify-center rounded-xs border border-border bg-surface-raised text-text-primary transition-transform duration-(--aw-transition-fast) ease-in-out dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark",
+          "pointer-events-none z-10 flex h-6 w-6 items-center justify-center rounded-xs border border-border bg-surface-raised text-text-primary transition-transform duration-chrome-fast ease-chrome dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark",
           checked ? "translate-x-7" : "translate-x-0",
         ].join(" ")}
       >

@@ -44,7 +44,7 @@ export function ProjectFileImportTab({
   return (
     <div className="space-y-4">
       <div className="bg-surface-overlay dark:bg-surface-dark-overlay p-4 rounded-sm border border-border dark:border-border-dark">
-        <p className="text-sm font-medium text-(--aw-primary) dark:text-(--aw-primary-light)">
+        <p className="text-body font-medium text-(--aw-primary) dark:text-(--aw-primary-light)">
           Import individual workflows, HAR files, or OpenAPI specs to this
           project
         </p>
@@ -68,7 +68,7 @@ export function ProjectFileImportTab({
       {hasFile && (
         <div className="bg-(--aw-status-success)/5 dark:bg-(--aw-status-success)/10 p-3 rounded-sm border border-(--aw-status-success)/20 flex items-center gap-2 text-status-success">
           <CheckCircle size={18} />
-          <span className="text-sm">File loaded successfully</span>
+          <span className="text-body">File loaded successfully</span>
         </div>
       )}
 

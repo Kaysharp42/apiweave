@@ -38,7 +38,7 @@ export function WorkspaceGroupSection({
           className="w-4 h-4 shrink-0 text-text-muted transition-transform group-open/ws:rotate-90"
           aria-hidden="true"
         />
-        <span className="text-sm font-semibold text-text-primary dark:text-text-primary-dark truncate">
+        <span className="text-body font-semibold text-text-primary dark:text-text-primary-dark truncate">
           {name}
         </span>
         {isActive && (

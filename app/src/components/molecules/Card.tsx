@@ -41,7 +41,7 @@ export function Card({
               <Icon className="w-4 h-4 text-text-secondary dark:text-text-secondary-dark shrink-0" />
             )}
             {title && (
-              <h4 className="text-sm font-semibold text-text-primary dark:text-text-primary-dark truncate">
+              <h4 className="text-body font-semibold text-text-primary dark:text-text-primary-dark truncate">
                 {title}
               </h4>
             )}

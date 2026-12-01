@@ -115,7 +115,7 @@ export function HttpRequestOutputPanel({
       <div className="flex h-full min-h-0 items-center justify-center bg-surface-raised p-6 dark:bg-surface-dark-raised">
         <div className="text-center">
           <FileText className="mx-auto mb-4 h-16 w-16 text-text-muted dark:text-text-muted-dark/70" />
-          <p className="mb-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="mb-2 text-body text-text-secondary dark:text-text-secondary-dark">
             Execute this node to view data
           </p>
         </div>
@@ -209,7 +209,7 @@ export function HttpRequestOutputPanel({
 
       <div className="min-h-0 flex-1 overflow-hidden bg-surface p-4 dark:bg-surface-dark">
         {errorText && (
-          <div className="mb-3 rounded-xs border border-status-error bg-(--aw-status-error)/5 p-3 text-sm text-status-error">
+          <div className="mb-3 rounded-xs border border-status-error bg-(--aw-status-error)/5 p-3 text-body text-status-error">
             <span className="font-semibold">Error:</span> {errorText}
           </div>
         )}

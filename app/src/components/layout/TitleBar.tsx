@@ -33,7 +33,7 @@ export function TitleBar() {
         alt=""
         className="h-7 w-7 rounded-sm object-cover pointer-events-none"
       />
-      <span className="font-sans text-lg font-extrabold tracking-tight text-text-primary dark:text-text-primary-dark pointer-events-none">
+      <span className="font-sans text-heading font-extrabold tracking-tight text-text-primary dark:text-text-primary-dark pointer-events-none">
         APIWeave
       </span>
     </div>

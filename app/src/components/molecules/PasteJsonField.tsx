@@ -20,7 +20,7 @@ export function PasteJsonField({
     <div>
       <label
         htmlFor={id}
-        className="block text-sm font-medium mb-2 text-text-primary dark:text-text-primary-dark"
+        className="block text-body font-medium mb-2 text-text-primary dark:text-text-primary-dark"
       >
         {label}
       </label>

@@ -119,9 +119,16 @@
 
   /* Transitions — chrome motion: three durations on one decelerating curve */
   --aw-ease-chrome: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --aw-transition-fast: 120ms var(--aw-ease-chrome);
-  --aw-transition-normal: 180ms var(--aw-ease-chrome);
-  --aw-transition-slow: 260ms var(--aw-ease-chrome);
+  --aw-dur-chrome-fast: 120ms;
+  --aw-dur-chrome-normal: 180ms;
+  --aw-dur-chrome-slow: 260ms;
+  /* `transition` shorthands (duration + curve). Never feed one to
+     `transition-duration` — a duration with a curve in it is invalid there and
+     the transition silently drops to 0s; Tailwind's `duration-chrome-*` reads
+     the plain durations above. */
+  --aw-transition-fast: var(--aw-dur-chrome-fast) var(--aw-ease-chrome);
+  --aw-transition-normal: var(--aw-dur-chrome-normal) var(--aw-ease-chrome);
+  --aw-transition-slow: var(--aw-dur-chrome-slow) var(--aw-ease-chrome);
 
   /* Shadows. Panels are lit, not lifted: only floating things (menus,
      popovers, dialogs, toasts) cast a shadow, and all of them cast the same
@@ -144,6 +151,18 @@
   --aw-lit: 0 0 0 1px rgb(30 30 24 / 0.075), 0 1px 2px rgb(30 30 24 / 0.05);
   --aw-well: rgb(30 30 24 / 0.045);
   --aw-inset: inset 0 1px 2px rgb(30 30 24 / 0.1), inset 0 0 0 1px rgb(30 30 24 / 0.05);
+  /* Raised controls. `--aw-btn` is a button's plate (secondary buttons,
+     select triggers), `--aw-key` the key that sits in a well (the selected
+     segment, the active tab, a switch thumb). Both are `background`
+     shorthands: in dark they carry a faint top-lit gradient. `--aw-glint` is
+     the ghost wash under the pointer. */
+  --aw-btn: #ffffff;
+  --aw-btn-hover: #f6f6f3;
+  --aw-shadow-btn: 0 0 0 1px rgb(30 30 24 / 0.13), 0 1px 2px rgb(30 30 24 / 0.06);
+  --aw-shadow-primary: 0 1px 2px rgb(30 30 24 / 0.22);
+  --aw-key: #ffffff;
+  --aw-shadow-key: 0 0 0 1px rgb(30 30 24 / 0.1), 0 1px 2px rgb(30 30 24 / 0.14);
+  --aw-glint: rgb(30 30 24 / 0.035);
 
   /* Border radius — the chrome scale: chips, controls, cards, panels */
   --aw-radius-sm: 3px;
@@ -280,6 +299,19 @@
   --aw-lit: inset 0 1px 0 rgb(255 255 255 / 0.065), inset 0 0 0 1px rgb(214 228 240 / 0.045);
   --aw-well: rgb(0 0 0 / 0.26);
   --aw-inset: inset 0 1px 2px rgb(0 0 0 / 0.45), 0 1px 0 rgb(255 255 255 / 0.035);
+  --aw-btn:
+    linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.015)),
+    rgb(214 228 240 / 0.06);
+  --aw-btn-hover:
+    linear-gradient(180deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.03)),
+    rgb(214 228 240 / 0.09);
+  --aw-shadow-btn: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.4);
+  --aw-shadow-primary: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 1px 2px rgb(0 0 0 / 0.45);
+  --aw-key:
+    linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.05)),
+    #1b1e21;
+  --aw-shadow-key: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 1px 3px rgb(0 0 0 / 0.5);
+  --aw-glint: rgb(214 228 240 / 0.03);
 
   /* ── Node layer, dark ────────────────────────
      Radius and motion tokens are theme-independent and inherit from
@@ -322,6 +354,10 @@ body {
      and 22px titles share one drawing (DESIGN.md §3). No faux styles. */
   font-variation-settings: "opsz" 14;
   font-synthesis: none;
+  /* The 13px body (DESIGN.md §3). The root stays 16px so rem spacing keeps
+     its meaning; only text that inherits starts here. */
+  font-size: 0.8125rem;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: var(--aw-surface);

@@ -14,7 +14,7 @@ const FOCUS_RING_CLASS =
   "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
 
 const OPTION_CLASS = [
-  "flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm transition-colors motion-reduce:transition-none",
+  "flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-body transition-colors motion-reduce:transition-none",
   "text-text-primary dark:text-text-primary-dark",
   // The active option is the one the arrow keys or the pointer are on.
   "data-focus:bg-surface-overlay dark:data-focus:bg-surface-dark-overlay",

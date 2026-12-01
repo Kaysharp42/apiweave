@@ -49,7 +49,7 @@ export function MergeItemPane({
                 {group.name}
               </code>
             ) : (
-              <span className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+              <span className="text-body font-semibold text-text-primary dark:text-text-primary-dark">
                 {group.name}
               </span>
             )}
@@ -60,7 +60,7 @@ export function MergeItemPane({
           {(["ours", "theirs"] as const).map((side) => (
             <Button
               key={side}
-              variant="outline"
+              variant="secondary"
               size="xs"
               disabled={disabled}
               aria-label={`Accept all ${side === "ours" ? "your" : "remote"} copies in ${group.name}`}

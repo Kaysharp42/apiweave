@@ -60,7 +60,7 @@ export function ExtractorForm({ onAdd, existingNames = [] }: ExtractorFormProps)
           onChange={(event) => setResponsePath(event.target.value)}
           placeholder="data.name"
           aria-label="Extractor path after response.body"
-          className="h-10 min-w-0 flex-1 rounded-xs bg-transparent px-1 font-mono text-sm text-text-primary placeholder:text-text-muted focus:outline-hidden dark:text-text-primary-dark dark:placeholder:text-text-muted-dark"
+          className="h-10 min-w-0 flex-1 rounded-xs bg-transparent px-1 font-mono text-body text-text-primary placeholder:text-text-muted focus:outline-hidden dark:text-text-primary-dark dark:placeholder:text-text-muted-dark"
         />
       </div>
       <Button

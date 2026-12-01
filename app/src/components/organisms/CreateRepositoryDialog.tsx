@@ -57,14 +57,14 @@ export function CreateRepositoryDialog({ onClose, defaultName, defaultAccount, a
       )}
     >
       <form id="create-repository-form" onSubmit={(event) => void submit(event)} className="space-y-4 p-5">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
           APIWeave creates an empty repository and connects this workspace to it. APIWeave marks it with the topic
           apiweave-workspace so it can find it later. A name that is already taken is refused, never reused.
         </p>
         {error !== null && (
           <div
             role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:bg-status-error/20"
+            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-body text-status-error dark:bg-status-error/20"
           >
             {error}
           </div>

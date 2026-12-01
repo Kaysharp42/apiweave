@@ -30,7 +30,7 @@ function LessonRow({
         onClick={() => onSelect(lesson.id)}
         aria-current={isActive ? "page" : undefined}
         className={[
-          "flex w-full items-start gap-2 rounded-xs border px-2.5 py-2 text-left transition-colors duration-(--aw-transition-fast)",
+          "flex w-full items-start gap-2 rounded-xs border px-2.5 py-2 text-left transition-colors duration-chrome-fast ease-chrome",
           "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
           isActive
             ? "border-primary bg-primary/5 dark:border-primary-light dark:bg-primary-light/10"
@@ -47,7 +47,7 @@ function LessonRow({
           )}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium leading-snug text-text-primary dark:text-text-primary-dark">
+          <span className="block text-body font-medium leading-snug text-text-primary dark:text-text-primary-dark">
             {lesson.title}
           </span>
           <span className="mt-0.5 block text-2xs text-text-secondary dark:text-text-secondary-dark">
@@ -129,11 +129,11 @@ function LibraryHeader({
           <h1
             ref={headingRef}
             tabIndex={-1}
-            className="font-display text-2xl font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
+            className="font-display text-title font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
           >
             Tutorials
           </h1>
-          <p className="mt-1 text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="mt-1 text-body text-text-secondary dark:text-text-secondary-dark">
             Learn the workflow, one feature at a time.
           </p>
           <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -189,7 +189,7 @@ function LibraryResumeCard({
     <div className="mb-4">
       <Card title={title}>
         <div className="min-w-0">
-          <p className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+          <p className="text-body font-medium text-text-primary dark:text-text-primary-dark">
             {resume.title}
           </p>
           <p className="mt-0.5 text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -257,7 +257,7 @@ function LibraryResults({
         title="No lessons match"
         description="Try a different term, or clear the search to browse every chapter."
         action={
-          <Button variant="outline" size="sm" onClick={() => onQueryChange("")}>
+          <Button variant="secondary" size="sm" onClick={() => onQueryChange("")}>
             Clear search
           </Button>
         }

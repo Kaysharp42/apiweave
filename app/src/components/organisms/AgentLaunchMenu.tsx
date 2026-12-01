@@ -128,7 +128,7 @@ export function AgentLaunchMenu({
           onClick={item.onSelect}
           onKeyDown={(event) => handleItemKeyDown(event, index)}
           className={[
-            "flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay",
+            "flex w-full items-center gap-2 px-3 py-2 text-left text-body transition-colors hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay",
             item.separated === true
               ? "border-t border-border text-text-secondary dark:border-border-dark dark:text-text-secondary-dark"
               : "text-text-primary dark:text-text-primary-dark",

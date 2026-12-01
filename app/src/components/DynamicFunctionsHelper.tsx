@@ -225,7 +225,7 @@ export default function DynamicFunctionsHelper() {
           <div className="min-w-0">
             <div className="flex items-center gap-2 min-w-0">
               <Sparkles className="w-5 h-5 shrink-0 text-(--aw-primary) dark:text-(--aw-primary-light)" />
-              <h2 className="font-bold text-sm text-text-primary dark:text-text-primary-dark min-w-0 truncate">
+              <h2 className="font-bold text-body text-text-primary dark:text-text-primary-dark min-w-0 truncate">
                 Dynamic Functions
               </h2>
             </div>
@@ -248,7 +248,7 @@ export default function DynamicFunctionsHelper() {
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
             placeholder="Search functions"
-            className="w-full pl-8 pr-2 py-1.5 border border-border dark:border-border-dark bg-surface dark:bg-surface-dark text-text-primary dark:text-text-primary-dark rounded-sm text-xs focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) transition-[border-color,box-shadow] duration-(--aw-transition-fast) ease-in-out"
+            className="w-full pl-8 pr-2 py-1.5 border border-border dark:border-border-dark bg-surface dark:bg-surface-dark text-text-primary dark:text-text-primary-dark rounded-sm text-xs focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) transition-[border-color,box-shadow] duration-chrome-fast ease-chrome"
             aria-label="Search functions"
           />
         </div>

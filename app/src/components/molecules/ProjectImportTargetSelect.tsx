@@ -17,7 +17,7 @@ export function ProjectImportTargetSelect({
     <div className="space-y-2">
       <label
         htmlFor={id}
-        className="block text-sm font-medium text-text-primary dark:text-text-primary-dark"
+        className="block text-body font-medium text-text-primary dark:text-text-primary-dark"
       >
         Select Project
       </label>

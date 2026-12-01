@@ -422,7 +422,7 @@ export function TutorialPage() {
       <h1
         ref={libraryHeadingRef}
         tabIndex={-1}
-        className="font-display text-2xl font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
+        className="font-display text-title font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
       >
         Lesson not found
       </h1>
@@ -430,7 +430,7 @@ export function TutorialPage() {
         title="That lesson does not exist"
         description="It may have been removed, or the link may be wrong. Pick one from the library."
         action={
-          <Button variant="outline" size="sm" onClick={backToLibrary}>
+          <Button variant="secondary" size="sm" onClick={backToLibrary}>
             All lessons
           </Button>
         }

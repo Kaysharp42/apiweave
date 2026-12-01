@@ -74,11 +74,11 @@ export function ConfirmDialog({
                   <IntentIcon className={`w-5 h-5 ${config.iconText}`} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <Dialog.Title className="truncate text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+                  <Dialog.Title className="truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
                     {title}
                   </Dialog.Title>
                   {message && (
-                    <Dialog.Description className="mt-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+                    <Dialog.Description className="mt-2 text-body text-text-secondary dark:text-text-secondary-dark">
                       {message}
                     </Dialog.Description>
                   )}
@@ -97,7 +97,7 @@ export function ConfirmDialog({
                 </Button>
 
                 {secondaryLabel && onSecondary && (
-                  <Button variant="outline" size="sm" onClick={onSecondary}>
+                  <Button variant="secondary" size="sm" onClick={onSecondary}>
                     {secondaryLabel}
                   </Button>
                 )}

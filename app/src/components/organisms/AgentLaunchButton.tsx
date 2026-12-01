@@ -283,8 +283,7 @@ export function AgentLaunchButton({
 
   // Compact sits in a sidebar row beside 26px icon actions; the default anchors
   // a toolbar. One pair of values, because both branches below render a trigger.
-  const triggerSize = compact ? "xs" : "sm";
-  const triggerHeight = compact ? "h-7" : "h-8";
+  const triggerSize = compact ? "sm" : "md";
 
   if (path.localPath === null) {
     return (
@@ -294,7 +293,7 @@ export function AgentLaunchButton({
           size={triggerSize}
           onClick={chooseFolder}
           disabled={busy}
-          className={`${triggerHeight} whitespace-nowrap`}
+          className="whitespace-nowrap"
           title="Choose the local folder for this project, so agents launch in the right place"
           aria-label="Set folder"
           icon={<FolderOpen className="h-4 w-4" />}
@@ -368,7 +367,7 @@ export function AgentLaunchButton({
         size={triggerSize}
         onClick={() => preferred && launch(preferred.definition.agentKey, true)}
         disabled={busy || preferred === null}
-        className={`${triggerHeight} whitespace-nowrap ${compact ? "" : "rounded-r-none"}`}
+        className={`whitespace-nowrap ${compact ? "" : "rounded-r-none"}`}
         title={
           preferred === null
             ? "No working agent CLI was found — check Settings → Agents"
@@ -397,8 +396,8 @@ export function AgentLaunchButton({
             aria-expanded={menuOpen}
             aria-controls={menuId}
             variant="ghost"
-            size="sm"
-            className="h-8 rounded-l-none border-l border-border dark:border-border-dark"
+            size="md"
+            className="rounded-l-none border-l border-border dark:border-border-dark"
           >
             <ChevronDown
               className={`h-4 w-4 transition-transform ${menuOpen ? "rotate-180" : ""}`}

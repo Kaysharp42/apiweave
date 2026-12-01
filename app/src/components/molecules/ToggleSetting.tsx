@@ -22,7 +22,7 @@ export function ToggleSetting({
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
-        <p className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+        <p className="text-body font-medium text-text-primary dark:text-text-primary-dark">
           {title}
         </p>
         <p id={descriptionId} className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">

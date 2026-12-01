@@ -35,7 +35,7 @@ export function BrowserSettingsPanel() {
   }, []);
 
   if (settings === null) {
-    return error ? <p className="text-sm text-status-error dark:text-(--aw-status-error)">{error}</p> : null;
+    return error ? <p className="text-body text-status-error dark:text-(--aw-status-error)">{error}</p> : null;
   }
 
   const save = (next: BrowserSettings): void => {
@@ -85,12 +85,12 @@ export function BrowserSettingsPanel() {
             </Select>
           </FormField>
           {chosenMissing ? (
-            <p role="alert" className="text-sm text-status-warning dark:text-(--aw-status-warning)">
+            <p role="alert" className="text-body text-status-warning dark:text-(--aw-status-warning)">
               This browser did not start on this machine, so browser steps will fail. Choose another one, or Automatic.
             </p>
           ) : null}
           {installed !== null && installed.length === 0 ? (
-            <p role="alert" className="text-sm text-status-warning dark:text-(--aw-status-warning)">
+            <p role="alert" className="text-body text-status-warning dark:text-(--aw-status-warning)">
               No supported browser was found. Install Google Chrome or Microsoft Edge to run browser steps.
             </p>
           ) : null}
@@ -103,7 +103,7 @@ export function BrowserSettingsPanel() {
         </div>
       </Card>
       {error ? (
-        <p role="alert" className="text-sm text-status-error dark:text-(--aw-status-error)">
+        <p role="alert" className="text-body text-status-error dark:text-(--aw-status-error)">
           {error}
         </p>
       ) : null}

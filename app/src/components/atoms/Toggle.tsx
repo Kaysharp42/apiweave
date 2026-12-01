@@ -39,7 +39,7 @@ export function Toggle({
     <div className="flex flex-col">
       <label htmlFor={id} className="label cursor-pointer gap-2">
         {label && (
-          <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+          <span className="text-body font-medium text-text-primary dark:text-text-primary-dark">
             {label}
           </span>
         )}
@@ -51,7 +51,7 @@ export function Toggle({
             variantClass[variant] ?? "toggle-primary",
             sizeClass[size] ?? "toggle-sm",
             "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-            "transition-[background-color,border-color,outline] duration-(--aw-transition-fast) ease-in-out",
+            "transition-[background-color,border-color,outline] duration-chrome-fast ease-chrome",
             disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
             className,
           ]

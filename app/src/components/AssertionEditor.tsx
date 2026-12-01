@@ -65,7 +65,7 @@ export default function AssertionEditor({
           }
           onKeyDown={handleKey}
           aria-label="Assertion source"
-          className="px-2 py-1 text-sm rounded-sm"
+          className="px-2 py-1 text-body rounded-sm"
         >
           <option value="prev">prev</option>
           <option value="variables">variables</option>
@@ -82,7 +82,7 @@ export default function AssertionEditor({
             onKeyDown={handleKey}
             placeholder="path or name"
             aria-label="Assertion path or name"
-            className={`w-full px-2 py-1 text-sm border rounded-sm font-mono bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${errors.path ? "border-status-error dark:border-(--aw-status-error)" : "border-border dark:border-border-dark"}`}
+            className={`w-full px-2 py-1 text-body border rounded-sm font-mono bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${errors.path ? "border-status-error dark:border-(--aw-status-error)" : "border-border dark:border-border-dark"}`}
           />
           {errors.path && (
             <div className="text-2xs text-status-error dark:text-(--aw-status-error) mt-1">
@@ -103,7 +103,7 @@ export default function AssertionEditor({
           }
           onKeyDown={handleKey}
           aria-label="Assertion operator"
-          className="px-2 py-1 text-sm rounded-sm"
+          className="px-2 py-1 text-body rounded-sm"
         >
           <option value="equals">Equals (==)</option>
           <option value="notEquals">Not Equals (!=)</option>
@@ -133,7 +133,7 @@ export default function AssertionEditor({
               onKeyDown={handleKey}
               placeholder="expected value"
               aria-label="Assertion expected value"
-              className={`w-full px-2 py-1 text-sm border rounded-sm font-mono bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${errors.expectedValue ? "border-status-error dark:border-(--aw-status-error)" : "border-border dark:border-border-dark"}`}
+              className={`w-full px-2 py-1 text-body border rounded-sm font-mono bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${errors.expectedValue ? "border-status-error dark:border-(--aw-status-error)" : "border-border dark:border-border-dark"}`}
             />
             {errors.expectedValue && (
               <div className="text-2xs text-status-error dark:text-(--aw-status-error) mt-1">
@@ -142,7 +142,7 @@ export default function AssertionEditor({
             )}
           </div>
         ) : (
-          <div className="text-sm text-text-secondary dark:text-text-secondary-dark flex items-center px-2">
+          <div className="text-body text-text-secondary dark:text-text-secondary-dark flex items-center px-2">
             No value required
           </div>
         )}

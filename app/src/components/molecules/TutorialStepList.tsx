@@ -32,10 +32,10 @@ export function TutorialStepList({
             />
           )}
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+            <p className="text-body font-semibold text-text-primary dark:text-text-primary-dark">
               {step.title}
             </p>
-            <p className="mt-0.5 text-sm leading-relaxed text-text-secondary dark:text-text-secondary-dark">
+            <p className="mt-0.5 text-body leading-relaxed text-text-secondary dark:text-text-secondary-dark">
               {step.instruction}
             </p>
             {step.detail !== undefined && (

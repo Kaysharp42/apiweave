@@ -16,7 +16,7 @@ export function GitMergeValue({ value }: GitMergeValueProps) {
   }
   if (typeof value === "string") {
     return (
-      <p className="whitespace-pre-wrap wrap-break-word text-sm text-text-primary dark:text-text-primary-dark">
+      <p className="whitespace-pre-wrap wrap-break-word text-body text-text-primary dark:text-text-primary-dark">
         {value === "" ? '""' : value}
       </p>
     );

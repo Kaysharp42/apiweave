@@ -213,7 +213,7 @@ export function OrgWorkspaceSwitcher() {
                     variant="ghost"
                     size="sm"
                     fullWidth
-                    className="justify-start text-xs"
+                    className="justify-start"
                     icon={<Plus className="h-4 w-4" aria-hidden="true" />}
                     onClick={() => {
                       close();
@@ -226,7 +226,7 @@ export function OrgWorkspaceSwitcher() {
                     variant="ghost"
                     size="sm"
                     fullWidth
-                    className="justify-start text-xs"
+                    className="justify-start"
                     icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}
                     onClick={() => {
                       close();
@@ -281,7 +281,7 @@ function WorkspaceItem({
       aria-selected={isActive}
       onClick={() => onSelect(workspace)}
       onKeyDown={(e) => onKeyDown(e, index)}
-      className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--aw-primary) ${
+      className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-body transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--aw-primary) ${
         isActive
           ? "bg-primary/10 text-primary dark:bg-primary-light/10 dark:text-primary-light"
           : "text-text-primary hover:bg-surface-overlay focus-visible:bg-surface-overlay dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay dark:focus-visible:bg-surface-dark-overlay"
@@ -297,7 +297,7 @@ function WorkspaceItem({
         {icon}
       </span>
       <span className="block min-w-0 flex-1">
-        <span className="flex items-center gap-1 text-sm font-medium">
+        <span className="flex items-center gap-1 text-body font-medium">
           <span className="truncate">{workspace.name}</span>
         </span>
         <span className="block truncate text-xs text-text-secondary dark:text-text-secondary-dark">

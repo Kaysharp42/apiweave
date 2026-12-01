@@ -107,13 +107,13 @@ export function VersionHistoryDialog({
         </p>
       )}
       {revisions === null ? (
-        <p className="px-5 py-8 text-center text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="px-5 py-8 text-center text-body text-text-secondary dark:text-text-secondary-dark">
           Loading versions…
         </p>
       ) : revisions.length === 0 ? (
         <div className="flex flex-col items-center px-6 py-10 text-center">
           <FileClock className="mb-3 h-10 w-10 text-text-muted dark:text-text-muted-dark" aria-hidden="true" />
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark">No earlier versions yet</p>
+          <p className="text-body text-text-secondary dark:text-text-secondary-dark">No earlier versions yet</p>
           <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
             A version is kept every few minutes while you edit, and before any agent, import or sync change.
           </p>
@@ -134,7 +134,7 @@ export function VersionHistoryDialog({
                   : ""
               }`}
             >
-              <span className="min-w-0 truncate text-sm">
+              <span className="min-w-0 truncate text-body">
                 Before {revisionSourceLabel(revision.source)}
                 <span className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">
                   {new Date(revision.createdAt).toLocaleString()}

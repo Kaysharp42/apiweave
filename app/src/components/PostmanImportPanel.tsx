@@ -135,7 +135,7 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
       {error && (
         <p
           role="alert"
-          className="flex items-start gap-2 text-sm text-status-error dark:text-(--aw-status-error)"
+          className="flex items-start gap-2 text-body text-status-error dark:text-(--aw-status-error)"
         >
           <AlertCircle size={16} className="mt-0.5 shrink-0" /> {error}
         </p>
@@ -145,12 +145,12 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
 
       {result && (
         <Card title="Imported">
-          <p className="text-sm text-text-primary dark:text-text-primary-dark">
+          <p className="text-body text-text-primary dark:text-text-primary-dark">
             Created a project with {result.workflowCount} workflow(s)
             {result.environmentCount > 0 ? " and its environment" : ""}.
           </p>
           {result.missingSecrets.length > 0 && (
-            <p className="mt-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+            <p className="mt-2 text-body text-text-secondary dark:text-text-secondary-dark">
               Create these secrets before running it:{" "}
               {result.missingSecrets.join(", ")}
             </p>
@@ -160,7 +160,7 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
 
       <div className="flex gap-2">
         <Button
-          variant="outline"
+          variant="secondary"
           className="flex-1"
           icon={<Eye size={16} />}
           disabled={busy || !collection}
@@ -186,7 +186,7 @@ function PostmanPreview({ preview }: { readonly preview: PostmanImportPreview })
   return (
     <div className="space-y-3">
       <Card title={`${preview.workflows.length} workflow(s)`}>
-        <ul className="space-y-1 text-sm text-text-primary dark:text-text-primary-dark">
+        <ul className="space-y-1 text-body text-text-primary dark:text-text-primary-dark">
           {preview.workflows.map((workflow) => (
             <li key={workflow.name} className="flex justify-between gap-2">
               <span className="truncate">{workflow.name}</span>
@@ -209,7 +209,7 @@ function PostmanPreview({ preview }: { readonly preview: PostmanImportPreview })
             Credential values are never imported. Create these secrets in the
             workspace with the values from Postman.
           </p>
-          <ul className="space-y-1 text-sm">
+          <ul className="space-y-1 text-body">
             {preview.requiredSecrets.map((secret) => (
               <li key={secret.name}>
                 <code className="font-mono text-text-primary dark:text-text-primary-dark">

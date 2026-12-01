@@ -48,7 +48,7 @@ export function BrowserOutputPanel({ output, executionStatus = "idle", workspace
       ) : (
         <div className="min-h-0 flex-1 space-y-4 overflow-auto p-4">
           {typeof output.error === "string" && output.error !== "" ? (
-            <p role="alert" className="text-sm text-status-error dark:text-(--aw-status-error)">{output.error}</p>
+            <p role="alert" className="text-body text-status-error dark:text-(--aw-status-error)">{output.error}</p>
           ) : null}
 
           <div className="grid gap-3 sm:grid-cols-2">

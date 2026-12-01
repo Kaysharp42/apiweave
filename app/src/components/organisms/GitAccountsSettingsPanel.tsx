@@ -53,7 +53,7 @@ function GitHostCliCard({
           </p>
         )}
         {cli !== undefined && !cli.missing && accounts.length === 0 && (
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="text-body text-text-secondary dark:text-text-secondary-dark">
             No {tool.name} account is signed in.
           </p>
         )}
@@ -105,7 +105,7 @@ export function GitAccountsSettingsPanel() {
   return (
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-4">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
           APIWeave signs in to GitHub and GitLab with their own command-line
           tools, which keep your tokens in the system keychain. A workspace
           connected to a repository on github.com or a GitLab host can sync as
@@ -124,7 +124,7 @@ export function GitAccountsSettingsPanel() {
       </div>
       <div aria-live="polite" aria-busy={loading} className="space-y-4">
         {!loaded ? (
-          <div className="flex items-center gap-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+          <div className="flex items-center gap-2 text-body text-text-secondary dark:text-text-secondary-dark">
             <Spinner size="sm" />
             Checking your GitHub and GitLab sign-ins…
           </div>

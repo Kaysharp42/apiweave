@@ -26,7 +26,7 @@ export function StreamFinishConditionsEditor({ conditions, onChange, hint, pathP
   };
   return (
     <div className="space-y-4">
-      <div className="rounded-xs border border-status-info/30 bg-status-info/10 p-3 text-sm text-status-info dark:border-(--aw-status-info)/30 dark:bg-(--aw-status-info)/10 dark:text-(--aw-status-info)">
+      <div className="rounded-xs border border-status-info/30 bg-status-info/10 p-3 text-body text-status-info dark:border-(--aw-status-info)/30 dark:bg-(--aw-status-info)/10 dark:text-(--aw-status-info)">
         {hint}
       </div>
       {conditions.map((condition, index) => (
@@ -40,7 +40,7 @@ export function StreamFinishConditionsEditor({ conditions, onChange, hint, pathP
                 options={OPERATOR_OPTIONS}
                 value={condition.operator}
                 onChange={(operator) => update(index, { operator: operator as StreamFinishCondition["operator"] })}
-                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-sm text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
               />
             </FormField>
           </div>

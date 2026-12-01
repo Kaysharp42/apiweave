@@ -73,7 +73,7 @@ export default function SecretsPanel({
       >
         <div className="p-5 space-y-4">
           <div className="p-4 bg-surface-overlay dark:bg-surface-dark-overlay rounded-sm border border-border dark:border-border-dark">
-            <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+            <p className="text-body text-text-secondary dark:text-text-secondary-dark">
               Secrets are encrypted in your browser before being sent to the
               server. Values are never displayed after saving — only their
               set/unset state is shown.
@@ -100,7 +100,7 @@ export default function SecretsPanel({
                 >
                   <Lock className="w-4 h-4 text-text-muted dark:text-text-muted-dark shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <p className="font-mono text-sm text-text-primary dark:text-text-primary-dark break-all">
+                    <p className="font-mono text-body text-text-primary dark:text-text-primary-dark break-all">
                       {key}
                     </p>
                     <p className="text-xs text-text-secondary dark:text-text-secondary-dark mt-0.5">
@@ -108,7 +108,7 @@ export default function SecretsPanel({
                     </p>
                   </div>
                   <Button
-                    variant="outline"
+                    variant="secondary"
                     size="xs"
                     onClick={() => handleSetValue(key)}
                   >
@@ -129,7 +129,7 @@ export default function SecretsPanel({
           )}
 
           <div className="p-4 bg-(--aw-status-info)/5 rounded-sm border border-(--aw-status-info)/20">
-            <p className="text-sm font-semibold text-text-primary dark:text-text-primary-dark mb-2">
+            <p className="text-body font-semibold text-text-primary dark:text-text-primary-dark mb-2">
               Usage in HTTP Requests:
             </p>
             <p className="text-xs font-mono text-text-secondary dark:text-text-secondary-dark bg-surface-raised dark:bg-surface-dark-raised p-2 rounded-sm break-all">

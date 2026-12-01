@@ -115,7 +115,7 @@ export function MainHeader() {
           aria-hidden="true"
           className="h-7 w-7 rounded-sm object-cover"
         />
-        <h1 className="hidden font-sans text-lg font-extrabold tracking-tight text-text-primary dark:text-text-primary-dark sm:block">
+        <h1 className="hidden font-sans text-heading font-extrabold tracking-tight text-text-primary dark:text-text-primary-dark sm:block">
           APIWeave
         </h1>
       </div>
@@ -136,7 +136,6 @@ export function MainHeader() {
             size="md"
             variant="secondary"
             onClick={() => navigate(tutorialsPath)}
-            className="w-9 h-9"
           >
             <BookOpen className="w-4 h-4" />
           </IconButton>

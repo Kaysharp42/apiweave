@@ -1,6 +1,1 @@
-export type ButtonVariant =
-  | "primary"
-  | "secondary"
-  | "ghost"
-  | "outline"
-  | "neutral";
+export type ButtonVariant = "primary" | "secondary" | "ghost";

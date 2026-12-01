@@ -8,7 +8,7 @@ export function GitCliState({ cli }: GitCliStateProps) {
   const tool = GIT_PROVIDERS[cli.provider];
   if (cli.missing) {
     return (
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary dark:text-text-secondary-dark">
         <strong className="font-semibold text-status-warning">
           The {tool.cliName} is not installed.
         </strong>{" "}
@@ -19,7 +19,7 @@ export function GitCliState({ cli }: GitCliStateProps) {
     );
   }
   return (
-    <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+    <p className="text-body text-text-secondary dark:text-text-secondary-dark">
       {tool.cliName} {cli.version ?? "(version unknown)"} is installed.
     </p>
   );

@@ -514,11 +514,11 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
               </Button>
 
               <div>
-                <h3 className="text-sm font-semibold text-text-secondary dark:text-text-secondary-dark mb-2">
+                <h3 className="text-body font-semibold text-text-secondary dark:text-text-secondary-dark mb-2">
                   Execution Order (drag to reorder)
                 </h3>
                 {workflowOrder.length === 0 ? (
-                  <div className="text-center py-8 text-text-secondary dark:text-text-secondary-dark text-sm">
+                  <div className="text-center py-8 text-text-secondary dark:text-text-secondary-dark text-body">
                     No workflows in this project yet
                   </div>
                 ) : (
@@ -539,7 +539,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                         <div className="cursor-grab active:cursor-grabbing text-text-muted dark:text-text-muted-dark">
                           <GripVertical className="w-5 h-5" />
                         </div>
-                        <div className="shrink-0 w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-semibold text-sm">
+                        <div className="shrink-0 w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-semibold text-body">
                           {index + 1}
                         </div>
                         <div className="flex-1 min-w-0">
@@ -601,7 +601,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
 
               {(availableWorkflows.length > 0 || selectedProject) && (
                 <div>
-                  <h3 className="text-sm font-semibold text-text-secondary dark:text-text-secondary-dark mb-2">
+                  <h3 className="text-body font-semibold text-text-secondary dark:text-text-secondary-dark mb-2">
                     Add More Workflows
                   </h3>
                   <Select
@@ -639,14 +639,14 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
           ) : isEditing ? (
             <div className="space-y-4">
               {error && (
-                <div className="p-3 bg-status-error/5 border border-status-error/20 rounded-sm text-sm text-status-error">
+                <div className="p-3 bg-status-error/5 border border-status-error/20 rounded-sm text-body text-status-error">
                   {error}
                 </div>
               )}
               <div>
                 <label
                   htmlFor="project-name"
-                  className="block text-sm font-medium text-text-secondary dark:text-text-secondary-dark mb-1"
+                  className="block text-body font-medium text-text-secondary dark:text-text-secondary-dark mb-1"
                 >
                   Project Name *
                 </label>
@@ -663,7 +663,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
               <div>
                 <label
                   htmlFor="project-description"
-                  className="block text-sm font-medium text-text-secondary dark:text-text-secondary-dark mb-1"
+                  className="block text-body font-medium text-text-secondary dark:text-text-secondary-dark mb-1"
                 >
                   Description
                 </label>
@@ -680,7 +680,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                 />
               </div>
               <div>
-                <div className="block text-sm font-medium text-text-secondary dark:text-text-secondary-dark mb-2">
+                <div className="block text-body font-medium text-text-secondary dark:text-text-secondary-dark mb-2">
                   Project Color
                 </div>
                 <div className="flex gap-2 flex-wrap">
@@ -711,7 +711,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
               {visibleProjects.length === 0 ? (
                 <div className="text-center py-8 text-text-secondary dark:text-text-secondary-dark">
                   <p>No projects yet</p>
-                  <p className="text-sm mt-2">
+                  <p className="text-body mt-2">
                     Create one to organize your workflows
                   </p>
                 </div>

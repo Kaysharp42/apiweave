@@ -190,7 +190,7 @@ export function MergeConfigPanel({
                 </Button>
               }
             >
-              <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+              <p className="text-body text-text-secondary dark:text-text-secondary-dark">
                 {option.description}
               </p>
             </Card>
@@ -217,10 +217,10 @@ export function MergeConfigPanel({
           className="mx-auto mb-3 h-8 w-8 text-text-muted dark:text-text-muted-dark"
           aria-hidden="true"
         />
-        <p className="font-display text-lg font-semibold text-text-primary dark:text-text-primary-dark">
+        <p className="font-display text-heading font-semibold text-text-primary dark:text-text-primary-dark">
           Conditions are available for Conditional strategy
         </p>
-        <p className="mt-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="mt-2 text-body text-text-secondary dark:text-text-secondary-dark">
           Switch the merge strategy to Conditional to add branch rules.
         </p>
       </div>
@@ -350,7 +350,7 @@ export function MergeConfigPanel({
         </div>
 
         {conditions.length === 0 && (
-          <div className="rounded-xs border border-dashed border-border bg-surface-overlay py-8 text-center text-sm text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
+          <div className="rounded-xs border border-dashed border-border bg-surface-overlay py-8 text-center text-body text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
             No conditions yet. Add one to gate conditional merge behavior.
           </div>
         )}

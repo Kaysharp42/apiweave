@@ -25,7 +25,7 @@ export function GitAccountRow({ account, current = false, detail }: GitAccountRo
       <GitAvatar account={account} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="min-w-0 max-w-full truncate text-sm font-medium text-text-primary dark:text-text-primary-dark">
+          <span className="min-w-0 max-w-full truncate text-body font-medium text-text-primary dark:text-text-primary-dark">
             {account.login}
           </span>
           {current && (

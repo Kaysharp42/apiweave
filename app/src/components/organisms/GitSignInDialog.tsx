@@ -33,7 +33,7 @@ function BrowserStep({ code, url }: { readonly code: string | null; readonly url
   if (code === null) {
     return (
       <div className="space-y-2">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
           Finish signing in in your browser, on the page that opened, then
           come back here.
         </p>
@@ -43,7 +43,7 @@ function BrowserStep({ code, url }: { readonly code: string | null; readonly url
   }
   return (
     <div className="space-y-2">
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary dark:text-text-secondary-dark">
         Enter this code on the page that opened in your browser, then come back
         here.
       </p>
@@ -54,7 +54,7 @@ function BrowserStep({ code, url }: { readonly code: string | null; readonly url
         <div className="flex items-center gap-2">
           <p
             aria-labelledby={codeLabel}
-            className="select-all font-mono text-2xl font-semibold tracking-widest text-text-primary dark:text-text-primary-dark"
+            className="select-all font-mono text-title font-semibold tracking-widest text-text-primary dark:text-text-primary-dark"
           >
             {code}
           </p>
@@ -224,7 +224,7 @@ export function GitSignInDialog({
         );
       case "starting":
         return (
-          <div className="flex items-center gap-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+          <div className="flex items-center gap-2 text-body text-text-secondary dark:text-text-secondary-dark">
             <Spinner size="sm" />
             Starting {tool.command}…
           </div>
@@ -237,7 +237,7 @@ export function GitSignInDialog({
         return (
           <div
             role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:bg-status-error/20"
+            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-body text-status-error dark:bg-status-error/20"
           >
             {phase.message}
           </div>

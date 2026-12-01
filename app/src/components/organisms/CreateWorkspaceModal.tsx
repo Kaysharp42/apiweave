@@ -165,7 +165,7 @@ export function CreateWorkspaceModal({
         onSubmit={handleSubmit}
         className="space-y-4 p-5"
       >
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
           A workspace groups its own workflows, projects, environments and
           secrets. Everything stays on this device.
         </p>
@@ -173,7 +173,7 @@ export function CreateWorkspaceModal({
         {serverError && (
           <div
             role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:bg-status-error/20"
+            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-body text-status-error dark:bg-status-error/20"
           >
             {serverError}
           </div>

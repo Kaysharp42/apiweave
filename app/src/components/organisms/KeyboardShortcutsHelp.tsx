@@ -39,7 +39,7 @@ export function KeyboardShortcutsHelp({
                     key={shortcut.action}
                     className="flex items-center justify-between py-1.5 px-2 rounded-md hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors motion-reduce:transition-none"
                   >
-                    <span className="text-sm text-text-primary dark:text-text-primary-dark">
+                    <span className="text-body text-text-primary dark:text-text-primary-dark">
                       {shortcut.description}
                     </span>
                     <div className="flex items-center gap-1">

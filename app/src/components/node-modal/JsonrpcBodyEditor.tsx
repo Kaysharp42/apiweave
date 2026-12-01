@@ -57,7 +57,7 @@ export function JsonrpcBodyEditor({
             fallback={
               <div
                 style={{ height: 200 }}
-                className="flex items-center justify-center text-sm text-text-secondary dark:text-text-secondary-dark"
+                className="flex items-center justify-center text-body text-text-secondary dark:text-text-secondary-dark"
               >
                 Loading editor…
               </div>

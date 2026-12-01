@@ -57,14 +57,14 @@ export function NotFoundPage() {
         <h2 className="text-[clamp(3rem,10vw,7rem)] font-extrabold leading-[0.95] tracking-tight text-text-primary dark:text-text-primary-dark">
           Not found
         </h2>
-        <p className="max-w-xl text-sm leading-6 text-text-secondary dark:text-text-secondary-dark sm:text-base">
+        <p className="max-w-xl text-body leading-6 text-text-secondary dark:text-text-secondary-dark sm:text-heading">
           {contextPath
             ? `The resource at "${contextPath}" does not exist.`
             : "The page you are looking for does not exist."}
         </p>
         <div>
           <Button
-            variant="outline"
+            variant="secondary"
             intent="default"
             size="sm"
             onClick={() =>

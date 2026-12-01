@@ -808,7 +808,7 @@ export function WorkflowJsonEditor({
               {/* Header */}
               <div className="flex items-center justify-between px-5 py-3 border-b border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised">
                 <div className="flex items-center gap-3">
-                  <h2 className="text-base font-bold text-text-primary dark:text-text-primary-dark">
+                  <h2 className="text-heading font-bold text-text-primary dark:text-text-primary-dark">
                     Workflow Editor
                   </h2>
                   {isDirty && viewMode === "json" && (

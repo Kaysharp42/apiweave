@@ -201,7 +201,7 @@ export function OpenAPIImport({
           <div className="flex gap-2">
             <Button
               onClick={handlePreview}
-              variant="outline"
+              variant="secondary"
               disabled={!openapiFile || isLoading}
               loading={isLoading}
             >
@@ -243,7 +243,7 @@ export function OpenAPIImport({
                 <div>
                   <label
                     htmlFor="openapi-base-url"
-                    className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                    className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2"
                   >
                     Base URL (server)
                   </label>
@@ -268,7 +268,7 @@ export function OpenAPIImport({
             <div>
               <label
                 htmlFor="openapi-custom-base-url"
-                className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2"
               >
                 Custom base URL (optional)
               </label>
@@ -284,7 +284,7 @@ export function OpenAPIImport({
             {/* Tag Filter */}
             {preview?.availableTags && preview.availableTags.length > 0 && (
               <div>
-                <div className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2">
+                <div className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2">
                   Filter by tags (select to import only specific tags)
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -293,7 +293,7 @@ export function OpenAPIImport({
                       key={tag.name}
                       onClick={() => handleTagToggle(tag.name)}
                       variant={
-                        selectedTags.includes(tag.name) ? "primary" : "outline"
+                        selectedTags.includes(tag.name) ? "primary" : "secondary"
                       }
                       size="xs"
                       className="rounded-sm font-mono"
@@ -328,7 +328,7 @@ export function OpenAPIImport({
             <div>
               <label
                 htmlFor="openapi-palette-group-title"
-                className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2"
               >
                 Palette group title (optional)
               </label>
@@ -347,7 +347,7 @@ export function OpenAPIImport({
         {error && (
           <div className="flex items-start gap-2 p-3 bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm">
             <AlertCircle className="w-5 h-5 text-status-error shrink-0 mt-0.5" />
-            <p className="text-sm text-(--aw-status-error) dark:text-(--aw-status-error)">
+            <p className="text-body text-(--aw-status-error) dark:text-(--aw-status-error)">
               {error}
             </p>
           </div>
@@ -363,7 +363,7 @@ export function OpenAPIImport({
               </h3>
             </div>
 
-            <div className="space-y-2 text-sm">
+            <div className="space-y-2 text-body">
               <div className="flex justify-between">
                 <span className="text-text-secondary dark:text-text-secondary-dark">
                   API:

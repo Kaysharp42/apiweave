@@ -44,7 +44,7 @@ function SyncButtons({ status, view, offerDiscard, actions }: SyncButtonsProps) 
       )}
       {offerDiscard && (
         <Button
-          variant="outline"
+          variant="secondary"
           intent="error"
           size="sm"
           disabled={actions.busy || running}
@@ -75,11 +75,11 @@ export function GitSyncStatusCard({
 
   return (
     <div className="space-y-3">
-      <div className={`flex items-center gap-2 text-sm font-semibold ${GIT_SYNC_INTENT_TEXT[view.intent]}`}>
+      <div className={`flex items-center gap-2 text-body font-semibold ${GIT_SYNC_INTENT_TEXT[view.intent]}`}>
         <GitSyncKindIcon indicator={view} />
         <span>{view.label}</span>
       </div>
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary dark:text-text-secondary-dark">
         {view.explanation}
       </p>
       {view.detail !== null && (

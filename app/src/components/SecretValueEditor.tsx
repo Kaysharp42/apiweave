@@ -99,7 +99,7 @@ export default function SecretValueEditor({
     >
       <div className="p-5 space-y-4">
         <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-sm border border-primary/20">
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="text-body text-text-secondary dark:text-text-secondary-dark">
             The value is encrypted in your browser before being sent. It is
             never stored in plaintext.
           </p>
@@ -117,7 +117,7 @@ export default function SecretValueEditor({
         </div>
 
         {fetchingKey && (
-          <div className="flex items-center gap-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+          <div className="flex items-center gap-2 text-body text-text-secondary dark:text-text-secondary-dark">
             <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
             Fetching encryption key...
           </div>

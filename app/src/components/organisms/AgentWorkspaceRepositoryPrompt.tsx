@@ -92,7 +92,7 @@ export function AgentWorkspaceRepositoryPrompt() {
       }
     >
       <form id={FORM_ID} onSubmit={handleSubmit} className="space-y-4 p-5">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
           An agent created the workspace <strong className="text-text-primary dark:text-text-primary-dark">{workspace?.name}</strong>.
           Track it in git and create a repository for it as one of your accounts? You can also do this later from Version history.
         </p>
@@ -100,7 +100,7 @@ export function AgentWorkspaceRepositoryPrompt() {
         {error !== null && (
           <div
             role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:bg-status-error/20"
+            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-body text-status-error dark:bg-status-error/20"
           >
             {error}
           </div>

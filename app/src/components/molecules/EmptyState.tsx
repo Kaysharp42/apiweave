@@ -27,11 +27,11 @@ export function EmptyState({
       <div className="flex items-center justify-center">
         {icon ?? defaultIcon}
       </div>
-      <h3 className="text-base font-semibold text-text-primary dark:text-text-primary-dark">
+      <h3 className="text-heading font-semibold text-text-primary dark:text-text-primary-dark">
         {title}
       </h3>
       {description && (
-        <p className="max-w-sm text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="max-w-sm text-body text-text-secondary dark:text-text-secondary-dark">
           {description}
         </p>
       )}

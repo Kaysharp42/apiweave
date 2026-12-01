@@ -575,7 +575,7 @@ export function CollectionExportImport({
             )}
             <div>
               <p className="font-bold">{message.title}</p>
-              <p className="text-sm">{message.text}</p>
+              <p className="text-body">{message.text}</p>
             </div>
           </div>
         )}
@@ -584,7 +584,7 @@ export function CollectionExportImport({
         {activeTab === "export" && (
           <div className="space-y-4">
             <div className="bg-surface-overlay dark:bg-surface-dark-overlay p-4 rounded-sm border border-border dark:border-border-dark">
-              <p className="text-sm font-medium text-(--aw-primary) dark:text-(--aw-primary-light)">
+              <p className="text-body font-medium text-(--aw-primary) dark:text-(--aw-primary-light)">
                 Export this project with all workflows and environments
               </p>
             </div>
@@ -615,7 +615,7 @@ export function CollectionExportImport({
             <FileDropZone
               title="Drag & drop project bundle"
               hint="or click to browse"
-              hintClassName="text-sm text-text-secondary dark:text-text-secondary-dark"
+              hintClassName="text-body text-text-secondary dark:text-text-secondary-dark"
               accept=".aweproject,.json"
               inputAriaLabel="Project bundle file upload"
               onFileSelect={handleFileSelect}
@@ -624,7 +624,7 @@ export function CollectionExportImport({
             {uploadedFile && (
               <div className="bg-(--aw-status-success)/5 dark:bg-(--aw-status-success)/10 p-3 rounded-sm border border-(--aw-status-success)/20 flex items-center gap-2 text-status-success">
                 <CheckCircle size={18} />
-                <span className="text-sm">File loaded successfully</span>
+                <span className="text-body">File loaded successfully</span>
               </div>
             )}
 
@@ -650,7 +650,7 @@ export function CollectionExportImport({
                   Validation Results
                 </h4>
                 {validation.valid ? (
-                  <p className="text-status-success text-sm flex items-center gap-2">
+                  <p className="text-status-success text-body flex items-center gap-2">
                     <CheckCircle size={16} /> Valid project bundle
                   </p>
                 ) : (
@@ -658,7 +658,7 @@ export function CollectionExportImport({
                     {validation.errors.map((err: string) => (
                       <p
                         key={err}
-                        className="text-status-error text-sm flex items-center gap-2"
+                        className="text-status-error text-body flex items-center gap-2"
                       >
                         <AlertCircle size={14} /> {err}
                       </p>
@@ -671,7 +671,7 @@ export function CollectionExportImport({
                     {validation.warnings.map((warn: string) => (
                       <p
                         key={warn}
-                        className="text-(--aw-status-warning) text-sm flex items-center gap-2"
+                        className="text-(--aw-status-warning) text-body flex items-center gap-2"
                       >
                         <Info size={14} /> {warn}
                       </p>
@@ -759,7 +759,7 @@ export function CollectionExportImport({
               <Button
                 onClick={handleValidateCollectionImport}
                 disabled={isLoading || (!uploadedFile && !pastedJson)}
-                variant="outline"
+                variant="secondary"
                 className="flex-1"
               >
                 Validate
@@ -806,7 +806,7 @@ export function CollectionExportImport({
         {activeTab === "import-curl" && (
           <div className="space-y-4">
             <div className="bg-surface-overlay dark:bg-surface-dark-overlay p-4 rounded-sm border border-border dark:border-border-dark">
-              <p className="text-sm font-medium text-(--aw-primary) dark:text-(--aw-primary-light)">
+              <p className="text-body font-medium text-(--aw-primary) dark:text-(--aw-primary-light)">
                 Import cURL commands to create API test workflows in this
                 project
               </p>
@@ -823,7 +823,7 @@ export function CollectionExportImport({
             <div className="space-y-2">
               <label
                 htmlFor="collection-curl-commands"
-                className="block text-sm font-medium text-text-primary dark:text-text-primary-dark"
+                className="block text-body font-medium text-text-primary dark:text-text-primary-dark"
               >
                 cURL Command(s)
               </label>
@@ -834,7 +834,7 @@ export function CollectionExportImport({
                   setPastedJson(e.target.value)
                 }
                 placeholder="Paste your cURL command here (single or multiple commands separated by &&)"
-                className="font-mono text-sm"
+                className="font-mono text-body"
                 rows={6}
               />
             </div>

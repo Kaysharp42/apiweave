@@ -16,7 +16,7 @@ export function MergeViewFooter({
   return (
     <div className="flex w-full flex-wrap items-center justify-between gap-2">
       <Button
-        variant="outline"
+        variant="secondary"
         intent="error"
         size="sm"
         disabled={busy}

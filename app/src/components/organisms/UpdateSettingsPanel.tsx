@@ -89,7 +89,7 @@ function StatusSummary({
 }: StatusSummaryProps) {
   return (
     <div className="min-w-0">
-      <p className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+      <p className="text-body font-medium text-text-primary dark:text-text-primary-dark">
         {statusLine(state, currentVersion, latestVersion)}
       </p>
       <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -142,7 +142,7 @@ function PolicyFieldset({
               onChange={() => onSelect(option.value)}
             />
             <span className="min-w-0">
-              <span className="block text-sm text-text-primary dark:text-text-primary-dark">
+              <span className="block text-body text-text-primary dark:text-text-primary-dark">
                 {option.label}
               </span>
               <span className="block text-xs text-text-secondary dark:text-text-secondary-dark">

@@ -61,7 +61,7 @@ export function Modal({
             >
               {title && (
                 <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3 dark:border-border-dark">
-                  <Dialog.Title className="truncate text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+                  <Dialog.Title className="truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
                     {title}
                   </Dialog.Title>
                   <div className="flex items-center gap-2 shrink-0">

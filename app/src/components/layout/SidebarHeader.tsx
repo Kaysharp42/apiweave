@@ -234,7 +234,7 @@ export function SidebarHeader({
             <Menu as="div" className="flex-1">
               <MenuButton
                 as={Button}
-                variant="outline"
+                variant="secondary"
                 size="xs"
                 icon={<Upload className="w-3.5 h-3.5" />}
                 className="w-full"

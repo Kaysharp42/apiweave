@@ -39,7 +39,7 @@ function CodeField({
           fallback={
             <div
               style={{ height }}
-              className="flex items-center justify-center text-sm text-text-secondary dark:text-text-secondary-dark"
+              className="flex items-center justify-center text-body text-text-secondary dark:text-text-secondary-dark"
             >
               Loading editor…
             </div>

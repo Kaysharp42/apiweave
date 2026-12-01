@@ -20,7 +20,7 @@ import type { TutorialLessonViewProps, TutorialSectionProps } from "../types";
 function Section({ title, children }: TutorialSectionProps) {
   return (
     <section className="min-w-0 space-y-2">
-      <h2 className="font-display text-sm font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+      <h2 className="font-display text-body font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
         {title}
       </h2>
       {children}
@@ -81,7 +81,7 @@ function TutorialLessonHeader({
         id="tutorial-lesson-heading"
         ref={headingRef}
         tabIndex={-1}
-        className="mt-1 font-display text-2xl font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
+        className="mt-1 font-display text-title font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
       >
         {lesson.title}
       </h1>
@@ -107,13 +107,13 @@ function TutorialLessonHeader({
         )}
       </div>
 
-      <p className="mt-3 text-sm leading-relaxed text-text-secondary dark:text-text-secondary-dark">
+      <p className="mt-3 text-body leading-relaxed text-text-secondary dark:text-text-secondary-dark">
         {lesson.summary}
       </p>
 
       <div className="mt-3">
         <Button
-          variant={isInPractice ? "outline" : "secondary"}
+          variant="secondary"
           size="sm"
           onClick={() => onFollowAlong(lesson.id)}
           icon={<PlayCircle className="h-4 w-4" />}
@@ -139,7 +139,7 @@ function TutorialLessonBody({
   return (
     <div className="mt-5 space-y-6">
       <Section title="Outcome">
-        <p className="text-sm leading-relaxed text-text-primary dark:text-text-primary-dark">
+        <p className="text-body leading-relaxed text-text-primary dark:text-text-primary-dark">
           {lesson.outcome}
         </p>
       </Section>
@@ -150,7 +150,7 @@ function TutorialLessonBody({
             {lesson.prerequisites.map((entry) => (
               <li
                 key={entry}
-                className="flex min-w-0 items-start gap-2 text-sm leading-relaxed text-text-secondary dark:text-text-secondary-dark"
+                className="flex min-w-0 items-start gap-2 text-body leading-relaxed text-text-secondary dark:text-text-secondary-dark"
               >
                 <span
                   aria-hidden="true"
@@ -172,7 +172,7 @@ function TutorialLessonBody({
       </Section>
 
       <Section title="Expected result">
-        <p className="text-sm leading-relaxed text-text-primary dark:text-text-primary-dark">
+        <p className="text-body leading-relaxed text-text-primary dark:text-text-primary-dark">
           {lesson.expectedResult}
         </p>
       </Section>
@@ -185,7 +185,7 @@ function TutorialLessonBody({
         <Section title="Go to">
           <Link
             to={destinationHref}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-primary-light"
+            className="inline-flex items-center gap-1.5 text-body font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-primary-light"
           >
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             {lesson.destination.label}
@@ -199,7 +199,7 @@ function TutorialLessonBody({
             {lesson.relatedLessonIds.map((relatedId) => (
               <Button
                 key={relatedId}
-                variant="outline"
+                variant="secondary"
                 size="xs"
                 onClick={() => onSelectLesson(relatedId)}
               >
@@ -232,7 +232,7 @@ function TutorialLessonCompletionFooter({
   return (
     <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-border pt-4 dark:border-border-dark">
       <Button
-        variant={isComplete ? "outline" : "primary"}
+        variant={isComplete ? "secondary" : "primary"}
         intent={isComplete ? "default" : "success"}
         size="md"
         onClick={() => {

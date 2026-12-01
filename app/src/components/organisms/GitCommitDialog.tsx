@@ -25,7 +25,7 @@ const CHANGE_ICONS = {
 function ChangeRow({ change }: { readonly change: WorkspacePendingChange }) {
   const Icon = CHANGE_ICONS[change.change];
   return (
-    <li className="flex items-center gap-2 text-sm text-text-primary dark:text-text-primary-dark">
+    <li className="flex items-center gap-2 text-body text-text-primary dark:text-text-primary-dark">
       <Icon
         className="h-3.5 w-3.5 shrink-0 text-text-secondary dark:text-text-secondary-dark"
         aria-hidden="true"
@@ -48,7 +48,7 @@ function PendingChanges({ list }: { readonly list: PendingChangesList }) {
   }
   if (list.changes.length === 0) {
     return (
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary dark:text-text-secondary-dark">
         No workflow, project or environment changed since the last commit.
       </p>
     );

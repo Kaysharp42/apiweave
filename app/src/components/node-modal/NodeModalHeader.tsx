@@ -59,7 +59,7 @@ export function NodeModalHeader({
           onChange={(e: ChangeEvent<HTMLInputElement>) =>
             onLabelChange(e.target.value)
           }
-          className="-ml-2 w-full rounded-xs border border-transparent bg-transparent px-2 py-1 text-lg font-semibold text-text-primary shadow-none outline-hidden transition-colors hover:bg-surface-overlay focus:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay dark:focus:bg-surface-dark-overlay"
+          className="-ml-2 w-full rounded-xs border border-transparent bg-transparent px-2 py-1 text-heading font-semibold text-text-primary shadow-none outline-hidden transition-colors hover:bg-surface-overlay focus:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay dark:focus:bg-surface-dark-overlay"
           placeholder="Enter node name"
         />
       </div>

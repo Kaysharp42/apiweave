@@ -19,16 +19,16 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
 
     const sizeClass: Record<string, string> = {
       xs: "h-7 px-2 text-xs",
-      sm: "h-8 px-2.5 text-sm",
-      md: "h-10 px-3 text-sm",
-      lg: "h-11 px-3.5 text-base",
+      sm: "h-8 px-2.5 text-body",
+      md: "h-10 px-3 text-body",
+      lg: "h-11 px-3.5 text-heading",
     };
 
     return (
       <div className="flex flex-col w-full">
         {label && (
           <label htmlFor={id} className="label px-0 py-1">
-            <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+            <span className="text-body font-medium text-text-primary dark:text-text-primary-dark">
               {label}
             </span>
           </label>
@@ -44,7 +44,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             "placeholder:text-text-muted dark:placeholder:text-text-muted-dark",
             "focus:border-primary dark:focus:border-primary-light",
             "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-            "transition-[border-color,outline,background-color] duration-(--aw-transition-fast) ease-in-out",
+            "transition-[border-color,outline,background-color] duration-chrome-fast ease-chrome",
             sizeClass[size] ?? "",
             error && "border-status-error dark:border-(--aw-status-error)",
             className,

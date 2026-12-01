@@ -211,7 +211,7 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
                   setDiscoveryError(null);
                   updateConfig({ schemaSource: schemaSource === "proto" ? "proto" : "reflection" });
                 }}
-                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-sm text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
               />
             </FormField>
             {config.schemaSource === "proto" && (
@@ -255,7 +255,7 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
               Discover
             </Button>
             {discoveryError !== null && (
-              <div role="alert" className="rounded-xs border border-status-error/30 bg-status-error/10 p-3 text-sm text-status-error">{discoveryError}</div>
+              <div role="alert" className="rounded-xs border border-status-error/30 bg-status-error/10 p-3 text-body text-status-error">{discoveryError}</div>
             )}
           </div>
         </Card>
@@ -266,7 +266,7 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
                 options={CALL_TYPE_OPTIONS}
                 value={config.callType}
                 onChange={(callType) => updateConfig({ callType: callType as NodeModalGrpcConfig["callType"] })}
-                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-sm text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
               />
             </FormField>
             {discovery !== null && discovery.services.length > 0 ? (
@@ -277,7 +277,7 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
                     value={config.service}
                     onChange={chooseService}
                     placeholder="Choose a service"
-                    buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-sm text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+                    buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
                   />
                 </FormField>
                 <FormField label="Method" hint={config.callType === "server-streaming" ? "Only server-streaming methods are listed." : "Only unary methods are listed."}>
@@ -286,7 +286,7 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
                     value={config.method}
                     onChange={(method) => chooseMethod(config.service, method)}
                     placeholder="Choose a method"
-                    buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-sm text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+                    buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
                   />
                 </FormField>
               </>
@@ -349,7 +349,7 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
                   else if (type === "apiKey") updateAuth({ type: "apiKey", apiKey: { key: config.auth?.apiKey?.key ?? "", value: config.auth?.apiKey?.value ?? "", addTo: "header" } });
                   else updateConfig({ auth: { type: "none" } });
                 }}
-                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-sm text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
               />
             </FormField>
             {authType === "bearer" && (
@@ -378,7 +378,7 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
       <Card title="Finish trigger" icon={SlidersHorizontalIcon}>
         <div className="space-y-4">
           {config.callType !== "server-streaming" && (
-            <div className="rounded-xs border border-status-info/30 bg-status-info/10 p-3 text-sm text-status-info dark:border-(--aw-status-info)/30 dark:bg-(--aw-status-info)/10 dark:text-(--aw-status-info)">
+            <div className="rounded-xs border border-status-info/30 bg-status-info/10 p-3 text-body text-status-info dark:border-(--aw-status-info)/30 dark:bg-(--aw-status-info)/10 dark:text-(--aw-status-info)">
               Finish rules close a server-streaming call. A unary call ends on its own, so these rules are unused.
             </div>
           )}

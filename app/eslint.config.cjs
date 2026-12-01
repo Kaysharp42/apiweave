@@ -44,7 +44,9 @@ module.exports = [
     // 1. The type scale has a floor of 11px (`text-2xs`). An arbitrary
     //    `text-[13px]` is not a decision, it is the absence of one — and a
     //    `clamp()` display size is the only fluid value allowed to be a step of
-    //    its own, so the selector only fires on a numeric size.
+    //    its own, so the selector only fires on a numeric size. Tailwind's
+    //    own steps (`text-sm`, `text-lg`, …) are cleared in `index.css` and
+    //    would render nothing, so they are caught here rather than shipped.
     // 2. Focus is one pattern, owned by `atoms/Button` and `atoms/IconButton`:
     //    a 2px `--aw-primary` outline at `--aw-focus-ring-offset`, on
     //    `focus-visible` only. `focus:ring-*` is the legacy spelling of it.
@@ -56,13 +58,25 @@ module.exports = [
           selector:
             'JSXAttribute[name.name="className"] Literal[value=/text-\\[[0-9.]/]',
           message:
-            "Arbitrary font size. Use the documented scale — text-2xs (11px, the floor), text-xs (12px), text-sm (14px), text-base (16px). See DESIGN.md §3.",
+            "Arbitrary font size. Use the documented scale — text-2xs (11px, the floor), text-xs (12px), text-body (13px), text-heading (15px), text-title (22px), text-figure (30px). See DESIGN.md §3.",
         },
         {
           selector:
             'JSXAttribute[name.name="className"] TemplateElement[value.raw=/text-\\[[0-9.]/]',
           message:
-            "Arbitrary font size. Use the documented scale — text-2xs (11px, the floor), text-xs (12px), text-sm (14px), text-base (16px). See DESIGN.md §3.",
+            "Arbitrary font size. Use the documented scale — text-2xs (11px, the floor), text-xs (12px), text-body (13px), text-heading (15px), text-title (22px), text-figure (30px). See DESIGN.md §3.",
+        },
+        {
+          selector:
+            'JSXAttribute[name.name="className"] Literal[value=/(^|[\\s:])text-(sm|base|lg|[2-9]?xl)(\\s|$)/]',
+          message:
+            "Tailwind's own type steps are cleared. Use the documented scale — text-2xs (11px), text-xs (12px), text-body (13px), text-heading (15px), text-title (22px), text-figure (30px). See DESIGN.md §3.",
+        },
+        {
+          selector:
+            'JSXAttribute[name.name="className"] TemplateElement[value.raw=/(^|[\\s:])text-(sm|base|lg|[2-9]?xl)(\\s|$)/]',
+          message:
+            "Tailwind's own type steps are cleared. Use the documented scale — text-2xs (11px), text-xs (12px), text-body (13px), text-heading (15px), text-title (22px), text-figure (30px). See DESIGN.md §3.",
         },
         {
           selector:

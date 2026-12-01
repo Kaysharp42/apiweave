@@ -66,7 +66,7 @@ function AboutHeader({ version }: { readonly version: string | null }) {
         className="h-12 w-12 rounded-sm object-cover"
       />
       <div className="min-w-0">
-        <p className="text-lg font-extrabold tracking-tight text-text-primary dark:text-text-primary-dark">
+        <p className="text-heading font-extrabold tracking-tight text-text-primary dark:text-text-primary-dark">
           APIWeave
         </p>
         <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -107,7 +107,7 @@ function AboutDetails({
             {info.dataFolder}
           </code>
           <Button
-            variant="outline"
+            variant="secondary"
             size="xs"
             icon={<FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />}
             onClick={() => {
@@ -117,7 +117,7 @@ function AboutDetails({
             Reveal
           </Button>
           <Button
-            variant="outline"
+            variant="secondary"
             size="xs"
             icon={
               copied === "path" ? (
@@ -255,7 +255,7 @@ export function AboutDialog() {
         </>
       }
     >
-      <div className="space-y-5 p-5 text-sm text-text-secondary dark:text-text-secondary-dark">
+      <div className="space-y-5 p-5 text-body text-text-secondary dark:text-text-secondary-dark">
         <AboutHeader version={info?.version ?? null} />
         <AboutBody
           info={info}

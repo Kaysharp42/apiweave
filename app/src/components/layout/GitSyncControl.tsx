@@ -37,9 +37,9 @@ function TrackedGitSyncControl({
           <>
             <PopoverButton
               as={Button}
-              variant="neutral"
-              size="sm"
-              className="h-9"
+              variant="secondary"
+              intent="muted"
+              size="md"
               aria-label={`Version history: ${view.label}`}
               icon={
                 <>

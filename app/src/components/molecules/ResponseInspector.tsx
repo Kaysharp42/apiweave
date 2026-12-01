@@ -284,7 +284,7 @@ function ExtractedValueNode({
           type="button"
           title={`Remove {{variables.${variableName}}}`}
           onClick={() => componentProps?.onRemove?.(variableName)}
-          className="rounded-xs border border-primary/40 bg-primary/10 px-1.5 py-px font-mono text-2xs leading-4 text-primary transition-colors duration-(--aw-transition-fast) hover:border-status-error hover:text-status-error dark:border-primary-light/40 dark:bg-primary-light/10 dark:text-primary-light dark:hover:border-(--aw-status-error) dark:hover:text-(--aw-status-error)"
+          className="rounded-xs border border-primary/40 bg-primary/10 px-1.5 py-px font-mono text-2xs leading-4 text-primary transition-colors duration-chrome-fast ease-chrome hover:border-status-error hover:text-status-error dark:border-primary-light/40 dark:bg-primary-light/10 dark:text-primary-light dark:hover:border-(--aw-status-error) dark:hover:text-(--aw-status-error)"
         >
           {`{{${variableName}}}`}
         </button>
@@ -695,7 +695,7 @@ export function ResponseInspector({
           />
 
           <div className="overflow-auto rounded-xs border border-border dark:border-border-dark">
-            <table className="min-w-full divide-y divide-border dark:divide-border-dark text-sm">
+            <table className="min-w-full divide-y divide-border dark:divide-border-dark text-body">
               <thead className="bg-surface-overlay dark:bg-surface-dark-overlay text-left text-xs uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Name</th>
@@ -717,7 +717,7 @@ export function ResponseInspector({
                   <tr>
                     <td
                       colSpan={2}
-                      className="px-3 py-6 text-center text-sm text-text-secondary dark:text-text-secondary-dark"
+                      className="px-3 py-6 text-center text-body text-text-secondary dark:text-text-secondary-dark"
                     >
                       No headers match the current filter.
                     </td>
@@ -734,7 +734,7 @@ export function ResponseInspector({
   const renderCookies = () => (
     <Card title={`Cookies (${cookieRows.length})`} icon={CookieCardIcon}>
       <div className="overflow-auto rounded-xs border border-border dark:border-border-dark">
-        <table className="min-w-full divide-y divide-border dark:divide-border-dark text-sm">
+        <table className="min-w-full divide-y divide-border dark:divide-border-dark text-body">
           <thead className="bg-surface-overlay dark:bg-surface-dark-overlay text-left text-xs uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
             <tr>
               <th className="px-3 py-2 font-semibold">Name</th>
@@ -789,7 +789,7 @@ export function ResponseInspector({
               <tr>
                 <td
                   colSpan={6}
-                  className="px-3 py-6 text-center text-sm text-text-secondary dark:text-text-secondary-dark"
+                  className="px-3 py-6 text-center text-body text-text-secondary dark:text-text-secondary-dark"
                 >
                   No cookies were returned.
                 </td>
@@ -868,7 +868,7 @@ export function ResponseInspector({
       <Card title="Binary preview" icon={HardDriveDownloadCardIcon}>
         <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xs border border-dashed border-border bg-surface-overlay p-6 text-center dark:border-border-dark dark:bg-surface-dark-overlay">
           <HardDriveDownload className="h-8 w-8 text-text-secondary dark:text-text-secondary-dark" />
-          <p className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+          <p className="text-body font-medium text-text-primary dark:text-text-primary-dark">
             Binary content -- download to view
           </p>
           <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -1002,7 +1002,7 @@ export function ResponseInspector({
               const Icon = metricRow.icon;
               return (
                 <Card key={metricRow.label} title={metricRow.label} icon={Icon}>
-                  <p className="font-mono text-lg font-semibold text-text-primary dark:text-text-primary-dark truncate">
+                  <p className="font-mono text-heading font-semibold text-text-primary dark:text-text-primary-dark truncate">
                     {metricRow.value}
                   </p>
                 </Card>

@@ -43,7 +43,7 @@ function GitAccountsMenuPanel({
     <div className="space-y-3">
       <h2
         id={titleId}
-        className="text-sm font-semibold text-text-primary dark:text-text-primary-dark"
+        className="text-body font-semibold text-text-primary dark:text-text-primary-dark"
       >
         Git accounts
       </h2>
@@ -183,10 +183,10 @@ export function GitAccountsMenu({ status }: GitAccountsMenuProps) {
           <>
             <PopoverButton
               as={Button}
-              variant="outline"
+              variant="secondary"
               intent="muted"
               size="md"
-              className="h-9 w-9 rounded-xs! p-0! hover:opacity-90"
+              className="w-8 overflow-hidden p-0!"
               aria-label={label}
               title={label}
             >

@@ -32,7 +32,7 @@ export function ScopedEnvironmentList({
     return (
       <div className={className}>
         <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+          <h3 className="text-body font-semibold text-text-primary dark:text-text-primary-dark">
             {sectionTitle}
           </h3>
           {onCreate && (
@@ -57,7 +57,7 @@ export function ScopedEnvironmentList({
   return (
     <div className={className}>
       <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+        <h3 className="text-body font-semibold text-text-primary dark:text-text-primary-dark">
           {sectionTitle}
           <span className="ml-2 text-xs font-normal text-text-secondary dark:text-text-secondary-dark">
             ({environments.length})
@@ -99,7 +99,7 @@ export function ScopedEnvironmentList({
             >
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark truncate">
+                  <span className="text-body font-medium text-text-primary dark:text-text-primary-dark truncate">
                     {env.name}
                   </span>
                   <EnvironmentScopeBadge

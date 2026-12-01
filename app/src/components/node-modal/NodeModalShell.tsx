@@ -148,7 +148,7 @@ export function NodeModalShell({
                 type="button"
                 onClick={() => setResponseCollapsed(false)}
                 aria-label="Show response"
-                className="absolute right-0 top-0 z-30 flex h-full w-9 flex-col items-center justify-center gap-3 border-l border-border bg-surface-overlay text-text-secondary transition-colors duration-(--aw-transition-fast) ease-in-out hover:bg-primary/10 hover:text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark dark:hover:bg-primary-light/10 dark:hover:text-primary-light"
+                className="absolute right-0 top-0 z-30 flex h-full w-9 flex-col items-center justify-center gap-3 border-l border-border bg-surface-overlay text-text-secondary transition-colors duration-chrome-fast ease-chrome hover:bg-primary/10 hover:text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark dark:hover:bg-primary-light/10 dark:hover:text-primary-light"
               >
                 <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
                 <span

@@ -20,7 +20,7 @@ export function MissingSecretNotice({ name }: MissingSecretNoticeProps) {
 
   return (
     <div
-      className="mt-2 flex items-start gap-2 rounded-xs border border-(--aw-status-warning)/40 bg-(--aw-status-warning)/10 px-3 py-2 text-sm text-text-primary dark:text-text-primary-dark"
+      className="mt-2 flex items-start gap-2 rounded-xs border border-(--aw-status-warning)/40 bg-(--aw-status-warning)/10 px-3 py-2 text-body text-text-primary dark:text-text-primary-dark"
       role="status"
     >
       <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-(--aw-status-warning)" aria-hidden="true" />

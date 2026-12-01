@@ -236,10 +236,10 @@ function WorkflowExportImport({
         {visibleTab === "export" ? (
           <div className="space-y-4">
             <div>
-              <h3 className="text-lg font-medium text-text-primary dark:text-text-primary-dark mb-2">
+              <h3 className="text-heading font-medium text-text-primary dark:text-text-primary-dark mb-2">
                 Export workflow bundle
               </h3>
-              <p className="text-sm text-text-secondary dark:text-text-secondary-dark mb-4">
+              <p className="text-body text-text-secondary dark:text-text-secondary-dark mb-4">
                 Download a complete workflow bundle including nodes, edges,
                 variables, and optional environment configuration.
               </p>
@@ -248,7 +248,7 @@ function WorkflowExportImport({
             <div className="bg-surface-overlay dark:bg-surface-dark-overlay border border-border dark:border-border-dark rounded-sm p-4">
               <div className="flex items-start gap-3">
                 <AlertCircle className="w-5 h-5 text-(--aw-primary) shrink-0 mt-0.5" />
-                <div className="text-sm text-text-primary dark:text-text-primary-dark">
+                <div className="text-body text-text-primary dark:text-text-primary-dark">
                   <p className="font-medium mb-1">
                     Secret values are never exported
                   </p>
@@ -274,7 +274,7 @@ function WorkflowExportImport({
             </div>
 
             {error && (
-              <div className="bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm p-4 text-sm text-status-error">
+              <div className="bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm p-4 text-body text-status-error">
                 {error}
               </div>
             )}
@@ -292,10 +292,10 @@ function WorkflowExportImport({
         ) : (
           <div className="space-y-4">
             <div>
-              <h3 className="text-lg font-medium text-text-primary dark:text-text-primary-dark mb-2">
+              <h3 className="text-heading font-medium text-text-primary dark:text-text-primary-dark mb-2">
                 Import workflow bundle
               </h3>
-              <p className="text-sm text-text-secondary dark:text-text-secondary-dark mb-4">
+              <p className="text-body text-text-secondary dark:text-text-secondary-dark mb-4">
                 Upload a workflow bundle JSON file or paste the JSON content
                 directly.
               </p>
@@ -305,7 +305,7 @@ function WorkflowExportImport({
             <div>
               <label
                 htmlFor="workflow-bundle-file"
-                className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2"
               >
                 Upload file
               </label>
@@ -315,10 +315,10 @@ function WorkflowExportImport({
                   type="file"
                   accept=".json"
                   onChange={handleFileSelect}
-                  className="block w-full text-sm text-text-secondary dark:text-text-secondary-dark
+                  className="block w-full text-body text-text-secondary dark:text-text-secondary-dark
                     file:mr-4 file:py-2 file:px-4
                     file:rounded-sm file:border-0
-                    file:text-sm file:font-medium
+                    file:text-body file:font-medium
                     file:bg-(--aw-primary)/5 file:text-(--aw-primary)
                     hover:file:bg-(--aw-primary)/10
                     dark:file:bg-(--aw-primary)/10 dark:file:text-(--aw-primary)
@@ -378,7 +378,7 @@ function WorkflowExportImport({
                     </p>
 
                     {dryRunResult.stats && (
-                      <div className="mt-2 text-sm text-text-primary dark:text-text-primary-dark">
+                      <div className="mt-2 text-body text-text-primary dark:text-text-primary-dark">
                         <p>Nodes: {dryRunResult.stats.nodes}</p>
                         <p>Edges: {dryRunResult.stats.edges}</p>
                         <p>Variables: {dryRunResult.stats.variables}</p>
@@ -395,7 +395,7 @@ function WorkflowExportImport({
                     )}
 
                     {dryRunResult.errors && dryRunResult.errors.length > 0 && (
-                      <ul className="mt-2 text-sm text-status-error list-disc list-inside">
+                      <ul className="mt-2 text-body text-status-error list-disc list-inside">
                         {dryRunResult.errors.map((err: string) => (
                           <li key={err}>{err}</li>
                         ))}
@@ -404,7 +404,7 @@ function WorkflowExportImport({
 
                     {dryRunResult.warnings &&
                       dryRunResult.warnings.length > 0 && (
-                        <ul className="mt-2 text-sm text-(--aw-status-warning) list-disc list-inside">
+                        <ul className="mt-2 text-body text-(--aw-status-warning) list-disc list-inside">
                           {dryRunResult.warnings.map((warn: string) => (
                             <li key={warn}>{warn}</li>
                           ))}
@@ -424,12 +424,12 @@ function WorkflowExportImport({
                     <p className="font-medium text-status-success">
                       Import successful!
                     </p>
-                    <p className="text-sm text-status-success mt-1">
+                    <p className="text-body text-status-success mt-1">
                       Workflow ID: {importResult.workflowId}
                     </p>
                     {importResult.secretReferences &&
                       importResult.secretReferences.length > 0 && (
-                        <p className="text-sm text-(--aw-status-warning) mt-2 flex items-center gap-2">
+                        <p className="text-body text-(--aw-status-warning) mt-2 flex items-center gap-2">
                           <AlertTriangle className="w-4 h-4 shrink-0" />
                           <span>
                             Remember to re-enter{" "}
@@ -444,7 +444,7 @@ function WorkflowExportImport({
             )}
 
             {error && (
-              <div className="bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm p-4 text-sm text-status-error">
+              <div className="bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm p-4 text-body text-status-error">
                 {error}
               </div>
             )}
@@ -454,7 +454,7 @@ function WorkflowExportImport({
               <Button
                 onClick={handleDryRun}
                 disabled={!importJson}
-                variant="outline"
+                variant="secondary"
                 fullWidth
                 icon={<FileText className="w-4 h-4" />}
               >

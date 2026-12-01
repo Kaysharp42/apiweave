@@ -61,7 +61,7 @@ export function MakeStepVariableDialog({ open, node, nodes, variables, onClose, 
       )}
     >
       <div className="space-y-4 p-5">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
           The value moves into a workflow variable and the step reads it as {"{{variables.NAME}}"}. Change the variable to try other data.
         </p>
         <StepLiteralPicker literals={literals} literal={literal} onChoose={choose} />

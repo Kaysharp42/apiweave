@@ -133,7 +133,7 @@ export function WorkflowSettingsPanel() {
 
         {showCollectionsSection && (
           <div className="space-y-2">
-            <div className="text-sm font-semibold text-text-primary dark:text-text-primary-dark flex items-center gap-2 min-w-0">
+            <div className="text-body font-semibold text-text-primary dark:text-text-primary-dark flex items-center gap-2 min-w-0">
               <LayoutGrid className="w-4 h-4 shrink-0 text-(--aw-primary) dark:text-(--aw-primary-light)" />
               <span className="min-w-0 truncate">Projects</span>
             </div>
@@ -142,12 +142,12 @@ export function WorkflowSettingsPanel() {
                 {isLoadingCollections ? (
                   <div className="flex items-center justify-center py-3 px-4 bg-surface dark:bg-surface-dark border border-border dark:border-border-dark rounded-sm">
                     <Spinner size="sm" />
-                    <span className="ml-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+                    <span className="ml-2 text-body text-text-secondary dark:text-text-secondary-dark">
                       Loading projects…
                     </span>
                   </div>
                 ) : currentCollection ? (
-                  <div className="flex items-center justify-between px-4 py-3 text-sm bg-(--aw-primary)/5 dark:bg-(--aw-primary)/10 border border-(--aw-primary)/20 dark:border-(--aw-primary)/30 rounded-sm min-w-0 gap-3">
+                  <div className="flex items-center justify-between px-4 py-3 text-body bg-(--aw-primary)/5 dark:bg-(--aw-primary)/10 border border-(--aw-primary)/20 dark:border-(--aw-primary)/30 rounded-sm min-w-0 gap-3">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       {(currentCollection as unknown as LocalProject).color && (
                         <div
@@ -194,7 +194,7 @@ export function WorkflowSettingsPanel() {
                 ) : collections && collections.length > 0 ? (
                   <div className="relative min-w-0">
                     <Button
-                      variant="outline"
+                      variant="secondary"
                       size="sm"
                       fullWidth
                       onClick={() =>
@@ -227,7 +227,7 @@ export function WorkflowSettingsPanel() {
                                   setShowProjectDropdown(false);
                                 }}
                                 disabled={assignmentLoading}
-                                className="w-full px-4 py-2 text-left text-sm hover:bg-surface dark:hover:bg-surface-dark transition-colors motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-3 cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+                                className="w-full px-4 py-2 text-left text-body hover:bg-surface dark:hover:bg-surface-dark transition-colors motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-3 cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
                               >
                                 {c.color && (
                                   <div

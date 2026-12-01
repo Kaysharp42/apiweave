@@ -153,7 +153,7 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
         <div className="space-y-6">
           {/* Info */}
           <div>
-            <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+            <p className="text-body text-text-secondary dark:text-text-secondary-dark">
               Import HTTP Archive (HAR) files to automatically create API test
               workflows from recorded browser sessions or API calls.
             </p>
@@ -184,7 +184,7 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
           {dryRunResult && (
             <div className="border border-border dark:border-border-dark rounded-sm overflow-hidden">
               <div className="bg-surface dark:bg-surface-dark px-4 py-3 border-b border-border dark:border-border-dark">
-                <h3 className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+                <h3 className="text-body font-medium text-text-primary dark:text-text-primary-dark">
                   Preview
                 </h3>
               </div>
@@ -192,7 +192,7 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
                 {/* Stats */}
                 <div className="grid grid-cols-3 gap-4 text-center">
                   <div>
-                    <p className="text-2xl font-bold text-(--aw-status-info) dark:text-(--aw-status-info)">
+                    <p className="text-figure font-bold text-(--aw-status-info) dark:text-(--aw-status-info)">
                       {dryRunResult.stats?.totalEntries || 0}
                     </p>
                     <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -200,7 +200,7 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
                     </p>
                   </div>
                   <div>
-                    <p className="text-2xl font-bold text-status-success">
+                    <p className="text-figure font-bold text-status-success">
                       {dryRunResult.stats?.nodes || 0}
                     </p>
                     <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -208,7 +208,7 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
                     </p>
                   </div>
                   <div>
-                    <p className="text-2xl font-bold text-(--aw-branch-edge) dark:text-(--aw-branch-edge)">
+                    <p className="text-figure font-bold text-(--aw-branch-edge) dark:text-(--aw-branch-edge)">
                       {dryRunResult.stats?.edges || 0}
                     </p>
                     <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -267,7 +267,7 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
             <div className="bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm p-4">
               <div className="flex items-start">
                 <AlertCircle className="w-5 h-5 text-status-error mr-2" />
-                <p className="text-sm text-(--aw-status-error) dark:text-(--aw-status-error)">
+                <p className="text-body text-(--aw-status-error) dark:text-(--aw-status-error)">
                   {error}
                 </p>
               </div>
@@ -279,7 +279,7 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
             <Button
               onClick={handlePreview}
               disabled={!harJson}
-              variant="outline"
+              variant="secondary"
               icon={<FileText className="w-4 h-4" />}
               fullWidth
             >

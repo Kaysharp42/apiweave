@@ -28,7 +28,7 @@ export function CheckboxOption({
         className={
           plain
             ? "text-text-primary dark:text-text-primary-dark"
-            : "text-sm text-text-primary dark:text-text-primary-dark"
+            : "text-body text-text-primary dark:text-text-primary-dark"
         }
       >
         {label}

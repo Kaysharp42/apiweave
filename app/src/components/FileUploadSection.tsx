@@ -107,7 +107,7 @@ export default function FileUploadSection({
             aria-hidden="true"
           />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-text-primary dark:text-text-primary-dark">
+            <p className="truncate text-body font-medium text-text-primary dark:text-text-primary-dark">
               {file.name}
             </p>
             <p className="truncate font-mono text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -318,7 +318,7 @@ export default function FileUploadSection({
 
           <div className="flex justify-end gap-2">
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={() => {
                 setShowForm(false);

@@ -16,7 +16,7 @@ export function MergeChoice({
 }: MergeChoiceProps) {
   return (
     <Button
-      variant={chosen ? "secondary" : "outline"}
+      variant="secondary"
       intent={chosen ? "success" : "default"}
       size="xs"
       disabled={disabled}
@@ -72,7 +72,7 @@ export function MergeArrow({
 }: MergeChoiceProps) {
   return (
     <Button
-      variant={chosen ? "secondary" : "outline"}
+      variant="secondary"
       intent={chosen ? "success" : "default"}
       size="xs"
       disabled={disabled}

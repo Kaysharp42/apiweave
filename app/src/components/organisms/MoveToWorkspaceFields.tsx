@@ -51,7 +51,7 @@ export function MoveToWorkspaceFields({
 
   if (candidates.length === 0) {
     return (
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary dark:text-text-secondary-dark">
         There is no other workspace to move this {itemKind} into. Create one
         first from the workspace switcher.
       </p>

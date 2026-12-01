@@ -90,10 +90,10 @@ export function WorkspaceProjectPage() {
           className="w-16 h-16 text-text-muted dark:text-text-muted-dark"
           strokeWidth={1.5}
         />
-        <h2 className="text-lg font-semibold text-text-primary dark:text-text-primary-dark">
+        <h2 className="text-heading font-semibold text-text-primary dark:text-text-primary-dark">
           Workspace not found
         </h2>
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark text-center max-w-md">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark text-center max-w-md">
           The workspace &quot;{workspaceSlug}&quot; does not exist.
         </p>
         <Button
@@ -123,10 +123,10 @@ export function WorkspaceProjectPage() {
           className="w-16 h-16 text-text-muted dark:text-text-muted-dark"
           strokeWidth={1.5}
         />
-        <h2 className="text-lg font-semibold text-text-primary dark:text-text-primary-dark">
+        <h2 className="text-heading font-semibold text-text-primary dark:text-text-primary-dark">
           Project not found
         </h2>
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark text-center max-w-md">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark text-center max-w-md">
           {error ??
             "The project you are looking for does not exist or has been removed."}
         </p>
@@ -204,15 +204,15 @@ export function WorkspaceProjectPage() {
           Back
         </Button>
         <span className="text-text-muted dark:text-text-muted-dark">/</span>
-        <span className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <span className="text-body text-text-secondary dark:text-text-secondary-dark">
           {currentOrg?.name ?? "Personal"}
         </span>
         <span className="text-text-muted dark:text-text-muted-dark">/</span>
-        <span className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <span className="text-body text-text-secondary dark:text-text-secondary-dark">
           {currentWorkspace?.name ?? workspaceSlug}
         </span>
         <span className="text-text-muted dark:text-text-muted-dark">/</span>
-        <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+        <span className="text-body font-medium text-text-primary dark:text-text-primary-dark">
           {project.name}
         </span>
       </div>
@@ -234,11 +234,11 @@ export function WorkspaceProjectPage() {
             />
           </div>
           <div>
-            <h1 className="text-3xl font-display font-bold tracking-tight text-text-primary dark:text-text-primary-dark">
+            <h1 className="text-title font-display font-bold tracking-tight text-text-primary dark:text-text-primary-dark">
               {project.name}
             </h1>
             {project.description && (
-              <p className="text-sm text-text-secondary dark:text-text-secondary-dark mt-0.5">
+              <p className="text-body text-text-secondary dark:text-text-secondary-dark mt-0.5">
                 {project.description}
               </p>
             )}
@@ -292,7 +292,7 @@ export function WorkspaceProjectPage() {
                   {unassignedWorkflows.length > 0 && (
                     <div className="relative">
                       <Button
-                        variant="outline"
+                        variant="secondary"
                         size="sm"
                         onClick={() =>
                           setShowAssignDropdown(!showAssignDropdown)
@@ -306,7 +306,7 @@ export function WorkspaceProjectPage() {
                             <button
                               key={wf.workflowId}
                               type="button"
-                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors"
+                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-body hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors"
                               onClick={() =>
                                 void handleAssignWorkflow(wf.workflowId)
                               }

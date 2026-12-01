@@ -62,11 +62,11 @@ export function PromptDialog({
                   <Icon className="h-5 w-5 text-primary dark:text-primary-light" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <Dialog.Title className="truncate text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+                  <Dialog.Title className="truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
                     {title}
                   </Dialog.Title>
                   {message && (
-                    <Dialog.Description className="mt-1 text-sm text-text-secondary dark:text-text-secondary-dark">
+                    <Dialog.Description className="mt-1 text-body text-text-secondary dark:text-text-secondary-dark">
                       {message}
                     </Dialog.Description>
                   )}
@@ -81,7 +81,7 @@ export function PromptDialog({
                   onChange={(e) => setValue(e.target.value)}
                   placeholder={placeholder}
                   aria-label={title}
-                  className="h-8 w-full rounded-xs border border-border bg-surface-raised px-2.5 text-sm text-text-primary placeholder:text-text-muted transition-[border-color,outline] duration-(--aw-transition-fast) focus:border-primary focus:outline-hidden focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:placeholder:text-text-muted-dark dark:focus:border-primary-light"
+                  className="h-8 w-full rounded-xs border border-border bg-surface-raised px-2.5 text-body text-text-primary placeholder:text-text-muted transition-[border-color,outline] duration-chrome-fast ease-chrome focus:border-primary focus:outline-hidden focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:placeholder:text-text-muted-dark dark:focus:border-primary-light"
                 />
 
                 <div className="flex justify-end gap-2 mt-4">

@@ -37,6 +37,23 @@
 }
 
 /*
+  Raised-control fills (DESIGN.md §4). They are `background` shorthands — in
+  dark a top-lit gradient over a tint — so they cannot be colour utilities.
+  `bg-btn` is a button's plate, `bg-key` the key that sits in a well.
+*/
+@utility bg-btn {
+  background: var(--aw-btn);
+}
+
+@utility bg-btn-hover {
+  background: var(--aw-btn-hover);
+}
+
+@utility bg-key {
+  background: var(--aw-key);
+}
+
+/*
   The app toggles dark mode with the `.dark` class on <html>, so Tailwind's
   `dark:` variant must follow the class rather than the media query.
 */
@@ -217,6 +234,10 @@
   --color-status-running: var(--aw-status-running);
   --color-status-info: var(--aw-status-info);
 
+  /* Materials that are plain colours: the recessed well and the ghost wash. */
+  --color-well: var(--aw-well);
+  --color-glint: var(--aw-glint);
+
   --color-method-get: var(--aw-method-get);
   --color-method-post: var(--aw-method-post);
   --color-method-put: var(--aw-method-put);
@@ -230,13 +251,25 @@
   --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
 
   /*
-    Type scale. `2xs` is the floor: nothing in the app is smaller than 11px.
-    Above it are Tailwind's own `xs` (12px), `sm` (14px) and `base` (16px) —
-    together they are the whole documented scale (DESIGN.md §3). An arbitrary
-    `text-[Npx]` is a bug, not a decision; eslint-config enforces that.
+    Type scale — the whole of it (DESIGN.md §3). Tailwind's own steps are
+    cleared so `text-sm`, `text-lg` and the rest stop existing: six sizes,
+    each named for its role. `2xs` is the floor; nothing in the app is
+    smaller than 11px. An arbitrary `text-[Npx]` or a cleared Tailwind step is
+    a bug, not a decision; eslint-config enforces both.
   */
-  --text-2xs: 0.6875rem; /* 11px */
+  --text-*: initial;
+  --text-2xs: 0.6875rem; /* 11px — micro: hints, chips, node metrics */
   --text-2xs--line-height: 0.9375rem; /* 15px */
+  --text-xs: 0.75rem; /* 12px — meta: labels, secondary rows */
+  --text-xs--line-height: 1.125rem; /* 18px */
+  --text-body: 0.8125rem; /* 13px — body, controls, table content */
+  --text-body--line-height: 1.1875rem; /* 19px ≈ 1.45 */
+  --text-heading: 0.9375rem; /* 15px — panel and card headings */
+  --text-heading--line-height: 1.25rem; /* 20px */
+  --text-title: 1.375rem; /* 22px — page titles */
+  --text-title--line-height: 1.75rem; /* 28px */
+  --text-figure: 1.875rem; /* 30px — large numerals */
+  --text-figure--line-height: 2rem; /* 32px */
 
   --radius-node: var(--aw-radius-node);
   --radius-node-tile: var(--aw-radius-node-tile);
@@ -254,6 +287,9 @@
   --shadow-float: var(--aw-shadow-float);
   --shadow-lit: var(--aw-lit);
   --shadow-inset: var(--aw-inset);
+  --shadow-btn: var(--aw-shadow-btn);
+  --shadow-primary: var(--aw-shadow-primary);
+  --shadow-key: var(--aw-shadow-key);
   --shadow-node-raised: var(--aw-shadow-node-raised);
   --shadow-glow-running: var(--aw-glow-running);
   --shadow-glow-error: var(--aw-glow-error);
@@ -261,10 +297,14 @@
   --shadow-glow-success: var(--aw-glow-success);
   --shadow-glow-select: var(--aw-glow-select);
 
+  --ease-chrome: var(--aw-ease-chrome);
   --ease-aw-out: var(--aw-ease-out);
   --ease-aw-in: var(--aw-ease-in);
   --ease-aw-standard: var(--aw-ease-standard);
 
+  --transition-duration-chrome-fast: var(--aw-dur-chrome-fast);
+  --transition-duration-chrome-normal: var(--aw-dur-chrome-normal);
+  --transition-duration-chrome-slow: var(--aw-dur-chrome-slow);
   --transition-duration-instant: var(--aw-dur-instant);
   --transition-duration-aw-fast: var(--aw-dur-fast);
   --transition-duration-aw-normal: var(--aw-dur-normal);

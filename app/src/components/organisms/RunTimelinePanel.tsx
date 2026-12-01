@@ -93,7 +93,7 @@ export function RunTimelinePanel({ isOpen, onClose, workspaceId, runId }: RunTim
         {loading ? (
           <div className="flex flex-col items-center justify-center py-16 gap-3">
             <Spinner size="lg" />
-            <span className="text-sm text-text-secondary dark:text-text-secondary-dark">Loading run…</span>
+            <span className="text-body text-text-secondary dark:text-text-secondary-dark">Loading run…</span>
           </div>
         ) : error ? (
           <EmptyState title="Could not load run" description={error} />
@@ -176,7 +176,7 @@ export function RunTimelinePanel({ isOpen, onClose, workspaceId, runId }: RunTim
             {selected && (
               <div className="rounded-sm border border-border dark:border-border-dark bg-surface dark:bg-surface-dark p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-sm font-semibold text-text-primary dark:text-text-primary-dark truncate" title={selected.nodeId}>
+                  <span className="font-mono text-body font-semibold text-text-primary dark:text-text-primary-dark truncate" title={selected.nodeId}>
                     {selected.nodeId}
                   </span>
                   <StatusBadge status={timelineBadgeStatus(selected.status)} size="xs" label={selected.status} />

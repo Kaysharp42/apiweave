@@ -29,7 +29,7 @@ export function SoapBodyEditor({ soap, isDarkMode, onChange }: SoapBodyEditorPro
             options={VERSION_OPTIONS}
             value={current.version ?? "1.1"}
             onChange={(version) => update({ version: version as "1.1" | "1.2" })}
-            buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-sm text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+            buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
           />
         </FormField>
         <FormField label="Action" hint="The operation's SOAP action. A SOAP 1.2 envelope usually needs one.">
@@ -48,7 +48,7 @@ export function SoapBodyEditor({ soap, isDarkMode, onChange }: SoapBodyEditorPro
         <div className="overflow-hidden rounded-xs border border-border dark:border-border-dark">
           <Suspense
             fallback={
-              <div style={{ height: 320 }} className="flex items-center justify-center text-sm text-text-secondary dark:text-text-secondary-dark">
+              <div style={{ height: 320 }} className="flex items-center justify-center text-body text-text-secondary dark:text-text-secondary-dark">
                 Loading editor…
               </div>
             }

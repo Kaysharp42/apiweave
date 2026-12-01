@@ -56,7 +56,7 @@ export function NodeModalTitleBar({
           defaultValue={nodeLabel}
           onChange={(event) => onLabelChange(event.target.value)}
           aria-label="Node name"
-          className="h-8 border-transparent bg-transparent px-0 font-display text-base font-semibold hover:bg-surface-overlay focus:bg-surface-overlay dark:bg-transparent dark:hover:bg-surface-dark-overlay dark:focus:bg-surface-dark-overlay"
+          className="h-8 border-transparent bg-transparent px-0 font-display text-heading font-semibold hover:bg-surface-overlay focus:bg-surface-overlay dark:bg-transparent dark:hover:bg-surface-dark-overlay dark:focus:bg-surface-dark-overlay"
           placeholder="Enter node name"
         />
       </div>

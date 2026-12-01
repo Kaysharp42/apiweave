@@ -204,7 +204,7 @@ export function ProjectRunPanel({
           </Button>
           {selected?.status === "running" && (
             <Button
-              variant="outline"
+              variant="secondary"
               intent="error"
               size="sm"
               icon={<Square className="w-4 h-4" />}
@@ -260,7 +260,7 @@ export function ProjectRunPanel({
                     <span className="w-5 text-xs text-text-secondary dark:text-text-secondary-dark">
                       {index + 1}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-sm text-text-primary dark:text-text-primary-dark">
+                    <span className="min-w-0 flex-1 truncate text-body text-text-primary dark:text-text-primary-dark">
                       {item.workflowName}
                     </span>
                     <span className="text-xs text-text-secondary dark:text-text-secondary-dark">

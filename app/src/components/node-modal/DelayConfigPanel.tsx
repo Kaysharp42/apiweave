@@ -103,9 +103,9 @@ export function DelayConfigPanel({
                 min="0"
                 step="100"
                 size="lg"
-                className="max-w-48 font-mono text-lg"
+                className="max-w-48 font-mono text-heading"
               />
-              <span className="rounded-xs border border-border bg-surface-overlay px-3 py-2 font-mono text-sm text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
+              <span className="rounded-xs border border-border bg-surface-overlay px-3 py-2 font-mono text-body text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
                 {formatDuration(duration)}
               </span>
             </div>

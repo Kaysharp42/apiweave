@@ -34,7 +34,7 @@ function FileChooser({ label, value, onChange }: FileChooserProps) {
         >
           {value || "None"}
         </span>
-        <Button size="sm" variant="outline" onClick={choose}>
+        <Button size="sm" variant="secondary" onClick={choose}>
           Choose…
         </Button>
         {value && (
@@ -81,7 +81,7 @@ export function NetworkSettingsPanel() {
 
   if (draft === null || state === null) {
     return error ? (
-      <p className="text-sm text-status-error dark:text-(--aw-status-error)">
+      <p className="text-body text-status-error dark:text-(--aw-status-error)">
         {error}
       </p>
     ) : null;
@@ -209,7 +209,7 @@ export function NetworkSettingsPanel() {
           ))}
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             icon={<Plus className="h-3.5 w-3.5" />}
             onClick={() => {
               void network.chooseFile().then((path) => {
@@ -307,7 +307,7 @@ export function NetworkSettingsPanel() {
           ))}
           <Button
             size="sm"
-            variant="outline"
+            variant="secondary"
             icon={<Plus className="h-3.5 w-3.5" />}
             onClick={() =>
               update({
@@ -332,7 +332,7 @@ export function NetworkSettingsPanel() {
       {problem && (
         <p
           role="alert"
-          className="text-sm text-status-error dark:text-(--aw-status-error)"
+          className="text-body text-status-error dark:text-(--aw-status-error)"
         >
           {problem}
         </p>

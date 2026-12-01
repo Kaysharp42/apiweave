@@ -92,7 +92,7 @@ export function GitBranchDialog({
       }
     >
       <div className="space-y-4 p-5">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
           This workspace currently tracks{" "}
           <strong className="font-semibold text-text-primary dark:text-text-primary-dark">
             {currentBranch}
@@ -104,7 +104,7 @@ export function GitBranchDialog({
         {loading ? (
           <Spinner size="sm" />
         ) : branches.length === 0 && error === null ? (
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="text-body text-text-secondary dark:text-text-secondary-dark">
             The remote has no other branch to switch to.
           </p>
         ) : (
@@ -122,7 +122,7 @@ export function GitBranchDialog({
         {error !== null && (
           <p
             role="alert"
-            className="text-sm text-status-error dark:text-(--aw-status-error)"
+            className="text-body text-status-error dark:text-(--aw-status-error)"
           >
             {error}
           </p>

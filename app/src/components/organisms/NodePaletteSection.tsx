@@ -33,7 +33,7 @@ export function NodePaletteSection({
         defaultChecked={defaultOpen}
         aria-label={`Toggle ${section.title}`}
       />
-      <div className="collapse-title text-sm font-medium py-2 min-h-0 flex items-center gap-2 text-text-primary dark:text-text-primary-dark">
+      <div className="collapse-title text-body font-medium py-2 min-h-0 flex items-center gap-2 text-text-primary dark:text-text-primary-dark">
         <Icon className="w-4 h-4 text-text-secondary dark:text-text-secondary-dark shrink-0" />
         <span>{section.title}</span>
         <span className="ml-auto rounded-full border border-border dark:border-border-dark px-1.5 py-0.5 text-2xs font-mono text-text-secondary dark:text-text-secondary-dark">
@@ -50,7 +50,7 @@ export function NodePaletteSection({
 
             const nodeContents = (
               <>
-                <div className="flex items-center gap-1.5 text-sm text-text-primary dark:text-text-primary-dark">
+                <div className="flex items-center gap-1.5 text-body text-text-primary dark:text-text-primary-dark">
                   {node.method && (
                     <span
                       className={`inline-block px-1.5 py-0.5 text-2xs font-mono border rounded-xs ${NodePaletteMethodBadge[node.method] ?? "text-primary bg-primary/10 border-primary/30 dark:text-primary-light dark:bg-primary-light/10 dark:border-primary-light/30"}`}
@@ -74,7 +74,7 @@ export function NodePaletteSection({
                       }}
                       onBlur={() => setEditingPresetId(null)}
                       aria-label={`New name for ${node.label}`}
-                      className="min-w-0 flex-1 rounded-xs border border-border bg-surface-raised px-1.5 py-0.5 text-sm text-text-primary transition-[border-color,outline] duration-(--aw-transition-fast) focus:border-primary focus:outline-hidden focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:focus:border-primary-light"
+                      className="min-w-0 flex-1 rounded-xs border border-border bg-surface-raised px-1.5 py-0.5 text-body text-text-primary transition-[border-color,outline] duration-chrome-fast ease-chrome focus:border-primary focus:outline-hidden focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:focus:border-primary-light"
                     />
                   ) : (
                     <span className="font-medium truncate">{node.label}</span>

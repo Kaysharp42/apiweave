@@ -454,7 +454,7 @@ export function AgentsSettingsPanel() {
           </div>
         ) : (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             onClick={openAdd}
             disabled={!available}
@@ -512,7 +512,7 @@ function AgentRow({
     <li className="flex items-center gap-3 rounded-sm border border-border px-3 py-2 dark:border-border-dark">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium text-text-primary dark:text-text-primary-dark">
+          <span className="truncate text-body font-medium text-text-primary dark:text-text-primary-dark">
             {entry.definition.name}
           </span>
           {entry.isDefault && (

@@ -127,10 +127,10 @@ function DefaultWorkspaceRedirect() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-(--aw-surface) p-6">
         <div className="max-w-md text-center">
-          <h1 className="text-xl font-semibold text-text-primary dark:text-text-primary-dark">
+          <h1 className="text-title font-semibold text-text-primary dark:text-text-primary-dark">
             Failed to load workspace
           </h1>
-          <p className="mt-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="mt-2 text-body text-text-secondary dark:text-text-secondary-dark">
             {error}
           </p>
         </div>

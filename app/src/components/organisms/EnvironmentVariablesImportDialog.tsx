@@ -189,7 +189,7 @@ export function EnvironmentVariablesImportDialog({
         {error && (
           <p
             role="alert"
-            className="flex items-start gap-2 text-sm text-status-error dark:text-(--aw-status-error)"
+            className="flex items-start gap-2 text-body text-status-error dark:text-(--aw-status-error)"
           >
             <AlertCircle size={16} className="mt-0.5 shrink-0" /> {error}
           </p>
@@ -209,7 +209,7 @@ export function EnvironmentVariablesImportDialog({
                 return (
                   <li key={row.key} className="flex items-center gap-3 px-3 py-2">
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate font-mono text-sm text-text-primary dark:text-text-primary-dark">
+                      <span className="block truncate font-mono text-body text-text-primary dark:text-text-primary-dark">
                         {row.key}
                       </span>
                       <span className="block truncate font-mono text-xs text-text-secondary dark:text-text-secondary-dark">
