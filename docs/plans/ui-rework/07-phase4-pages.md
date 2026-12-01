@@ -1856,6 +1856,19 @@ Bugs and polish found by the Wave 1 reviews:
     "APIWeave"; `AboutContent` gets an option to hide its logo+name header,
     which `AboutSettingsPanel` uses (the dialog keeps the header).
 
+27. `SecretResolutionIndicator`: `.opacity-80 .lowercase` scope text fails
+    contrast in dark (Y2). `StatusBadge`/`Badge` xs success/error/running
+    fail axe in light, error also in dark (Y1, with item 12).
+28. The HTTP output's status-code badge is always info-blue, even for a
+    500: colour it by status class (2xx success, 3xx neutral, 4xx warning,
+    5xx error) (Y2: `HttpRequestOutputPanel.tsx`/`ResponseInspector.tsx`).
+29. `ListRow`: with the keyboard, focus moves into the portaled
+    `ActionMenu`, so the faded actions may hide their own open trigger —
+    keep actions visible while a menu inside them is open (Y1:
+    `molecules/ListRow.tsx`).
+30. `HistoryModal`: "More actions for run <uuid>" → the first 8 characters
+    of the id, as "Rerun of …" does (Y2).
+
 **Split** (disjoint files, run in parallel after K; J runs alongside):
 
 - **Y1 — primitives and the right panel:** items 1, 2, 5, 12, 13, 16, 17,
@@ -1884,7 +1897,7 @@ Bugs and polish found by the Wave 1 reviews:
 Copy for Z: `constants/runStatus.ts` comment names `ProjectRunPanel`;
 "New Workflow in Project" / "Create & Assign" in `layout/Sidebar.tsx` and
 `CollectionManager.tsx`; "MCP Server" in `constants/tutorials/{app,agents}.ts`;
-"Swagger Doc URL" in `EnvironmentForm.tsx`; "Store Response As Variables" in `nodes/HTTPRequestNode.tsx:603`; `hooks/useDarkMode.ts` is
+"Swagger Doc URL" in `EnvironmentForm.tsx`; "Store Response As Variables" in `nodes/HTTPRequestNode.tsx:603`; `timelineBadgeStatus` in `utils/runTimeline.ts` has no production callers (delete with its test); `hooks/useDarkMode.ts` is
 unused (delete).
 
 ### 10.3 Still open
