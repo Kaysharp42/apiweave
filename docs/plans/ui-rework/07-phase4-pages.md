@@ -1808,6 +1808,17 @@ Bugs and polish found by the Wave 1 reviews:
 11. A late failure from a previous project's run start still toasts / opens
     the missing-inputs dialog on the new project's page (`useProjectRun`).
 
+12. Light theme: `Badge`/`StatusBadge` success ink on `bg-status-success/10`
+    fails axe contrast ("Ready", "Connected" on the MCP and Agents pages).
+13. A disabled `Input` (e.g. the agent form's Key while editing a
+    built-in) shows its text far too faint.
+14. `layout/GitAccountsMenu.tsx`: `dark:` duplicates and `rounded-xs`
+    (lines ~45–198) still there; Headless UI focus sentinels trip axe
+    `aria-hidden-focus` in the popover.
+15. First-load spinners in `McpSetupPanel`, `AgentConnectionsPanel`,
+    `AgentsSettingsPanel`, `GitAccountsSettingsPanel` put `aria-busy` on
+    the spinner line instead of the card (§2).
+
 Copy for Z: `constants/runStatus.ts` comment names `ProjectRunPanel`;
 "New Workflow in Project" / "Create & Assign" in `layout/Sidebar.tsx` and
 `CollectionManager.tsx`; "MCP Server" in `constants/tutorials/{app,agents}.ts`;
