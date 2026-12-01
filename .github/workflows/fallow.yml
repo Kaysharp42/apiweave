@@ -21,7 +21,7 @@ jobs:
 
       - name: Run fallow audit
         id: fallow-audit
-        uses: fallow-rs/fallow@3d63c430df08c1fbc1c97085db63b3d622ef82a0 # v3.38.0
+        uses: fallow-rs/fallow@57325d871dfae9cf383db5b27a0dec166b885135 # v3.50.0
         with:
           root: app
           command: audit
@@ -52,7 +52,7 @@ jobs:
           retention-days: 3
 
       - name: Upload SARIF to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: fallow-results.sarif
           category: fallow
