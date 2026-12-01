@@ -1802,7 +1802,7 @@ Bugs and polish found by the Wave 1 reviews:
 9. Monaco shows a small accent mark at each editor's top-right (overview
    ruler / theme): find the colour key; the fix goes in
    `utils/monacoTheme.ts` (allowed in Y).
-10. `UpdateSettingsPanel`'s Browser-style trigger widths: the Browser
+10. `BrowserSettingsPanel`: the Browser
     `ButtonSelect` is `w-64`, so "Automatic (checking which browsers are
     installed…)" truncates.
 11. A late failure from a previous project's run start still toasts / opens
