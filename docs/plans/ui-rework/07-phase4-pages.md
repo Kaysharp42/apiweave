@@ -1852,6 +1852,35 @@ Bugs and polish found by the Wave 1 reviews:
     a stale `currentCollectionId` shows "Select"; long project names in
     `ButtonSelect` options truncate without a title.
 
+26. Owner (2026-12-01): Settings › About's card keeps the title
+    "APIWeave"; `AboutContent` gets an option to hide its logo+name header,
+    which `AboutSettingsPanel` uses (the dialog keeps the header).
+
+**Split** (disjoint files, run in parallel after K; J runs alongside):
+
+- **Y1 — primitives and the right panel:** items 1, 2, 5, 12, 13, 16, 17,
+  18, 21, 24, 25, 26 and the heading-focus answer. Files:
+  `molecules/ButtonSelect.tsx` (+ `types/ButtonSelectProps.ts`),
+  `layout/PageColumn.tsx`, `molecules/TemplateAutocomplete.tsx`,
+  `atoms/{Badge,Input,Toggle,TextArea,fieldClasses}.ts(x)`,
+  `molecules/StatusBadge.tsx`, `molecules/PanelTabs.tsx` (only if the
+  right panel needs a prop), `layout/WorkspaceCanvasPane.tsx` (tab strip
+  only), `components/WorkflowSettingsPanel.tsx`,
+  `organisms/{AboutContent,AboutSettingsPanel}.tsx` (+ props type),
+  `styles/base.css` (one rule for code-focused headings), `DESIGN.md` /
+  `app/DESIGN_SYSTEM.md` rows for these, and their tests.
+- **Y2 — surfaces:** items 3, 4, 6, 7, 8, 9, 10, 11, 14, 15, 19, 20, 22,
+  23 and the tutorials answer. Files: `molecules/TutorialStepList.tsx`,
+  `components/TutorialLessonView.tsx`, `styles/node-motion.css`,
+  `atoms/IconSwitch.tsx` (+ props type),
+  `node-modal/{HTTPRequestConfigPanel,NodeModalShell,DelayConfigPanel,AssertionConfigPanel}.tsx`,
+  `FileUploadSection` (wherever it lives), `utils/monacoTheme.ts` (+ test),
+  `organisms/BrowserSettingsPanel.tsx`, `hooks/useProjectRun.ts`,
+  `layout/GitAccountsMenu.tsx`,
+  `organisms/{McpSetupPanel,AgentConnectionsPanel,AgentsSettingsPanel,GitAccountsSettingsPanel}.tsx`,
+  `constants/jsonEditorTheme.ts` (+ test), `molecules/ResponseInspector.tsx`,
+  and their tests.
+
 Copy for Z: `constants/runStatus.ts` comment names `ProjectRunPanel`;
 "New Workflow in Project" / "Create & Assign" in `layout/Sidebar.tsx` and
 `CollectionManager.tsx`; "MCP Server" in `constants/tutorials/{app,agents}.ts`;
