@@ -276,7 +276,7 @@ describe("Badge", () => {
 });
 
 describe("Toggle", () => {
-  it("renders a checkbox input", () => {
+  it("renders a switch", () => {
     render(
       <Toggle
         id="autosave"
@@ -285,7 +285,7 @@ describe("Toggle", () => {
         onChange={() => {}}
       />,
     );
-    const checkbox = screen.getByRole("checkbox", { name: "Auto-save" });
+    const checkbox = screen.getByRole("switch", { name: "Auto-save" });
     expect(checkbox).toBeInTheDocument();
   });
 
@@ -293,16 +293,16 @@ describe("Toggle", () => {
     const { rerender } = render(
       <Toggle id="t1" label="L" checked={false} onChange={() => {}} />,
     );
-    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("switch")).not.toBeChecked();
     rerender(<Toggle id="t1" label="L" checked={true} onChange={() => {}} />);
-    expect(screen.getByRole("checkbox")).toBeChecked();
+    expect(screen.getByRole("switch")).toBeChecked();
   });
 
   it("invokes onChange with the new value when toggled", async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
     render(<Toggle id="t1" label="L" checked={false} onChange={onChange} />);
-    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("switch"));
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
@@ -310,7 +310,7 @@ describe("Toggle", () => {
     render(
       <Toggle id="t1" label="L" checked={false} onChange={() => {}} disabled />,
     );
-    expect(screen.getByRole("checkbox")).toBeDisabled();
+    expect(screen.getByRole("switch")).toBeDisabled();
   });
 });
 

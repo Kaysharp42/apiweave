@@ -211,7 +211,6 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
                   setDiscoveryError(null);
                   updateConfig({ schemaSource: schemaSource === "proto" ? "proto" : "reflection" });
                 }}
-                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
               />
             </FormField>
             {config.schemaSource === "proto" && (
@@ -266,7 +265,6 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
                 options={CALL_TYPE_OPTIONS}
                 value={config.callType}
                 onChange={(callType) => updateConfig({ callType: callType as NodeModalGrpcConfig["callType"] })}
-                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
               />
             </FormField>
             {discovery !== null && discovery.services.length > 0 ? (
@@ -277,7 +275,7 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
                     value={config.service}
                     onChange={chooseService}
                     placeholder="Choose a service"
-                    buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+                    buttonClass="font-mono"
                   />
                 </FormField>
                 <FormField label="Method" hint={config.callType === "server-streaming" ? "Only server-streaming methods are listed." : "Only unary methods are listed."}>
@@ -286,7 +284,7 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
                     value={config.method}
                     onChange={(method) => chooseMethod(config.service, method)}
                     placeholder="Choose a method"
-                    buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+                    buttonClass="font-mono"
                   />
                 </FormField>
               </>
@@ -349,7 +347,6 @@ export function GrpcConfigPanel({ initialConfig, workingDataRef, activeTab }: Gr
                   else if (type === "apiKey") updateAuth({ type: "apiKey", apiKey: { key: config.auth?.apiKey?.key ?? "", value: config.auth?.apiKey?.value ?? "", addTo: "header" } });
                   else updateConfig({ auth: { type: "none" } });
                 }}
-                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
               />
             </FormField>
             {authType === "bearer" && (

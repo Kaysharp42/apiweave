@@ -33,7 +33,7 @@ describe("CanvasSettingsPanel auto-save", () => {
     const user = userEvent.setup();
     const { setAutoSaveEnabled } = renderPanel(true);
 
-    const toggle = screen.getByRole("checkbox", { name: "Auto-save" });
+    const toggle = screen.getByRole("switch", { name: "Auto-save" });
     expect(toggle).toBeChecked();
     expect(screen.getByText(/700 ms after you stop editing/)).toBeInTheDocument();
 
@@ -45,14 +45,14 @@ describe("CanvasSettingsPanel auto-save", () => {
   it("shows an unchecked switch when auto-save is off", () => {
     renderPanel(false);
 
-    expect(screen.getByRole("checkbox", { name: "Auto-save" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Auto-save" })).not.toBeChecked();
   });
 
   it("keeps the canvas preferences in the same panel", () => {
     renderPanel(true);
 
     expect(
-      screen.getByRole("checkbox", { name: "Snap to grid" }),
+      screen.getByRole("switch", { name: "Snap to grid" }),
     ).toBeInTheDocument();
   });
 
@@ -60,7 +60,7 @@ describe("CanvasSettingsPanel auto-save", () => {
     const user = userEvent.setup();
     renderPanel(true);
 
-    const toggle = screen.getByRole("checkbox", { name: "Show minimap" });
+    const toggle = screen.getByRole("switch", { name: "Show minimap" });
     expect(toggle).not.toBeChecked();
 
     await user.click(toggle);

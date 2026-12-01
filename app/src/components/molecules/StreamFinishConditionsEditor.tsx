@@ -40,7 +40,7 @@ export function StreamFinishConditionsEditor({ conditions, onChange, hint, pathP
                 options={OPERATOR_OPTIONS}
                 value={condition.operator}
                 onChange={(operator) => update(index, { operator: operator as StreamFinishCondition["operator"] })}
-                buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+                buttonClass="font-mono"
               />
             </FormField>
           </div>

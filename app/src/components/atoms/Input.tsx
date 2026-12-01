@@ -1,5 +1,20 @@
 import React, { useId } from "react";
 import type { InputProps } from "../../types";
+import {
+  FIELD_CLASS,
+  FIELD_ERROR_CLASS,
+  FIELD_ERROR_TEXT_CLASS,
+  FIELD_HINT_CLASS,
+  FIELD_LABEL_CLASS,
+} from "./fieldClasses";
+
+/** 24 / 28 / 32 / 38px; 32px is the control height (DESIGN.md §5). */
+const SIZE_CLASS: Record<NonNullable<InputProps["size"]>, string> = {
+  xs: "h-6 px-2 text-xs",
+  sm: "h-7 px-2.5 text-body",
+  md: "h-8 px-2.5 text-body",
+  lg: "h-9.5 px-3 text-body",
+};
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   (
@@ -17,36 +32,20 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     const autoId = useId();
     const id = externalId ?? autoId;
 
-    const sizeClass: Record<string, string> = {
-      xs: "h-7 px-2 text-xs",
-      sm: "h-8 px-2.5 text-body",
-      md: "h-10 px-3 text-body",
-      lg: "h-11 px-3.5 text-heading",
-    };
-
     return (
       <div className="flex flex-col w-full">
         {label && (
-          <label htmlFor={id} className="label px-0 py-1">
-            <span className="text-body font-medium text-text-primary dark:text-text-primary-dark">
-              {label}
-            </span>
+          <label htmlFor={id} className={FIELD_LABEL_CLASS}>
+            {label}
           </label>
         )}
         <input
           ref={ref}
           id={id}
           className={[
-            "w-full rounded-xs border",
-            "bg-surface-raised dark:bg-surface-dark-raised",
-            "text-text-primary dark:text-text-primary-dark",
-            "border-border dark:border-border-dark",
-            "placeholder:text-text-muted dark:placeholder:text-text-muted-dark",
-            "focus:border-primary dark:focus:border-primary-light",
-            "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-            "transition-[border-color,outline,background-color] duration-chrome-fast ease-chrome",
-            sizeClass[size] ?? "",
-            error && "border-status-error dark:border-(--aw-status-error)",
+            FIELD_CLASS,
+            SIZE_CLASS[size],
+            error ? FIELD_ERROR_CLASS : "",
             className,
           ]
             .filter(Boolean)
@@ -58,18 +57,14 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           {...rest}
         />
         {error && (
-          <label className="label px-0 py-1" id={`${id}-error`}>
-            <span className="text-xs text-status-error dark:text-(--aw-status-error)">
-              {error}
-            </span>
-          </label>
+          <span className={FIELD_ERROR_TEXT_CLASS} id={`${id}-error`}>
+            {error}
+          </span>
         )}
         {!error && helperText && (
-          <label className="label px-0 py-1" id={`${id}-helper`}>
-            <span className="text-xs text-text-secondary dark:text-text-secondary-dark">
-              {helperText}
-            </span>
-          </label>
+          <span className={FIELD_HINT_CLASS} id={`${id}-helper`}>
+            {helperText}
+          </span>
         )}
       </div>
     );

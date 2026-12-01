@@ -11,6 +11,7 @@ import type {
   AssertionRulesEditorProps,
   SelectOption,
 } from "../../types";
+import { Segmented } from "./Segmented";
 
 const QUICK_ADD_OPTIONS: SelectOption[] = [
   { label: "Status is 200", value: "status-200" },
@@ -103,9 +104,6 @@ function getExpectedHint(operator: AssertionItem["operator"]): string {
 function expectedText(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
-
-const SELECT_BUTTON_CLASS =
-  "flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary transition-[border-color,outline,background-color] duration-chrome-fast ease-chrome focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark";
 
 function CheckCircleCardIcon({ className }: { className?: string }) {
   return <CheckCircle2 className={className} />;
@@ -216,7 +214,6 @@ export function AssertionRulesEditor({
                       path: value === "status" ? "" : rule.path,
                     })
                   }
-                  buttonClass={SELECT_BUTTON_CLASS}
                 />
               </FormField>
 
@@ -239,26 +236,21 @@ export function AssertionRulesEditor({
               label="Operator"
               hint="Use numeric operators for status codes and timings; exists/notExists ignore expected value."
             >
-              <div className="flex flex-wrap gap-2">
-                {OPERATORS.map((operator) => (
-                  <Button
-                    key={operator}
-                    variant={rule.operator === operator ? "primary" : "secondary"}
-                    size="xs"
-                    onClick={() =>
-                      updateRule(index, {
-                        operator,
-                        expectedValue: VALUELESS_OPERATORS.includes(operator)
-                          ? ""
-                          : rule.expectedValue,
-                      })
-                    }
-                    className="font-mono"
-                  >
-                    {operator}
-                  </Button>
-                ))}
-              </div>
+              <Segmented
+                ariaLabel="Operator"
+                size="sm"
+                mono
+                options={OPERATORS.map((operator) => ({ value: operator, label: operator }))}
+                value={rule.operator}
+                onChange={(operator) =>
+                  updateRule(index, {
+                    operator,
+                    expectedValue: VALUELESS_OPERATORS.includes(operator)
+                      ? ""
+                      : rule.expectedValue,
+                  })
+                }
+              />
             </FormField>
 
             {rule.operator === "type" && (
@@ -268,7 +260,6 @@ export function AssertionRulesEditor({
                   value={rule.expectedValue}
                   placeholder="Choose a type"
                   onChange={(value) => updateRule(index, { expectedValue: value })}
-                  buttonClass={SELECT_BUTTON_CLASS}
                 />
               </FormField>
             )}
@@ -354,7 +345,7 @@ export function AssertionRulesEditor({
           onChange={(template) =>
             onChange([...rules, ...(QUICK_ADD_RULES[template] ?? [])])
           }
-          buttonClass="flex h-9 min-w-48 items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary transition-[border-color,outline,background-color] duration-chrome-fast ease-chrome focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+          buttonClass="min-w-48"
         />
       </div>
     </div>

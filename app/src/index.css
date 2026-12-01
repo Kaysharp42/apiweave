@@ -66,20 +66,18 @@
   `include` is an exact allowlist over daisyUI's base files, components and
   utilities (it emits nothing else, so a component added to the markup must be
   added here). Everything named is a class the renderer applies: the navbar in
-  MainHeader, `label` in the form atoms, `select` in AuditFilters and
-  moveDialogClasses, `checkbox` in EnvironmentForm/WorkflowJsonEditor,
-  `toggle` in the Toggle atom, `loading` in the Spinner atom, `collapse` in
-  NodePaletteSection. The six base files are kept
-  whole so the reset, root colours, scrollbar gutter/lock and noise token stay
-  identical to the unrestricted build — they are a handful of `:root` rules,
-  not component CSS. `join`, `glass`, `radius` and `typography` are unused.
+  MainHeader, `checkbox` in EnvironmentForm/WorkflowJsonEditor, `collapse` in
+  NodePaletteSection. The form atoms, the switch and the spinner are our own.
+  The six base files are kept whole so the reset, root colours, scrollbar
+  gutter/lock and noise token stay identical to the unrestricted build — they
+  are a handful of `:root` rules, not component CSS.
 */
 @plugin "daisyui" {
   themes: false;
   logs: false;
   include:
     rootcolor, svg, rootscrollgutter, properties, scrollbar, rootscrolllock,
-    navbar, label, select, checkbox, toggle, loading, collapse;
+    navbar, checkbox, collapse;
 }
 
 /*
@@ -201,6 +199,11 @@
   --color-surface-raised: rgb(var(--aw-surface-raised-rgb));
   --color-surface-overlay: rgb(var(--aw-surface-overlay-rgb));
   --color-surface-sunken: rgb(var(--aw-surface-sunken-rgb));
+  /* Menus, popovers, dialogs, toasts: opaque, and white in light. */
+  --color-surface-float: rgb(var(--aw-surface-float-rgb));
+  /* A row under the pointer inside a menu or list — a step up from whatever
+     surface the row sits on, so it reads on a panel and on a float alike. */
+  --color-surface-hover: rgb(var(--aw-tint-rgb) / 0.08);
   --color-surface-dark: rgb(var(--aw-surface-rgb));
   --color-surface-dark-raised: rgb(var(--aw-surface-raised-rgb));
   --color-surface-dark-overlay: rgb(var(--aw-surface-overlay-rgb));

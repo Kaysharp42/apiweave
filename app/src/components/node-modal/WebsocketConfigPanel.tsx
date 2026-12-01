@@ -149,7 +149,7 @@ export function WebsocketConfigPanel({ initialConfig, workingDataRef, activeTab 
               </FormField>
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField label="Type">
-                  <ButtonSelect options={MESSAGE_TYPE_OPTIONS} value={message.type} onChange={(type) => updateMessage(index, { type: type as "text" | "binary" })} buttonClass="flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 font-mono text-body text-text-primary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark" />
+                  <ButtonSelect options={MESSAGE_TYPE_OPTIONS} value={message.type} onChange={(type) => updateMessage(index, { type: type as "text" | "binary" })} buttonClass="font-mono" />
                 </FormField>
                 <FormField label="Delay before send (ms)" hint="Optional.">
                   <Input

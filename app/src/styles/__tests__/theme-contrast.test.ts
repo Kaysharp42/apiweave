@@ -26,6 +26,7 @@ const SURFACES = [
   { what: "page", token: "aw-surface" },
   { what: "raised", token: "aw-surface-raised" },
   { what: "overlay", token: "aw-surface-overlay" },
+  { what: "float", token: "aw-surface-float" },
 ] as const;
 
 const FOREGROUNDS = [

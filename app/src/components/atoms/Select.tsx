@@ -1,12 +1,14 @@
 import type { SelectProps } from "../../types";
+import { FIELD_CLASS } from "./fieldClasses";
 
-/** A native `<select>` in the form controls' look: the browser keeps its keyboard and screen-reader behaviour. */
+/**
+ * A native `<select>` in the field look: the browser keeps its keyboard and
+ * screen-reader behaviour. Where a select chooses among a handful of labelled
+ * values inside a form, ButtonSelect is the option-menu version.
+ */
 export function Select({ className = "", children, ...rest }: SelectProps) {
   return (
-    <select
-      className={`w-full rounded-xs border border-border bg-surface-raised px-2 py-1.5 text-body text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) disabled:opacity-60 dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark ${className}`}
-      {...rest}
-    >
+    <select className={`${FIELD_CLASS} h-8 px-2 text-body ${className}`} {...rest}>
       {children}
     </select>
   );

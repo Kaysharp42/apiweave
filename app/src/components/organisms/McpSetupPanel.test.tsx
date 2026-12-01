@@ -124,7 +124,7 @@ describe("McpSetupPanel agent approvals", () => {
     installBridge([]);
     render(<McpSetupPanel />);
 
-    const toggle = (await screen.findByRole("checkbox", {
+    const toggle = (await screen.findByRole("switch", {
       name: /skip secret approval for agent runs/i,
     })) as HTMLInputElement;
     expect(toggle.checked).toBe(false);

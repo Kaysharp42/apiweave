@@ -22,9 +22,6 @@ const THEME_OPTIONS: SelectOption[] = [
 const GRID_MIN = 8;
 const GRID_MAX = 96;
 
-const selectButtonClass =
-  "flex w-full min-w-0 items-center justify-between gap-1.5 rounded-xs border border-border bg-surface-raised px-2.5 py-1.5 text-body font-medium text-text-primary transition-colors hover:bg-surface-overlay dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay motion-reduce:transition-none h-9 whitespace-nowrap";
-
 /**
  * Editing and canvas interaction preferences, plus the app's appearance.
  * Auto-save belongs here because it is about the editor writing your work as
@@ -68,7 +65,6 @@ export function CanvasSettingsPanel() {
             setThemePreference(value as ThemePreference)
           }
           containerClass="w-48 shrink-0"
-          buttonClass={selectButtonClass}
         />
       </div>
 
@@ -97,7 +93,6 @@ export function CanvasSettingsPanel() {
             setCanvasPrefs({ dragMode: value as CanvasDragMode })
           }
           containerClass="w-48 shrink-0"
-          buttonClass={selectButtonClass}
         />
       </div>
 

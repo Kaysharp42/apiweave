@@ -81,7 +81,7 @@ describe("VersionHistoryPanel", () => {
       ).toBeNull(),
     );
 
-    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("switch"));
     expect(bridge.setMode).toHaveBeenCalledWith("ws-1", "auto");
   });
 

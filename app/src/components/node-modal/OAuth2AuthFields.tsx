@@ -167,7 +167,6 @@ function TokenControls({ config, ready }: OAuth2TokenControlsProps) {
 export function OAuth2AuthFields({
   config,
   onChange,
-  buttonClass,
 }: OAuth2AuthFieldsProps) {
   const problems = oauth2Problems(config);
   const authorizationCode = config.grantType === "authorization_code";
@@ -190,7 +189,6 @@ export function OAuth2AuthFields({
                 grantType: grantType as OAuth2AuthConfig["grantType"],
               })
             }
-            buttonClass={buttonClass}
           />
         </FormField>
         <FormField label="Client authentication">
@@ -202,7 +200,6 @@ export function OAuth2AuthFields({
                 clientAuth: clientAuth as OAuth2AuthConfig["clientAuth"],
               })
             }
-            buttonClass={buttonClass}
           />
         </FormField>
       </div>

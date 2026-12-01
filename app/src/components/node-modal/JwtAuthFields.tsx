@@ -47,11 +47,9 @@ function JsonTemplateField({
 export function JwtAuthFields({
   config,
   onChange,
-  buttonClass,
 }: {
   config: JwtAuthConfig;
   onChange: (patch: Partial<JwtAuthConfig>) => void;
-  buttonClass: string;
 }) {
   const hmac = config.algorithm === "HS256";
   return (
@@ -68,7 +66,6 @@ export function JwtAuthFields({
             onChange={(algorithm) =>
               onChange({ algorithm: algorithm as JwtAuthConfig["algorithm"] })
             }
-            buttonClass={buttonClass}
           />
         </FormField>
         <SecretNameField

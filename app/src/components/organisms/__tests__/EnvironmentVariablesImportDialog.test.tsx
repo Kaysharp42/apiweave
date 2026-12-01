@@ -83,8 +83,8 @@ describe("EnvironmentVariablesImportDialog", () => {
 
     await chooseFile(DOTENV);
 
-    expect(screen.getByRole("checkbox", { name: "Store API_KEY as a secret" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Store BASE_URL as a secret" })).not.toBeChecked();
+    expect(screen.getByRole("switch", { name: "Store API_KEY as a secret" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Store BASE_URL as a secret" })).not.toBeChecked();
     expect(screen.queryByText("sk-staging-123")).not.toBeInTheDocument();
     expect(screen.getByText("https://staging.test")).toBeInTheDocument();
     expect(screen.getByText("Unchanged")).toBeInTheDocument();
@@ -113,8 +113,8 @@ describe("EnvironmentVariablesImportDialog", () => {
     const { onImported } = renderDialog();
 
     await chooseFile(DOTENV);
-    await user.click(screen.getByRole("checkbox", { name: "Store API_KEY as a secret" }));
-    await user.click(screen.getByRole("checkbox", { name: "Store PORT as a secret" }));
+    await user.click(screen.getByRole("switch", { name: "Store API_KEY as a secret" }));
+    await user.click(screen.getByRole("switch", { name: "Store PORT as a secret" }));
     await user.click(screen.getByRole("button", { name: "Import 4" }));
 
     await waitFor(() => expect(onImported).toHaveBeenCalledOnce());
@@ -161,7 +161,7 @@ describe("EnvironmentVariablesImportDialog", () => {
     const { onImported } = renderDialog({ BASE_URL: "https://old.test" });
 
     await chooseFile(DOTENV);
-    await user.click(screen.getByRole("checkbox", { name: /Overwrite existing values/ }));
+    await user.click(screen.getByRole("switch", { name: /Overwrite existing values/ }));
     await user.click(screen.getByRole("button", { name: "Import 4" }));
 
     await waitFor(() => expect(onImported).toHaveBeenCalledOnce());
@@ -187,7 +187,7 @@ describe("EnvironmentVariablesImportDialog", () => {
     expect(await screen.findByText("Replaces secret")).toBeInTheDocument();
     expect(screen.getByText("Changed")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("checkbox", { name: /Overwrite existing values/ }));
+    await user.click(screen.getByRole("switch", { name: /Overwrite existing values/ }));
     await user.click(screen.getByRole("button", { name: "Import 4" }));
 
     await waitFor(() => expect(onImported).toHaveBeenCalledOnce());
@@ -207,7 +207,7 @@ describe("EnvironmentVariablesImportDialog", () => {
       JSON.stringify({ name: "Prod", values: [{ key: "session", value: "abc", type: "secret" }] }),
       "prod.postman_environment.json",
     );
-    expect(screen.getByRole("checkbox", { name: "Store session as a secret" })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Store session as a secret" })).toBeChecked();
 
     await chooseFile('{ "db": { "host": "x" } }', "nested.json");
     expect(screen.getByRole("alert")).toHaveTextContent('"db" holds an object');

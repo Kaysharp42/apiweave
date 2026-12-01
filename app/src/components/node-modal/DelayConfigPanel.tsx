@@ -1,6 +1,5 @@
 import { useState, type JSX } from "react";
 import { Info, Shuffle, Timer, type LucideIcon } from "lucide-react";
-import { Button } from "../atoms/Button";
 import { Input } from "../atoms/Input";
 import { Toggle } from "../atoms/Toggle";
 import { Card } from "../molecules/Card";
@@ -11,6 +10,7 @@ import type {
   NodeModalDelayConfig,
   NodeModalDelayTabKey,
 } from "../../types";
+import { Segmented } from "../molecules/Segmented";
 
 const DURATION_PRESETS = [100, 500, 1000, 5000, 10000, 30000];
 
@@ -111,18 +111,16 @@ export function DelayConfigPanel({
             </div>
           </FormField>
 
-          <div className="flex flex-wrap gap-2">
-            {DURATION_PRESETS.map((preset) => (
-              <Button
-                key={preset}
-                size="xs"
-                variant={duration === preset ? "primary" : "secondary"}
-                onClick={() => updateDuration(preset)}
-              >
-                {formatPresetLabel(preset)}
-              </Button>
-            ))}
-          </div>
+          <Segmented
+            ariaLabel="Duration presets"
+            size="sm"
+            options={DURATION_PRESETS.map((preset) => ({
+              value: String(preset),
+              label: formatPresetLabel(preset),
+            }))}
+            value={String(duration)}
+            onChange={(preset) => updateDuration(Number(preset))}
+          />
         </div>
       </Card>
 

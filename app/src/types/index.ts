@@ -29,6 +29,8 @@ export type { ModalProps } from "./ModalProps";
 export type { CardProps } from "./CardProps";
 export type { TabItem } from "./TabItem";
 export type { PanelTabsProps } from "./PanelTabsProps";
+export type { SegmentedOption } from "./SegmentedOption";
+export type { SegmentedProps } from "./SegmentedProps";
 export type { PanelTipsButtonProps } from "./PanelTipsButtonProps";
 export type { PanelTipsSheetProps } from "./PanelTipsSheetProps";
 export type { PanelTipsSectionProps } from "./PanelTipsSectionProps";

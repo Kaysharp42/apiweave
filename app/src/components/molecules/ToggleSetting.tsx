@@ -33,7 +33,6 @@ export function ToggleSetting({
         checked={checked}
         onChange={onToggle}
         disabled={disabled}
-        variant="success"
         aria-label={title}
         aria-describedby={descriptionId}
       />

@@ -35,12 +35,14 @@
   --aw-surface-raised-rgb: 255 255 255; /* #ffffff — panels */
   --aw-surface-overlay-rgb: 236 236 232; /* #ecece8 — hover  */
   --aw-surface-sunken-rgb: 242 242 239; /* #f2f2ef — canvas */
+  --aw-surface-float-rgb: 255 255 255; /* #ffffff — menus, dialogs, toasts */
 
   /* Composed, for the stylesheets that want a colour and not channels. */
   --aw-surface: rgb(var(--aw-surface-rgb));
   --aw-surface-raised: rgb(var(--aw-surface-raised-rgb));
   --aw-surface-overlay: rgb(var(--aw-surface-overlay-rgb));
   --aw-surface-sunken: rgb(var(--aw-surface-sunken-rgb));
+  --aw-surface-float: rgb(var(--aw-surface-float-rgb));
 
   /* Text — strong ink is its own value per theme, a touch more neutral than
      the tint; the quiet roles are alphas of the tint. */
@@ -247,11 +249,14 @@
   --aw-tint-rgb: 214 228 240; /* a cool near-white — the whole flip, one line */
 
   /* Near-black with a faint cool cast: the page, the panels on it, the
-     hover/floating step, and the canvas one step below the page. */
+     hover/floating step, and the canvas one step below the page. A floating
+     surface is the overlay step here; in light it is white, above the grey
+     hover step. */
   --aw-surface-rgb: 12 13 15;
   --aw-surface-raised-rgb: 20 22 24;
   --aw-surface-overlay-rgb: 27 30 33;
   --aw-surface-sunken-rgb: 8 9 10;
+  --aw-surface-float-rgb: 27 30 33;
 
   /* Quieter than light: a luminous tint on near-black does not need as much
      of itself to be read. Every colour role inherits from :root. */

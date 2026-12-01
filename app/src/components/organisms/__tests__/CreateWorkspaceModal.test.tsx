@@ -147,7 +147,7 @@ describe("CreateWorkspaceModal (desktop)", () => {
     renderModal();
 
     expect(
-      screen.queryByRole("checkbox", { name: "Sync with GitHub or GitLab" }),
+      screen.queryByRole("switch", { name: "Sync with GitHub or GitLab" }),
     ).toBeNull();
   });
 });
@@ -173,7 +173,7 @@ describe("CreateWorkspaceModal's sync with GitHub or GitLab", () => {
       ),
     );
     expect(
-      screen.getByRole("checkbox", { name: "Sync with GitHub or GitLab" }),
+      screen.getByRole("switch", { name: "Sync with GitHub or GitLab" }),
     ).toBeChecked();
   }
 
@@ -184,10 +184,10 @@ describe("CreateWorkspaceModal's sync with GitHub or GitLab", () => {
 
     await fillAndSync(user);
     await user.click(
-      screen.getByRole("checkbox", { name: "Sync with GitHub or GitLab" }),
+      screen.getByRole("switch", { name: "Sync with GitHub or GitLab" }),
     );
     expect(
-      screen.getByRole("checkbox", { name: "Sync with GitHub or GitLab" }),
+      screen.getByRole("switch", { name: "Sync with GitHub or GitLab" }),
     ).not.toBeChecked();
     await user.click(screen.getByRole("button", { name: "Create workspace" }));
 
@@ -205,7 +205,7 @@ describe("CreateWorkspaceModal's sync with GitHub or GitLab", () => {
     renderModal();
 
     await waitFor(() => expect(bridge.listAccounts).toHaveBeenCalled());
-    const toggle = screen.getByRole("checkbox", {
+    const toggle = screen.getByRole("switch", {
       name: "Sync with GitHub or GitLab",
     });
     expect(toggle).not.toBeChecked();

@@ -1,6 +1,5 @@
 import { useState, type JSX } from "react";
 import { CheckCircle2 } from "lucide-react";
-import { Button } from "../atoms/Button";
 import { Toggle } from "../atoms/Toggle";
 import { AssertionRulesEditor } from "../molecules/AssertionRulesEditor";
 import { Card } from "../molecules/Card";
@@ -11,6 +10,7 @@ import type {
   NodeModalAssertionFailureMode,
   NodeModalAssertionTabKey,
 } from "../../types";
+import { Segmented } from "../molecules/Segmented";
 
 function CheckCircleCardIcon({ className }: { className?: string }) {
   return <CheckCircle2 className={className} />;
@@ -82,26 +82,18 @@ export function AssertionConfigPanel({
             label="Failure mode"
             hint="Stop on first failure is faster; run all gives a fuller report for test suites."
           >
-            <div className="flex flex-wrap gap-2">
-              {(
-                [
-                  ["first", "Stop on first failure"],
-                  ["all", "Run all, report failures"],
-                ] as Array<[NodeModalAssertionFailureMode, string]>
-              ).map(([value, label]) => (
-                <Button
-                  key={value}
-                  variant={failureMode === value ? "primary" : "secondary"}
-                  size="sm"
-                  onClick={() => {
-                    setFailureMode(value);
-                    writeConfig(assertions, continueOnFail, value);
-                  }}
-                >
-                  {label}
-                </Button>
-              ))}
-            </div>
+            <Segmented<NodeModalAssertionFailureMode>
+              ariaLabel="Failure mode"
+              options={[
+                { value: "first", label: "Stop on first failure" },
+                { value: "all", label: "Run all, report failures" },
+              ]}
+              value={failureMode}
+              onChange={(value) => {
+                setFailureMode(value);
+                writeConfig(assertions, continueOnFail, value);
+              }}
+            />
           </FormField>
         </div>
       </Card>

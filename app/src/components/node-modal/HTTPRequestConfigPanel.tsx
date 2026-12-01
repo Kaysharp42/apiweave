@@ -76,6 +76,7 @@ import type {
   UrlEncodedEntry,
 } from "../../types";
 import type { ContractMode } from "@shared/types/ContractMode";
+import { Segmented } from "../molecules/Segmented";
 
 const AUTH_OPTIONS: SelectOption[] = [
   { label: "None", value: "none" },
@@ -332,9 +333,6 @@ function JsonBodyEditor({
   );
 }
 
-const SELECT_BUTTON_CLASS =
-  "flex h-10 w-full cursor-pointer items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-body text-text-primary transition-[border-color,outline,background-color] duration-chrome-fast ease-chrome hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay";
-
 function createCardIcon(Icon: LucideIcon) {
   return function CardIcon({ className }: { className?: string }) {
     return <Icon className={className} />;
@@ -506,7 +504,6 @@ function ContractSettings({
           onChange={(next) =>
             onChange(next === "default" ? undefined : (next as ContractMode))
           }
-          buttonClass={SELECT_BUTTON_CLASS}
         />
       </FormField>
     </Card>
@@ -621,18 +618,15 @@ function RetrySettings({
                 />
               </FormField>
               <FormField label="Backoff" hint="Exponential doubles the wait after each attempt.">
-                <div className="flex flex-wrap gap-2">
-                  {(["fixed", "exponential"] as const).map((backoff) => (
-                    <Button
-                      key={backoff}
-                      variant={(retry.backoff ?? "fixed") === backoff ? "primary" : "secondary"}
-                      size="sm"
-                      onClick={() => update({ backoff })}
-                    >
-                      {backoff === "fixed" ? "Fixed" : "Exponential"}
-                    </Button>
-                  ))}
-                </div>
+                <Segmented
+                  ariaLabel="Backoff"
+                  options={[
+                    { value: "fixed", label: "Fixed" },
+                    { value: "exponential", label: "Exponential" },
+                  ]}
+                  value={retry.backoff ?? "fixed"}
+                  onChange={(backoff) => update({ backoff })}
+                />
               </FormField>
               {exponential && (
                 <FormField label="Max interval" hint="Milliseconds; the longest a single wait may grow to.">
@@ -852,7 +846,6 @@ export function HTTPRequestConfigPanel({
               onChange={(value) =>
                 updateAuth({ type: value as AuthConfig["type"] })
               }
-              buttonClass={SELECT_BUTTON_CLASS}
             />
           </FormField>
 
@@ -871,7 +864,6 @@ export function HTTPRequestConfigPanel({
               onChange={(patch) =>
                 updateAuth({ oauth2: { ...auth.oauth2!, ...patch } })
               }
-              buttonClass={SELECT_BUTTON_CLASS}
             />
           )}
           {auth.type === "awsSigV4" && auth.awsSigV4 && (
@@ -896,7 +888,6 @@ export function HTTPRequestConfigPanel({
               onChange={(patch) =>
                 updateAuth({ jwt: { ...auth.jwt!, ...patch } })
               }
-              buttonClass={SELECT_BUTTON_CLASS}
             />
           )}
         </div>
@@ -918,7 +909,6 @@ export function HTTPRequestConfigPanel({
             onChange={(bodyType) =>
               updateConfig({ bodyType: bodyType as HTTPRequestBodyType })
             }
-            buttonClass={SELECT_BUTTON_CLASS}
           />
         </FormField>
 

@@ -1,6 +1,11 @@
 import { useId } from "react";
 import { AlertTriangle } from "lucide-react";
 import type { FormFieldProps } from "../../types";
+import {
+  FIELD_ERROR_TEXT_CLASS,
+  FIELD_HINT_CLASS,
+  FIELD_LABEL_CLASS,
+} from "../atoms/fieldClasses";
 
 /**
  * FormField — Reusable form field wrapper with label, hint, and error.
@@ -29,15 +34,13 @@ export function FormField({
   return (
     <div className={`flex flex-col w-full ${className}`}>
       {label && (
-        <label htmlFor={id} className="label py-1 px-0">
-          <span className="text-body font-medium text-text-primary dark:text-text-primary-dark">
-            {label}
-            {required && (
-              <span className="text-status-error ml-0.5" aria-hidden="true">
-                *
-              </span>
-            )}
-          </span>
+        <label htmlFor={id} className={FIELD_LABEL_CLASS}>
+          {label}
+          {required && (
+            <span className="ml-0.5 text-status-error" aria-hidden="true">
+              *
+            </span>
+          )}
         </label>
       )}
 
@@ -46,18 +49,16 @@ export function FormField({
       </div>
 
       {(error || hint) && (
-        <label className="label py-1 px-0" id={hintId}>
+        <span id={hintId} className={error ? FIELD_ERROR_TEXT_CLASS : FIELD_HINT_CLASS}>
           {error ? (
-            <span className="flex items-center gap-1 text-xs text-status-error dark:text-(--aw-status-error)">
-              <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+            <span className="flex items-center gap-1">
+              <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
               {error}
             </span>
           ) : (
-            <span className="text-xs text-text-secondary dark:text-text-secondary-dark">
-              {hint}
-            </span>
+            hint
           )}
-        </label>
+        </span>
       )}
     </div>
   );

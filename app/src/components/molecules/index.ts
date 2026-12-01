@@ -2,6 +2,7 @@
 export { BeautifyButton } from "./BeautifyButton";
 export { Panel } from "./Panel";
 export { PanelTabs } from "./PanelTabs";
+export { Segmented } from "./Segmented";
 export {
   PanelTipsButton,
   PanelTipsCode,

@@ -6,32 +6,32 @@ import {
   useEffect,
 } from "react";
 import type { TextAreaProps } from "../../types";
+import {
+  FIELD_CLASS,
+  FIELD_ERROR_CLASS,
+  FIELD_ERROR_TEXT_CLASS,
+  FIELD_HINT_CLASS,
+  FIELD_LABEL_CLASS,
+} from "./fieldClasses";
 
-const SIZE_CLASSES: Record<string, string> = {
+const SIZE_CLASSES: Record<NonNullable<TextAreaProps["size"]>, string> = {
   xs: "px-2 py-1 text-xs",
   sm: "px-2.5 py-1.5 text-body",
-  md: "px-3 py-2 text-body",
-  lg: "px-3.5 py-2.5 text-heading",
+  md: "px-2.5 py-1.5 text-body",
+  lg: "px-3 py-2 text-body",
 };
 
 function buildTextAreaClassName(
-  size: string,
+  size: NonNullable<TextAreaProps["size"]>,
   error: boolean,
   autoResize: boolean,
   className: string,
 ): string {
   return [
-    "w-full rounded-xs border",
-    "bg-surface-raised dark:bg-surface-dark-raised",
-    "text-text-primary dark:text-text-primary-dark",
-    "border-border dark:border-border-dark",
-    "placeholder:text-text-muted dark:placeholder:text-text-muted-dark",
-    "focus:border-primary dark:focus:border-primary-light",
-    "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-    "transition-[border-color,outline,background-color] duration-chrome-fast ease-chrome",
-    SIZE_CLASSES[size] ?? "",
-    error && "border-status-error dark:border-(--aw-status-error)",
-    autoResize && "resize-none overflow-hidden",
+    FIELD_CLASS,
+    SIZE_CLASSES[size],
+    error ? FIELD_ERROR_CLASS : "",
+    autoResize ? "resize-none overflow-hidden" : "",
     className,
   ]
     .filter(Boolean)
@@ -71,10 +71,8 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     return (
       <div className="flex flex-col w-full">
         {label && (
-          <label htmlFor={id} className="label px-0 py-1">
-            <span className="text-body font-medium text-text-primary dark:text-text-primary-dark">
-              {label}
-            </span>
+          <label htmlFor={id} className={FIELD_LABEL_CLASS}>
+            {label}
           </label>
         )}
         <textarea
@@ -91,19 +89,9 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           aria-invalid={!!error}
           {...rest}
         />
-        {error && (
-          <label className="label px-0 py-1">
-            <span className="text-xs text-status-error dark:text-(--aw-status-error)">
-              {error}
-            </span>
-          </label>
-        )}
+        {error && <span className={FIELD_ERROR_TEXT_CLASS}>{error}</span>}
         {!error && helperText && (
-          <label className="label px-0 py-1">
-            <span className="text-xs text-text-secondary dark:text-text-secondary-dark">
-              {helperText}
-            </span>
-          </label>
+          <span className={FIELD_HINT_CLASS}>{helperText}</span>
         )}
       </div>
     );

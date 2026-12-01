@@ -210,7 +210,7 @@ export function SidebarHeader({
             {getNavLabel()}
           </h2>
           {isRefreshing && (
-            <Spinner size="xs" className="motion-reduce:animate-none" />
+            <Spinner size="xs" />
           )}
         </div>
 

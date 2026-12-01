@@ -11,6 +11,7 @@ export interface ButtonSelectProps {
    * named "{label}: {selected}" and the option list is labelled with it.
    */
   label?: string;
+  /** Extra trigger classes: a monospace face or a minimum width — never a look. */
   buttonClass?: string;
   containerClass?: string;
   /** Leading icon on the trigger, e.g. the canvas toolbar's globe. */

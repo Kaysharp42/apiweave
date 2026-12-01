@@ -396,7 +396,7 @@ describe("OpenWorkspaceFromGitModal", () => {
         }),
       ).toBeInTheDocument();
       await user.click(
-        screen.getByRole("checkbox", { name: "Show all repositories" }),
+        screen.getByRole("switch", { name: "Show all repositories" }),
       );
 
       expect(

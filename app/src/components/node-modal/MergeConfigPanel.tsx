@@ -24,6 +24,7 @@ import type {
   NodeModalMergeStrategy,
   NodeModalMergeTabKey,
 } from "../../types";
+import { Segmented } from "../molecules/Segmented";
 
 const CONDITION_OPERATORS = [
   "equals",
@@ -237,21 +238,18 @@ export function MergeConfigPanel({
             label="Evaluate with"
             hint="AND requires every condition to pass; OR allows any passing condition."
           >
-            <div className="flex flex-wrap gap-2">
-              {(["AND", "OR"] as NodeModalConditionLogic[]).map((logic) => (
-                <Button
-                  key={logic}
-                  variant={conditionLogic === logic ? "primary" : "secondary"}
-                  size="sm"
-                  onClick={() => {
-                    setConditionLogic(logic);
-                    writeConfig(mergeStrategy, conditions, logic);
-                  }}
-                >
-                  {logic}
-                </Button>
-              ))}
-            </div>
+            <Segmented<NodeModalConditionLogic>
+              ariaLabel="Evaluate with"
+              options={[
+                { value: "AND", label: "AND" },
+                { value: "OR", label: "OR" },
+              ]}
+              value={conditionLogic}
+              onChange={(logic) => {
+                setConditionLogic(logic);
+                writeConfig(mergeStrategy, conditions, logic);
+              }}
+            />
           </FormField>
         </Card>
 

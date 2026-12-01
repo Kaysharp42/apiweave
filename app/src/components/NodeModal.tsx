@@ -311,7 +311,7 @@ function NodeEditor({
         onChange={(method) => {
           if (isHttpMethod(method)) patchHttpConfig({ method });
         }}
-        buttonClass="flex h-10 w-full cursor-pointer items-center justify-between rounded-xs border border-border bg-surface-overlay px-3 font-mono text-xs font-semibold text-text-primary transition-[border-color,outline,background-color] duration-chrome-fast ease-chrome hover:bg-surface-raised focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-primary-dark dark:hover:bg-surface-dark-raised"
+        buttonClass="font-mono font-semibold"
         containerClass="w-28 shrink-0"
       />
       <TemplateInput

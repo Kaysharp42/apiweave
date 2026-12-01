@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { JsonViewer } from "json-edit-react";
 import { Braces, FileCode, FileText, type LucideIcon } from "lucide-react";
-import { Button } from "../atoms/Button";
 import { Card } from "../molecules/Card";
 import { EmptyState } from "../molecules/EmptyState";
 import { StatusBadge } from "../molecules/StatusBadge";
@@ -13,6 +12,7 @@ import {
   JSON_TREE_ACTION_RESET,
   JSON_TREE_COPY_BUTTON,
 } from "../molecules/JsonTreeActions";
+import { Segmented } from "../molecules/Segmented";
 
 type NodeOutputTab = "tree" | "raw";
 
@@ -96,25 +96,22 @@ export function NodeOutputPanel({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden bg-surface p-4 dark:bg-surface-dark">
           {review}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant={activeTab === "tree" ? "primary" : "secondary"}
-              size="xs"
-              onClick={() => setActiveTab("tree")}
-              disabled={!isTreeOutput(output)}
-            >
-              <Braces className="h-3.5 w-3.5" aria-hidden="true" />
-              Tree
-            </Button>
-            <Button
-              variant={activeTab === "raw" ? "primary" : "secondary"}
-              size="xs"
-              onClick={() => setActiveTab("raw")}
-            >
-              <FileCode className="h-3.5 w-3.5" aria-hidden="true" />
-              Raw
-            </Button>
-          </div>
+          <Segmented
+            ariaLabel="Output view"
+            size="sm"
+            className="self-start"
+            options={[
+              {
+                value: "tree",
+                label: "Tree",
+                icon: <Braces />,
+                disabled: !isTreeOutput(output),
+              },
+              { value: "raw", label: "Raw", icon: <FileCode /> },
+            ]}
+            value={activeTab}
+            onChange={setActiveTab}
+          />
 
           {showTree ? (
             <Card
