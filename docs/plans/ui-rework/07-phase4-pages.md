@@ -1842,10 +1842,20 @@ Bugs and polish found by the Wave 1 reviews:
 23. `ResponseInspector` HTML preview iframe has no edge on the raised
     card → put it in a well.
 
+24. Owner (2026-12-01): the right panel's tabs are text-only (no icons;
+    `px-2`, the header's `px-4 gap-3` → `px-3 gap-2`) so Variables,
+    Functions and Settings fit from the 280px minimum. Applies to the
+    right panel's `PanelTabs` use only; update the DESIGN.md "accent icon
+    on the active tab" rule for this panel. Check at 280 and 320px.
+25. Right panel Settings: no feedback while a project assignment runs (the
+    re-entrancy guard drops a second choice silently; HEAD had a spinner);
+    a stale `currentCollectionId` shows "Select"; long project names in
+    `ButtonSelect` options truncate without a title.
+
 Copy for Z: `constants/runStatus.ts` comment names `ProjectRunPanel`;
 "New Workflow in Project" / "Create & Assign" in `layout/Sidebar.tsx` and
 `CollectionManager.tsx`; "MCP Server" in `constants/tutorials/{app,agents}.ts`;
-"Swagger Doc URL" in `EnvironmentForm.tsx`; `hooks/useDarkMode.ts` is
+"Swagger Doc URL" in `EnvironmentForm.tsx`; "Store Response As Variables" in `nodes/HTTPRequestNode.tsx:603`; `hooks/useDarkMode.ts` is
 unused (delete).
 
 ### 10.3 Still open
