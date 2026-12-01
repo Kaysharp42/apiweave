@@ -6,22 +6,37 @@
 const FIELD_SHAPE = [
   "w-full rounded-(--aw-radius-md) border-0",
   "text-text-primary placeholder:text-text-muted",
-  "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
   "transition-[background-color,box-shadow,outline-color] duration-chrome-fast ease-chrome",
-  "disabled:cursor-not-allowed disabled:opacity-50",
+  // A disabled field still has to be read: dimming the whole control to 50%
+  // took its value below the text floor (an agent's built-in Key was the worst
+  // case). The secondary ink is the disabled tell, with the cursor.
+  "disabled:cursor-not-allowed disabled:text-text-secondary",
 ].join(" ");
 
-export const FIELD_CLASS = `${FIELD_SHAPE} bg-well shadow-inset`;
+export const FIELD_CLASS = [
+  FIELD_SHAPE,
+  "bg-well shadow-inset",
+  "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
+].join(" ");
 
 /**
  * A field that reads as plain text at rest (a title being renamed): the well
  * appears only under the pointer or with focus. Input's `variant="bare"`.
+ *
+ * No focus ring: the modal focuses this field as it opens, and a text input
+ * matches `:focus-visible` even when the focus was programmatic, so the ring
+ * said "press me" on a title nobody had chosen. The well that appears on focus
+ * is its quiet focus cue; a keyboard user still sees the field light up.
  */
 export const FIELD_BARE_CLASS = [
   FIELD_SHAPE,
   "bg-transparent",
   "hover:bg-well hover:shadow-inset",
   "focus-visible:bg-well focus-visible:shadow-inset",
+  // `outline-hidden`, not nothing: without it the user agent draws its own
+  // ring on a text input that matches :focus-visible, which a programmatic
+  // focus does. It keeps a transparent outline for forced-colors.
+  "focus-visible:outline-hidden",
 ].join(" ");
 
 /**

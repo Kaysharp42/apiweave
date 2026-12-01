@@ -98,9 +98,10 @@ export function WorkflowSettingsPanel() {
     if (assignmentLoading) return;
 
     if (value === NO_PROJECT) {
-      // Choosing "No project" while already unassigned is a no-op, not a
-      // failed removal.
-      if (currentCollectionId !== null) void handleRemoveFromProject();
+      // Choosing "No project" while already unassigned — or while the stored id
+      // names a project this workspace no longer lists — is a no-op, not a
+      // failed removal: there is no project here to remove the workflow from.
+      if (currentCollection !== null) void handleRemoveFromProject();
       return;
     }
 
@@ -114,6 +115,13 @@ export function WorkflowSettingsPanel() {
       label: project.name,
     })),
   ];
+
+  // A stored collection id that is not among this workspace's projects (the
+  // project was deleted, or the list has not caught up) is not a choice in the
+  // menu: without this the trigger fell through to the generic "Select"
+  // placeholder, which reads like "nothing to show" rather than "no project".
+  const selectedProjectId =
+    currentCollection !== null ? (currentCollectionId ?? NO_PROJECT) : NO_PROJECT;
 
   const firstLoad = isLoadingCollections && collections.length === 0;
 
@@ -146,7 +154,8 @@ export function WorkflowSettingsPanel() {
                 // out of view. Hold it to the trigger's width instead.
                 containerClass="[&_[role=listbox]]:max-w-full"
                 options={projectOptions}
-                value={currentCollectionId ?? NO_PROJECT}
+                value={selectedProjectId}
+                loading={assignmentLoading}
                 onChange={handleProjectChange}
               />
             }

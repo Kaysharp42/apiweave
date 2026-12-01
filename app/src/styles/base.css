@@ -92,19 +92,23 @@
      Amber commits to nothing, so green means passed and red means failed and
      neither has to be withdrawn.
      Distinct from `warning` by hue (yellow vs orange) and, per the no-colour-only
-     rule, by glyph: a spinner is not a warning triangle. */
-  --aw-status-success: #16803c;
-  --aw-status-error: #c42b33;
-  --aw-status-warning: #8a5a00;
-  --aw-status-running: #a16207;
-  --aw-status-info: #0b6fa4;
+     rule, by glyph: a spinner is not a warning triangle.
+     These are also badge ink, drawn on a 10% wash of themselves: a chip's label
+     is text, so each value is dark enough there for 4.5:1 on every surface
+     (`theme-contrast.test.ts`, "status ink on its own tint"). On a light
+     ground that needs a step darker than the bare surfaces did. */
+  --aw-status-success: #136d33;
+  --aw-status-error: #b2272e;
+  --aw-status-warning: #835600;
+  --aw-status-running: #885306;
+  --aw-status-info: #0a6494;
 
   /* HTTP method colors — the status family, so GET reads as the same green */
-  --aw-method-get: #16803c;
-  --aw-method-post: #0b6fa4;
-  --aw-method-put: #8a5a00;
+  --aw-method-get: #136d33;
+  --aw-method-post: #0a6494;
+  --aw-method-put: #835600;
   --aw-method-patch: #6d28d9;
-  --aw-method-delete: #c42b33;
+  --aw-method-delete: #b2272e;
   --aw-method-head: #0f766e;
   --aw-method-options: #6d28d9;
 
@@ -310,12 +314,28 @@
   --aw-inset:
     inset 0 1px 2px rgb(var(--aw-shade-rgb) / 0.45),
     0 1px 0 rgb(255 255 255 / 0.035);
+  /* The tint sits on an opaque layer instead of being translucent: a select
+     trigger stands on the page ground by the ASCII field, and a see-through
+     plate let the field's glyphs cross the button's label. That layer is the
+     float surface — the lightest ground in every dark theme (it doubles as
+     the hover step) — so the plate stays above whatever it sits on: the page,
+     a raised card, the sidebar or a dialog. A raised-surface base sank it in
+     Catppuccin, whose raised step (mantle) is darker than the page (base),
+     and below the dialog it sits in everywhere. */
   --aw-btn:
     linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.015)),
-    rgb(var(--aw-tint-rgb) / 0.06);
+    linear-gradient(
+      rgb(var(--aw-tint-rgb) / 0.06),
+      rgb(var(--aw-tint-rgb) / 0.06)
+    ),
+    rgb(var(--aw-surface-float-rgb));
   --aw-btn-hover:
     linear-gradient(180deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.03)),
-    rgb(var(--aw-tint-rgb) / 0.09);
+    linear-gradient(
+      rgb(var(--aw-tint-rgb) / 0.09),
+      rgb(var(--aw-tint-rgb) / 0.09)
+    ),
+    rgb(var(--aw-surface-float-rgb));
   --aw-shadow-btn:
     inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
   --aw-shadow-primary:
@@ -471,8 +491,11 @@
 }
 
 /* Catppuccin Frappé. Accent lifted #ca9ee6 → #dfc5f0 (+9.6% HSL lightness);
-   error lifted #e78284 → #e88a8c (+1.8%). Neither the hue nor the saturation
-   moved. */
+   error lifted #e78284 → #eea6a8 (+8.4%) and info #8caaee → #a0b9f1 (+4.5%).
+   Neither the hue nor the saturation moved: the chip pair (the hue on a 10%
+   wash of itself) is text and has to clear 4.5:1, which the spec red and
+   blue sit just under. POST and DELETE follow them, as every method follows
+   its status hue. */
 [data-interface-theme="catppuccin-frappe"] {
   --aw-tint-rgb: 198 208 245;
   --aw-shade-rgb: 14 15 24;
@@ -498,16 +521,16 @@
   --aw-select: #d4d7e6;
 
   --aw-status-success: #a6d189;
-  --aw-status-error: #e88a8c;
+  --aw-status-error: #eea6a8;
   --aw-status-warning: #e5c890;
   --aw-status-running: #facc15;
-  --aw-status-info: #8caaee;
+  --aw-status-info: #a0b9f1;
 
   --aw-method-get: #a6d189;
-  --aw-method-post: #8caaee;
+  --aw-method-post: #a0b9f1;
   --aw-method-put: #e5c890;
   --aw-method-patch: #b4befe;
-  --aw-method-delete: #e88a8c;
+  --aw-method-delete: #eea6a8;
   --aw-method-head: #81c8be;
   --aw-method-options: #b4befe;
 
@@ -515,8 +538,10 @@
   --aw-branch-label: #e2d6fb;
 }
 
-/* Catppuccin Macchiato. Accent lifted #c6a0f6 → #cdacf7 (+2.6%). Error and
-   every other hue keep their spec value. */
+/* Catppuccin Macchiato. Accent lifted #c6a0f6 → #cdacf7 (+2.6%); error lifted
+   #ed8796 → #ee8b99 (+1.0%) so its chip pair clears 4.5:1, and DELETE with
+   it. Every other hue
+   keeps its spec value. */
 [data-interface-theme="catppuccin-macchiato"] {
   --aw-tint-rgb: 202 211 245;
   --aw-shade-rgb: 10 10 20;
@@ -542,7 +567,7 @@
   --aw-select: #d2d5e3;
 
   --aw-status-success: #a6da95;
-  --aw-status-error: #ed8796;
+  --aw-status-error: #ee8b99;
   --aw-status-warning: #eed49f;
   --aw-status-running: #facc15;
   --aw-status-info: #8aadf4;
@@ -551,7 +576,7 @@
   --aw-method-post: #8aadf4;
   --aw-method-put: #eed49f;
   --aw-method-patch: #b7bdf8;
-  --aw-method-delete: #ed8796;
+  --aw-method-delete: #ee8b99;
   --aw-method-head: #8bd5ca;
   --aw-method-options: #b7bdf8;
 
@@ -742,4 +767,18 @@ pre,
   outline: var(--aw-focus-ring-width) solid var(--aw-primary);
   outline-offset: var(--aw-focus-ring-offset);
   border-radius: var(--aw-radius-md);
+}
+
+/* A heading focused by code — a route moving focus to its page title with
+ * `tabindex="-1"` — is not an interactive control, so it draws no focus ring.
+ * Everything that can be operated keeps one: only these six selectors match an
+ * element that is unreachable by Tab (a roving-tabindex tab is a button, not a
+ * heading). */
+h1[tabindex="-1"]:focus,
+h2[tabindex="-1"]:focus,
+h3[tabindex="-1"]:focus,
+h4[tabindex="-1"]:focus,
+h5[tabindex="-1"]:focus,
+h6[tabindex="-1"]:focus {
+  outline: none;
 }

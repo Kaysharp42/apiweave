@@ -93,4 +93,43 @@ describe("WorkflowSettingsPanel", () => {
       expect(context.setCurrentCollectionId).toHaveBeenCalledWith(null),
     );
   });
+
+  it("shows a stored assignment this workspace no longer lists as No project", () => {
+    // The id is still on the workflow, but the project is gone from the menu;
+    // the generic "Select" placeholder would read as an empty control.
+    context.currentCollectionId = "deleted-project";
+    context.currentCollection = null;
+    render(<WorkflowSettingsPanel />);
+
+    expect(
+      screen.getByRole("button", { name: "Project: No project" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Select/ })).toBeNull();
+  });
+
+  it("blocks the control and spins while an assignment is in flight", async () => {
+    let finishAssignment: () => void = () => {};
+    projects.addWorkflow.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          finishAssignment = () => resolve(undefined);
+        }),
+    );
+    const user = userEvent.setup();
+    render(<WorkflowSettingsPanel />);
+
+    await user.click(
+      screen.getByRole("button", { name: "Project: No project" }),
+    );
+    await user.click(screen.getByRole("option", { name: "Shop API" }));
+
+    const trigger = screen.getByRole("button", { name: "Project: No project" });
+    expect(trigger).toHaveAttribute("aria-busy", "true");
+    expect(trigger).toBeDisabled();
+
+    finishAssignment();
+    await vi.waitFor(() =>
+      expect(context.setCurrentCollectionId).toHaveBeenCalledWith("project-1"),
+    );
+  });
 });

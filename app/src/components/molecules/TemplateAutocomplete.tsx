@@ -60,8 +60,26 @@ const KIND_CLASS: Record<TemplateSuggestion["kind"], string> = {
   env: "text-(--aw-primary)",
   secret: "text-(--aw-status-warning)",
   response: "text-(--aw-status-info)",
-  function: "text-text-muted dark:text-text-muted-dark",
+  function: "text-text-muted",
 };
+
+/** Text input types that ARIA allows to carry the `combobox` role. */
+const COMBOBOX_INPUT_TYPES = new Set(["text", "search", "email", "url", "tel"]);
+
+/**
+ * How the popup is announced, from the element it is attached to. A combobox
+ * is the full pattern; a textarea keeps only what a textbox supports; anything
+ * else (a password input, a number field) gets no ARIA rather than an invalid
+ * role — axe rejected the old unconditional `role="combobox"` on exactly those
+ * fields.
+ */
+type CompletionAria = "combobox" | "textbox" | "none";
+
+function ariaModeFor(element: HTMLInputElement | HTMLTextAreaElement): CompletionAria {
+  if (element instanceof HTMLTextAreaElement) return "textbox";
+  if (COMBOBOX_INPUT_TYPES.has(element.type)) return "combobox";
+  return "none";
+}
 
 export function useTemplateAutocomplete<
   E extends HTMLInputElement | HTMLTextAreaElement = HTMLInputElement,
@@ -74,6 +92,14 @@ export function useTemplateAutocomplete<
   const listId = useId();
   const [token, setToken] = useState<TemplateToken | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  // The element is only known after it mounts, so the first paint carries no
+  // ARIA; the commit's own re-render adds what the element can legitimately
+  // have. Nothing visible depends on this.
+  const [ariaMode, setAriaMode] = useState<CompletionAria>("none");
+  const attachField = useCallback((element: E | null): void => {
+    fieldRef.current = element;
+    setAriaMode(element === null ? "none" : ariaModeFor(element));
+  }, []);
   // Where the caret goes once the accepted text has come back through the
   // parent's state. Set during accept, consumed on the next paint.
   const pendingCaret = useRef<number | null>(null);
@@ -156,7 +182,7 @@ export function useTemplateAutocomplete<
 
   return {
     props: {
-      ref: fieldRef,
+      ref: attachField,
       value,
       onChange: (event: ChangeEvent<E>) => {
         onValueChange(event.target.value);
@@ -165,14 +191,30 @@ export function useTemplateAutocomplete<
       onSelect: (event: SyntheticEvent<E>) => syncToken(event.currentTarget),
       onBlur: () => setToken(null),
       onKeyDown,
-      // The suggestion list makes this a combobox. aria-expanded and
+      // The suggestion list makes a text input a combobox. aria-expanded and
       // aria-activedescendant are only valid on that role; without it the
       // browser exposes a plain textbox and ARIA rejects the attributes.
-      role: "combobox",
-      "aria-autocomplete": "list",
-      "aria-expanded": isOpen,
-      "aria-controls": isOpen ? listId : undefined,
-      "aria-activedescendant": isOpen ? `${listId}-${activeIndex}` : undefined,
+      ...(ariaMode === "combobox"
+        ? {
+            role: "combobox" as const,
+            "aria-autocomplete": "list" as const,
+            "aria-expanded": isOpen,
+            "aria-controls": isOpen ? listId : undefined,
+            "aria-activedescendant": isOpen
+              ? `${listId}-${activeIndex}`
+              : undefined,
+          }
+        : ariaMode === "textbox"
+          ? {
+              // A textarea is a textbox: it can say which suggestion is
+              // active, but it cannot claim the combobox role or its
+              // expanded/controls attributes.
+              "aria-autocomplete": "list" as const,
+              "aria-activedescendant": isOpen
+                ? `${listId}-${activeIndex}`
+                : undefined,
+            }
+          : {}),
     },
     list: isOpen ? (
       <SuggestionList
@@ -317,11 +359,11 @@ function SuggestionList({
             >
               {KIND_LABEL[suggestion.kind]}
             </span>
-            <span className="shrink-0 font-mono text-text-primary dark:text-text-primary-dark">
+            <span className="shrink-0 font-mono text-text-primary">
               {suggestion.insert}
             </span>
             {suggestion.detail && (
-              <span className="truncate text-text-secondary dark:text-text-secondary-dark">
+              <span className="truncate text-text-secondary">
                 {suggestion.detail}
               </span>
             )}

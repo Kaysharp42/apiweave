@@ -16,6 +16,7 @@ import { Input } from "./Input";
 import { TextArea } from "./TextArea";
 import { Badge } from "./Badge";
 import { Toggle } from "./Toggle";
+import { FormField } from "../molecules/FormField";
 import { Skeleton } from "./Skeleton";
 import { Divider } from "./Divider";
 import { HorizontalDivider } from "./HorizontalDivider";
@@ -249,6 +250,46 @@ describe("Input", () => {
     expect(input).toHaveClass("bg-transparent", "hover:bg-well");
     expect(input).not.toHaveClass("bg-well");
   });
+
+  it("gives the bare variant the quiet focus: a well, never a ring", () => {
+    // The node modal focuses a node's name field as it opens; a text input
+    // matches :focus-visible even for programmatic focus, so the user agent
+    // draws its own ring unless the variant suppresses it.
+    render(<Input id="node-name" variant="bare" />);
+    const input = screen.getByRole("textbox");
+    expect(input).toHaveClass("focus-visible:bg-well");
+    expect(input).toHaveClass("focus-visible:outline-hidden");
+    expect(input.className).not.toContain("focus-visible:outline-2");
+  });
+
+  it("keeps the FormField hint beside its own error in the description", () => {
+    render(
+      <FormField label="URL" hint="Supports variables">
+        <Input error="Invalid URL" />
+      </FormField>,
+    );
+
+    const input = screen.getByLabelText("URL");
+    const description = input.getAttribute("aria-describedby") ?? "";
+    expect(description.split(" ")).toHaveLength(2);
+    expect(description).toContain(`${input.id}-error`);
+    expect(screen.getByText("Invalid URL")).toHaveAttribute(
+      "id",
+      `${input.id}-error`,
+    );
+    // The field's hint keeps its id, and the control still points at it.
+    expect(
+      document.getElementById(description.split(" ")[1] ?? ""),
+    ).toHaveTextContent("Supports variables");
+  });
+
+  it("keeps a disabled field's value readable instead of dimming it", () => {
+    render(<Input id="api-key" value="sk_live_secret" disabled readOnly />);
+    const input = screen.getByRole("textbox");
+
+    expect(input).toHaveClass("disabled:text-text-secondary");
+    expect(input.className).not.toContain("disabled:opacity-50");
+  });
 });
 
 describe("TextArea", () => {
@@ -263,7 +304,23 @@ describe("TextArea", () => {
     render(<TextArea id="body" label="Body" error="Invalid JSON" />);
     const textarea = screen.getByLabelText("Body");
     expect(textarea).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByText("Invalid JSON")).toBeInTheDocument();
+    // The message needs an id, or the textarea announces the error state and
+    // nothing to explain it.
+    expect(textarea).toHaveAttribute("aria-describedby", "body-error");
+    expect(screen.getByText("Invalid JSON")).toHaveAttribute(
+      "id",
+      "body-error",
+    );
+  });
+
+  it("describes itself with a helper text that has an id", () => {
+    render(<TextArea id="body" label="Body" helperText="JSON or text" />);
+    const textarea = screen.getByLabelText("Body");
+    expect(textarea).toHaveAttribute("aria-describedby", "body-helper");
+    expect(screen.getByText("JSON or text")).toHaveAttribute(
+      "id",
+      "body-helper",
+    );
   });
 
   it("invokes onChange when typing", () => {
@@ -326,6 +383,20 @@ describe("Toggle", () => {
       <Toggle id="t1" label="L" checked={false} onChange={() => {}} disabled />,
     );
     expect(screen.getByRole("switch")).toBeDisabled();
+  });
+
+  it("draws the error edge of the FormField it sits in", () => {
+    render(
+      <FormField label="Follow redirects" error="This workflow cannot redirect">
+        <Toggle checked={false} onChange={() => {}} />
+      </FormField>,
+    );
+
+    const control = screen.getByRole("switch");
+    expect(control).toHaveAttribute("aria-invalid", "true");
+    // The track is the control's drawing; the message alone was the only sign
+    // of the error before.
+    expect(control.parentElement).toHaveClass("inset-ring-status-error");
   });
 });
 
@@ -401,7 +472,9 @@ describe("Tooltip", () => {
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
 
     await user.hover(screen.getByRole("button", { name: "Run" }));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Run the workflow");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Run the workflow",
+    );
 
     await user.unhover(screen.getByRole("button", { name: "Run" }));
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
@@ -416,7 +489,9 @@ describe("Tooltip", () => {
     );
 
     await user.hover(screen.getByText("3 rules"));
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Number of rules");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Number of rules",
+    );
   });
 
   it("shows on keyboard focus and keeps the child's own handlers", async () => {
@@ -490,6 +565,24 @@ describe("IconSwitch", () => {
       />,
     );
     expect(screen.getByRole("switch")).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("refers to the thing it switches, not only its value, when given a name", () => {
+    render(
+      <IconSwitch
+        checked={false}
+        onCheckedChange={() => {}}
+        aria-label="Value type, row 1"
+        checkedLabel="On"
+        uncheckedLabel="Off"
+        checkedIcon={<span>✓</span>}
+        uncheckedIcon={<span>✗</span>}
+      />,
+    );
+    expect(
+      screen.getByRole("switch", { name: "Value type, row 1" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Off" })).toBeNull();
   });
 
   it("does not toggle when disabled", async () => {
@@ -575,4 +668,3 @@ describe("NodeHandle", () => {
     expect(handle?.classList.contains("react-flow__handle-bottom")).toBe(true);
   });
 });
-

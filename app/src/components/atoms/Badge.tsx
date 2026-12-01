@@ -4,7 +4,10 @@ import type { BadgeProps } from "../../types";
 /**
  * A badge is a small flat chip (DESIGN.md §5): 3px radius, 11px semibold,
  * tabular figures, no border and no uppercase. Neutral badges sit on a faint
- * tint; a status badge washes in its own hue and writes in it.
+ * tint; a status badge washes in its own hue and writes in it. That pair is
+ * text, so each status token is dark/light enough to clear 4.5:1 on a 10% wash
+ * of itself over every surface in every theme
+ * (`styles/__tests__/theme-contrast.test.ts`, "status ink on its own tint").
  */
 const VARIANT_CLASS: Record<NonNullable<BadgeProps["variant"]>, string> = {
   default: "bg-surface-hover text-text-primary",

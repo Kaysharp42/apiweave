@@ -41,6 +41,32 @@ describe("PageColumn", () => {
     );
   });
 
+  it("puts the status-bar clearance inside a fill page's scrollers", () => {
+    render(
+      <PageColumn fill>
+        <div className="overflow-y-auto">body</div>
+      </PageColumn>,
+    );
+
+    const column = screen.getByText("body").parentElement;
+    // The scroller keeps its own box to the window floor and pads its content;
+    // the column no longer shrinks itself by 64px.
+    expect(column).not.toHaveClass("pb-16");
+    expect(column).toHaveClass("[&_.overflow-y-auto]:pb-16");
+  });
+
+  it("keeps the clearance inside the scroller of a scrolling column", () => {
+    render(
+      <PageColumn>
+        <p>body</p>
+      </PageColumn>,
+    );
+
+    // The non-fill column scrolls as one region, so the padding is already
+    // inside it.
+    expect(screen.getByText("body").parentElement).toHaveClass("pb-16");
+  });
+
   it("caps a narrow column at 880px", () => {
     render(
       <PageColumn size="narrow">

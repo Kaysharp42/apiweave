@@ -4,7 +4,7 @@ import {
   ListboxOption,
   ListboxOptions,
 } from "@headlessui/react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { Tooltip } from "./atoms/Tooltip";
 import type { SelectOption, ButtonSelectProps } from "../types";
 
@@ -53,7 +53,10 @@ export default function ButtonSelect({
   containerClass = "",
   icon,
   iconOnly = false,
+  disabled = false,
+  loading = false,
 }: ButtonSelectProps) {
+  const isDisabled = disabled || loading;
   const selectedLabel =
     options.find((o) => o.value === value)?.label ?? placeholder;
   const accessibleName =
@@ -70,6 +73,7 @@ export default function ButtonSelect({
         .filter(Boolean)
         .join(" ")}
       aria-label={iconOnly || label !== undefined ? accessibleName : undefined}
+      aria-busy={loading || undefined}
     >
       {icon !== undefined && (
         <span className="shrink-0" aria-hidden="true">
@@ -77,14 +81,22 @@ export default function ButtonSelect({
         </span>
       )}
       {!iconOnly && (
-        <span className="min-w-0 flex-1 truncate text-left">{selectedLabel}</span>
+        <span className="min-w-0 flex-1 truncate text-left">
+          {selectedLabel}
+        </span>
       )}
-      {!iconOnly && (
-        <ChevronDown
-          className="size-3.5 shrink-0 text-text-secondary transition-transform duration-chrome-normal ease-chrome group-data-open:rotate-180 motion-reduce:transition-none"
-          aria-hidden="true"
-        />
-      )}
+      {!iconOnly &&
+        (loading ? (
+          <Loader2
+            className="size-3.5 shrink-0 animate-spin text-text-secondary motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        ) : (
+          <ChevronDown
+            className="size-3.5 shrink-0 text-text-secondary transition-transform duration-chrome-normal ease-chrome group-data-open:rotate-180 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+        ))}
     </ListboxButton>
   );
 
@@ -93,6 +105,7 @@ export default function ButtonSelect({
       as="div"
       value={value}
       onChange={onChange}
+      disabled={isDisabled}
       className={["relative min-w-0", containerClass].filter(Boolean).join(" ")}
     >
       {iconOnly ? (
@@ -112,7 +125,11 @@ export default function ButtonSelect({
           <ListboxOption key={opt.value} value={opt.value} className={OPTION_CLASS}>
             {({ selected }) => (
               <>
-                <span className="min-w-0 flex-1 truncate">{opt.label}</span>
+                {/* A long project name truncates in the trigger; the browser's
+                    own tooltip keeps the full value reachable here. */}
+                <span className="min-w-0 flex-1 truncate" title={opt.label}>
+                  {opt.label}
+                </span>
                 {selected && (
                   <span
                     className="size-1.5 shrink-0 rounded-full bg-(--aw-primary)"

@@ -170,6 +170,27 @@ describe("PanelTabs", () => {
     render(<PanelTabs tabs={tabs} activeTab="config" onTabChange={() => {}} />);
     expect(screen.getByRole("tablist")).toBeInTheDocument();
   });
+
+  it("drops the icons in a text-only strip, and keeps them otherwise", () => {
+    const Icon = () => <svg data-testid="tab-icon" aria-hidden="true" />;
+    const withIcon = [{ key: "variables", label: "Variables", icon: Icon }];
+
+    const { rerender } = render(
+      <PanelTabs tabs={withIcon} activeTab="variables" onTabChange={() => {}} />,
+    );
+    expect(screen.getByTestId("tab-icon")).toBeInTheDocument();
+
+    rerender(
+      <PanelTabs
+        textOnly
+        tabs={withIcon}
+        activeTab="variables"
+        onTabChange={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId("tab-icon")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Variables" })).toBeInTheDocument();
+  });
 });
 
 describe("FormField", () => {
@@ -1264,6 +1285,37 @@ describe("RowList and ListRow", () => {
     expect(
       screen.getByRole("button", { name: /Production/ }),
     ).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps its actions visible while a menu inside them is open", async () => {
+    const user = userEvent.setup();
+    render(
+      <RowList>
+        <ListRow
+          title="Run 2026-12-01"
+          onSelect={() => {}}
+          actions={
+            <ActionMenu
+              label="More actions for run 4f2a1c33"
+              items={[
+                { label: "Delete run…", onSelect: () => {}, intent: "error" },
+              ]}
+            />
+          }
+        />
+      </RowList>,
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: "More actions for run 4f2a1c33",
+    });
+    await user.click(trigger);
+
+    // The list is portalled to the body, so the row no longer has focus
+    // within; the open trigger is what keeps the actions drawn.
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("data-open");
+    expect(trigger.parentElement).toHaveClass("has-[[data-open]]:opacity-100");
   });
 });
 

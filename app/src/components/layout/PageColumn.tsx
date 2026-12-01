@@ -19,6 +19,11 @@ const COLUMN_WIDTH: Record<NonNullable<PageColumnProps["size"]>, string> = {
  * The column is 1160px at most, or 880px with `size="narrow"` for settings and
  * version history, centred, with 24px of side padding. The canvas route never
  * uses this — it is full-bleed.
+ *
+ * `fill` hands the scrolling to the page's own regions, so the column keeps no
+ * bottom padding of its own: the 64px that clears the floating status bar is
+ * applied *inside* each scroller instead. Otherwise the scroll area stopped
+ * 64px above the window floor and its content ended on a hard cut.
  */
 export function PageColumn({
   head,
@@ -39,7 +44,7 @@ export function PageColumn({
 
       {fill ? (
         <div
-          className={`mx-auto flex min-h-0 w-full ${width} flex-1 flex-col px-6 pb-16 pt-6`}
+          className={`mx-auto flex min-h-0 w-full ${width} flex-1 flex-col px-6 pt-6 [&_.overflow-y-auto]:pb-16`}
         >
           {children}
         </div>

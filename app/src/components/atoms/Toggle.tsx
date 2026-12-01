@@ -39,8 +39,13 @@ export function Toggle({
           "group relative inline-flex h-5 w-9 shrink-0 rounded-full bg-well shadow-inset",
           "has-checked:bg-(--aw-primary) has-checked:shadow-none",
           "has-focus-visible:outline-2 has-focus-visible:outline-(--aw-primary) has-focus-visible:outline-offset-(--aw-focus-ring-offset)",
+          // A switch in a field that failed validation gets the same error edge
+          // as a text field: without it the message below was the only sign.
+          invalid ? "inset-ring-1 inset-ring-status-error" : "",
           "transition-[background-color,box-shadow] duration-chrome-normal ease-chrome",
-        ].join(" ")}
+        ]
+          .filter(Boolean)
+          .join(" ")}
       >
         <input
           id={id}

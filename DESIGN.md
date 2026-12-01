@@ -290,7 +290,9 @@ There is no backdrop blur anywhere in the app.
   recessed track behind segmented controls, tab strips and switches.
 - **Raised control** (`--aw-btn` + `--aw-shadow-btn`, `bg-btn shadow-btn`):
   a secondary button's plate and a select trigger; hover steps to
-  `--aw-btn-hover`. In dark the fill carries a faint top-lit gradient.
+  `--aw-btn-hover`. In dark the fill carries a faint top-lit gradient and a
+  tint over the opaque float surface — the lightest ground — so the plate
+  stays above a page, a card or a dialog and nothing shows through it.
 - **Key** (`--aw-key` + `--aw-shadow-key`, `bg-key shadow-key`): the raised
   thing that sits in a well — the selected segment, the active tab, a switch
   thumb.
@@ -349,23 +351,28 @@ Four values; nothing else.
   no border, 13px text. Focus: accent outline. Error: error-coloured edge
   and a 12px message below. Placeholder: muted ink. Labels are 12px/500 in
   secondary ink above the field. Input, TextArea and the native Select share
-  one class list (`atoms/fieldClasses.ts`).
+  one class list (`atoms/fieldClasses.ts`). A disabled field keeps its value
+  in secondary ink rather than at half opacity. The `bare` variant (a renamed
+  title) draws no focus ring — it lights its well instead — because the modal
+  focuses it as it opens.
 
 ### Switches, segmented controls, selects
 
 - **Switch** (`Toggle`): 36×20 track in a well, 16px key thumb; on = accent
   track with an on-accent thumb carrying a check. A real checkbox underneath,
   announced as `role="switch"`. Always paired with a text label; the whole
-  row is the hit target.
+  row is the hit target. In error its track takes the error edge.
 - **Segmented control** (`Segmented`): a 6px well holding 3px-radius
   segments; the selected segment is a key with ink text, the rest secondary
   ink; each is a toggle button (`aria-pressed`) in a named group. Use it
   wherever a few buttons choose one value.
-- **Select / option menu** (`ButtonSelect`): a secondary-button trigger with
-  a chevron that turns over when open; the list is a floating menu (10px
-  radius, float material, 32px rows, an accent dot on the chosen row), full
-  keyboard support (arrows, Home/End, type-ahead, Esc returns focus). A
-  native `Select` remains for plain form fields, in the field look.
+- **Select / option menu** (`ButtonSelect`): an opaque secondary-button
+  trigger with a chevron that turns over when open; the list is a floating
+  menu (10px radius, float material, 32px rows, an accent dot on the chosen
+  row), full keyboard support (arrows, Home/End, type-ahead, Esc returns
+  focus). The plate is opaque so a page's ASCII field never shows through a
+  label. `disabled` and `loading` block it; `loading` spins in the chevron's
+  place. A native `Select` remains for plain form fields, in the field look.
 
 ### Cards and panels
 
@@ -377,9 +384,12 @@ Four values; nothing else.
 - Collapsible cards turn their chevron over on the normal duration; the body
   unmounts when collapsed.
 - **Tabs** (`PanelTabs`): a 10px well strip; the active tab is a key with
-  ink text and an accent icon; roving tabindex, arrow keys and Home/End.
+  ink text and an accent icon; roving tabindex, arrow keys and Home/End. The
+  right panel's strip is `textOnly` — no icons, tighter padding — because it
+  has to fit three labels beside the collapse control from 280px.
 - **Badges**: flat 3px chips, 11px semibold with tabular figures, no border
-  and no uppercase; a status badge washes in its hue at 10% and writes in it.
+  and no uppercase; a status badge washes in its hue at 10% and writes in that
+  hue, which is held to 4.5:1 on its own wash in every theme.
 
 ### Settings rows, lists and notices
 

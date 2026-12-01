@@ -42,6 +42,19 @@ describe("AboutSettingsPanel", () => {
     expect(screen.getByText(INFO.dataFolder)).toBeInTheDocument();
   });
 
+  it("prints APIWeave once: the card title, not a second logo and name", async () => {
+    const { container } = render(<AboutSettingsPanel />);
+    await screen.findByText(/v1\.0\.0/);
+
+    expect(
+      screen.getByRole("heading", { name: "APIWeave" }),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText("APIWeave")).toHaveLength(1);
+    expect(container.querySelector('img[src="/apiweave.png"]')).toBeNull();
+    // The version line stays: it is the only place the page shows a version.
+    expect(screen.getByText(/v1\.0\.0 · local-first API workflows/)).toBeInTheDocument();
+  });
+
   it("copies the diagnostics block from the card footer", async () => {
     const user = userEvent.setup();
     render(<AboutSettingsPanel />);

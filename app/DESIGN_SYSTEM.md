@@ -277,11 +277,11 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | ------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `Button`     | `atoms/Button.tsx`     | `primary` (filled), `secondary` (raised plate), `ghost` × intent × size (24/28/32/38px). Supports `loading`, `icon`, `fullWidth`, `disabled`. |
 | `IconButton` | `atoms/IconButton.tsx` | Icon-only square (24/30/32/38px), ghost by default, with optional tooltip. Supports `size`, `variant`, `disabled`.         |
-| `Input`      | `atoms/Input.tsx`      | Text field in the well look (`fieldClasses.ts`), with label, helper text and error; `variant="bare"` shows the well only on hover or focus. |
-| `TextArea`   | `atoms/TextArea.tsx`   | Multi-line field in the same look, with optional auto-resize.                                                            |
+| `Input`      | `atoms/Input.tsx`      | Text field in the well look (`fieldClasses.ts`), with label, helper text and error; `variant="bare"` shows the well only on hover or focus and draws no ring (the modal focuses it as it opens). A disabled field keeps its value in secondary ink instead of being dimmed to half. |
+| `TextArea`   | `atoms/TextArea.tsx`   | Multi-line field in the same look, with optional auto-resize. Its own error/helper message carries an id the field points at with `aria-describedby`. |
 | `Select`     | `atoms/Select.tsx`     | Native `<select>` in the field look, for plain form fields.                                                              |
-| `Badge`      | `atoms/Badge.tsx`      | Flat 3px chip: `variant` (default/secondary/outline/ghost/primary/success/error/warning/running/info), `size` (xs/sm/md/lg). |
-| `Toggle`     | `atoms/Toggle.tsx`     | The switch: a checkbox announced as `role="switch"`, drawn as a 36×20 well track with a key thumb.                         |
+| `Badge`      | `atoms/Badge.tsx`      | Flat 3px chip: `variant` (default/secondary/outline/ghost/primary/success/error/warning/running/info), `size` (xs/sm/md/lg). A status tone writes in its hue on a 10% wash of it and clears 4.5:1 there in every theme. |
+| `Toggle`     | `atoms/Toggle.tsx`     | The switch: a checkbox announced as `role="switch"`, drawn as a 36×20 well track with a key thumb. In a `FormField` with an error the track takes the error edge, like a text field. |
 | `Spinner`    | `atoms/Spinner.tsx`    | Indeterminate progress in secondary ink, `size` (xs/sm/md/lg).                                                           |
 | `Skeleton`   | `atoms/Skeleton.tsx`   | Loading placeholder with `variant` (text/circle/rect).                                                                   |
 | `Divider`    | `atoms/Divider.tsx`    | Horizontal/vertical divider line.                                                                                        |
@@ -294,14 +294,14 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | Component             | File                                | Purpose                                                                                                                     |
 | --------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `Panel`               | `molecules/Panel.tsx`               | Panel shell (lit plate, 14px) with `title`, `icon`, `collapsible`, `headerActions`, `children`, `footer`; `header` replaces the whole title row (title optional); `docked` for the shell. |
-| `PanelTabs`           | `molecules/PanelTabs.tsx`           | Tab strip in a well, active tab a key. Props: `tabs: { key, icon, label, badge }[]`, `activeTab`, `onTabChange`.             |
+| `PanelTabs`           | `molecules/PanelTabs.tsx`           | Tab strip in a well, active tab a key. Props: `tabs: { key, icon, label, badge }[]`, `activeTab`, `onTabChange`, `textOnly` (labels only, tighter padding — the right panel's strip at its 280px minimum). |
 | `Segmented`           | `molecules/Segmented.tsx`           | One value out of a few: a well of `aria-pressed` segments. Props: `options`, `value`, `onChange`, `ariaLabel`, `size`, `mono`. |
-| `ButtonSelect`        | `ButtonSelect.tsx`                  | Option menu on Headless UI Listbox: raised trigger, floating list. `buttonClass` adds extras (mono, min width) only.         |
+| `ButtonSelect`        | `ButtonSelect.tsx`                  | Option menu on Headless UI Listbox: opaque raised trigger, floating list. `buttonClass` adds extras (mono, min width) only. `disabled` and `loading` block the list (`loading` swaps the chevron for a spinner and sets `aria-busy`); a truncated option keeps its full name in a native tooltip. |
 | `FormField`           | `molecules/FormField.tsx`           | Reusable form field wrapper with `label`, `hint`, `error`, `required`, `children`. Hands its id and hint/error id to the control it wraps (`FieldControlContext`), so `Input`, `TextArea`, `Select` and `Toggle` are named by the label. With an `error`, the control that took the id also gets `aria-invalid` and the red error edge, whether the error came from the field or the control's own `error` prop (an explicit `aria-invalid` wins, for the edge too). Only the first control registered takes the id (ids stay unique); further controls under one field need their own `aria-label`. |
 | `SettingRow`          | `molecules/SettingRow.tsx`          | A labelled control on one settings row: `title`, `description`, `icon`, `control`, `block`, `disabled`. The caller names the control (`ButtonSelect label`, `Segmented ariaLabel`). A disabled row never dims its text and does not disable `control` for you: pass `disabled` to the control, the only thing that reads as disabled; the row takes a not-allowed cursor. |
 | `SwitchRow`           | `molecules/SwitchRow.tsx`           | A settings row whose control is a `Toggle`; the whole row is the hit target (`onChange` receives the next value). `bare` keeps the old dialog-form look: no row padding, hover or row-click. Disabled dims only the switch: the text keeps full contrast and the row has no hover or row-click. |
 | `RowList`             | `molecules/RowList.tsx`             | Hairline-divided `<ul>` for `ListRow`s inside a `Card flush`; optional `ariaLabel` and an `empty` slot. |
-| `ListRow`             | `molecules/ListRow.tsx`             | 44px list row: leading glyph, title, badges, meta, trailing value, hover/focus-revealed actions. `onSelect` makes the main area a real button (`selected` → `aria-current`); actions stay outside it. |
+| `ListRow`             | `molecules/ListRow.tsx`             | 44px list row: leading glyph, title, badges, meta, trailing value, hover/focus-revealed actions. `onSelect` makes the main area a real button (`selected` → `aria-current`); actions stay outside it, and stay visible while an `ActionMenu` inside them is open. |
 | `KeyValueList`        | `molecules/KeyValueList.tsx`        | Label/value `<dl>`: `inline` (key left, value right) or `stacked`; mono, break-all and a per-row action slot. A missing value renders an en dash. |
 | `Notice`              | `molecules/Notice.tsx`              | Inline message: `error` (always an alert), `warning` or `info` (silent unless `live`), optional title, dismiss button and action. |
 | `FigureStrip`         | `molecules/FigureStrip.tsx`         | Run summaries as 30px tabular figures: 2–4 equal columns (2 under a 560px container query), optional unit, meta and tone. |
@@ -315,7 +315,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `BrowserScreenshot`   | `molecules/BrowserScreenshot.tsx`   | A browser step's screenshot, loaded from the run's artifacts; used by the result pane (`expandable`: opens full size) and the expanded canvas node. |
 | `SearchInput`         | `molecules/SearchInput.tsx`         | Search input with icon and clear button.                                                                                    |
 | `KeyValueEditor`      | `molecules/KeyValueEditor.tsx`      | Key-value pair editor for headers, query params, etc.                                                                       |
-| `StatusBadge`         | `molecules/StatusBadge.tsx`         | Unified status chip for runs, nodes, etc. Plain text, not a live region: the status bar holds the app's only one.            |
+| `StatusBadge`         | `molecules/StatusBadge.tsx`         | Unified status chip for runs, nodes, etc. Plain text, not a live region: the status bar holds the app's only one. Its label clears 4.5:1 on its own 10% wash in every theme. |
 | `SlidePanel`          | `molecules/SlidePanel.tsx`          | Slide-in panel for side content.                                                                                            |
 
 ### Organisms
@@ -326,7 +326,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `TabBar`                | `organisms/TabBar.tsx`                | Workspace tab strip with scroll overflow, context menu, close buttons.                 |
 | `KeyboardShortcutsHelp` | `organisms/KeyboardShortcutsHelp.tsx` | Modal displaying all keyboard shortcuts. Uses DaisyUI `kbd` elements.                  |
 | `AboutDialog`           | `organisms/AboutDialog.tsx`           | Modal shell around `AboutContent`; opened from the sidebar footer's version entry and the command palette. |
-| `AboutContent`          | `organisms/AboutContent.tsx`          | The app's self-description (versions, platform, data folder, links, credits), shared by the dialog and Settings › About. |
+| `AboutContent`          | `organisms/AboutContent.tsx`          | The app's self-description (versions, platform, data folder, links, credits), shared by the dialog and Settings › About. `showHeader` (default true) hides the logo and name for the settings card, which already carries the title; the version line stays. |
 | `AboutSettingsPanel`    | `organisms/AboutSettingsPanel.tsx`    | Settings › About card: `AboutContent` plus Copy diagnostics.                            |
 
 ### Layout
@@ -341,7 +341,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `SidebarHeader`  | `layout/SidebarHeader.tsx`  | Sidebar section head: workspace switcher, create/import actions, search. |
 | `SidebarFooter`  | `layout/SidebarFooter.tsx`  | Sidebar foot: version entry → About, Tutorials, theme menu, git account, git sync; one icon column in the rail. |
 | `StatusBar`      | `layout/StatusBar.tsx`      | Display-only float, bottom centre of the main column: run state (the live region) and, on the canvas only, save state ("Saving…" / "Save failed" / "Unsaved changes" / "Saved"). |
-| `PageColumn`     | `layout/PageColumn.tsx`     | Every page route's layout: one `--aw-top-row` drag row (`head`), then a centred 1160px column or 880px with `size="narrow"` (`fill` for pages that manage their own scroll). |
+| `PageColumn`     | `layout/PageColumn.tsx`     | Every page route's layout: one `--aw-top-row` drag row (`head`), then a centred 1160px column or 880px with `size="narrow"` (`fill` for pages that manage their own scroll; its 64px status-bar clearance goes inside those scrollers, so content reaches the window floor). |
 | `PageTitle`      | `layout/PageTitle.tsx`      | A page's title block (icon, 22px semibold title, subtitle, `meta` line, actions) inside `PageColumn`, under the drag row. |
 | `PageRouteFrame` | `layout/PageRouteFrame.tsx` | The opaque surface a page route paints over the kept-mounted canvas; mounts `AsciiField` behind it and a drag-surface lazy fallback. |
 | `TitleBar`       | `layout/TitleBar.tsx`       | Standalone drag bar for routes outside the shell (404, setup); stands down while the shell owns the chrome (`shellOwnsChrome`). |

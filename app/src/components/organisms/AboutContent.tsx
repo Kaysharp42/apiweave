@@ -52,18 +52,28 @@ function InfoRow({
   );
 }
 
-function AboutHeader({ version }: { readonly version: string | null }) {
+function AboutHeader({
+  version,
+  showIdentity,
+}: {
+  readonly version: string | null;
+  readonly showIdentity: boolean;
+}) {
   return (
     <div className="flex items-center gap-4">
-      <img
-        src="/apiweave.png"
-        alt=""
-        className="h-12 w-12 rounded-(--aw-radius-md) object-cover"
-      />
+      {showIdentity && (
+        <img
+          src="/apiweave.png"
+          alt=""
+          className="h-12 w-12 rounded-(--aw-radius-md) object-cover"
+        />
+      )}
       <div className="min-w-0">
-        <p className="text-heading font-semibold tracking-[-0.01em] text-text-primary">
-          APIWeave
-        </p>
+        {showIdentity && (
+          <p className="text-heading font-semibold tracking-[-0.01em] text-text-primary">
+            APIWeave
+          </p>
+        )}
         <p className="text-xs text-text-secondary">
           {version === null ? "…" : `v${version}`} · local-first API workflows
         </p>
@@ -207,10 +217,14 @@ export function AboutContent({
   loadError,
   copied,
   onCopy,
+  showHeader = true,
 }: AboutContentProps) {
   return (
     <div className="space-y-5 text-body text-text-secondary">
-      <AboutHeader version={info?.version ?? null} />
+      <AboutHeader
+        version={info?.version ?? null}
+        showIdentity={showHeader}
+      />
       <AboutBody
         info={info}
         loadError={loadError}

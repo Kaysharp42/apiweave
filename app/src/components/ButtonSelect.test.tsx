@@ -88,4 +88,45 @@ describe("ButtonSelect", () => {
 
     expect(screen.getByRole("button", { name: "Pick one" })).toBeInTheDocument();
   });
+
+  it("does not open when disabled, and says so to assistive technology", async () => {
+    const user = userEvent.setup();
+    render(<ButtonSelect options={OPTIONS} value="" disabled />);
+
+    const trigger = screen.getByRole("button", { name: "No environment" });
+    expect(trigger).toBeDisabled();
+    await user.click(trigger);
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("reports a choice being applied instead of swapping the label for a spinner", () => {
+    const { container } = render(
+      <ButtonSelect options={OPTIONS} value="env-dev" label="Project" loading />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Project: Development" });
+    expect(trigger).toHaveAttribute("aria-busy", "true");
+    expect(trigger).toBeDisabled();
+    // The label is still the button's content; only the chevron makes way.
+    expect(screen.getByText("Development")).toBeInTheDocument();
+    expect(container.querySelector(".animate-spin")).not.toBeNull();
+  });
+
+  it("keeps a truncated option's full value in a native tooltip", async () => {
+    const user = userEvent.setup();
+    const longName = "A project name far too long for a 280px side panel";
+    render(
+      <ButtonSelect
+        options={[{ value: "p1", label: longName }]}
+        value=""
+        label="Project"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Project:/ }));
+    expect(screen.getByRole("option", { name: longName })).toBeInTheDocument();
+    // The truncating span carries the full value as the browser tooltip.
+    expect(screen.getByTitle(longName)).toHaveTextContent(longName);
+  });
 });

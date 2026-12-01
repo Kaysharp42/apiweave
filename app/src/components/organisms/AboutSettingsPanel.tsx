@@ -55,6 +55,7 @@ export function AboutSettingsPanel() {
           loadError={null}
           copied={copied}
           onCopy={copy}
+          showHeader={false}
         />
       )}
     </Card>

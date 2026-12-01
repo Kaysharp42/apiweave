@@ -12,7 +12,9 @@ import type { StatusBadgeProps } from "../../types";
 
 /**
  * A status chip — the visible text is the badge's name. Deliberately not a
- * live region: the floating status bar holds the app's only one.
+ * live region: the floating status bar holds the app's only one. Each tone
+ * draws its label in its status ink on a 10% wash of that ink; the palette
+ * holds the pair at 4.5:1 in every theme (`theme-contrast.test.ts`).
  */
 export function StatusBadge({
   status = "idle",

@@ -177,6 +177,33 @@ describe("accent text on its own tint", () => {
   }
 });
 
+describe("status ink on its own tint", () => {
+  // Badge and StatusBadge draw `text-status-*` on `bg-status-*/10`: a status
+  // chip's label is text, so that pair is held to the text floor in every
+  // theme and on every surface a chip can sit on — including the hover step
+  // (a row under the pointer) and the page ground (the tutorial's own badge),
+  // where axe caught "Ready" and "Connected" failing in light.
+  const ROLES = ["success", "error", "warning", "running", "info"] as const;
+
+  for (const theme of THEMES) {
+    describe(theme, () => {
+      for (const role of ROLES) {
+        for (const surface of SURFACES) {
+          it(`${role} on a 10% ${role} wash over ${surface.what} clears 4.5:1`, () => {
+            const ink = tokenColor(`aw-status-${role}`, theme);
+            const ground = over({ ...ink, a: 0.1 }, tokenColor(surface.token, theme));
+            const ratio = contrast(ink, ground);
+            expect(
+              ratio,
+              `--aw-status-${role} on its own wash over --${surface.token} is ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(4.5);
+          });
+        }
+      }
+    });
+  }
+});
+
 describe("primary fill", () => {
   // Button and IconButton `primary` share one pair: --aw-primary fill with
   // --aw-on-primary foreground, and --aw-primary-hover for the hover fill.

@@ -37,6 +37,15 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
       rest["aria-invalid"],
       invalid || Boolean(error),
     );
+    // The field's own message and the FormField hint are both part of the
+    // control's description: an `error` used to replace the hint instead of
+    // joining it, so the hint went unannounced.
+    const descriptionIds = [
+      error ? `${id}-error` : helperText ? `${id}-helper` : null,
+      describedBy ?? null,
+    ]
+      .filter(Boolean)
+      .join(" ");
 
     return (
       <div className="flex flex-col w-full">
@@ -57,13 +66,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             .filter(Boolean)
             .join(" ")}
           aria-invalid={showsInvalid ? true : undefined}
-          aria-describedby={
-            error
-              ? `${id}-error`
-              : helperText
-                ? `${id}-helper`
-                : describedBy
-          }
+          aria-describedby={descriptionIds || undefined}
           {...rest}
         />
         {error && (

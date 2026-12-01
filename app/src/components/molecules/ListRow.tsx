@@ -63,7 +63,11 @@ export function ListRow({
 }: ListRowProps) {
   const actionsFade =
     onSelect !== undefined && !selected
-      ? "opacity-0 transition-opacity duration-chrome-fast ease-chrome group-hover:opacity-100 group-focus-within:opacity-100 motion-reduce:transition-none"
+      ? // `focus-within` covers the row's own controls. A menu inside them
+        // portals its list to the body and moves focus there, so the row loses
+        // focus and the actions would fade out from under the open trigger;
+        // Headless UI marks that trigger `data-open` while its list is up.
+        "opacity-0 transition-opacity duration-chrome-fast ease-chrome group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-open]]:opacity-100 motion-reduce:transition-none"
       : "";
 
   const main = onSelect !== undefined ? (

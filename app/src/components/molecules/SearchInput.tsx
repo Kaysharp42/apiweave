@@ -47,7 +47,9 @@ export function SearchInput({
           "bg-surface-raised dark:bg-surface-dark-raised",
           "text-text-primary dark:text-text-primary-dark",
           "placeholder:text-text-muted dark:placeholder:text-text-muted-dark",
-          "focus:border-primary focus:outline-hidden dark:focus:border-primary-light",
+          // No `focus:outline-hidden` here: it sets `--tw-outline-style: none`,
+          // which `outline-2` reads, so the keyboard ring computed to nothing.
+          "focus:border-primary dark:focus:border-primary-light",
           "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
         ].join(" ")}
         {...rest}

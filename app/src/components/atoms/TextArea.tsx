@@ -63,6 +63,14 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     );
     const ref = useRef<HTMLTextAreaElement>(null);
     useImperativeHandle(forwardedRef, () => ref.current!, []);
+    // Same contract as Input: the control's own message has an id, and a
+    // FormField hint stays in the description beside it.
+    const descriptionIds = [
+      error ? `${id}-error` : helperText ? `${id}-helper` : null,
+      describedBy ?? null,
+    ]
+      .filter(Boolean)
+      .join(" ");
 
     useEffect(() => {
       if (autoResize && ref.current) {
@@ -90,12 +98,18 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
             className,
           )}
           aria-invalid={showsInvalid ? true : undefined}
-          aria-describedby={describedBy}
+          aria-describedby={descriptionIds || undefined}
           {...rest}
         />
-        {error && <span className={FIELD_ERROR_TEXT_CLASS}>{error}</span>}
+        {error && (
+          <span className={FIELD_ERROR_TEXT_CLASS} id={`${id}-error`}>
+            {error}
+          </span>
+        )}
         {!error && helperText && (
-          <span className={FIELD_HINT_CLASS}>{helperText}</span>
+          <span className={FIELD_HINT_CLASS} id={`${id}-helper`}>
+            {helperText}
+          </span>
         )}
       </div>
     );

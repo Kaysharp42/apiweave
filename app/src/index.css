@@ -104,13 +104,13 @@
   --color-base-200: #ffffff;
   --color-base-300: #ecece8;
   --color-base-content: #17181a;
-  --color-info: #0b6fa4;
+  --color-info: #0a6494;
   --color-info-content: #ffffff;
-  --color-success: #16803c;
+  --color-success: #136d33;
   --color-success-content: #ffffff;
-  --color-warning: #8a5a00;
+  --color-warning: #835600;
   --color-warning-content: #ffffff;
-  --color-error: #c42b33;
+  --color-error: #b2272e;
   --color-error-content: #ffffff;
   --radius-selector: 10px;
   --radius-field: 6px;
