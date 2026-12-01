@@ -47,19 +47,21 @@ describe("useHydration", () => {
   it("re-hydrates on content change but not on rev-only echoes", () => {
     const setNodes = vi.fn();
     const setEdges = vi.fn();
-    const { rerender } = renderHook(
+    const { rerender, result } = renderHook(
       ({ workflow }) => useHydration({ workflow, nodes: [], edges: [], setNodes, setEdges }),
       { initialProps: { workflow: makeWorkflow() } },
     );
 
     // initial hydration
     expect(setNodes).toHaveBeenCalledTimes(1);
+    expect(result.current.hydrationVersion).toBe(1);
 
     // save echo: only rev/updatedAt bumped, new object identity -> no re-hydrate
     rerender({
       workflow: makeWorkflow({ rev: 2, updatedAt: "2026-01-02T00:00:00.000Z" }),
     });
     expect(setNodes).toHaveBeenCalledTimes(1);
+    expect(result.current.hydrationVersion).toBe(1);
 
     // genuine content change -> re-hydrate
     rerender({
@@ -71,6 +73,9 @@ describe("useHydration", () => {
       }),
     });
     expect(setNodes).toHaveBeenCalledTimes(2);
+    // The canvas got a new graph; consumers reset their baseline on this, so
+    // the replacement is never read as an edit.
+    expect(result.current.hydrationVersion).toBe(2);
   });
 
   it("keeps the displayed run on nodes that survive a re-hydration", () => {

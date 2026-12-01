@@ -19,6 +19,24 @@ interface Snapshot {
   vars: Record<string, unknown> | null;
 }
 
+/** A snapshot holding nothing yet: the canvas has not shown a workflow. */
+function isUnset(snapshot: Snapshot): boolean {
+  return (
+    snapshot.nodes === null &&
+    snapshot.edges === null &&
+    snapshot.vars === null
+  );
+}
+
+/** The same content, by the signatures a save writes. */
+function isSameSnapshot(left: Snapshot, right: Snapshot): boolean {
+  return (
+    left.nodes === right.nodes &&
+    left.edges === right.edges &&
+    left.vars === right.vars
+  );
+}
+
 // Stable numeric id per node `config` object, by reference. Config edits
 // always replace the object, so its id answers "did the stored config change?"
 // without walking it on every drag frame.
@@ -57,6 +75,12 @@ export default function useAutoSave({
     edges: null,
     vars: null,
   });
+  /**
+   * The signature the previous tracked render showed. Compared with the current
+   * one to tell an edit from a render that only changed a dependency, so a save
+   * landing (or auto-save being suspended) is never mistaken for one.
+   */
+  const previousSnapshotRef = useRef<Snapshot | null>(null);
 
   // Signatures cover exactly what a save writes (`canvasToWorkflow`), and
   // nothing the canvas derives for display — branch counts, run status, edge
@@ -132,19 +156,18 @@ export default function useAutoSave({
   };
 
   useEffect(() => {
-    // The reset is for live snapshots that replace the canvas (e.g. MCP writes).
-    // On the very first mount lastSnapshot is null and will be initialized by
-    // the autosave effect once hydration completes — overwriting null with the
-    // pre-hydration empty snapshot would make the first real hydration look
-    // like a dirty edit and fire an immediate autosave.
-    if (
-      lastSnapshotRef.current.nodes === null &&
-      lastSnapshotRef.current.edges === null &&
-      lastSnapshotRef.current.vars === null
-    ) {
-      return;
-    }
+    // The reset is for snapshots the canvas adopts from the server — live
+    // updates (e.g. MCP writes) and re-hydrations. On the very first mount
+    // lastSnapshot is null and will be initialized by the autosave effect once
+    // hydration completes — overwriting null with the pre-hydration empty
+    // snapshot would make the first real hydration look like a dirty edit and
+    // fire an immediate autosave.
+    if (isUnset(lastSnapshotRef.current)) return;
     lastSnapshotRef.current = currentSnapshotRef.current;
+    // A snapshot that replaces the canvas is not an edit: the next comparison
+    // must start from the graph it put on screen, or applying it would mark the
+    // tab dirty over content that came from the server.
+    previousSnapshotRef.current = currentSnapshotRef.current;
   }, [resetSnapshotKey]);
 
   /**
@@ -175,38 +198,35 @@ export default function useAutoSave({
       timerRef.current = null;
     }
 
-    if (!autoSaveEnabled || !workflowId || !isHydrated) return;
+    if (!workflowId || !isHydrated) return;
 
-    const lastSnapshot = lastSnapshotRef.current;
+    const current = currentSnapshotRef.current;
+    const previous = previousSnapshotRef.current;
+    previousSnapshotRef.current = current;
 
-    if (
-      lastSnapshot.nodes === null &&
-      lastSnapshot.edges === null &&
-      lastSnapshot.vars === null
-    ) {
-      lastSnapshotRef.current = {
-        nodes: nodesSig,
-        edges: edgesSig,
-        vars: workflowVariables,
-      };
+    if (previous === null || isUnset(lastSnapshotRef.current)) {
+      // The first snapshot the canvas shows is the baseline, not an edit: the
+      // seed graph it replaced was never a saved workflow.
+      lastSnapshotRef.current = current;
       return;
     }
 
-    if (
-      lastSnapshot.nodes === nodesSig &&
-      lastSnapshot.edges === edgesSig &&
-      lastSnapshot.vars === workflowVariables
-    ) {
+    // An edit is an edit whether or not auto-save will write it. The tab's
+    // unsaved flag drives the tab's dirty dot, the window title and the status
+    // bar; all three would state something false if the mark waited for
+    // auto-save to be on. Auto-save off only means the debounced save below is
+    // not scheduled.
+    if (!isSameSnapshot(previous, current)) {
+      useTabStore.getState().markDirty(workflowId);
+    }
+
+    if (!autoSaveEnabled) return;
+
+    if (isSameSnapshot(lastSnapshotRef.current, current)) {
       return;
     }
 
-    useTabStore.getState().markDirty(workflowId);
-
-    pendingSnapshotRef.current = {
-      nodes: nodesSig,
-      edges: edgesSig,
-      vars: workflowVariables,
-    };
+    pendingSnapshotRef.current = current;
     timerRef.current = setTimeout(() => void flush(), 700);
   }, [
     nodesSig,

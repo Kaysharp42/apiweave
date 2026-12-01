@@ -183,7 +183,7 @@ Deviations from the spec, all deliberate:
 - **The page title is not in the drag row.** `PageColumn`'s row stays at `--aw-top-row` to line up with the sidebar head; `PageTitle` sits in the column below it.
 - **Global nav is Workflows, Projects, Agents, Settings.** The spec's list also named workspace, environments and runs. The workspace switcher sits in the expanded sidebar's section head, environments live under Settings (which opens on them), and runs stay on the canvas.
 
-In progress at the end of Phase 3 (not yet committed): a fix in `useAutoSave` that makes a tab's dirty tracking independent of the autosave setting, so the status bar's "Unsaved changes" is right with autosave off too.
+Fixed at the end of Phase 3: `useAutoSave` marks a tab dirty on any edit whatever the autosave setting (it used to return before `markDirty` when autosave was off, so the status bar said "Saved" over unsaved work). Autosave off now only skips the debounced write; re-hydration bumps `hydrationVersion` into `resetSnapshotKey` so it is never an edit. Turning autosave back on lets the existing debounce write edits made while it was off.
 
 Open follow-ups (from the Phase 3 reviews; none blocks Phase 1b):
 

@@ -565,6 +565,7 @@ function WorkflowCanvas({
   // from the tab; it wins over the saved workflow until a save clears it.
   const {
     isHydrated,
+    hydrationVersion,
     hydratedBaselineRef,
     setHydratedBaseline,
     canvasMatchesBaseline,
@@ -1834,7 +1835,10 @@ function WorkflowCanvas({
     nodes,
     edges,
     workflowVariables,
-    resetSnapshotKey: hydrationVersionRef.current,
+    // Every graph the server puts on the canvas is a new baseline, not an
+    // edit: `showWorkflow`'s live snapshots and useHydration's re-hydrations
+    // (a renamed workflow, a reload) both replace it.
+    resetSnapshotKey: hydrationVersionRef.current + hydrationVersion,
     saveWorkflow,
   });
 

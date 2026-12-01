@@ -74,6 +74,12 @@ interface UseHydrationParams {
 
 interface UseHydrationReturn {
   isHydrated: boolean;
+  /**
+   * Bumped every time a workflow's graph is put on the canvas. A consumer that
+   * tells an edit from a replacement (the auto-save baseline) resets on it:
+   * hydration is the server's content arriving, never the user's edit.
+   */
+  hydrationVersion: number;
   hydratedBaselineRef: React.MutableRefObject<HydratedBaseline | null>;
   /**
    * Record the graph just handed to `setNodes`/`setEdges` as the baseline.
@@ -99,6 +105,7 @@ export function useHydration({
   setEdges,
 }: UseHydrationParams): UseHydrationReturn {
   const [isHydrated, setIsHydrated] = useState(false);
+  const [hydrationVersion, setHydrationVersion] = useState(0);
   const hydratedBaselineRef = useRef<HydratedBaseline | null>(null);
   const lastContentSigRef = useRef<string | null>(null);
   const canvasBehindBaselineRef = useRef(false);
@@ -151,6 +158,7 @@ export function useHydration({
     );
     setEdges(loadedEdges);
     setIsHydrated(true);
+    setHydrationVersion((version) => version + 1);
     setHydratedBaseline({
       nodeCount: loadedNodes.length,
       edgeCount: loadedEdges.length,
@@ -172,6 +180,7 @@ export function useHydration({
 
   return {
     isHydrated,
+    hydrationVersion,
     hydratedBaselineRef,
     setHydratedBaseline,
     canvasMatchesBaseline,
