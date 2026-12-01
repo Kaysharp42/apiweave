@@ -159,7 +159,7 @@ The palette lives in **DESIGN.md** (front matter and §2): near-black cool surfa
 
 - **UI**: DM Sans Variable (`font-sans`, optical size pinned to 14) — all body text, labels, headings, inputs
 - **Code**: JetBrains Mono (`font-mono`) — code blocks, JSON, URLs
-- **Size floor**: 11px. `text-2xs` (11px) → `text-xs` (12px) → `text-sm` (14px) → `text-base` (16px). An arbitrary `text-[Npx]` fails lint. See DESIGN.md §3.
+- **Type scale**: six steps, 11px floor — `text-2xs` (11) → `text-xs` (12) → `text-body` (13) → `text-heading` (15) → `text-title` (22) → `text-figure` (30). Tailwind's own `text-sm`/`text-lg`/… are cleared, and they and any arbitrary `text-[Npx]` fail lint. See DESIGN.md §3.
 
 ### Button System
 

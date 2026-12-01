@@ -66,10 +66,10 @@ layout:
 
 > **Migration status.** The look below is being rolled out in layers. Landed:
 > palette and theme values, fonts, chrome motion, radius tokens, the canvas
-> accent swap. In progress: primitives (§5), the shell (§5 Navigation), the
-> type-scale move to a 13px body (§3). Where this document and the code
-> disagree on those three, the code is mid-migration and this document is the
-> target.
+> accent swap, the type scale (§3) and the primitives (§4–§5). In progress:
+> the shell (§5 Navigation) and the pages and long tail that still hand-roll
+> their own chrome. Where this document and the code disagree on those, the
+> code is mid-migration and this document is the target.
 
 ## 1. Overview
 
@@ -208,26 +208,26 @@ bold or italic.
 Both are bundled through Vite and served from `app://local`; the app makes no
 third-party font request.
 
-### Size scale (target)
+### Size scale
 
-| Step | Size | Use |
-|---|---|---|
-| Micro | 11px | Keyboard hints, chips, node metrics, crumbs. The floor |
-| Meta | 12px | Labels, secondary rows, field labels |
-| Body | 13px | Body text, controls, table content |
-| Heading | 15px | Panel and card headings |
-| Title | 22px | Page titles |
-| Figure | 30px | Large numerals (run totals, timings) |
+| Step | Size | Utility | Use |
+|---|---|---|---|
+| Micro | 11px | `text-2xs` | Keyboard hints, chips, node metrics, crumbs. The floor |
+| Meta | 12px | `text-xs` | Labels, secondary rows, field labels, tabs |
+| Body | 13px | `text-body` | Body text, controls, table content |
+| Heading | 15px | `text-heading` | Panel, card and dialog headings |
+| Title | 22px | `text-title` | Page titles |
+| Figure | 30px | `text-figure` | Large numerals (run totals, timings) |
 
 Weights: 400 body, 500 labels and controls, 600 headings and titles.
 Tracking is `0` or slightly negative on titles (−0.01em); **never positive,
 never uppercase.** Numbers that change or align — durations, counts, sizes,
 status codes — use `tabular-nums`.
 
-**Currently enforced** (until the primitives phase moves the body to 13px):
-`text-2xs` 11px, `text-xs` 12px, `text-sm` 14px, `text-base` 16px. An arbitrary
-`text-[Npx]` is an ESLint error (`app/eslint.config.cjs`); the 13/15/22/30
-steps arrive as named tokens, not arbitrary values.
+**Enforced.** These six are the whole scale: `index.css` clears Tailwind's own
+steps (`--text-*: initial`), so `text-sm`, `text-lg` and the rest render
+nothing, and ESLint (`app/eslint.config.cjs`) rejects them as well as any
+arbitrary `text-[Npx]`. Body text inherits 13px / 1.45 from `body`.
 
 ### Named Rules
 
@@ -253,11 +253,21 @@ There is no backdrop blur anywhere in the app.
   1px border on panels.
 - **Well** (`--aw-well` fill + `--aw-inset` edge, `shadow-inset`): the
   recessed track behind segmented controls, tab strips and switches.
-- **Lifted control** (`--aw-shadow-overlay`): the small shadow a button takes
-  under the pointer. Not a floating surface.
-- **Float** (`--aw-shadow-float`; `--aw-shadow-modal` and
-  `--aw-shadow-popover` alias it): menus, popovers, dialogs, toasts. One
-  shadow for everything that floats — elevation is binary.
+- **Raised control** (`--aw-btn` + `--aw-shadow-btn`, `bg-btn shadow-btn`):
+  a secondary button's plate and a select trigger; hover steps to
+  `--aw-btn-hover`. In dark the fill carries a faint top-lit gradient.
+- **Key** (`--aw-key` + `--aw-shadow-key`, `bg-key shadow-key`): the raised
+  thing that sits in a well — the selected segment, the active tab, a switch
+  thumb.
+- **Primary highlight** (`--aw-shadow-primary`): the inset top highlight on a
+  filled button.
+- **Glint** (`--aw-glint`, `bg-glint`): the faint wash under a ghost control.
+- **Float** (`--aw-surface-float` fill + `--aw-shadow-float`;
+  `--aw-shadow-modal` and `--aw-shadow-popover` alias the shadow): menus,
+  popovers, dialogs, slide-overs, tooltips, toasts. Opaque — white in light,
+  the overlay step in dark — with no border. One material for everything
+  that floats — elevation is binary. A row under the pointer inside a float
+  or a list steps up with `bg-surface-hover` (the tint at 8%).
 
 ### Node Layer Vocabulary
 
@@ -283,12 +293,15 @@ Four values; nothing else.
 
 ### Buttons
 
-- **Shape:** 6px radius, 32px default height, 13px/500 label, 8px icon gap.
-- **Primary:** accent fill, on-accent label, an inset top highlight. Hover
-  lightens (`--aw-primary-hover`) and lifts (`--aw-shadow-overlay`).
-- **Secondary:** a lit plate — panel fill with `--aw-lit` — ink label. Hover
-  steps to the overlay surface.
-- **Ghost:** no fill or edge; secondary-ink label; overlay fill on hover.
+- **Shape:** 6px radius, 32px default height (24/28/32/38), 13px/500 label,
+  8px icon gap. Three variants — primary, secondary, ghost — each with an
+  intent (default, muted, success, error, warning, info).
+- **Primary:** the intent's colour filled, an inset top highlight
+  (`--aw-shadow-primary`). Hover lightens (`--aw-primary-hover`).
+- **Secondary:** a raised plate (`bg-btn shadow-btn`), ink label (the
+  intent's colour for a status intent). Hover steps to `--aw-btn-hover`.
+- **Ghost:** no fill or edge; secondary-ink label; glint wash on hover.
+- **Icon button:** a 30px square (24/30/32/38), ghost by default.
 - **States:** focus-visible is a 2px accent outline at 2px offset (neutral on
   the canvas). Disabled 50% opacity. Loading swaps the icon for a spinner and
   keeps the width.
@@ -298,27 +311,40 @@ Four values; nothing else.
 ### Inputs & Fields
 
 - 32px height, 6px radius, well fill (`--aw-well`) with `--aw-inset` edge,
-  13px text. Focus: accent outline. Error: error-coloured edge and a 12px
-  message below. Placeholder: muted ink.
+  no border, 13px text. Focus: accent outline. Error: error-coloured edge
+  and a 12px message below. Placeholder: muted ink. Labels are 12px/500 in
+  secondary ink above the field. Input, TextArea and the native Select share
+  one class list (`atoms/fieldClasses.ts`).
 
 ### Switches, segmented controls, selects
 
-- **Switch:** 36×20 track in a well, 16px thumb; on = accent track with an
-  on-accent thumb. Always paired with a text label; the whole row is the hit
-  target.
-- **Segmented control:** a well containing 6px-radius segments; the selected
-  segment is a lit plate with ink text, the rest secondary ink.
-- **Select / option menu:** a secondary-button trigger with a chevron; the
-  list is a floating menu (10px radius, float shadow), full keyboard support
-  (arrows, Home/End, type-ahead, Esc returns focus).
+- **Switch** (`Toggle`): 36×20 track in a well, 16px key thumb; on = accent
+  track with an on-accent thumb carrying a check. A real checkbox underneath,
+  announced as `role="switch"`. Always paired with a text label; the whole
+  row is the hit target.
+- **Segmented control** (`Segmented`): a 6px well holding 3px-radius
+  segments; the selected segment is a key with ink text, the rest secondary
+  ink; each is a toggle button (`aria-pressed`) in a named group. Use it
+  wherever a few buttons choose one value.
+- **Select / option menu** (`ButtonSelect`): a secondary-button trigger with
+  a chevron that turns over when open; the list is a floating menu (10px
+  radius, float material, 32px rows, an accent dot on the chosen row), full
+  keyboard support (arrows, Home/End, type-ahead, Esc returns focus). A
+  native `Select` remains for plain form fields, in the field look.
 
 ### Cards and panels
 
 - Panel fill (`--aw-surface-raised`), lit edge, 10px (card) or 14px (panel)
-  radius, 16px padding, 16px gap between cards. No resting shadow.
-- Header: 15px/600 title, optional meta line, right-aligned actions.
-- Collapsible cards animate height with the slow duration and keep their
-  content mounted.
+  radius, 16px padding, 16px gap between cards. No resting shadow, no border.
+  A panel docked into the shell (`Panel docked`) is square and unlit.
+- Header: 15px/600 title, optional meta line, right-aligned actions. No
+  header band.
+- Collapsible cards turn their chevron over on the normal duration; the body
+  unmounts when collapsed.
+- **Tabs** (`PanelTabs`): a 10px well strip; the active tab is a key with
+  ink text and an accent icon; roving tabindex, arrow keys and Home/End.
+- **Badges**: flat 3px chips, 11px semibold with tabular figures, no border
+  and no uppercase; a status badge washes in its hue at 10% and writes in it.
 
 ### Navigation (target shell)
 
@@ -332,7 +358,7 @@ Four values; nothing else.
   autosave (700ms) and Ctrl+S are unchanged.
 - **Floating status bar:** bottom-centre, float shadow, shows run state and
   save state. Display-only — it never stages changes.
-- **Toasts:** bottom-right, float shadow, stack of at most four.
+- **Toasts:** bottom-right, float material, stack of at most four.
 - **Page routes** (settings, run history, workspace pages) centre their content
   in a 1160px column. **The canvas is always full-bleed.**
 

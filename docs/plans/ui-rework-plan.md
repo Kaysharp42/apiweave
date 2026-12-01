@@ -2,7 +2,7 @@
 
 > **Branch:** `Kaysharp42/UI-rework` (app). Website work happens in the private
 > `apiweave-cloud` repo, on a fresh branch off its `origin/main`.
-> **Last updated:** 2026-11-30, end of Phase 1.
+> **Last updated:** 2026-12-01, end of Phase 2.
 > **Research reports:** [`docs/plans/ui-rework/`](ui-rework/) (index below).
 
 This is the handoff document. Everything needed to continue on another machine
@@ -68,9 +68,9 @@ Open decisions (ask the owner when you reach them):
 | R | Research: OpenMouse app + website, APIWeave app + website, impact analysis | ✅ done — reports 01–06 |
 | 0 | Doctrine: `DESIGN.md`, `PRODUCT.md`, `app/DESIGN_SYSTEM.md`, `apiweave-context.md`, guard tests | ✅ done |
 | 1 | Tokens + fonts (values only, no component edits) | ✅ done |
-| 1b | Themes ×7 + pre-paint theme init | ⏭ next-but-one (can run before or after Phase 2) |
-| 2 | Core primitives (~25 components) + 13px type scale | ⏭ **next** |
-| 3 | Shell: 248/68 sidebar, no top bar, floating status bar, toasts, ASCII field | ☐ |
+| 1b | Themes ×7 + pre-paint theme init | ⏭ next-but-one (can run before or after Phase 3) |
+| 2 | Core primitives (~25 components) + 13px type scale | ✅ done |
+| 3 | Shell: 248/68 sidebar, no top bar, floating status bar, toasts, ASCII field | ⏭ **next** |
 | 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ☐ |
 | 5 | Optional: node layer materials (owner decision) | ☐ |
 | W1–W3 | Website rework | ☐ |
@@ -86,6 +86,18 @@ Open decisions (ask the owner when you reach them):
 - `app/package.json` — removed the dead `capture:*` scripts (pointed at `app/tools/marketing-capture/`, deleted in `7749e393`).
 - Tests: `status-hue.test.ts` (+ canvas selection is neutral, canvas swaps the accent), `node-layer-contrast.test.ts` (selection uses `--aw-select`), `theme-contrast.test.ts` (+ accent text on 10/15/20% accent washes).
 - Verified: `npm test` (440 files green), `typecheck`, `lint`, `build:app`, Playwright `accessibility.spec.ts` + `node-canvas-visual.spec.ts` (15/15).
+
+### What Phase 2 changed
+
+- **Type scale** (`index.css` `@theme`): `--text-*: initial` clears Tailwind's steps; the scale is `text-2xs` 11 / `text-xs` 12 / `text-body` 13 / `text-heading` 15 / `text-title` 22 / `text-figure` 30. Every old `text-sm/base/lg/xl/2xl/3xl` was moved to its role; `body` is 13px / 1.45. ESLint (`eslint.config.cjs`) rejects the cleared steps and arbitrary sizes.
+- **New tokens** (`base.css`, both themes): `--aw-btn`/`-hover`, `--aw-shadow-btn`, `--aw-shadow-primary`, `--aw-key`, `--aw-shadow-key`, `--aw-glint`, `--aw-surface-float(-rgb)`, `--aw-dur-chrome-*`. Utilities: `bg-btn`, `bg-btn-hover`, `bg-key` (`@utility`, because they are `background` shorthands), `shadow-btn/-key/-primary`, `bg-well`, `bg-glint`, `bg-surface-float`, `bg-surface-hover` (tint 8%), `duration-chrome-*`, `ease-chrome`.
+- **Bug fixed on the way:** `duration-(--aw-transition-fast)` put a curve inside `transition-duration` (invalid, so 0s) — those transitions never ran. Now `duration-chrome-fast ease-chrome`.
+- **Primitives:** Button (`primary`/`secondary`/`ghost`; `outline` and `neutral` folded into `secondary`), IconButton (30px default; `outline` removed), Input/TextArea/Select (`atoms/fieldClasses.ts`), Toggle (switch; `role="switch"`, `variant`/`size` removed), new `Segmented` molecule (replaces six button groups), ButtonSelect (owns the option-menu look; `buttonClass` is extras only), Card, Panel (`docked` prop), PanelTabs (well strip), Modal, SlidePanel, Tooltip, ContextMenu, CanvasNodeContextMenu, every Headless UI menu/popover, ConfirmDialog, PromptDialog, CommandPalette, Badge (`running` variant added), StatusBadge, Spinner (Loader2), EmptyState, sonner Toaster (styled through its CSS variables; `visibleToasts={4}`).
+- **Removed:** `utils/iconButtonStyles.ts` (dead), daisyUI `label`/`toggle`/`select`/`loading` from the include list, `uppercase` and positive tracking in the chrome.
+- **Left for Phase 5 (node layer):** uppercase/tracking in `nodes/NoteNode.tsx` and `atoms/flow/StreamOutputHandle.tsx`. Node title sizes moved with the scale (BaseNode 16→15px, NoteNode 14→13px); `BrowserNode`'s "needs secret" chip follows the Badge atom.
+- **Tests:** Toggle queries are `role="switch"` (unit + `e2e/git-sync-status.spec.ts`); `Toast.test.tsx` covers the float variables; `theme-contrast.test.ts` sweeps the float surface.
+- **Known, unchanged:** light status labels on their own 10% wash measure 3.7–5.2:1 — the same wash the old badges used, and above the 3:1 status-label floor in `theme-contrast.test.ts`.
+- Verified: `npm test` (439 files green), `typecheck`, `lint`, `build:app`, Playwright `accessibility.spec.ts` + `node-canvas-visual.spec.ts` (15/15).
 
 ## 5. Invariants & hazards (do not break)
 
@@ -112,23 +124,18 @@ Every phase must leave the app fully working and green: from `app/` run
 `npx playwright test e2e/accessibility.spec.ts e2e/node-canvas-visual.spec.ts`;
 then `graphify update .` from the repo root.
 
-### Phase 2 — core primitives + type scale (next)
+### Phase 2 — core primitives + type scale ✅
 
-Spec: [`02-app-shell-and-components.md`](ui-rework/02-app-shell-and-components.md) §3 (anatomy, states, ARIA); values: [`01-design-tokens.md`](ui-rework/01-design-tokens.md); target rules: `DESIGN.md` §3–§5.
+Done in `df6745c0`, `9c5073eb`, `6084e13e` and the docs commit after them;
+see "What Phase 2 changed" in §4. Every item of the original checklist
+landed. Two deviations from the checklist's wording, both deliberate:
 
-- [ ] Type scale: add named steps for 13px body / 15px heading / 22px title / 30px figure in `index.css` `@theme`; move the ESLint `no-restricted-syntax` message (`app/eslint.config.cjs`) and `DESIGN.md` §3 "currently enforced" note; switch the base body size to 13px.
-- [ ] `Button` / `IconButton` / `utils/iconButtonStyles.ts`: 32px height, 6px radius (`--aw-radius-md`), primary = accent fill + inset highlight; secondary = lit plate (`shadow-lit`); ghost.
-- [ ] Inputs (`Input`, `TextArea`, `FormField`): well fill + `shadow-inset`, 32px, 6px.
-- [ ] `Toggle` → OpenMouse switch anatomy (36×20 track in a well, 16px thumb).
-- [ ] New `Segmented` molecule (well + lit selected segment). Use it where button groups toggle a value (e.g. `variant={x === y ? "primary" : "secondary"}` patterns in `node-modal/*`).
-- [ ] `Select`/`ButtonSelect` → option-menu anatomy (floating menu, 10px radius, `shadow-float`, full keyboard).
-- [ ] `Card`, `Panel`: panel fill + `shadow-lit`, 10px / 14px radius, 16px padding, no resting border.
-- [ ] `PanelTabs`: well strip + lit active tab (replaces `bg-primary/15` active state).
-- [ ] `Modal`/dialog chrome, `Tooltip`, popovers, `ContextMenu`, `CanvasNodeContextMenu`: `shadow-float`, 10–14px radius, `--aw-surface-overlay`.
-- [ ] `Badge`/`StatusBadge`/chips: 3px radius, no uppercase.
-- [ ] `EmptyState`, `Spinner`, sonner `Toaster` config (bottom-right, float shadow, max 4).
-- [ ] Remove `uppercase tracking-wide` eyebrow labels (e.g. `node-modal/*` section headers, sidebar "WORKFLOWS"/"SETTINGS").
-- [ ] Update `atoms.test.tsx` / `molecules.test.tsx` class assertions as each lands.
+- Secondary buttons are the raised plate (`--aw-btn` + `--aw-shadow-btn`,
+  OpenMouse's `--btn`), not `shadow-lit`; floats use the new
+  `--aw-surface-float` (white in light) rather than `--aw-surface-overlay`,
+  which is the grey hover step in light. `DESIGN.md` §4–§5 now say so.
+- Collapsible cards still unmount their body (as before) rather than keeping
+  it mounted, so no behaviour changed; `DESIGN.md` §5 says so.
 
 ### Phase 1b — themes ×7 + pre-paint
 

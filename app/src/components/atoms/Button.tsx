@@ -26,10 +26,10 @@ const INTENT_TEXT: Record<Exclude<ButtonIntent, "default">, string> = {
 const PRIMARY_INTENT: Record<ButtonIntent, string> = {
   default: "bg-(--aw-primary) text-on-primary hover:bg-(--aw-primary-hover)",
   muted: "bg-text-secondary text-surface-raised hover:brightness-110",
-  success: "bg-status-success text-surface hover:brightness-110",
-  error: "bg-status-error text-surface hover:brightness-110",
-  warning: "bg-status-warning text-surface hover:brightness-110",
-  info: "bg-status-info text-surface hover:brightness-110",
+  success: "bg-status-success text-surface-raised hover:brightness-110",
+  error: "bg-status-error text-surface-raised hover:brightness-110",
+  warning: "bg-status-warning text-surface-raised hover:brightness-110",
+  info: "bg-status-info text-surface-raised hover:brightness-110",
 };
 
 /** `secondary`: a raised plate — every button that is not the view's one primary action. */

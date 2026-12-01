@@ -75,27 +75,26 @@ imported in `src/main.tsx`.
 | **UI**   | DM Sans Variable | 400, 500, 600 | Body, headings, labels, buttons, inputs |
 | **Code** | JetBrains Mono   | 400, 500, 600 | Code blocks, JSON, URLs, monospace      |
 
-The target scale is 11/12/13/15/22/30 (DESIGN.md §3); the steps below are what
-ESLint enforces until the primitives phase lands the 13px body.
-
 ### Size Scale
 
-The proportional scale is four steps, and it has a floor: **11px is the
-smallest size allowed anywhere in the app.**
+Six steps (DESIGN.md §3), and a floor: **11px is the smallest size allowed
+anywhere in the app.** `index.css` clears Tailwind's own steps, so these are
+the only `text-*` sizes that exist.
 
-| Step  | Size    | Line height | Tailwind            | Usage                                                       |
-| ----- | ------- | ----------- | ------------------- | ----------------------------------------------------------- |
-| Micro | 11px    | 15px        | `text-2xs`          | Floor — keyboard hints, chips, node metrics, eyebrows       |
-| Label | 12px    | 16px        | `text-xs`           | Labels, badges, tabs, table headers, compact chrome         |
-| Body  | 14px    | 21px        | `text-sm`           | Body text, inputs, node content                             |
-| Title | 16px    | 22px        | `text-base`         | Panel headers, card titles, dialog headings, node title     |
-| Mono  | 12–14px | 1.5         | `text-xs`/`text-sm` | Code, JSON, URLs — JetBrains Mono only                      |
+| Step    | Size | Line height | Tailwind       | Usage                                                   |
+| ------- | ---- | ----------- | -------------- | ------------------------------------------------------- |
+| Micro   | 11px | 15px        | `text-2xs`     | Floor — keyboard hints, chips, badges, node metrics     |
+| Meta    | 12px | 18px        | `text-xs`      | Field labels, tabs, table headers, compact chrome       |
+| Body    | 13px | 19px        | `text-body`    | Body text, controls, inputs. `body` inherits it         |
+| Heading | 15px | 20px        | `text-heading` | Panel, card and dialog headings; the node title         |
+| Title   | 22px | 28px        | `text-title`   | Page titles                                             |
+| Figure  | 30px | 32px        | `text-figure`  | Large numerals                                          |
 
-- **No arbitrary font sizes.** `text-[13px]` is an ESLint error (`no-restricted-syntax`
-  in `eslint.config.cjs`); the step does not exist.
-- **Retired sizes:** 9px and 10px → `text-2xs` (11px); 13px → `text-xs`;
-  the 15px node header → `text-base` (Title 600). The old `text-xxs` utility
-  (10px) was deleted, not aliased.
+Code, JSON and URLs take the same steps in JetBrains Mono (`font-mono`).
+
+- **No arbitrary font sizes and no cleared steps.** `text-[13px]`, `text-sm`,
+  `text-lg` and the rest are ESLint errors (`no-restricted-syntax` in
+  `eslint.config.cjs`).
 - **Fluid sizes** (`clamp()`) are reserved for Display/Headline, which are
   viewport-relative by definition.
 
@@ -191,7 +190,10 @@ These properties automatically switch values between light and dark themes.
 | `shadow-lit`           | A panel's lit edge (`--aw-lit`). Panels and cards at rest            |
 | `shadow-inset`         | A well's recessed edge (`--aw-inset`)                                |
 | `shadow-overlay`       | A control lifted under the pointer. Not a floating surface           |
-| `shadow-float`         | Menus, popovers, dialogs, toasts. `shadow-modal`/`-popover` alias it |
+| `shadow-btn`           | A raised control's edge (`--aw-shadow-btn`), with `bg-btn`           |
+| `shadow-key`           | A key in a well (`--aw-shadow-key`), with `bg-key`                   |
+| `shadow-primary`       | A filled button's inset top highlight (`--aw-shadow-primary`)        |
+| `shadow-float`         | Menus, popovers, dialogs, toasts, with `bg-surface-float`. `shadow-modal`/`-popover` alias it |
 | `shadow-node`          | Legacy node shadow — still used outside the node shell               |
 | `shadow-node-hover`    | Node hover state                                                     |
 | `shadow-node-selected` | Node selected ring                                                   |
@@ -241,13 +243,14 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 
 | Component    | File                   | Purpose                                                                                                                  |
 | ------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `Button`     | `atoms/Button.tsx`     | Primary/secondary/ghost button with variant × intent × size matrix. Supports `loading`, `icon`, `fullWidth`, `disabled`. |
-| `IconButton` | `atoms/IconButton.tsx` | Icon-only button with optional tooltip. Supports `size`, `variant`, `disabled`, `loading`.                               |
-| `Input`      | `atoms/Input.tsx`      | Text input with proper focus ring, error state, and dark mode support.                                                   |
-| `TextArea`   | `atoms/TextArea.tsx`   | Multi-line text input with resize control and dark mode support.                                                         |
-| `Badge`      | `atoms/Badge.tsx`      | Status/info badge with `variant` (ghost/primary/success/error/warning/info) and `size` (xs/sm/md).                       |
-| `Toggle`     | `atoms/Toggle.tsx`     | Toggle switch with label support and dark mode.                                                                          |
-| `Spinner`    | `atoms/Spinner.tsx`    | Loading spinner with `size` (xs/sm/md/lg) and optional `label`.                                                          |
+| `Button`     | `atoms/Button.tsx`     | `primary` (filled), `secondary` (raised plate), `ghost` × intent × size (24/28/32/38px). Supports `loading`, `icon`, `fullWidth`, `disabled`. |
+| `IconButton` | `atoms/IconButton.tsx` | Icon-only square (24/30/32/38px), ghost by default, with optional tooltip. Supports `size`, `variant`, `disabled`.         |
+| `Input`      | `atoms/Input.tsx`      | Text field in the well look (`fieldClasses.ts`), with label, helper text and error.                                      |
+| `TextArea`   | `atoms/TextArea.tsx`   | Multi-line field in the same look, with optional auto-resize.                                                            |
+| `Select`     | `atoms/Select.tsx`     | Native `<select>` in the field look, for plain form fields.                                                              |
+| `Badge`      | `atoms/Badge.tsx`      | Flat 3px chip: `variant` (default/secondary/outline/ghost/primary/success/error/warning/running/info), `size` (xs/sm/md/lg). |
+| `Toggle`     | `atoms/Toggle.tsx`     | The switch: a checkbox announced as `role="switch"`, drawn as a 36×20 well track with a key thumb.                         |
+| `Spinner`    | `atoms/Spinner.tsx`    | Indeterminate progress in secondary ink, `size` (xs/sm/md/lg).                                                           |
 | `Skeleton`   | `atoms/Skeleton.tsx`   | Loading placeholder with `variant` (text/circle/rect).                                                                   |
 | `Divider`    | `atoms/Divider.tsx`    | Horizontal/vertical divider line.                                                                                        |
 | `Tooltip`    | `atoms/Tooltip.tsx`    | Hover/focus tooltip on Floating UI.                                                                                      |
@@ -257,8 +260,10 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 
 | Component             | File                                | Purpose                                                                                                                     |
 | --------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Panel`               | `molecules/Panel.tsx`               | Reusable panel shell with `title`, `icon`, `collapsible`, `headerActions`, `children`, `footer`. Used by all panel layouts. |
-| `PanelTabs`           | `molecules/PanelTabs.tsx`           | Reusable tab bar for panels. Props: `tabs: { key, icon, label }[]`, `activeTab`, `onTabChange`.                             |
+| `Panel`               | `molecules/Panel.tsx`               | Panel shell (lit plate, 14px) with `title`, `icon`, `collapsible`, `headerActions`, `children`, `footer`; `docked` for the shell. |
+| `PanelTabs`           | `molecules/PanelTabs.tsx`           | Tab strip in a well, active tab a key. Props: `tabs: { key, icon, label, badge }[]`, `activeTab`, `onTabChange`.             |
+| `Segmented`           | `molecules/Segmented.tsx`           | One value out of a few: a well of `aria-pressed` segments. Props: `options`, `value`, `onChange`, `ariaLabel`, `size`, `mono`. |
+| `ButtonSelect`        | `ButtonSelect.tsx`                  | Option menu on Headless UI Listbox: raised trigger, floating list. `buttonClass` adds extras (mono, min width) only.         |
 | `FormField`           | `molecules/FormField.tsx`           | Reusable form field wrapper with `label`, `hint`, `error`, `required`, `children`. Wraps any input.                         |
 | `Card`                | `molecules/Card.tsx`                | Reusable card with `title`, `icon`, `headerActions`, `collapsible`, `children`.                                             |
 | `Modal`               | `molecules/Modal.tsx`               | Shared modal shell with Headless UI Dialog. Sizes: `sm`, `md`, `lg`, `xl`, `fullscreen`.                                    |
@@ -438,7 +443,7 @@ This contract is the single source of truth for all redesign decisions. Any devi
 
 - **DM Sans** — the one family for all UI and display text (body, headings, labels, buttons, inputs), bundled with the app, optical size pinned to 14.
 - **JetBrains Mono** — the dedicated monospace font for code blocks, JSON, URLs, and any monospace context, also bundled.
-- **Size scale:** target 11/12/13/15/22/30 (DESIGN.md §3); currently enforced steps in [Size Scale](#size-scale) above. No uppercase, no positive tracking, `tabular-nums` on numbers.
+- **Size scale:** 11/12/13/15/22/30 (DESIGN.md §3) — see [Size Scale](#size-scale) above. No uppercase, no positive tracking, `tabular-nums` on numbers.
 - **Weight scale:**
   - `regular`: 400
   - `medium`: 500
@@ -497,10 +502,12 @@ Elevation is binary: on the page (lit edge) or floating (one shadow). Values are
 
 | Level      | Token               | Usage                                         |
 | ---------- | ------------------- | --------------------------------------------- |
-| **Lit**    | `--aw-lit`          | Panels, cards, sidebar, secondary buttons     |
+| **Lit**    | `--aw-lit`          | Panels, cards, sidebar                        |
 | **Well**   | `--aw-well` + `--aw-inset` | Segmented controls, tab strips, switches, inputs |
+| **Raised** | `--aw-btn` + `--aw-shadow-btn` | Secondary buttons, select triggers   |
+| **Key**    | `--aw-key` + `--aw-shadow-key` | Selected segment, active tab, switch thumb |
 | **Lifted** | `--aw-shadow-overlay` | A control under the pointer                 |
-| **Float**  | `--aw-shadow-float` | Menus, popovers, dialogs, toasts              |
+| **Float**  | `--aw-surface-float` + `--aw-shadow-float` | Menus, popovers, dialogs, toasts |
 
 - `shadow-node-selected` → 2px ring in `--aw-select` (not a shadow).
 - No `backdrop-filter` anywhere.
