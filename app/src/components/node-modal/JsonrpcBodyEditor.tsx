@@ -1,11 +1,17 @@
 import { Suspense } from "react";
 import { Input } from "../atoms/Input";
-import { Toggle } from "../atoms/Toggle";
 import { FormField } from "../molecules/FormField";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { registerTemplateCompletion } from "../../utils/monacoTemplateCompletion";
 import { MONACO_THEME } from "../../utils/monacoTheme";
 import { MonacoEditor } from "./lazyMonaco";
 import type { JsonrpcBody, JsonrpcBodyEditorProps } from "../../types";
+
+/**
+ * The error edge of a well holding Monaco: an outer ring. FIELD_ERROR_CLASS is
+ * an inset ring, which Monaco's opaque canvas paints over.
+ */
+const MONACO_WELL_ERROR_CLASS = "ring-1 ring-status-error";
 
 /**
  * Why `text` is not a JSON value template (object or array), or undefined
@@ -52,12 +58,20 @@ export function JsonrpcBodyEditor({
         label="Params"
         hint='A JSON object (by name) or array (by position). A placeholder standing alone, as in "id": {{variables.userId}}, is inserted as a value. Leave empty for a method that takes none.'
         {...(paramsProblem ? { error: paramsProblem } : {})}
-      >        <div className="overflow-hidden rounded-xs border border-border dark:border-border-dark">
+      >
+        <div
+          className={[
+            "overflow-hidden rounded-(--aw-radius-md) bg-well shadow-inset",
+            paramsProblem ? MONACO_WELL_ERROR_CLASS : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
           <Suspense
             fallback={
               <div
                 style={{ height: 200 }}
-                className="flex items-center justify-center text-body text-text-secondary dark:text-text-secondary-dark"
+                className="flex items-center justify-center text-body text-text-secondary"
               >
                 Loading editor…
               </div>
@@ -84,26 +98,20 @@ export function JsonrpcBodyEditor({
           </Suspense>
         </div>
       </FormField>
-      <FormField
-        label="Notification"
-        hint="A notification omits the id member, and the server sends no response. Turn this on for fire-and-forget calls."
-      >
-        <Toggle
-          label="Send as a notification"
-          checked={current.notification ?? false}
-          onChange={(event) => update({ notification: event.target.checked })}
-        />
-      </FormField>
-      <FormField
-        label="Allow error responses"
-        hint="By default a JSON-RPC response carrying an error member fails the node. Turn this on to let it pass, then assert response.body.error.code and response.body.error.message."
-      >
-        <Toggle
-          label="Don't fail on a JSON-RPC error"
-          checked={allowRpcError}
-          onChange={(event) => onAllowRpcErrorChange(event.target.checked)}
-        />
-      </FormField>
+      <SwitchRow
+        bare
+        title="Send as a notification"
+        description="A notification omits the id member, and the server sends no response. Turn this on for fire-and-forget calls."
+        checked={current.notification ?? false}
+        onChange={(notification) => update({ notification })}
+      />
+      <SwitchRow
+        bare
+        title="Allow error responses"
+        description="By default a JSON-RPC response carrying an error member fails the node. Turn this on to let it pass, then assert response.body.error.code and response.body.error.message."
+        checked={allowRpcError}
+        onChange={onAllowRpcErrorChange}
+      />
     </div>
   );
 }

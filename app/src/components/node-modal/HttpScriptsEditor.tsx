@@ -70,10 +70,10 @@ function ScriptEditor({
 }) {
   return (
     <FormField label={label} hint={hint}>
-      <div className="overflow-hidden rounded-xs border border-border dark:border-border-dark">
+      <div className="overflow-hidden rounded-(--aw-radius-md) bg-well shadow-inset">
         <Suspense
           fallback={
-            <div className="flex h-60 items-center justify-center text-body text-text-secondary dark:text-text-secondary-dark">
+            <div className="flex h-60 items-center justify-center text-body text-text-secondary">
               Loading editor…
             </div>
           }
@@ -109,7 +109,12 @@ export function HttpScriptsEditor({ scripts, onChange }: HttpScriptsEditorProps)
   const update = (patch: Partial<HttpScriptsConfig>) => onChange({ ...scripts, ...patch });
   return (
     <div className="space-y-4">
-      <Card title="Scripts" icon={ScriptCardIcon} className="overflow-visible">
+      <Card
+        title="Scripts"
+        icon={ScriptCardIcon}
+        className="overflow-visible"
+        headingLevel={3}
+      >
         <div className="space-y-4">
           <ScriptEditor
             label="Pre-request script"
@@ -138,13 +143,13 @@ export function HttpScriptsEditor({ scripts, onChange }: HttpScriptsEditorProps)
         </div>
       </Card>
 
-      <Card title="Script API" icon={ReferenceCardIcon} collapsible>
+      <Card title="Script API" icon={ReferenceCardIcon} collapsible headingLevel={3}>
         <div className="space-y-4">
           <dl className="space-y-2">
             {API_REFERENCE.map(([signature, description]) => (
               <div key={signature} className="grid gap-1 md:grid-cols-[minmax(0,16rem)_minmax(0,1fr)] md:gap-3">
-                <dt className="font-mono text-xs text-primary dark:text-primary-light">{signature}</dt>
-                <dd className="text-xs text-text-secondary dark:text-text-secondary-dark">{description}</dd>
+                <dt className="font-mono text-xs text-text-primary">{signature}</dt>
+                <dd className="text-xs text-text-secondary">{description}</dd>
               </div>
             ))}
           </dl>

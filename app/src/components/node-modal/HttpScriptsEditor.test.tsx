@@ -66,8 +66,7 @@ describe("HTTP request scripts tab", () => {
     expect(screen.getByText("Sign the request")).toBeInTheDocument();
   });
 
-  test("clamps the time limit and drops scripts once both editors are empty", () => {
-    let latest: NodeModalHTTPRequestConfig | undefined;
+  test("clamps the time limit and drops scripts once both editors are empty", () => {    let latest: NodeModalHTTPRequestConfig | undefined;
     render(
       <Harness
         initialConfig={{ ...config, scripts: { postResponse: "console.log(1)" } }}
@@ -80,10 +79,24 @@ describe("HTTP request scripts tab", () => {
     fireEvent.change(screen.getByLabelText("Post-response script"), { target: { value: "" } });
     expect(latest?.scripts).toBeUndefined();
   });
+
+  // §10.4: the editors and the time limit are nameable by role.
+  test("names both script editors and the time limit field", () => {
+    render(<Harness initialConfig={config} onConfigChange={() => {}} />);
+
+    expect(
+      screen.getByRole("textbox", { name: "Pre-request script" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Post-response script" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("spinbutton", { name: "Time limit" }),
+    ).toBeInTheDocument();
+  });
 });
 
-describe("ScriptOutcomes", () => {
-  test("shows each script's error, tests and console output", () => {
+describe("ScriptOutcomes", () => {  test("shows each script's error, tests and console output", () => {
     render(
       <ScriptOutcomes
         scripts={[

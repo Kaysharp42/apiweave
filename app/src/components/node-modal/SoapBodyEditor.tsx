@@ -27,6 +27,7 @@ export function SoapBodyEditor({ soap, onChange }: SoapBodyEditorProps) {
           hint="1.1 sends text/xml with a SOAPAction header; 1.2 sends application/soap+xml with the action in the Content-Type."
         >
           <ButtonSelect
+            label="SOAP version"
             options={VERSION_OPTIONS}
             value={current.version ?? "1.1"}
             onChange={(version) => update({ version: version as "1.1" | "1.2" })}
@@ -45,10 +46,10 @@ export function SoapBodyEditor({ soap, onChange }: SoapBodyEditorProps) {
         label="Envelope"
         hint="The complete SOAP envelope, sent as-is. Placeholders are substituted. A SOAP Fault fails the node unless the expected status allows it."
       >
-        <div className="overflow-hidden rounded-xs border border-border dark:border-border-dark">
+        <div className="overflow-hidden rounded-(--aw-radius-md) bg-well shadow-inset">
           <Suspense
             fallback={
-              <div style={{ height: 320 }} className="flex items-center justify-center text-body text-text-secondary dark:text-text-secondary-dark">
+              <div style={{ height: 320 }} className="flex items-center justify-center text-body text-text-secondary">
                 Loading editor…
               </div>
             }
@@ -69,7 +70,7 @@ export function SoapBodyEditor({ soap, onChange }: SoapBodyEditorProps) {
                 fixedOverflowWidgets: true,
                 // See JsonBodyEditor: the EditContext input path drops keystrokes in this Electron build.
                 editContext: false,
-                ariaLabel: "SOAP envelope",
+                ariaLabel: "Envelope",
               }}
             />
           </Suspense>

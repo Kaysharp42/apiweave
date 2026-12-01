@@ -7,6 +7,12 @@ import { jsonObjectTemplateProblem } from "../../utils/jsonObjectTemplateProblem
 import { MonacoEditor } from "./lazyMonaco";
 import type { GraphqlBody, GraphqlBodyEditorProps } from "../../types";
 
+/**
+ * The error edge of a well holding Monaco: an outer ring. FIELD_ERROR_CLASS is
+ * an inset ring, which Monaco's opaque canvas paints over.
+ */
+const MONACO_WELL_ERROR_CLASS = "ring-1 ring-status-error";
+
 function CodeField({
   label,
   hint,
@@ -28,17 +34,17 @@ function CodeField({
     <FormField label={label} hint={hint} {...(error ? { error } : {})}>
       <div
         className={[
-          "overflow-hidden rounded-xs border",
-          error
-            ? "border-status-error dark:border-(--aw-status-error)"
-            : "border-border dark:border-border-dark",
-        ].join(" ")}
+          "overflow-hidden rounded-(--aw-radius-md) bg-well shadow-inset",
+          error ? MONACO_WELL_ERROR_CLASS : "",
+        ]
+          .filter(Boolean)
+          .join(" ")}
       >
         <Suspense
           fallback={
             <div
               style={{ height }}
-              className="flex items-center justify-center text-body text-text-secondary dark:text-text-secondary-dark"
+              className="flex items-center justify-center text-body text-text-secondary"
             >
               Loading editor…
             </div>
