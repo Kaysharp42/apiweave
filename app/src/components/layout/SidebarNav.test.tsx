@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AppNavBar } from "./AppNavBar";
+import { SidebarNav } from "./SidebarNav";
 import { UpdateStatusProvider } from "../../contexts/UpdateStatusContext";
+import useNavigationStore from "../../stores/NavigationStore";
 import type { UpdateStatus } from "@shared/types/UpdateStatus";
 
 const workspaceContext = vi.hoisted(() => ({
@@ -23,12 +24,23 @@ function LocationProbe() {
   return <div data-testid="location-probe">{location.pathname}</div>;
 }
 
+interface RenderOptions {
+  readonly entry?: string;
+  readonly collapsed?: boolean;
+  readonly onToggleCollapsed?: () => void;
+  readonly toggleLabel?: string;
+}
+
 /**
- * The nav bar reads its update marker from the shared context, so every case
- * needs the provider that owns the one IPC subscription — including the
- * navigation ones that have nothing to do with updates.
+ * The nav reads its update marker from the shared context, so every case needs
+ * the provider that owns the one IPC subscription.
  */
-function renderNavAt(entry: string) {
+function renderNav({
+  entry = "/personal/personal/workflows",
+  collapsed = false,
+  onToggleCollapsed = () => undefined,
+  toggleLabel,
+}: RenderOptions = {}) {
   render(
     <UpdateStatusProvider>
       <MemoryRouter initialEntries={[entry]}>
@@ -37,7 +49,11 @@ function renderNavAt(entry: string) {
             path="*"
             element={
               <>
-                <AppNavBar />
+                <SidebarNav
+                  collapsed={collapsed}
+                  onToggleCollapsed={onToggleCollapsed}
+                  {...(toggleLabel !== undefined && { toggleLabel })}
+                />
                 <LocationProbe />
               </>
             }
@@ -48,15 +64,22 @@ function renderNavAt(entry: string) {
   );
 }
 
-describe("AppNavBar settings navigation", () => {
-  function renderNav() {
-    renderNavAt("/personal/personal/workflows");
-  }
+describe("SidebarNav settings navigation", () => {
+  beforeEach(() => {
+    act(() =>
+      useNavigationStore.setState({
+        selectedNavVal: "workflows",
+        collapseNavBar: false,
+        mobileSidebarOpen: false,
+      }),
+    );
+    workspaceContext.currentWorkspace = { slug: "personal" };
+  });
 
   it("leaves settings using the route workspace slug while context is still loading", async () => {
     const user = userEvent.setup();
     workspaceContext.currentWorkspace = null;
-    renderNavAt("/personal/personal/settings/environments");
+    renderNav({ entry: "/personal/personal/settings/environments" });
 
     await user.click(screen.getByRole("button", { name: "Workflows" }));
 
@@ -69,7 +92,7 @@ describe("AppNavBar settings navigation", () => {
   it("opens Agents from settings without falling onto the malformed workflows slug", async () => {
     const user = userEvent.setup();
     workspaceContext.currentWorkspace = null;
-    renderNavAt("/personal/personal/settings/environments");
+    renderNav({ entry: "/personal/personal/settings/environments" });
 
     await user.click(screen.getByRole("button", { name: "Agents" }));
 
@@ -81,7 +104,6 @@ describe("AppNavBar settings navigation", () => {
 
   it("routes Settings to workspace environments", async () => {
     const user = userEvent.setup();
-    workspaceContext.currentWorkspace = { slug: "personal" };
     renderNav();
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
@@ -93,8 +115,7 @@ describe("AppNavBar settings navigation", () => {
 
   it("leaves the tutorial route from the Workflows section", async () => {
     const user = userEvent.setup();
-    workspaceContext.currentWorkspace = { slug: "personal" };
-    renderNavAt("/personal/personal/tutorials");
+    renderNav({ entry: "/personal/personal/tutorials" });
 
     await user.click(screen.getByRole("button", { name: "Workflows" }));
 
@@ -105,8 +126,7 @@ describe("AppNavBar settings navigation", () => {
 
   it("leaves a tutorial lesson route from the Projects section", async () => {
     const user = userEvent.setup();
-    workspaceContext.currentWorkspace = { slug: "personal" };
-    renderNavAt("/personal/personal/tutorials/sse");
+    renderNav({ entry: "/personal/personal/tutorials/sse" });
 
     await user.click(screen.getByRole("button", { name: "Projects" }));
 
@@ -116,12 +136,107 @@ describe("AppNavBar settings navigation", () => {
   });
 });
 
+describe("SidebarNav active item", () => {
+  beforeEach(() => {
+    act(() =>
+      useNavigationStore.setState({
+        selectedNavVal: "workflows",
+        collapseNavBar: false,
+        mobileSidebarOpen: false,
+      }),
+    );
+  });
+
+  it("marks the current section with aria-current and the lit plate", () => {
+    renderNav();
+
+    const active = screen.getByRole("button", { name: "Workflows" });
+    expect(active).toHaveAttribute("aria-current", "page");
+    expect(active).toHaveClass("bg-surface-raised");
+    expect(active).toHaveClass("shadow-lit");
+    expect(active.querySelector("svg")).toHaveClass("text-primary");
+
+    const inactive = screen.getByRole("button", { name: "Projects" });
+    expect(inactive).not.toHaveAttribute("aria-current");
+    expect(inactive).toHaveClass("text-text-secondary");
+  });
+
+  it("moves the active plate when another section is chosen", async () => {
+    const user = userEvent.setup();
+    renderNav();
+
+    await user.click(screen.getByRole("button", { name: "Projects" }));
+
+    expect(
+      screen.getByRole("button", { name: "Projects" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      screen.getByRole("button", { name: "Workflows" }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps every label accessible and drops the visible text in the rail", () => {
+    renderNav({ collapsed: true });
+
+    const workflows = screen.getByRole("button", { name: "Workflows" });
+    expect(workflows.querySelector("span")).toBeNull();
+    expect(screen.getByRole("button", { name: "Projects" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Agents" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("reveals the section's sidebar when a section is chosen in the rail", async () => {
+    const user = userEvent.setup();
+    const onToggleCollapsed = vi.fn();
+    renderNav({ collapsed: true, onToggleCollapsed });
+
+    await user.click(screen.getByRole("button", { name: "Agents" }));
+
+    expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Collapse in the column and a named Expand control in the rail", async () => {
+    const user = userEvent.setup();
+    const onToggleCollapsed = vi.fn();
+
+    const { unmount } = render(
+      <UpdateStatusProvider>
+        <MemoryRouter initialEntries={["/personal/personal/workflows"]}>
+          <Routes>
+            <Route
+              path="*"
+              element={
+                <SidebarNav
+                  collapsed={false}
+                  onToggleCollapsed={onToggleCollapsed}
+                />
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      </UpdateStatusProvider>,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "Collapse Navigation" }),
+    );
+    expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
+    unmount();
+
+    renderNav({ collapsed: true, onToggleCollapsed });
+    await user.click(
+      screen.getByRole("button", { name: "Expand Navigation" }),
+    );
+    expect(onToggleCollapsed).toHaveBeenCalledTimes(2);
+  });
+});
+
 /**
  * Settings > Updates is the only screen that shows the update flow, so the
  * nav marker is the sole thing that tells a user on a platform that can't
  * self-install (macOS, deb/rpm/pacman) that a release exists at all.
  */
-describe("AppNavBar update marker", () => {
+describe("SidebarNav update marker", () => {
   const baseStatus: UpdateStatus = {
     state: "idle",
     currentVersion: "0.6.3",
@@ -133,6 +248,16 @@ describe("AppNavBar update marker", () => {
     lastCheckedAt: null,
     error: null,
   };
+
+  beforeEach(() => {
+    act(() =>
+      useNavigationStore.setState({
+        selectedNavVal: "workflows",
+        collapseNavBar: false,
+        mobileSidebarOpen: false,
+      }),
+    );
+  });
 
   function installBridge(initial: UpdateStatus) {
     const listeners = new Set<(status: UpdateStatus) => void>();
@@ -154,10 +279,6 @@ describe("AppNavBar update marker", () => {
         for (const listener of listeners) listener(status);
       },
     };
-  }
-
-  function renderNav() {
-    renderNavAt("/personal/personal/workflows");
   }
 
   afterEach(() => {

@@ -1,3 +1,4 @@
+import React from "react";
 import { Tooltip } from "./Tooltip";
 import type { IconButtonProps } from "../../types";
 import {
@@ -36,52 +37,59 @@ function disabledClasses(disabled: boolean, softDisabled: boolean): string {
   return softDisabled ? "cursor-not-allowed opacity-50" : "cursor-not-allowed opacity-50 pointer-events-none";
 }
 
-export function IconButton({
-  children,
-  tooltip,
-  size = "sm",
-  variant = "ghost",
-  className = "",
-  disabled = false,
-  onClick,
-  ...rest
-}: IconButtonProps) {
-  // A disabled button with a tooltip stays hoverable and focusable so the
-  // tooltip can say why; see softDisabled.ts.
-  const softDisabled = disabled && Boolean(tooltip || rest.title);
-  const variantClasses = VARIANT_CLASS[variant];
+export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(
+  function IconButton(
+    {
+      children,
+      tooltip,
+      size = "sm",
+      variant = "ghost",
+      className = "",
+      disabled = false,
+      onClick,
+      ...rest
+    },
+    ref,
+  ) {
+    // A disabled button with a tooltip stays hoverable and focusable so the
+    // tooltip can say why; see softDisabled.ts.
+    const softDisabled = disabled && Boolean(tooltip || rest.title);
+    const variantClasses = VARIANT_CLASS[variant];
 
-  const buttonClassName = [
-    "inline-flex shrink-0 items-center justify-center rounded-(--aw-radius-md) border-0",
-    "transition-[background,box-shadow,color] duration-chrome-fast ease-chrome",
-    "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-    SIZE_CLASS[size],
-    softDisabled ? withoutHoverClasses(variantClasses) : variantClasses,
-    disabledClasses(disabled, softDisabled),
-    className,
-  ]
-    .filter(Boolean)
-    .join(" ");
+    const buttonClassName = [
+      "inline-flex shrink-0 items-center justify-center rounded-(--aw-radius-md) border-0",
+      "transition-[background,box-shadow,color] duration-chrome-fast ease-chrome",
+      "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
+      SIZE_CLASS[size],
+      softDisabled ? withoutHoverClasses(variantClasses) : variantClasses,
+      disabledClasses(disabled, softDisabled),
+      className,
+    ]
+      .filter(Boolean)
+      .join(" ");
 
-  const button = (
-    <button
-      type="button"
-      className={buttonClassName}
-      disabled={disabled && !softDisabled}
-      aria-disabled={softDisabled || undefined}
-      onClick={softDisabled ? cancelActivation : onClick}
-      aria-label={tooltip}
-      {...(softDisabled ? withoutActivationHandlers(rest) : rest)}
-    >
-      {children}
-    </button>
-  );
+    const button = (
+      <button
+        ref={ref}
+        type="button"
+        className={buttonClassName}
+        disabled={disabled && !softDisabled}
+        aria-disabled={softDisabled || undefined}
+        onClick={softDisabled ? cancelActivation : onClick}
+        aria-label={tooltip}
+        {...(softDisabled ? withoutActivationHandlers(rest) : rest)}
+      >
+        {children}
+      </button>
+    );
 
-  if (!tooltip) return button;
+    if (!tooltip) return button;
 
-  return (
-    <Tooltip content={tooltip}>
-      {button}
-    </Tooltip>
-  );
-}
+    return (
+      <Tooltip content={tooltip}>
+        {button}
+      </Tooltip>
+    );
+  },
+);
+

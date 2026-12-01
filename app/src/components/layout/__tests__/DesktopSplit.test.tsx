@@ -1,9 +1,10 @@
 import { act, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect, type ReactNode } from "react";
 import { DesktopSplit } from "../MainLayout";
 import useAgentDockStore from "../../../stores/AgentDockStore";
 import useNavigationStore from "../../../stores/NavigationStore";
+import { AUTO_RAIL_QUERY } from "../../../hooks/useSidebarChrome";
 
 interface AllotmentPaneProps {
   readonly children?: ReactNode;
@@ -24,13 +25,10 @@ vi.mock("allotment", () => {
     </div>
   );
 
-  const AllotmentView = ({ children }: AllotmentProps) => (
-    <div data-testid="allotment">{children}</div>
-  );
-
-  const Allotment = Object.assign(AllotmentView, {
-    Pane,
-  }) as unknown as typeof import("allotment").Allotment;
+  const Allotment = Object.assign(
+    ({ children }: AllotmentProps) => <div data-testid="allotment">{children}</div>,
+    { Pane },
+  ) as unknown as typeof import("allotment").Allotment;
 
   // Re-exported because DesktopSplit reads it at module scope to set pane
   // priorities; a mock without it fails the import, not the assertion.
@@ -42,11 +40,10 @@ vi.mock("allotment", () => {
 // DesktopSplit lives in MainLayout, whose module imports pull in the canvas
 // tree; none of it renders here, so the siblings are stubbed out.
 vi.mock("../Workspace", () => ({ Workspace: () => null }));
-vi.mock("../AppNavBar", () => ({
-  AppNavBar: () => <div data-testid="nav-rail" />,
-}));
 vi.mock("../Sidebar", () => ({
-  Sidebar: () => <div data-testid="sidebar-list" />,
+  Sidebar: ({ collapsed }: { readonly collapsed: boolean }) => (
+    <div data-testid="sidebar" data-collapsed={String(collapsed)} />
+  ),
 }));
 vi.mock("../MainFooter", () => ({ MainFooter: () => null }));
 vi.mock("../../organisms/UpdateBanner", () => ({
@@ -75,32 +72,136 @@ function MountCounter() {
   return <div data-testid="mount-counter" />;
 }
 
-/** Pane order is load-bearing: navigation, then the agent, then the workspace. */
-const AGENT_PANE_INDEX = 1;
+/** Pane order is load-bearing: the agent column, then the workspace. */
+const AGENT_PANE_INDEX = 0;
+
+function mockViewport(matchesAutoRail: boolean) {
+  const listeners = new Set<() => void>();
+  let narrow = matchesAutoRail;
+
+  window.matchMedia = ((query: string) => ({
+    get matches() {
+      return query === AUTO_RAIL_QUERY ? narrow : false;
+    },
+    media: query,
+    onchange: null,
+    addEventListener: (_type: string, listener: () => void) => {
+      if (query === AUTO_RAIL_QUERY) listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: () => void) => {
+      if (query === AUTO_RAIL_QUERY) listeners.delete(listener);
+    },
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    dispatchEvent: () => true,
+  })) as unknown as typeof window.matchMedia;
+
+  return {
+    setNarrow(next: boolean) {
+      narrow = next;
+      for (const listener of listeners) listener();
+    },
+  };
+}
+
+function sidebarWidth(): string {
+  return screen.getByTestId("sidebar").parentElement?.style.width ?? "";
+}
 
 describe("DesktopSplit", () => {
   beforeEach(() => {
     mounts = 0;
     act(() => {
       useAgentDockStore.getState().close();
-      useNavigationStore.setState({ sidebarVisible: true });
+      useNavigationStore.setState({
+        collapseNavBar: false,
+        mobileSidebarOpen: false,
+      });
+      window.matchMedia = undefined as unknown as typeof window.matchMedia;
     });
   });
 
-  it("hides the list panel while keeping the nav rail", () => {
+  afterEach(() => {
+    window.matchMedia = undefined as unknown as typeof window.matchMedia;
+  });
+
+  it("renders one sidebar holding both the global nav and the list", () => {
     render(
       <DesktopSplit>
         <div>canvas</div>
       </DesktopSplit>,
     );
 
-    expect(screen.getByTestId("sidebar-list")).toBeInTheDocument();
-    expect(screen.getByTestId("nav-rail")).toBeInTheDocument();
+    expect(screen.getAllByTestId("sidebar")).toHaveLength(1);
+    expect(sidebarWidth()).toBe("248px");
+  });
 
-    act(() => useNavigationStore.getState().toggleSidebar());
+  it("collapses the sidebar to the 68px rail from the persisted preference", () => {
+    render(
+      <DesktopSplit>
+        <div>canvas</div>
+      </DesktopSplit>,
+    );
 
-    expect(screen.queryByTestId("sidebar-list")).not.toBeInTheDocument();
-    expect(screen.getByTestId("nav-rail")).toBeInTheDocument();
+    act(() => useNavigationStore.getState().toggleNavBarCollapse());
+
+    expect(screen.getByTestId("sidebar")).toHaveAttribute(
+      "data-collapsed",
+      "true",
+    );
+    expect(sidebarWidth()).toBe("68px");
+  });
+
+  // The automatic rail is viewport state, not a preference: it must not write
+  // `collapseNavBar`, or widening the window would leave the user stuck in the
+  // rail they never chose.
+  it("auto-rails a narrow window without overwriting the preference, then restores it", () => {
+    const viewport = mockViewport(true);
+
+    render(
+      <DesktopSplit>
+        <div>canvas</div>
+      </DesktopSplit>,
+    );
+
+    expect(screen.getByTestId("sidebar")).toHaveAttribute(
+      "data-collapsed",
+      "true",
+    );
+    expect(sidebarWidth()).toBe("68px");
+    expect(useNavigationStore.getState().collapseNavBar).toBe(false);
+
+    act(() => viewport.setNarrow(false));
+
+    expect(screen.getByTestId("sidebar")).toHaveAttribute(
+      "data-collapsed",
+      "false",
+    );
+    expect(sidebarWidth()).toBe("248px");
+    expect(useNavigationStore.getState().collapseNavBar).toBe(false);
+  });
+
+  it("opens the full sidebar as an overlay while auto-railed, without persisting it", () => {
+    mockViewport(true);
+
+    render(
+      <DesktopSplit>
+        <div>canvas</div>
+      </DesktopSplit>,
+    );
+
+    act(() => useNavigationStore.getState().setMobileSidebarOpen(true));
+
+    expect(screen.getByTestId("sidebar")).toHaveAttribute(
+      "data-collapsed",
+      "false",
+    );
+    expect(sidebarWidth()).toBe("248px");
+    expect(useNavigationStore.getState().collapseNavBar).toBe(false);
+    // The overlay covers the canvas; its backdrop is a sibling of the dock.
+    expect(
+      document.querySelector(".fixed.inset-0.z-40"),
+    ).toBeInTheDocument();
   });
 
   it("keeps its children mounted across open and close", () => {
@@ -121,6 +222,24 @@ describe("DesktopSplit", () => {
     unmount();
   });
 
+  // The canvas holds unsaved node and edge edits; re-keying the split to resize
+  // the sidebar used to remount it.
+  it("keeps the canvas mounted across a sidebar collapse", () => {
+    render(
+      <DesktopSplit>
+        <MountCounter />
+      </DesktopSplit>,
+    );
+
+    expect(mounts).toBe(1);
+
+    act(() => useNavigationStore.getState().toggleNavBarCollapse());
+    expect(mounts).toBe(1);
+
+    act(() => useNavigationStore.getState().toggleNavBarCollapse());
+    expect(mounts).toBe(1);
+  });
+
   it("collapses the agent pane between the sidebar and the canvas while nothing is open", () => {
     render(
       <DesktopSplit>
@@ -129,7 +248,7 @@ describe("DesktopSplit", () => {
     );
 
     const panes = screen.getAllByTestId("allotment-pane");
-    expect(panes).toHaveLength(3);
+    expect(panes).toHaveLength(2);
     expect(panes[AGENT_PANE_INDEX]).toHaveAttribute("data-visible", "false");
 
     act(() => useAgentDockStore.getState().openSession("session-1"));
@@ -164,7 +283,7 @@ describe("DesktopSplit", () => {
     );
 
     const panes = screen.getAllByTestId("allotment-pane");
-    expect(panes).toHaveLength(3);
+    expect(panes).toHaveLength(2);
     expect(panes[AGENT_PANE_INDEX]).toHaveAttribute("data-visible", "false");
     expect(screen.getByTestId("agent-dock")).toBeInTheDocument();
   });

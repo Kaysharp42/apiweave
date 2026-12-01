@@ -22,21 +22,19 @@ export const AppNavBarItems: Record<string, AppNavBarItemConfig> = {
   },
 } as const;
 
+/**
+ * The sidebar's two widths (DESIGN.md §5 Navigation): a 248px column that holds
+ * the global navigation and the workflow list, and the 68px icon rail it
+ * collapses to. The rail is wide enough for the macOS traffic lights, which sit
+ * over it at the top-left of the window.
+ */
 export const AppNavBarStyles: Record<string, AppNavBarWidthConfig> = {
   collapsedNavBarWidth: {
-    absolute: 44,
-    pixelInString: "44px",
-    tailwindValue: {
-      default: "w-nav-collapsed",
-      min: "min-w-nav-collapsed",
-    },
+    absolute: 68,
+    pixelInString: "68px",
   },
   expandedNavBarWidth: {
-    absolute: 146,
-    pixelInString: "146px",
-    tailwindValue: {
-      default: "w-nav-expanded",
-      min: "min-w-nav-expanded",
-    },
+    absolute: 248,
+    pixelInString: "248px",
   },
 } as const;

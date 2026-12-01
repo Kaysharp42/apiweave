@@ -58,7 +58,7 @@ export const KEYBOARD_SHORTCUTS: readonly KeyboardShortcut[] = [
   {
     action: "toggleSidebar",
     group: "Panels",
-    description: "Toggle sidebar panel",
+    description: "Collapse or expand the sidebar",
     chords: [{ key: "b", modifier: "mod" }],
   },
   {

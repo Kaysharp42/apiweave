@@ -48,6 +48,11 @@ vi.mock("../components/layout/SidebarHeader", () => ({
   ),
 }));
 
+// The nav is not part of the workflow-scoping behaviour asserted here.
+vi.mock("../components/layout/SidebarNav", () => ({
+  SidebarNav: () => null,
+}));
+
 // The footer reads the workspace context, the git bridge and the theme. None
 // of it is part of the workflow-scoping behaviour asserted here.
 vi.mock("../components/layout/SidebarFooter", () => ({
@@ -217,7 +222,7 @@ describe("sidebar workflow IPC calls", () => {
 
     await useSidebarStore.getState().fetchWorkflows();
 
-    render(<Sidebar />);
+    render(<Sidebar collapsed={false} onToggleCollapsed={() => undefined} />);
     fireEvent.click(screen.getByText("show create workflow"));
     fireEvent.click(screen.getByText("submit workflow prompt"));
 
@@ -235,7 +240,7 @@ describe("sidebar workflow IPC calls", () => {
   it("creates and opens workflows in the scoped workspace", async () => {
     const invoke = installBridge();
 
-    render(<Sidebar />);
+    render(<Sidebar collapsed={false} onToggleCollapsed={() => undefined} />);
     fireEvent.click(screen.getByText("show create workflow"));
     fireEvent.click(screen.getByText("submit workflow prompt"));
     fireEvent.click(screen.getByText("open workflow"));
@@ -256,7 +261,7 @@ describe("sidebar workflow IPC calls", () => {
   it("deletes workflows in the scoped workspace", async () => {
     const invoke = installBridge();
 
-    render(<Sidebar />);
+    render(<Sidebar collapsed={false} onToggleCollapsed={() => undefined} />);
     fireEvent.click(screen.getByText("queue delete workflow"));
     fireEvent.click(await screen.findByText(/^confirm/));
 

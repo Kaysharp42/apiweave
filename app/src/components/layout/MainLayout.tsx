@@ -10,24 +10,18 @@ import {
 import { Allotment, LayoutPriority } from "allotment";
 import "allotment/dist/style.css";
 import { useLocation } from "react-router";
-import { AppNavBar } from "./AppNavBar";
-import { Sidebar } from "./Sidebar";
+import { SidebarDock } from "./SidebarDock";
 import { Workspace } from "./Workspace";
 import { MainFooter } from "./MainFooter";
 import { useShallow } from "zustand/react/shallow";
 import { AgentSessionsProvider } from "../../contexts/AgentSessionsContext";
 import { CanvasSurfaceContext } from "../../contexts/CanvasSurfaceContext";
 import { useOpenAgentSessionId } from "../../hooks/useAgentDockControls";
-import {
-  useMobileSidebarControls,
-  useNavigationSelection,
-  useNavBarCollapse,
-  useSidebarVisibility,
-} from "../../hooks/useNavigationControls";
+import { useNavigationSelection, useMobileSidebarControls } from "../../hooks/useNavigationControls";
+import { useSidebarChrome } from "../../hooks/useSidebarChrome";
 import useSidebarStore from "../../stores/SidebarStore";
 import useEnvironmentStore from "../../stores/EnvironmentStore";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { AppNavBarStyles } from "../../constants/AppNavBar";
 import { HorizontalDivider } from "../atoms/HorizontalDivider";
 import { AgentDock } from "../organisms/AgentDock";
 import { UpdateBanner } from "../organisms/UpdateBanner";
@@ -115,6 +109,14 @@ export function MainLayout({ children }: MainLayoutProps) {
   // Which shell to build. Exactly one of the two is mounted, so nothing inside
   // `<main>`, and nothing either branch owns, exists twice.
   const isCompact = useMediaQuery(COMPACT_LAYOUT_QUERY);
+
+  // The overlay drawer belongs to one shell branch. Crossing the breakpoint
+  // mounts the other branch, so any drawer left open is dropped rather than
+  // reappearing over the new layout at the same narrow width.
+  const { setMobileSidebarOpen } = useMobileSidebarControls();
+  useEffect(() => {
+    setMobileSidebarOpen(false);
+  }, [isCompact, setMobileSidebarOpen]);
 
   // Set by whichever page route currently covers the canvas; see
   // `CanvasSurfaceContext` for why the surface reports this instead of the
@@ -221,8 +223,8 @@ export function MainLayout({ children }: MainLayoutProps) {
 
 /**
  * The content area under Tailwind's `md`, where there is no room for three
- * columns: the icon rail stays put, and the sidebar and the agent become drawers
- * over the canvas.
+ * columns: the sidebar is always the rail, a section opens it as a drawer over
+ * the canvas, and the agent becomes a drawer too.
  *
  * A sibling of `DesktopSplit`, and only one of the two is ever mounted. Both
  * used to sit in the DOM at once, toggled by `hidden md:flex`, so everything
@@ -231,58 +233,22 @@ export function MainLayout({ children }: MainLayoutProps) {
  * holder, went to the copy nobody could see.
  */
 function CompactShell({ children }: { readonly children: ReactNode }) {
-  const { mobileSidebarOpen, setMobileSidebarOpen } =
-    useMobileSidebarControls();
+  const chrome = useSidebarChrome(true);
   const openSessionId = useOpenAgentSessionId();
-
-  // Only this branch has a dismissable drawer, so the Escape handler lives here
-  // rather than in the layout above.
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && mobileSidebarOpen) {
-        setMobileSidebarOpen(false);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mobileSidebarOpen, setMobileSidebarOpen]);
 
   return (
     <>
-      {/* No wrapping landmark: `AppNavBar` renders its own labelled <nav>, and
-          naming this too made a screen reader announce "Main navigation" twice
-          on the way in — the same duplication the agent drawer below avoids. */}
-      <AppNavBar />
+      <SidebarDock chrome={chrome} />
 
-      {mobileSidebarOpen && (
-        <>
-          <div
-            className="fixed inset-0 z-40 bg-text-primary/30 motion-reduce:transition-none dark:bg-text-primary-dark/30"
-            onClick={() => setMobileSidebarOpen(false)}
-            aria-hidden="true"
-          />
-          {/* A plain positioning wrapper: `Sidebar` is the labelled landmark,
-              and labelling the drawer too announced "Sidebar" twice. */}
-          <div
-            style={{ top: "var(--aw-top-row)" }}
-            className="fixed bottom-8 left-11 z-50 flex w-72 flex-col overflow-hidden border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised"
-          >
-            <Sidebar />
-          </div>
-        </>
-      )}
-
-      {/* Too narrow for a third column, so the agent takes the same left drawer
-          slot the sidebar uses here — still anchored to the left edge, still
-          beside the canvas rather than on top of it.
-
-          The wrapper is deliberately unlabelled: `AgentDock` renders its own
-          labelled <section>, and naming this too makes a screen reader announce
-          the same region twice on the way in. */}
+      {/* Too narrow for a third column, so the agent takes the left drawer slot
+          beside the rail — still anchored to the left edge, still beside the
+          canvas rather than on top of it. The wrapper is deliberately
+          unlabelled: `AgentDock` renders its own labelled <section>, and naming
+          this too makes a screen reader announce the same region twice. */}
       {openSessionId !== null && (
         <aside
           style={{ top: "var(--aw-top-row)" }}
-          className="fixed bottom-8 left-11 z-40 flex w-[min(22rem,calc(100vw-3.5rem))] flex-col overflow-hidden border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised"
+          className="fixed bottom-8 left-17 z-40 flex w-[min(22rem,calc(100vw-4.25rem))] flex-col overflow-hidden border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised"
         >
           <AgentDock />
         </aside>
@@ -294,8 +260,8 @@ function CompactShell({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * The desktop content area: navigation, the agent terminal, and the workspace,
- * as three resizable columns.
+ * The desktop content area: the sidebar, the agent terminal, and the workspace,
+ * as a fixed sidebar column plus a resizable two-pane split.
  *
  * The agent sits *between* the sidebar and the canvas rather than in a strip
  * below it. A column on the left reads as part of the app's own structure — the
@@ -303,6 +269,12 @@ function CompactShell({ children }: { readonly children: ReactNode }) {
  * and it leaves the canvas beside it rather than under it. Keeping the canvas
  * visible is the entire argument for wiring MCP into a launch: the agent edits
  * the workflow while you watch it happen.
+ *
+ * The sidebar is a plain flex column rather than an Allotment pane: its width is
+ * fixed by the shell (248/68), and changing an Allotment pane's preferred size
+ * required re-keying the whole split, which remounted the canvas and discarded
+ * unsaved edits. The split is now keyed on nothing; the canvas keeps its mount
+ * and absorbs the delta when the sidebar changes width.
  *
  * Every pane is mounted unconditionally and the agent pane is collapsed with
  * `visible` while nothing is open, rather than adding and removing it. React
@@ -317,84 +289,43 @@ export function DesktopSplit({
 }: {
   readonly children: ReactNode;
 }) {
-  const { isNavBarCollapsed } = useNavBarCollapse();
-  const { isSidebarVisible } = useSidebarVisibility();
+  const chrome = useSidebarChrome(false);
   const openSessionId = useOpenAgentSessionId();
 
-  // "Collapse" only shrinks the icon rail (labels hidden). Ctrl+B hides the list
-  // panel alone; the rail stays, because it is the way back to the list. Pane
-  // width = rail width + list width while the list is showing.
-  const railCollapsed = AppNavBarStyles.collapsedNavBarWidth!.absolute;
-  const railExpanded = AppNavBarStyles.expandedNavBarWidth!.absolute;
-  const railWidth = isNavBarCollapsed ? railCollapsed : railExpanded;
-  const listWidth = 236;
-  const panePreferred = isSidebarVisible ? railWidth + listWidth : railWidth;
-  const paneMin = isSidebarVisible ? railCollapsed + listWidth : railWidth;
-  const paneMax = isSidebarVisible ? 480 : railWidth;
-
   return (
-    /* key forces re-layout when the rail collapses or the list is toggled —
-       Allotment only reads preferredSize on mount, so without this the pane
-       keeps its old width. proportionalLayout={false} keeps the sidebar and
-       agent panes at fixed widths when the window resizes; the canvas pane
-       absorbs the whole delta. */
-    <Allotment
-      key={`${isNavBarCollapsed ? "collapsed" : "expanded"}-${
-        isSidebarVisible ? "list" : "rail"
-      }`}
-      proportionalLayout={false}
-    >
-      <Allotment.Pane
-        preferredSize={panePreferred}
-        minSize={paneMin}
-        maxSize={paneMax}
-        snap={false}
-        priority={LayoutPriority.Low}
-      >
-        <div className="flex h-full w-full text-xs">
-          {/* Unwrapped for the same reason as the compact branch: the rail is
-              already a labelled <nav>. */}
-          <AppNavBar />
-          {/* Sizing only — the landmark is `Sidebar`'s own <aside>. The pane
-              itself stays visible so hiding the list cannot take the rail with
-              it; only this wrapper comes and goes. */}
-          {isSidebarVisible && (
-            <div className="flex-1 h-full w-full overflow-hidden bg-surface-raised dark:bg-surface-dark-raised">
-              <Sidebar />
-            </div>
-          )}
-        </div>
-      </Allotment.Pane>
+    <>
+      <SidebarDock chrome={chrome} />
 
-      {/* maxSize as well as minSize: a terminal that can be dragged to fill the
-          window would hide the canvas it is supposed to be editing, and the
-          column cannot be shrunk below a legible line of monospace.
+      <Allotment className="min-w-0 flex-1" proportionalLayout={false}>
+        {/* maxSize as well as minSize: a terminal that can be dragged to fill the
+            window would hide the canvas it is supposed to be editing, and the
+            column cannot be shrunk below a legible line of monospace.
 
-          preferredSize is 0 while closed rather than a constant 420: Allotment
-          applies every pane's preferredSize once at mount, before `visible`
-          is, so a fixed 420 here reserved the width up front and then had
-          nowhere to put it back once the pane collapsed — the sidebar (the
-          only other Low-priority pane) absorbed the permanent 64px deficit.
-          At a narrow desktop width that was enough to crush the workflow list
-          into the hover-affordance column next to it, which is what
-          `node-modal.spec.ts`'s 768px viewport caught. */}
-      <Allotment.Pane
-        preferredSize={openSessionId !== null ? AGENT_PANE_PREFERRED : 0}
-        minSize={AGENT_PANE_MIN}
-        maxSize={AGENT_PANE_MAX}
-        snap={false}
-        priority={LayoutPriority.Low}
-        visible={openSessionId !== null}
-      >
-        <AgentDock />
-      </Allotment.Pane>
+            preferredSize is 0 while closed rather than a constant 420: Allotment
+            applies every pane's preferredSize once at mount, before `visible`
+            is, so a fixed 420 here reserved the width up front and then had
+            nowhere to put it back once the pane collapsed — the canvas
+            absorbed a permanent 64px deficit. */}
+        <Allotment.Pane
+          preferredSize={openSessionId !== null ? AGENT_PANE_PREFERRED : 0}
+          minSize={AGENT_PANE_MIN}
+          maxSize={AGENT_PANE_MAX}
+          snap={false}
+          priority={LayoutPriority.Low}
+          visible={openSessionId !== null}
+        >
+          <AgentDock />
+        </Allotment.Pane>
 
-      {/* The only pane that gives up space. Without an explicit priority
-          Allotment took the agent column's width out of the pane next to it, so
-          opening an agent crushed the sidebar down to truncated single words
-          while the canvas — the pane with room to spare — kept every pixel. */}
-      <Allotment.Pane priority={LayoutPriority.High}>{children}</Allotment.Pane>
-    </Allotment>
+        {/* The only pane that gives up space. Without an explicit priority
+            Allotment took the agent column's width out of the pane next to it;
+            with the canvas as that pane, opening an agent now resizes the
+            canvas rather than anything fixed. */}
+        <Allotment.Pane priority={LayoutPriority.High}>
+          {children}
+        </Allotment.Pane>
+      </Allotment>
+    </>
   );
 }
 

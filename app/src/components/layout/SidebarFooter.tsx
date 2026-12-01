@@ -8,6 +8,7 @@ import { useWorkspaceGitStatus } from "../../hooks/useWorkspaceGitStatus";
 import { GitAccountsMenu } from "./GitAccountsMenu";
 import { GitSyncControl } from "./GitSyncControl";
 import type { AppContextType } from "../../types/AppContextType";
+import type { SidebarFooterProps } from "../../types";
 
 /** The tutorials link's destination, from the current org/workspace or the
  * route params, falling back to "personal" for either. */
@@ -28,8 +29,12 @@ function useTutorialsPath() {
  * workspace, and the theme and tutorials are app-wide. One feed for the two git
  * controls: the sync control says where the workspace stands, and the accounts
  * menu knows whose account it syncs as.
+ *
+ * In the rail (`collapsed`) the same controls stand one per row, icon-only,
+ * each with a tooltip: collapsing the sidebar must never strand git sync, the
+ * account menu, the theme or Tutorials.
  */
-export function SidebarFooter() {
+export function SidebarFooter({ collapsed }: SidebarFooterProps) {
   const { darkMode, themePreference, setThemePreference } = useContext(
     AppContext,
   ) as AppContextType;
@@ -45,30 +50,44 @@ export function SidebarFooter() {
     currentWorkspace?.workspaceId ?? null,
   );
 
+  const tutorialsButton = (
+    <IconButton
+      tooltip="Tutorials"
+      size="md"
+      variant="secondary"
+      onClick={() => navigate(tutorialsPath)}
+    >
+      <BookOpen className="h-4 w-4" />
+    </IconButton>
+  );
+
+  const themeButton = (
+    <IconButton
+      tooltip={themeActionLabel}
+      size="md"
+      variant="secondary"
+      onClick={() => setThemePreference(darkMode ? "light" : "dark")}
+    >
+      {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+    </IconButton>
+  );
+
+  if (collapsed) {
+    return (
+      <div className="flex shrink-0 flex-col items-center gap-1 border-t border-border p-2 dark:border-border-dark">
+        <GitSyncControl feed={gitStatus} compact />
+        <GitAccountsMenu status={gitStatus.status} />
+        {themeButton}
+        {tutorialsButton}
+      </div>
+    );
+  }
+
   return (
     <div className="shrink-0 border-t border-border p-2 dark:border-border-dark">
       <div className="flex items-center gap-1">
-        <IconButton
-          tooltip="Tutorials"
-          size="md"
-          variant="secondary"
-          onClick={() => navigate(tutorialsPath)}
-        >
-          <BookOpen className="h-4 w-4" />
-        </IconButton>
-
-        <IconButton
-          tooltip={themeActionLabel}
-          size="md"
-          variant="secondary"
-          onClick={() => setThemePreference(darkMode ? "light" : "dark")}
-        >
-          {darkMode ? (
-            <Sun className="h-4 w-4" />
-          ) : (
-            <Moon className="h-4 w-4" />
-          )}
-        </IconButton>
+        {tutorialsButton}
+        {themeButton}
 
         <div className="ml-auto">
           <GitAccountsMenu status={gitStatus.status} />

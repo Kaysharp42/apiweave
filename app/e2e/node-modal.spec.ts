@@ -79,8 +79,10 @@ async function openNodeModal(page: Page): Promise<void> {
   await workflowButton.waitFor({ state: "visible" });
   await workflowButton.click();
   if (openedSidebar) {
+    // The overlay is 248px wide and covers the whole window; the backdrop is
+    // the full-viewport scrim behind it, so dismiss at a point to its right.
     await page.locator("[aria-hidden='true'].fixed.inset-0.z-40").click({
-      position: { x: 1, y: 1 },
+      position: { x: 300, y: 200 },
     });
   }
 

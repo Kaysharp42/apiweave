@@ -36,8 +36,9 @@ test.describe("desktop renderer smoke", () => {
     await page.setViewportSize({ width: 375, height: 812 });
     await navigateDesktop(page, "/personal/workflows");
 
-    // There is no top bar any more: the nav rail is always mounted, and the
-    // sidebar is a drawer opened from the drag strip's "Toggle sidebar".
+    // There is no top bar any more: the sidebar is always mounted as a 68px
+    // rail, and its section list opens as a drawer from the rail's "Toggle
+    // sidebar" button.
     await expect(
       page.getByRole("navigation", { name: "Main navigation" }),
     ).toBeVisible();

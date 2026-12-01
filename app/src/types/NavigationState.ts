@@ -2,14 +2,13 @@ import type { NavSection } from "./NavSection";
 
 export interface NavigationState {
   selectedNavVal: NavSection;
+  /** The user's explicit sidebar choice: expanded column or 68px icon rail. */
   collapseNavBar: boolean;
-  /** Whether the workflow/project list beside the icon rail is showing. */
-  sidebarVisible: boolean;
+  /** The temporary overlay drawer, used by the compact shell and the auto-rail. */
   mobileSidebarOpen: boolean;
   setNavState: (navVal: NavSection) => void;
   toggleNavBarCollapse: () => void;
   setNavBarCollapsed: (collapsed: boolean) => void;
-  toggleSidebar: () => void;
   setMobileSidebarOpen: (open: boolean) => void;
   toggleMobileSidebar: () => void;
 }

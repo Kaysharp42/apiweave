@@ -1,5 +1,6 @@
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { Button } from "../atoms/Button";
+import { IconButton } from "../atoms/IconButton";
 import { GitSyncKindIcon } from "../molecules/GitSyncKindIcon";
 import { GitSyncDialogs } from "../organisms/GitSyncDialogs";
 import { GitSyncStatusCard } from "../organisms/GitSyncStatusCard";
@@ -25,33 +26,48 @@ function TrackedGitSyncControl({
   status,
   apply,
   settingsPath,
+  compact = false,
 }: TrackedGitSyncControlProps) {
   const actions = useGitSyncActions(status, apply);
   const view = describeGitSync(status);
+  const accessibleLabel = `Version history: ${view.label}`;
+  const icon = (
+    <>
+      <span
+        aria-hidden="true"
+        className={`h-1.5 w-1.5 shrink-0 rounded-full ${INTENT_DOT[view.intent]}`}
+      />
+      <GitSyncKindIcon indicator={view} />
+    </>
+  );
 
   return (
     <>
       <Popover className="relative">
         {({ close }) => (
           <>
-            <PopoverButton
-              as={Button}
-              variant="secondary"
-              intent="muted"
-              size="md"
-              aria-label={`Version history: ${view.label}`}
-              icon={
-                <>
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${INTENT_DOT[view.intent]}`}
-                  />
-                  <GitSyncKindIcon indicator={view} />
-                </>
-              }
-            >
-              <span className="hidden sm:inline">{view.label}</span>
-            </PopoverButton>
+            {compact ? (
+              <PopoverButton
+                as={IconButton}
+                size="md"
+                variant="secondary"
+                tooltip={accessibleLabel}
+                className="gap-1"
+              >
+                {icon}
+              </PopoverButton>
+            ) : (
+              <PopoverButton
+                as={Button}
+                variant="secondary"
+                intent="muted"
+                size="md"
+                aria-label={accessibleLabel}
+                icon={icon}
+              >
+                <span className="hidden sm:inline">{view.label}</span>
+              </PopoverButton>
+            )}
             <PopoverPanel
               anchor={{ to: "top start", gap: 6, padding: 8 }}
               className="z-50 w-80 p-3 focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
@@ -77,8 +93,11 @@ function TrackedGitSyncControl({
  * to do. Absent for a workspace that is not tracked — there is nothing to
  * report — and when there is no bridge to ask (the browser build). `feed` is
  * the current workspace's, which the footer reads once for every control in it.
+ *
+ * `compact` keeps the trigger in the rail: the same popover behind a 32px icon
+ * button with the full label as its tooltip.
  */
-export function GitSyncControl({ feed }: GitSyncControlProps) {
+export function GitSyncControl({ feed, compact }: GitSyncControlProps) {
   const { currentOrg, currentWorkspace } = useWorkspace();
   const { status, apply } = feed;
   if (status === null || !status.tracked || currentWorkspace === null) return null;
@@ -90,6 +109,7 @@ export function GitSyncControl({ feed }: GitSyncControlProps) {
         key={status.workspaceId}
         status={status}
         apply={apply}
+        compact={compact ?? false}
         settingsPath={`/${currentOrg?.slug ?? "personal"}/${currentWorkspace.slug}/settings/version-history`}
       />
     </div>

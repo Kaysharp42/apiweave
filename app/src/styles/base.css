@@ -115,8 +115,8 @@
   /* Spacing / sizing */
   --aw-header-height: 48px;
   --aw-footer-height: 32px;
-  --aw-nav-collapsed: 44px;
-  --aw-nav-expanded: 146px;
+  --aw-nav-collapsed: 68px;
+  --aw-nav-expanded: 248px;
   --aw-sidebar-width: 380px;
 
   /* Transitions — chrome motion: three durations on one decelerating curve */

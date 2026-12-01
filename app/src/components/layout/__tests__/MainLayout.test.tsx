@@ -41,10 +41,9 @@ vi.mock("../Workspace", () => ({
   },
 }));
 
-vi.mock("../AppNavBar", () => ({
-  AppNavBar: () => <div data-testid="nav-rail" />,
+vi.mock("../Sidebar", () => ({
+  Sidebar: () => <div data-testid="sidebar" />,
 }));
-vi.mock("../Sidebar", () => ({ Sidebar: () => <div data-testid="sidebar" /> }));
 vi.mock("../MainFooter", () => ({ MainFooter: () => null }));
 vi.mock("../../organisms/UpdateBanner", () => ({
   UpdateBanner: () => null,
@@ -140,7 +139,13 @@ const click = (label: string) =>
 describe("MainLayout", () => {
   beforeEach(() => {
     canvasMounts = 0;
-    act(() => useNavigationStore.getState().setNavState("workflows"));
+    act(() =>
+      useNavigationStore.setState({
+        selectedNavVal: "workflows",
+        collapseNavBar: false,
+        mobileSidebarOpen: false,
+      }),
+    );
   });
 
   // Both responsive branches used to be in the DOM at once, toggled by
@@ -152,7 +157,20 @@ describe("MainLayout", () => {
 
     expect(container.querySelectorAll("#main-content")).toHaveLength(1);
     expect(screen.getAllByTestId("canvas")).toHaveLength(1);
-    expect(screen.getAllByTestId("nav-rail")).toHaveLength(1);
+    expect(screen.getAllByTestId("sidebar")).toHaveLength(1);
+    expect(canvasMounts).toBe(1);
+  });
+
+  // The sidebar's collapse is a width change, not a shell rebuild: a re-keyed
+  // split would remount the canvas and lose unsaved node and edge edits.
+  it("keeps the canvas mounted when the sidebar collapses and expands", () => {
+    renderShellAt(CANVAS_PATH);
+    expect(canvasMounts).toBe(1);
+
+    act(() => useNavigationStore.getState().toggleNavBarCollapse());
+    expect(canvasMounts).toBe(1);
+
+    act(() => useNavigationStore.getState().toggleNavBarCollapse());
     expect(canvasMounts).toBe(1);
   });
 

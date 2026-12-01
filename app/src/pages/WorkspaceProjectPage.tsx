@@ -83,62 +83,93 @@ export function WorkspaceProjectPage() {
   // workflow in or out over MCP has to re-run this load.
   useAgentWriteRefresh(["projects", "workflows"], loadData);
 
+  // The loading and not-found states still need the main column's drag surface:
+  // the loaded state's breadcrumb row is it, and none of these early returns
+  // may leave the window without a place to grab.
+  const backRow = (to: string) => (
+    <div
+      style={dragStyle}
+      className="aw-top-row aw-drag-row-6 flex items-center gap-2 py-4 pl-6 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark"
+    >
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => navigate(to)}
+        icon={<ArrowLeft className="w-4 h-4" />}
+        style={noDragStyle}
+      >
+        Back
+      </Button>
+    </div>
+  );
+
   // 404 / unauthorized: workspace not found or not accessible
   if (!isWorkspaceLoading && !currentWorkspace) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-4 p-8">
-        <FolderKanban
-          className="w-16 h-16 text-text-muted dark:text-text-muted-dark"
-          strokeWidth={1.5}
-        />
-        <h2 className="text-heading font-semibold text-text-primary dark:text-text-primary-dark">
-          Workspace not found
-        </h2>
-        <p className="text-body text-text-secondary dark:text-text-secondary-dark text-center max-w-md">
-          The workspace &quot;{workspaceSlug}&quot; does not exist.
-        </p>
-        <Button
-          variant="primary"
-          intent="default"
-          size="sm"
-          onClick={() => navigate("/")}
-        >
-          Go to Home
-        </Button>
+      <div className="flex flex-col h-full overflow-auto">
+        {backRow("/")}
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8">
+          <FolderKanban
+            className="w-16 h-16 text-text-muted dark:text-text-muted-dark"
+            strokeWidth={1.5}
+          />
+          <h2 className="text-heading font-semibold text-text-primary dark:text-text-primary-dark">
+            Workspace not found
+          </h2>
+          <p className="text-body text-text-secondary dark:text-text-secondary-dark text-center max-w-md">
+            The workspace &quot;{workspaceSlug}&quot; does not exist.
+          </p>
+          <Button
+            variant="primary"
+            intent="default"
+            size="sm"
+            onClick={() => navigate("/")}
+          >
+            Go to Home
+          </Button>
+        </div>
       </div>
     );
   }
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <Spinner size="md" />
+      <div className="flex flex-col h-full overflow-auto">
+        {backRow(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner size="md" />
+        </div>
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-4 p-8">
-        <FolderKanban
-          className="w-16 h-16 text-text-muted dark:text-text-muted-dark"
-          strokeWidth={1.5}
-        />
-        <h2 className="text-heading font-semibold text-text-primary dark:text-text-primary-dark">
-          Project not found
-        </h2>
-        <p className="text-body text-text-secondary dark:text-text-secondary-dark text-center max-w-md">
-          {error ??
-            "The project you are looking for does not exist or has been removed."}
-        </p>
-        <Button
-          variant="primary"
-          intent="default"
-          size="sm"
-          onClick={() => navigate(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
-        >
-          Back to Workflows
-        </Button>
+      <div className="flex flex-col h-full overflow-auto">
+        {backRow(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8">
+          <FolderKanban
+            className="w-16 h-16 text-text-muted dark:text-text-muted-dark"
+            strokeWidth={1.5}
+          />
+          <h2 className="text-heading font-semibold text-text-primary dark:text-text-primary-dark">
+            Project not found
+          </h2>
+          <p className="text-body text-text-secondary dark:text-text-secondary-dark text-center max-w-md">
+            {error ??
+              "The project you are looking for does not exist or has been removed."}
+          </p>
+          <Button
+            variant="primary"
+            intent="default"
+            size="sm"
+            onClick={() =>
+              navigate(`/${orgSlugValue}/${wsSlugValue}/workflows`)
+            }
+          >
+            Back to Workflows
+          </Button>
+        </div>
       </div>
     );
   }

@@ -353,15 +353,19 @@ async function createWindow(show = true): Promise<boolean> {
     // *viewport* at the minimum — so the floor is kept at the smallest desktop
     // shell that still lays out: the 768px compact breakpoint plus room for
     // the rail, and a top row, content and footer that still fit vertically.
+    // Below 1024px the shell auto-rails the sidebar to 68px (see
+    // `useSidebarChrome`), which is what keeps the canvas toolbar whole at this
+    // floor.
     minWidth: 800,
     minHeight: 560,
     backgroundColor: colors.background,
     ...(process.platform === "darwin"
       ? {
           titleBarStyle: "hiddenInset" as const,
-          // Centred in the rail's 40px top row (`--aw-top-row`), so the traffic
-          // lights never sit on a nav item.
-          trafficLightPosition: { x: 16, y: 13 },
+          // Centred in the rail's 40px top row (`--aw-top-row`). The 12px start
+          // leaves the three 12px lights ending at x≈66, inside the 68px rail,
+          // so no main-column content ever sits under them.
+          trafficLightPosition: { x: 12, y: 13 },
         }
       : {
           titleBarStyle: "hidden" as const,

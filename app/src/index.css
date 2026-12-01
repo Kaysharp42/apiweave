@@ -167,13 +167,10 @@
 */
 @theme inline {
   /* Named widths/heights — Tailwind 4 reads each of these namespaces directly. */
-  --width-nav-collapsed: 44px;
-  --width-nav-expanded: 146px;
   --width-sidebar-default: 380px;
   --width-node-compact: 200px;
   --width-node: 320px; /* an expanded node with a screenshot: the HTTP node's max width */
 
-  --min-width-nav-collapsed: 44px;
   --min-width-node-compact: 200px;
 
   --max-width-node: 320px;
@@ -411,16 +408,20 @@
 }
 
 /* macOS draws its traffic lights inside the top-left of the hidden title bar
-   (titleBarStyle: "hiddenInset"), so the standalone TitleBar — the bar on
-   routes outside the shell — steps clear of them. The shell's icon rail owns
-   that clearance while it is expanded. Collapsed, the rail (44px) is narrower
-   than the lights (they end near x=70), so the sidebar head's brand steps
-   clear of the rest. */
+   (titleBarStyle: "hiddenInset"). The standalone TitleBar — the bar on routes
+   outside the shell — steps clear of them, and so does the expanded sidebar
+   head, whose brand would otherwise sit under the lights. The 68px rail is
+   wider than the lights (they end at x≈66, see trafficLightPosition in
+   electron/main.ts), so in the rail the head is a drag surface only and the
+   brand mark is hidden. */
 [data-platform="darwin"] .aw-title-bar {
   padding-left: 5rem;
 }
-[data-platform="darwin"] .aw-clear-traffic-lights {
-  padding-left: 2.5rem;
+[data-platform="darwin"] .aw-sidebar-head-expanded {
+  padding-left: 4.75rem;
+}
+[data-platform="darwin"] .aw-rail-brand {
+  visibility: hidden;
 }
 
 /* ──────────────────────────────────────────────

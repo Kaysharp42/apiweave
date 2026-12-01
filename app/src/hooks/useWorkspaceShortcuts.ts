@@ -3,6 +3,7 @@ import { confirmCloseTabs } from "../stores/PendingEditsStore";
 import useNavigationStore from "../stores/NavigationStore";
 import useShortcutsHelpStore from "../stores/ShortcutsHelpStore";
 import useKeyboardShortcuts from "./useKeyboardShortcuts";
+import { AUTO_RAIL_QUERY } from "./useSidebarChrome";
 import { useScopeContext } from "./useScopeContext";
 import { useWorkspaceTabs } from "./useWorkspaceTabs";
 
@@ -34,7 +35,17 @@ export function useWorkspaceShortcuts(
     onPrevTab: () => {
       if (workspaceId) activatePrevTab(workspaceId);
     },
-    onToggleSidebar: () => useNavigationStore.getState().toggleSidebar(),
+    // While the viewport forces the rail, the preference has no visible effect,
+    // so the shortcut opens and closes the overlay instead — the same thing the
+    // rail's own toggle does there (`useSidebarChrome`).
+    onToggleSidebar: () => {
+      const nav = useNavigationStore.getState();
+      const autoRail =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia(AUTO_RAIL_QUERY).matches;
+      if (autoRail) nav.toggleMobileSidebar();
+      else nav.toggleNavBarCollapse();
+    },
     onShowShortcutsHelp: () => useShortcutsHelpStore.getState().open(),
   });
 }

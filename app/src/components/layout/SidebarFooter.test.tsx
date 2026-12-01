@@ -26,7 +26,7 @@ function LocationProbe() {
   return <div data-testid="location-probe">{location.pathname}</div>;
 }
 
-function renderFooter() {
+function renderFooter(collapsed = false) {
   render(
     <AppContext.Provider
       value={{
@@ -43,7 +43,7 @@ function renderFooter() {
             path="*"
             element={
               <>
-                <SidebarFooter />
+                <SidebarFooter collapsed={collapsed} />
                 <LocationProbe />
               </>
             }
@@ -123,5 +123,45 @@ describe("SidebarFooter sync status", () => {
     ).toBeInTheDocument();
     expect(bridge.status).toHaveBeenCalledTimes(1);
     expect(subscriptions()).toBe(1);
+  });
+});
+
+describe("SidebarFooter rail", () => {
+  it("keeps sync, accounts, theme and Tutorials reachable as icon buttons", async () => {
+    installGitBridge(trackedStatus());
+    renderFooter(true);
+
+    expect(await screen.findByRole("button", { name: "Version history: Synced" }))
+      .toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Git accounts" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Theme: Light (system) — switch to Dark",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Tutorials" }),
+    ).toBeInTheDocument();
+  });
+
+  it("still navigates to Tutorials from the rail", async () => {
+    const user = userEvent.setup();
+    renderFooter(true);
+
+    await user.click(screen.getByRole("button", { name: "Tutorials" }));
+
+    expect(screen.getByTestId("location-probe").textContent).toBe(
+      "/personal/personal/tutorials",
+    );
+  });
+
+  it("keeps the sync control when the workspace is untracked", async () => {
+    installGitBridge(untrackedStatus);
+    renderFooter(true);
+
+    expect(
+      screen.queryByRole("button", { name: /^Version history/ }),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Tutorials" })).toBeInTheDocument();
   });
 });
