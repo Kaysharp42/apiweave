@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  render,
+  screen,
+  waitFor,
+  within,
+  cleanup,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TutorialPage } from "./TutorialPage";
 import useTutorialStore from "../stores/TutorialStore";
@@ -308,6 +314,39 @@ describe("TutorialPage layout", () => {
     expect(
       screen.queryByRole("button", { name: "All lessons" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps both columns in the default 1280px window with the sidebar open", () => {
+    // 1280 - 248px sidebar - 48px column padding.
+    setContainerWidth(984);
+    renderTutorialAt("/personal/personal/tutorials/first-workflow");
+    expect(screen.getByRole("navigation", { name: "Lessons" })).toBeInTheDocument();
+  });
+
+  it("stacks the article alone below the two-column width", () => {
+    setContainerWidth(900);
+    renderTutorialAt("/personal/personal/tutorials/first-workflow");
+    expect(
+      screen.queryByRole("navigation", { name: "Lessons" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "All lessons" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers the workspace exit once, at every width", () => {
+    setContainerWidth(1024);
+    renderTutorialAt("/personal/personal/tutorials/first-workflow");
+    expect(
+      screen.getAllByRole("button", { name: "Back to workspace" }),
+    ).toHaveLength(1);
+
+    cleanup();
+    setContainerWidth(600);
+    renderTutorialAt("/personal/personal/tutorials/first-workflow");
+    expect(
+      screen.getAllByRole("button", { name: "Back to workspace" }),
+    ).toHaveLength(1);
   });
 
   it("shows the article alone with an All lessons action on a narrow container", () => {

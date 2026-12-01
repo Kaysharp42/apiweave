@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { useNavigate, useParams } from "react-router";
-import { RotateCcw } from "lucide-react";
+import { ArrowLeft, RotateCcw } from "lucide-react";
 import { Button } from "../components/atoms/Button";
 import { ConfirmDialog } from "../components/molecules/ConfirmDialog";
 import { EmptyState } from "../components/molecules/EmptyState";
@@ -16,6 +16,7 @@ import { PageColumn } from "../components/layout/PageColumn";
 import { TutorialLessonView } from "../components/TutorialLessonView";
 import { TutorialLibrary } from "../components/TutorialLibrary";
 import { useElementWidth } from "../hooks/useElementWidth";
+import { noDragStyle } from "../utils/windowDragStyles";
 import {
   TUTORIAL_CHAPTERS,
   findTutorialChapter,
@@ -38,11 +39,13 @@ import type { TutorialLesson } from "../types";
 /**
  * The width, in CSS pixels, at which the library and article fit side by side.
  * Deliberately measured from the tutorial container rather than the viewport:
- * with the agent dock open at 1440px the content column can be ~638px, and the
- * expanded sidebar at 1024px leaves ~642px — viewport breakpoints would call
- * both of those "wide" and squeeze the article.
+ * with the agent dock open at 1440px the content column can be much narrower
+ * than the window, and viewport breakpoints would call that "wide" and squeeze
+ * the article. The 320px library plus the 72ch (~648px) reading column fit in
+ * 968px; the default 1280px window with the sidebar expanded leaves 984px, so
+ * it keeps both columns.
  */
-const TWO_COLUMN_MIN_WIDTH = 768;
+const TWO_COLUMN_MIN_WIDTH = 968;
 
 /** Container width tracking and the ephemeral UI state that hangs off it. */
 function useTutorialPageLayout() {
@@ -273,11 +276,11 @@ function TutorialPageContent({
   if (isWide) {
     return (
       <>
-        <aside className="flex w-72 shrink-0 flex-col overflow-hidden border-r border-border p-4 dark:border-border-dark">
+        <aside className="flex w-80 shrink-0 flex-col overflow-hidden border-r border-border p-4">
           {library}
         </aside>
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-[70ch] px-6 py-6">
+          <div className="mx-auto max-w-[72ch] px-6 py-6">
             {lessonArticle ?? (lessonNotFound ? notFound : selectPrompt)}
             {lessonArticle !== null && resetButton}
           </div>
@@ -289,7 +292,7 @@ function TutorialPageContent({
   if (lessonArticle !== null) {
     return (
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[70ch] px-4 py-6">
+        <div className="mx-auto max-w-[72ch] px-4 py-6">
           {lessonArticle}
           {resetButton}
         </div>
@@ -300,7 +303,7 @@ function TutorialPageContent({
   if (lessonNotFound) {
     return (
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-[70ch] px-4 py-6">{notFound}</div>
+        <div className="mx-auto max-w-[72ch] px-4 py-6">{notFound}</div>
       </div>
     );
   }
@@ -387,25 +390,26 @@ export function TutorialPage() {
       query={query}
       onQueryChange={setQuery}
       headingRef={libraryHeadingRef}
-      onBackToWorkspace={() => navigate(workspaceHref)}
-      showBackToWorkspace={!isWide || lesson === null}
       onSelectLesson={selectLesson}
     />
   );
 
+  // The workspace exit is a page-level control: it lives in the drag row at
+  // every width, so it never competes with the library title or the article.
   const backToWorkspace = (
     <Button
       variant="ghost"
       size="sm"
       onClick={() => navigate(workspaceHref)}
+      icon={<ArrowLeft className="h-4 w-4" />}
+      style={noDragStyle}
     >
       Back to workspace
     </Button>
   );
 
   const resetButton = (
-    <div className="mt-10 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 dark:border-border-dark">
-      {backToWorkspace}
+    <div className="mt-10 flex justify-end border-t border-border pt-4">
       <Button
         variant="ghost"
         size="sm"
@@ -423,7 +427,7 @@ export function TutorialPage() {
       <h1
         ref={libraryHeadingRef}
         tabIndex={-1}
-        className="font-display text-title font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
+        className="font-display text-title font-semibold tracking-[-0.01em] text-text-primary"
       >
         Lesson not found
       </h1>
@@ -466,7 +470,7 @@ export function TutorialPage() {
     ) : null;
 
   return (
-    <PageColumn fill>
+    <PageColumn fill head={backToWorkspace}>
       <div
         ref={containerRef}
         className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"

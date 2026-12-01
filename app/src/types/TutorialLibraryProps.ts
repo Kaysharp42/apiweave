@@ -16,13 +16,5 @@ export interface TutorialLibraryProps {
   readonly onQueryChange: (query: string) => void;
   /** Focus target for the library heading when it becomes the whole view. */
   readonly headingRef?: RefObject<HTMLHeadingElement | null>;
-  /** Returns to the workspace canvas, for the library view. */
-  readonly onBackToWorkspace: () => void;
-  /**
-   * Whether to show the workspace exit in the library header. Hidden when the
-   * library is the wide sidebar beside an article, which has its own exit, so
-   * the two do not both offer the same action.
-   */
-  readonly showBackToWorkspace?: boolean;
   readonly onSelectLesson: (lessonId: string) => void;
 }

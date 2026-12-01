@@ -20,7 +20,7 @@ import type { TutorialLessonViewProps, TutorialSectionProps } from "../types";
 function Section({ title, children }: TutorialSectionProps) {
   return (
     <section className="min-w-0 space-y-2">
-      <h2 className="font-display text-body font-semibold text-text-secondary dark:text-text-secondary-dark">
+      <h2 className="font-display text-body font-semibold text-text-secondary">
         {title}
       </h2>
       {children}
@@ -67,7 +67,7 @@ function TutorialLessonHeader({
         )}
         <Link
           to={libraryHref}
-          className="inline-flex items-center gap-1.5 rounded-xs px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-overlay hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-secondary-dark dark:hover:bg-surface-dark-overlay dark:hover:text-text-primary-dark"
+          className="inline-flex items-center gap-1.5 rounded-(--aw-radius-md) px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Tutorials
@@ -75,14 +75,14 @@ function TutorialLessonHeader({
       </div>
 
       <div>
-        <p className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-xs font-medium text-text-secondary">
           {chapterTitle}
         </p>
         <h1
           id="tutorial-lesson-heading"
           ref={headingRef}
           tabIndex={-1}
-          className="mt-1 font-display text-title font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
+          className="mt-1 font-display text-title font-semibold tracking-[-0.01em] text-text-primary"
         >
           {lesson.title}
         </h1>
@@ -97,19 +97,19 @@ function TutorialLessonHeader({
           )}
           {isComplete ? "Completed" : "Not completed"}
         </Badge>
-        <span className="inline-flex items-center gap-1 text-xs text-text-secondary dark:text-text-secondary-dark">
+        <span className="inline-flex items-center gap-1 text-xs text-text-secondary">
           <Clock className="h-3.5 w-3.5" aria-hidden="true" />
           {lesson.durationMinutes} min
         </span>
         {lesson.requiresNetwork && (
-          <span className="inline-flex items-center gap-1 text-xs text-text-secondary dark:text-text-secondary-dark">
+          <span className="inline-flex items-center gap-1 text-xs text-text-secondary">
             <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
             Needs internet
           </span>
         )}
       </div>
 
-      <p className="mt-3 text-body leading-relaxed text-text-secondary dark:text-text-secondary-dark">
+      <p className="mt-3 text-body leading-relaxed text-text-secondary">
         {lesson.summary}
       </p>
 
@@ -141,7 +141,7 @@ function TutorialLessonBody({
   return (
     <div className="mt-5 space-y-6">
       <Section title="Outcome">
-        <p className="text-body leading-relaxed text-text-primary dark:text-text-primary-dark">
+        <p className="text-body leading-relaxed text-text-primary">
           {lesson.outcome}
         </p>
       </Section>
@@ -152,11 +152,11 @@ function TutorialLessonBody({
             {lesson.prerequisites.map((entry) => (
               <li
                 key={entry}
-                className="flex min-w-0 items-start gap-2 text-body leading-relaxed text-text-secondary dark:text-text-secondary-dark"
+                className="flex min-w-0 items-start gap-2 text-body leading-relaxed text-text-secondary"
               >
                 <span
                   aria-hidden="true"
-                  className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-text-secondary dark:bg-text-secondary-dark"
+                  className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-text-secondary"
                 />
                 <span className="min-w-0">{entry}</span>
               </li>
@@ -174,7 +174,7 @@ function TutorialLessonBody({
       </Section>
 
       <Section title="Expected result">
-        <p className="text-body leading-relaxed text-text-primary dark:text-text-primary-dark">
+        <p className="text-body leading-relaxed text-text-primary">
           {lesson.expectedResult}
         </p>
       </Section>
@@ -187,7 +187,7 @@ function TutorialLessonBody({
         <Section title="Go to">
           <Link
             to={destinationHref}
-            className="inline-flex items-center gap-1.5 text-body font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-primary-light"
+            className="inline-flex items-center gap-1.5 text-body font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
           >
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             {lesson.destination.label}
@@ -232,10 +232,9 @@ function TutorialLessonCompletionFooter({
   setAnnouncement: (value: string) => void;
 }) {
   return (
-    <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-border pt-4 dark:border-border-dark">
+    <div className="mt-8 flex flex-wrap items-center gap-2 border-t border-border pt-4">
       <Button
-        variant={isComplete ? "secondary" : "primary"}
-        intent={isComplete ? "default" : "success"}
+        variant="secondary"
         size="md"
         onClick={() => {
           onToggleComplete(lessonId);
@@ -255,7 +254,7 @@ function TutorialLessonCompletionFooter({
       >
         {isComplete ? "Mark not complete" : "Mark complete"}
       </Button>
-      <span className="inline-flex items-center gap-1.5 text-xs text-text-secondary dark:text-text-secondary-dark">
+      <span className="inline-flex items-center gap-1.5 text-xs text-text-secondary">
         <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
         Progress is stored on this machine.
       </span>
