@@ -570,3 +570,4 @@ export type { AppSettingsSectionMeta } from "./AppSettingsSectionMeta";
 export type { WorkspaceCanvasPaneProps } from "./WorkspaceCanvasPaneProps";
 export type { WorkspaceDialogsProps } from "./WorkspaceDialogsProps";
 export type { DisclosureState } from "./DisclosureState";
+export type { AsciiFieldProps } from "./AsciiFieldProps";
