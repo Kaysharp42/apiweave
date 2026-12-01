@@ -57,11 +57,17 @@ export function useProjectRun(
     setEnvironmentId(null);
     setRuns([]);
     setSelectedRunId(null);
+    // A start for the project we left must not leave the new one unable to run.
+    setIsStarting(false);
   }
   // A reply that lands after the project changed belongs to the old one.
   const currentProjectId = useRef(projectId);
+  // Only the latest start may end `isStarting`; a project change retires the
+  // start in flight even if the user comes back before its reply lands.
+  const latestStart = useRef(0);
   useEffect(() => {
     currentProjectId.current = projectId;
+    latestStart.current += 1;
   }, [projectId]);
 
   useEffect(() => {
@@ -113,6 +119,7 @@ export function useProjectRun(
     ) {
       return;
     }
+    const start = ++latestStart.current;
     setIsStarting(true);
     try {
       const run = await apiweave.projects.run(
@@ -138,7 +145,8 @@ export function useProjectRun(
       }
       toast.error(errorMessage(error, "Failed to start the project run"));
     } finally {
-      setIsStarting(false);
+      // A later start may be in flight: only it may clear the flag.
+      if (start === latestStart.current) setIsStarting(false);
     }
   };
 

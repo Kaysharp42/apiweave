@@ -131,11 +131,23 @@ export function ProjectRunCards({ run: state, onOpenRun }: ProjectRunCardsProps)
                     </span>
                   }
                   actions={
-                    runId !== null && (
+                    runId !== null ? (
                       <Button
                         variant="ghost"
                         size="xs"
                         onClick={() => onOpenRun(item.workflowId, runId)}
+                      >
+                        Open run
+                      </Button>
+                    ) : (
+                      // Reserve the button's width: a row with no run must keep
+                      // its duration and badge on the same x as the others.
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="invisible"
+                        aria-hidden="true"
+                        tabIndex={-1}
                       >
                         Open run
                       </Button>

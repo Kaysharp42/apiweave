@@ -397,4 +397,82 @@ describe("WorkspaceProjectPage", () => {
     });
     expect(result.current.runs).toEqual([]);
   });
+
+  it("stops starting on a project change, and a stale reply does not clear the new project's start", async () => {
+    const starts: Record<string, (run: ProjectRun) => void> = {};
+    apiMock.projects.run.mockImplementation(
+      (_workspaceId: string, projectId: string) =>
+        new Promise<ProjectRun>((resolve) => {
+          starts[projectId] = resolve;
+        }),
+    );
+    const { result, rerender } = renderHook(
+      ({ projectId }) => useProjectRun("ws-1", projectId),
+      { initialProps: { projectId: "p-1" } },
+    );
+
+    await act(async () => {
+      void result.current.startRun();
+    });
+    expect(result.current.isStarting).toBe(true);
+
+    // Leaving the project ends its start; the new project can run at once.
+    rerender({ projectId: "p-2" });
+    expect(result.current.isStarting).toBe(false);
+
+    await act(async () => {
+      void result.current.startRun();
+    });
+    expect(result.current.isStarting).toBe(true);
+
+    // The old project's reply lands while the new project's start is in flight.
+    await act(async () => {
+      starts["p-1"]!(projectRun({ projectId: "p-1" }));
+      await Promise.resolve();
+    });
+    expect(result.current.isStarting).toBe(true);
+    expect(result.current.runs).toEqual([]);
+
+    await act(async () => {
+      starts["p-2"]!(projectRun({ projectId: "p-2", projectRunId: "pr-2" }));
+    });
+    expect(result.current.isStarting).toBe(false);
+    expect(result.current.runs.map((run) => run.projectRunId)).toEqual(["pr-2"]);
+  });
+
+  it("a start retired by leaving the project does not clear a later start after coming back", async () => {
+    const starts: ((run: ProjectRun) => void)[] = [];
+    apiMock.projects.run.mockImplementation(
+      () =>
+        new Promise<ProjectRun>((resolve) => {
+          starts.push(resolve);
+        }),
+    );
+    const { result, rerender } = renderHook(
+      ({ projectId }) => useProjectRun("ws-1", projectId),
+      { initialProps: { projectId: "p-1" } },
+    );
+
+    await act(async () => {
+      void result.current.startRun();
+    });
+    rerender({ projectId: "p-2" });
+    rerender({ projectId: "p-1" });
+    await act(async () => {
+      void result.current.startRun();
+    });
+    expect(result.current.isStarting).toBe(true);
+
+    // The first start's reply is for this project, but a later start owns the flag.
+    await act(async () => {
+      starts[0]!(projectRun({ projectId: "p-1", projectRunId: "pr-old", status: "completed" }));
+      await Promise.resolve();
+    });
+    expect(result.current.isStarting).toBe(true);
+
+    await act(async () => {
+      starts[1]!(projectRun({ projectId: "p-1", projectRunId: "pr-new" }));
+    });
+    expect(result.current.isStarting).toBe(false);
+  });
 });
