@@ -4,6 +4,7 @@ import { Input } from "../atoms/Input";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
 import { TutorialCodeBlock } from "../molecules/TutorialCodeBlock";
+import { MONACO_THEME } from "../../utils/monacoTheme";
 import { MonacoEditor } from "./lazyMonaco";
 import {
   DEFAULT_SCRIPT_TIMEOUT_MS,
@@ -60,13 +61,11 @@ function ScriptEditor({
   label,
   hint,
   value,
-  isDarkMode,
   onChange,
 }: {
   label: string;
   hint: string;
   value: string;
-  isDarkMode: boolean;
   onChange: (value: string) => void;
 }) {
   return (
@@ -82,7 +81,7 @@ function ScriptEditor({
           <MonacoEditor
             height="240px"
             language="javascript"
-            theme={isDarkMode ? "vs-dark" : "light"}
+            theme={MONACO_THEME}
             value={value}
             onChange={(next) => onChange(next ?? "")}
             options={{
@@ -106,7 +105,7 @@ function ScriptEditor({
  * The request's pre-request and post-response scripts: synchronous JavaScript
  * run by the runner in a sandbox, with the `aw` API listed beside them.
  */
-export function HttpScriptsEditor({ scripts, isDarkMode, onChange }: HttpScriptsEditorProps) {
+export function HttpScriptsEditor({ scripts, onChange }: HttpScriptsEditorProps) {
   const update = (patch: Partial<HttpScriptsConfig>) => onChange({ ...scripts, ...patch });
   return (
     <div className="space-y-4">
@@ -116,14 +115,12 @@ export function HttpScriptsEditor({ scripts, isDarkMode, onChange }: HttpScripts
             label="Pre-request script"
             hint="Runs after placeholders are resolved, just before the request is sent. Change aw.request to sign or rewrite it."
             value={scripts?.preRequest ?? ""}
-            isDarkMode={isDarkMode}
             onChange={(preRequest) => update({ preRequest })}
           />
           <ScriptEditor
             label="Post-response script"
             hint="Runs once the response arrives (after any retries). Read aw.response, set variables, and check it with aw.test."
             value={scripts?.postResponse ?? ""}
-            isDarkMode={isDarkMode}
             onChange={(postResponse) => update({ postResponse })}
           />
           <FormField

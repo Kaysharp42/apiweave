@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { Input } from "../atoms/Input";
 import { MonacoEditor } from "../node-modal/lazyMonaco";
-import { useDarkMode } from "../../hooks/useDarkMode";
+import { MONACO_THEME } from "../../utils/monacoTheme";
 import type { MergeValueControlProps } from "../../types";
 
 /** The long value in Monaco: as its own text when it is text, as JSON otherwise. */
@@ -16,7 +16,6 @@ function MonacoValue({
   readonly textValue: boolean;
   readonly onChange: (text: string) => void;
 }) {
-  const isDarkMode = useDarkMode();
   return (
     <Suspense
       fallback={
@@ -28,7 +27,7 @@ function MonacoValue({
       <MonacoEditor
         height="160px"
         language={textValue ? "plaintext" : "json"}
-        theme={isDarkMode ? "vs-dark" : "light"}
+        theme={MONACO_THEME}
         value={text}
         onChange={(next) => onChange(next ?? "")}
         options={{

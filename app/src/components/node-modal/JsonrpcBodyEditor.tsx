@@ -3,6 +3,7 @@ import { Input } from "../atoms/Input";
 import { Toggle } from "../atoms/Toggle";
 import { FormField } from "../molecules/FormField";
 import { registerTemplateCompletion } from "../../utils/monacoTemplateCompletion";
+import { MONACO_THEME } from "../../utils/monacoTheme";
 import { MonacoEditor } from "./lazyMonaco";
 import type { JsonrpcBody, JsonrpcBodyEditorProps } from "../../types";
 
@@ -26,7 +27,6 @@ function jsonValueTemplateProblem(text: string): string | undefined {
 /** A JSON-RPC 2.0 request: the method, its params as JSON, and a notification flag. */
 export function JsonrpcBodyEditor({
   jsonrpc,
-  isDarkMode,
   allowRpcError,
   onChange,
   onAllowRpcErrorChange,
@@ -66,7 +66,7 @@ export function JsonrpcBodyEditor({
             <MonacoEditor
               height="200px"
               language="json"
-              theme={isDarkMode ? "vs-dark" : "light"}
+              theme={MONACO_THEME}
               value={current.params ?? ""}
               onChange={(next) => update({ params: next ?? "" })}
               beforeMount={registerTemplateCompletion}

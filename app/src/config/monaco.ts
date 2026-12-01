@@ -40,6 +40,7 @@ import "monaco-editor/languages/definitions/javascript/register";
 import "monaco-editor/languages/definitions/graphql/register";
 import editorWorker from "monaco-editor/editor/editor.worker?worker";
 import jsonWorker from "monaco-editor/languages/features/json/json.worker?worker";
+import { installMonacoTheme } from "../utils/monacoTheme";
 
 declare global {
   interface Window {
@@ -63,3 +64,9 @@ window.MonacoEnvironment = {
 };
 
 loader.config({ monaco });
+
+// The editor's palette is built from the app's tokens, not Monaco's stock
+// `vs`/`vs-dark`, and follows every theme switch (see `utils/monacoTheme.ts`).
+// This runs before the first editor mounts, because `lazyMonaco` awaits this
+// module before it hands the component to React.
+installMonacoTheme(monaco);

@@ -44,8 +44,8 @@ import { EmptyState } from "../molecules/EmptyState";
 import { ExtractorForm } from "../molecules/ExtractorForm";
 import { FormField } from "../molecules/FormField";
 import { KeyValueEditor } from "../molecules/KeyValueEditor";
-import { useDarkMode } from "../../hooks/useDarkMode";
 import { useTemplateSuggestions } from "../../hooks/useTemplateSuggestions";
+import { MONACO_THEME } from "../../utils/monacoTheme";
 import {
   registerTemplateCompletion,
   setTemplateCompletionSuggestions,
@@ -266,12 +266,10 @@ const BODY_TYPES: SelectOption[] = [
 function JsonBodyEditor({
   draftConfig,
   error,
-  isDarkMode,
   updateConfig,
 }: {
   draftConfig: NodeModalHTTPRequestConfig;
   error: string | undefined;
-  isDarkMode: boolean;
   updateConfig: (patch: Partial<NodeModalHTTPRequestConfig>) => void;
 }) {
   return (
@@ -300,7 +298,7 @@ function JsonBodyEditor({
           <MonacoEditor
             height="384px"
             language="json"
-            theme={isDarkMode ? "vs-dark" : "light"}
+            theme={MONACO_THEME}
             value={draftConfig.body || ""}
             onChange={(body) => updateConfig({ body: body || "" })}
             beforeMount={registerTemplateCompletion}
@@ -701,7 +699,6 @@ export function HTTPRequestConfigPanel({
   onConfigChange,
   lastResult,
 }: HTTPRequestConfigPanelProps) {
-  const isDarkMode = useDarkMode();
   const [draftConfig, setDraftConfig] = useState<NodeModalHTTPRequestConfig>(
     () => normalizeHttpRequestConfig(config ?? initialConfig),
   );
@@ -924,7 +921,6 @@ export function HTTPRequestConfigPanel({
           <JsonBodyEditor
             draftConfig={draftConfig}
             error={jsonError}
-            isDarkMode={isDarkMode}
             updateConfig={updateConfig}
           />
         )}
@@ -932,7 +928,6 @@ export function HTTPRequestConfigPanel({
         {draftConfig.bodyType === "graphql" && (
           <GraphqlBodyEditor
             graphql={draftConfig.graphql}
-            isDarkMode={isDarkMode}
             onChange={(graphql) => updateConfig({ graphql })}
           />
         )}
@@ -940,7 +935,6 @@ export function HTTPRequestConfigPanel({
         {draftConfig.bodyType === "jsonrpc" && (
           <JsonrpcBodyEditor
             jsonrpc={draftConfig.jsonrpc}
-            isDarkMode={isDarkMode}
             allowRpcError={draftConfig.allowRpcError ?? false}
             onChange={(jsonrpc) => updateConfig({ jsonrpc })}
             onAllowRpcErrorChange={(allowRpcError) => updateConfig({ allowRpcError })}
@@ -950,7 +944,6 @@ export function HTTPRequestConfigPanel({
         {draftConfig.bodyType === "soap" && (
           <SoapBodyEditor
             soap={draftConfig.soap}
-            isDarkMode={isDarkMode}
             onChange={(soap) => updateConfig({ soap })}
           />
         )}
@@ -1185,7 +1178,6 @@ export function HTTPRequestConfigPanel({
       {activeTab === "scripts" && (
         <HttpScriptsEditor
           scripts={draftConfig.scripts}
-          isDarkMode={isDarkMode}
           onChange={(scripts) => updateConfig({ scripts })}
         />
       )}

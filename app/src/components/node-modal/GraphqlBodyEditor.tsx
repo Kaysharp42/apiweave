@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Input } from "../atoms/Input";
 import { FormField } from "../molecules/FormField";
 import { registerTemplateCompletion } from "../../utils/monacoTemplateCompletion";
+import { MONACO_THEME } from "../../utils/monacoTheme";
 import { jsonObjectTemplateProblem } from "../../utils/jsonObjectTemplateProblem";
 import { MonacoEditor } from "./lazyMonaco";
 import type { GraphqlBody, GraphqlBodyEditorProps } from "../../types";
@@ -13,7 +14,6 @@ function CodeField({
   language,
   height,
   value,
-  isDarkMode,
   onChange,
 }: {
   label: string;
@@ -22,7 +22,6 @@ function CodeField({
   language: "graphql" | "json";
   height: number;
   value: string;
-  isDarkMode: boolean;
   onChange: (value: string) => void;
 }) {
   return (
@@ -48,7 +47,7 @@ function CodeField({
           <MonacoEditor
             height={`${height}px`}
             language={language}
-            theme={isDarkMode ? "vs-dark" : "light"}
+            theme={MONACO_THEME}
             value={value}
             onChange={(next) => onChange(next ?? "")}
             beforeMount={registerTemplateCompletion}
@@ -73,7 +72,6 @@ function CodeField({
 /** A GraphQL request: the query, its variables as JSON, and an optional operation name. */
 export function GraphqlBodyEditor({
   graphql,
-  isDarkMode,
   onChange,
 }: GraphqlBodyEditorProps) {
   const current: GraphqlBody = graphql ?? { query: "" };
@@ -87,7 +85,6 @@ export function GraphqlBodyEditor({
         language="graphql"
         height={288}
         value={current.query}
-        isDarkMode={isDarkMode}
         onChange={(query) => update({ query })}
       />
       <CodeField
@@ -97,7 +94,6 @@ export function GraphqlBodyEditor({
         language="json"
         height={160}
         value={current.variables ?? ""}
-        isDarkMode={isDarkMode}
         onChange={(variables) => update({ variables })}
       />
       <FormField

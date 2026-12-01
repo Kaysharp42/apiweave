@@ -582,3 +582,5 @@ export type { WorkspaceCanvasPaneProps } from "./WorkspaceCanvasPaneProps";
 export type { WorkspaceDialogsProps } from "./WorkspaceDialogsProps";
 export type { DisclosureState } from "./DisclosureState";
 export type { AsciiFieldProps } from "./AsciiFieldProps";
+export type { CssColor } from "./CssColor";
+export type { MonacoThemeTarget } from "./MonacoThemeTarget";

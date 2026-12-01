@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Input } from "../atoms/Input";
 import { FormField } from "../molecules/FormField";
 import { registerTemplateCompletion } from "../../utils/monacoTemplateCompletion";
+import { MONACO_THEME } from "../../utils/monacoTheme";
 import { MonacoEditor } from "./lazyMonaco";
 import ButtonSelect from "../ButtonSelect";
 import type { SoapBody, SoapBodyEditorProps, SelectOption } from "../../types";
@@ -15,7 +16,7 @@ const VERSION_OPTIONS: SelectOption[] = [
  * A SOAP request: the complete envelope as XML, plus the version and action
  * that decide the Content-Type and SOAPAction header it is sent with.
  */
-export function SoapBodyEditor({ soap, isDarkMode, onChange }: SoapBodyEditorProps) {
+export function SoapBodyEditor({ soap, onChange }: SoapBodyEditorProps) {
   const current: SoapBody = soap ?? { envelope: "" };
   const update = (patch: Partial<SoapBody>) => onChange({ ...current, ...patch });
   return (
@@ -55,7 +56,7 @@ export function SoapBodyEditor({ soap, isDarkMode, onChange }: SoapBodyEditorPro
             <MonacoEditor
               height="320px"
               language="xml"
-              theme={isDarkMode ? "vs-dark" : "light"}
+              theme={MONACO_THEME}
               value={current.envelope}
               onChange={(next) => update({ envelope: next ?? "" })}
               beforeMount={registerTemplateCompletion}
