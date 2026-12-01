@@ -57,10 +57,10 @@ look 1:1 but write every line ourselves.
 
 Open decisions (ask the owner when you reach them):
 
-- **Logo.** The APIWeave logo image is still teal and no longer matches the palette. Recolour, or keep as brand mark?
-- **Default theme.** Currently "system" (follows the OS). OpenMouse defaults to dark. Change the default to dark in Phase 1b?
-- **Node layer (Phase 5).** Whether to bring OpenMouse materials onto the nodes themselves is a separate decision.
-- **Help launcher.** OpenMouse's 44px round help button was optional in Phase 3 and was not built. Build it (and decide what it opens: Tutorials already sits in the sidebar footer) or drop it.
+- **Logo.** *Decided 2026-12-01:* keep the teal logo as the brand mark for now; revisit with the website work.
+- **Default theme.** *Decided 2026-12-01:* stays `system` (follows the OS). Phase 1b adds themes without changing the default.
+- **Node layer (Phase 5).** *Decided 2026-12-01:* yes — bring the materials onto the nodes in Phase 5.
+- **Help launcher.** *Decided 2026-12-01:* not now — Tutorials already sits in the sidebar footer.
 
 ## 4. Status
 
@@ -73,9 +73,9 @@ Open decisions (ask the owner when you reach them):
 | 2 | Core primitives (~25 components) + 13px type scale | ✅ done |
 | 3 | Shell: 248/68 sidebar, no top bar, floating status bar, toasts, ASCII field | ✅ done (manual window testing on the three OSes outstanding) |
 | 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ☐ after 1b |
-| 5 | Optional: node layer materials (owner decision) | ☐ |
+| 5 | Node layer materials (owner: yes) | ☐ |
 | W1–W3 | Website rework | ☐ |
-| V | Video + stills rework | ☐ (app Phases 2–3 are done, so it can start; settle the default theme in 1b first, since that is what the footage shows) |
+| V | Video + stills rework | ☐ (app Phases 2–3 are done, so it can start; the default theme stays `system`, so footage can pick either light or dark) |
 
 ### What Phases 0 + 1 changed
 
@@ -171,7 +171,7 @@ Done in the commits listed under "What Phase 3 changed" in §4.
 - [x] Toasts bottom-right; the sonner drag-region fix in `index.css` is removed.
 - [x] Page routes centred at 1160px (`PageColumn`); canvas full-bleed.
 - [x] ASCII glow field behind page routes only (`PageRouteFrame`), never inside ReactFlow; painted in place under reduced motion.
-- [ ] Help launcher (44px round button): not built. Still an open owner decision (§3).
+- [x] Help launcher (44px round button): not built — owner decided not now (§3).
 - [x] Invariants 2–4, 9, 10 kept. `WindowChrome.test.tsx`, `MainLayout.test.tsx`, `DesktopSplit.test.tsx` and the e2e aria names updated.
 
 Deviations from the spec, all deliberate:
@@ -208,7 +208,7 @@ Next. It can run before or after Phase 4, and should go first: it is small and s
 - [ ] Theme preference: extend `ThemePreference` (`system | light | dark | oled | mono | catppuccin-*`), `useThemePreference.ts`, the Canvas settings UI, and the sidebar footer's theme button (`SidebarFooter.tsx`), which today only flips light ↔ dark. `.dark` stays on for every non-light theme. `AsciiField` re-reads the accent only when `class`, `data-theme` or `style` on `<html>` changes (`THEME_ATTRIBUTES`): add `data-interface-theme` there, or switching between two dark themes leaves the field in the old accent.
 - [ ] Pre-paint: a tiny inline script in `app/index.html` that reads the stored preference and sets the class/attribute before first paint (no flash). Mirror native chrome colours per theme in `window_chrome.ts`.
 - [ ] Extend `themeTokens.ts` + `theme-contrast.test.ts` to sweep every theme.
-- [ ] Owner decision: default theme dark vs system.
+- [x] Owner decision: default theme stays `system` (§3).
 
 ### Phase 4 — pages + long tail
 
@@ -216,7 +216,7 @@ Next. It can run before or after Phase 4, and should go first: it is small and s
 - [ ] Node modal / inspector panels → cards; run history and run views.
 - [ ] Sweep redundant `dark:` utilities (1,916) and ad-hoc `rounded*` (401) file by file as touched — no big-bang codemod.
 
-### Phase 5 — node layer (optional, owner decision)
+### Phase 5 — node layer (owner decided: yes)
 
 OpenMouse materials on the nodes themselves (wells, lit slabs, DM Sans figures). Own visual baselines; `DESIGN.md` §7 governs.
 
