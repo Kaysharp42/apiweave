@@ -24,8 +24,16 @@ export const FIELD_BARE_CLASS = [
   "focus-visible:bg-well focus-visible:shadow-inset",
 ].join(" ");
 
-/** An invalid field: the edge turns the error colour; the message sits below. */
-export const FIELD_ERROR_CLASS = "shadow-[inset_0_0_0_1px_var(--aw-status-error)]";
+/**
+ * An invalid field: the edge turns the error colour; the message sits below.
+ *
+ * An inset ring, not a `shadow-[…]`: `shadow-inset` is the well's edge and
+ * both write `box-shadow`, so a second shadow utility loses to whichever one
+ * the generated CSS emits last (`shadow-inset` does). The ring is composed
+ * into the same `box-shadow` list as the well, so the field keeps its recess
+ * and gains the error edge.
+ */
+export const FIELD_ERROR_CLASS = "inset-ring-1 inset-ring-status-error";
 
 /** A field's label: 12px meta, secondary ink (DESIGN.md §3). */
 export const FIELD_LABEL_CLASS =

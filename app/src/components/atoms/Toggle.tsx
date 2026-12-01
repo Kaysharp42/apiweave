@@ -18,7 +18,7 @@ export function Toggle({
   id: externalId,
   ...rest
 }: ToggleProps) {
-  const { id, describedBy } = useFieldControlBinding(externalId);
+  const { id, describedBy, invalid } = useFieldControlBinding(externalId);
 
   return (
     <label
@@ -50,6 +50,7 @@ export function Toggle({
           checked={checked}
           onChange={onChange}
           disabled={disabled}
+          aria-invalid={invalid ? true : undefined}
           aria-describedby={describedBy}
           {...rest}
         />

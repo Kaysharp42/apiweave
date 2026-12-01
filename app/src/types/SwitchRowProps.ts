@@ -8,6 +8,10 @@ export interface SwitchRowProps {
   readonly checked: boolean;
   /** Receives the next value. */
   readonly onChange: (next: boolean) => void;
+  /**
+   * The switch shows disabled and the row takes a not-allowed cursor, with no
+   * hover and no row-click; the title and description keep full contrast.
+   */
   readonly disabled?: boolean;
   readonly icon?: LucideIcon;
   /**

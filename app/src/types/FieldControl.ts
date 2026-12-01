@@ -6,6 +6,8 @@
 export interface FieldControl {
   readonly id: string;
   readonly describedBy?: string;
+  /** The field is in error: the control that carries `id` is invalid. */
+  readonly invalid: boolean;
   /** The registration key of the control that carries `id`, once known. */
   readonly owner: string | null;
   /** Registers a control by its key; returns the unregister function. */

@@ -1,6 +1,6 @@
 import React from "react";
 import type { InputProps } from "../../types";
-import { useFieldControlBinding } from "./fieldControlContext";
+import { resolveInvalid, useFieldControlBinding } from "./fieldControlContext";
 import {
   FIELD_BARE_CLASS,
   FIELD_CLASS,
@@ -32,7 +32,11 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     },
     ref,
   ) => {
-    const { id, describedBy } = useFieldControlBinding(externalId);
+    const { id, describedBy, invalid } = useFieldControlBinding(externalId);
+    const showsInvalid = resolveInvalid(
+      rest["aria-invalid"],
+      invalid || Boolean(error),
+    );
 
     return (
       <div className="flex flex-col w-full">
@@ -47,12 +51,12 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           className={[
             variant === "bare" ? FIELD_BARE_CLASS : FIELD_CLASS,
             SIZE_CLASS[size],
-            error ? FIELD_ERROR_CLASS : "",
+            showsInvalid ? FIELD_ERROR_CLASS : "",
             className,
           ]
             .filter(Boolean)
             .join(" ")}
-          aria-invalid={!!error}
+          aria-invalid={showsInvalid ? true : undefined}
           aria-describedby={
             error
               ? `${id}-error`

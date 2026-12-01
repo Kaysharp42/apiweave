@@ -5,7 +5,7 @@ import {
   useEffect,
 } from "react";
 import type { TextAreaProps } from "../../types";
-import { useFieldControlBinding } from "./fieldControlContext";
+import { resolveInvalid, useFieldControlBinding } from "./fieldControlContext";
 import {
   FIELD_CLASS,
   FIELD_ERROR_CLASS,
@@ -23,14 +23,14 @@ const SIZE_CLASSES: Record<NonNullable<TextAreaProps["size"]>, string> = {
 
 function buildTextAreaClassName(
   size: NonNullable<TextAreaProps["size"]>,
-  error: boolean,
+  invalid: boolean,
   autoResize: boolean,
   className: string,
 ): string {
   return [
     FIELD_CLASS,
     SIZE_CLASSES[size],
-    error ? FIELD_ERROR_CLASS : "",
+    invalid ? FIELD_ERROR_CLASS : "",
     autoResize ? "resize-none overflow-hidden" : "",
     className,
   ]
@@ -56,7 +56,11 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     },
     forwardedRef,
   ) {
-    const { id, describedBy } = useFieldControlBinding(externalId);
+    const { id, describedBy, invalid } = useFieldControlBinding(externalId);
+    const showsInvalid = resolveInvalid(
+      rest["aria-invalid"],
+      invalid || Boolean(error),
+    );
     const ref = useRef<HTMLTextAreaElement>(null);
     useImperativeHandle(forwardedRef, () => ref.current!, []);
 
@@ -81,11 +85,11 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           onChange={onChange}
           className={buildTextAreaClassName(
             size,
-            !!error,
+            showsInvalid,
             autoResize,
             className,
           )}
-          aria-invalid={!!error}
+          aria-invalid={showsInvalid ? true : undefined}
           aria-describedby={describedBy}
           {...rest}
         />

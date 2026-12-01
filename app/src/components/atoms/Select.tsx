@@ -1,6 +1,6 @@
 import type { SelectProps } from "../../types";
-import { useFieldControlBinding } from "./fieldControlContext";
-import { FIELD_CLASS } from "./fieldClasses";
+import { resolveInvalid, useFieldControlBinding } from "./fieldControlContext";
+import { FIELD_CLASS, FIELD_ERROR_CLASS } from "./fieldClasses";
 
 /**
  * A native `<select>` in the field look: the browser keeps its keyboard and
@@ -14,13 +14,22 @@ export function Select({
   "aria-describedby": externalDescribedBy,
   ...rest
 }: SelectProps) {
-  const field = useFieldControlBinding(externalId);
+  const binding = useFieldControlBinding(externalId);
+  const showsInvalid = resolveInvalid(rest["aria-invalid"], binding.invalid);
 
   return (
     <select
-      className={`${FIELD_CLASS} h-8 px-2 text-body ${className}`}
-      id={field.id}
-      aria-describedby={externalDescribedBy ?? field.describedBy}
+      className={[
+        FIELD_CLASS,
+        "h-8 px-2 text-body",
+        showsInvalid ? FIELD_ERROR_CLASS : "",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      id={binding.id}
+      aria-invalid={showsInvalid ? true : undefined}
+      aria-describedby={externalDescribedBy ?? binding.describedBy}
       {...rest}
     >
       {children}

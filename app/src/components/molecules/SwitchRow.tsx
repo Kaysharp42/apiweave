@@ -11,6 +11,9 @@ const INTERACTIVE = "a, button, input, select, textarea, label";
  * control in the row) is left to that control. The row itself is not
  * focusable — the switch is the tab stop. `bare` keeps ToggleSetting's old
  * dialog-form look: no padding, hover or row-click.
+ *
+ * Disabled dims neither the title nor the description: only the switch reads
+ * as disabled, and the row takes a not-allowed cursor with no hover or click.
  */
 export function SwitchRow({
   title,
@@ -41,20 +44,15 @@ export function SwitchRow({
         bare ? "" : "px-4 py-3",
         rowIsTarget
           ? "cursor-pointer transition-colors duration-chrome-fast ease-chrome hover:bg-surface-hover"
-          : "",
+          : disabled
+            ? // The text keeps full contrast; only the switch dims itself.
+              "cursor-not-allowed"
+            : "",
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <div
-        className={[
-          "flex min-w-0 items-start gap-2",
-          // bare keeps ToggleSetting's undimmed text; only the switch dims.
-          disabled && !bare ? "opacity-50" : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      >
+      <div className="flex min-w-0 items-start gap-2">
         {Icon !== undefined && (
           <Icon
             className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary"

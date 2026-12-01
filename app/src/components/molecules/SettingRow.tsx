@@ -6,6 +6,9 @@ import type { SettingRowProps } from "../../types";
  * the control itself — `ButtonSelect label={title}`, `Segmented
  * ariaLabel={title}`, `Input aria-label={title}` — because those primitives
  * take no `id` a `<label htmlFor>` could reach.
+ *
+ * A disabled row keeps its title and description at full contrast: only the
+ * control reads as disabled, and the row takes a not-allowed cursor.
  */
 export function SettingRow({
   title,
@@ -20,18 +23,14 @@ export function SettingRow({
       className={[
         "flex px-4 py-3",
         block ? "flex-col gap-2" : "items-start justify-between gap-4",
+        // Only the control reads as disabled: dimming the text failed
+        // contrast (2.5:1) and told the reader less than it hid.
+        disabled ? "cursor-not-allowed" : "",
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <div
-        className={[
-          "flex min-w-0 items-start gap-2",
-          disabled ? "opacity-50" : "",
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      >
+      <div className="flex min-w-0 items-start gap-2">
         {Icon !== undefined && (
           <Icon
             className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary"

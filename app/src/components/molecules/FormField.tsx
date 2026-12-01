@@ -13,7 +13,8 @@ import {
  *
  * The field owns the id its label points at and hands it to the control it
  * wraps through `FieldControlContext`, so `Input`, `TextArea`, `Select` and
- * `Toggle` are named by the label without either side passing an id. When it
+ * `Toggle` are named by the label without either side passing an id, and the
+ * one that took the id is marked invalid when the field has an error. When it
  * wraps several controls, only the first one registered takes the id (ids
  * are unique); the others need a name of their own (`aria-label`).
  *
@@ -58,9 +59,10 @@ export function FormField({
       id,
       owner,
       register,
+      invalid: error !== undefined && error !== "",
       ...(describedBy !== undefined ? { describedBy } : {}),
     }),
-    [id, owner, register, describedBy],
+    [id, owner, register, describedBy, error],
   );
 
   return (

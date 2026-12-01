@@ -31,6 +31,7 @@ import { FigureStrip } from "./FigureStrip";
 import { ActionMenu } from "./ActionMenu";
 import { Input } from "../atoms/Input";
 import { Select } from "../atoms/Select";
+import { TextArea } from "../atoms/TextArea";
 import { Toggle } from "../atoms/Toggle";
 import type { RecentWorkflow } from "../../types/RecentWorkflow";
 
@@ -870,6 +871,93 @@ describe("FormField control naming", () => {
     expect(
       document.getElementById(input.getAttribute("aria-describedby") ?? ""),
     ).toHaveTextContent("Must be a number");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("marks the textarea it names invalid when the field has an error", () => {
+    render(
+      <FormField label="Body" error="Invalid JSON">
+        <TextArea />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Body")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  it("marks the select it names invalid when the field has an error", () => {
+    render(
+      <FormField label="Mode" error="Choose one">
+        <Select>
+          <option value="a">A</option>
+        </Select>
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Mode")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  it("lets an explicit aria-invalid win over the field's", () => {
+    render(
+      <FormField label="Port" error="Must be a number">
+        <Input aria-invalid={false} />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Port")).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    );
+  });
+
+  it("draws the error edge exactly when the control announces invalid", () => {
+    const { rerender } = render(
+      <FormField label="Port" error="Must be a number">
+        <Input aria-invalid={false} />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Port")).not.toHaveClass(
+      "inset-ring-status-error",
+    );
+
+    rerender(
+      <FormField label="Port">
+        <Input aria-invalid />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Port")).toHaveClass("inset-ring-status-error");
+
+    rerender(
+      <FormField label="Port">
+        <Input />
+      </FormField>,
+    );
+    const cleared = screen.getByLabelText("Port");
+    expect(cleared).not.toHaveAttribute("aria-invalid");
+    expect(cleared).not.toHaveClass("inset-ring-status-error");
+  });
+
+  it("gives an errored field a visible error edge, whichever side reports it", () => {
+    const { rerender } = render(
+      <FormField label="Port" error="Must be a number">
+        <Input />
+      </FormField>,
+    );
+    // A material edge, so this is the one place a class name is the contract.
+    expect(screen.getByLabelText("Port")).toHaveClass(
+      "inset-ring-status-error",
+    );
+
+    rerender(
+      <FormField label="Port">
+        <Input error="Must be a number" />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Port")).toHaveClass(
+      "inset-ring-status-error",
+    );
   });
 
   it("hands its id to the first control only, so ids stay unique", () => {
@@ -951,6 +1039,27 @@ describe("SettingRow", () => {
     expect(
       screen.getByRole("textbox", { name: "Grid size" }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps its text at full contrast when disabled", () => {
+    const { container } = render(
+      <SettingRow
+        title="Grid size"
+        description="Spacing between grid dots."
+        control={<Input aria-label="Grid size" disabled />}
+        disabled
+      />,
+    );
+
+    // Dimming the text failed axe contrast (2.5:1); only the control dims.
+    expect(screen.getByText("Grid size").closest(".opacity-50")).toBeNull();
+    expect(
+      screen.getByText("Spacing between grid dots.").closest(".opacity-50"),
+    ).toBeNull();
+    expect(container.firstElementChild).toHaveClass("cursor-not-allowed");
+    expect(
+      screen.getByRole("textbox", { name: "Grid size" }),
+    ).toBeDisabled();
   });
 });
 
@@ -1054,17 +1163,45 @@ describe("SwitchRow", () => {
   it("is inert when disabled", async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
-    render(
+    const { container } = render(
       <SwitchRow
         title="Open at login"
+        description="Start APIWeave with your computer."
         checked={false}
         onChange={onChange}
         disabled
       />,
     );
 
+    // The row keeps a not-allowed cursor, has no hover and no click target.
+    const row = container.firstElementChild;
+    expect(row).toHaveClass("cursor-not-allowed");
+    expect(row).not.toHaveClass("cursor-pointer");
     await user.click(screen.getByText("Open at login"));
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps its text at full contrast when disabled, bare or not", () => {
+    const { container } = render(
+      <SwitchRow
+        title="Open at login"
+        description="Start APIWeave with your computer."
+        checked={false}
+        onChange={() => {}}
+        disabled
+        bare
+      />,
+    );
+
+    expect(screen.getByText("Open at login").closest(".opacity-50")).toBeNull();
+    expect(
+      screen.getByText("Start APIWeave with your computer.").closest(
+        ".opacity-50",
+      ),
+    ).toBeNull();
+    expect(container.firstElementChild).toHaveClass("cursor-not-allowed");
+    // The switch itself is the only thing that reads as disabled.
+    expect(screen.getByRole("switch")).toBeDisabled();
   });
 });
 

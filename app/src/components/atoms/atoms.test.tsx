@@ -235,6 +235,14 @@ describe("Input", () => {
     expect(input.getAttribute("id")).toBeTruthy();
   });
 
+  it("stays a plain well when nothing is wrong with it", () => {
+    render(<Input id="api-url" label="URL" />);
+    const input = screen.getByLabelText("URL");
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(input).toHaveClass("shadow-inset");
+    expect(input).not.toHaveClass("inset-ring-status-error");
+  });
+
   it("reads as a bare field until hovered or focused in the bare variant", () => {
     render(<Input id="api-url" variant="bare" />);
     const input = screen.getByRole("textbox");
