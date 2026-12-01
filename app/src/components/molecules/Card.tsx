@@ -5,32 +5,46 @@ import type { CardProps } from "../../types";
 
 /**
  * Card — a lit plate on the page (DESIGN.md §5): panel fill, a lit edge
- * instead of a border, 10px radius, a 15px heading. Collapsing rotates the
- * chevron and unmounts the body.
+ * instead of a border, 10px radius, a 15px heading and an optional meta line.
+ * `flush` drops the body's side and top padding so rows run edge to edge;
+ * `footer` is a hairline-topped action strip. Collapsing unmounts the body.
  *
  * Used by: NodeModal config sections, settings panels,
  * and any grouped content that needs a visual container.
  *
  * @param title — optional card title
+ * @param description — optional 12px meta line under the title
  * @param icon — optional icon component for the header
  * @param headerActions — optional actions rendered in the header
  * @param collapsible — show collapse/expand toggle
  * @param defaultExpanded — initial expanded state
+ * @param flush — body loses its padding so rows can run edge to edge
+ * @param footer — hairline-topped strip for card-level actions
+ * @param headingLevel — 2 by default; a card inside a Modal passes 3
  * @param children — card body content
  * @param className — extra classes on the outer wrapper
  */
 export function Card({
   title,
+  description,
   icon: Icon,
   headerActions,
   collapsible = false,
   defaultExpanded = true,
+  flush = false,
+  footer,
+  headingLevel = 2,
   children,
   className = "",
 }: CardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
-  const hasHeader = title || headerActions || collapsible;
+  const hasHeader =
+    title !== undefined ||
+    description !== undefined ||
+    headerActions !== undefined ||
+    collapsible;
+  const Heading = headingLevel === 3 ? "h3" : "h2";
 
   return (
     <div
@@ -42,11 +56,16 @@ export function Card({
             {Icon && (
               <Icon className="h-4 w-4 shrink-0 text-text-secondary" />
             )}
-            {title && (
-              <h4 className="truncate text-heading font-semibold text-text-primary">
-                {title}
-              </h4>
-            )}
+            <div className="min-w-0">
+              {title !== undefined && (
+                <Heading className="truncate text-heading font-semibold text-text-primary">
+                  {title}
+                </Heading>
+              )}
+              {description !== undefined && (
+                <p className="text-xs text-text-secondary">{description}</p>
+              )}
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -70,7 +89,19 @@ export function Card({
       )}
 
       {isExpanded && (
-        <div className={hasHeader ? "px-4 pt-2 pb-4" : "p-4"}>{children}</div>
+        <div
+          className={
+            flush ? "pb-1" : hasHeader ? "px-4 pt-2 pb-4" : "p-4"
+          }
+        >
+          {children}
+        </div>
+      )}
+
+      {footer !== undefined && isExpanded && (
+        <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
+          {footer}
+        </div>
       )}
     </div>
   );

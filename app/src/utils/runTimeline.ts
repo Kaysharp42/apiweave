@@ -1,4 +1,6 @@
 import type { Run } from "@shared/types/Run";
+import { nodeResultBadge } from "../constants/runStatus";
+import type { StatusBadgeProps } from "../types";
 import type { TimelineData } from "../types/TimelineData";
 import type { TimelineRow } from "../types/TimelineRow";
 
@@ -75,19 +77,9 @@ export function formatTimelineDuration(ms: number): string {
   return `${(ms / 1000).toFixed(2)}s`;
 }
 
-/** Map a runner status to a StatusBadge-compatible status. */
-export function timelineBadgeStatus(status: string): "success" | "error" | "warning" | "info" | "idle" {
-  switch (status) {
-    case "passed":
-      return "success";
-    case "failed":
-      return "error";
-    case "skipped":
-      return "idle";
-    case "running":
-    case "pending":
-      return "info";
-    default:
-      return "info";
-  }
+/** Map a runner status to a StatusBadge-compatible status, through NODE_RESULT_BADGE. */
+export function timelineBadgeStatus(
+  status: string,
+): StatusBadgeProps["status"] {
+  return nodeResultBadge(status).status;
 }

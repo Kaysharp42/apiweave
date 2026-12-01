@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Button } from "../atoms/Button";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { TutorialCodeBlock } from "../molecules/TutorialCodeBlock";
 import { AgentConnectionsPanel } from "./AgentConnectionsPanel";
 import { mcp } from "../../utils/apiweaveClient";
@@ -95,7 +95,8 @@ export function McpSetupPanel() {
 
   return (
     <div className="space-y-5">
-      <ToggleSetting
+      <SwitchRow
+        bare
         title="Enable local MCP server"
         description={
           "Lets an MCP client (Claude, Cursor, …) drive your workflows over a " +
@@ -104,7 +105,7 @@ export function McpSetupPanel() {
           "every request. Secrets are never exposed."
         }
         checked={status.running}
-        onToggle={onToggle}
+        onChange={onToggle}
         disabled={busy || !mcp.isAvailable()}
       />
 
@@ -179,7 +180,8 @@ export function McpSetupPanel() {
         </div>
       )}
 
-      <ToggleSetting
+      <SwitchRow
+        bare
         title="Skip secret approval for agent runs"
         description={
           "A run an MCP client starts sends its resolved secrets without asking " +
@@ -188,7 +190,7 @@ export function McpSetupPanel() {
           "you trust all of them."
         }
         checked={status.autoApproveAgentRuns}
-        onToggle={onToggleAutoApprove}
+        onChange={onToggleAutoApprove}
         disabled={busy || !mcp.isAvailable()}
       />
 

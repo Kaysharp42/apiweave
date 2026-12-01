@@ -40,4 +40,15 @@ describe("PageColumn", () => {
       "flex-1",
     );
   });
+
+  it("caps a narrow column at 880px", () => {
+    render(
+      <PageColumn size="narrow">
+        <p>body</p>
+      </PageColumn>,
+    );
+
+    const column = screen.getByText("body").parentElement;
+    expect(column).toHaveClass("mx-auto", "max-w-[880px]", "px-6");
+  });
 });

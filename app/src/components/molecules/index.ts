@@ -28,7 +28,14 @@ export {
   useTemplateAutocomplete,
 } from "./TemplateAutocomplete";
 export { StatusBadge } from "./StatusBadge";
-export { ToggleSetting } from "./ToggleSetting";
+export { SettingRow } from "./SettingRow";
+export { SwitchRow } from "./SwitchRow";
+export { RowList } from "./RowList";
+export { ListRow } from "./ListRow";
+export { KeyValueList } from "./KeyValueList";
+export { Notice } from "./Notice";
+export { FigureStrip } from "./FigureStrip";
+export { ActionMenu } from "./ActionMenu";
 export { TutorialCodeBlock } from "./TutorialCodeBlock";
 export { TutorialStepList } from "./TutorialStepList";
 export { WorkspaceEmptyState } from "./WorkspaceEmptyState";

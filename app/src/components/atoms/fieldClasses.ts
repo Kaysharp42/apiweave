@@ -3,12 +3,25 @@
  * inset edge, 6px radius, ink text and muted placeholder. Input, TextArea and
  * Select share it so a form never mixes two field materials.
  */
-export const FIELD_CLASS = [
-  "w-full rounded-(--aw-radius-md) border-0 bg-well shadow-inset",
+const FIELD_SHAPE = [
+  "w-full rounded-(--aw-radius-md) border-0",
   "text-text-primary placeholder:text-text-muted",
   "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-  "transition-[box-shadow,outline-color] duration-chrome-fast ease-chrome",
+  "transition-[background-color,box-shadow,outline-color] duration-chrome-fast ease-chrome",
   "disabled:cursor-not-allowed disabled:opacity-50",
+].join(" ");
+
+export const FIELD_CLASS = `${FIELD_SHAPE} bg-well shadow-inset`;
+
+/**
+ * A field that reads as plain text at rest (a title being renamed): the well
+ * appears only under the pointer or with focus. Input's `variant="bare"`.
+ */
+export const FIELD_BARE_CLASS = [
+  FIELD_SHAPE,
+  "bg-transparent",
+  "hover:bg-well hover:shadow-inset",
+  "focus-visible:bg-well focus-visible:shadow-inset",
 ].join(" ");
 
 /** An invalid field: the edge turns the error colour; the message sits below. */

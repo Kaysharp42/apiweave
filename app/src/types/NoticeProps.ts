@@ -1,0 +1,13 @@
+import type { ReactNode } from "react";
+import type { NoticeTone } from "./NoticeTone";
+
+/** An inline message on a card or page: error, warning or info. */
+export interface NoticeProps {
+  readonly tone: NoticeTone;
+  readonly title?: string;
+  readonly children: ReactNode;
+  readonly onDismiss?: () => void;
+  readonly action?: ReactNode;
+  /** Announce a warning/info that appears after a user action. */
+  readonly live?: boolean;
+}

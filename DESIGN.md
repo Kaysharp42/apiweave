@@ -381,6 +381,12 @@ Four values; nothing else.
 - **Badges**: flat 3px chips, 11px semibold with tabular figures, no border
   and no uppercase; a status badge washes in its hue at 10% and writes in it.
 
+### Settings rows, lists and notices
+
+- **Settings rows:** a labelled control is a `SettingRow` (title, 12px description, control right-aligned); a boolean is a `SwitchRow` whose whole row is the hit target and whose switch is named by the title. Rows run edge to edge inside a `Card flush`, separated by hairlines.
+- **Lists:** a list inside a card is `RowList` of `ListRow`s — 44px rows with a leading glyph, title, badges, a truncated (or wrapping) meta line, an always-visible trailing value and actions that appear on hover or focus. A selectable row is a real `<button>`, never a clickable div.
+- **Notices:** `Notice` is the one inline message: a tone-washed block with a 16px glyph, ink body and a 13px title in the tone. An error is always an alert; warnings and info are silent unless the text answers an action (`live`).
+
 ### Shell and navigation
 
 The geometry below is code, not prose: `constants/SidebarNav.ts`

@@ -13,7 +13,7 @@ import { DetailField } from "../molecules/DetailField";
 import { GitAccountPicker } from "../molecules/GitAccountPicker";
 import { GitAuthorForm } from "./GitAuthorForm";
 import { Panel } from "../molecules/Panel";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { CreateRepositoryDialog } from "./CreateRepositoryDialog";
 import { GitBranchDialog } from "./GitBranchDialog";
 import { MergeView } from "./MergeView";
@@ -231,11 +231,12 @@ function Tracked({
   const needsAuthor = status.lastError?.code === "identity_missing";
   return (
     <div className="space-y-4">
-      <ToggleSetting
+      <SwitchRow
+        bare
         title="Commit automatically"
         description="Commit about 30 seconds after your last edit. Off: commit only when you choose."
         checked={status.mode === "auto"}
-        onToggle={onToggleMode}
+        onChange={onToggleMode}
         disabled={busy}
       />
       {needsAuthor ? (

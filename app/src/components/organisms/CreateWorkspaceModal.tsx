@@ -7,7 +7,7 @@ import { Input } from "../atoms/Input";
 import { Modal } from "../molecules/Modal";
 import { ModalFormFooter } from "../molecules/ModalFormFooter";
 import { FormField } from "../molecules/FormField";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { isRepositoryDraftReady } from "./CreateRepositoryFields";
 import { CreateRepositorySection } from "./CreateRepositorySection";
 import { WorkspaceSyncStops } from "./WorkspaceSyncStops";
@@ -224,11 +224,12 @@ export function CreateWorkspaceModal({
 
         {git.isAvailable() && (
           <div className="space-y-3 border-t border-border pt-4 dark:border-border-dark">
-            <ToggleSetting
+            <SwitchRow
+              bare
               title="Sync with GitHub or GitLab"
               description="Track the workspace in git, create an empty repository for it and keep the two in step. On when you are signed in to an account; you can also do this later from Version history."
               checked={sync}
-              onToggle={() => setSyncChoice(!sync)}
+              onChange={setSyncChoice}
               disabled={isSubmitting || unfinished !== null}
             />
             {sync && (

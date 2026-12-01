@@ -1,6 +1,6 @@
 import { useContext } from "react";
 import { AppContext } from "../../contexts/AppContext";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { Input } from "../atoms/Input";
 import ButtonSelect from "../ButtonSelect";
 import useCanvasPrefsStore from "../../stores/CanvasPrefsStore";
@@ -64,11 +64,12 @@ export function CanvasSettingsPanel() {
         />
       </div>
 
-      <ToggleSetting
+      <SwitchRow
+        bare
         title="Auto-save"
         description="Save changes automatically about 700 ms after you stop editing."
         checked={autoSaveEnabled}
-        onToggle={() => setAutoSaveEnabled(!autoSaveEnabled)}
+        onChange={setAutoSaveEnabled}
       />
 
       <div className="flex items-start justify-between gap-4">
@@ -92,37 +93,39 @@ export function CanvasSettingsPanel() {
         />
       </div>
 
-      <ToggleSetting
+      <SwitchRow
+        bare
         title="Wheel zooms"
         description={
           "On, the scroll wheel zooms the canvas. Off, it pans and zooming " +
           "moves to Ctrl+wheel — which is what a trackpad wants."
         }
         checked={wheelZoom}
-        onToggle={() => setCanvasPrefs({ wheelZoom: !wheelZoom })}
+        onChange={(next) => setCanvasPrefs({ wheelZoom: next })}
       />
 
-      <ToggleSetting
+      <SwitchRow
+        bare
         title="Snap to grid"
         description="Dragged nodes land on the canvas grid instead of anywhere."
         checked={snapToGrid}
-        onToggle={() => setCanvasPrefs({ snapToGrid: !snapToGrid })}
+        onChange={(next) => setCanvasPrefs({ snapToGrid: next })}
       />
 
-      <ToggleSetting
+      <SwitchRow
+        bare
         title="Contextual canvas tips"
         description="Show a shortcut when the current selection unlocks an action."
         checked={tipsEnabled}
-        onToggle={() => setCanvasPrefs({ tipsEnabled: !tipsEnabled })}
+        onChange={(next) => setCanvasPrefs({ tipsEnabled: next })}
       />
 
-      <ToggleSetting
+      <SwitchRow
+        bare
         title="Show minimap"
         description="An overview of the graph in the bottom-right corner. Off keeps the canvas clear."
         checked={minimapVisible}
-        onToggle={() =>
-          setCanvasPrefs({ minimapVisible: !minimapVisible })
-        }
+        onChange={(next) => setCanvasPrefs({ minimapVisible: next })}
       />
 
       {snapToGrid && (

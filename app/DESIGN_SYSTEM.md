@@ -278,7 +278,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | ------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | `Button`     | `atoms/Button.tsx`     | `primary` (filled), `secondary` (raised plate), `ghost` × intent × size (24/28/32/38px). Supports `loading`, `icon`, `fullWidth`, `disabled`. |
 | `IconButton` | `atoms/IconButton.tsx` | Icon-only square (24/30/32/38px), ghost by default, with optional tooltip. Supports `size`, `variant`, `disabled`.         |
-| `Input`      | `atoms/Input.tsx`      | Text field in the well look (`fieldClasses.ts`), with label, helper text and error.                                      |
+| `Input`      | `atoms/Input.tsx`      | Text field in the well look (`fieldClasses.ts`), with label, helper text and error; `variant="bare"` shows the well only on hover or focus. |
 | `TextArea`   | `atoms/TextArea.tsx`   | Multi-line field in the same look, with optional auto-resize.                                                            |
 | `Select`     | `atoms/Select.tsx`     | Native `<select>` in the field look, for plain form fields.                                                              |
 | `Badge`      | `atoms/Badge.tsx`      | Flat 3px chip: `variant` (default/secondary/outline/ghost/primary/success/error/warning/running/info), `size` (xs/sm/md/lg). |
@@ -294,12 +294,20 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 
 | Component             | File                                | Purpose                                                                                                                     |
 | --------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `Panel`               | `molecules/Panel.tsx`               | Panel shell (lit plate, 14px) with `title`, `icon`, `collapsible`, `headerActions`, `children`, `footer`; `docked` for the shell. |
+| `Panel`               | `molecules/Panel.tsx`               | Panel shell (lit plate, 14px) with `title`, `icon`, `collapsible`, `headerActions`, `children`, `footer`; `header` replaces the whole title row (title optional); `docked` for the shell. |
 | `PanelTabs`           | `molecules/PanelTabs.tsx`           | Tab strip in a well, active tab a key. Props: `tabs: { key, icon, label, badge }[]`, `activeTab`, `onTabChange`.             |
 | `Segmented`           | `molecules/Segmented.tsx`           | One value out of a few: a well of `aria-pressed` segments. Props: `options`, `value`, `onChange`, `ariaLabel`, `size`, `mono`. |
 | `ButtonSelect`        | `ButtonSelect.tsx`                  | Option menu on Headless UI Listbox: raised trigger, floating list. `buttonClass` adds extras (mono, min width) only.         |
-| `FormField`           | `molecules/FormField.tsx`           | Reusable form field wrapper with `label`, `hint`, `error`, `required`, `children`. Wraps any input.                         |
-| `Card`                | `molecules/Card.tsx`                | Reusable card with `title`, `icon`, `headerActions`, `collapsible`, `children`.                                             |
+| `FormField`           | `molecules/FormField.tsx`           | Reusable form field wrapper with `label`, `hint`, `error`, `required`, `children`. Hands its id and hint/error id to the control it wraps (`FieldControlContext`), so `Input`, `TextArea`, `Select` and `Toggle` are named by the label. Only the first control registered takes the id (ids stay unique); further controls under one field need their own `aria-label`. |
+| `SettingRow`          | `molecules/SettingRow.tsx`          | A labelled control on one settings row: `title`, `description`, `icon`, `control`, `block`, `disabled`. The caller names the control (`ButtonSelect label`, `Segmented ariaLabel`). |
+| `SwitchRow`           | `molecules/SwitchRow.tsx`           | A settings row whose control is a `Toggle`; the whole row is the hit target (`onChange` receives the next value). `bare` keeps the old dialog-form look: no row padding, hover or row-click. |
+| `RowList`             | `molecules/RowList.tsx`             | Hairline-divided `<ul>` for `ListRow`s inside a `Card flush`; optional `ariaLabel` and an `empty` slot. |
+| `ListRow`             | `molecules/ListRow.tsx`             | 44px list row: leading glyph, title, badges, meta, trailing value, hover/focus-revealed actions. `onSelect` makes the main area a real button (`selected` → `aria-current`); actions stay outside it. |
+| `KeyValueList`        | `molecules/KeyValueList.tsx`        | Label/value `<dl>`: `inline` (key left, value right) or `stacked`; mono, break-all and a per-row action slot. A missing value renders an en dash. |
+| `Notice`              | `molecules/Notice.tsx`              | Inline message: `error` (always an alert), `warning` or `info` (silent unless `live`), optional title, dismiss button and action. |
+| `FigureStrip`         | `molecules/FigureStrip.tsx`         | Run summaries as 30px tabular figures: 2–4 equal columns (2 under a 560px container query), optional unit, meta and tone. |
+| `ActionMenu`          | `molecules/ActionMenu.tsx`          | A button that opens a list of actions on Headless UI `Menu`: icon trigger or `text`, `label` names trigger and list, destructive rows in `status-error`, separators. |
+| `Card`                | `molecules/Card.tsx`                | Reusable card with `title`, `description`, `icon`, `headerActions`, `collapsible`, `flush` (edge-to-edge rows), `footer` (hairline action strip), `headingLevel` (2 default, 3 in a modal), `children`. |
 | `Modal`               | `molecules/Modal.tsx`               | Shared modal shell with Headless UI Dialog. Sizes: `sm`, `md`, `lg`, `xl`, `fullscreen`.                                    |
 | `ConfirmDialog`       | `molecules/ConfirmDialog.tsx`       | Confirmation dialog with `title`, `message`, `confirmLabel`, `intent`.                                                      |
 | `PromptDialog`        | `molecules/PromptDialog.tsx`        | Text input prompt dialog with `title`, `message`, `placeholder`, `submitLabel`.                                             |
@@ -308,7 +316,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `BrowserScreenshot`   | `molecules/BrowserScreenshot.tsx`   | A browser step's screenshot, loaded from the run's artifacts; used by the result pane (`expandable`: opens full size) and the expanded canvas node. |
 | `SearchInput`         | `molecules/SearchInput.tsx`         | Search input with icon and clear button.                                                                                    |
 | `KeyValueEditor`      | `molecules/KeyValueEditor.tsx`      | Key-value pair editor for headers, query params, etc.                                                                       |
-| `StatusBadge`         | `molecules/StatusBadge.tsx`         | Unified status indicator for runs, nodes, etc.                                                                              |
+| `StatusBadge`         | `molecules/StatusBadge.tsx`         | Unified status chip for runs, nodes, etc. Plain text, not a live region: the status bar holds the app's only one.            |
 | `SlidePanel`          | `molecules/SlidePanel.tsx`          | Slide-in panel for side content.                                                                                            |
 
 ### Organisms
@@ -331,14 +339,16 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `SidebarHeader`  | `layout/SidebarHeader.tsx`  | Sidebar section head: workspace switcher, create/import actions, search. |
 | `SidebarFooter`  | `layout/SidebarFooter.tsx`  | Sidebar foot: Tutorials, theme menu, git account, git sync; one icon column in the rail. |
 | `StatusBar`      | `layout/StatusBar.tsx`      | Display-only float, bottom centre of the main column: run state (the live region) and, on the canvas only, save state. |
-| `PageColumn`     | `layout/PageColumn.tsx`     | Every page route's layout: one `--aw-top-row` drag row (`head`), then a centred 1160px column (`fill` for pages that manage their own scroll). |
-| `PageTitle`      | `layout/PageTitle.tsx`      | A page's title block (icon, 22px title, subtitle, actions) inside `PageColumn`, under the drag row. |
+| `PageColumn`     | `layout/PageColumn.tsx`     | Every page route's layout: one `--aw-top-row` drag row (`head`), then a centred 1160px column or 880px with `size="narrow"` (`fill` for pages that manage their own scroll). |
+| `PageTitle`      | `layout/PageTitle.tsx`      | A page's title block (icon, 22px semibold title, subtitle, `meta` line, actions) inside `PageColumn`, under the drag row. |
 | `PageRouteFrame` | `layout/PageRouteFrame.tsx` | The opaque surface a page route paints over the kept-mounted canvas; mounts `AsciiField` behind it and a drag-surface lazy fallback. |
 | `TitleBar`       | `layout/TitleBar.tsx`       | Standalone drag bar for routes outside the shell (404, setup); stands down while the shell owns the chrome (`shellOwnsChrome`). |
 | `MainFooter`     | `layout/MainFooter.tsx`     | Bottom footer strip: the version button that opens About. |
 | `Workspace`      | `layout/Workspace.tsx`      | Main workspace area with tabs, canvas, side panels.        |
 
 Removed in Phase 3: `MainHeader` (top bar), `AppNavBar` (the separate nav rail; now `SidebarNav`), `organisms/WorkspacePageHeader` (now `PageColumn` + `PageTitle`), and `contexts/CanvasSurfaceContext` (now `stores/CanvasSurfaceStore`).
+
+Removed in Phase 4, slice 0: `molecules/ToggleSetting` (now `SwitchRow`).
 
 ### Nodes (ReactFlow)
 

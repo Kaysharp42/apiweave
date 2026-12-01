@@ -6,7 +6,7 @@ import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { network } from "../../utils/apiweaveClient";
 import type { ClientCertificateSetting } from "@shared/types/ClientCertificateSetting";
 import type { NetworkSettings } from "@shared/types/NetworkSettings";
@@ -177,11 +177,12 @@ export function NetworkSettingsPanel() {
 
       <Card title="Trusted certificate authorities">
         <div className="space-y-4">
-          <ToggleSetting
+          <SwitchRow
+            bare
             title="Trust the operating system's certificates"
             description="Accept servers signed by a CA installed in the system store, such as a corporate root, in addition to the CAs APIWeave ships with."
             checked={draft.useSystemCa}
-            onToggle={() => update({ useSystemCa: !draft.useSystemCa })}
+            onChange={(next) => update({ useSystemCa: next })}
           />
           {draft.caCertificateFiles.map((file) => (
             <div key={file} className="flex items-center gap-2">

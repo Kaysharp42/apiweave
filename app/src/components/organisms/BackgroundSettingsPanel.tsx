@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { desktop } from "../../utils/apiweaveClient";
 
 const isLinux = navigator.userAgent.includes("Linux");
@@ -27,7 +27,8 @@ export function BackgroundSettingsPanel() {
 
   return (
     <div className="space-y-6">
-      <ToggleSetting
+      <SwitchRow
+        bare
         title="Keep running in the tray"
         description={
           "Closing the window hides it to the system tray instead of quitting, " +
@@ -35,12 +36,13 @@ export function BackgroundSettingsPanel() {
         }
         checked={settings?.closeToTray ?? false}
         disabled={settings === null}
-        onToggle={() =>
-          settings && update({ ...settings, closeToTray: !settings.closeToTray })
+        onChange={(next) =>
+          settings && update({ ...settings, closeToTray: next })
         }
       />
 
-      <ToggleSetting
+      <SwitchRow
+        bare
         title="Open at login"
         description={
           <>
@@ -58,8 +60,8 @@ export function BackgroundSettingsPanel() {
         }
         checked={settings?.openAtLogin ?? false}
         disabled={settings === null}
-        onToggle={() =>
-          settings && update({ ...settings, openAtLogin: !settings.openAtLogin })
+        onChange={(next) =>
+          settings && update({ ...settings, openAtLogin: next })
         }
       />
 

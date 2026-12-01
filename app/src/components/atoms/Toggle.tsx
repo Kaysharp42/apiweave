@@ -1,6 +1,6 @@
-import { useId } from "react";
 import { Check } from "lucide-react";
 import type { ToggleProps } from "../../types";
+import { useFieldControlBinding } from "./fieldControlContext";
 
 /**
  * An on/off switch (DESIGN.md §5): a 36×20 track recessed in a well with a
@@ -18,8 +18,7 @@ export function Toggle({
   id: externalId,
   ...rest
 }: ToggleProps) {
-  const autoId = useId();
-  const id = externalId ?? autoId;
+  const { id, describedBy } = useFieldControlBinding(externalId);
 
   return (
     <label
@@ -51,6 +50,7 @@ export function Toggle({
           checked={checked}
           onChange={onChange}
           disabled={disabled}
+          aria-describedby={describedBy}
           {...rest}
         />
         <span

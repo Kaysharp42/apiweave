@@ -1,11 +1,11 @@
 import {
   forwardRef,
-  useId,
   useImperativeHandle,
   useRef,
   useEffect,
 } from "react";
 import type { TextAreaProps } from "../../types";
+import { useFieldControlBinding } from "./fieldControlContext";
 import {
   FIELD_CLASS,
   FIELD_ERROR_CLASS,
@@ -56,8 +56,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     },
     forwardedRef,
   ) {
-    const autoId = useId();
-    const id = externalId ?? autoId;
+    const { id, describedBy } = useFieldControlBinding(externalId);
     const ref = useRef<HTMLTextAreaElement>(null);
     useImperativeHandle(forwardedRef, () => ref.current!, []);
 
@@ -87,6 +86,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
             className,
           )}
           aria-invalid={!!error}
+          aria-describedby={describedBy}
           {...rest}
         />
         {error && <span className={FIELD_ERROR_TEXT_CLASS}>{error}</span>}

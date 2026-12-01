@@ -10,6 +10,10 @@ import {
 } from "lucide-react";
 import type { StatusBadgeProps } from "../../types";
 
+/**
+ * A status chip — the visible text is the badge's name. Deliberately not a
+ * live region: the floating status bar holds the app's only one.
+ */
 export function StatusBadge({
   status = "idle",
   label,
@@ -91,8 +95,6 @@ export function StatusBadge({
       ]
         .filter(Boolean)
         .join(" ")}
-      aria-label={displayText}
-      role="status"
     >
       <Icon className={`${iconSize} ${iconClass}`} aria-hidden="true" />
       <span className="truncate">{displayText}</span>

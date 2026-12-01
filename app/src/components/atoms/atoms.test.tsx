@@ -234,6 +234,13 @@ describe("Input", () => {
     // Auto id is non-empty
     expect(input.getAttribute("id")).toBeTruthy();
   });
+
+  it("reads as a bare field until hovered or focused in the bare variant", () => {
+    render(<Input id="api-url" variant="bare" />);
+    const input = screen.getByRole("textbox");
+    expect(input).toHaveClass("bg-transparent", "hover:bg-well");
+    expect(input).not.toHaveClass("bg-well");
+  });
 });
 
 describe("TextArea", () => {

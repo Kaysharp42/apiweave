@@ -85,7 +85,8 @@ describe("timelineBadgeStatus", () => {
   it("maps runner statuses", () => {
     expect(timelineBadgeStatus("passed")).toBe("success");
     expect(timelineBadgeStatus("failed")).toBe("error");
-    expect(timelineBadgeStatus("skipped")).toBe("idle");
-    expect(timelineBadgeStatus("running")).toBe("info");
+    expect(timelineBadgeStatus("skipped")).toBe("skipped");
+    expect(timelineBadgeStatus("running")).toBe("running");
+    expect(timelineBadgeStatus("pending")).toBe("idle");
   });
 });

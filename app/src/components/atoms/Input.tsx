@@ -1,6 +1,8 @@
-import React, { useId } from "react";
+import React from "react";
 import type { InputProps } from "../../types";
+import { useFieldControlBinding } from "./fieldControlContext";
 import {
+  FIELD_BARE_CLASS,
   FIELD_CLASS,
   FIELD_ERROR_CLASS,
   FIELD_ERROR_TEXT_CLASS,
@@ -23,14 +25,14 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
       error,
       helperText,
       size = "md",
+      variant = "field",
       className = "",
       id: externalId,
       ...rest
     },
     ref,
   ) => {
-    const autoId = useId();
-    const id = externalId ?? autoId;
+    const { id, describedBy } = useFieldControlBinding(externalId);
 
     return (
       <div className="flex flex-col w-full">
@@ -43,7 +45,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           ref={ref}
           id={id}
           className={[
-            FIELD_CLASS,
+            variant === "bare" ? FIELD_BARE_CLASS : FIELD_CLASS,
             SIZE_CLASS[size],
             error ? FIELD_ERROR_CLASS : "",
             className,
@@ -52,7 +54,11 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             .join(" ")}
           aria-invalid={!!error}
           aria-describedby={
-            error ? `${id}-error` : helperText ? `${id}-helper` : undefined
+            error
+              ? `${id}-error`
+              : helperText
+                ? `${id}-helper`
+                : describedBy
           }
           {...rest}
         />

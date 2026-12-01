@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Select } from "../atoms/Select";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { browser } from "../../utils/apiweaveClient";
 import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
@@ -94,11 +94,12 @@ export function BrowserSettingsPanel() {
               No supported browser was found. Install Google Chrome or Microsoft Edge to run browser steps.
             </p>
           ) : null}
-          <ToggleSetting
+          <SwitchRow
+            bare
             title="Show the browser during runs"
             description="Runs you start from the app open a visible window, so you can watch the steps. Runs an agent starts always stay hidden."
             checked={settings.showBrowser}
-            onToggle={() => save({ ...settings, showBrowser: !settings.showBrowser })}
+            onChange={(next) => save({ ...settings, showBrowser: next })}
           />
         </div>
       </Card>

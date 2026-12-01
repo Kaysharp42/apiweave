@@ -98,7 +98,7 @@ describe("ProjectRunPanel", () => {
 
     const list = await screen.findByRole("region", { name: "Workflows in this project run" });
     expect(within(list).getByText("Auth")).toBeInTheDocument();
-    expect(within(list).getByLabelText("Pending")).toBeInTheDocument();
+    expect(within(list).getByText("Pending")).toBeInTheDocument();
     // One run at a time per project.
     expect(screen.getByRole("button", { name: /Run project/ })).toBeDisabled();
 
@@ -117,8 +117,9 @@ describe("ProjectRunPanel", () => {
         }));
       }
     });
-    expect(within(list).getByLabelText("Failed", { selector: "li [role=status]" })).toBeInTheDocument();
-    expect(within(list).getByLabelText("Skipped")).toBeInTheDocument();
+    const rows = within(list).getAllByRole("listitem");
+    expect(within(rows[0]!).getByText("Failed")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText("Skipped")).toBeInTheDocument();
     expect(within(list).getByText("1.2s")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Cancel/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Run project/ })).toBeEnabled();
@@ -150,8 +151,8 @@ describe("ProjectRunPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: /Run project/ }));
 
     const list = await screen.findByRole("region", { name: "Workflows in this project run" });
-    expect(within(list).getByLabelText("Skipped")).toBeInTheDocument();
-    expect(within(list).queryByLabelText("Pending")).toBeNull();
+    expect(within(list).getByText("Skipped")).toBeInTheDocument();
+    expect(within(list).queryByText("Pending")).toBeNull();
     await waitFor(() => expect(screen.getByRole("button", { name: /Run project/ })).toBeEnabled());
   });
 
@@ -169,7 +170,8 @@ describe("ProjectRunPanel", () => {
     expect(within(history).getAllByRole("listitem")).toHaveLength(2);
     await userEvent.click(within(history).getByRole("button", { name: /No environment/ }));
     const list = screen.getByRole("region", { name: "Workflows in this project run" });
-    expect(within(list).getByLabelText("Cancelled", { selector: "li [role=status]" })).toBeInTheDocument();
+    const rows = within(list).getAllByRole("listitem");
+    expect(within(rows[0]!).getByText("Cancelled")).toBeInTheDocument();
 
     // A change to another project's run is not this panel's business.
     act(() => {

@@ -6,6 +6,8 @@ export interface PageTitleProps {
   readonly icon?: ReactNode;
   readonly title: string;
   readonly subtitle?: ReactNode;
+  /** A fact under the subtitle, e.g. "2 workflows". */
+  readonly meta?: ReactNode;
   /** Trailing facts or actions, aligned with the title. */
   readonly actions?: ReactNode;
 }
