@@ -1,11 +1,19 @@
-import { useContext, useId } from "react";
-import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
+import { useContext, useRef } from "react";
+import {
+  Popover,
+  PopoverButton,
+  PopoverPanel,
+  Radio,
+  RadioGroup,
+  RadioGroupLabel,
+} from "@headlessui/react";
 import { Check, Moon, Sun } from "lucide-react";
 import { AppContext } from "../../contexts/AppContext";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { THEME_LABELS, THEME_ORDER } from "../../constants/interfaceThemes";
 import type { AppContextType } from "../../types/AppContextType";
+import type { ThemePreference } from "../../types";
 
 /**
  * The sidebar footer's appearance control: one 32px button that names the
@@ -13,15 +21,22 @@ import type { AppContextType } from "../../types/AppContextType";
  *
  * It used to flip light ↔ dark in one click, which cannot survive five more
  * themes: clicking it while on Catppuccin Mocha would not toggle anything, it
- * would silently leave the theme. A menu keeps every theme one click away from
- * anywhere in the app, and the trigger still says what is on.
+ * would silently leave the theme. The list is a radiogroup, not a row of
+ * independent toggles: exactly one theme is chosen, and a screen reader should
+ * hear "Theme, Catppuccin Mocha, radio button, 6 of 8".
+ *
+ * Keyboard: a Headless UI `RadioGroup` already gives arrows (with wrap) and
+ * Space; this adds Home/End and Enter, closes on Space and Enter, opens with
+ * the current theme focused, and lets Escape return focus to the trigger — the
+ * popover's own behaviour. Arrows apply the theme as they move, so Escape
+ * keeps whatever is on screen rather than reverting it.
  */
 export function ThemeMenu() {
   const { darkMode, themePreference, setThemePreference } = useContext(
     AppContext,
   ) as AppContextType;
-  const titleId = useId();
   const current = THEME_LABELS[themePreference];
+  const options = useRef<Array<HTMLElement | null>>([]);
 
   return (
     <Popover className="relative flex items-center">
@@ -42,44 +57,83 @@ export function ThemeMenu() {
 
           <PopoverPanel
             anchor={{ to: "top end", gap: 6, padding: 8 }}
-            // A group named by its own heading, like the accounts menu.
-            role="group"
-            aria-labelledby={titleId}
             className="z-50 w-56 rounded-(--aw-radius-lg) bg-surface-float p-1 shadow-float focus:outline-hidden"
           >
-            <p
-              id={titleId}
-              className="px-2.5 py-1.5 text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark"
+            <RadioGroup
+              value={themePreference}
+              onChange={(next: ThemePreference) => setThemePreference(next)}
+              className="flex flex-col"
+              onKeyDown={(event) => {
+                // Arrow keys and Space are the radiogroup's own (arrows select
+                // as they move). Home/End jump to the ends; Enter commits the
+                // focused theme and closes, as a menu item would, and so does
+                // Space once the radio has handled it.
+                if (event.key === "Home" || event.key === "End") {
+                  // Set the value directly rather than clicking the option:
+                  // a click closes the popover, and Home/End only move within
+                  // the open list.
+                  event.preventDefault();
+                  const index =
+                    event.key === "Home" ? 0 : THEME_ORDER.length - 1;
+                  const target = THEME_ORDER[index];
+                  if (target === undefined) return;
+                  options.current[index]?.focus();
+                  setThemePreference(target);
+                  return;
+                }
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  options.current
+                    .find((option) => option === document.activeElement)
+                    ?.click();
+                  close();
+                  return;
+                }
+                if (event.key === " ") close();
+              }}
             >
-              Theme
-            </p>
-            {THEME_ORDER.map((preference) => {
-              const selected = preference === themePreference;
-              return (
-                <Button
+              <RadioGroupLabel className="px-2.5 py-1.5 text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
+                Theme
+              </RadioGroupLabel>
+              {THEME_ORDER.map((preference, index) => (
+                <Radio
                   key={preference}
+                  as={Button}
+                  ref={(element: HTMLElement | null) => {
+                    options.current[index] = element;
+                  }}
+                  value={preference}
+                  // The current theme is where the keyboard starts.
+                  autoFocus={preference === themePreference}
                   variant="ghost"
                   size="sm"
                   fullWidth
-                  aria-pressed={selected}
                   className="justify-start!"
-                  onClick={() => {
-                    setThemePreference(preference);
-                    close();
-                  }}
+                  onClick={() => close()}
                 >
-                  <span className="min-w-0 flex-1 truncate text-left">
-                    {THEME_LABELS[preference]}
-                  </span>
-                  {selected && (
-                    <Check
-                      className="size-3.5 shrink-0 text-primary"
-                      aria-hidden="true"
-                    />
+                  {({ checked }) => (
+                    <>
+                      <span
+                        className={[
+                          "min-w-0 flex-1 truncate text-left",
+                          checked ? "font-semibold" : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                      >
+                        {THEME_LABELS[preference]}
+                      </span>
+                      {checked && (
+                        <Check
+                          className="size-3.5 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </>
                   )}
-                </Button>
-              );
-            })}
+                </Radio>
+              ))}
+            </RadioGroup>
           </PopoverPanel>
         </>
       )}

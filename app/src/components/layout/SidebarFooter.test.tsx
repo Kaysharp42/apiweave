@@ -89,24 +89,32 @@ describe("SidebarFooter tutorial entry", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers all eight themes and picks one", async () => {
+  it("offers all eight themes as a single choice and picks one", async () => {
     const user = userEvent.setup();
     const { setThemePreference } = renderFooter();
 
     await user.click(screen.getByRole("button", { name: "Theme: Follow system" }));
 
-    // Every theme is one click from anywhere in the app, not just light/dark.
-    for (const label of [
-      "Catppuccin Frappé",
-      "Catppuccin Macchiato",
-      "Catppuccin Mocha",
-      "OLED",
-      "Mono",
-    ]) {
-      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    // Every theme is one click from anywhere in the app, not just light/dark,
+    // and the list is one radiogroup, not eight independent toggles.
+    expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
+    for (const [label, checked] of [
+      ["Follow system", true],
+      ["Light", false],
+      ["Dark", false],
+      ["OLED", false],
+      ["Mono", false],
+      ["Catppuccin Frappé", false],
+      ["Catppuccin Macchiato", false],
+      ["Catppuccin Mocha", false],
+    ] as const) {
+      expect(screen.getByRole("radio", { name: label })).toHaveAttribute(
+        "aria-checked",
+        String(checked),
+      );
     }
 
-    await user.click(screen.getByRole("button", { name: "Catppuccin Mocha" }));
+    await user.click(screen.getByRole("radio", { name: "Catppuccin Mocha" }));
 
     expect(setThemePreference).toHaveBeenCalledWith("catppuccin-mocha");
   });
