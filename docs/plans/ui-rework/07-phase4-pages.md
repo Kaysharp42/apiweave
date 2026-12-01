@@ -1258,7 +1258,7 @@ Phase 4 changes materials and rows only.
   | json-edit-react style | value |
   |---|---|
   | `container` | `backgroundColor: "transparent"` (it sits in a well), `color: var(--aw-text-primary)` |
-  | `property` | `var(--aw-method-head)` (Monaco `string.key.json`) |
+  | `property` | `var(--aw-method-post)` (Monaco `string.key.json`) |
   | `string` | `var(--aw-status-success)` |
   | `number` | `var(--aw-method-put)` |
   | `boolean`, `null` | `var(--aw-method-patch)` (Monaco `keyword.json`) |
@@ -1826,6 +1826,21 @@ Bugs and polish found by the Wave 1 reviews:
     `aria-invalid` and the message, but no edge).
 18. `TextArea`'s own `error` text has no id / `aria-describedby`; `Input`
     with its own `error` drops the FormField hint from `aria-describedby`.
+
+19. Owner (2026-12-01): the JSON tree matches the code editor's type —
+    `--font-mono` at the editor size, plain `null` (no bold small caps),
+    regular-weight brackets (`constants/jsonEditorTheme.ts`, json-edit-react
+    `container`/`null`/`bracket` styles). Colours unchanged.
+20. Owner (2026-12-01): `NodeModalShell` drops the tab band for node types
+    with no tabs (Call workflow, …); nodes with tabs unchanged.
+21. `Input variant="bare"` (node name in the modal title) shows a full
+    focus ring when the modal opens and focuses it; give the bare variant
+    the quiet focus the spec describes (well on focus, no ring on
+    programmatic focus — match item "heading focus" above).
+22. Delay's "≈ 1 second" chip wraps under its input; the assertion count
+    badge reads "1 rules" (pluralise).
+23. `ResponseInspector` HTML preview iframe has no edge on the raised
+    card → put it in a well.
 
 Copy for Z: `constants/runStatus.ts` comment names `ProjectRunPanel`;
 "New Workflow in Project" / "Create & Assign" in `layout/Sidebar.tsx` and
