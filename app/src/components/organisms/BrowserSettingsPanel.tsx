@@ -1,18 +1,26 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Select } from "../atoms/Select";
+import { Spinner } from "../atoms/Spinner";
 import { Card } from "../molecules/Card";
-import { FormField } from "../molecules/FormField";
+import { Notice } from "../molecules/Notice";
+import { SettingRow } from "../molecules/SettingRow";
 import { SwitchRow } from "../molecules/SwitchRow";
+import ButtonSelect from "../ButtonSelect";
 import { browser } from "../../utils/apiweaveClient";
 import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
+import type { SelectOption } from "../../types";
 
 const CHANNELS: readonly { readonly value: BrowserChannel; readonly label: string }[] = [
   { value: "chrome", label: "Google Chrome" },
   { value: "msedge", label: "Microsoft Edge" },
   { value: "chromium", label: "Playwright Chromium" },
 ];
+
+const NOT_INSTALLED_WARNING =
+  "This browser did not start on this machine, so browser steps will fail. Choose another one, or Automatic.";
+const NONE_FOUND_WARNING =
+  "No supported browser was found. Install Google Chrome or Microsoft Edge to run browser steps.";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -35,13 +43,22 @@ export function BrowserSettingsPanel() {
   }, []);
 
   if (settings === null) {
-    return error ? <p className="text-body text-status-error dark:text-(--aw-status-error)">{error}</p> : null;
+    if (error !== null) return <Notice tone="error">{error}</Notice>;
+    return (
+      <div aria-busy="true">
+        <Card title="Browser steps">
+          <div className="flex items-center gap-2 text-body text-text-secondary">
+            <Spinner size="sm" />
+            Reading browser settings…
+          </div>
+        </Card>
+      </div>
+    );
   }
 
   const save = (next: BrowserSettings): void => {
     const previous = settings;
     setSettings(next);
-    setError(null);
     void browser.setSettings(next).then(
       (saved) => {
         setSettings(saved);
@@ -49,65 +66,81 @@ export function BrowserSettingsPanel() {
       },
       (cause: unknown) => {
         setSettings(previous);
-        setError(message(cause));
+        toast.error(`Could not save browser settings — ${message(cause)}`);
       },
     );
   };
 
-  const firstInstalled = installed === null ? null : CHANNELS.find((channel) => installed.includes(channel.value));
-  const automatic = installed === null
-    ? "Automatic (checking which browsers are installed…)"
-    : `Automatic${firstInstalled ? ` (${firstInstalled.label})` : " (none found)"}`;
-  const chosenMissing = settings.channel !== undefined && installed !== null && !installed.includes(settings.channel);
+  const firstInstalled =
+    installed === null
+      ? null
+      : CHANNELS.find((channel) => installed.includes(channel.value));
+  const automatic =
+    installed === null
+      ? "Automatic (checking which browsers are installed…)"
+      : `Automatic${firstInstalled ? ` (${firstInstalled.label})` : " (none found)"}`;
+  const chosenMissing =
+    settings.channel !== undefined &&
+    installed !== null &&
+    !installed.includes(settings.channel);
+  const warning =
+    installed !== null && installed.length === 0
+      ? NONE_FOUND_WARNING
+      : chosenMissing
+        ? NOT_INSTALLED_WARNING
+        : null;
+
+  const browserOptions: SelectOption[] = [
+    { value: "", label: automatic },
+    ...CHANNELS.map((channel) => ({
+      value: channel.value,
+      label: `${channel.label}${
+        installed !== null && !installed.includes(channel.value)
+          ? " (not found)"
+          : ""
+      }`,
+    })),
+  ];
 
   return (
-    <div className="space-y-4">
-      <Card title="Browser for browser steps">
-        <div className="space-y-4">
-          <FormField
-            label="Browser"
-            hint="Runs use a fresh, empty profile: your own browsing data, logins and extensions are never touched."
-          >
-            <Select
+    <Card title="Browser steps" flush>
+      <div className="divide-y divide-border">
+        <SettingRow
+          title="Browser"
+          description="Runs use a fresh, empty profile: your own browsing data, logins and extensions are never touched."
+          control={
+            <ButtonSelect
+              label="Browser"
+              options={browserOptions}
               value={settings.channel ?? ""}
-              onChange={(event) => {
-                const channel = CHANNELS.find((entry) => entry.value === event.target.value)?.value;
-                save(channel === undefined ? { showBrowser: settings.showBrowser } : { ...settings, channel });
+              onChange={(value: string) => {
+                const channel = CHANNELS.find(
+                  (entry) => entry.value === value,
+                )?.value;
+                save(
+                  channel === undefined
+                    ? { showBrowser: settings.showBrowser }
+                    : { ...settings, channel },
+                );
               }}
-            >
-              <option value="">{automatic}</option>
-              {CHANNELS.map((channel) => (
-                <option key={channel.value} value={channel.value}>
-                  {channel.label}
-                  {installed !== null && !installed.includes(channel.value) ? " (not found)" : ""}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-          {chosenMissing ? (
-            <p role="alert" className="text-body text-status-warning dark:text-(--aw-status-warning)">
-              This browser did not start on this machine, so browser steps will fail. Choose another one, or Automatic.
-            </p>
-          ) : null}
-          {installed !== null && installed.length === 0 ? (
-            <p role="alert" className="text-body text-status-warning dark:text-(--aw-status-warning)">
-              No supported browser was found. Install Google Chrome or Microsoft Edge to run browser steps.
-            </p>
-          ) : null}
-          <SwitchRow
-            bare
-            title="Show the browser during runs"
-            description="Runs you start from the app open a visible window, so you can watch the steps. Runs an agent starts always stay hidden."
-            checked={settings.showBrowser}
-            onChange={(next) => save({ ...settings, showBrowser: next })}
-          />
-        </div>
-      </Card>
-      {error ? (
-        <p role="alert" className="text-body text-status-error dark:text-(--aw-status-error)">
-          {error}
-        </p>
-      ) : null}
-    </div>
+              containerClass="w-64"
+            />
+          }
+        />
+
+        {warning !== null && (
+          <div className="px-4 py-3">
+            <Notice tone="warning">{warning}</Notice>
+          </div>
+        )}
+
+        <SwitchRow
+          title="Show the browser during runs"
+          description="Runs you start from the app open a visible window, so you can watch the steps. Runs an agent starts always stay hidden."
+          checked={settings.showBrowser}
+          onChange={(next) => save({ ...settings, showBrowser: next })}
+        />
+      </div>
+    </Card>
   );
 }

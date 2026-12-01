@@ -49,7 +49,7 @@ describe("AppSettingsPage", () => {
     ["background", "Background", "background panel"],
     ["canvas", "Canvas", "canvas panel"],
     ["git-accounts", "Git accounts", "git accounts panel"],
-    ["mcp-server", "MCP Server", "mcp panel"],
+    ["mcp-server", "MCP server", "mcp panel"],
     ["network", "Network", "network panel"],
     ["updates", "Updates", "updates panel"],
   ])("renders %s as a page", async (section, heading, panel) => {

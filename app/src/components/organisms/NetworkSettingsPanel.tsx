@@ -4,13 +4,20 @@ import { toast } from "sonner";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
+import { Spinner } from "../atoms/Spinner";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
+import { ListRow } from "../molecules/ListRow";
+import { Notice } from "../molecules/Notice";
+import { RowList } from "../molecules/RowList";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { network } from "../../utils/apiweaveClient";
 import type { ClientCertificateSetting } from "@shared/types/ClientCertificateSetting";
 import type { NetworkSettings } from "@shared/types/NetworkSettings";
 import type { NetworkSettingsState } from "@shared/types/NetworkSettingsState";
+
+const MUTUAL_TLS_SENTENCE =
+  "Presented to servers that ask for one (mutual TLS). The first entry whose host matches the request is used.";
 
 interface FileChooserProps {
   readonly label: string;
@@ -29,7 +36,7 @@ function FileChooser({ label, value, onChange }: FileChooserProps) {
     <FormField label={label}>
       <div className="flex items-center gap-2">
         <span
-          className="min-w-0 flex-1 truncate font-mono text-xs text-text-secondary dark:text-text-secondary-dark"
+          className="min-w-0 flex-1 truncate font-mono text-xs text-text-secondary"
           title={value}
         >
           {value || "None"}
@@ -80,11 +87,17 @@ export function NetworkSettingsPanel() {
   }, []);
 
   if (draft === null || state === null) {
-    return error ? (
-      <p className="text-body text-status-error dark:text-(--aw-status-error)">
-        {error}
-      </p>
-    ) : null;
+    if (error !== null) return <Notice tone="error">{error}</Notice>;
+    return (
+      <div aria-busy="true">
+        <Card title="Proxy">
+          <div className="flex items-center gap-2 text-body text-text-secondary">
+            <Spinner size="sm" />
+            Reading network settings…
+          </div>
+        </Card>
+      </div>
+    );
   }
 
   const update = (patch: Partial<NetworkSettings>): void =>
@@ -175,39 +188,10 @@ export function NetworkSettingsPanel() {
         </div>
       </Card>
 
-      <Card title="Trusted certificate authorities">
-        <div className="space-y-4">
-          <SwitchRow
-            bare
-            title="Trust the operating system's certificates"
-            description="Accept servers signed by a CA installed in the system store, such as a corporate root, in addition to the CAs APIWeave ships with."
-            checked={draft.useSystemCa}
-            onChange={(next) => update({ useSystemCa: next })}
-          />
-          {draft.caCertificateFiles.map((file) => (
-            <div key={file} className="flex items-center gap-2">
-              <span
-                className="min-w-0 flex-1 truncate font-mono text-xs text-text-primary dark:text-text-primary-dark"
-                title={file}
-              >
-                {file}
-              </span>
-              <IconButton
-                size="sm"
-                tooltip="Remove CA certificate"
-                aria-label={`Remove ${file}`}
-                onClick={() =>
-                  update({
-                    caCertificateFiles: draft.caCertificateFiles.filter(
-                      (other) => other !== file,
-                    ),
-                  })
-                }
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </IconButton>
-            </div>
-          ))}
+      <Card
+        title="Certificate authorities"
+        flush
+        footer={
           <Button
             size="sm"
             variant="secondary"
@@ -224,19 +208,78 @@ export function NetworkSettingsPanel() {
           >
             Add CA certificate (PEM)…
           </Button>
+        }
+      >
+        <div className="divide-y divide-border">
+          <SwitchRow
+            title="Trust the operating system's certificates"
+            description="Accept servers signed by a CA installed in the system store, such as a corporate root, in addition to the CAs APIWeave ships with."
+            checked={draft.useSystemCa}
+            onChange={(next) => update({ useSystemCa: next })}
+          />
+
+          {draft.caCertificateFiles.length > 0 && (
+            <RowList>
+              {draft.caCertificateFiles.map((file) => (
+                <ListRow
+                  key={file}
+                  mono
+                  title={<span title={file}>{file}</span>}
+                  actions={
+                    <IconButton
+                      size="sm"
+                      tooltip={`Remove ${file}`}
+                      onClick={() =>
+                        update({
+                          caCertificateFiles:
+                            draft.caCertificateFiles.filter(
+                              (other) => other !== file,
+                            ),
+                        })
+                      }
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </IconButton>
+                  }
+                />
+              ))}
+            </RowList>
+          )}
         </div>
       </Card>
 
-      <Card title="Client certificates">
-        <div className="space-y-4">
-          <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
-            Presented to servers that ask for one (mutual TLS). The first entry
-            whose host matches the request is used.
-          </p>
+      <Card
+        title="Client certificates"
+        description={MUTUAL_TLS_SENTENCE}
+        footer={
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Plus className="h-3.5 w-3.5" />}
+            onClick={() =>
+              update({
+                clientCertificates: [
+                  ...draft.clientCertificates,
+                  {
+                    id: crypto.randomUUID(),
+                    host: "",
+                    certFile: "",
+                    keyFile: "",
+                    pfxFile: "",
+                  },
+                ],
+              })
+            }
+          >
+            Add client certificate
+          </Button>
+        }
+      >
+        <div className="divide-y divide-border">
           {draft.clientCertificates.map((entry) => (
             <div
               key={entry.id}
-              className="grid gap-3 border-t border-border pt-4 dark:border-border-dark md:grid-cols-2"
+              className="grid gap-3 py-4 first:pt-0 last:pb-0 md:grid-cols-2"
             >
               <FormField
                 label="Host"
@@ -292,6 +335,7 @@ export function NetworkSettingsPanel() {
                 <Button
                   size="sm"
                   variant="ghost"
+                  intent="error"
                   icon={<Trash2 className="h-3.5 w-3.5" />}
                   onClick={() =>
                     update({
@@ -306,38 +350,11 @@ export function NetworkSettingsPanel() {
               </div>
             </div>
           ))}
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Plus className="h-3.5 w-3.5" />}
-            onClick={() =>
-              update({
-                clientCertificates: [
-                  ...draft.clientCertificates,
-                  {
-                    id: crypto.randomUUID(),
-                    host: "",
-                    certFile: "",
-                    keyFile: "",
-                    pfxFile: "",
-                  },
-                ],
-              })
-            }
-          >
-            Add client certificate
-          </Button>
         </div>
       </Card>
 
-      {problem && (
-        <p
-          role="alert"
-          className="text-body text-status-error dark:text-(--aw-status-error)"
-        >
-          {problem}
-        </p>
-      )}
+      {problem && <Notice tone="error">{problem}</Notice>}
+
       <div className="flex justify-end">
         <Button variant="primary" loading={saving} onClick={save}>
           Save

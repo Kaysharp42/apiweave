@@ -72,14 +72,14 @@ export function AppSettingsPage() {
     );
   }
 
-  const { icon: Icon, title, subtitle, width } = entry;
+  const { icon: Icon, title, subtitle } = entry;
 
   return (
-    <PageColumn>
+    <PageColumn size="narrow">
       <PageTitle
         icon={
           <Icon
-            className="h-5 w-5 text-text-secondary dark:text-text-secondary-dark"
+            className="h-5 w-5 text-text-secondary"
             aria-hidden="true"
           />
         }
@@ -87,17 +87,15 @@ export function AppSettingsPage() {
         subtitle={subtitle}
       />
 
-      <div className={width}>
-        <Suspense
-          fallback={
-            <div className="flex justify-center p-6">
-              <Spinner size="lg" />
-            </div>
-          }
-        >
-          <Panel />
-        </Suspense>
-      </div>
+      <Suspense
+        fallback={
+          <div className="flex h-[120px] items-center justify-center">
+            <Spinner size="sm" />
+          </div>
+        }
+      >
+        <Panel />
+      </Suspense>
     </PageColumn>
   );
 }

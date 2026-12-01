@@ -62,11 +62,11 @@ describe("SettingsContent workspace routes", () => {
 
   // Every app-scoped row used to open a dialog over whatever page was already
   // showing. They are pages now, so the sidebar only ever navigates.
-  // Anchored: "MCP Server / Let agents drive your workflows" also contains
+  // Anchored: "MCP server / Let agents drive your workflows" also contains
   // "agents", so an unanchored /Agents/i matches two rows.
   it.each([
     [/^Agents/, "/personal/personal/settings/agents"],
-    [/^MCP Server/, "/personal/personal/settings/mcp-server"],
+    [/^MCP server/, "/personal/personal/settings/mcp-server"],
     [/^Updates/, "/personal/personal/settings/updates"],
   ])("navigates to %s", async (name, path) => {
     const user = userEvent.setup();

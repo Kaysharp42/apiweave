@@ -107,7 +107,7 @@ const SETTINGS_HEADINGS: Readonly<Record<string, string>> = {
   secrets: "Secrets",
   "version-history": "Version history (git)",
   agents: "Agents",
-  "mcp-server": "MCP Server",
+  "mcp-server": "MCP server",
   updates: "Updates",
 };
 

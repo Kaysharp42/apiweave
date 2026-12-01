@@ -68,15 +68,27 @@ describe("CanvasSettingsPanel auto-save", () => {
     expect(useCanvasPrefsStore.getState().minimapVisible).toBe(true);
   });
 
+  it("toggles a switch by clicking the row's text", async () => {
+    const user = userEvent.setup();
+    useCanvasPrefsStore.setState({ tipsEnabled: true });
+    renderPanel(true);
+
+    await user.click(screen.getByText("Contextual canvas tips"));
+
+    expect(useCanvasPrefsStore.getState().tipsEnabled).toBe(false);
+  });
+
   it("offers every theme and defaults to Follow system", async () => {
     const user = userEvent.setup();
     const { setThemePreference } = renderPanel(true);
 
     expect(
-      screen.getByRole("button", { name: "Follow system" }),
+      screen.getByRole("button", { name: "Theme: Follow system" }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Follow system" }));
+    await user.click(
+      screen.getByRole("button", { name: "Theme: Follow system" }),
+    );
 
     for (const label of [
       "Light",

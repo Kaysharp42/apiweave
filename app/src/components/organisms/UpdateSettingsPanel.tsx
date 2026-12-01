@@ -1,7 +1,12 @@
-// fallow-ignore-file code-duplication -- the policy radio list matches EnvironmentForm's workspace list only in the shape every form list has: an input beside a two-line label. That one is a multi-select checkbox on daisyUI classes; this is a single-select radio group. Sharing a component between them would put update policy and environment scoping behind one abstraction because their markup rhymes.
 import { Download, ExternalLink, RefreshCw } from "lucide-react";
 import { Button } from "../atoms/Button";
+import { Card } from "../molecules/Card";
+import { KeyValueList } from "../molecules/KeyValueList";
+import { Notice } from "../molecules/Notice";
+import { Segmented } from "../molecules/Segmented";
+import { SettingRow } from "../molecules/SettingRow";
 import { useUpdateStatus } from "../../contexts/UpdateStatusContext";
+import type { KeyValueItem } from "../../types";
 import type { UpdatePolicy, UpdateState } from "@shared/types/UpdateStatus";
 
 function statusLine(
@@ -28,18 +33,16 @@ function statusLine(
 }
 
 /** Coarse relative time — the point is "the check ran recently", not precision. */
-function lastCheckedLabel(at: number | null): string | null {
+function lastCheckedValue(at: number | null): string | null {
   if (at === null) return null;
   const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
-  if (seconds < 60) return "Last checked just now";
+  if (seconds < 60) return "just now";
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60)
-    return `Last checked ${minutes} minute${minutes === 1 ? "" : "s"} ago`;
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? "" : "s"} ago`;
   const hours = Math.round(minutes / 60);
-  if (hours < 24)
-    return `Last checked ${hours} hour${hours === 1 ? "" : "s"} ago`;
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
   const days = Math.round(hours / 24);
-  return `Last checked ${days} day${days === 1 ? "" : "s"} ago`;
+  return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
 interface PolicyOption {
@@ -72,100 +75,16 @@ const POLICY_OPTIONS: readonly PolicyOption[] = [
   },
 ];
 
-interface StatusSummaryProps {
-  readonly state: UpdateState;
-  readonly currentVersion: string;
-  readonly latestVersion: string | null;
-  readonly supportsAutoInstall: boolean;
-  readonly error: string | null;
-}
+const PLATFORM_NOTE =
+  "This platform installs updates from GitHub Releases by hand — the app can only tell you one exists.";
 
-function StatusSummary({
-  state,
-  currentVersion,
-  latestVersion,
-  supportsAutoInstall,
-  error,
-}: StatusSummaryProps) {
-  return (
-    <div className="min-w-0">
-      <p className="text-body font-medium text-text-primary dark:text-text-primary-dark">
-        {statusLine(state, currentVersion, latestVersion)}
-      </p>
-      <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
-        {supportsAutoInstall
-          ? "Updates install on restart."
-          : "This platform installs updates from GitHub Releases by hand — the app can only tell you one exists."}
-      </p>
-      {error !== null && error !== "" && (
-        <p className="mt-1 text-xs text-status-error dark:text-(--aw-status-error)">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-interface PolicyFieldsetProps {
-  readonly options: readonly PolicyOption[];
-  readonly policy: UpdatePolicy;
-  readonly disabled: boolean;
-  readonly showVerificationNote: boolean;
-  readonly onSelect: (policy: UpdatePolicy) => void;
-}
-
-function PolicyFieldset({
-  options,
-  policy,
-  disabled,
-  showVerificationNote,
-  onSelect,
-}: PolicyFieldsetProps) {
-  return (
-    <fieldset className="border-t border-border pt-4 dark:border-border-dark">
-      <legend className="sr-only">Update behaviour</legend>
-      <p className="mb-2 text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
-        When a new version exists
-      </p>
-      <div className="space-y-1">
-        {options.map((option) => (
-          <label
-            key={option.value}
-            className="flex cursor-pointer items-start gap-3 rounded-sm px-2 py-2 hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay"
-          >
-            <input
-              type="radio"
-              name="update-policy"
-              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-(--aw-primary)"
-              checked={policy === option.value}
-              disabled={disabled}
-              onChange={() => onSelect(option.value)}
-            />
-            <span className="min-w-0">
-              <span className="block text-body text-text-primary dark:text-text-primary-dark">
-                {option.label}
-              </span>
-              <span className="block text-xs text-text-secondary dark:text-text-secondary-dark">
-                {option.description}
-              </span>
-            </span>
-          </label>
-        ))}
-      </div>
-      {showVerificationNote && (
-        // OS code signing depends on release secrets; the Ed25519 signature
-        // check runs on every platform regardless, and is the gate that runs
-        // before a download can install. Approval stays the default so a
-        // person still chooses when new code runs.
-        <p className="mt-2 px-2 text-xs text-text-secondary dark:text-text-secondary-dark">
-          Every update is verified against the signing key built into this app.
-          &ldquo;Notify me&rdquo; stays the default so you approve each version
-          before it runs.
-        </p>
-      )}
-    </fieldset>
-  );
-}
+// OS code signing depends on release secrets; the Ed25519 signature check runs
+// on every platform regardless, and is the gate that runs before a download can
+// install. Approval stays the default so a person still chooses when new code
+// runs.
+const VERIFICATION_NOTE =
+  "Every update is verified against the signing key built into this app. " +
+  "“Notify me” stays the default so you approve each version before it runs.";
 
 /** Hidden once a download has finished (nothing left to check for) or is in
  * flight (a fresh check would repaint the progress bar out from under the
@@ -247,33 +166,6 @@ function ActionRow({
   );
 }
 
-interface MetaRowProps {
-  readonly lastChecked: string | null;
-  readonly canShowLog: boolean;
-  readonly onShowLog: () => void;
-}
-
-function MetaRow({ lastChecked, canShowLog, onShowLog }: MetaRowProps) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-secondary dark:text-text-secondary-dark">
-      {lastChecked !== null && <span>{lastChecked}</span>}
-      {lastChecked !== null && canShowLog && <span aria-hidden="true">·</span>}
-      {/* The one thing that makes "my update is stuck" answerable. Reveals the
-          file rather than opening it, because the useful next step is attaching
-          it to a bug report. */}
-      {canShowLog && (
-        <button
-          type="button"
-          onClick={onShowLog}
-          className="underline decoration-dotted underline-offset-2 hover:text-text-secondary dark:hover:text-text-secondary-dark"
-        >
-          Show update log
-        </button>
-      )}
-    </div>
-  );
-}
-
 export function UpdateSettingsPanel() {
   const {
     status,
@@ -292,64 +184,116 @@ export function UpdateSettingsPanel() {
   const latestVersion = status?.latestVersion ?? null;
   const supportsAutoInstall = status?.supportsAutoInstall ?? false;
   const policy = status?.policy ?? "notify";
-  const lastChecked = lastCheckedLabel(status?.lastCheckedAt ?? null);
+  const lastChecked = lastCheckedValue(status?.lastCheckedAt ?? null);
+  const error =
+    status?.error !== null && status?.error !== undefined && status.error !== ""
+      ? status.error
+      : null;
 
   // "Automatic" has nothing to automate where the app can't install its own
   // update — on those platforms the real choice is only whether it checks.
   const policyOptions = POLICY_OPTIONS.filter(
     (option) => supportsAutoInstall || !option.needsAutoInstall,
   );
+  const selectedOption = policyOptions.find((option) => option.value === policy);
+
+  const versionItems: KeyValueItem[] = [
+    { label: "Installed", value: `v${currentVersion}` },
+    ...(latestVersion !== null
+      ? [{ label: "Latest", value: `v${latestVersion}` }]
+      : []),
+    ...(lastChecked !== null
+      ? [{ label: "Last checked", value: lastChecked }]
+      : []),
+  ];
 
   return (
-    <div className="space-y-5">
-      <StatusSummary
-        state={state}
-        currentVersion={currentVersion}
-        latestVersion={latestVersion}
-        supportsAutoInstall={supportsAutoInstall}
-        error={status?.error ?? null}
-      />
-
-      {state === "downloading" && (
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-overlay dark:bg-surface-dark-overlay">
-          <div
-            className="h-full rounded-full bg-(--aw-primary) transition-[width]"
-            style={{ width: `${status?.downloadProgressPercent ?? 0}%` }}
-          />
-        </div>
-      )}
-
-      <ActionRow
-        state={state}
-        latestVersion={latestVersion}
-        supportsAutoInstall={supportsAutoInstall}
-        checking={checking}
-        isAvailable={isAvailable}
-        onRestart={restartAndInstall}
-        onDownload={() => void download()}
-        onCheck={() => void checkNow()}
-        onOpenRelease={() => void openReleasePage()}
-      />
-
-      <MetaRow
-        lastChecked={lastChecked}
-        canShowLog={isAvailable}
-        onShowLog={() => void openLogFile()}
-      />
-
-      <PolicyFieldset
-        options={policyOptions}
-        policy={policy}
-        disabled={!isAvailable}
-        showVerificationNote={supportsAutoInstall}
-        onSelect={(next) => void setPolicy(next)}
-      />
-
+    <div className="space-y-4">
       {!isAvailable && (
-        <p className="text-xs text-status-warning">
+        <Notice tone="warning">
           Update checks are only available in the desktop app.
-        </p>
+        </Notice>
       )}
+
+      <Card
+        title="This version"
+        description={statusLine(state, currentVersion, latestVersion)}
+        flush
+        footer={
+          <>
+            <ActionRow
+              state={state}
+              latestVersion={latestVersion}
+              supportsAutoInstall={supportsAutoInstall}
+              checking={checking}
+              isAvailable={isAvailable}
+              onRestart={restartAndInstall}
+              onDownload={() => void download()}
+              onCheck={() => void checkNow()}
+              onOpenRelease={() => void openReleasePage()}
+            />
+            {isAvailable && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void openLogFile()}
+              >
+                Show update log
+              </Button>
+            )}
+          </>
+        }
+      >
+        <KeyValueList items={versionItems} />
+        {state === "downloading" && (
+          <div className="px-4 pt-2 pb-3">
+            <div
+              role="progressbar"
+              aria-label="Download progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={status?.downloadProgressPercent ?? 0}
+              className="h-1.5 w-full overflow-hidden rounded-full bg-well shadow-inset"
+            >
+              <div
+                className="h-full rounded-full bg-(--aw-primary) transition-[width]"
+                style={{
+                  width: `${status?.downloadProgressPercent ?? 0}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+        {error !== null && (
+          <div className="px-4 pt-2 pb-3">
+            <Notice tone="error">{error}</Notice>
+          </div>
+        )}
+      </Card>
+
+      <Card title="Update behaviour" flush>
+        <SettingRow
+          block
+          title="When a new version exists"
+          description={
+            selectedOption?.description !== undefined
+              ? selectedOption.description
+              : "Choose how the app handles a new version."
+          }
+          control={
+            <Segmented
+              options={policyOptions}
+              value={policy}
+              onChange={(next) => void setPolicy(next)}
+              ariaLabel="When a new version exists"
+              disabled={!isAvailable}
+            />
+          }
+        />
+        <p className="px-4 pb-3 text-xs text-text-secondary">
+          {supportsAutoInstall ? VERIFICATION_NOTE : PLATFORM_NOTE}
+        </p>
+      </Card>
     </div>
   );
 }

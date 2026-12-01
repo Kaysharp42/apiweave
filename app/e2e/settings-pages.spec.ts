@@ -19,7 +19,7 @@ import {
  */
 const ROWS = [
   ["Launch a coding agent", "Agents"],
-  ["Let agents drive your workflows", "MCP Server"],
+  ["Let agents drive your workflows", "MCP server"],
   ["Check for and install new versions", "Updates"],
 ] as const;
 

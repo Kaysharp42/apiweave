@@ -5,6 +5,4 @@ export interface AppSettingsSectionMeta {
   readonly icon: LucideIcon;
   readonly title: string;
   readonly subtitle: string;
-  /** Forms read better narrow; the agent roster needs the room. */
-  readonly width: string;
 }

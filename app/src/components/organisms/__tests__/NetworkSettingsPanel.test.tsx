@@ -72,4 +72,12 @@ describe("NetworkSettingsPanel", () => {
       "cannot read /x.pem",
     );
   });
+
+  it("shows the proxy card with a spinner while the settings load", () => {
+    vi.mocked(network.get).mockReturnValue(new Promise(() => undefined));
+    render(<NetworkSettingsPanel />);
+
+    expect(screen.getByRole("heading", { name: "Proxy" })).toBeInTheDocument();
+    expect(screen.getByText("Reading network settings…")).toBeInTheDocument();
+  });
 });
