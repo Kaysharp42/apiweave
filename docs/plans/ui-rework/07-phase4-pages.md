@@ -1819,6 +1819,14 @@ Bugs and polish found by the Wave 1 reviews:
     `AgentsSettingsPanel`, `GitAccountsSettingsPanel` put `aria-busy` on
     the spinner line instead of the card (§2).
 
+16. `ButtonSelect` has no `disabled` prop, so a disabled SettingRow with a
+    ButtonSelect control looks enabled and still opens. Add `disabled`
+    (Headless UI `Listbox disabled`), styled like the other controls.
+17. `Toggle` has no visual error state (FormField error on a Toggle gives
+    `aria-invalid` and the message, but no edge).
+18. `TextArea`'s own `error` text has no id / `aria-describedby`; `Input`
+    with its own `error` drops the FormField hint from `aria-describedby`.
+
 Copy for Z: `constants/runStatus.ts` comment names `ProjectRunPanel`;
 "New Workflow in Project" / "Create & Assign" in `layout/Sidebar.tsx` and
 `CollectionManager.tsx`; "MCP Server" in `constants/tutorials/{app,agents}.ts`;
