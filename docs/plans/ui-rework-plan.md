@@ -55,7 +55,7 @@ look 1:1 but write every line ourselves.
 | 8 | **Neutral selection, green = passed.** Green is the chrome accent. On the canvas, selection/focus/handles/connection line use a neutral ink (`--aw-select`); green only ever means "passed". |
 | 9 | Website notes may live in this public repo with local paths scrubbed. |
 
-Open decisions (ask the owner when you reach them):
+Later decisions (answered by the owner on 2026-12-01):
 
 - **Logo.** *Decided 2026-12-01:* keep the teal logo as the brand mark for now; revisit with the website work.
 - **Default theme.** *Decided 2026-12-01:* stays `system` (follows the OS). Phase 1b adds themes without changing the default.
