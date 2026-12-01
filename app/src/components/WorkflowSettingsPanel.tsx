@@ -1,31 +1,26 @@
 import { useState } from "react";
 import { useWorkflow } from "../contexts/WorkflowContext";
 import { toast } from "sonner";
-import {
-  X,
-  RefreshCw,
-  Plus,
-  ChevronDown,
-  LayoutGrid,
-  Search,
-} from "lucide-react";
-import { Button } from "./atoms/Button";
+import ButtonSelect from "./ButtonSelect";
 import { Spinner } from "./atoms/Spinner";
-import { Input } from "./atoms/Input";
+import { Card } from "./molecules/Card";
 import { EmptyState } from "./molecules/EmptyState";
+import { SettingRow } from "./molecules/SettingRow";
 import { apiweave } from "../utils/apiweaveClient";
 import { useScopeContext } from "../hooks/useScopeContext";
+import type { SelectOption } from "../types";
 
-type BackgroundColor = string;
+/** The value of the "No project" option: the workflow belongs to none. */
+const NO_PROJECT = "";
 
-interface LocalProject {
-  collectionId: string;
-  projectId?: string;
-  name: string;
-  description?: string;
-  color?: BackgroundColor;
-}
-
+/**
+ * The right panel's Settings tab: which project this workflow belongs to.
+ *
+ * The tab is one block because the panel is 320px wide. Assignment goes
+ * through the same IPC calls the canvas has always used and the context's
+ * collection id keeps the title, the canvas and the sidebar in step; the
+ * workflow itself is not saved from here, so autosave is unaffected.
+ */
 export function WorkflowSettingsPanel() {
   const {
     workflowId,
@@ -33,28 +28,11 @@ export function WorkflowSettingsPanel() {
     isLoadingCollections,
     refreshCollectionsAndWorkflows,
     currentCollection,
+    currentCollectionId,
     setCurrentCollectionId,
   } = useWorkflow();
   const [assignmentLoading, setAssignmentLoading] = useState(false);
   const { workspaceId } = useScopeContext();
-  const [showProjectDropdown, setShowProjectDropdown] = useState(false);
-  const [searchTerm, setSearchTerm] = useState("");
-
-  const normalizedQuery = searchTerm.trim().toLowerCase();
-  const matchesSearch = (value: string): boolean =>
-    !normalizedQuery || value.toLowerCase().includes(normalizedQuery);
-
-  const collectionsSectionMatch = matchesSearch(
-    "projects project assignment add remove",
-  );
-  const collectionAssignmentItemMatch = matchesSearch(
-    "add to project remove from project workflow project assignment",
-  );
-  const showCollectionsSection =
-    collectionsSectionMatch || collectionAssignmentItemMatch;
-  const showCollectionsItem =
-    collectionsSectionMatch || collectionAssignmentItemMatch;
-  const hasSearchMatches = showCollectionsSection;
 
   const handleAssignToProject = async (projectId: string): Promise<void> => {
     if (!workflowId) {
@@ -116,174 +94,65 @@ export function WorkflowSettingsPanel() {
     }
   };
 
+  const handleProjectChange = (value: string): void => {
+    if (assignmentLoading) return;
+
+    if (value === NO_PROJECT) {
+      // Choosing "No project" while already unassigned is a no-op, not a
+      // failed removal.
+      if (currentCollectionId !== null) void handleRemoveFromProject();
+      return;
+    }
+
+    void handleAssignToProject(value);
+  };
+
+  const projectOptions: SelectOption[] = [
+    { value: NO_PROJECT, label: "No project" },
+    ...collections.map((project) => ({
+      value: project.collectionId,
+      label: project.name,
+    })),
+  ];
+
+  const firstLoad = isLoadingCollections && collections.length === 0;
+
   return (
-    <div className="w-full h-full flex flex-col bg-surface-raised dark:bg-surface-dark-raised border-t border-border dark:border-border-dark">
-      <div className="p-3 space-y-4 overflow-y-auto overflow-x-hidden flex-1 min-w-0">
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-text-muted dark:text-text-muted-dark pointer-events-none" />
-          <Input
-            type="text"
-            value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
-            placeholder="Search settings"
-            className="pl-8 py-1.5 text-xs"
-            aria-label="Search settings"
-          />
-        </div>
-
-        {showCollectionsSection && (
-          <div className="space-y-2">
-            <div className="text-body font-semibold text-text-primary dark:text-text-primary-dark flex items-center gap-2 min-w-0">
-              <LayoutGrid className="w-4 h-4 shrink-0 text-(--aw-primary) dark:text-(--aw-primary-light)" />
-              <span className="min-w-0 truncate">Projects</span>
-            </div>
-            {showCollectionsItem && (
-              <div className="relative min-w-0">
-                {isLoadingCollections ? (
-                  <div className="flex items-center justify-center py-3 px-4 bg-surface dark:bg-surface-dark border border-border dark:border-border-dark rounded-sm">
-                    <Spinner size="sm" />
-                    <span className="ml-2 text-body text-text-secondary dark:text-text-secondary-dark">
-                      Loading projects…
-                    </span>
-                  </div>
-                ) : currentCollection ? (
-                  <div className="flex items-center justify-between px-4 py-3 text-body bg-(--aw-primary)/5 dark:bg-(--aw-primary)/10 border border-(--aw-primary)/20 dark:border-(--aw-primary)/30 rounded-sm min-w-0 gap-3">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      {(currentCollection as unknown as LocalProject).color && (
-                        <div
-                          className="w-3 h-3 rounded-full shrink-0 border border-(--aw-primary)/30 dark:border-(--aw-primary)/50"
-                          style={{
-                            backgroundColor: (
-                              currentCollection as unknown as LocalProject
-                            ).color,
-                          }}
-                        />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <div className="font-medium text-(--aw-primary) dark:text-(--aw-primary-light) truncate">
-                          {(currentCollection as unknown as LocalProject).name}
-                        </div>
-                        {(currentCollection as unknown as LocalProject)
-                          .description && (
-                          <div className="text-xs text-text-secondary dark:text-text-secondary-dark truncate">
-                            {
-                              (currentCollection as unknown as LocalProject)
-                                .description
-                            }
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      intent="error"
-                      size="xs"
-                      onClick={handleRemoveFromProject}
-                      disabled={assignmentLoading}
-                      icon={
-                        assignmentLoading ? (
-                          <RefreshCw className="w-3 h-3 animate-spin motion-reduce:animate-none" />
-                        ) : (
-                          <X className="w-3 h-3" />
-                        )
-                      }
-                    >
-                      Remove
-                    </Button>
-                  </div>
-                ) : collections && collections.length > 0 ? (
-                  <div className="relative min-w-0">
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      fullWidth
-                      onClick={() =>
-                        setShowProjectDropdown(!showProjectDropdown)
-                      }
-                      disabled={assignmentLoading}
-                      className="justify-between"
-                      icon={<Plus className="w-4 h-4" />}
-                    >
-                      <span className="min-w-0 truncate">Add to Project</span>
-                      <ChevronDown
-                        className={`w-4 h-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none ${
-                          showProjectDropdown ? "rotate-180" : ""
-                        }`}
-                      />
-                    </Button>
-
-                    {showProjectDropdown && (
-                      <div className="absolute top-full left-0 right-0 z-50 mt-1 bg-surface-raised dark:bg-surface-dark-raised border border-border dark:border-border-dark rounded-sm max-h-60 overflow-y-auto overflow-x-hidden">
-                        <div className="py-1">
-                          {collections.map((collection) => {
-                            const c = collection as unknown as LocalProject;
-                            const cId = c.collectionId;
-                            return (
-                              <button
-                                type="button"
-                                key={cId}
-                                onClick={() => {
-                                  void handleAssignToProject(cId);
-                                  setShowProjectDropdown(false);
-                                }}
-                                disabled={assignmentLoading}
-                                className="w-full px-4 py-2 text-left text-body hover:bg-surface dark:hover:bg-surface-dark transition-colors motion-reduce:transition-none disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-3 cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
-                              >
-                                {c.color && (
-                                  <div
-                                    className="w-3 h-3 rounded-full shrink-0 border border-border dark:border-border-dark"
-                                    style={{ backgroundColor: c.color }}
-                                  />
-                                )}
-                                <div className="flex-1 min-w-0">
-                                  <div className="font-medium text-text-primary dark:text-text-primary-dark truncate">
-                                    {c.name}
-                                  </div>
-                                  {c.description && (
-                                    <div className="text-xs text-text-secondary dark:text-text-secondary-dark truncate">
-                                      {c.description}
-                                    </div>
-                                  )}
-                                </div>
-                                {assignmentLoading && (
-                                  <RefreshCw className="w-4 h-4 animate-spin motion-reduce:animate-none text-(--aw-primary) dark:text-(--aw-primary-light) shrink-0" />
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <EmptyState
-                    title="No projects available"
-                    description="Create a project to organize workflows"
-                    className="py-4 border border-dashed border-border dark:border-border-dark rounded-sm"
-                  />
-                )}
-
-                {showProjectDropdown && (
-                  <button
-                    type="button"
-                    aria-label="Close project dropdown"
-                    className="fixed inset-0 z-40 cursor-default"
-                    onClick={() => setShowProjectDropdown(false)}
-                  />
-                )}
-              </div>
-            )}
+    <div className="h-full w-full overflow-y-auto p-3">
+      <Card flush>
+        {firstLoad ? (
+          <div
+            className="flex items-center gap-2 px-4 py-3 text-body text-text-secondary"
+            aria-busy="true"
+          >
+            <Spinner size="sm" />
+            Loading projects…
           </div>
-        )}
-
-        {!hasSearchMatches && (
+        ) : collections.length === 0 ? (
           <EmptyState
-            title="No matching settings"
-            description="Try a different search term"
-            className="py-4 border border-dashed border-border dark:border-border-dark rounded-sm"
+            title="No projects available"
+            description="Create a project to organize workflows"
+            className="py-6"
+          />
+        ) : (
+          <SettingRow
+            block
+            title="Project"
+            control={
+              <ButtonSelect
+                label="Project"
+                // The list may grow to 320px, wider than this panel's body;
+                // left wide it scrolls the body sideways and the card slides
+                // out of view. Hold it to the trigger's width instead.
+                containerClass="[&_[role=listbox]]:max-w-full"
+                options={projectOptions}
+                value={currentCollectionId ?? NO_PROJECT}
+                onChange={handleProjectChange}
+              />
+            }
           />
         )}
-      </div>
+      </Card>
     </div>
   );
 }

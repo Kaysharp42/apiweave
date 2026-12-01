@@ -77,43 +77,37 @@ export function WorkspaceCanvasPane({
               <Panel
                 docked
                 className="border-l border-border"
-                title=""
-                collapsible={false}
-                headerActions={
-                  <IconButton
-                    tooltip="Collapse panel"
-                    size="xs"
-                    onClick={() => onShowVariablesPanel(false)}
-                  >
-                    <PanelRightClose className="w-4 h-4" />
-                  </IconButton>
+                header={
+                  <>
+                    {/* The tab strip shrinks and scrolls sideways at the
+                        panel's 280px minimum; the collapse control keeps its
+                        width. */}
+                    <div className="min-w-0 flex-1">
+                      <PanelTabs
+                        tabs={panelTabs}
+                        activeTab={activePanelTab}
+                        onTabChange={onActivePanelTabChange}
+                      />
+                    </div>
+                    <IconButton
+                      tooltip="Collapse panel"
+                      size="xs"
+                      onClick={() => onShowVariablesPanel(false)}
+                    >
+                      <PanelRightClose className="w-4 h-4" />
+                    </IconButton>
+                  </>
                 }
               >
-                {/* Column: the tab bar keeps its intrinsic height and the
-                    active panel takes the rest. Without this the panel's own
-                    `h-full` stacked below the tab bar and its footer was
-                    clipped out of reach by the shell's overflow. */}
-                <div className="flex h-full min-h-0 flex-col">
-                  <div className="shrink-0 px-3 pt-3 pb-1">
-                    <PanelTabs
-                      tabs={panelTabs}
-                      activeTab={activePanelTab}
-                      onTabChange={onActivePanelTabChange}
-                    />
-                  </div>
-
-                  <div className="min-h-0 flex-1">
-                    <Suspense
-                      fallback={
-                        <div className="flex justify-center p-4">
-                          <Spinner />
-                        </div>
-                      }
-                    >
-                      {PanelBody !== undefined && <PanelBody />}
-                    </Suspense>
-                  </div>
-                </div>
+                <Suspense
+                  fallback={
+                    <div className="flex justify-center p-4">
+                      <Spinner />
+                    </div>
+                  }
+                >
+                  {PanelBody !== undefined && <PanelBody />}
+                </Suspense>
               </Panel>
             </Allotment.Pane>
           )}
