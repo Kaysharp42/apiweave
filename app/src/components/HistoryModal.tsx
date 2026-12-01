@@ -250,7 +250,7 @@ export default function HistoryModal({
                       {formatDate(run.createdAt)}
                     </span>
                     {isHighlighted && (
-                      <span className="text-2xs font-medium uppercase tracking-wide text-primary dark:text-primary-light">
+                      <span className="text-2xs font-medium text-primary dark:text-primary-light">
                         Linked run
                       </span>
                     )}

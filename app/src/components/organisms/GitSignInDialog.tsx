@@ -54,7 +54,7 @@ function BrowserStep({ code, url }: { readonly code: string | null; readonly url
         <div className="flex items-center gap-2">
           <p
             aria-labelledby={codeLabel}
-            className="select-all font-mono text-title font-semibold tracking-widest text-text-primary dark:text-text-primary-dark"
+            className="select-all font-mono text-title font-semibold text-text-primary dark:text-text-primary-dark"
           >
             {code}
           </p>

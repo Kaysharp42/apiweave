@@ -66,7 +66,7 @@ export function ConfirmDialog({
             leaveFrom="opacity-100 scale-100"
             leaveTo="opacity-0 scale-95"
           >
-            <Dialog.Panel className="w-full max-w-md rounded-xs border border-border bg-surface-raised shadow-modal dark:border-border-dark dark:bg-surface-dark-raised">
+            <Dialog.Panel className="w-full max-w-md rounded-(--aw-radius-xl) bg-surface-float shadow-float">
               <div className="flex items-start gap-3 border-b border-border p-5 dark:border-border-dark">
                 <div
                   className={`shrink-0 rounded-full p-1 ${config.iconBg}`}

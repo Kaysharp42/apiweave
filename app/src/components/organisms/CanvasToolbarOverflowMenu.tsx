@@ -55,7 +55,7 @@ export function CanvasToolbarOverflowMenu({
       <MenuItems
         anchor="bottom start"
         aria-label="More actions"
-        className="z-50 min-w-[180px] overflow-hidden rounded-xs border border-border bg-surface-raised py-1 shadow-node focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
+        className="z-50 min-w-[180px] overflow-hidden p-1 focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
       >
         {!showStructureInline && (
           <>

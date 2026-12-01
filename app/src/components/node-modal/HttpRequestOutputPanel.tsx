@@ -190,7 +190,7 @@ export function HttpRequestOutputPanel({
         </div>
         {secretRefs.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-2xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+            <span className="text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
               Secrets
             </span>
             <SecretResolutionIndicator

@@ -14,11 +14,11 @@ export function NodeStepMenu({ id, direction, steps, activeIndex, onHover, onPic
       role="menu"
       aria-label={isNext ? "Next node" : "Previous node"}
       className={[
-        "absolute top-full z-50 mt-1 w-96 overflow-hidden rounded-sm border border-border bg-surface-raised py-1 shadow-overlay dark:border-border-dark dark:bg-surface-dark-raised",
+        "absolute top-full z-50 mt-1 w-96 overflow-hidden p-1 rounded-(--aw-radius-lg) bg-surface-float shadow-float",
         isNext ? "right-0" : "left-0",
       ].join(" ")}
     >
-      <p className="px-3 pb-1 pt-1.5 font-mono text-2xs font-semibold uppercase tracking-wide text-text-muted dark:text-text-muted-dark">
+      <p className="px-3 pb-1 pt-1.5 font-mono text-2xs font-semibold text-text-muted dark:text-text-muted-dark">
         {isNext ? "Next step" : "Previous step"}
       </p>
       {steps.map((step, index) => (

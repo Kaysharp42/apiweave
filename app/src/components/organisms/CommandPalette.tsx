@@ -181,7 +181,7 @@ export function CommandPalette({
     <Dialog open={open} onClose={onClose} className="relative z-50">
       <Backdrop />
       <div className="fixed inset-0 flex items-start justify-center p-4 pt-[12vh]">
-        <DialogPanel className="w-full max-w-xl overflow-hidden rounded-xs border border-border bg-surface-raised shadow-popover dark:border-border-dark dark:bg-surface-dark-raised">
+        <DialogPanel className="w-full max-w-xl overflow-hidden rounded-(--aw-radius-xl) bg-surface-float shadow-float">
           <Combobox<CommandPaletteItem | null> onChange={selectItem}>
             <div className="relative border-b border-border p-3 dark:border-border-dark">
               <Search

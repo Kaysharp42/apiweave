@@ -31,7 +31,7 @@ export function VariableProvenanceModal({
         ) : (
           <>
             <section className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-text-secondary dark:text-text-secondary-dark">
                 <ArrowUpFromLine className="w-3.5 h-3.5" />
                 Produced by
               </div>
@@ -59,7 +59,7 @@ export function VariableProvenanceModal({
             </section>
 
             <section className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-text-secondary dark:text-text-secondary-dark">
                 <ArrowDownToLine className="w-3.5 h-3.5" />
                 Consumed by
               </div>

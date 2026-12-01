@@ -163,10 +163,10 @@ export function OrgWorkspaceSwitcher() {
 
               <PopoverPanel
                 anchor={{ to: "bottom start", gap: 4, padding: 8 }}
-                className="z-50 w-64 min-w-(--button-width) overflow-hidden rounded-sm border border-border bg-surface-raised shadow-overlay focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
+                className="z-50 w-64 min-w-(--button-width) overflow-hidden focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
               >
                 <div className="border-b border-border/80 px-3 py-2 dark:border-border-dark/80">
-                  <span className="text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+                  <span className="text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
                     Switch workspace
                   </span>
                 </div>

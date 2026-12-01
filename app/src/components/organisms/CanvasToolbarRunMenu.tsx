@@ -39,7 +39,7 @@ export function CanvasToolbarRunMenu({
           <MenuItems
             anchor="bottom end"
             aria-label="Run options"
-            className="z-50 min-w-[280px] max-w-[360px] overflow-hidden rounded-sm border border-border bg-surface-raised py-1 shadow-overlay focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
+            className="z-50 min-w-[280px] max-w-[360px] overflow-hidden p-1 focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
           >
             <CanvasToolbarRunMenuItems
               isRunning={isRunning}

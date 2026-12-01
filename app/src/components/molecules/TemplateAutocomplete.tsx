@@ -291,7 +291,7 @@ function SuggestionList({
       id={id}
       role="listbox"
       aria-label="Reference suggestions"
-      className="fixed z-60 overflow-y-auto rounded-md border border-border bg-surface-raised py-1 shadow-(--aw-shadow-popover) dark:border-border-dark dark:bg-surface-dark-raised"
+      className="fixed z-60 overflow-y-auto p-1 rounded-(--aw-radius-lg) bg-surface-float shadow-float"
       style={{ ...verticalAnchor, left, width, maxHeight }}
     >
       {matches.map((suggestion, index) => (
@@ -313,7 +313,7 @@ function SuggestionList({
             }`}
           >
             <span
-              className={`w-10 shrink-0 font-mono text-2xs uppercase ${KIND_CLASS[suggestion.kind]}`}
+              className={`w-10 shrink-0 font-mono text-2xs ${KIND_CLASS[suggestion.kind]}`}
             >
               {KIND_LABEL[suggestion.kind]}
             </span>

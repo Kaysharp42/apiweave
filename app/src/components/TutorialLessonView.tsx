@@ -20,7 +20,7 @@ import type { TutorialLessonViewProps, TutorialSectionProps } from "../types";
 function Section({ title, children }: TutorialSectionProps) {
   return (
     <section className="min-w-0 space-y-2">
-      <h2 className="font-display text-body font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+      <h2 className="font-display text-body font-semibold text-text-secondary dark:text-text-secondary-dark">
         {title}
       </h2>
       {children}
@@ -74,7 +74,7 @@ function TutorialLessonHeader({
         </Link>
       </div>
 
-      <p className="text-xs font-medium uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
         {chapterTitle}
       </p>
       <h1

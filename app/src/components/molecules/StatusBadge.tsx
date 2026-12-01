@@ -23,53 +23,45 @@ export function StatusBadge({
     idle: {
       icon: Clock,
       text: "Idle",
-      badgeClass:
-        "border-border bg-surface-raised text-text-secondary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-secondary-dark",
-      iconClass: "text-text-muted dark:text-text-muted-dark",
+      badgeClass: "bg-surface-hover text-text-secondary",
+      iconClass: "text-text-muted",
     },
     running: {
       icon: Loader2,
       text: "Running",
-      badgeClass:
-        "border-status-running/30 bg-status-running/10 text-status-running dark:border-(--aw-status-running)/30 dark:bg-(--aw-status-running)/10 dark:text-(--aw-status-running)",
-      iconClass:
-        "text-status-running dark:text-(--aw-status-running) animate-spin motion-reduce:animate-none",
+      badgeClass: "bg-status-running/10 text-status-running",
+      iconClass: "text-status-running animate-spin motion-reduce:animate-none",
     },
     success: {
       icon: CheckCircle2,
       text: "Success",
-      badgeClass:
-        "border-status-success/30 bg-status-success/10 text-status-success dark:border-(--aw-status-success)/30 dark:bg-(--aw-status-success)/10 dark:text-(--aw-status-success)",
-      iconClass: "text-status-success dark:text-(--aw-status-success)",
+      badgeClass: "bg-status-success/10 text-status-success",
+      iconClass: "text-status-success",
     },
     error: {
       icon: XCircle,
       text: "Failed",
-      badgeClass:
-        "border-status-error/30 bg-status-error/10 text-status-error dark:border-(--aw-status-error)/30 dark:bg-(--aw-status-error)/10 dark:text-(--aw-status-error)",
-      iconClass: "text-status-error dark:text-(--aw-status-error)",
+      badgeClass: "bg-status-error/10 text-status-error",
+      iconClass: "text-status-error",
     },
     warning: {
       icon: AlertTriangle,
       text: "Warning",
-      badgeClass:
-        "border-status-warning/30 bg-status-warning/10 text-status-warning dark:border-(--aw-status-warning)/30 dark:bg-(--aw-status-warning)/10 dark:text-(--aw-status-warning)",
-      iconClass: "text-status-warning dark:text-(--aw-status-warning)",
+      badgeClass: "bg-status-warning/10 text-status-warning",
+      iconClass: "text-status-warning",
     },
     skipped: {
       // Never a check — a skipped step did not succeed.
       icon: MinusCircle,
       text: "Skipped",
-      badgeClass:
-        "border-border bg-surface-raised text-text-secondary dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-secondary-dark",
-      iconClass: "text-text-muted dark:text-text-muted-dark",
+      badgeClass: "bg-surface-hover text-text-secondary",
+      iconClass: "text-text-muted",
     },
     info: {
       icon: Info,
       text: "Info",
-      badgeClass:
-        "border-status-info/30 bg-status-info/10 text-status-info dark:border-(--aw-status-info)/30 dark:bg-(--aw-status-info)/10 dark:text-(--aw-status-info)",
-      iconClass: "text-status-info dark:text-(--aw-status-info)",
+      badgeClass: "bg-status-info/10 text-status-info",
+      iconClass: "text-status-info",
     },
   };
 
@@ -80,11 +72,11 @@ export function StatusBadge({
   const iconClass = config!.iconClass;
 
   const sizeClass =
-    size === "sm"
-      ? "px-2 py-0.5 text-xs"
-      : size === "xs"
-        ? "px-1.5 py-0.5 text-2xs"
-        : "px-2.5 py-1 text-body";
+    size === "xs"
+      ? "h-4.5 px-1.5 text-2xs"
+      : size === "sm"
+        ? "h-5.5 px-2 text-2xs"
+        : "h-6 px-2 text-xs";
   const iconSize =
     size === "xs" ? "w-3 h-3" : size === "sm" ? "w-3 h-3" : "w-4 h-4";
   const displayText = label ?? text;
@@ -92,7 +84,7 @@ export function StatusBadge({
   return (
     <span
       className={[
-        "inline-flex max-w-full items-center gap-1 rounded-full border font-mono font-medium leading-none",
+        "inline-flex max-w-full items-center gap-1 rounded-(--aw-radius-sm) font-semibold leading-none tabular-nums",
         badgeClass,
         sizeClass,
         className,

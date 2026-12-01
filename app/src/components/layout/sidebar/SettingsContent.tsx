@@ -84,7 +84,7 @@ export function SettingsContent({
     <div className="h-full overflow-auto bg-surface-raised dark:bg-surface-dark-raised">
       {/* Workspace-scoped settings */}
       <div className="px-3 pt-3 pb-1">
-        <span className="text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+        <span className="text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
           Workspace
         </span>
       </div>
@@ -120,7 +120,7 @@ export function SettingsContent({
 
       {/* App-scoped settings */}
       <div className="px-3 pt-4 pb-1">
-        <span className="text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+        <span className="text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
           App
         </span>
       </div>

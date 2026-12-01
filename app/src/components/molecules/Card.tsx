@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown } from "lucide-react";
+import { IconButton } from "../atoms/IconButton";
 import type { CardProps } from "../../types";
 
 /**
- * Card — Reusable card with optional header, body, and footer.
+ * Card — a lit plate on the page (DESIGN.md §5): panel fill, a lit edge
+ * instead of a border, 10px radius, a 15px heading. Collapsing rotates the
+ * chevron and unmounts the body.
  *
  * Used by: NodeModal config sections, settings panels,
  * and any grouped content that needs a visual container.
@@ -31,46 +34,44 @@ export function Card({
 
   return (
     <div
-      className={`rounded-xs border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised ${className}`}
+      className={`rounded-(--aw-radius-lg) bg-surface-raised shadow-lit ${className}`}
     >
-      {/* Header */}
       {hasHeader && (
-        <div className="flex items-center justify-between border-b border-border px-4 py-2.5 dark:border-border-dark">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="flex min-h-11 items-center justify-between gap-3 px-4 pt-3 pb-1">
+          <div className="flex min-w-0 items-center gap-2">
             {Icon && (
-              <Icon className="w-4 h-4 text-text-secondary dark:text-text-secondary-dark shrink-0" />
+              <Icon className="h-4 w-4 shrink-0 text-text-secondary" />
             )}
             {title && (
-              <h4 className="text-body font-semibold text-text-primary dark:text-text-primary-dark truncate">
+              <h4 className="truncate text-heading font-semibold text-text-primary">
                 {title}
               </h4>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex shrink-0 items-center gap-1.5">
             {headerActions}
 
             {collapsible && (
-              <button
-                type="button"
-                onClick={() => setIsExpanded(!isExpanded)}
-                className="cursor-pointer rounded-xs p-1 text-text-secondary transition-colors hover:bg-surface-overlay hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-secondary-dark dark:hover:bg-surface-dark-overlay dark:hover:text-text-primary-dark"
+              <IconButton
+                size="xs"
                 aria-expanded={isExpanded}
                 aria-label={isExpanded ? "Collapse section" : "Expand section"}
+                onClick={() => setIsExpanded(!isExpanded)}
               >
-                {isExpanded ? (
-                  <ChevronUp className="w-4 h-4" />
-                ) : (
-                  <ChevronDown className="w-4 h-4" />
-                )}
-              </button>
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform duration-chrome-normal ease-chrome motion-reduce:transition-none ${isExpanded ? "rotate-180" : ""}`}
+                  aria-hidden="true"
+                />
+              </IconButton>
             )}
           </div>
         </div>
       )}
 
-      {/* Body */}
-      {isExpanded && <div className="p-4">{children}</div>}
+      {isExpanded && (
+        <div className={hasHeader ? "px-4 pt-2 pb-4" : "p-4"}>{children}</div>
+      )}
     </div>
   );
 }

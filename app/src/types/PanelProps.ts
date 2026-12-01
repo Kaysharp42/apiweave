@@ -6,5 +6,7 @@ export interface PanelProps {
   headerActions?: React.ReactNode;
   children?: React.ReactNode;
   footer?: React.ReactNode;
+  /** Square and unlit: a panel docked into the shell rather than set on the page. */
+  docked?: boolean;
   className?: string;
 }

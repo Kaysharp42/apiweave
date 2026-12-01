@@ -35,20 +35,18 @@ export function SlidePanel({
             }`}
           >
             <TransitionChild
-              enter="transition-transform duration-250 ease-out motion-reduce:transition-none"
+              enter="transition-transform duration-chrome-slow ease-chrome motion-reduce:transition-none"
               enterFrom={isRight ? "translate-x-full" : "-translate-x-full"}
               enterTo="translate-x-0"
-              leave="transition-transform duration-200 ease-in motion-reduce:transition-none"
+              leave="transition-transform duration-chrome-normal ease-chrome motion-reduce:transition-none"
               leaveFrom="translate-x-0"
               leaveTo={isRight ? "translate-x-full" : "-translate-x-full"}
             >
               <Dialog.Panel
-                className={`w-screen ${SIZE_MAP[size] || SIZE_MAP.md} h-full flex flex-col
-                  bg-surface-raised dark:bg-surface-dark-raised border-border dark:border-border-dark
-                  ${isRight ? "border-l" : "border-r"} shadow-modal`}
+                className={`flex h-full w-screen flex-col bg-surface-float shadow-float ${SIZE_MAP[size] || SIZE_MAP.md}`}
               >
-                <div className="flex items-center justify-between border-b border-border bg-surface-overlay px-4 py-3 dark:border-border-dark dark:bg-surface-dark-overlay">
-                  <Dialog.Title className="truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
+                <div className="flex min-h-13 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+                  <Dialog.Title className="truncate text-heading font-semibold text-text-primary">
                     {title}
                   </Dialog.Title>
                   {showClose && (
@@ -70,7 +68,7 @@ export function SlidePanel({
                 </div>
 
                 {footer && (
-                  <div className="border-t border-border bg-surface-overlay px-4 py-3 dark:border-border-dark dark:bg-surface-dark-overlay">
+                  <div className="border-t border-border px-4 py-3">
                     {footer}
                   </div>
                 )}

@@ -17,7 +17,7 @@ import type { LoadRunDialogProps, LoadRunRequest } from "../../types";
 const MAX_ITERATIONS = 100_000;
 
 const SECTION_HEADING =
-  "mb-2 text-xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark";
+  "mb-2 text-xs font-semibold text-text-secondary dark:text-text-secondary-dark";
 
 /** Whole seconds typed in a field, as milliseconds; undefined when blank, null when not a positive number. */
 function secondsToMs(text: string): number | undefined | null {

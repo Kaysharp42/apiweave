@@ -31,7 +31,7 @@ export function BrowserOutputPanel({ output, executionStatus = "idle", workspace
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-raised px-4 py-3 dark:border-border-dark dark:bg-surface-dark-raised">
         <div className="flex min-w-0 items-center gap-2">
           <FileText className="h-4 w-4 text-text-muted dark:text-text-muted-dark" aria-hidden="true" />
-          <h3 className="font-mono text-xs font-semibold uppercase tracking-wide text-text-primary dark:text-text-primary-dark">Step result</h3>
+          <h3 className="font-mono text-xs font-semibold text-text-primary dark:text-text-primary-dark">Step result</h3>
         </div>
         <StatusBadge status={normalizeStatus(executionStatus)} size="sm" />
       </div>

@@ -28,11 +28,9 @@ export function NodeModalVerticalTabs({
   onTabChange,
 }: NodeModalVerticalTabsProps) {
   return (
-    <PanelTabs
-      tabs={tabs}
-      activeTab={activeTab}
-      onTabChange={onTabChange}
-    />
+    <div className="shrink-0 border-b border-border px-4 py-2">
+      <PanelTabs tabs={tabs} activeTab={activeTab} onTabChange={onTabChange} />
+    </div>
   );
 }
 
@@ -44,7 +42,7 @@ export function NodeModalResponsePane({
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface-raised dark:bg-surface-dark-raised">
       <div className="flex shrink-0 items-center justify-between border-b border-border bg-surface-overlay px-4 py-2 dark:border-border-dark dark:bg-surface-dark-overlay">
-        <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wide text-text-primary dark:text-text-primary-dark">
+        <div className="flex items-center gap-2 font-mono text-xs font-semibold text-text-primary dark:text-text-primary-dark">
           <Eye
             className="h-4 w-4 text-text-muted dark:text-text-muted-dark"
             aria-hidden="true"
@@ -152,7 +150,7 @@ export function NodeModalShell({
               >
                 <PanelRightOpen className="h-4 w-4" aria-hidden="true" />
                 <span
-                  className="font-mono text-2xs font-semibold uppercase tracking-[0.18em]"
+                  className="font-mono text-2xs font-semibold"
                   style={{ writingMode: "vertical-rl" }}
                 >
                   Response

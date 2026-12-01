@@ -29,7 +29,7 @@ export function KeyboardShortcutsHelp({
         </p>
         {GROUPS.map((group) => (
           <div key={group}>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark mb-2">
+            <h3 className="text-xs font-semibold text-text-secondary dark:text-text-secondary-dark mb-2">
               {group}
             </h3>
             <div className="space-y-1">

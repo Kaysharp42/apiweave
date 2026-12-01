@@ -208,7 +208,7 @@ export function RunTimelinePanel({ isOpen, onClose, workspaceId, runId }: RunTim
                 )}
                 {selected.secretRefs.length > 0 && (
                   <div className="space-y-1.5">
-                    <div className="text-2xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+                    <div className="text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
                       Secrets referenced
                     </div>
                     <SecretResolutionIndicator

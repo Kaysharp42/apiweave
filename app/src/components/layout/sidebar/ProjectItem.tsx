@@ -220,7 +220,7 @@ export function ProjectItem({
 
                 <MenuItems
                   anchor={{ to: "bottom end", gap: 4, padding: 8 }}
-                  className="z-50 w-56 overflow-y-auto rounded-sm border border-border bg-surface-raised py-1 shadow-overlay [--anchor-max-height:10rem] focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
+                  className="z-50 w-56 overflow-y-auto p-1 [--anchor-max-height:10rem] focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
                 >
                   {unassignedWorkflows.map((wf) => (
                     <MenuItem key={wf.workflowId}>

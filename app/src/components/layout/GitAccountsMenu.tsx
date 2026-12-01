@@ -53,7 +53,7 @@ function GitAccountsMenuPanel({
             key={`${group.provider}|${group.host}`}
             aria-label={`${GIT_PROVIDERS[group.provider].name} on ${group.host}`}
           >
-            <h3 className="mb-1.5 text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+            <h3 className="mb-1.5 text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
               {GIT_PROVIDERS[group.provider].name} · {group.host}
             </h3>
             <ul className="space-y-2">
@@ -207,7 +207,7 @@ export function GitAccountsMenu({ status }: GitAccountsMenuProps) {
               // A plain div, not a dialog: a group named by its own title, which is what it is.
               role="group"
               aria-labelledby={titleId}
-              className="z-50 w-80 rounded-sm border border-border bg-surface-raised p-3 shadow-overlay focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
+              className="z-50 w-80 p-3 focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
             >
               <GitAccountsMenuPanel
                 titleId={titleId}

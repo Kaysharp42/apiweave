@@ -3,6 +3,7 @@ import { Dialog, Transition } from "@headlessui/react";
 import { X } from "lucide-react";
 import { Backdrop } from "../atoms/Backdrop";
 import type { ModalInternalProps } from "../../types";
+import { IconButton } from "../atoms/IconButton";
 
 export function Modal({
   isOpen,
@@ -40,17 +41,16 @@ export function Modal({
         <div className="fixed inset-0 flex items-center justify-center p-4">
           <Transition.Child
             as={Fragment}
-            enter="ease-out duration-200 motion-reduce:transition-none"
-            enterFrom="opacity-0 scale-95"
-            enterTo="opacity-100 scale-100"
-            leave="ease-in duration-150 motion-reduce:transition-none"
+            enter="ease-chrome duration-chrome-normal motion-reduce:transition-none"
+            enterFrom="opacity-0 translate-y-1.5 scale-99"
+            enterTo="opacity-100 translate-y-0 scale-100"
+            leave="ease-chrome duration-chrome-fast motion-reduce:transition-none"
             leaveFrom="opacity-100 scale-100"
-            leaveTo="opacity-0 scale-95"
+            leaveTo="opacity-0 scale-99"
           >
             <Dialog.Panel
               className={[
-                "w-full rounded-xs bg-surface-raised dark:bg-surface-dark-raised",
-                "border border-border shadow-modal dark:border-border-dark",
+                "w-full rounded-(--aw-radius-xl) bg-surface-float shadow-float",
                 "flex flex-col",
                 size === "fullscreen" ? "h-[90vh]" : "max-h-[90vh]",
                 panelSize,
@@ -60,21 +60,16 @@ export function Modal({
                 .join(" ")}
             >
               {title && (
-                <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3 dark:border-border-dark">
-                  <Dialog.Title className="truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
+                <div className="flex min-h-13 shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-2.5">
+                  <Dialog.Title className="truncate text-heading font-semibold text-text-primary">
                     {title}
                   </Dialog.Title>
                   <div className="flex items-center gap-2 shrink-0">
                     {headerExtra}
                     {showClose && (
-                      <button
-                        type="button"
-                        onClick={onClose}
-                        className="cursor-pointer rounded-xs border border-transparent p-1 text-text-secondary transition-colors hover:border-border hover:bg-surface-overlay hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-secondary-dark dark:hover:border-border-dark dark:hover:bg-surface-dark-overlay dark:hover:text-text-primary-dark"
-                        aria-label="Close"
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
+                      <IconButton onClick={onClose} aria-label="Close">
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </IconButton>
                     )}
                   </div>
                 </div>
@@ -89,7 +84,7 @@ export function Modal({
               </div>
 
               {footer && (
-                <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3 dark:border-border-dark">
+                <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3">
                   {typeof footer === "function" ? footer() : footer}
                 </div>
               )}

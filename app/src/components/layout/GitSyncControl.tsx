@@ -55,7 +55,7 @@ function TrackedGitSyncControl({
             </PopoverButton>
             <PopoverPanel
               anchor={{ to: "bottom end", gap: 6, padding: 8 }}
-              className="z-50 w-80 rounded-sm border border-border bg-surface-raised p-3 shadow-overlay focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
+              className="z-50 w-80 p-3 focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
             >
               <GitSyncStatusCard
                 status={status}

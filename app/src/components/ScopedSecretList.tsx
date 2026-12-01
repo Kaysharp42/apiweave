@@ -251,16 +251,16 @@ export function ScopedSecretList({
       <table className="w-full text-body">
         <thead>
           <tr className="border-b border-border dark:border-border-dark">
-            <th className="text-left py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark uppercase tracking-wider">
+            <th className="text-left py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
               Name
             </th>
-            <th className="text-left py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark uppercase tracking-wider">
+            <th className="text-left py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
               Scope
             </th>
-            <th className="text-left py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark uppercase tracking-wider">
+            <th className="text-left py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
               Updated
             </th>
-            <th className="text-right py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark uppercase tracking-wider">
+            <th className="text-right py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
               Actions
             </th>
           </tr>

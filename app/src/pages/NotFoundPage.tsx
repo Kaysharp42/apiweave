@@ -51,7 +51,7 @@ export function NotFoundPage() {
       </svg>
 
       <div className="relative z-10 flex max-w-3xl flex-col justify-center gap-6">
-        <p className="font-mono text-xs uppercase tracking-[0.32em] text-text-muted dark:text-text-muted-dark">
+        <p className="font-mono text-xs text-text-muted dark:text-text-muted-dark">
           Error 404
         </p>
         <h2 className="text-[clamp(3rem,10vw,7rem)] font-extrabold leading-[0.95] tracking-tight text-text-primary dark:text-text-primary-dark">

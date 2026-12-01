@@ -123,7 +123,7 @@ export function PanelTipsSection({
         {Icon && (
           <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         )}
-        <h4 className="min-w-0 truncate text-2xs font-semibold uppercase tracking-wide">
+        <h4 className="min-w-0 truncate text-2xs font-semibold">
           {title}
         </h4>
       </div>

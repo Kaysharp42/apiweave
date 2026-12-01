@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown } from "lucide-react";
+import { IconButton } from "../atoms/IconButton";
 import type { PanelProps } from "../../types";
 
 /**
- * Panel — Reusable panel shell with header, body, footer, and collapse support.
+ * Panel — a panel shell with header, body, footer and collapse support: a
+ * lit plate at 14px radius, or, `docked`, flush against the edge it sits on
+ * (the caller draws the hairline on that edge).
  *
  * Used by: VariablesPanel, WorkflowSettingsPanel, DynamicFunctionsHelper,
  * right workspace panel, and all panel-based layouts.
@@ -15,6 +18,7 @@ import type { PanelProps } from "../../types";
  * @param headerActions — optional actions rendered in the header
  * @param children — panel body content
  * @param footer — optional footer content
+ * @param docked — square and unlit, for a panel docked into the shell
  * @param className — extra classes on the outer wrapper
  */
 export function Panel({
@@ -25,54 +29,52 @@ export function Panel({
   headerActions,
   children,
   footer,
+  docked = false,
   className = "",
 }: PanelProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
 
   return (
     <div
-      className={`flex h-full flex-col rounded-xs border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised ${className}`}
+      className={[
+        "flex h-full flex-col bg-surface-raised",
+        docked ? "" : "rounded-(--aw-radius-xl) shadow-lit",
+        className,
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-border bg-surface-overlay px-4 py-2.5 dark:border-border-dark dark:bg-surface-dark-overlay">
-        <div className="flex items-center gap-2 min-w-0">
-          {Icon && (
-            <Icon className="w-4 h-4 text-text-secondary dark:text-text-secondary-dark shrink-0" />
-          )}
-          <h3 className="text-body font-semibold text-text-primary dark:text-text-primary-dark truncate">
+      <div className="flex min-h-12 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          {Icon && <Icon className="h-4 w-4 shrink-0 text-text-secondary" />}
+          <h3 className="truncate text-heading font-semibold text-text-primary">
             {title}
           </h3>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex shrink-0 items-center gap-1.5">
           {headerActions}
 
           {collapsible && (
-            <button
-              type="button"
-              onClick={() => setIsExpanded(!isExpanded)}
-              className="cursor-pointer rounded-xs p-1 text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-secondary-dark dark:hover:bg-surface-dark-raised dark:hover:text-text-primary-dark"
+            <IconButton
+              size="xs"
               aria-expanded={isExpanded}
               aria-label={isExpanded ? "Collapse panel" : "Expand panel"}
+              onClick={() => setIsExpanded(!isExpanded)}
             >
-              {isExpanded ? (
-                <ChevronUp className="w-4 h-4" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
-            </button>
+              <ChevronDown
+                className={`h-4 w-4 transition-transform duration-chrome-normal ease-chrome motion-reduce:transition-none ${isExpanded ? "rotate-180" : ""}`}
+                aria-hidden="true"
+              />
+            </IconButton>
           )}
         </div>
       </div>
 
-      {/* Body */}
-      {isExpanded && (
-        <div className="flex-1 min-h-0 overflow-hidden">{children}</div>
-      )}
+      {isExpanded && <div className="min-h-0 flex-1 overflow-hidden">{children}</div>}
 
-      {/* Footer */}
       {footer && isExpanded && (
-        <div className="border-t border-border bg-surface-overlay px-4 py-2.5 dark:border-border-dark dark:bg-surface-dark-overlay">
+        <div className="shrink-0 border-t border-border px-4 py-2.5 text-xs text-text-secondary">
           {footer}
         </div>
       )}

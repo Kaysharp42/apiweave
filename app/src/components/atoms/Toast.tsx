@@ -32,15 +32,28 @@ export function Toast() {
       closeButton
       expand
       theme={darkMode ? "dark" : "light"}
-      // Sonner writes `--width: 356px` into its own inline style before
-      // spreading this one, so overriding the variable here narrows every
-      // toast. 300px keeps the stack clear of the canvas zoom controls at an
-      // 800px-wide window without shortening the text enough to wrap.
-      style={{ "--width": "300px" } as CSSProperties}
+      // At most four at once (DESIGN.md §5); older ones queue behind.
+      visibleToasts={4}
+      // Sonner paints its toasts from these variables under its own
+      // attribute selectors, which outrank a class — so the float material
+      // goes in here, not in `toastOptions.className`. The float shadow is
+      // the one rule in index.css. Sonner writes `--width: 356px` into its
+      // own inline style before spreading this one, so overriding it here
+      // narrows every toast: 300px keeps the stack clear of the canvas zoom
+      // controls at an 800px-wide window without shortening the text enough
+      // to wrap.
+      style={
+        {
+          "--width": "300px",
+          "--normal-bg": "var(--aw-surface-float)",
+          "--normal-border": "transparent",
+          "--normal-text": "var(--aw-text-primary)",
+          "--border-radius": "var(--aw-radius-lg)",
+        } as CSSProperties
+      }
       toastOptions={{
         duration: 4000,
-        className:
-          "font-sans text-body rounded-xs border border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark shadow-popover",
+        className: "font-sans text-body",
         style: {
           fontFamily: "inherit",
         },

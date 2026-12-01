@@ -72,7 +72,7 @@ export function NodeOutputPanel({
             className="h-4 w-4 text-text-muted dark:text-text-muted-dark"
             aria-hidden="true"
           />
-          <h3 className="font-mono text-xs font-semibold uppercase tracking-wide text-text-primary dark:text-text-primary-dark">
+          <h3 className="font-mono text-xs font-semibold text-text-primary dark:text-text-primary-dark">
             Node Output
           </h3>
         </div>

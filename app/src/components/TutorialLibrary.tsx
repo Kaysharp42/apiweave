@@ -81,7 +81,7 @@ function ChapterOutline({
     <nav aria-label="Lessons">
       {chapters.map((chapter) => (
         <div key={chapter.id} className="mb-4">
-          <h2 className="px-2.5 pb-1 text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+          <h2 className="px-2.5 pb-1 text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
             {chapter.title}
           </h2>
           <ul className="space-y-0.5">

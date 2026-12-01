@@ -75,7 +75,8 @@ export function WorkspaceCanvasPane({
           {showVariablesPanel && (
             <Allotment.Pane preferredSize={320} minSize={280}>
               <Panel
-                className="h-full rounded-none border-l border-border dark:border-border-dark"
+                docked
+                className="border-l border-border"
                 title=""
                 collapsible={false}
                 headerActions={
@@ -93,7 +94,7 @@ export function WorkspaceCanvasPane({
                     `h-full` stacked below the tab bar and its footer was
                     clipped out of reach by the shell's overflow. */}
                 <div className="flex h-full min-h-0 flex-col">
-                  <div className="shrink-0">
+                  <div className="shrink-0 px-3 pt-3 pb-1">
                     <PanelTabs
                       tabs={panelTabs}
                       activeTab={activePanelTab}

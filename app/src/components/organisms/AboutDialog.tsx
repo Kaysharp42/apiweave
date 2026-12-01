@@ -21,7 +21,7 @@ const LINK_CLASS =
   "inline-flex items-center gap-1.5 text-primary hover:underline dark:text-primary-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--aw-primary)";
 
 const SECTION_LABEL_CLASS =
-  "text-xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark";
+  "text-xs font-semibold text-text-secondary dark:text-text-secondary-dark";
 
 /** lucide dropped brand marks; this is the GitHub logo at the links' icon size. */
 function GithubMark() {
@@ -198,7 +198,7 @@ function AboutLinks() {
 function AboutCredits() {
   return (
     <div className="border-t border-border pt-4 text-xs text-text-secondary dark:border-border-dark dark:text-text-secondary-dark">
-      <p className="font-semibold uppercase tracking-wide">Acknowledgements</p>
+      <p className="font-semibold">Acknowledgements</p>
       <p className="mt-1">
         Built with Electron, React and React Flow. React Flow is © its
         contributors and used under the MIT licence.

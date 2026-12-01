@@ -124,7 +124,7 @@ function PolicyFieldset({
   return (
     <fieldset className="border-t border-border pt-4 dark:border-border-dark">
       <legend className="sr-only">Update behaviour</legend>
-      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+      <p className="mb-2 text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
         When a new version exists
       </p>
       <div className="space-y-1">

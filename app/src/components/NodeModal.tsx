@@ -348,9 +348,8 @@ function NodeEditor({
           {node.type === "delay" && (
             <Tooltip content="Configured pause duration before the workflow continues.">
               <Badge
-                variant="outline"
+                variant="running"
                 size="sm"
-                className="border-status-running/30 bg-status-running/10 text-status-running dark:border-(--aw-status-running)/30 dark:bg-(--aw-status-running)/10 dark:text-(--aw-status-running)"
               >
                 <Timer className="h-3 w-3" />
                 {formatDelayBadge(delayConfig.duration)}
@@ -654,7 +653,7 @@ export function NodeModal({ open, ...editor }: NodeModalProps) {
       scrollable={false}
       showClose={false}
       initialFocus={nameLabelRef}
-      className="max-w-[1800px]! rounded-xs! shadow-(--aw-shadow-modal)!"
+      className="max-w-[1800px]!"
     >
       <NodeEditor
         ref={editorRef}

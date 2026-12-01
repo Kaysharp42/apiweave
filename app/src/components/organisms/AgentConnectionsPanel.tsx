@@ -61,7 +61,7 @@ export function AgentConnectionsPanel() {
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+        <span className="text-xs font-semibold text-text-secondary dark:text-text-secondary-dark">
           Connect your agents
         </span>
         <div className="flex items-center gap-1">

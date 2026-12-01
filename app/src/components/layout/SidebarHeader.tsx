@@ -206,7 +206,7 @@ export function SidebarHeader({
         </div>
 
         <div className="flex items-center gap-1.5 px-3 pb-1.5 min-w-0">
-          <h2 className="truncate text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+          <h2 className="truncate text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
             {getNavLabel()}
           </h2>
           {isRefreshing && (
@@ -244,7 +244,7 @@ export function SidebarHeader({
 
               <MenuItems
                 anchor={{ to: "bottom start", gap: 4, padding: 8 }}
-                className="z-50 min-w-(--button-width) rounded-sm border border-border bg-surface-raised p-1 shadow-overlay focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
+                className="z-50 min-w-(--button-width) p-1 focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
               >
                 {importItems.map(({ label, icon: Icon, action }) => (
                   <MenuItem key={label}>

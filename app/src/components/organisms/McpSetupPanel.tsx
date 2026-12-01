@@ -194,7 +194,7 @@ export function McpSetupPanel() {
 
       {approvals.length > 0 && (
         <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+          <span className="text-xs font-semibold text-text-secondary dark:text-text-secondary-dark">
             Remembered approvals
           </span>
           <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">

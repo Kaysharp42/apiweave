@@ -696,7 +696,7 @@ export function ResponseInspector({
 
           <div className="overflow-auto rounded-xs border border-border dark:border-border-dark">
             <table className="min-w-full divide-y divide-border dark:divide-border-dark text-body">
-              <thead className="bg-surface-overlay dark:bg-surface-dark-overlay text-left text-xs uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+              <thead className="bg-surface-overlay dark:bg-surface-dark-overlay text-left text-xs text-text-secondary dark:text-text-secondary-dark">
                 <tr>
                   <th className="px-3 py-2 font-semibold">Name</th>
                   <th className="px-3 py-2 font-semibold">Value</th>
@@ -735,7 +735,7 @@ export function ResponseInspector({
     <Card title={`Cookies (${cookieRows.length})`} icon={CookieCardIcon}>
       <div className="overflow-auto rounded-xs border border-border dark:border-border-dark">
         <table className="min-w-full divide-y divide-border dark:divide-border-dark text-body">
-          <thead className="bg-surface-overlay dark:bg-surface-dark-overlay text-left text-xs uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+          <thead className="bg-surface-overlay dark:bg-surface-dark-overlay text-left text-xs text-text-secondary dark:text-text-secondary-dark">
             <tr>
               <th className="px-3 py-2 font-semibold">Name</th>
               <th className="px-3 py-2 font-semibold">Value</th>

@@ -1,44 +1,44 @@
 import { forwardRef } from "react";
 import type { BadgeProps } from "../../types";
 
+/**
+ * A badge is a small flat chip (DESIGN.md §5): 3px radius, 11px semibold,
+ * tabular figures, no border and no uppercase. Neutral badges sit on a faint
+ * tint; a status badge washes in its own hue and writes in it.
+ */
+const VARIANT_CLASS: Record<NonNullable<BadgeProps["variant"]>, string> = {
+  default: "bg-surface-hover text-text-primary",
+  secondary: "bg-surface-hover text-text-secondary",
+  outline: "text-text-secondary ring-1 ring-border ring-inset",
+  ghost: "text-text-secondary",
+  primary: "bg-(--aw-primary)/15 text-(--aw-primary)",
+  success: "bg-status-success/10 text-status-success",
+  error: "bg-status-error/10 text-status-error",
+  warning: "bg-status-warning/10 text-status-warning",
+  running: "bg-status-running/10 text-status-running",
+  info: "bg-status-info/10 text-status-info",
+};
+
+/** 16 / 20 / 22 / 24px tall. */
+const SIZE_CLASS: Record<NonNullable<BadgeProps["size"]>, string> = {
+  xs: "h-4 px-1 text-2xs",
+  sm: "h-5 px-1.5 text-2xs",
+  md: "h-5.5 px-2 text-2xs",
+  lg: "h-6 px-2 text-xs",
+};
+
 // Forwards its ref so a Tooltip (which positions against its child) can wrap it.
 export const Badge = forwardRef<HTMLSpanElement, BadgeProps>(function Badge(
   { children, variant = "default", size = "md", className = "", ...rest },
   ref,
 ) {
-  const variantClass: Record<string, string> = {
-    default:
-      "bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark border border-border dark:border-border-dark",
-    primary:
-      "bg-primary/10 dark:bg-primary-light/10 text-primary dark:text-primary-light border border-primary/30 dark:border-primary-light/30",
-    secondary:
-      "bg-surface-overlay dark:bg-surface-dark-overlay text-text-secondary dark:text-text-secondary-dark border border-border dark:border-border-dark",
-    success:
-      "bg-status-success/10 dark:bg-(--aw-status-success)/10 text-status-success dark:text-(--aw-status-success) border border-status-success/30 dark:border-(--aw-status-success)/30",
-    error:
-      "bg-status-error/10 dark:bg-(--aw-status-error)/10 text-status-error dark:text-(--aw-status-error) border border-status-error/30 dark:border-(--aw-status-error)/30",
-    warning:
-      "bg-status-warning/10 dark:bg-(--aw-status-warning)/10 text-status-warning dark:text-(--aw-status-warning) border border-status-warning/30 dark:border-(--aw-status-warning)/30",
-    info: "bg-status-info/10 dark:bg-(--aw-status-info)/10 text-status-info dark:text-(--aw-status-info) border border-status-info/30 dark:border-(--aw-status-info)/30",
-    ghost: "text-text-secondary dark:text-text-secondary-dark",
-    outline:
-      "bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark border border-border dark:border-border-dark",
-  };
-
-  const sizeClass: Record<string, string> = {
-    xs: "text-2xs px-1.5 py-0.5",
-    sm: "text-xs px-2 py-0.5",
-    md: "text-xs px-2.5 py-1",
-    lg: "text-body px-3 py-1",
-  };
-
   return (
     <span
       ref={ref}
       className={[
-        "inline-flex items-center gap-1 rounded-full font-mono font-medium whitespace-nowrap leading-none",
-        variantClass[variant] ?? variantClass.default,
-        sizeClass[size] ?? sizeClass.md,
+        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-(--aw-radius-sm) font-semibold leading-none tabular-nums",
+        VARIANT_CLASS[variant],
+        SIZE_CLASS[size],
         className,
       ]
         .filter(Boolean)

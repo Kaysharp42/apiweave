@@ -25,7 +25,17 @@ describe("Toast", () => {
   it("narrows the stack so it clears the canvas zoom controls", () => {
     render(<Toast />);
 
-    expect(captured.props?.style).toEqual({ "--width": "300px" });
+    expect(captured.props?.style).toMatchObject({ "--width": "300px" });
+  });
+
+  it("floats: opaque float surface, no border, at most four at once", () => {
+    render(<Toast />);
+
+    expect(captured.props?.style).toMatchObject({
+      "--normal-bg": "var(--aw-surface-float)",
+      "--normal-border": "transparent",
+    });
+    expect(captured.props?.visibleToasts).toBe(4);
   });
 
   it("follows the app theme rather than the OS theme", () => {

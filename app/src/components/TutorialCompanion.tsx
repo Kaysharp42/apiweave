@@ -52,7 +52,7 @@ function TutorialCompanionStrip({
       style={{ ...floatStyle, maxWidth: `min(24rem, ${floatStyle.maxWidth})` }}
       className="pointer-events-auto absolute z-30"
     >
-      <div className="flex items-center gap-2 rounded-xs border border-border bg-surface-raised px-2 py-1.5 shadow-node dark:border-border-dark dark:bg-surface-dark-raised">
+      <div className="flex items-center gap-2 px-2 py-1.5 rounded-(--aw-radius-lg) bg-surface-float shadow-float">
         <BookOpen
           className="h-4 w-4 shrink-0 text-primary dark:text-primary-light"
           aria-hidden="true"
@@ -155,7 +155,7 @@ function TutorialCompanionBody({
 }) {
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3">
-      <p className="text-xs font-medium uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
         {lesson.title}
       </p>
       <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
@@ -175,7 +175,7 @@ function TutorialCompanionBody({
       )}
 
       <div className="mt-3 rounded-xs border border-border bg-surface-overlay p-2 dark:border-border-dark dark:bg-surface-dark-overlay">
-        <p className="text-2xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
           Lesson result
         </p>
         <p className="mt-0.5 text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark">
@@ -408,7 +408,7 @@ export function TutorialCompanion({
       className={
         isExpandedOverContent
           ? "absolute inset-0 z-30 flex flex-col bg-surface dark:bg-surface-dark"
-          : "absolute z-30 flex w-80 flex-col overflow-hidden rounded-xs border border-border bg-surface-raised shadow-popover dark:border-border-dark dark:bg-surface-dark-raised"
+          : "absolute z-30 flex w-80 flex-col overflow-hidden rounded-(--aw-radius-xl) bg-surface-float shadow-float"
       }
     >
       <TutorialCompanionHeader

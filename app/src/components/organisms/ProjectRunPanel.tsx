@@ -285,7 +285,7 @@ export function ProjectRunPanel({
 
         {runs.length > 1 && (
           <section aria-label="Project run history">
-            <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+            <h4 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-text-secondary dark:text-text-secondary-dark">
               <History className="w-3.5 h-3.5" aria-hidden="true" />
               History
             </h4>

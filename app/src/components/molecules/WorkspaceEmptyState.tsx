@@ -51,7 +51,7 @@ export function WorkspaceEmptyState({
 
       {recentWorkflows.length > 0 && onOpenWorkflow && (
         <section className="w-full max-w-xs">
-          <h3 className="mb-2 text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+          <h3 className="mb-2 text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
             Recent
           </h3>
           <ul

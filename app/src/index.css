@@ -783,6 +783,13 @@ div.sash::before {
   cursor: pointer;
 }
 
+/* Toasts float, so they cast the one float shadow (DESIGN.md §4). Sonner's
+   own rule is `[data-sonner-toast][data-styled=true]` and its stylesheet is
+   injected after this one; the toaster ancestor wins on specificity. */
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  box-shadow: var(--aw-shadow-float);
+}
+
 /* ──────────────────────────────────────────────
    Group frames (#4)
    ──────────────────────────────────────────────

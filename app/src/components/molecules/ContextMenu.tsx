@@ -83,7 +83,7 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
       ref={containerRef}
       role="menu"
       aria-label={label}
-      className="fixed z-50 min-w-50 max-w-80 overflow-hidden rounded-xs border border-border bg-surface-raised py-1 shadow-node dark:border-border-dark dark:bg-surface-dark-raised"
+      className="fixed z-50 min-w-50 max-w-80 overflow-hidden rounded-(--aw-radius-lg) bg-surface-float p-1 shadow-float"
       style={{ left: position.left, top: position.top }}
     >
       {items.map((item, index) => (
@@ -103,14 +103,14 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
           }}
           onKeyDown={(event) => handleItemKeyDown(event, index)}
           className={[
-            "flex w-full items-center gap-2 px-3 py-1.5 text-left text-body transition-colors duration-150 motion-reduce:transition-none",
-            "cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+            "flex h-8 w-full items-center gap-2 rounded-(--aw-radius-md) px-2.5 text-left text-body",
+            "cursor-pointer focus-visible:outline-hidden focus-visible:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50",
             item.separated === true
-              ? "mt-1 border-t border-border pt-2 dark:border-border-dark"
+              ? "relative mt-2 before:absolute before:inset-x-0 before:-top-1 before:border-t before:border-border"
               : "",
             item.destructive === true
-              ? "text-status-error hover:bg-status-error/10"
-              : "text-text-primary hover:bg-surface-overlay dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay",
+              ? "text-status-error hover:bg-status-error/10 focus-visible:bg-status-error/10"
+              : "text-text-primary hover:bg-surface-hover",
           ]
             .filter(Boolean)
             .join(" ")}
@@ -118,9 +118,7 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
           <item.icon
             className={[
               "h-3.5 w-3.5 shrink-0",
-              item.destructive === true
-                ? ""
-                : "text-text-muted dark:text-text-muted-dark",
+              item.destructive === true ? "" : "text-text-secondary",
             ]
               .filter(Boolean)
               .join(" ")}

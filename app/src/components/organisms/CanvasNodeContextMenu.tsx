@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CornerDownLeft, Search } from "lucide-react";
 import { NodePaletteMethodBadge } from "../../constants/NodePalette";
+import { Kbd } from "../atoms/Kbd";
 import { useCloseOnOutsideOrEscape } from "../../hooks/useCloseOnOutsideOrEscape";
 import {
   filterNodeSections,
@@ -121,13 +122,13 @@ export function CanvasNodeContextMenu({
         width: MENU_WIDTH,
         transformOrigin: placement.origin,
       }}
-      className={`fixed z-50 flex max-h-[min(62vh,420px)] flex-col overflow-hidden rounded-lg border border-border bg-surface-raised/95 shadow-overlay backdrop-blur-md transition-[opacity,transform] duration-100 ease-out motion-reduce:transition-none dark:border-border-dark dark:bg-surface-dark-raised/95 ${
+      className={`fixed z-50 flex max-h-[min(62vh,420px)] flex-col overflow-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float transition-[opacity,transform] duration-chrome-fast ease-chrome motion-reduce:transition-none ${
         placement.ready ? "scale-100 opacity-100" : "scale-95 opacity-0"
       }`}
     >
-      <div className="flex items-center gap-2 border-b border-border px-2.5 py-2 dark:border-border-dark">
+      <div className="flex h-10 items-center gap-2 border-b border-border px-3">
         <Search
-          className="h-3.5 w-3.5 shrink-0 text-text-muted dark:text-text-muted-dark"
+          className="h-3.5 w-3.5 shrink-0 text-text-muted"
           aria-hidden="true"
         />
         <input
@@ -137,16 +138,14 @@ export function CanvasNodeContextMenu({
           onChange={(event) => setQuery(event.target.value)}
           aria-label="Search nodes"
           placeholder="Add node…"
-          className="min-w-0 flex-1 bg-transparent text-body text-text-primary placeholder:text-text-muted focus:outline-hidden dark:text-text-primary-dark dark:placeholder:text-text-muted-dark"
+          className="min-w-0 flex-1 bg-transparent text-body text-text-primary placeholder:text-text-muted focus:outline-hidden"
         />
-        <kbd className="rounded-sm border border-border px-1 font-mono text-2xs leading-4 text-text-muted dark:border-border-dark dark:text-text-muted-dark">
-          esc
-        </kbd>
+        <Kbd>esc</Kbd>
       </div>
 
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto py-1">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1">
         {rows.length === 0 ? (
-          <p className="px-3 py-4 text-center text-xs text-text-secondary dark:text-text-secondary-dark">
+          <p className="px-3 py-4 text-center text-xs text-text-secondary">
             No nodes match &ldquo;{query}&rdquo;
           </p>
         ) : (
@@ -154,7 +153,7 @@ export function CanvasNodeContextMenu({
             const Icon = section.icon;
             return (
               <section key={section.key}>
-                <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-surface-raised/95 px-3 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-widest text-text-secondary backdrop-blur-xs dark:bg-surface-dark-raised/95 dark:text-text-secondary-dark">
+                <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-surface-float px-2 pt-2 pb-1 text-xs font-medium text-text-secondary">
                   <Icon className="h-3 w-3" aria-hidden="true" />
                   {section.title}
                 </div>
@@ -172,26 +171,20 @@ export function CanvasNodeContextMenu({
                       onMouseMove={() => setActiveIndex(index)}
                       onClick={() => choose(node)}
                       title={node.description}
-                      className={`relative flex w-full items-center gap-2 py-1.5 pl-3 pr-2 text-left text-xs transition-colors duration-75 motion-reduce:transition-none ${
+                      className={`flex h-8 w-full items-center gap-2 rounded-(--aw-radius-md) px-2 text-left text-body ${
                         isActive
-                          ? "bg-primary/10 text-text-primary dark:bg-primary-light/10 dark:text-text-primary-dark"
-                          : "text-text-secondary dark:text-text-secondary-dark"
+                          ? "bg-surface-hover text-text-primary"
+                          : "text-text-secondary"
                       }`}
                     >
-                      <span
-                        aria-hidden="true"
-                        className={`absolute inset-y-0.5 left-0 w-0.5 rounded-r bg-primary transition-opacity motion-reduce:transition-none dark:bg-primary-light ${
-                          isActive ? "opacity-100" : "opacity-0"
-                        }`}
-                      />
                       {node.method ? (
                         <span
-                          className={`w-11 shrink-0 rounded-xs border px-1 py-px text-center font-mono text-2xs font-semibold ${NodePaletteMethodBadge[node.method] ?? "border-primary/30 bg-primary/10 text-primary dark:border-primary-light/30 dark:bg-primary-light/10 dark:text-primary-light"}`}
+                          className={`w-11 shrink-0 rounded-(--aw-radius-sm) border px-1 py-px text-center font-mono text-2xs font-semibold ${NodePaletteMethodBadge[node.method] ?? "border-primary/30 bg-primary/10 text-primary dark:border-primary-light/30 dark:bg-primary-light/10 dark:text-primary-light"}`}
                         >
                           {node.method}
                         </span>
                       ) : (
-                        <span className="flex w-11 shrink-0 justify-center text-text-muted dark:text-text-muted-dark">
+                        <span className="flex w-11 shrink-0 justify-center text-text-muted">
                           <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                         </span>
                       )}
@@ -200,7 +193,7 @@ export function CanvasNodeContextMenu({
                       </span>
                       {isActive && (
                         <CornerDownLeft
-                          className="h-3 w-3 shrink-0 text-text-muted dark:text-text-muted-dark"
+                          className="h-3 w-3 shrink-0 text-text-muted"
                           aria-hidden="true"
                         />
                       )}
