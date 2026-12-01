@@ -1897,7 +1897,7 @@ Bugs and polish found by the Wave 1 reviews:
 Copy for Z: `constants/runStatus.ts` comment names `ProjectRunPanel`;
 "New Workflow in Project" / "Create & Assign" in `layout/Sidebar.tsx` and
 `CollectionManager.tsx`; "MCP Server" in `constants/tutorials/{app,agents}.ts`;
-"Swagger Doc URL" in `EnvironmentForm.tsx`; "Store Response As Variables" in `nodes/HTTPRequestNode.tsx:603`; `timelineBadgeStatus` in `utils/runTimeline.ts` has no production callers (delete with its test); `hooks/useDarkMode.ts` is
+"Swagger Doc URL" in `EnvironmentForm.tsx`; "Store Response As Variables" in `nodes/HTTPRequestNode.tsx:603`; `timelineBadgeStatus` in `utils/runTimeline.ts` has no production callers (delete with its test); check Ctrl+B opens the sidebar overlay on a Settings page below 1024px (a review harness saw it fail there while the toggle button worked; the e2e only covers the workflows screen) and fix it if real; `hooks/useDarkMode.ts` is
 unused (delete).
 
 ### 10.3 Still open
