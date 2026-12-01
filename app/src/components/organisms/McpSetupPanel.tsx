@@ -129,80 +129,86 @@ export function McpSetupPanel() {
   return (
     <div className="space-y-4">
       {loadError !== null && (
-        <Notice tone="error" title="Could not read the MCP settings" onDismiss={() => setLoadError(null)}>
+        <Notice
+          tone="error"
+          title="Could not read the MCP settings"
+          onDismiss={() => setLoadError(null)}
+        >
           {loadError}
         </Notice>
       )}
 
-      <Card title="Server" flush>
-        {!statusLoaded ? (
-          <div className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary" aria-busy="true">
-            <Spinner size="sm" />
-            Checking the local MCP server…
-          </div>
-        ) : (
-          <>
-            <SwitchRow
-              title="Enable local MCP server"
-              description={
-                "Lets an MCP client (Claude, Cursor, …) drive your workflows over a " +
-                "loopback-only HTTP endpoint. Off until you enable it; your choice " +
-                "is remembered across restarts. A per-install token is required on " +
-                "every request. Secrets are never exposed."
-              }
-              checked={status.running}
-              onChange={onToggle}
-              disabled={busy || !available}
-            />
+      <div aria-busy={statusLoaded ? undefined : true}>
+        <Card title="Server" flush>
+          {!statusLoaded ? (
+            <div className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary">
+              <Spinner size="sm" />
+              Checking the local MCP server…
+            </div>
+          ) : (
+            <>
+              <SwitchRow
+                title="Enable local MCP server"
+                description={
+                  "Lets an MCP client (Claude, Cursor, …) drive your workflows over a " +
+                  "loopback-only HTTP endpoint. Off until you enable it; your choice " +
+                  "is remembered across restarts. A per-install token is required on " +
+                  "every request. Secrets are never exposed."
+                }
+                checked={status.running}
+                onChange={onToggle}
+                disabled={busy || !available}
+              />
 
-            {!available && (
-              <div className="px-4 pt-1 pb-3">
-                <Notice tone="warning">
-                  The MCP server is only available in the desktop app.
-                </Notice>
-              </div>
-            )}
+              {!available && (
+                <div className="px-4 pt-1 pb-3">
+                  <Notice tone="warning">
+                    The MCP server is only available in the desktop app.
+                  </Notice>
+                </div>
+              )}
 
-            {status.running && config !== null && (
-              <div className="border-t border-border pt-1">
-                <KeyValueList
-                  items={[
-                    {
-                      label: "Address",
-                      value: config.url,
-                      mono: true,
-                      action: (
-                        <IconButton
-                          tooltip="Copy address"
-                          size="xs"
-                          variant="ghost"
-                          onClick={copyAddress}
-                        >
-                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                        </IconButton>
-                      ),
-                    },
-                    {
-                      label: "Token",
-                      value: "Set · stored in your user data folder",
-                      action: (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() => setConfirmingRegenerate(true)}
-                        >
-                          Regenerate token…
-                        </Button>
-                      ),
-                    },
-                  ]}
-                />
-              </div>
-            )}
-          </>
-        )}
-      </Card>
+              {status.running && config !== null && (
+                <div className="border-t border-border pt-1">
+                  <KeyValueList
+                    items={[
+                      {
+                        label: "Address",
+                        value: config.url,
+                        mono: true,
+                        action: (
+                          <IconButton
+                            tooltip="Copy address"
+                            size="xs"
+                            variant="ghost"
+                            onClick={copyAddress}
+                          >
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                          </IconButton>
+                        ),
+                      },
+                      {
+                        label: "Token",
+                        value: "Set · stored in your user data folder",
+                        action: (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => setConfirmingRegenerate(true)}
+                          >
+                            Regenerate token…
+                          </Button>
+                        ),
+                      },
+                    ]}
+                  />
+                </div>
+              )}
+            </>
+          )}
+        </Card>
+      </div>
 
       {/* Offered only while the server runs, as it always was. */}
       {status.running && config !== null && launcherPath !== null && (
@@ -222,9 +228,9 @@ export function McpSetupPanel() {
                   }}
                 />
                 <p className="text-xs text-text-secondary">
-                  Your agent runs this launcher itself, so APIWeave never shows as
-                  disconnected: when APIWeave is closed, the launcher starts it in
-                  the tray. The config holds no token. Needs{" "}
+                  Your agent runs this launcher itself, so APIWeave never shows
+                  as disconnected: when APIWeave is closed, the launcher starts
+                  it in the tray. The config holds no token. Needs{" "}
                   <strong className="font-semibold">Node.js 20 or newer</strong>{" "}
                   on the PATH the agent runs with.
                 </p>
@@ -249,74 +255,76 @@ export function McpSetupPanel() {
         </Card>
       )}
 
-      <Card title="Agent runs" flush>
-        {!statusLoaded || !approvalsLoaded ? (
-          <div className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary" aria-busy="true">
-            <Spinner size="sm" />
-            Reading your remembered approvals…
-          </div>
-        ) : (
-          <>
-            <SwitchRow
-              title="Skip secret approval for agent runs"
-              description={
-                "A run an MCP client starts sends its resolved secrets without asking " +
-                "you first. The run is still limited to the destinations it reports " +
-                "when it starts. This applies to every client — leave it off unless " +
-                "you trust all of them."
-              }
-              checked={status.autoApproveAgentRuns}
-              onChange={onToggleAutoApprove}
-              disabled={busy || !available}
-            />
-
-            <div className="border-t border-border px-4 py-3">
-              <h3 className="text-body font-semibold text-text-primary">
-                Remembered approvals
-              </h3>
-              <p className="mt-0.5 max-w-[64ch] text-xs text-text-secondary">
-                Runs of these workflows answer the secrets question without
-                asking. Revoke one to be asked again. An edit to its secrets,
-                destinations or scripts asks again on its own.
-              </p>
+      <div aria-busy={statusLoaded && approvalsLoaded ? undefined : true}>
+        <Card title="Agent runs" flush>
+          {!statusLoaded || !approvalsLoaded ? (
+            <div className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary">
+              <Spinner size="sm" />
+              Reading your remembered approvals…
             </div>
+          ) : (
+            <>
+              <SwitchRow
+                title="Skip secret approval for agent runs"
+                description={
+                  "A run an MCP client starts sends its resolved secrets without asking " +
+                  "you first. The run is still limited to the destinations it reports " +
+                  "when it starts. This applies to every client — leave it off unless " +
+                  "you trust all of them."
+                }
+                checked={status.autoApproveAgentRuns}
+                onChange={onToggleAutoApprove}
+                disabled={busy || !available}
+              />
 
-            {approvals.length > 0 ? (
-              <RowList ariaLabel="Remembered approvals">
-                {approvals.map((approval) => (
-                  <ListRow
-                    key={approval.approvalId}
-                    title={approval.workflowName}
-                    badges={
-                      <Badge variant="secondary" size="xs">
-                        {approval.agent}
-                      </Badge>
-                    }
-                    meta={`Secrets: ${approval.secretNames.join(", ")} · To: ${
-                      approval.destinations.join(", ") ||
-                      "(no request URLs found)"
-                    }`}
-                    actions={
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={revokingId === approval.approvalId}
-                        onClick={() => onRevoke(approval.approvalId)}
-                      >
-                        Revoke
-                      </Button>
-                    }
-                  />
-                ))}
-              </RowList>
-            ) : (
-              <p className="px-4 pb-3 text-xs text-text-secondary">
-                No remembered approvals.
-              </p>
-            )}
-          </>
-        )}
-      </Card>
+              <div className="border-t border-border px-4 py-3">
+                <h3 className="text-body font-semibold text-text-primary">
+                  Remembered approvals
+                </h3>
+                <p className="mt-0.5 max-w-[64ch] text-xs text-text-secondary">
+                  Runs of these workflows answer the secrets question without
+                  asking. Revoke one to be asked again. An edit to its secrets,
+                  destinations or scripts asks again on its own.
+                </p>
+              </div>
+
+              {approvals.length > 0 ? (
+                <RowList ariaLabel="Remembered approvals">
+                  {approvals.map((approval) => (
+                    <ListRow
+                      key={approval.approvalId}
+                      title={approval.workflowName}
+                      badges={
+                        <Badge variant="secondary" size="xs">
+                          {approval.agent}
+                        </Badge>
+                      }
+                      meta={`Secrets: ${approval.secretNames.join(", ")} · To: ${
+                        approval.destinations.join(", ") ||
+                        "(no request URLs found)"
+                      }`}
+                      actions={
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={revokingId === approval.approvalId}
+                          onClick={() => onRevoke(approval.approvalId)}
+                        >
+                          Revoke
+                        </Button>
+                      }
+                    />
+                  ))}
+                </RowList>
+              ) : (
+                <p className="px-4 pb-3 text-xs text-text-secondary">
+                  No remembered approvals.
+                </p>
+              )}
+            </>
+          )}
+        </Card>
+      </div>
 
       <ConfirmDialog
         open={confirmingRegenerate}

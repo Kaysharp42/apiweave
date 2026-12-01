@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import "../../../__tests__/setup";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentRosterEntry } from "@shared/types/AgentsBridge";
@@ -184,6 +191,14 @@ describe("AgentsSettingsPanel", () => {
     render(<AgentsSettingsPanel />);
 
     expect(await screen.findByLabelText("Loading")).toBeInTheDocument();
+    // The busy state belongs to the card, not to the spinner's line.
+    const line = screen.getByText("Checking which agents are installed…");
+    expect(line).not.toHaveAttribute("aria-busy");
+    const busy = line.closest('[aria-busy="true"]');
+    expect(busy).not.toBeNull();
+    expect(
+      within(busy as HTMLElement).getByRole("heading", { name: "Agents" }),
+    ).toBeInTheDocument();
   });
 
   /**

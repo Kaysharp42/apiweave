@@ -85,7 +85,9 @@ describe("TutorialPage library", () => {
       screen.getByText(`0 of ${TUTORIAL_LESSONS.length} completed`),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Build and run your first workflow/i }),
+      screen.getByRole("button", {
+        name: /Build and run your first workflow/i,
+      }),
     ).toBeInTheDocument();
   });
 
@@ -102,13 +104,14 @@ describe("TutorialPage library", () => {
     await user.type(screen.getByLabelText("Search lessons"), "zzzznotathing");
     expect(screen.getByText("No lessons match")).toBeInTheDocument();
     await user.click(
-      within(screen.getByText("No lessons match").parentElement as HTMLElement).getByRole(
-        "button",
-        { name: "Clear search" },
-      ),
+      within(
+        screen.getByText("No lessons match").parentElement as HTMLElement,
+      ).getByRole("button", { name: "Clear search" }),
     );
     expect(
-      screen.getByRole("button", { name: /Build and run your first workflow/i }),
+      screen.getByRole("button", {
+        name: /Build and run your first workflow/i,
+      }),
     ).toBeInTheDocument();
   });
 
@@ -164,9 +167,7 @@ describe("TutorialPage reader", () => {
     expect(screen.getByText("Outcome")).toBeInTheDocument();
     expect(screen.getByText("Steps")).toBeInTheDocument();
     expect(screen.getByText("Expected result")).toBeInTheDocument();
-    expect(
-      screen.getByText("If something goes wrong"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("If something goes wrong")).toBeInTheDocument();
     expect(screen.getAllByText(/httpbin\.org\/get/).length).toBeGreaterThan(0);
   });
   // A live region announces every change to its text. Rendering the sentence
@@ -192,19 +193,17 @@ describe("TutorialPage reader", () => {
 
     await user.click(screen.getByRole("button", { name: "Mark complete" }));
     await waitFor(() =>
-      expect(
-        useTutorialStore.getState().completedLessonIds,
-      ).toContain("first-workflow"),
+      expect(useTutorialStore.getState().completedLessonIds).toContain(
+        "first-workflow",
+      ),
     );
     expect(screen.getByText("Completed")).toBeInTheDocument();
 
-    await user.click(
-      screen.getByRole("button", { name: "Mark not complete" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Mark not complete" }));
     await waitFor(() =>
-      expect(
-        useTutorialStore.getState().completedLessonIds,
-      ).not.toContain("first-workflow"),
+      expect(useTutorialStore.getState().completedLessonIds).not.toContain(
+        "first-workflow",
+      ),
     );
   });
 
@@ -310,7 +309,9 @@ describe("TutorialPage layout", () => {
   it("shows the library beside the article on a wide container", () => {
     setContainerWidth(1024);
     renderTutorialAt("/personal/personal/tutorials/first-workflow");
-    expect(screen.getByRole("navigation", { name: "Lessons" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Lessons" }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "All lessons" }),
     ).not.toBeInTheDocument();
@@ -320,7 +321,9 @@ describe("TutorialPage layout", () => {
     // 1280 - 248px sidebar - 48px column padding.
     setContainerWidth(984);
     renderTutorialAt("/personal/personal/tutorials/first-workflow");
-    expect(screen.getByRole("navigation", { name: "Lessons" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("navigation", { name: "Lessons" }),
+    ).toBeInTheDocument();
   });
 
   it("stacks the article alone below the two-column width", () => {
@@ -358,6 +361,8 @@ describe("TutorialPage layout", () => {
     expect(
       screen.getByRole("button", { name: "All lessons" }),
     ).toBeInTheDocument();
+    // One way back to the library, not two.
+    expect(screen.queryByRole("link", { name: "Tutorials" })).toBeNull();
   });
 
   it("returns from the narrow article to the library", async () => {
@@ -410,9 +415,7 @@ describe("TutorialPage reset", () => {
     expect(useTutorialStore.getState().completedLessonIds).toContain("canvas");
 
     await user.click(screen.getByRole("button", { name: "Reset progress" }));
-    await user.click(
-      screen.getByRole("button", { name: "Reset" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Reset" }));
     await waitFor(() =>
       expect(useTutorialStore.getState().completedLessonIds).toEqual([]),
     );

@@ -12,19 +12,33 @@ import type { Theme } from "json-edit-react";
  *
  * The container is transparent because the tree always sits in a well; the
  * input is a field on that well and keeps the token look, without a border.
+ *
+ * The type is the editor's: JetBrains Mono at Monaco's font size. The library's
+ * own theme bolds `null` into small caps and bolds the brackets, so both are
+ * reset to ordinary body weight — a value is a value, and a bracket is
+ * punctuation.
  */
 export const JSON_EDITOR_THEME: Theme = {
   styles: {
     container: {
       backgroundColor: "transparent",
       color: "var(--aw-text-primary)",
+      fontFamily: "var(--font-mono)",
+      fontSize: "14px",
     },
     property: { color: "var(--aw-method-post)" },
     string: { color: "var(--aw-status-success)" },
     number: { color: "var(--aw-method-put)" },
     boolean: { color: "var(--aw-method-patch)" },
-    null: { color: "var(--aw-method-patch)" },
-    bracket: { color: "var(--color-text-secondary)" },
+    null: {
+      color: "var(--aw-method-patch)",
+      fontVariant: "normal",
+      fontWeight: "normal",
+    },
+    bracket: {
+      color: "var(--color-text-secondary)",
+      fontWeight: "normal",
+    },
     itemCount: { color: "var(--color-text-muted)" },
     iconCollection: { color: "var(--color-text-secondary)" },
     input: {

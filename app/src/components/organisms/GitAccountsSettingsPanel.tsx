@@ -35,94 +35,93 @@ function GitHostCliCard({
   const problem = cli !== undefined && !cli.missing ? cli.problem : null;
 
   return (
-    <Card
-      title={tool.cliName}
-      description={cli === undefined ? undefined : <GitCliState cli={cli} />}
-      headerActions={
-        <>
-          {onRefresh !== undefined && (
+    <div aria-busy={loading ? true : undefined}>
+      <Card
+        title={tool.cliName}
+        description={cli === undefined ? undefined : <GitCliState cli={cli} />}
+        headerActions={
+          <>
+            {onRefresh !== undefined && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+                loading={refreshing}
+                disabled={refreshing}
+                onClick={onRefresh}
+              >
+                Refresh
+              </Button>
+            )}
             <Button
               size="sm"
-              variant="ghost"
-              icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-              loading={refreshing}
-              disabled={refreshing}
-              onClick={onRefresh}
+              variant="secondary"
+              disabled={cli?.missing !== false}
+              onClick={onSignIn}
             >
-              Refresh
+              Sign in…
             </Button>
-          )}
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={cli?.missing !== false}
-            onClick={onSignIn}
-          >
-            Sign in…
-          </Button>
-        </>
-      }
-      flush
-    >
-      {loading ? (
-        <div
-          className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary"
-          aria-busy="true"
-        >
-          <Spinner size="sm" />
-          Checking your GitHub and GitLab sign-ins…
-        </div>
-      ) : (
-        <div className="space-y-3 pt-2">
-          {provider === "gitlab" && (
-            <p className="px-4 text-xs text-text-secondary">
-              glab keeps one account per host. Signing in to a host it already
-              has replaces that account, so a second GitLab account needs a
-              different host.
-            </p>
-          )}
+          </>
+        }
+        flush
+      >
+        {loading ? (
+          <div className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary">
+            <Spinner size="sm" />
+            Checking your GitHub and GitLab sign-ins…
+          </div>
+        ) : (
+          <div className="space-y-3 pt-2">
+            {provider === "gitlab" && (
+              <p className="px-4 text-xs text-text-secondary">
+                glab keeps one account per host. Signing in to a host it already
+                has replaces that account, so a second GitLab account needs a
+                different host.
+              </p>
+            )}
 
-          {problem !== null && (
-            <div className="px-4">
-              <Notice tone="warning">{problem}</Notice>
-            </div>
-          )}
+            {problem !== null && (
+              <div className="px-4">
+                <Notice tone="warning">{problem}</Notice>
+              </div>
+            )}
 
-          <RowList
-            empty={
-              cli !== undefined && !cli.missing ? (
-                <EmptyState
-                  className="py-6"
-                  title={`No ${tool.name} account is signed in.`}
-                  description={`Sign in to sync a workspace with ${tool.name}.`}
-                />
-              ) : undefined
-            }
-          >
-            {accounts.map((account) => {
-              const names = usedBy.get(gitAccountKey(account)) ?? [];
-              return (
-                <li
-                  key={gitAccountKey(account)}
-                  className="flex min-h-11 items-start gap-3 px-4 py-2.5 hover:bg-surface-hover"
-                >
-                  <GitAccountRow
-                    account={account}
-                    detail={
-                      <p className="text-xs text-text-secondary">
-                        {names.length === 0
-                          ? "No workspace uses this account."
-                          : `Used by ${names.join(", ")}.`}
-                      </p>
-                    }
+            <RowList
+              empty={
+                cli !== undefined && !cli.missing ? (
+                  <EmptyState
+                    className="py-6"
+                    title={`No ${tool.name} account is signed in.`}
+                    description={`Sign in to sync a workspace with ${tool.name}.`}
                   />
-                </li>
-              );
-            })}
-          </RowList>
-        </div>
-      )}
-    </Card>
+                ) : undefined
+              }
+            >
+              {accounts.map((account) => {
+                const names = usedBy.get(gitAccountKey(account)) ?? [];
+                return (
+                  <li
+                    key={gitAccountKey(account)}
+                    className="flex min-h-11 items-start gap-3 px-4 py-2.5 hover:bg-surface-hover"
+                  >
+                    <GitAccountRow
+                      account={account}
+                      detail={
+                        <p className="text-xs text-text-secondary">
+                          {names.length === 0
+                            ? "No workspace uses this account."
+                            : `Used by ${names.join(", ")}.`}
+                        </p>
+                      }
+                    />
+                  </li>
+                );
+              })}
+            </RowList>
+          </div>
+        )}
+      </Card>
+    </div>
   );
 }
 
@@ -152,8 +151,8 @@ export function GitAccountsSettingsPanel() {
       <p className="max-w-[64ch] text-body text-text-secondary">
         APIWeave signs in to GitHub and GitLab with their own command-line
         tools, which keep your tokens in the system keychain. A workspace
-        connected to a repository on github.com or a GitLab host can sync as
-        any of these accounts.
+        connected to a repository on github.com or a GitLab host can sync as any
+        of these accounts.
       </p>
 
       {/* An alert of its own, before the cards: a list that could not be read at all. */}

@@ -238,7 +238,6 @@ function useTutorialPageRouting(
 
   return {
     navigate,
-    libraryHref,
     workspaceHref,
     lessonId,
     lesson,
@@ -352,7 +351,6 @@ export function TutorialPage() {
 
   const {
     navigate,
-    libraryHref,
     workspaceHref,
     lessonId,
     lesson,
@@ -458,7 +456,6 @@ export function TutorialPage() {
         isComplete={completedSet.has(lesson.id)}
         headingRef={headingRef}
         showBackToLibrary={!isWide}
-        libraryHref={libraryHref}
         {...(destinationHref !== undefined ? { destinationHref } : {})}
         onBackToLibrary={backToLibrary}
         onToggleComplete={toggleComplete}

@@ -40,10 +40,7 @@ function GitAccountsMenuPanel({
 
   return (
     <div className="space-y-3">
-      <h2
-        id={titleId}
-        className="text-body font-semibold text-text-primary dark:text-text-primary-dark"
-      >
+      <h2 id={titleId} className="text-body font-semibold text-text-primary">
         Git accounts
       </h2>
       <div className="space-y-3">
@@ -52,7 +49,7 @@ function GitAccountsMenuPanel({
             key={`${group.provider}|${group.host}`}
             aria-label={`${GIT_PROVIDERS[group.provider].name} on ${group.host}`}
           >
-            <h3 className="mb-1.5 text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
+            <h3 className="mb-1.5 text-2xs font-semibold text-text-secondary">
               {GIT_PROVIDERS[group.provider].name} · {group.host}
             </h3>
             <ul className="space-y-2">
@@ -79,7 +76,7 @@ function GitAccountsMenuPanel({
           problems={problems}
         />
       </div>
-      <div className="space-y-1 border-t border-border pt-3 dark:border-border-dark">
+      <div className="space-y-1 border-t border-border pt-3">
         {onSetUpSync !== null && (
           <Button
             variant="ghost"
@@ -109,7 +106,7 @@ function GitAccountsMenuPanel({
                 Add {GIT_PROVIDERS[provider].name} account
               </Button>
               {missing && (
-                <p className="px-3 text-xs text-text-secondary dark:text-text-secondary-dark">
+                <p className="px-3 text-xs text-text-secondary">
                   The {GIT_PROVIDERS[provider].cliName} is not installed;
                   Settings &gt; Git accounts says where to get it.
                 </p>
@@ -118,7 +115,7 @@ function GitAccountsMenuPanel({
           );
         })}
         {hasGitLab && (
-          <p className="px-3 text-xs text-text-secondary dark:text-text-secondary-dark">
+          <p className="px-3 text-xs text-text-secondary">
             glab keeps one account per host: signing in to the same GitLab host
             again replaces its account.
           </p>
@@ -191,11 +188,14 @@ export function GitAccountsMenu({ status }: GitAccountsMenuProps) {
             >
               {account === null ? (
                 <UserRound
-                  className="h-4 w-4 text-text-secondary dark:text-text-secondary-dark"
+                  className="h-4 w-4 text-text-secondary"
                   aria-hidden="true"
                 />
               ) : (
-                <GitAvatar account={account} className="h-full w-full rounded-xs text-xs" />
+                <GitAvatar
+                  account={account}
+                  className="h-full w-full rounded-(--aw-radius-sm) text-xs"
+                />
               )}
             </PopoverButton>
             {/* A plain square trigger, matching the footer's other 32px

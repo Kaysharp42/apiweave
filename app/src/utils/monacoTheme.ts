@@ -11,11 +11,11 @@ import type { CssColor, MonacoThemeTarget } from "../types";
  * the live `--aw-*` tokens and re-applies it whenever `<html>` carries a
  * different theme.
  *
- * The accent is allowed here: editors live in modals, panels and the merge
- * view, never on the ReactFlow canvas, so invariant 8's no-accent rule does
- * not apply (DESIGN.md §2). The accent marks the caret — what the user is
- * editing right now — and the neutral `--aw-select` marks selection, as it
- * does everywhere else in the chrome.
+ * The accent is deliberately not used here. An accented caret also paints an
+ * accent mark in the overview ruler at every editor's top-right (Monaco draws
+ * that ruler cursor from `editorCursor.foreground`), where it reads as a
+ * decoration. The caret takes the ink; selection stays on the neutral
+ * `--aw-select`, as it does everywhere else in the chrome.
  */
 
 /** Monaco requires `/^[a-z0-9-]+$/i`; a name of our own keeps it out of `vs`. */
@@ -81,7 +81,10 @@ function parseColor(value: string): CssColor | null {
   if (functional?.[1] === undefined) return null;
 
   const [channelsPart, slashAlpha] = functional[1].split("/");
-  const channels = (channelsPart ?? "").trim().split(/[\s,]+/).filter(Boolean);
+  const channels = (channelsPart ?? "")
+    .trim()
+    .split(/[\s,]+/)
+    .filter(Boolean);
   let alpha = slashAlpha;
   if (alpha === undefined && channels.length === 4) alpha = channels.pop();
   if (channels.length !== 3) return null;
@@ -133,7 +136,9 @@ function withAlpha(color: CssColor, alpha: number): string {
 function relativeLuminance({ r, g, b }: CssColor): number {
   const [lr, lg, lb] = [r, g, b].map((channel) => {
     const value = channel / 255;
-    return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+    return value <= 0.03928
+      ? value / 12.92
+      : Math.pow((value + 0.055) / 1.055, 2.4);
   }) as [number, number, number];
   return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
 }
@@ -155,7 +160,8 @@ function relativeLuminance({ r, g, b }: CssColor): number {
 export function buildMonacoTheme(
   readToken: (name: string) => string,
 ): editor.IStandaloneThemeData {
-  const color = (token: string): CssColor | null => parseColor(readToken(token));
+  const color = (token: string): CssColor | null =>
+    parseColor(readToken(token));
   const hex = (token: string): string | undefined => {
     const value = color(token);
     return value === null ? undefined : toHex(value);
@@ -168,7 +174,8 @@ export function buildMonacoTheme(
   const panel = color("--aw-surface-raised");
   const well = color("--aw-well");
   const float = color("--aw-surface-float");
-  const background = panel === null ? null : well === null ? panel : over(well, panel);
+  const background =
+    panel === null ? null : well === null ? panel : over(well, panel);
   const backgroundHex = background === null ? undefined : toHex(background);
   const fieldOnFloat =
     float === null ? null : well === null ? float : over(well, float);
@@ -185,7 +192,7 @@ export function buildMonacoTheme(
   set("editor.foreground", hex("--aw-text-primary"));
   set("editor.lineHighlightBackground", hex("--aw-surface-overlay"));
   set("editor.lineHighlightBorder", "#00000000");
-  set("editorCursor.foreground", hex("--aw-primary"));
+  set("editorCursor.foreground", hex("--aw-text-primary"));
   set("editorLineNumber.foreground", hex("--aw-text-muted"));
   set("editorLineNumber.activeForeground", hex("--aw-text-secondary"));
   set("editorIndentGuide.background1", hex("--aw-border"));
@@ -203,7 +210,10 @@ export function buildMonacoTheme(
   set("editor.wordHighlightBackground", tinted("--aw-select", 0.14));
   set("editor.wordHighlightStrongBackground", tinted("--aw-select", 0.22));
   set("editor.findMatchBackground", tinted("--aw-status-warning", 0.35));
-  set("editor.findMatchHighlightBackground", tinted("--aw-status-warning", 0.16));
+  set(
+    "editor.findMatchHighlightBackground",
+    tinted("--aw-status-warning", 0.16),
+  );
   set("editor.findRangeHighlightBackground", tinted("--aw-select", 0.1));
   set("editor.rangeHighlightBackground", tinted("--aw-select", 0.08));
 
@@ -244,7 +254,10 @@ export function buildMonacoTheme(
   set("list.inactiveSelectionBackground", tinted("--aw-select", 0.16));
   set("list.inactiveSelectionForeground", hex("--aw-text-primary"));
   set("list.highlightForeground", hex("--aw-primary"));
-  set("input.background", fieldOnFloat === null ? undefined : toHex(fieldOnFloat));
+  set(
+    "input.background",
+    fieldOnFloat === null ? undefined : toHex(fieldOnFloat),
+  );
   set("input.foreground", hex("--aw-text-primary"));
   set("input.border", hex("--aw-border"));
   set("inputOption.activeBackground", tinted("--aw-select", 0.22));
@@ -314,7 +327,9 @@ export function buildMonacoTheme(
   // palette, and reading it from the colour keeps this working if another one
   // ever ships.
   const base: editor.IStandaloneThemeData["base"] =
-    background === null || relativeLuminance(background) > 0.5 ? "vs" : "vs-dark";
+    background === null || relativeLuminance(background) > 0.5
+      ? "vs"
+      : "vs-dark";
 
   return { base, inherit: true, rules, colors };
 }
@@ -341,7 +356,8 @@ export function installMonacoTheme(
     // tokens, and `getComputedStyle` forces a style resolution each call.
     const style = getComputedStyle(root);
     const readToken =
-      options.readToken ?? ((name: string): string => style.getPropertyValue(name));
+      options.readToken ??
+      ((name: string): string => style.getPropertyValue(name));
     monaco.editor.defineTheme(MONACO_THEME, buildMonacoTheme(readToken));
   };
   apply();

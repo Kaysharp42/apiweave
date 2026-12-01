@@ -189,9 +189,7 @@ export default function HistoryModal({
         </p>
       )}
       {error !== null && (
-        <div
-          className={`px-5 ${runs.length > 0 ? "pb-2" : "py-4"}`}
-        >
+        <div className={`px-5 ${runs.length > 0 ? "pb-2" : "py-4"}`}>
           <Notice tone="error">{error}</Notice>
         </div>
       )}
@@ -202,17 +200,19 @@ export default function HistoryModal({
         </div>
       ) : runs.length === 0 ? (
         // A failed load is not an empty history; the notice above says so.
-        error === null && <EmptyState
-          icon={
-            <ClipboardList
-              className="h-12 w-12 text-text-muted"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          }
-          title="No runs yet"
-          description="Run this workflow to see its results here."
-        />
+        error === null && (
+          <EmptyState
+            icon={
+              <ClipboardList
+                className="h-12 w-12 text-text-muted"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            }
+            title="No runs yet"
+            description="Run this workflow to see its results here."
+          />
+        )
       ) : (
         <div
           className={`transition-opacity ${isLoading ? "opacity-50" : "opacity-100"}`}
@@ -328,7 +328,7 @@ export default function HistoryModal({
                         )}
                       {!isLive && (
                         <ActionMenu
-                          label={`More actions for run ${run.runId}`}
+                          label={`More actions for run ${run.runId.slice(0, 8)}`}
                           items={[
                             {
                               label: "Export JUnit XML",
@@ -339,7 +339,8 @@ export default function HistoryModal({
                             {
                               label: "Export HTML report",
                               icon: FileText,
-                              onSelect: () => void exportReport(run.runId, "html"),
+                              onSelect: () =>
+                                void exportReport(run.runId, "html"),
                             },
                             {
                               label: "Delete run…",

@@ -36,7 +36,6 @@ function TutorialLessonHeader({
   isComplete,
   headingRef,
   showBackToLibrary,
-  libraryHref,
   onBackToLibrary,
   isInPractice,
   onFollowAlong,
@@ -47,15 +46,14 @@ function TutorialLessonHeader({
   | "isComplete"
   | "headingRef"
   | "showBackToLibrary"
-  | "libraryHref"
   | "onBackToLibrary"
   | "isInPractice"
   | "onFollowAlong"
 >) {
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        {showBackToLibrary && (
+      {showBackToLibrary && (
+        <div className="mb-3">
           <Button
             variant="ghost"
             size="sm"
@@ -64,15 +62,8 @@ function TutorialLessonHeader({
           >
             All lessons
           </Button>
-        )}
-        <Link
-          to={libraryHref}
-          className="inline-flex items-center gap-1.5 rounded-(--aw-radius-md) px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Tutorials
-        </Link>
-      </div>
+        </div>
+      )}
 
       <div>
         <p className="text-xs font-medium text-text-secondary">
@@ -283,7 +274,6 @@ export function TutorialLessonView({
   headingRef,
   showBackToLibrary,
   destinationHref,
-  libraryHref,
   onBackToLibrary,
   onToggleComplete,
   onSelectLesson,
@@ -306,7 +296,6 @@ export function TutorialLessonView({
         isComplete={isComplete}
         headingRef={headingRef}
         showBackToLibrary={showBackToLibrary}
-        libraryHref={libraryHref}
         onBackToLibrary={onBackToLibrary}
         isInPractice={isInPractice}
         onFollowAlong={onFollowAlong}

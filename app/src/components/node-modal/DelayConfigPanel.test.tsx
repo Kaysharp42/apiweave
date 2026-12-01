@@ -28,4 +28,12 @@ describe("DelayConfigPanel names its controls", () => {
       screen.getByRole("switch", { name: "Continue on failure" }),
     ).not.toBeChecked();
   });
+
+  test("keeps the duration chip on the same line as its input", () => {
+    render(<Harness activeTab="duration" />);
+
+    const chip = screen.getByText("≈ 1 second");
+    expect(chip).toHaveClass("whitespace-nowrap");
+    expect(chip.parentElement).not.toHaveClass("flex-wrap");
+  });
 });

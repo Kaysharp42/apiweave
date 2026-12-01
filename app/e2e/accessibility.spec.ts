@@ -70,7 +70,14 @@ async function scan(
   context: string,
   include?: string,
 ): Promise<void> {
-  let builder = new AxeBuilder({ page }).withTags(WCAG_TAGS);
+  // Headless UI renders a visually hidden, `aria-hidden` button on each side of
+  // a portalled panel (anchored popovers and menus). It forwards focus the
+  // moment it receives it, so neither a screen reader nor a keyboard user ever
+  // rests on it — but axe's `aria-hidden-focus` only sees "focusable under
+  // aria-hidden". Excluded here once, rather than worked around per popover.
+  let builder = new AxeBuilder({ page })
+    .withTags(WCAG_TAGS)
+    .exclude("[data-headlessui-focus-guard]");
   if (include !== undefined) builder = builder.include(include);
   const results = await builder.analyze();
   const blocking = results.violations.filter(

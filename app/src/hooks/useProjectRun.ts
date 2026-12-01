@@ -111,12 +111,7 @@ export function useProjectRun(
   const isRunning = runs.some((run) => run.status === "running");
 
   const startRun = async (): Promise<void> => {
-    if (
-      isStarting ||
-      isRunning ||
-      workspaceId === "" ||
-      projectId === ""
-    ) {
+    if (isStarting || isRunning || workspaceId === "" || projectId === "") {
       return;
     }
     const start = ++latestStart.current;
@@ -137,6 +132,10 @@ export function useProjectRun(
       );
       setSelectedRunId(run.projectRunId);
     } catch (error: unknown) {
+      // The project changed while this start was in flight. Its refusal is
+      // about the project the user left: it must not toast or open the
+      // missing-inputs dialog on the page now shown.
+      if (start !== latestStart.current) return;
       // Refused for values that are not set: show what each workflow lacks.
       const refused = refusedRunInputs(error);
       if (refused !== null) {

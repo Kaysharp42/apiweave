@@ -7,17 +7,25 @@ import { JSON_EDITOR_THEME } from "./jsonEditorTheme";
  * `--color-success`/`-info`/`-warning`/`-error` are not the app's status
  * hues — the same rules the token sweep enforces everywhere else.
  */
-function stringValues(value: unknown): string[] {
+/** The colour-bearing values, skipping the type roles the theme also sets. */
+function colorValues(value: unknown): string[] {
   if (typeof value === "string") return [value];
-  if (Array.isArray(value)) return value.flatMap(stringValues);
+  if (Array.isArray(value)) return value.flatMap(colorValues);
   if (typeof value === "object" && value !== null) {
-    return Object.values(value).flatMap(stringValues);
+    return Object.entries(value).flatMap(([key, child]) =>
+      key === "fontFamily" ||
+      key === "fontSize" ||
+      key === "fontVariant" ||
+      key === "fontWeight"
+        ? []
+        : colorValues(child),
+    );
   }
   return [];
 }
 
 describe("JSON_EDITOR_THEME", () => {
-  const values = stringValues(JSON_EDITOR_THEME);
+  const values = colorValues(JSON_EDITOR_THEME.styles);
 
   test("paints nothing but a live token or transparency", () => {
     for (const value of values) {
@@ -43,6 +51,27 @@ describe("JSON_EDITOR_THEME", () => {
     expect(styles.string).toEqual({ color: "var(--aw-status-success)" });
     expect(styles.number).toEqual({ color: "var(--aw-method-put)" });
     expect(styles.boolean).toEqual({ color: "var(--aw-method-patch)" });
-    expect(styles.null).toEqual({ color: "var(--aw-method-patch)" });
+    expect(styles.null).toEqual({
+      color: "var(--aw-method-patch)",
+      fontVariant: "normal",
+      fontWeight: "normal",
+    });
+  });
+
+  test("uses the editor's type: mono at the editor size", () => {
+    expect(JSON_EDITOR_THEME.styles.container).toMatchObject({
+      fontFamily: "var(--font-mono)",
+      fontSize: "14px",
+    });
+  });
+
+  test("keeps null plain and brackets at regular weight", () => {
+    expect(JSON_EDITOR_THEME.styles.null).toMatchObject({
+      fontVariant: "normal",
+      fontWeight: "normal",
+    });
+    expect(JSON_EDITOR_THEME.styles.bracket).toMatchObject({
+      fontWeight: "normal",
+    });
   });
 });

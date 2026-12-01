@@ -9,7 +9,11 @@ import { ListRow } from "../molecules/ListRow";
 import { Notice } from "../molecules/Notice";
 import { RowList } from "../molecules/RowList";
 import { mcp } from "../../utils/apiweaveClient";
-import type { AgentMcpConnection, AgentMcpConnections, AgentMcpConnectionState } from "@shared/types";
+import type {
+  AgentMcpConnection,
+  AgentMcpConnections,
+  AgentMcpConnectionState,
+} from "@shared/types";
 
 const STATE_LABEL: Record<AgentMcpConnectionState, string> = {
   connected: "Connected",
@@ -18,7 +22,10 @@ const STATE_LABEL: Record<AgentMcpConnectionState, string> = {
   "not-installed": "Not found",
 };
 
-const STATE_VARIANT: Record<AgentMcpConnectionState, "success" | "warning" | "secondary"> = {
+const STATE_VARIANT: Record<
+  AgentMcpConnectionState,
+  "success" | "warning" | "secondary"
+> = {
   connected: "success",
   outdated: "warning",
   "not-connected": "secondary",
@@ -35,7 +42,9 @@ function needsConnecting(client: AgentMcpConnection): boolean {
  * other applications' files, so nothing is written on its own.
  */
 export function AgentConnectionsPanel() {
-  const [connections, setConnections] = useState<AgentMcpConnections | null>(null);
+  const [connections, setConnections] = useState<AgentMcpConnections | null>(
+    null,
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,12 +61,17 @@ export function AgentConnectionsPanel() {
   };
   useEffect(refresh, []);
 
-  const run = (clientId: string, action: (id: string) => Promise<AgentMcpConnections>): Promise<void> => {
+  const run = (
+    clientId: string,
+    action: (id: string) => Promise<AgentMcpConnections>,
+  ): Promise<void> => {
     setBusyId(clientId);
     setError(null);
     return action(clientId)
       .then(setConnections)
-      .catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason)))
+      .catch((reason: unknown) =>
+        setError(reason instanceof Error ? reason.message : String(reason)),
+      )
       .finally(() => setBusyId(null));
   };
 
@@ -71,104 +85,112 @@ export function AgentConnectionsPanel() {
   const canConnect = connections !== null && connections.nodePath !== null;
 
   return (
-    <Card
-      title="Connect your agents"
-      description={
-        <>
-          Adds APIWeave to each agent&apos;s own user settings, so it connects
-          even when APIWeave is closed. Only the{" "}
-          <code className="font-mono">apiweave</code> entry is changed, and only
-          when you click. Restart the agent afterwards.
-        </>
-      }
-      headerActions={
-        <>
-          {pending.length > 1 && (
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<Plug className="h-3.5 w-3.5" aria-hidden="true" />}
-              disabled={!canConnect || busyId !== null}
-              onClick={() => void connectAll()}
+    <div aria-busy={connections === null && error === null ? true : undefined}>
+      <Card
+        title="Connect your agents"
+        description={
+          <>
+            Adds APIWeave to each agent&apos;s own user settings, so it connects
+            even when APIWeave is closed. Only the{" "}
+            <code className="font-mono">apiweave</code> entry is changed, and
+            only when you click. Restart the agent afterwards.
+          </>
+        }
+        headerActions={
+          <>
+            {pending.length > 1 && (
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<Plug className="h-3.5 w-3.5" aria-hidden="true" />}
+                disabled={!canConnect || busyId !== null}
+                onClick={() => void connectAll()}
+              >
+                Connect all
+              </Button>
+            )}
+            <IconButton
+              tooltip="Check again"
+              size="xs"
+              variant="ghost"
+              onClick={refresh}
             >
-              Connect all
-            </Button>
-          )}
-          <IconButton tooltip="Check again" size="xs" variant="ghost" onClick={refresh}>
-            <RefreshCw className="h-3.5 w-3.5" />
-          </IconButton>
-        </>
-      }
-      flush
-    >
-      {error !== null && (
-        <div className="px-4 pt-1 pb-3">
-          <Notice tone="error">{error}</Notice>
-        </div>
-      )}
-      {connections === null ? (
-        error === null ? (
-          <div
-            className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary"
-            aria-busy="true"
-          >
-            <Spinner size="sm" />
-            Checking your agents&apos; MCP settings…
+              <RefreshCw className="h-3.5 w-3.5" />
+            </IconButton>
+          </>
+        }
+        flush
+      >
+        {error !== null && (
+          <div className="px-4 pt-1 pb-3">
+            <Notice tone="error">{error}</Notice>
           </div>
-        ) : null
-      ) : (
-        <>
-          {connections.nodeProblem !== null && (
-            <div className="px-4 pt-1 pb-3">
-              <Notice tone="warning">{connections.nodeProblem}</Notice>
+        )}
+        {connections === null ? (
+          error === null ? (
+            <div className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary">
+              <Spinner size="sm" />
+              Checking your agents&apos; MCP settings…
             </div>
-          )}
-          <RowList ariaLabel="MCP clients">
-            {connections.clients.map((client) => (
-              <ListRow
-                key={client.clientId}
-                title={client.name}
-                badges={
-                  <Badge size="xs" variant={STATE_VARIANT[client.state]}>
-                    {STATE_LABEL[client.state]}
-                  </Badge>
-                }
-                meta={
-                  <>
-                    <span className="font-mono" title={client.configPath}>
-                      {client.configPath}
-                    </span>
-                    {client.detail !== null && (
-                      <span title={client.detail}> · {client.detail}</span>
-                    )}
-                  </>
-                }
-                actions={
-                  client.state === "connected" ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busyId !== null}
-                      onClick={() => void run(client.clientId, mcp.disconnectAgent)}
-                    >
-                      Disconnect
-                    </Button>
-                  ) : client.state === "not-installed" ? undefined : (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={!canConnect || busyId !== null}
-                      onClick={() => void run(client.clientId, mcp.connectAgent)}
-                    >
-                      {client.state === "outdated" ? "Replace" : "Connect"}
-                    </Button>
-                  )
-                }
-              />
-            ))}
-          </RowList>
-        </>
-      )}
-    </Card>
+          ) : null
+        ) : (
+          <>
+            {connections.nodeProblem !== null && (
+              <div className="px-4 pt-1 pb-3">
+                <Notice tone="warning">{connections.nodeProblem}</Notice>
+              </div>
+            )}
+            <RowList ariaLabel="MCP clients">
+              {connections.clients.map((client) => (
+                <ListRow
+                  key={client.clientId}
+                  title={client.name}
+                  badges={
+                    <Badge size="xs" variant={STATE_VARIANT[client.state]}>
+                      {STATE_LABEL[client.state]}
+                    </Badge>
+                  }
+                  meta={
+                    <>
+                      <span className="font-mono" title={client.configPath}>
+                        {client.configPath}
+                      </span>
+                      {client.detail !== null && (
+                        <span title={client.detail}> · {client.detail}</span>
+                      )}
+                    </>
+                  }
+                  actions={
+                    client.state === "connected" ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busyId !== null}
+                        onClick={() =>
+                          void run(client.clientId, mcp.disconnectAgent)
+                        }
+                      >
+                        Disconnect
+                      </Button>
+                    ) : client.state === "not-installed" ? undefined : (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={!canConnect || busyId !== null}
+                        onClick={() =>
+                          void run(client.clientId, mcp.connectAgent)
+                        }
+                      >
+                        {client.state === "outdated" ? "Replace" : "Connect"}
+                      </Button>
+                    )
+                  }
+                />
+              ))}
+            </RowList>
+          </>
+        )}
+      </Card>
+    </div>
   );
 }

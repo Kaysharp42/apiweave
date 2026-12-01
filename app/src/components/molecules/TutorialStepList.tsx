@@ -21,7 +21,7 @@ export function TutorialStepList({
           {ordered ? (
             <span
               aria-hidden="true"
-              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-well font-mono text-2xs font-semibold text-text-secondary shadow-inset"
+              className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-raised font-mono text-2xs font-semibold text-text-secondary shadow-lit"
             >
               {index + 1}
             </span>

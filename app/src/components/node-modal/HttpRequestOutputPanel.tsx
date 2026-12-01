@@ -21,7 +21,8 @@ import type { HttpAttempt } from "@shared/types/HttpAttempt";
 import type { ScriptOutcome } from "@shared/types/ScriptOutcome";
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo";
-import type { BadgeProps, HttpRequestOutputPanelProps } from "../../types";
+import type { HttpRequestOutputPanelProps } from "../../types";
+import { httpStatusVariant } from "../../utils/httpStatusVariant";
 import { readSnapshotActual } from "../../utils/snapshotActual";
 import { SnapshotReview } from "./SnapshotReview";
 import { ValueViolations } from "./ValueViolations";
@@ -31,17 +32,6 @@ function formatBytes(bytes: number | undefined): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function statusVariant(
-  statusCode: number | undefined,
-): NonNullable<BadgeProps["variant"]> {
-  if (statusCode === undefined) return "secondary";
-  if (statusCode >= 200 && statusCode < 300) return "success";
-  if (statusCode >= 300 && statusCode < 400) return "info";
-  if (statusCode >= 400 && statusCode < 500) return "warning";
-  if (statusCode >= 500) return "error";
-  return "secondary";
 }
 
 export function HttpRequestOutputPanel({
@@ -135,7 +125,7 @@ export function HttpRequestOutputPanel({
       <div className="flex shrink-0 flex-col gap-3 border-b border-border px-4 py-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Badge variant={statusVariant(statusCode)} size="sm">
+            <Badge variant={httpStatusVariant(statusCode)} size="sm">
               {statusCode || "—"}
             </Badge>
             {durationLabel && (

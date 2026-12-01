@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { McpSetupPanel } from "./McpSetupPanel";
 import type { McpStatus } from "@shared/types/McpStatus";
@@ -25,7 +25,9 @@ const approval: AgentRunApproval = {
   createdAt: "2026-10-13T00:00:00.000Z",
 };
 
-const revokeAgentApproval = vi.fn((_approvalId: string) => Promise.resolve(true));
+const revokeAgentApproval = vi.fn((_approvalId: string) =>
+  Promise.resolve(true),
+);
 const setAutoApproveAgentRuns = vi.fn((_enabled: boolean) =>
   Promise.resolve({ ...status, autoApproveAgentRuns: true }),
 );
@@ -75,6 +77,47 @@ afterEach(() => {
 });
 
 describe("McpSetupPanel connect your agents", () => {
+  it("marks the card busy while the first fetch is in flight", async () => {
+    installBridge([]);
+    const bridge = (
+      window as unknown as Record<string, { getStatus: () => Promise<unknown> }>
+    )["__APIWEAVE_MCP__"];
+    if (bridge !== undefined)
+      bridge.getStatus = () => new Promise(() => undefined);
+    render(<McpSetupPanel />);
+
+    const line = await screen.findByText("Checking the local MCP server…");
+    expect(line).not.toHaveAttribute("aria-busy");
+    const busy = line.closest('[aria-busy="true"]');
+    expect(busy).not.toBeNull();
+    expect(
+      within(busy as HTMLElement).getByRole("heading", { name: "Server" }),
+    ).toBeInTheDocument();
+  });
+
+  it("marks the connections card busy while the client list is in flight", async () => {
+    installBridge([]);
+    const bridge = (
+      window as unknown as Record<
+        string,
+        { listAgentConnections: () => Promise<unknown> }
+      >
+    )["__APIWEAVE_MCP__"];
+    if (bridge !== undefined)
+      bridge.listAgentConnections = () => new Promise(() => undefined);
+    render(<McpSetupPanel />);
+
+    const line = await screen.findByText(/Checking your agents' MCP settings/);
+    expect(line).not.toHaveAttribute("aria-busy");
+    const busy = line.closest('[aria-busy="true"]');
+    expect(busy).not.toBeNull();
+    expect(
+      within(busy as HTMLElement).getByRole("heading", {
+        name: "Connect your agents",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("replaces an old entry only when the user clicks", async () => {
     installBridge([]);
     render(<McpSetupPanel />);
@@ -94,12 +137,18 @@ describe("McpSetupPanel connect your agents", () => {
     installBridge([], {
       ...connections,
       nodePath: null,
-      nodeProblem: "Node.js was not found on PATH. Install Node.js 20 or newer, then refresh.",
+      nodeProblem:
+        "Node.js was not found on PATH. Install Node.js 20 or newer, then refresh.",
     });
     render(<McpSetupPanel />);
 
-    expect(await screen.findByText(/Node\.js was not found on PATH/)).toBeTruthy();
-    expect((screen.getByRole("button", { name: "Replace" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      await screen.findByText(/Node\.js was not found on PATH/),
+    ).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "Replace" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
   });
 });
 
@@ -109,7 +158,9 @@ describe("McpSetupPanel client configs", () => {
     render(<McpSetupPanel />);
 
     expect(await screen.findByText("http://127.0.0.1:47271/mcp")).toBeTruthy();
-    expect(screen.getByText("Set · stored in your user data folder")).toBeTruthy();
+    expect(
+      screen.getByText("Set · stored in your user data folder"),
+    ).toBeTruthy();
 
     await userEvent.click(
       screen.getByRole("button", { name: "Regenerate token…" }),
@@ -122,9 +173,12 @@ describe("McpSetupPanel client configs", () => {
     installBridge([]);
     render(<McpSetupPanel />);
 
-    const launcher = (await screen.findByText(/"command": "node"/)).textContent ?? "";
+    const launcher =
+      (await screen.findByText(/"command": "node"/)).textContent ?? "";
     expect(JSON.parse(launcher)).toEqual({
-      mcpServers: { apiweave: { command: "node", args: [status.launcherPath] } },
+      mcpServers: {
+        apiweave: { command: "node", args: [status.launcherPath] },
+      },
     });
     expect(launcher).not.toContain("token-1");
     expect(screen.getByText(/Node\.js 20 or newer/)).toBeTruthy();

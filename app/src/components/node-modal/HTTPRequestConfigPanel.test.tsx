@@ -69,9 +69,7 @@ describe("HTTPRequestConfigPanel extractor rows", () => {
   });
 
   test("still resolves a preview when lastResult is a real result object", () => {
-    render(
-      <Harness lastResult={{ response: { body: { id: "abc123" } } }} />,
-    );
+    render(<Harness lastResult={{ response: { body: { id: "abc123" } } }} />);
     expect(screen.getByText(/Last response:/)).toBeInTheDocument();
   });
 });
@@ -84,12 +82,20 @@ describe("HTTPRequestConfigPanel expected status", () => {
 
   test("pre-fills an existing expectedStatus value", () => {
     render(<Harness initialConfig={{ ...config, expectedStatus: 409 }} />);
-    expect(screen.getByPlaceholderText("e.g. 409 or 409, 422")).toHaveValue("409");
+    expect(screen.getByPlaceholderText("e.g. 409 or 409, 422")).toHaveValue(
+      "409",
+    );
   });
 
   test("typing a valid single status code updates the config", () => {
     let latest: NodeModalHTTPRequestConfig | undefined;
-    render(<Harness onConfigChange={(next) => { latest = next; }} />);
+    render(
+      <Harness
+        onConfigChange={(next) => {
+          latest = next;
+        }}
+      />,
+    );
     fireEvent.change(screen.getByPlaceholderText("e.g. 409 or 409, 422"), {
       target: { value: "409" },
     });
@@ -99,7 +105,13 @@ describe("HTTPRequestConfigPanel expected status", () => {
 
   test("typing a comma-separated list updates the config with an array", () => {
     let latest: NodeModalHTTPRequestConfig | undefined;
-    render(<Harness onConfigChange={(next) => { latest = next; }} />);
+    render(
+      <Harness
+        onConfigChange={(next) => {
+          latest = next;
+        }}
+      />,
+    );
     fireEvent.change(screen.getByPlaceholderText("e.g. 409 or 409, 422"), {
       target: { value: "409, 422" },
     });
@@ -108,7 +120,13 @@ describe("HTTPRequestConfigPanel expected status", () => {
 
   test("an out-of-range code shows an error and leaves the config unchanged", () => {
     let calls = 0;
-    render(<Harness onConfigChange={() => { calls += 1; }} />);
+    render(
+      <Harness
+        onConfigChange={() => {
+          calls += 1;
+        }}
+      />,
+    );
     fireEvent.change(screen.getByPlaceholderText("e.g. 409 or 409, 422"), {
       target: { value: "42" },
     });
@@ -121,7 +139,9 @@ describe("HTTPRequestConfigPanel expected status", () => {
     render(
       <Harness
         initialConfig={{ ...config, expectedStatus: 409 }}
-        onConfigChange={(next) => { latest = next; }}
+        onConfigChange={(next) => {
+          latest = next;
+        }}
       />,
     );
     fireEvent.change(screen.getByPlaceholderText("e.g. 409 or 409, 422"), {
@@ -134,12 +154,23 @@ describe("HTTPRequestConfigPanel expected status", () => {
 describe("HTTPRequestConfigPanel retry", () => {
   test("turning retry on writes a default policy, and Quick Add writes an until rule", () => {
     let latest: NodeModalHTTPRequestConfig | undefined;
-    render(<Harness onConfigChange={(next) => { latest = next; }} />);
+    render(
+      <Harness
+        onConfigChange={(next) => {
+          latest = next;
+        }}
+      />,
+    );
     fireEvent.click(screen.getByLabelText("Retry this request"));
     expect(latest?.retry).toEqual({ maxAttempts: 5, intervalMs: 2000 });
     fireEvent.click(screen.getByRole("button", { name: "Add Assertion" }));
     expect(latest?.retry?.until).toEqual([
-      { source: "prev", path: "response.body.", operator: "equals", expectedValue: "" },
+      {
+        source: "prev",
+        path: "response.body.",
+        operator: "equals",
+        expectedValue: "",
+      },
     ]);
   });
 
@@ -147,8 +178,13 @@ describe("HTTPRequestConfigPanel retry", () => {
     let latest: NodeModalHTTPRequestConfig | undefined;
     render(
       <Harness
-        initialConfig={{ ...config, retry: { maxAttempts: 3, intervalMs: 100 } }}
-        onConfigChange={(next) => { latest = next; }}
+        initialConfig={{
+          ...config,
+          retry: { maxAttempts: 3, intervalMs: 100 },
+        }}
+        onConfigChange={(next) => {
+          latest = next;
+        }}
       />,
     );
     fireEvent.click(screen.getByLabelText("Retry this request"));
@@ -161,14 +197,22 @@ describe("HTTPRequestConfigPanel response schemas", () => {
     let latest: NodeModalHTTPRequestConfig | undefined;
     render(
       <Harness
-        initialConfig={{ ...config, responseSchemas: { "200": { type: "object" }, "4XX": { type: "object" } } }}
-        onConfigChange={(next) => { latest = next; }}
+        initialConfig={{
+          ...config,
+          responseSchemas: {
+            "200": { type: "object" },
+            "4XX": { type: "object" },
+          },
+        }}
+        onConfigChange={(next) => {
+          latest = next;
+        }}
       />,
     );
     expect(screen.getByText("Status 200")).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText("Stop checking the status 4XX schema"));
+    fireEvent.click(screen.getByLabelText("Remove status 4XX schema"));
     expect(latest?.responseSchemas).toEqual({ "200": { type: "object" } });
-    fireEvent.click(screen.getByLabelText("Stop checking the status 200 schema"));
+    fireEvent.click(screen.getByLabelText("Remove status 200 schema"));
     expect(latest?.responseSchemas).toBeUndefined();
   });
 
@@ -187,15 +231,21 @@ describe("HTTPRequestConfigPanel named controls", () => {
     expect(
       screen.getByRole("switch", { name: "Follow redirects" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "SSL verify" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "SSL verify" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("switch", { name: "Use cookie jar" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("switch", { name: "Continue on failure" }),
     ).toBeInTheDocument();
-    expect(screen.getByRole("switch", { name: "Retry this request" })).toBeInTheDocument();
-    expect(screen.getByRole("spinbutton", { name: "Timeout" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "Retry this request" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("spinbutton", { name: "Timeout" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("textbox", { name: "Expected status" }),
     ).toBeInTheDocument();
@@ -203,7 +253,13 @@ describe("HTTPRequestConfigPanel named controls", () => {
 
   test("a click on a switch row's title toggles that setting", () => {
     let latest: NodeModalHTTPRequestConfig | undefined;
-    render(<Harness onConfigChange={(next) => { latest = next; }} />);
+    render(
+      <Harness
+        onConfigChange={(next) => {
+          latest = next;
+        }}
+      />,
+    );
 
     fireEvent.click(screen.getByText("SSL verify"));
     expect(latest?.sslVerify).toBe(false);
@@ -217,7 +273,12 @@ describe("HTTPRequestConfigPanel named controls", () => {
   });
 
   test("names the body type menu", () => {
-    render(<Harness activeTab="body" initialConfig={{ ...config, bodyType: "none" }} />);
+    render(
+      <Harness
+        activeTab="body"
+        initialConfig={{ ...config, bodyType: "none" }}
+      />,
+    );
     expect(
       screen.getByRole("button", { name: "Body type: None" }),
     ).toBeInTheDocument();
@@ -231,7 +292,9 @@ describe("HTTPRequestConfigPanel named controls", () => {
       />,
     );
 
-    expect(screen.getByRole("textbox", { name: "JSON body" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "JSON body" }),
+    ).toBeInTheDocument();
     expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 
@@ -252,7 +315,11 @@ describe("HTTPRequestConfigPanel form-data rows", () => {
     render(
       <Harness
         activeTab="body"
-        initialConfig={{ ...config, bodyType: "form-data", formDataEntries: entries }}
+        initialConfig={{
+          ...config,
+          bodyType: "form-data",
+          formDataEntries: entries,
+        }}
       />,
     );
 
@@ -263,7 +330,15 @@ describe("HTTPRequestConfigPanel form-data rows", () => {
       "hello",
     );
     expect(screen.getByRole("switch", { name: "Include row 1" })).toBeChecked();
-    expect(screen.getByRole("switch", { name: "Include row 2" })).not.toBeChecked();
+    expect(
+      screen.getByRole("switch", { name: "Include row 2" }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("switch", { name: "Value type, row 1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("switch", { name: "Value type, row 2" }),
+    ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Remove row 2" }),
     ).toBeInTheDocument();
@@ -274,8 +349,14 @@ describe("HTTPRequestConfigPanel form-data rows", () => {
     render(
       <Harness
         activeTab="body"
-        initialConfig={{ ...config, bodyType: "form-data", formDataEntries: entries }}
-        onConfigChange={(next) => { latest = next; }}
+        initialConfig={{
+          ...config,
+          bodyType: "form-data",
+          formDataEntries: entries,
+        }}
+        onConfigChange={(next) => {
+          latest = next;
+        }}
       />,
     );
 
@@ -293,8 +374,14 @@ describe("HTTPRequestConfigPanel form-data rows", () => {
     render(
       <Harness
         activeTab="body"
-        initialConfig={{ ...config, bodyType: "form-data", formDataEntries: entries }}
-        onConfigChange={(next) => { latest = next; }}
+        initialConfig={{
+          ...config,
+          bodyType: "form-data",
+          formDataEntries: entries,
+        }}
+        onConfigChange={(next) => {
+          latest = next;
+        }}
       />,
     );
 
@@ -307,9 +394,27 @@ describe("HTTPRequestConfigPanel form-data rows", () => {
     render(
       <Harness
         activeTab="body"
-        initialConfig={{ ...config, bodyType: "form-data", formDataEntries: [] }}
+        initialConfig={{
+          ...config,
+          bodyType: "form-data",
+          formDataEntries: [],
+        }}
       />,
     );
     expect(screen.getByText("No form-data rows")).toBeInTheDocument();
+  });
+
+  test("an empty binary body is an empty state, not a dashed box", () => {
+    render(
+      <Harness
+        activeTab="body"
+        initialConfig={{ ...config, bodyType: "binary" }}
+      />,
+    );
+
+    const empty = screen.getByText("No binary file").closest("div");
+    expect(empty).not.toBeNull();
+    expect(empty?.className).toContain("py-6");
+    expect(empty?.className).not.toContain("border-dashed");
   });
 });

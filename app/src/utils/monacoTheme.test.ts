@@ -69,7 +69,10 @@ function reader(tokens: Record<string, string>): (name: string) => string {
   return (name) => tokens[name] ?? "";
 }
 
-function ruleForeground(theme: editor.IStandaloneThemeData, token: string): string | undefined {
+function ruleForeground(
+  theme: editor.IStandaloneThemeData,
+  token: string,
+): string | undefined {
   return theme.rules.find((rule) => rule.token === token)?.foreground;
 }
 
@@ -116,7 +119,7 @@ describe("buildMonacoTheme", () => {
     expect(theme.colors["editor.background"]).toBe("#f5f5f5");
     expect(theme.colors["editorGutter.background"]).toBe("#f5f5f5");
     expect(theme.colors["editor.foreground"]).toBe("#17181a");
-    expect(theme.colors["editorCursor.foreground"]).toBe("#903e14");
+    expect(theme.colors["editorCursor.foreground"]).toBe("#17181a");
     expect(theme.colors["editorLineNumber.foreground"]).toBe("#1e1e188c");
   });
 
@@ -127,7 +130,7 @@ describe("buildMonacoTheme", () => {
     // 26% shade over the panel (20, 22, 24).
     expect(theme.colors["editor.background"]).toBe("#0f1012");
     expect(theme.colors["editor.foreground"]).toBe("#eef0f2");
-    expect(theme.colors["editorCursor.foreground"]).toBe("#5dde89");
+    expect(theme.colors["editorCursor.foreground"]).toBe("#eef0f2");
   });
 
   test("selection and highlight roles keep their alpha", () => {
@@ -135,7 +138,9 @@ describe("buildMonacoTheme", () => {
 
     // #d6e4f0 at 30%: Monaco needs the alpha to let the text stay readable.
     expect(theme.colors["editor.selectionBackground"]).toBe("#d6e4f04d");
-    expect(theme.colors["editor.inactiveSelectionBackground"]).toBe("#d6e4f024");
+    expect(theme.colors["editor.inactiveSelectionBackground"]).toBe(
+      "#d6e4f024",
+    );
     expect(theme.colors["diffEditor.insertedTextBackground"]).toBe("#5dde8933");
   });
 
@@ -236,7 +241,9 @@ describe("installMonacoTheme", () => {
 
   test("uses a valid Monaco theme name", () => {
     expect(MONACO_THEME).toMatch(/^[a-z0-9-]+$/i);
-    expect(["vs", "vs-dark", "hc-black", "hc-light"]).not.toContain(MONACO_THEME);
+    expect(["vs", "vs-dark", "hc-black", "hc-light"]).not.toContain(
+      MONACO_THEME,
+    );
   });
 });
 
@@ -247,7 +254,10 @@ describe("Monaco call sites", () => {
     return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) return sourceFiles(path);
-      if (!/\.tsx?$/.test(entry.name) || /\.(test|spec)\.tsx?$/.test(entry.name)) {
+      if (
+        !/\.tsx?$/.test(entry.name) ||
+        /\.(test|spec)\.tsx?$/.test(entry.name)
+      ) {
         return [];
       }
       return [path];
@@ -258,7 +268,10 @@ describe("Monaco call sites", () => {
     const files = sourceFiles(SRC);
     const callSites = files.filter((file) => {
       const content = readFileSync(file, "utf-8");
-      return content.includes("<MonacoEditor") || content.includes("<MonacoDiffEditor");
+      return (
+        content.includes("<MonacoEditor") ||
+        content.includes("<MonacoDiffEditor")
+      );
     });
 
     expect(callSites.length).toBeGreaterThan(0);

@@ -36,6 +36,7 @@ import type {
 } from "../../types";
 import { suggestVariableName } from "../../utils/extractorVariableName";
 import { previewValue } from "../../utils/previewValue";
+import { httpStatusVariant } from "../../utils/httpStatusVariant";
 import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
@@ -825,12 +826,14 @@ export function ResponseInspector({
         <Card title="HTML preview" icon={EyeCardIcon} headingLevel={3}>
           {/* ponytail: empty sandbox = fully inert (no scripts, no same-origin). Previewing an
               untrusted API response must never execute its scripts. Do not re-add allow-scripts. */}
-          <iframe
-            title="Response HTML preview"
-            srcDoc={bodyText}
-            sandbox=""
-            className="h-96 w-full rounded-(--aw-radius-md) bg-surface-raised"
-          />
+          <div className="rounded-(--aw-radius-md) bg-well p-1 shadow-inset">
+            <iframe
+              title="Response HTML preview"
+              srcDoc={bodyText}
+              sandbox=""
+              className="h-96 w-full rounded-(--aw-radius-sm) bg-surface-raised"
+            />
+          </div>
         </Card>
       );
     }
@@ -882,14 +885,7 @@ export function ResponseInspector({
     <div className="flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge
-            variant={
-              response.status >= 200 && response.status < 400
-                ? "success"
-                : "error"
-            }
-            size="sm"
-          >
+          <Badge variant={httpStatusVariant(response.status)} size="sm">
             {response.status}
           </Badge>
           {contentType && (

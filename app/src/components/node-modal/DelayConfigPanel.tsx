@@ -93,19 +93,23 @@ export function DelayConfigPanel({
           label="Delay (ms)"
           hint="The workflow pauses at this node before continuing."
         >
-          <div className="flex flex-wrap items-center gap-3">
-            <Input
-              type="number"
-              value={duration}
-              onChange={(event) =>
-                updateDuration(normalizeNumber(event.target.value, duration))
-              }
-              min="0"
-              step="100"
-              size="lg"
-              className="max-w-48 font-mono text-heading"
-            />
-            <span className="rounded-(--aw-radius-md) bg-well px-3 py-2 font-mono text-body text-text-secondary shadow-inset">
+          <div className="flex items-center gap-3">
+            {/* Input's own wrapper is full width; this box keeps the chip
+                beside the field rather than at the row's far end. */}
+            <div className="w-48 shrink-0">
+              <Input
+                type="number"
+                value={duration}
+                onChange={(event) =>
+                  updateDuration(normalizeNumber(event.target.value, duration))
+                }
+                min="0"
+                step="100"
+                size="lg"
+                className="font-mono text-heading"
+              />
+            </div>
+            <span className="shrink-0 rounded-(--aw-radius-md) bg-well px-3 py-2 font-mono text-body whitespace-nowrap text-text-secondary shadow-inset">
               {formatDuration(duration)}
             </span>
           </div>

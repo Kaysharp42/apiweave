@@ -142,9 +142,8 @@ export function AgentsSettingsPanel() {
   const editingEntry =
     editingKey === null
       ? null
-      : (roster.find(
-          (entry) => entry.definition.agentKey === editingKey,
-        ) ?? null);
+      : (roster.find((entry) => entry.definition.agentKey === editingKey) ??
+        null);
 
   // Opening the form scrolls its card into view and puts the cursor in its
   // first field: the form sits below a list that can fill the page, so without
@@ -272,54 +271,57 @@ export function AgentsSettingsPanel() {
     <div className="space-y-4">
       <p className="max-w-[64ch] text-body text-text-secondary">
         Launch a coding agent in a project&apos;s folder. APIWeave runs the CLI
-        you already have installed, under your own account — it never proxies
-        or logs you in. Set a project&apos;s folder from Projects, or a
+        you already have installed, under your own account — it never proxies or
+        logs you in. Set a project&apos;s folder from Projects, or a
         workflow&apos;s from the canvas toolbar.
       </p>
 
       <CodeMapCard />
 
-      <Card
-        title="Agents"
-        headerActions={
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => load(true)}
-            disabled={busy || !available}
-            icon={<RefreshCw className="h-3.5 w-3.5" />}
-          >
-            Refresh
-          </Button>
-        }
-        footer={
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={openAdd}
-            disabled={!available || busy || formOpen}
-            icon={<Plus className="h-3.5 w-3.5" />}
-          >
-            Add custom agent
-          </Button>
-        }
-        flush
+      <div
+        aria-busy={available && busy && roster.length === 0 ? true : undefined}
       >
-        {!available && (
-          <div className="px-4 pt-1 pb-3">
-            <Notice tone="warning">
-              Agents are only available in the desktop app.
-            </Notice>
-          </div>
-        )}
+        <Card
+          title="Agents"
+          headerActions={
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => load(true)}
+              disabled={busy || !available}
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
+            >
+              Refresh
+            </Button>
+          }
+          footer={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={openAdd}
+              disabled={!available || busy || formOpen}
+              icon={<Plus className="h-3.5 w-3.5" />}
+            >
+              Add custom agent
+            </Button>
+          }
+          flush
+        >
+          {!available && (
+            <div className="px-4 pt-1 pb-3">
+              <Notice tone="warning">
+                Agents are only available in the desktop app.
+              </Notice>
+            </div>
+          )}
 
-        {error !== null && (
-          <div className="px-4 pt-1 pb-3">
-            <Notice tone="error">{error}</Notice>
-          </div>
-        )}
+          {error !== null && (
+            <div className="px-4 pt-1 pb-3">
+              <Notice tone="error">{error}</Notice>
+            </div>
+          )}
 
-        {/*
+          {/*
           Three states, not two. The first open has no roster and a probe in
           flight — every built-in agent is being looked for on PATH, which is
           slow enough to see — and an empty `<ul>` for it is a blank panel that
@@ -327,35 +329,33 @@ export function AgentsSettingsPanel() {
           Refresh over an existing list keeps the list on screen, because
           replacing rows the user is reading with a spinner is the worse trade.
         */}
-        {available && busy && roster.length === 0 ? (
-          <div
-            className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary"
-            aria-busy="true"
-          >
-            <Spinner size="sm" />
-            Checking which agents are installed…
-          </div>
-        ) : available && roster.length === 0 && !busy ? (
-          <EmptyState
-            className="py-6"
-            title="No agents configured"
-            description="Install a supported CLI, or add your own command below."
-          />
-        ) : roster.length > 0 ? (
-          <RowList ariaLabel="Agents">
-            {roster.map((entry) => (
-              <AgentRow
-                key={entry.definition.agentKey}
-                entry={entry}
-                busy={busy}
-                onSetDefault={onSetDefault}
-                onEdit={openEdit}
-                onDelete={setDeleteTarget}
-              />
-            ))}
-          </RowList>
-        ) : null}
-      </Card>
+          {available && busy && roster.length === 0 ? (
+            <div className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary">
+              <Spinner size="sm" />
+              Checking which agents are installed…
+            </div>
+          ) : available && roster.length === 0 && !busy ? (
+            <EmptyState
+              className="py-6"
+              title="No agents configured"
+              description="Install a supported CLI, or add your own command below."
+            />
+          ) : roster.length > 0 ? (
+            <RowList ariaLabel="Agents">
+              {roster.map((entry) => (
+                <AgentRow
+                  key={entry.definition.agentKey}
+                  entry={entry}
+                  busy={busy}
+                  onSetDefault={onSetDefault}
+                  onEdit={openEdit}
+                  onDelete={setDeleteTarget}
+                />
+              ))}
+            </RowList>
+          ) : null}
+        </Card>
+      </div>
 
       {formOpen && (
         <Card
@@ -381,9 +381,7 @@ export function AgentsSettingsPanel() {
           }
         >
           <div className="space-y-3">
-            {formError !== null && (
-              <Notice tone="error">{formError}</Notice>
-            )}
+            {formError !== null && <Notice tone="error">{formError}</Notice>}
             <div className="grid grid-cols-2 gap-3">
               <FormField
                 label="Key"

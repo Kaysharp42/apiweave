@@ -350,7 +350,10 @@ function NodeEditor({
             <Tooltip content="Number of assertion rules configured for this node.">
               <Badge variant="secondary" size="sm">
                 <CheckCircle2 className="h-3 w-3" />
-                {assertionConfig.assertions?.length ?? 0} rules
+                {assertionConfig.assertions?.length ?? 0}{" "}
+                {(assertionConfig.assertions?.length ?? 0) === 1
+                  ? "rule"
+                  : "rules"}
               </Badge>
             </Tooltip>
           )}

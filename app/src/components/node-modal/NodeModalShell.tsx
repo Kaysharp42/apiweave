@@ -107,11 +107,15 @@ export function NodeModalShell({
       </NodeModalRequestBar>
 
       <div className="flex min-h-0 flex-1 flex-col">
-        <NodeModalVerticalTabs
-          tabs={tabs}
-          activeTab={activeTab}
-          onTabChange={onTabChange}
-        />
+        {/* A node type with no tabs gets no band: an empty strip is chrome
+            with nothing in it. */}
+        {tabs.length > 0 && (
+          <NodeModalVerticalTabs
+            tabs={tabs}
+            activeTab={activeTab}
+            onTabChange={onTabChange}
+          />
+        )}
         <div className="relative min-h-0 min-w-0 flex-1 bg-surface">
           <Allotment className="h-full">
             <Allotment.Pane

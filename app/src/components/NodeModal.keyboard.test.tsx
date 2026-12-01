@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { NodeModal } from "./NodeModal";
 import type { NodeModalNode } from "../types/NodeModalNode";
 import type { NodeStep } from "../types/NodeStep";
@@ -65,15 +71,23 @@ const steppedTo = (onStep: ReturnType<typeof vi.fn>) =>
   (onStep.mock.calls.at(-1)?.[1] as NodeStep | undefined)?.nodeId;
 
 describe("NodeModal steps to the neighbouring nodes", () => {
+  test("a node type with no tabs gets no tab band", () => {
+    renderModal();
+
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByLabelText("Node name")).toBeVisible();
+  });
+
   test("reads as a direction, names where it goes, and disables one with nowhere to go", () => {
     renderModal({ next: [step("login")] });
 
     // Node names repeat ("Click", "Click"), so the visible text is the direction.
-    expect(screen.getByRole("button", { name: "Next node: LOGIN" })).toHaveTextContent(/^Next$/);
-    expect(screen.getByRole("button", { name: "Previous node" })).toHaveAttribute(
-      "title",
-      "Start of the workflow",
-    );
+    expect(
+      screen.getByRole("button", { name: "Next node: LOGIN" }),
+    ).toHaveTextContent(/^Next$/);
+    expect(
+      screen.getByRole("button", { name: "Previous node" }),
+    ).toHaveAttribute("title", "Start of the workflow");
   });
 
   test("a bare arrow in the name field moves the caret; Alt+arrow steps, applying the draft first", () => {
@@ -100,7 +114,9 @@ describe("NodeModal steps to the neighbouring nodes", () => {
 
     fireEvent.keyDown(document.body, { key: "ArrowRight" });
     expect(onStep).not.toHaveBeenCalled();
-    const items = within(screen.getByRole("menu", { name: "Next node" })).getAllByRole("menuitem");
+    const items = within(
+      screen.getByRole("menu", { name: "Next node" }),
+    ).getAllByRole("menuitem");
     expect(items.map((item) => item.textContent)).toEqual([
       expect.stringContaining("pass"),
       expect.stringContaining("fail"),
@@ -115,7 +131,9 @@ describe("NodeModal steps to the neighbouring nodes", () => {
       next: [step("ok", { handle: "pass" }), step("bad", { handle: "fail" })],
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /choose one of 2 branches/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /choose one of 2 branches/ }),
+    );
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
@@ -126,10 +144,16 @@ describe("NodeModal steps to the neighbouring nodes", () => {
   });
 
   test("opened by a step, focus is on that step's button so the bare arrow keeps working", async () => {
-    renderModal({ previous: [step("a")], next: [step("c")], arrivedBy: "next" });
+    renderModal({
+      previous: [step("a")],
+      next: [step("c")],
+      arrivedBy: "next",
+    });
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Next node: C" })).toHaveFocus(),
+      expect(
+        screen.getByRole("button", { name: "Next node: C" }),
+      ).toHaveFocus(),
     );
   });
 
@@ -155,20 +179,33 @@ describe("NodeModal steps to the neighbouring nodes", () => {
       type: "end",
       data: { label: "Finish", config: {} },
     };
-    rerender(<NodeModal {...props} node={end} steps={{ ...props.steps, arrivedBy: "next" }} />);
+    rerender(
+      <NodeModal
+        {...props}
+        node={end}
+        steps={{ ...props.steps, arrivedBy: "next" }}
+      />,
+    );
 
     // The layout outlives the step: rebuilding it lays the split out a frame
     // late, drawing the response pane over the form.
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(screen.getByRole("button", { name: "Save" })).toBe(saveButton);
-    expect(screen.getByRole("button", { name: "Show response" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Show response" }),
+    ).toBeInTheDocument();
     expect(screen.getByLabelText("Node name")).toHaveValue("Finish");
 
     // The draft is the new node's: a rename applies to it alone.
-    fireEvent.change(screen.getByLabelText("Node name"), { target: { value: "Done" } });
+    fireEvent.change(screen.getByLabelText("Node name"), {
+      target: { value: "Done" },
+    });
     fireEvent.click(saveButton);
     expect(props.onSave).toHaveBeenCalledTimes(1);
-    expect(props.onSave.mock.calls[0]?.[0]).toMatchObject({ id: "end-1", data: { label: "Done" } });
+    expect(props.onSave.mock.calls[0]?.[0]).toMatchObject({
+      id: "end-1",
+      data: { label: "Done" },
+    });
   });
 
   test("a merge offers each input to step back to", () => {

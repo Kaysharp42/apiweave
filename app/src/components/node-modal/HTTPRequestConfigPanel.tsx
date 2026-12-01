@@ -474,7 +474,10 @@ function ExtractorRow({
   );
 }
 
-const DEFAULT_RETRY: NodeModalHttpRetryConfig = { maxAttempts: 5, intervalMs: 2000 };
+const DEFAULT_RETRY: NodeModalHttpRetryConfig = {
+  maxAttempts: 5,
+  intervalMs: 2000,
+};
 
 const CONTRACT_OPTIONS: SelectOption[] = [
   { label: "Default (fail for imported endpoints)", value: "default" },
@@ -562,7 +565,7 @@ function ResponseSchemaSettings({
               variant="ghost"
               intent="error"
               size="xs"
-              aria-label={`Stop checking the status ${key} schema`}
+              aria-label={`Remove status ${key} schema`}
               onClick={() => remove(key)}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -607,7 +610,10 @@ function RetrySettings({
       {retry && (
         <div className="space-y-4 px-4 pt-1 pb-3">
           <div className="grid gap-4 md:grid-cols-2">
-            <FormField label="Max attempts" hint="Every request counts, the first included. 1 to 100.">
+            <FormField
+              label="Max attempts"
+              hint="Every request counts, the first included. 1 to 100."
+            >
               <Input
                 type="number"
                 min={1}
@@ -618,7 +624,10 @@ function RetrySettings({
                 }
               />
             </FormField>
-            <FormField label="Interval" hint="Milliseconds to wait between attempts.">
+            <FormField
+              label="Interval"
+              hint="Milliseconds to wait between attempts."
+            >
               <Input
                 type="number"
                 min={0}
@@ -628,7 +637,10 @@ function RetrySettings({
                 }
               />
             </FormField>
-            <FormField label="Backoff" hint="Exponential doubles the wait after each attempt.">
+            <FormField
+              label="Backoff"
+              hint="Exponential doubles the wait after each attempt."
+            >
               <Segmented
                 ariaLabel="Backoff"
                 options={[
@@ -640,7 +652,10 @@ function RetrySettings({
               />
             </FormField>
             {exponential && (
-              <FormField label="Max interval" hint="Milliseconds; the longest a single wait may grow to.">
+              <FormField
+                label="Max interval"
+                hint="Milliseconds; the longest a single wait may grow to."
+              >
                 <Input
                   type="number"
                   min={1}
@@ -953,7 +968,9 @@ export function HTTPRequestConfigPanel({
             jsonrpc={draftConfig.jsonrpc}
             allowRpcError={draftConfig.allowRpcError ?? false}
             onChange={(jsonrpc) => updateConfig({ jsonrpc })}
-            onAllowRpcErrorChange={(allowRpcError) => updateConfig({ allowRpcError })}
+            onAllowRpcErrorChange={(allowRpcError) =>
+              updateConfig({ allowRpcError })
+            }
           />
         )}
 
@@ -1033,7 +1050,9 @@ export function HTTPRequestConfigPanel({
                     max={300}
                     value={draftConfig.timeout ?? 30}
                     onChange={(event) =>
-                      updateConfig({ timeout: Number(event.target.value) || 30 })
+                      updateConfig({
+                        timeout: Number(event.target.value) || 30,
+                      })
                     }
                   />
                 </div>
@@ -1251,6 +1270,7 @@ function FormDataRows({
               onCheckedChange={(checked) =>
                 updateEntry(index, { type: checked ? "file" : "text" })
               }
+              aria-label={`Value type, row ${index + 1}`}
               checkedIcon={<File className="h-3 w-3" />}
               uncheckedIcon={<Type className="h-3 w-3" />}
               checkedLabel="File"

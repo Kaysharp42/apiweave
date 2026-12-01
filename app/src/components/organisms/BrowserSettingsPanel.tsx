@@ -11,7 +11,10 @@ import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
 import type { SelectOption } from "../../types";
 
-const CHANNELS: readonly { readonly value: BrowserChannel; readonly label: string }[] = [
+const CHANNELS: readonly {
+  readonly value: BrowserChannel;
+  readonly label: string;
+}[] = [
   { value: "chrome", label: "Google Chrome" },
   { value: "msedge", label: "Microsoft Edge" },
   { value: "chromium", label: "Playwright Chromium" },
@@ -34,11 +37,15 @@ function message(cause: unknown): string {
 export function BrowserSettingsPanel() {
   const [settings, setSettings] = useState<BrowserSettings | null>(null);
   // Null while the check runs: it starts each browser once, which takes a moment.
-  const [installed, setInstalled] = useState<readonly BrowserChannel[] | null>(null);
+  const [installed, setInstalled] = useState<readonly BrowserChannel[] | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    void browser.getSettings().then(setSettings, (cause: unknown) => setError(message(cause)));
+    void browser
+      .getSettings()
+      .then(setSettings, (cause: unknown) => setError(message(cause)));
     void browser.listInstalled().then(setInstalled, () => setInstalled([]));
   }, []);
 
@@ -123,7 +130,7 @@ export function BrowserSettingsPanel() {
                     : { ...settings, channel },
                 );
               }}
-              containerClass="w-64"
+              containerClass="w-96"
             />
           }
         />

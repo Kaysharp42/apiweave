@@ -6,12 +6,7 @@ import type { ApiResponse, NodeResultMetadata } from "../../types";
 import { ResponseInspector } from "./ResponseInspector";
 
 type ResponseInspectorTab =
-  | "tree"
-  | "raw"
-  | "headers"
-  | "cookies"
-  | "preview"
-  | "timing";
+  "tree" | "raw" | "headers" | "cookies" | "preview" | "timing";
 
 const TAB_LABELS: Record<ResponseInspectorTab, string> = {
   tree: "Tree",
@@ -155,6 +150,8 @@ test("ResponseInspector preview tab renders HTML in a sandboxed iframe", () => {
   assertIncludes(markup, 'sandbox=""');
   assertIncludes(markup, "srcdoc=");
   assertIncludes(markup, 'srcdoc="<main><h1>Preview</h1>');
+  // The iframe sits in a well, so it has an edge on the raised card.
+  assertIncludes(markup, "rounded-(--aw-radius-md) bg-well p-1 shadow-inset");
 });
 
 test("ResponseInspector timing tab displays metadata timing and response size accurately", () => {
@@ -271,6 +268,30 @@ test("ResponseInspector renders error status contract in summary bar", () => {
 
   assertIncludes(markup, ">503<");
   assertIncludes(markup, "application/json");
+});
+
+test("ResponseInspector colours the status badge by status class", () => {
+  const classes: readonly (readonly [number, string])[] = [
+    [200, "text-status-success"],
+    [302, "text-text-secondary"],
+    [404, "text-status-warning"],
+    [500, "text-status-error"],
+  ];
+
+  for (const [status, className] of classes) {
+    const { container, unmount } = render(
+      React.createElement(ResponseInspector, {
+        response: createResponse({ status }),
+      }),
+    );
+    const badge = within(container).getByText(String(status)).closest("span");
+    assert.ok(badge !== null, `no badge rendered for ${status}`);
+    assert.ok(
+      badge.className.includes(className),
+      `${status} should be ${className}, got ${badge.className}`,
+    );
+    unmount();
+  }
 });
 
 test("ResponseInspector renders the default tree without runtime errors", () => {

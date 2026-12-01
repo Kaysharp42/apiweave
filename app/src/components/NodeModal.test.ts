@@ -252,7 +252,7 @@ test("NodeModal uses Modal molecule with focus trapping", () => {
 });
 
 test("NodeModal uses CSS variable tokens for colors", () => {
-  assert.match(httpRequestOutputSource, /statusVariant\(statusCode\)/);
+  assert.match(httpRequestOutputSource, /httpStatusVariant\(statusCode\)/);
   // Status hues come through the theme utilities, which read --aw-status-*.
   assert.match(badgeSource, /text-status-info/);
 });
