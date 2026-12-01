@@ -104,6 +104,20 @@ describe("McpSetupPanel connect your agents", () => {
 });
 
 describe("McpSetupPanel client configs", () => {
+  it("shows the server address and token state, and confirms before replacing the token", async () => {
+    installBridge([]);
+    render(<McpSetupPanel />);
+
+    expect(await screen.findByText("http://127.0.0.1:47271/mcp")).toBeTruthy();
+    expect(screen.getByText("Set · stored in your user data folder")).toBeTruthy();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Regenerate token…" }),
+    );
+
+    expect(await screen.findByText("Regenerate the MCP token?")).toBeTruthy();
+  });
+
   it("recommends the launcher, with no token in it, and says it needs Node.js", async () => {
     installBridge([]);
     render(<McpSetupPanel />);
@@ -154,13 +168,11 @@ describe("McpSetupPanel agent approvals", () => {
     });
   });
 
-  it("stays out of the way when nothing has been remembered", async () => {
+  it("says when nothing has been remembered", async () => {
     installBridge([]);
     render(<McpSetupPanel />);
 
-    await waitFor(() => {
-      expect(screen.queryByText(/Remembered approvals/i)).toBeNull();
-    });
+    expect(await screen.findByText("No remembered approvals.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /revoke/i })).toBeNull();
   });
 });

@@ -8,6 +8,9 @@ import type { GitAccountRowProps } from "../../types";
  * repositories, and anything wrong with its sign-in. An account a workspace
  * uses that no tool lists any more reads as not signed in rather than
  * vanishing, so the binding is never silently lost from view.
+ *
+ * The settings page places it in a `ListRow`-compatible list item; the
+ * sidebar's accounts menu places it in a plain one.
  */
 export function GitAccountRow({ account, current = false, detail }: GitAccountRowProps) {
   const listed = "problem" in account ? account : null;
@@ -21,20 +24,20 @@ export function GitAccountRow({ account, current = false, detail }: GitAccountRo
   const problem = listed === null ? `${tool} is not signed in as ${account.login} any more` : listed.problem;
 
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex min-w-0 flex-1 items-start gap-3">
       <GitAvatar account={account} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="min-w-0 max-w-full truncate text-body font-medium text-text-primary dark:text-text-primary-dark">
+          <span className="min-w-0 max-w-full truncate text-body font-medium text-text-primary">
             {account.login}
           </span>
           {current && (
-            <Badge variant="primary" size="xs">
+            <Badge variant="secondary" size="xs">
               This workspace
             </Badge>
           )}
         </div>
-        <p className="text-xs text-text-secondary dark:text-text-secondary-dark">{facts.join(" · ")}</p>
+        <p className="text-xs text-text-secondary">{facts.join(" · ")}</p>
         {problem !== null && <p className="text-xs text-status-warning">{problem}</p>}
         {detail}
       </div>

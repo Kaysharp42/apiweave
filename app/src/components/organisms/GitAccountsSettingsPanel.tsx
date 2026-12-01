@@ -4,8 +4,11 @@ import type { GitProvider } from "@shared/types/GitProvider";
 import { Button } from "../atoms/Button";
 import { Spinner } from "../atoms/Spinner";
 import { Card } from "../molecules/Card";
+import { EmptyState } from "../molecules/EmptyState";
 import { GitAccountRow } from "../molecules/GitAccountRow";
 import { GitCliState } from "../molecules/GitCliState";
+import { Notice } from "../molecules/Notice";
+import { RowList } from "../molecules/RowList";
 import { GitSignInDialog } from "./GitSignInDialog";
 import { useGitAccounts } from "../../hooks/useGitAccounts";
 import { useGitAccountWorkspaces } from "../../hooks/useGitAccountWorkspaces";
@@ -23,60 +26,102 @@ function GitHostCliCard({
   groups,
   usedBy,
   onSignIn,
+  loading = false,
+  onRefresh,
+  refreshing = false,
 }: GitHostCliCardProps) {
   const tool = GIT_PROVIDERS[provider];
   const accounts = groups.flatMap((group) => group.accounts);
+  const problem = cli !== undefined && !cli.missing ? cli.problem : null;
+
   return (
     <Card
       title={tool.cliName}
+      description={cli === undefined ? undefined : <GitCliState cli={cli} />}
       headerActions={
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={cli?.missing !== false}
-          onClick={onSignIn}
-        >
-          Sign in…
-        </Button>
+        <>
+          {onRefresh !== undefined && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+              loading={refreshing}
+              disabled={refreshing}
+              onClick={onRefresh}
+            >
+              Refresh
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={cli?.missing !== false}
+            onClick={onSignIn}
+          >
+            Sign in…
+          </Button>
+        </>
       }
+      flush
     >
-      <div className="space-y-3">
-        <GitCliState cli={cli} />
-        {cli !== undefined && !cli.missing && cli.problem !== null && (
-          <p className="text-xs text-status-warning">{cli.problem}</p>
-        )}
-        {provider === "gitlab" && (
-          <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
-            glab keeps one account per host. Signing in to a host it already has
-            replaces that account, so a second GitLab account needs a different
-            host.
-          </p>
-        )}
-        {cli !== undefined && !cli.missing && accounts.length === 0 && (
-          <p className="text-body text-text-secondary dark:text-text-secondary-dark">
-            No {tool.name} account is signed in.
-          </p>
-        )}
-        <ul className="space-y-3">
-          {accounts.map((account) => {
-            const names = usedBy.get(gitAccountKey(account)) ?? [];
-            return (
-              <li key={gitAccountKey(account)}>
-                <GitAccountRow
-                  account={account}
-                  detail={
-                    <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
-                      {names.length === 0
-                        ? "No workspace uses this account."
-                        : `Used by ${names.join(", ")}.`}
-                    </p>
-                  }
+      {loading ? (
+        <div
+          className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary"
+          aria-busy="true"
+        >
+          <Spinner size="sm" />
+          Checking your GitHub and GitLab sign-ins…
+        </div>
+      ) : (
+        <div className="space-y-3 pt-2">
+          {provider === "gitlab" && (
+            <p className="px-4 text-xs text-text-secondary">
+              glab keeps one account per host. Signing in to a host it already
+              has replaces that account, so a second GitLab account needs a
+              different host.
+            </p>
+          )}
+
+          {problem !== null && (
+            <div className="px-4">
+              <Notice tone="warning">{problem}</Notice>
+            </div>
+          )}
+
+          <RowList
+            empty={
+              cli !== undefined && !cli.missing ? (
+                <EmptyState
+                  className="py-6"
+                  title={`No ${tool.name} account is signed in.`}
+                  description={`Sign in to sync a workspace with ${tool.name}.`}
                 />
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+              ) : undefined
+            }
+          >
+            {accounts.map((account) => {
+              const names = usedBy.get(gitAccountKey(account)) ?? [];
+              return (
+                <li
+                  key={gitAccountKey(account)}
+                  className="flex min-h-11 items-start gap-3 px-4 py-2.5 hover:bg-surface-hover"
+                >
+                  <GitAccountRow
+                    account={account}
+                    detail={
+                      <p className="text-xs text-text-secondary">
+                        {names.length === 0
+                          ? "No workspace uses this account."
+                          : `Used by ${names.join(", ")}.`}
+                      </p>
+                    }
+                  />
+                </li>
+              );
+            })}
+          </RowList>
+        </div>
+      )}
     </Card>
   );
 }
@@ -95,58 +140,43 @@ export function GitAccountsSettingsPanel() {
 
   if (!available) {
     return (
-      <p className="text-xs text-status-warning">
+      <Notice tone="warning">
         Git accounts are only available in the desktop app.
-      </p>
+      </Notice>
     );
   }
 
   const groups = groupGitAccountsByHost(accounts);
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-4">
-        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
-          APIWeave signs in to GitHub and GitLab with their own command-line
-          tools, which keep your tokens in the system keychain. A workspace
-          connected to a repository on github.com or a GitLab host can sync as
-          any of these accounts.
-        </p>
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-          loading={loading}
-          disabled={loading}
-          onClick={reload}
-        >
-          Refresh
-        </Button>
-      </div>
-      <div aria-live="polite" aria-busy={loading} className="space-y-4">
-        {!loaded ? (
-          <div className="flex items-center gap-2 text-body text-text-secondary dark:text-text-secondary-dark">
-            <Spinner size="sm" />
-            Checking your GitHub and GitLab sign-ins…
-          </div>
-        ) : (
-          (["github", "gitlab"] as const).map((provider) => (
-            <GitHostCliCard
-              key={provider}
-              provider={provider}
-              cli={clis.find((cli) => cli.provider === provider)}
-              groups={groups.filter((group) => group.provider === provider)}
-              usedBy={usedBy}
-              onSignIn={() => setSigningIn(provider)}
-            />
-          ))
-        )}
-      </div>
-      {/* An alert of its own, outside the live region above, so it is announced once. */}
+      <p className="max-w-[64ch] text-body text-text-secondary">
+        APIWeave signs in to GitHub and GitLab with their own command-line
+        tools, which keep your tokens in the system keychain. A workspace
+        connected to a repository on github.com or a GitLab host can sync as
+        any of these accounts.
+      </p>
+
+      {/* An alert of its own, before the cards: a list that could not be read at all. */}
       {failure !== null && (
-        <p role="alert" className="text-xs text-status-error">
+        <Notice tone="error">
           Your gh and glab accounts could not be listed: {failure}
-        </p>
+        </Notice>
       )}
+
+      {(["github", "gitlab"] as const).map((provider) => (
+        <GitHostCliCard
+          key={provider}
+          provider={provider}
+          cli={clis.find((cli) => cli.provider === provider)}
+          groups={groups.filter((group) => group.provider === provider)}
+          usedBy={usedBy}
+          onSignIn={() => setSigningIn(provider)}
+          loading={!loaded}
+          onRefresh={provider === "github" ? reload : undefined}
+          refreshing={provider === "github" ? loading : false}
+        />
+      ))}
+
       {signingIn !== null && (
         <GitSignInDialog
           isOpen

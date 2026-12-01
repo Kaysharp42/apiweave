@@ -14,15 +14,20 @@ import type {
   AgentPromptMode,
 } from "@shared/types/AgentDefinition";
 import type { AgentRosterEntry } from "@shared/types/AgentsBridge";
+import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { Input } from "../atoms/Input";
 import { Select } from "../atoms/Select";
 import { IconButton } from "../atoms/IconButton";
 import { Spinner } from "../atoms/Spinner";
 import { TextArea } from "../atoms/TextArea";
+import { Card } from "../molecules/Card";
 import { EmptyState } from "../molecules/EmptyState";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { FormField } from "../molecules/FormField";
+import { ListRow } from "../molecules/ListRow";
+import { Notice } from "../molecules/Notice";
+import { RowList } from "../molecules/RowList";
 import { StatusBadge } from "../molecules/StatusBadge";
 import { CodeMapCard } from "./CodeMapCard";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
@@ -92,6 +97,8 @@ export function AgentsSettingsPanel() {
   // navigated away from this page still wrote its result — a setState on an
   // unmounted panel, and an error blaming a refresh already walked away from.
   const liveRef = useRef(true);
+  const firstFieldRef = useRef<HTMLInputElement>(null);
+  const nameFieldRef = useRef<HTMLInputElement>(null);
   const rosterChanged = useAgentRosterStore((state) => state.rosterChanged);
 
   useEffect(() => {
@@ -132,6 +139,27 @@ export function AgentsSettingsPanel() {
 
   const available = agents.isAvailable();
   const formOpen = adding || editingKey !== null;
+  const editingEntry =
+    editingKey === null
+      ? null
+      : (roster.find(
+          (entry) => entry.definition.agentKey === editingKey,
+        ) ?? null);
+
+  // Opening the form scrolls its card into view and puts the cursor in its
+  // first field: the form sits below a list that can fill the page, so without
+  // this a click on "Add custom agent" appears to do nothing. While editing a
+  // built-in the key is fixed and disabled, so the display name is first.
+  useEffect(() => {
+    if (!formOpen) return;
+    const field =
+      firstFieldRef.current?.disabled === true
+        ? nameFieldRef.current
+        : firstFieldRef.current;
+    if (field === null) return;
+    field.scrollIntoView?.({ block: "nearest" });
+    field.focus();
+  }, [formOpen, editingKey]);
 
   /**
    * What every committed roster change does afterwards.
@@ -241,79 +269,120 @@ export function AgentsSettingsPanel() {
   const resetsToDefault = deleteTarget !== null && !deleteTarget.isCustom;
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-start justify-between gap-4">
-        <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
-          Launch a coding agent in a project&apos;s folder. APIWeave runs the
-          CLI you already have installed, under your own account — it never
-          proxies or logs you in. Set a project&apos;s folder from Projects, or
-          a workflow&apos;s from the canvas toolbar.
-        </p>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => load(true)}
-          disabled={busy || !available}
-          icon={<RefreshCw className="h-3.5 w-3.5" />}
-        >
-          Refresh
-        </Button>
-      </div>
+    <div className="space-y-4">
+      <p className="max-w-[64ch] text-body text-text-secondary">
+        Launch a coding agent in a project&apos;s folder. APIWeave runs the CLI
+        you already have installed, under your own account — it never proxies
+        or logs you in. Set a project&apos;s folder from Projects, or a
+        workflow&apos;s from the canvas toolbar.
+      </p>
 
       <CodeMapCard />
 
-      {!available && (
-        <p className="text-xs text-status-warning">
-          Agents are only available in the desktop app.
-        </p>
-      )}
+      <Card
+        title="Agents"
+        headerActions={
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => load(true)}
+            disabled={busy || !available}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
+          >
+            Refresh
+          </Button>
+        }
+        footer={
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={openAdd}
+            disabled={!available || busy || formOpen}
+            icon={<Plus className="h-3.5 w-3.5" />}
+          >
+            Add custom agent
+          </Button>
+        }
+        flush
+      >
+        {!available && (
+          <div className="px-4 pt-1 pb-3">
+            <Notice tone="warning">
+              Agents are only available in the desktop app.
+            </Notice>
+          </div>
+        )}
 
-      {error !== null && (
-        <p className="text-xs text-status-error" role="alert">
-          {error}
-        </p>
-      )}
+        {error !== null && (
+          <div className="px-4 pt-1 pb-3">
+            <Notice tone="error">{error}</Notice>
+          </div>
+        )}
 
-      {/*
+        {/*
           Three states, not two. The first open has no roster and a probe in
           flight — every built-in agent is being looked for on PATH, which is
-          slow enough to see — and the earlier version rendered an empty `<ul>`
-          for it: a blank panel that looks like a broken modal rather than a
-          loading one. The spinner is only for that first fetch; a Refresh over
-          an existing list keeps the list on screen, because replacing rows the
-          user is reading with a spinner is the worse trade.
+          slow enough to see — and an empty `<ul>` for it is a blank panel that
+          looks like a broken page. The spinner is only for that first fetch; a
+          Refresh over an existing list keeps the list on screen, because
+          replacing rows the user is reading with a spinner is the worse trade.
         */}
-      {available && busy && roster.length === 0 ? (
-        <div className="flex justify-center py-8">
-          <Spinner />
-        </div>
-      ) : available && roster.length === 0 && !busy ? (
-        <EmptyState
-          title="No agents configured"
-          description="Install a supported CLI, or add your own command below."
-        />
-      ) : (
-        <ul className="space-y-1">
-          {roster.map((entry) => (
-            <AgentRow
-              key={entry.definition.agentKey}
-              entry={entry}
-              busy={busy}
-              onSetDefault={onSetDefault}
-              onEdit={openEdit}
-              onDelete={setDeleteTarget}
-            />
-          ))}
-        </ul>
-      )}
+        {available && busy && roster.length === 0 ? (
+          <div
+            className="flex items-center gap-2 px-4 py-3 text-xs text-text-secondary"
+            aria-busy="true"
+          >
+            <Spinner size="sm" />
+            Checking which agents are installed…
+          </div>
+        ) : available && roster.length === 0 && !busy ? (
+          <EmptyState
+            className="py-6"
+            title="No agents configured"
+            description="Install a supported CLI, or add your own command below."
+          />
+        ) : roster.length > 0 ? (
+          <RowList ariaLabel="Agents">
+            {roster.map((entry) => (
+              <AgentRow
+                key={entry.definition.agentKey}
+                entry={entry}
+                busy={busy}
+                onSetDefault={onSetDefault}
+                onEdit={openEdit}
+                onDelete={setDeleteTarget}
+              />
+            ))}
+          </RowList>
+        ) : null}
+      </Card>
 
-      <div className="border-t border-border pt-4 dark:border-border-dark">
-        {formOpen ? (
+      {formOpen && (
+        <Card
+          title={
+            editingKey === null
+              ? "Add custom agent"
+              : `Edit ${editingEntry?.definition.name ?? "agent"}`
+          }
+          footer={
+            <>
+              <Button variant="ghost" size="sm" onClick={closeForm}>
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={submit}
+                disabled={!canSubmit || busy}
+              >
+                {editingKey === null ? "Add agent" : "Save agent"}
+              </Button>
+            </>
+          }
+        >
           <div className="space-y-3">
             {formError !== null && (
-              <p className="text-xs text-status-error" role="alert">
-                {formError}
-              </p>
+              <Notice tone="error">{formError}</Notice>
             )}
             <div className="grid grid-cols-2 gap-3">
               <FormField
@@ -322,6 +391,7 @@ export function AgentsSettingsPanel() {
                 required
               >
                 <Input
+                  ref={firstFieldRef}
                   value={draft.agentKey}
                   onChange={(event) =>
                     setDraft({ ...draft, agentKey: event.target.value })
@@ -332,6 +402,7 @@ export function AgentsSettingsPanel() {
               </FormField>
               <FormField label="Display name" required>
                 <Input
+                  ref={nameFieldRef}
                   value={draft.name}
                   onChange={(event) =>
                     setDraft({ ...draft, name: event.target.value })
@@ -379,7 +450,6 @@ export function AgentsSettingsPanel() {
                         .value as AgentDraft["promptMode"],
                     })
                   }
-                  aria-label="Prompt mode"
                 >
                   <option value="none">Not supported</option>
                   <option value="argv">As positional argument</option>
@@ -438,32 +508,9 @@ export function AgentsSettingsPanel() {
                 rows={3}
               />
             </FormField>
-            <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" onClick={closeForm}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={submit}
-                disabled={!canSubmit || busy}
-              >
-                {editingKey === null ? "Add agent" : "Save agent"}
-              </Button>
-            </div>
           </div>
-        ) : (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={openAdd}
-            disabled={!available}
-            icon={<Plus className="h-3.5 w-3.5" />}
-          >
-            Add custom agent
-          </Button>
-        )}
-      </div>
+        </Card>
+      )}
 
       {/*
         One dialog, two questions, because the same control removes the same
@@ -509,111 +556,108 @@ function AgentRow({
   const installUrl = entry.definition.installUrl;
   const detail = entry.availability.detail ?? entry.definition.detectCmd;
   return (
-    <li className="flex items-center gap-3 rounded-sm border border-border px-3 py-2 dark:border-border-dark">
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-body font-medium text-text-primary dark:text-text-primary-dark">
-            {entry.definition.name}
-          </span>
-          {entry.isDefault && (
-            <span className="text-2xs font-semibold text-primary dark:text-primary-light">
-              Default
-            </span>
-          )}
-        </div>
-        {/*
-          The failure text goes on screen verbatim. An agent that resolves on
-          PATH and then refuses to run is otherwise indistinguishable from one
-          that works, and the reason is always in its own error message.
+    <ListRow
+      title={entry.definition.name}
+      badges={
+        entry.isDefault ? (
+          <Badge variant="secondary" size="xs">
+            Default
+          </Badge>
+        ) : undefined
+      }
+      /*
+        The failure text goes on screen verbatim. An agent that resolves on
+        PATH and then refuses to run is otherwise indistinguishable from one
+        that works, and the reason is always in its own error message.
 
-          Which is why `broken` is the one state that must not be truncated:
-          the healthy details are short and interchangeable ("1.18.18",
-          "installed"), but a failure names a path and a cause, and clipping it
-          at one line leaves exactly the actionable half off screen. Measured:
-          the Windows loader refusing a stub `opencode.exe` reads "This version
-          of <200 chars of path> is not compatible with…" — everything past the
-          ellipsis is the part that says what to do.
-        */}
-        <p
-          title={detail}
-          className={`mt-0.5 text-xs text-text-secondary dark:text-text-secondary-dark ${
-            entry.availability.state === "broken" ? "wrap-break-word" : "truncate"
-          }`}
-        >
-          {detail}
-        </p>
-      </div>
-      <StatusBadge status={badge.status} label={badge.label} size="xs" />
-      {entry.availability.state === "not-found" &&
-        installUrl !== null &&
-        installUrl !== undefined && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => openInstallUrl(installUrl)}
-            icon={<ExternalLink className="h-3.5 w-3.5" />}
-          >
-            Install
-          </Button>
-        )}
-      {!entry.isDefault && entry.availability.state === "ready" && (
-        <IconButton
-          tooltip="Make default"
-          aria-label={`Make ${entry.definition.name} the default agent`}
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => onSetDefault(entry.definition.agentKey)}
-        >
-          <Star className="h-3.5 w-3.5" />
-        </IconButton>
-      )}
-      {/*
-        Every row is editable, built-ins included. A stored row under a built-in
-        key is an *override* — the service replaces the shipped definition with
-        it — and it is the only way to point the roster at a `claude` that lives
-        behind a wrapper script, or at a binary the CLI's installer put
-        somewhere PATH cannot see. The key stays fixed while editing, so an edit
-        can never fork a built-in into a second agent claiming its identity.
-      */}
-      <IconButton
-        tooltip="Edit"
-        aria-label={`Edit ${entry.definition.name}`}
-        size="sm"
-        variant="ghost"
-        disabled={busy}
-        onClick={() => onEdit(entry)}
-      >
-        <Pencil className="h-3.5 w-3.5" />
-      </IconButton>
-      {/*
-        The same stored row, removed — which means two different things and so
-        reads as two different controls. For a custom agent it is the agent;
-        for an overridden built-in it is only the user's edit, and dropping it
-        uncovers the definition APIWeave ships. A built-in with no override has
-        nothing to offer here at all.
-      */}
-      {(entry.isCustom || entry.isOverridden) && (
-        <IconButton
-          tooltip={entry.isCustom ? "Remove" : "Reset to default"}
-          aria-label={
-            entry.isCustom
-              ? `Remove ${entry.definition.name}`
-              : `Reset ${entry.definition.name} to its default settings`
-          }
-          size="sm"
-          variant={entry.isCustom ? "error" : "ghost"}
-          disabled={busy}
-          onClick={() => onDelete(entry)}
-        >
-          {entry.isCustom ? (
-            <Trash2 className="h-3.5 w-3.5" />
-          ) : (
-            <RotateCcw className="h-3.5 w-3.5" />
+        Which is why `broken` is the one state that must not be truncated:
+        the healthy details are short and interchangeable ("1.18.18",
+        "installed"), but a failure names a path and a cause, and clipping it
+        at one line leaves exactly the actionable half off screen. Measured:
+        the Windows loader refusing a stub `opencode.exe` reads "This version
+        of <200 chars of path> is not compatible with…" — everything past the
+        ellipsis is the part that says what to do.
+      */
+      meta={<span title={detail}>{detail}</span>}
+      metaWrap={entry.availability.state === "broken"}
+      trailing={
+        <StatusBadge status={badge.status} label={badge.label} size="xs" />
+      }
+      actions={
+        <>
+          {entry.availability.state === "not-found" &&
+            installUrl !== null &&
+            installUrl !== undefined && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => openInstallUrl(installUrl)}
+                icon={<ExternalLink className="h-3.5 w-3.5" />}
+              >
+                Install
+              </Button>
+            )}
+          {!entry.isDefault && entry.availability.state === "ready" && (
+            <IconButton
+              tooltip="Make default"
+              aria-label={`Make ${entry.definition.name} the default agent`}
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => onSetDefault(entry.definition.agentKey)}
+            >
+              <Star className="h-3.5 w-3.5" />
+            </IconButton>
           )}
-        </IconButton>
-      )}
-    </li>
+          {/*
+            Every row is editable, built-ins included. A stored row under a
+            built-in key is an *override* — the service replaces the shipped
+            definition with it — and it is the only way to point the roster at a
+            `claude` that lives behind a wrapper script, or at a binary the
+            CLI's installer put somewhere PATH cannot see. The key stays fixed
+            while editing, so an edit can never fork a built-in into a second
+            agent claiming its identity.
+          */}
+          <IconButton
+            tooltip="Edit"
+            aria-label={`Edit ${entry.definition.name}`}
+            size="sm"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => onEdit(entry)}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </IconButton>
+          {/*
+            The same stored row, removed — which means two different things and
+            so reads as two different controls. For a custom agent it is the
+            agent; for an overridden built-in it is only the user's edit, and
+            dropping it uncovers the definition APIWeave ships. A built-in with
+            no override has nothing to offer here at all.
+          */}
+          {(entry.isCustom || entry.isOverridden) && (
+            <IconButton
+              tooltip={entry.isCustom ? "Remove" : "Reset to default"}
+              aria-label={
+                entry.isCustom
+                  ? `Remove ${entry.definition.name}`
+                  : `Reset ${entry.definition.name} to its default settings`
+              }
+              size="sm"
+              variant={entry.isCustom ? "error" : "ghost"}
+              disabled={busy}
+              onClick={() => onDelete(entry)}
+            >
+              {entry.isCustom ? (
+                <Trash2 className="h-3.5 w-3.5" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5" />
+              )}
+            </IconButton>
+          )}
+        </>
+      }
+    />
   );
 }
 

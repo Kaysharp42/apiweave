@@ -187,6 +187,22 @@ describe("AgentsSettingsPanel", () => {
   });
 
   /**
+   * The form sits below a list that can fill the page, so a click on "Add
+   * custom agent" has to bring the form to the reader rather than leave them
+   * looking at the list.
+   */
+  it("focuses the first field when the form opens", async () => {
+    render(<AgentsSettingsPanel />);
+    await screen.findByText("Mine");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add custom agent" }),
+    );
+
+    expect(field("Key")).toHaveFocus();
+  });
+
+  /**
    * The clipping was CSS-only, so the text node was always complete and any
    * `getByText` assertion passed while the user still saw an ellipsis. The
    * class is the thing that regressed and the only thing worth asserting.
