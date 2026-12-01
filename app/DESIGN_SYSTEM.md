@@ -152,6 +152,11 @@ utilities read `--color-success`/`-info`/`-warning`/`-error`) are pointed at the
 `base.css`, so a checked box is the theme's accent rather than the dark base's
 green.
 
+In every dark-family theme `--aw-surface-float-rgb` equals the overlay step,
+which is lighter than the panel. Catppuccin's panel (mantle) is darker than its
+page, so a mantle float over the sidebar has nothing but its shadow to set it
+apart; `theme-contrast.test.ts` fails if a float falls back to the panel.
+
 ### Theme Switching
 
 `App.tsx` (and the pre-paint script in `index.html`) manage three attributes on

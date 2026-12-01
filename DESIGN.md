@@ -181,6 +181,11 @@ Seven themes, chosen from Settings > Canvas or the sidebar footer's theme menu:
   per-theme amounts are recorded in `base.css`. OLED and Mono use the neutral
   `#eeeeee` / `#f1f1f3` accent their spec calls for, with a dimmer neutral for
   the canvas selection ink so the accent is never the selection colour.
+- In Catppuccin the panel (mantle) is darker than the page (base), so the
+  float is the overlay step — the tint above the page, as in Dark — never the
+  mantle, which made a menu over the sidebar the sidebar's own colour. The
+  spec's surface-0 is not used: the accent on its own wash, and Frappé's error,
+  fall under 4.5:1 on it.
 - `AsciiField` watches `data-interface-theme` alongside `class` and
   `data-theme`, so switching between two dark themes replays its sweep in the
   new accent.

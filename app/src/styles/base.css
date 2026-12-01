@@ -378,11 +378,15 @@
  * saturation, until that pair clears the floor; the amounts are noted per
  * theme. `theme-contrast.test.ts` recomputes both pairs for every theme.
  *
- * Surfaces keep the catppuccin grounds: `ink-1` is the page, `solid-1` (the
- * mantle) is the panel and the floating layer — as in light, where the panel
- * and the float are the same white — and the hover step is a small tint above
- * the page. `solid-2` (surface-0) is too light to sit under text at this
- * theme's contrast, so it is not used as a surface.
+ * Surfaces keep the catppuccin grounds: `ink-1` (base) is the page and
+ * `solid-1` (mantle) the panel. The float is the overlay step, a small tint
+ * above the page, exactly as in the dark block: the spec's `solid-2`
+ * (surface-0) is too light to sit under text here — the accent on its own
+ * wash and Frappé's error fall under 4.5:1 on it — and the overlay step is the
+ * lightest ground those pairs still clear in Frappé and Macchiato. A float
+ * must not be the mantle: catppuccin's panel is darker than its page, so a
+ * mantle menu over the sidebar is the sidebar's own colour, held apart by
+ * nothing but its shadow.
  */
 
 /* OLED: true black ground, neutral white accent. `--accent` is #eeeeee, so
@@ -488,7 +492,7 @@
   --aw-surface-raised-rgb: 41 44 60; /* mantle   */
   --aw-surface-overlay-rgb: 54 58 77; /* hover    */
   --aw-surface-sunken-rgb: 35 38 52; /* crust    */
-  --aw-surface-float-rgb: 41 44 60; /* mantle   */
+  --aw-surface-float-rgb: 54 58 77; /* hover    */
 
   --aw-text-primary: #c6d0f5;
   --aw-border-focus: #dfc5f0;
@@ -532,7 +536,7 @@
   --aw-surface-raised-rgb: 30 32 48; /* mantle   */
   --aw-surface-overlay-rgb: 43 46 65; /* hover    */
   --aw-surface-sunken-rgb: 24 25 38; /* crust    */
-  --aw-surface-float-rgb: 30 32 48; /* mantle   */
+  --aw-surface-float-rgb: 43 46 65; /* hover    */
 
   --aw-text-primary: #cad3f5;
   --aw-border-focus: #cdacf7;
@@ -578,7 +582,7 @@
   --aw-surface-raised-rgb: 24 24 37; /* mantle   */
   --aw-surface-overlay-rgb: 37 37 54; /* hover    */
   --aw-surface-sunken-rgb: 17 17 27; /* crust    */
-  --aw-surface-float-rgb: 24 24 37; /* mantle   */
+  --aw-surface-float-rgb: 37 37 54; /* hover    */
 
   --aw-text-primary: #cdd6f4;
   --aw-border-focus: #cba6f7;

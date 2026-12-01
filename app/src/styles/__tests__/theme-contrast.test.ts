@@ -96,6 +96,18 @@ describe("theme contrast", () => {
     }
   });
 
+  it("lifts the float above the panel in every dark-family theme", () => {
+    // A float is opaque and has no border, so over the sidebar only its fill
+    // and its shadow set it apart. Catppuccin once floated on the mantle — the
+    // panel's own colour — and a menu over the sidebar was the sidebar.
+    for (const theme of THEMES) {
+      if (theme === "light") continue;
+      const float = tokenColor("aw-surface-float", theme);
+      const raised = tokenColor("aw-surface-raised", theme);
+      expect(contrast(float, raised), theme).toBeGreaterThan(1.05);
+    }
+  });
+
   it("resolves primary-light through the theme, not a static light-only hex", () => {
     // Every `dark:text-primary-light` / `dark:outline-primary-light` compiles
     // from --color-primary-light. While that was a literal #0f766e it could
