@@ -14,7 +14,7 @@ describe("NavigationStore persistence", () => {
     useNavigationStore.setState({
       collapseNavBar: false,
       selectedNavVal: "workflows",
-      mobileSidebarOpen: false,
+      sidebarOverlayOpen: false,
     });
   });
 
@@ -27,7 +27,7 @@ describe("NavigationStore persistence", () => {
     expect(persisted()?.state).toEqual({ collapseNavBar: true });
 
     useNavigationStore.getState().setNavState("projects");
-    useNavigationStore.getState().setMobileSidebarOpen(true);
+    useNavigationStore.getState().setSidebarOverlayOpen(true);
 
     expect(persisted()?.state).toEqual({ collapseNavBar: true });
   });
@@ -35,7 +35,7 @@ describe("NavigationStore persistence", () => {
   it("does not write a collapse the viewport forced", () => {
     // The auto-rail lives in `useSidebarChrome` and never touches this store;
     // this asserts the contract the hook relies on.
-    useNavigationStore.getState().setMobileSidebarOpen(true);
+    useNavigationStore.getState().setSidebarOverlayOpen(true);
 
     expect(persisted()?.state ?? { collapseNavBar: false }).toEqual({
       collapseNavBar: false,

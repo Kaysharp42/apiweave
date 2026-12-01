@@ -28,6 +28,7 @@ interface RenderOptions {
   readonly entry?: string;
   readonly collapsed?: boolean;
   readonly onToggleCollapsed?: () => void;
+  readonly onRevealSection?: () => void;
   readonly toggleLabel?: string;
 }
 
@@ -39,6 +40,7 @@ function renderNav({
   entry = "/personal/personal/workflows",
   collapsed = false,
   onToggleCollapsed = () => undefined,
+  onRevealSection = () => undefined,
   toggleLabel,
 }: RenderOptions = {}) {
   render(
@@ -52,6 +54,7 @@ function renderNav({
                 <SidebarNav
                   collapsed={collapsed}
                   onToggleCollapsed={onToggleCollapsed}
+                  onRevealSection={onRevealSection}
                   {...(toggleLabel !== undefined && { toggleLabel })}
                 />
                 <LocationProbe />
@@ -70,7 +73,7 @@ describe("SidebarNav settings navigation", () => {
       useNavigationStore.setState({
         selectedNavVal: "workflows",
         collapseNavBar: false,
-        mobileSidebarOpen: false,
+        sidebarOverlayOpen: false,
       }),
     );
     workspaceContext.currentWorkspace = { slug: "personal" };
@@ -142,7 +145,7 @@ describe("SidebarNav active item", () => {
       useNavigationStore.setState({
         selectedNavVal: "workflows",
         collapseNavBar: false,
-        mobileSidebarOpen: false,
+        sidebarOverlayOpen: false,
       }),
     );
   });
@@ -185,14 +188,33 @@ describe("SidebarNav active item", () => {
     expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
   });
 
-  it("reveals the section's sidebar when a section is chosen in the rail", async () => {
+  it("reveals the section's sidebar in the rail without touching the collapse preference", async () => {
     const user = userEvent.setup();
     const onToggleCollapsed = vi.fn();
-    renderNav({ collapsed: true, onToggleCollapsed });
+    const onRevealSection = vi.fn();
+    renderNav({ collapsed: true, onToggleCollapsed, onRevealSection });
 
     await user.click(screen.getByRole("button", { name: "Agents" }));
 
-    expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
+    expect(onRevealSection).toHaveBeenCalledTimes(1);
+    expect(onToggleCollapsed).not.toHaveBeenCalled();
+    // Selecting a section never writes the persisted preference.
+    expect(useNavigationStore.getState().collapseNavBar).toBe(false);
+  });
+
+  it("navigates to Settings in the rail without opening the overlay", async () => {
+    const user = userEvent.setup();
+    const onToggleCollapsed = vi.fn();
+    const onRevealSection = vi.fn();
+    renderNav({ collapsed: true, onToggleCollapsed, onRevealSection });
+
+    await user.click(screen.getByRole("button", { name: "Settings" }));
+
+    expect(screen.getByTestId("location-probe").textContent).toBe(
+      "/personal/personal/settings/environments",
+    );
+    expect(onRevealSection).not.toHaveBeenCalled();
+    expect(onToggleCollapsed).not.toHaveBeenCalled();
   });
 
   it("offers Collapse in the column and a named Expand control in the rail", async () => {
@@ -209,6 +231,7 @@ describe("SidebarNav active item", () => {
                 <SidebarNav
                   collapsed={false}
                   onToggleCollapsed={onToggleCollapsed}
+                  onRevealSection={() => undefined}
                 />
               }
             />
@@ -254,7 +277,7 @@ describe("SidebarNav update marker", () => {
       useNavigationStore.setState({
         selectedNavVal: "workflows",
         collapseNavBar: false,
-        mobileSidebarOpen: false,
+        sidebarOverlayOpen: false,
       }),
     );
   });

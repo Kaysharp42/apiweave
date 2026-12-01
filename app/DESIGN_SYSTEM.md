@@ -112,8 +112,8 @@ Code, JSON and URLs take the same steps in JetBrains Mono (`font-mono`).
 | ----------------- | ----- | ------------------------- |
 | `header-height`   | 48px  | Main header               |
 | `footer-height`   | 32px  | Main footer               |
-| `nav-collapsed`   | 44px  | AppNavBar collapsed width |
-| `nav-expanded`    | 146px | AppNavBar expanded width  |
+| `nav-collapsed`   | 68px  | Sidebar rail width        |
+| `nav-expanded`    | 248px | Sidebar expanded width    |
 | `sidebar-default` | 380px | Default sidebar width     |
 | `sidebar-max`     | 600px | Max sidebar width         |
 | `node-compact`    | 200px | Compact node width        |
@@ -289,10 +289,12 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 
 | Component       | File                       | Purpose                                                    |
 | --------------- | -------------------------- | ---------------------------------------------------------- |
-| `MainLayout`    | `layout/MainLayout.tsx`    | Top-level layout with AppNavBar, Sidebar, Workspace.       |
-| `AppNavBar`     | `layout/AppNavBar.tsx`     | Left icon navigation bar with collapse/expand.             |
-| `Sidebar`       | `layout/Sidebar.tsx`       | Workflow/project list with search, pagination, actions. |
-| `SidebarHeader` | `layout/SidebarHeader.tsx` | Sidebar head: brand drag region, workspace, actions, search. |
+| `MainLayout`    | `layout/MainLayout.tsx`    | Top-level layout: sidebar dock, agent/canvas split.        |
+| `SidebarDock`   | `layout/SidebarDock.tsx`   | In-flow sidebar column or the modal overlay.               |
+| `Sidebar`       | `layout/Sidebar.tsx`       | Nav, workflow/project list, footer; 248px column or 68px rail. |
+| `SidebarHead`   | `layout/SidebarHead.tsx`   | Sidebar top row: window drag region and brand.             |
+| `SidebarNav`    | `layout/SidebarNav.tsx`    | Global navigation rows and the collapse/expand control.    |
+| `SidebarHeader` | `layout/SidebarHeader.tsx` | Sidebar section head: workspace, actions, search.          |
 | `SidebarFooter` | `layout/SidebarFooter.tsx` | Sidebar foot: git sync/account, theme toggle, tutorials.    |
 | `MainFooter`    | `layout/MainFooter.tsx`    | Bottom status bar.                                         |
 | `Workspace`     | `layout/Workspace.tsx`     | Main workspace area with tabs, canvas, side panels.        |
@@ -325,7 +327,8 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 - `role="toolbar"` on `CanvasToolbar`
 - `role="main" aria-label="Workflow canvas"` on `WorkflowCanvas`
 - `role="complementary" aria-label="Sidebar"` on `Sidebar`
-- `aria-label="Main navigation"` on `AppNavBar` nav element
+- `aria-label="Main navigation"` on the `SidebarNav` nav element
+- `role="dialog"` + `aria-modal` + focus trap on the sidebar overlay
 - `aria-hidden="true"` on decorative `Skeleton` elements
 - All interactive buttons have explicit `title` attributes
 - Focus management in modals via Headless UI
@@ -399,9 +402,11 @@ app/
 │       │   └── index.ts                 — Barrel exports
 │       ├── layout/
 │       │   ├── MainLayout.tsx     — Top-level layout
-│       │   ├── AppNavBar.tsx      — Left icon navigation
-│       │   ├── Sidebar.tsx        — Workflow/project list
-│       │   ├── SidebarHeader.tsx  — Sidebar head and drag region
+│       │   ├── SidebarDock.tsx    — Sidebar slot or modal overlay
+│       │   ├── Sidebar.tsx        — Nav, list and footer; 248/68
+│       │   ├── SidebarHead.tsx    — Drag region and brand
+│       │   ├── SidebarNav.tsx     — Global navigation
+│       │   ├── SidebarHeader.tsx  — Workspace, actions and search
 │       │   ├── SidebarFooter.tsx  — Sidebar foot (git, theme, tutorials)
 │       │   ├── MainFooter.tsx     — Bottom status bar
 │       │   └── Workspace.tsx      — Main workspace area

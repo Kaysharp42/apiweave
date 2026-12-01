@@ -43,7 +43,7 @@ export function useWorkspaceShortcuts(
       const autoRail =
         typeof window.matchMedia === "function" &&
         window.matchMedia(AUTO_RAIL_QUERY).matches;
-      if (autoRail) nav.toggleMobileSidebar();
+      if (autoRail) nav.toggleSidebarOverlay();
       else nav.toggleNavBarCollapse();
     },
     onShowShortcutsHelp: () => useShortcutsHelpStore.getState().open(),

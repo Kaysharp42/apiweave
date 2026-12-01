@@ -1,4 +1,3 @@
-import { Fragment } from "react";
 import { useNavigate, useLocation, useParams } from "react-router";
 import {
   Bot,
@@ -11,7 +10,7 @@ import {
 import { Tooltip } from "../atoms/Tooltip";
 import { useNavigationSelection } from "../../hooks/useNavigationControls";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
-import { AppNavBarItems } from "../../constants/AppNavBar";
+import { SidebarNavItems } from "../../constants/SidebarNav";
 import { useUpdateStatus } from "../../contexts/UpdateStatusContext";
 import type { NavSection } from "../../types/NavSection";
 import type { SidebarNavProps } from "../../types";
@@ -20,13 +19,13 @@ import { isTutorialRoute } from "../../utils/isTutorialRoute";
 
 const navItems = [
   {
-    id: AppNavBarItems.workflows!.value,
-    label: AppNavBarItems.workflows!.displayValue,
+    id: SidebarNavItems.workflows!.value,
+    label: SidebarNavItems.workflows!.displayValue,
     icon: Home,
   },
   {
-    id: AppNavBarItems.projects!.value,
-    label: AppNavBarItems.projects!.displayValue,
+    id: SidebarNavItems.projects!.value,
+    label: SidebarNavItems.projects!.displayValue,
     icon: LayoutGrid,
   },
   // "Agents", never the name of any one vendor's CLI: this launches whatever the
@@ -38,8 +37,8 @@ const navItems = [
     icon: Bot,
   },
   {
-    id: AppNavBarItems.settings!.value,
-    label: AppNavBarItems.settings!.displayValue,
+    id: SidebarNavItems.settings!.value,
+    label: SidebarNavItems.settings!.displayValue,
     icon: Settings,
   },
 ] as const;
@@ -56,6 +55,7 @@ const navItems = [
 export function SidebarNav({
   collapsed,
   onToggleCollapsed,
+  onRevealSection,
   toggleLabel,
 }: SidebarNavProps) {
   const navigate = useNavigate();
@@ -117,11 +117,13 @@ export function SidebarNav({
                 }
                 // In the rail the section's own panel (the workflow or project
                 // list, the agents roster) is the sidebar itself, so choosing a
-                // section has to reveal it. On a desk that expands the
-                // preference; while auto-railed it opens the overlay. Settings
-                // is the exception: it is a page in the main column, and
-                // covering it with the sidebar would hide the thing it opened.
-                if (collapsed && id !== "settings") onToggleCollapsed();
+                // section reveals it as the temporary overlay. That is not the
+                // user's collapse preference: only the explicit control (or
+                // Ctrl+B) changes it, so clicking Projects never costs a user
+                // the rail they chose. Settings is the exception: it is a page
+                // in the main column, and covering it with the sidebar would
+                // hide the thing it opened.
+                if (collapsed && id !== "settings") onRevealSection();
               }}
               aria-current={isSelected ? "page" : undefined}
               aria-label={accessibleLabel}
@@ -148,17 +150,18 @@ export function SidebarNav({
             </button>
           );
 
-          return collapsed ? (
+          // One element in both widths: swapping the wrapper's type would
+          // remount the row, and with it the focus the overlay returns to.
+          return (
             <Tooltip
               key={id}
               content={accessibleLabel}
               placement="right"
               delay={0}
+              disabled={!collapsed}
             >
               {row}
             </Tooltip>
-          ) : (
-            <Fragment key={id}>{row}</Fragment>
           );
         })}
       </div>

@@ -74,7 +74,7 @@ app/src/
 | Hooks | camelCase + `use` prefix | `useWorkflowPolling.ts` |
 | Stores | PascalCase + `Store` suffix | `SidebarStore.ts` |
 | Utils | camelCase | `sidebarItemLabel.ts` |
-| Constants | PascalCase | `AppNavBar.ts` |
+| Constants | PascalCase | `SidebarNav.ts` |
 | Type files | `index.ts` barrel exports | `types/index.ts` |
 
 ### 5. Styling Rules

@@ -5,7 +5,7 @@ import useNavigationStore from "../stores/NavigationStore";
  * The navigation store's surface, split into narrow selectors so a consumer
  * re-renders on exactly the fields it reads — the store holds one value set and
  * one action set, but they change for different reasons: section selection,
- * rail collapse, and the overlay are independent.
+ * rail collapse, and the temporary overlay are independent.
  *
  * Before this split, every layout component read its own handful of
  * `useNavigationStore` fields, so these hooks centralize the store's shape
@@ -20,11 +20,11 @@ const selectNavigationSelection = (
   setNavState: state.setNavState,
 });
 
-const selectMobileSidebarControls = (
+const selectSidebarOverlayControls = (
   state: ReturnType<typeof useNavigationStore.getState>,
 ) => ({
-  mobileSidebarOpen: state.mobileSidebarOpen,
-  setMobileSidebarOpen: state.setMobileSidebarOpen,
+  sidebarOverlayOpen: state.sidebarOverlayOpen,
+  setSidebarOverlayOpen: state.setSidebarOverlayOpen,
 });
 
 const selectNavBarCollapse = (
@@ -43,12 +43,13 @@ export function useNavigationSelection() {
 }
 
 /**
- * The overlay drawer's open flag and its setter. Both shell branches read
- * these: compact always draws a drawer, and the auto-railed desktop opens one
- * so the workflow list stays reachable at the 800px window floor.
+ * The temporary overlay's open flag and its setter. Both shell branches read
+ * these: compact always opens the full sidebar as an overlay, and the rail on
+ * a desk does the same when a section is chosen (without changing the user's
+ * persisted choice).
  */
-export function useMobileSidebarControls() {
-  return useNavigationStore(useShallow(selectMobileSidebarControls));
+export function useSidebarOverlayControls() {
+  return useNavigationStore(useShallow(selectSidebarOverlayControls));
 }
 
 /**

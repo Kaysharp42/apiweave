@@ -1,14 +1,23 @@
 export interface SidebarChromeState {
   /** Whether the sidebar renders as the icon rail. */
   collapsed: boolean;
-  /** Whether the sidebar is a temporary overlay (auto-railed viewport, open drawer). */
+  /** Whether the sidebar is the temporary overlay over the canvas. */
   overlayOpen: boolean;
   /** Whether the viewport forces the rail regardless of the persisted preference. */
   autoRail: boolean;
   /** The sidebar's rendered width: 248 expanded, 68 as the rail. */
   width: number;
-  /** Collapse/expand in flow, or open/close the overlay while auto-railed. */
+  /**
+   * The explicit collapse/expand control: toggles the overlay while it is open
+   * or while the viewport is auto-railed, and the persisted preference on a
+   * wide window otherwise.
+   */
   onToggle: () => void;
+  /**
+   * Opens the sidebar over the canvas from a rail section click. Never writes
+   * the persisted preference — it is the temporary view, not a choice.
+   */
+  onRevealSection: () => void;
   /**
    * The rail toggle's accessible name. The desktop preference uses the
    * Collapse/Expand Navigation pair; the compact drawer says "Toggle sidebar".

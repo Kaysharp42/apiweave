@@ -222,7 +222,13 @@ describe("sidebar workflow IPC calls", () => {
 
     await useSidebarStore.getState().fetchWorkflows();
 
-    render(<Sidebar collapsed={false} onToggleCollapsed={() => undefined} />);
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByText("show create workflow"));
     fireEvent.click(screen.getByText("submit workflow prompt"));
 
@@ -240,7 +246,13 @@ describe("sidebar workflow IPC calls", () => {
   it("creates and opens workflows in the scoped workspace", async () => {
     const invoke = installBridge();
 
-    render(<Sidebar collapsed={false} onToggleCollapsed={() => undefined} />);
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByText("show create workflow"));
     fireEvent.click(screen.getByText("submit workflow prompt"));
     fireEvent.click(screen.getByText("open workflow"));
@@ -261,7 +273,13 @@ describe("sidebar workflow IPC calls", () => {
   it("deletes workflows in the scoped workspace", async () => {
     const invoke = installBridge();
 
-    render(<Sidebar collapsed={false} onToggleCollapsed={() => undefined} />);
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByText("queue delete workflow"));
     fireEvent.click(await screen.findByText(/^confirm/));
 

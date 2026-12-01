@@ -37,6 +37,7 @@ const sidebarLog = getLogger("Sidebar");
 export function Sidebar({
   collapsed,
   onToggleCollapsed,
+  onRevealSection,
   toggleLabel,
 }: SidebarProps) {
   const { navigationSelectedValue: selectedNav, setNavState } =
@@ -366,6 +367,7 @@ export function Sidebar({
         <SidebarNav
           collapsed={collapsed}
           onToggleCollapsed={onToggleCollapsed}
+          onRevealSection={onRevealSection}
           {...(toggleLabel !== undefined && { toggleLabel })}
         />
 

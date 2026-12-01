@@ -45,7 +45,16 @@ export function Tooltip({
   const childRef = (children.props as { ref?: Ref<Element> }).ref;
   const ref = useMergeRefs([refs.setReference, childRef]);
 
-  if (!content || disabled) return children;
+  // Same two-slot shape as the enabled branch below, so toggling `disabled`
+  // (or `content`) keeps the child mounted — and keeps its focus.
+  if (!content || disabled) {
+    return (
+      <>
+        {children}
+        {null}
+      </>
+    );
+  }
 
   return (
     <>

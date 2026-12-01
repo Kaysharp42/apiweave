@@ -17,8 +17,9 @@ import { useShallow } from "zustand/react/shallow";
 import { AgentSessionsProvider } from "../../contexts/AgentSessionsContext";
 import { CanvasSurfaceContext } from "../../contexts/CanvasSurfaceContext";
 import { useOpenAgentSessionId } from "../../hooks/useAgentDockControls";
-import { useNavigationSelection, useMobileSidebarControls } from "../../hooks/useNavigationControls";
+import { useNavigationSelection, useSidebarOverlayControls } from "../../hooks/useNavigationControls";
 import { useSidebarChrome } from "../../hooks/useSidebarChrome";
+import { Sidebar } from "./Sidebar";
 import useSidebarStore from "../../stores/SidebarStore";
 import useEnvironmentStore from "../../stores/EnvironmentStore";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -113,10 +114,10 @@ export function MainLayout({ children }: MainLayoutProps) {
   // The overlay drawer belongs to one shell branch. Crossing the breakpoint
   // mounts the other branch, so any drawer left open is dropped rather than
   // reappearing over the new layout at the same narrow width.
-  const { setMobileSidebarOpen } = useMobileSidebarControls();
+  const { setSidebarOverlayOpen } = useSidebarOverlayControls();
   useEffect(() => {
-    setMobileSidebarOpen(false);
-  }, [isCompact, setMobileSidebarOpen]);
+    setSidebarOverlayOpen(false);
+  }, [isCompact, setSidebarOverlayOpen]);
 
   // Set by whichever page route currently covers the canvas; see
   // `CanvasSurfaceContext` for why the surface reports this instead of the
@@ -238,7 +239,16 @@ function CompactShell({ children }: { readonly children: ReactNode }) {
 
   return (
     <>
-      <SidebarDock chrome={chrome} />
+      <SidebarDock chrome={chrome}>
+        <Sidebar
+          collapsed={chrome.collapsed}
+          onToggleCollapsed={chrome.onToggle}
+          onRevealSection={chrome.onRevealSection}
+          {...(chrome.toggleLabel !== undefined && {
+            toggleLabel: chrome.toggleLabel,
+          })}
+        />
+      </SidebarDock>
 
       {/* Too narrow for a third column, so the agent takes the left drawer slot
           beside the rail — still anchored to the left edge, still beside the
@@ -294,7 +304,16 @@ export function DesktopSplit({
 
   return (
     <>
-      <SidebarDock chrome={chrome} />
+      <SidebarDock chrome={chrome}>
+        <Sidebar
+          collapsed={chrome.collapsed}
+          onToggleCollapsed={chrome.onToggle}
+          onRevealSection={chrome.onRevealSection}
+          {...(chrome.toggleLabel !== undefined && {
+            toggleLabel: chrome.toggleLabel,
+          })}
+        />
+      </SidebarDock>
 
       <Allotment className="min-w-0 flex-1" proportionalLayout={false}>
         {/* maxSize as well as minSize: a terminal that can be dragged to fill the

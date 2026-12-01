@@ -143,7 +143,7 @@ describe("MainLayout", () => {
       useNavigationStore.setState({
         selectedNavVal: "workflows",
         collapseNavBar: false,
-        mobileSidebarOpen: false,
+        sidebarOverlayOpen: false,
       }),
     );
   });

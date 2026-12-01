@@ -1,24 +1,18 @@
-import type { AppNavBarItemConfig } from "../types/AppNavBarItemConfig";
-import type { AppNavBarWidthConfig } from "../types/AppNavBarWidthConfig";
+import type { SidebarNavItemConfig } from "../types/SidebarNavItemConfig";
+import type { SidebarWidthConfig } from "../types/SidebarWidthConfig";
 
-export const AppNavBarItems: Record<string, AppNavBarItemConfig> = {
+export const SidebarNavItems: Record<string, SidebarNavItemConfig> = {
   workflows: {
     displayValue: "Workflows",
     value: "workflows",
-    active: true,
-    disable: false,
   },
   projects: {
     displayValue: "Projects",
     value: "projects",
-    active: false,
-    disable: false,
   },
   settings: {
     displayValue: "Settings",
     value: "settings",
-    active: false,
-    disable: false,
   },
 } as const;
 
@@ -28,13 +22,11 @@ export const AppNavBarItems: Record<string, AppNavBarItemConfig> = {
  * collapses to. The rail is wide enough for the macOS traffic lights, which sit
  * over it at the top-left of the window.
  */
-export const AppNavBarStyles: Record<string, AppNavBarWidthConfig> = {
-  collapsedNavBarWidth: {
+export const SidebarWidths: Record<string, SidebarWidthConfig> = {
+  rail: {
     absolute: 68,
-    pixelInString: "68px",
   },
-  expandedNavBarWidth: {
+  expanded: {
     absolute: 248,
-    pixelInString: "248px",
   },
 } as const;

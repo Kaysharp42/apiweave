@@ -1,24 +1,55 @@
-import { Sidebar } from "./Sidebar";
-import { AppNavBarStyles } from "../../constants/AppNavBar";
+import { FocusTrap, FocusTrapFeatures } from "@headlessui/react";
+import type { KeyboardEvent } from "react";
+import { SidebarWidths } from "../../constants/SidebarNav";
 import type { SidebarDockProps } from "../../types";
 
 /**
- * The sidebar's column: in flow at 248px or 68px, or a temporary overlay while
- * the viewport is auto-railed and the user opens it.
- *
- * The wrapper is the only thing whose position changes, so the `Sidebar` inside
- * it stays mounted and no second navigation landmark exists. The overlay's
- * backdrop matches the compact shell's, which is what e2e clicks to dismiss it.
+ * Focus moves in, Tab and Shift+Tab cycle inside, and focus returns to the
+ * trigger on close. Deliberately no `FocusLock`: the backdrop already stops a
+ * pointer from reaching the app, and FocusLock pulls focus off TabLock's own
+ * end guard whenever focus was already inside when the trap enabled (opening
+ * from the rail's chevron), which pinned Tab on the last footer button. It also
+ * fought every nested menu or dialog portalled outside this element — the row
+ * `ContextMenu` in <body> could not take focus at all.
  */
-export function SidebarDock({ chrome }: SidebarDockProps) {
+const OVERLAY_FEATURES =
+  FocusTrapFeatures.InitialFocus |
+  FocusTrapFeatures.TabLock |
+  FocusTrapFeatures.RestoreFocus;
+
+/**
+ * The sidebar's slot: in flow at 248px or 68px, or a temporary overlay over the
+ * canvas. The wrapper (a Headless UI `FocusTrap`) is stable across open and
+ * close, so the `Sidebar` inside it — and any agent session state it owns — is
+ * never remounted.
+ *
+ * While open the wrapper is a modal dialog with an accessible name. Escape is
+ * handled on the wrapper instead of the window and ignores events from a
+ * portaled descendant: a prompt opened from the sidebar closes alone, leaving
+ * the overlay up. The backdrop is the click-outside target.
+ */
+export function SidebarDock({ chrome, children }: SidebarDockProps) {
   const {
-    collapsed,
     overlayOpen,
     width,
-    onToggle,
-    toggleLabel,
     onDismissOverlay,
   } = chrome;
+
+  const handleOverlayKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Escape") return;
+    // Portaled descendants (nested dialogs, anchored menus) bubble through the
+    // React tree but not through this element's DOM. Their own Escape closes
+    // them; this overlay must stay open.
+    if (
+      !(event.target instanceof Node) ||
+      !event.currentTarget.contains(event.target)
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    onDismissOverlay();
+  };
 
   return (
     <>
@@ -33,25 +64,30 @@ export function SidebarDock({ chrome }: SidebarDockProps) {
           (and the canvas in it) does not reflow under the overlay. */}
       {overlayOpen && (
         <div
-          style={{ width: AppNavBarStyles.collapsedNavBarWidth!.absolute }}
+          style={{ width: SidebarWidths.rail!.absolute }}
           className="h-full shrink-0"
           aria-hidden="true"
         />
       )}
-      <div
+      <FocusTrap
+        as="div"
         style={{ width }}
         className={[
           "h-full shrink-0 overflow-hidden border-r border-border bg-surface dark:border-border-dark dark:bg-surface-dark",
           "transition-[width] duration-chrome-slow ease-chrome motion-reduce:transition-none",
           overlayOpen ? "fixed bottom-0 left-0 top-0 z-50" : "relative",
         ].join(" ")}
+        features={overlayOpen ? OVERLAY_FEATURES : FocusTrapFeatures.None}
+        {...(overlayOpen && {
+          role: "dialog",
+          tabIndex: -1,
+          "aria-modal": true,
+          "aria-label": "Sidebar",
+          onKeyDown: handleOverlayKeyDown,
+        })}
       >
-        <Sidebar
-          collapsed={collapsed}
-          onToggleCollapsed={onToggle}
-          {...(toggleLabel !== undefined && { toggleLabel })}
-        />
-      </div>
+        {children}
+      </FocusTrap>
     </>
   );
 }

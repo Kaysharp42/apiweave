@@ -1,10 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useMediaQuery } from "./useMediaQuery";
 import {
-  useMobileSidebarControls,
+  useSidebarOverlayControls,
   useNavBarCollapse,
 } from "./useNavigationControls";
-import { AppNavBarStyles } from "../constants/AppNavBar";
+import { SidebarWidths } from "../constants/SidebarNav";
 import type { SidebarChromeState } from "../types/SidebarChromeState";
 
 /**
@@ -19,11 +19,12 @@ export const AUTO_RAIL_QUERY = "(max-width: 1023.98px)";
 /**
  * The sidebar's effective state, shared by the two shell branches.
  *
- * The persisted preference (`collapseNavBar`) is never written by the automatic
- * rail: crossing the breakpoint only changes what renders, so widening the
- * window restores exactly what the user last chose. While auto-railed, the
- * toggle opens the sidebar as a temporary overlay instead — the workflow list
- * must stay reachable at the 800px window floor.
+ * The persisted preference (`collapseNavBar`) is only changed by the explicit
+ * collapse/expand control or Ctrl+B on a wide window. Everything else that
+ * needs the list — a section click in the rail, or Ctrl+B while auto-railed —
+ * opens the temporary overlay, so a user who chose the rail never loses that
+ * choice by clicking Projects. Crossing the breakpoint only changes what
+ * renders, so widening the window restores the preference exactly.
  *
  * `forceRail` is for `CompactShell`: that branch only exists below its own
  * breakpoint, so it is always the rail regardless of what `matchMedia` says.
@@ -31,40 +32,57 @@ export const AUTO_RAIL_QUERY = "(max-width: 1023.98px)";
 export function useSidebarChrome(forceRail: boolean): SidebarChromeState {
   const isNarrow = useMediaQuery(AUTO_RAIL_QUERY);
   const { isNavBarCollapsed, toggleNavBarCollapse } = useNavBarCollapse();
-  const { mobileSidebarOpen, setMobileSidebarOpen } = useMobileSidebarControls();
+  const { sidebarOverlayOpen, setSidebarOverlayOpen } =
+    useSidebarOverlayControls();
+  const triggerRef = useRef<HTMLElement | null>(null);
 
   const autoRail = forceRail || isNarrow;
-  const overlayOpen = autoRail && mobileSidebarOpen;
-  const collapsed = autoRail ? !overlayOpen : isNavBarCollapsed;
+  const collapsedInFlow = autoRail ? true : isNavBarCollapsed;
+  const overlayOpen = collapsedInFlow && sidebarOverlayOpen;
+  const collapsed = collapsedInFlow && !overlayOpen;
 
-  // Widening the window while the overlay is open would otherwise leave the
-  // flag set, so the drawer would pop back the next time the window narrowed.
+  // An overlay only exists over a rail. If the preference (or the viewport)
+  // expands the column while it is open, the flag has no meaning left — and
+  // leaving it set would make the drawer pop back the next time it railed.
   useEffect(() => {
-    if (!autoRail && mobileSidebarOpen) setMobileSidebarOpen(false);
-  }, [autoRail, mobileSidebarOpen, setMobileSidebarOpen]);
+    if (!collapsedInFlow && sidebarOverlayOpen) setSidebarOverlayOpen(false);
+  }, [collapsedInFlow, sidebarOverlayOpen, setSidebarOverlayOpen]);
 
-  // The overlay covers the canvas, so Escape dismisses it. This is drawer
-  // dismissal, not a shortcut: the registry still owns every key chord.
+  const openOverlay = () => {
+    // Captured before the FocusTrap moves focus in, so closing can always put
+    // it back where it came from.
+    triggerRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setSidebarOverlayOpen(true);
+  };
+
+  // Return focus to whatever opened the overlay. Headless UI's FocusTrap owns
+  // the trap and the initial focus; this makes the return deterministic when
+  // the focused element survives the collapse (the rail's nav rows do).
   useEffect(() => {
-    if (!overlayOpen) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileSidebarOpen(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [overlayOpen, setMobileSidebarOpen]);
+    if (overlayOpen) return;
+    const trigger = triggerRef.current;
+    if (trigger === null) return;
+    triggerRef.current = null;
+    if (trigger.isConnected) trigger.focus();
+  }, [overlayOpen]);
 
   return {
     collapsed,
     overlayOpen,
     autoRail,
     width: collapsed
-      ? AppNavBarStyles.collapsedNavBarWidth!.absolute
-      : AppNavBarStyles.expandedNavBarWidth!.absolute,
-    onToggle: autoRail
-      ? () => setMobileSidebarOpen(!mobileSidebarOpen)
-      : toggleNavBarCollapse,
+      ? SidebarWidths.rail!.absolute
+      : SidebarWidths.expanded!.absolute,
+    onToggle: overlayOpen
+      ? () => setSidebarOverlayOpen(false)
+      : autoRail
+        ? openOverlay
+        : toggleNavBarCollapse,
+    onRevealSection: openOverlay,
     toggleLabel: autoRail && !overlayOpen ? "Toggle sidebar" : undefined,
-    onDismissOverlay: () => setMobileSidebarOpen(false),
+    onDismissOverlay: () => setSidebarOverlayOpen(false),
   };
 }

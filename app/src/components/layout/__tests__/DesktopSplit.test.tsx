@@ -115,7 +115,7 @@ describe("DesktopSplit", () => {
       useAgentDockStore.getState().close();
       useNavigationStore.setState({
         collapseNavBar: false,
-        mobileSidebarOpen: false,
+        sidebarOverlayOpen: false,
       });
       window.matchMedia = undefined as unknown as typeof window.matchMedia;
     });
@@ -190,7 +190,7 @@ describe("DesktopSplit", () => {
       </DesktopSplit>,
     );
 
-    act(() => useNavigationStore.getState().setMobileSidebarOpen(true));
+    act(() => useNavigationStore.getState().setSidebarOverlayOpen(true));
 
     expect(screen.getByTestId("sidebar")).toHaveAttribute(
       "data-collapsed",

@@ -7,7 +7,7 @@ import useWindowChromeStore, {
   useOwnWindowChrome,
 } from "../../stores/WindowChromeStore";
 import { NATIVE_CONTROLS_HEIGHT } from "../../../electron/window_chrome";
-import { AppNavBarStyles } from "../../constants/AppNavBar";
+import { SidebarWidths } from "../../constants/SidebarNav";
 
 type DesktopWindow = {
   __APIWEAVE_IPC__?: unknown;
@@ -130,9 +130,9 @@ describe("shell top-row geometry", () => {
     expect(match).not.toBeNull();
 
     const lightCluster = 54;
-    const railWidth = AppNavBarStyles.collapsedNavBarWidth!.absolute;
+    const railWidth = SidebarWidths.rail!.absolute;
     expect(Number(match![1]) + lightCluster).toBeLessThanOrEqual(railWidth);
-    expect(AppNavBarStyles.expandedNavBarWidth!.absolute).toBe(248);
+    expect(SidebarWidths.expanded!.absolute).toBe(248);
   });
 
   it("keeps the 800px window floor that the auto-rail serves", () => {
