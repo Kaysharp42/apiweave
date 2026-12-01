@@ -1766,6 +1766,54 @@ minimap now sits flush against the window. The main column gains 32px.
   check that the statuses they render are keys of `RUN_STATUS_BADGE` /
   `NODE_RESULT_BADGE` with a `satisfies` or typed lookup.
 
+### 10.5 Wave 1 review leftovers (slice Y, after F, H, K; before J and Z)
+
+Owner answers (2026-12-01):
+
+- Tutorials: a lesson keeps only "All lessons"; the "Tutorials" breadcrumb
+  link in `TutorialLessonView.tsx` goes (both led to the library).
+- A heading that receives focus only from code (`tabIndex={-1}` page
+  titles) shows no focus outline; buttons, fields and links keep theirs.
+- "Save failed" also clears when the canvas is reloaded from the server
+  (Load latest), not only on the next successful save (slice S, done).
+
+Bugs and polish found by the Wave 1 reviews:
+
+1. `ButtonSelect` trigger (`bg-btn`) is translucent: the ASCII field shows
+   through it on pages in dark and Catppuccin (project title row).
+2. `PageColumn fill` keeps `pb-16` outside its scroll areas, so fill pages
+   (Tutorials, Project) end 64px above the window floor with a hard cut.
+   The clearance for the status bar belongs inside the scroller.
+3. `TutorialStepList` step circles (well colour) almost vanish on the page
+   ground in dark and Catppuccin.
+4. `styles/node-motion.css:89`: `.aw-edge-fill`'s `stroke-dashoffset`
+   transition has no `prefers-reduced-motion` guard (makes the
+   `node-canvas-visual` reduced-motion test flaky).
+5. `molecules/TemplateAutocomplete.tsx:171` puts `role="combobox"` on a
+   password input / textarea (axe `aria-allowed-role`: bearer, basic, JWT
+   auth fields, raw body).
+6. `atoms/IconSwitch` (form-data text/file switch): old look (`rounded-xs`,
+   border, accent wash, `dark:`), and every row is announced by its value
+   only; name it "Value type, row N".
+7. `HTTPRequestConfigPanel.tsx` ~560: response-schema remove button's name
+   "Stop checking the status 200 schema" lacks the visible "Remove"
+   (WCAG 2.5.3) → "Remove status 200 schema".
+8. `FileUploadSection` (binary body) still draws a dashed box → `EmptyState`.
+9. Monaco shows a small accent mark at each editor's top-right (overview
+   ruler / theme): find the colour key; the fix goes in
+   `utils/monacoTheme.ts` (allowed in Y).
+10. `UpdateSettingsPanel`'s Browser-style trigger widths: the Browser
+    `ButtonSelect` is `w-64`, so "Automatic (checking which browsers are
+    installed…)" truncates.
+11. A late failure from a previous project's run start still toasts / opens
+    the missing-inputs dialog on the new project's page (`useProjectRun`).
+
+Copy for Z: `constants/runStatus.ts` comment names `ProjectRunPanel`;
+"New Workflow in Project" / "Create & Assign" in `layout/Sidebar.tsx` and
+`CollectionManager.tsx`; "MCP Server" in `constants/tutorials/{app,agents}.ts`;
+"Swagger Doc URL" in `EnvironmentForm.tsx`; `hooks/useDarkMode.ts` is
+unused (delete).
+
 ### 10.3 Still open
 
 6. **Revisit later, not Phase 4:** an "Appearance" settings section (theme
