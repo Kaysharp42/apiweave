@@ -96,7 +96,14 @@ async function saveDraft(id: string): Promise<void> {
       }),
     );
     useTabStore.getState().updateTabWorkflow(id, saved);
-    useTabStore.getState().markClean(id);
+    // Only this draft, and only while no canvas has taken over, is what the
+    // tab's dirty mark describes. Re-opening the tab (and editing it) while the
+    // write was in flight, or replacing the draft, leaves newer unsaved work
+    // that this save did not include.
+    const mounted = registered.get(id);
+    if (mounted ? !mounted.isUnsaved() : findTab(id)?.draft === draft) {
+      useTabStore.getState().markClean(id);
+    }
   } catch (error) {
     const cause =
       error instanceof IpcError && error.code === "conflict"

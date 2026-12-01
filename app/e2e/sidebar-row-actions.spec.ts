@@ -106,11 +106,30 @@ declare global {
   }
 }
 
-async function installBridge(page: Page): Promise<void> {
+interface BridgeOptions {
+  /** Seeded before the app boots, e.g. `autoSaveEnabled: "false"`. */
+  readonly storage?: Readonly<Record<string, string>>;
+}
+
+async function installBridge(
+  page: Page,
+  options: BridgeOptions = {},
+): Promise<void> {
   await page.addInitScript(
-    (seed) => {
+    ({ seed, storage }) => {
+      // App settings are read from localStorage on first render.
+      for (const [key, value] of Object.entries(storage)) {
+        localStorage.setItem(key, value);
+      }
       window.__E2E_CALLS__ = [];
       const list = { items: [] as unknown[], total: 0 };
+      // `get` and `update` answer for the workflow the renderer names: the
+      // sidebar opens one by id, and a rename echoes that row back.
+      const byId = (payload: unknown) =>
+        (payload as { workflowId?: string }).workflowId ===
+        seed.attached.workflowId
+          ? seed.attached
+          : seed.loose;
       // One entry per `domain.action` the sidebar reaches for, so adding a call
       // is one line rather than another branch.
       const answers: Record<string, (payload: unknown) => unknown> = {
@@ -119,11 +138,12 @@ async function installBridge(page: Page): Promise<void> {
           items: [seed.loose, seed.attached],
           total: 2,
         }),
-        "workflows.get": () => seed.loose,
-        "workflows.update": (payload) => ({
-          ...seed.loose,
-          name: (payload as { name?: string }).name ?? seed.loose.name,
-        }),
+        "workflows.get": (payload) => byId(payload),
+        "workflows.update": (payload) => {
+          const base = byId(payload);
+          const { name } = payload as { name?: string };
+          return { ...base, name: name ?? base.name };
+        },
         "workflows.moveToWorkspace": () => seed.loose,
         "workflows.attachToCollection": () => seed.loose,
         "projects.list": (payload) =>
@@ -167,12 +187,15 @@ async function installBridge(page: Page): Promise<void> {
       };
     },
     {
-      personal: PERSONAL,
-      team: TEAM,
-      project: PROJECT,
-      attached: ATTACHED_WORKFLOW,
-      loose: LOOSE_WORKFLOW,
-      env: STAGING_ENV,
+      seed: {
+        personal: PERSONAL,
+        team: TEAM,
+        project: PROJECT,
+        attached: ATTACHED_WORKFLOW,
+        loose: LOOSE_WORKFLOW,
+        env: STAGING_ENV,
+      },
+      storage: options.storage ?? {},
     },
   );
 }
@@ -410,6 +433,44 @@ test.describe("sidebar row right-click actions", () => {
           }),
         }),
       );
+  });
+});
+
+test.describe("sidebar rename of the open workflow", () => {
+  test.beforeEach(async ({ page }) => {
+    // Auto-save off: the edit below must survive the rename without a save
+    // putting it on the server first.
+    await installBridge(page, {
+      storage: { "apiweave:v1:autoSaveEnabled": "false" },
+    });
+  });
+
+  test("keeps the unsaved canvas edits and shows the new name", async ({
+    page,
+  }) => {
+    await navigateDesktop(page, "/personal/workflows");
+
+    // Open the workflow in a tab, then make an edit no save will write.
+    await sidebarRow(page, /Log in/).click();
+    const nodes = page.locator(".react-flow__node");
+    await expect(nodes).toHaveCount(1);
+
+    await page.locator('.react-flow__node[data-id="start-1"]').click();
+    await page.keyboard.press("Delete");
+    await expect(nodes).toHaveCount(0);
+    await expect(page.getByText("Unsaved changes")).toBeVisible();
+
+    // Renaming rewrites the row's metadata. The echo carries the graph the
+    // server still has, with that node — adopting it would throw the edit away.
+    await sidebarRow(page, /Log in/).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename…" }).click();
+    const input = page.getByRole("textbox", { name: "Rename Workflow" });
+    await input.fill("Log in v2");
+    await page.getByRole("button", { name: "Rename" }).click();
+
+    await expect(page.getByRole("tab", { name: /Log in v2/ })).toBeVisible();
+    await expect(nodes).toHaveCount(0);
+    await expect(page.getByText("Unsaved changes")).toBeVisible();
   });
 });
 

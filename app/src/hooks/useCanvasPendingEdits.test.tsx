@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Node } from "@xyflow/react";
 import type { Workflow } from "@shared/types/Workflow";
@@ -47,12 +47,16 @@ function makeWorkflow(overrides: Partial<Workflow> = {}): Workflow {
 const tab = () => useTabStore.getState().tabs.find((t) => t.id === "wf1");
 
 /** Mounts the hook for wf1 over a canvas showing `saved` with one edit made. */
-function mountEditedCanvas(saved: Workflow, edit: boolean) {
+function mountEditedCanvas(
+  saved: Workflow,
+  edit: boolean,
+  label = "Edited label",
+) {
   const canvas = workflowToCanvas(saved);
   const nodes = edit
     ? canvas.nodes.map((n) => ({
         ...n,
-        data: { ...n.data, label: "Edited label" },
+        data: { ...n.data, label },
       }))
     : canvas.nodes;
   return renderHook(() =>
@@ -129,6 +133,42 @@ describe("useCanvasPendingEdits", () => {
     expect(body.expectedRevision).toBe(1);
     expect(tab()?.draft).toBeUndefined();
     expect(tab()?.workflow?.rev).toBe(2);
+    // A save that landed is the only thing that may claim "Saved".
+    expect(tab()?.isDirty).toBe(false);
+  });
+
+  it("keeps the newer edits when the tab is re-opened and edited while its draft saves", async () => {
+    mountEditedCanvas(makeWorkflow(), true).unmount();
+    const draft = tab()!.draft!;
+    const saved = { ...draft, rev: 2 };
+    let finishUpdate!: (workflow: Workflow) => void;
+    updateMock.mockReturnValue(
+      new Promise<Workflow>((resolve) => {
+        finishUpdate = resolve;
+      }),
+    );
+
+    const closing = confirmCloseTabs(["wf1"]);
+    await vi.waitFor(() =>
+      expect(usePendingEditsStore.getState().promptFor).toBe("Orders"),
+    );
+    usePendingEditsStore.getState().answer("save");
+
+    // The user comes back to the tab and edits it while the write is in flight.
+    const reopened = mountEditedCanvas(draft, true, "Edited again");
+
+    await act(async () => {
+      finishUpdate(saved);
+      await closing;
+    });
+
+    // This save wrote the earlier draft, not this edit: the tab keeps both its
+    // dirty mark and the newer work, and the close does not claim they are saved.
+    expect(await closing).toBe(false);
+    expect(tab()?.isDirty).toBe(true);
+    expect(tab()?.draft).toBeDefined();
+    expect(updateMock).toHaveBeenCalledTimes(1);
+    reopened.unmount();
   });
 
   it("keeps the draft when the workflow changed elsewhere since it was cut", async () => {

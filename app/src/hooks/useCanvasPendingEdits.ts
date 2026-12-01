@@ -36,6 +36,11 @@ export default function useCanvasPendingEdits(
       const saved = savedWorkflow();
       if (!latest.current.isHydrated || !saved) return false;
       const { nodes, edges, variables } = latest.current.readCanvas();
+      // The graph only, as before: the selected environment a canvas shows can
+      // be the workspace default the picker adopted rather than a choice, so
+      // counting it here would prompt to save a selection nobody made. The
+      // canvas still treats changing it as an edit (`useAutoSave`), and every
+      // save persists it.
       return canvasDiffersFromWorkflow(nodes, edges, variables, saved);
     };
 

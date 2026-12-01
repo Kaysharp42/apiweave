@@ -128,6 +128,7 @@ import {
 } from "../utils/workflowSaveFailure";
 import { apiweave, IpcError } from "../utils/apiweaveClient";
 import { restoreAfterSave } from "../utils/restoreAfterSave";
+import { markTabCleanIfSaved } from "../utils/markTabCleanIfSaved";
 import { autoLayoutRootNodes } from "../utils/autoLayout";
 import {
   OPENING_VIEW_PADDING,
@@ -522,6 +523,12 @@ function WorkflowCanvas({
       ),
     [workflowId, workflow?.selectedEnvironmentId, selectedEnvMap],
   );
+  // The environment a save sends, read when it resolves. Re-resolving it from
+  // the store there can disagree with this memo (the global default is read
+  // from localStorage, and the memo does not follow the environment list), and
+  // a disagreement would keep the tab dirty after every save.
+  const selectedEnvironmentRef = useRef(selectedEnvironment);
+  selectedEnvironmentRef.current = selectedEnvironment;
   // Refresh only means something when the environment the workflow is using
   // names an OpenAPI/Swagger document; without one the request would fail.
   const hasOpenApiSource = useMemo(
@@ -1531,7 +1538,16 @@ function WorkflowCanvas({
         useTabStore
           .getState()
           .updateTabWorkflow(workflowId ?? "", savedWorkflow);
-        useTabStore.getState().markClean(workflowId ?? "");
+        // Only if the canvas still holds what this save wrote: an edit made
+        // while the request was in flight is not on the server, and with
+        // auto-save off nothing else would clear the flag later — the tab's
+        // dot and the status bar would claim "Saved" over unsaved work.
+        markTabCleanIfSaved(workflowId ?? "", savedWorkflow, {
+          nodes: nodesRef.current,
+          edges: edgesRef.current,
+          variables: workflowVariablesRef.current,
+          selectedEnvironmentId: selectedEnvironmentRef.current,
+        });
         return true;
       } catch (error) {
         // The save never reached the server: the canvas state failed local
@@ -1835,6 +1851,7 @@ function WorkflowCanvas({
     nodes,
     edges,
     workflowVariables,
+    selectedEnvironment,
     // Every graph the server puts on the canvas is a new baseline, not an
     // edit: `showWorkflow`'s live snapshots and useHydration's re-hydrations
     // (a renamed workflow, a reload) both replace it.

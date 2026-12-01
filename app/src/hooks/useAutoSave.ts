@@ -10,6 +10,12 @@ interface UseAutoSaveParams {
   nodes: unknown[];
   edges: unknown[];
   workflowVariables: Record<string, unknown>;
+  /**
+   * The environment the run will use. `sendSave` persists it on the workflow,
+   * so picking another one is an unsaved edit like any other — it is not
+   * written anywhere else.
+   */
+  selectedEnvironment: string | null;
   saveWorkflow: (silent: boolean) => Promise<unknown>;
 }
 
@@ -17,6 +23,7 @@ interface Snapshot {
   nodes: string | null;
   edges: string | null;
   vars: Record<string, unknown> | null;
+  env: string | null;
 }
 
 /** A snapshot holding nothing yet: the canvas has not shown a workflow. */
@@ -33,7 +40,8 @@ function isSameSnapshot(left: Snapshot, right: Snapshot): boolean {
   return (
     left.nodes === right.nodes &&
     left.edges === right.edges &&
-    left.vars === right.vars
+    left.vars === right.vars &&
+    left.env === right.env
   );
 }
 
@@ -60,6 +68,7 @@ export default function useAutoSave({
   nodes,
   edges,
   workflowVariables,
+  selectedEnvironment,
   saveWorkflow,
 }: UseAutoSaveParams): () => Promise<void> {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -74,6 +83,7 @@ export default function useAutoSave({
     nodes: null,
     edges: null,
     vars: null,
+    env: null,
   });
   /**
    * The signature the previous tracked render showed. Compared with the current
@@ -148,11 +158,13 @@ export default function useAutoSave({
     nodes: nodesSig,
     edges: edgesSig,
     vars: workflowVariables,
+    env: selectedEnvironment,
   });
   currentSnapshotRef.current = {
     nodes: nodesSig,
     edges: edgesSig,
     vars: workflowVariables,
+    env: selectedEnvironment,
   };
 
   useEffect(() => {
@@ -204,7 +216,7 @@ export default function useAutoSave({
     const previous = previousSnapshotRef.current;
     previousSnapshotRef.current = current;
 
-    if (previous === null || isUnset(lastSnapshotRef.current)) {
+    if (previous === null) {
       // The first snapshot the canvas shows is the baseline, not an edit: the
       // seed graph it replaced was never a saved workflow.
       lastSnapshotRef.current = current;
@@ -232,6 +244,7 @@ export default function useAutoSave({
     nodesSig,
     edgesSig,
     workflowVariables,
+    selectedEnvironment,
     autoSaveEnabled,
     workflowId,
     isHydrated,

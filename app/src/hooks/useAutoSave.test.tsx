@@ -9,6 +9,7 @@ interface Props {
   enabled?: boolean;
   hydrated?: boolean;
   resetKey?: number;
+  environment?: string | null;
 }
 
 const vars = {};
@@ -19,6 +20,7 @@ function useHarness({
   enabled = true,
   hydrated = true,
   resetKey = 0,
+  environment = null,
 }: Props) {
   return useAutoSave({
     workflowId: "wf1",
@@ -28,6 +30,7 @@ function useHarness({
     nodes,
     edges: [],
     workflowVariables: vars,
+    selectedEnvironment: environment,
     saveWorkflow,
   });
 }
@@ -46,14 +49,6 @@ const edited = [{ id: "a", data: {} }, { id: "b", data: {} }];
 
 const isDirty = (): boolean =>
   useTabStore.getState().tabs.find((t) => t.id === "wf1")?.isDirty ?? false;
-
-/** The save every path (autosave, Save, Ctrl+S) ends in: clean once it lands. */
-function saveAndClean(): (silent: boolean) => Promise<void> {
-  return vi.fn((_silent: boolean) => {
-    useTabStore.getState().markClean("wf1");
-    return Promise.resolve();
-  });
-}
 
 describe("useAutoSave", () => {
   beforeEach(() => {
@@ -134,42 +129,45 @@ describe("useAutoSave", () => {
     expect(isDirty()).toBe(true);
   });
 
-  it("clears the dirty mark when an explicit Save lands on an auto-save-off canvas", async () => {
-    const save = saveAndClean();
-    const hook = setup(save, { enabled: false });
-    hook.rerender({ nodes: edited, saveWorkflow: save, enabled: false });
-    expect(isDirty()).toBe(true);
-
-    // The toolbar's Save and Ctrl+S call the same save directly.
-    await act(() => save(false));
-
-    expect(save).toHaveBeenCalledWith(false);
-    expect(isDirty()).toBe(false);
-  });
-
-  it("marks dirty before the debounce and clean when the auto-save lands", () => {
-    const save = saveAndClean();
-    const hook = setup(save);
-
-    hook.rerender({ nodes: edited, saveWorkflow: save });
-    expect(isDirty()).toBe(true);
-    expect(save).not.toHaveBeenCalled();
-
-    act(() => vi.advanceTimersByTime(700));
-    expect(save).toHaveBeenCalledWith(true);
-    expect(isDirty()).toBe(false);
-  });
-
-  it("keeps the tab dirty when the save fails", () => {
+  it("marks dirty at the edit, before the debounce has run", () => {
     const save = vi.fn(() => Promise.resolve());
     const hook = setup(save);
 
     hook.rerender({ nodes: edited, saveWorkflow: save });
-    act(() => vi.advanceTimersByTime(700));
 
-    expect(save).toHaveBeenCalledTimes(1);
-    // Only a save that landed clears the mark; a failure must not claim "Saved".
     expect(isDirty()).toBe(true);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("marks an environment change dirty and saves it with auto-save on", () => {
+    const save = vi.fn(() => Promise.resolve());
+    const hook = setup(save);
+
+    hook.rerender({
+      nodes: [{ id: "a", data: {} }],
+      saveWorkflow: save,
+      environment: "env-2",
+    });
+
+    expect(isDirty()).toBe(true);
+    act(() => vi.advanceTimersByTime(700));
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an environment change dirty without saving it when auto-save is off", () => {
+    const save = vi.fn(() => Promise.resolve());
+    const hook = setup(save, { enabled: false });
+
+    hook.rerender({
+      nodes: [{ id: "a", data: {} }],
+      saveWorkflow: save,
+      enabled: false,
+      environment: "env-2",
+    });
+
+    expect(isDirty()).toBe(true);
+    act(() => vi.advanceTimersByTime(5000));
+    expect(save).not.toHaveBeenCalled();
   });
 
   it("saves edits made with auto-save off once it is turned back on", () => {
@@ -259,6 +257,7 @@ describe("useAutoSave", () => {
           nodes,
           edges,
           workflowVariables: vars,
+          selectedEnvironment: null,
           saveWorkflow: save,
         }),
       {
