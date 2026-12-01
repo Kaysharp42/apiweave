@@ -174,8 +174,6 @@
 
   --max-width-node: 320px;
 
-  --height-footer: 32px;
-
   /*
     Semantic colours. The quiet neutral roles are alphas of one tint —
     `--aw-tint-rgb` in `src/styles/base.css`, the single value a theme flips.

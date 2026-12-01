@@ -46,7 +46,6 @@ vi.mock("../Workspace", () => ({
 vi.mock("../Sidebar", () => ({
   Sidebar: () => <div data-testid="sidebar" />,
 }));
-vi.mock("../MainFooter", () => ({ MainFooter: () => null }));
 vi.mock("../StatusBar", () => ({ StatusBar: () => null }));
 vi.mock("../../organisms/UpdateBanner", () => ({
   UpdateBanner: () => null,

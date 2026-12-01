@@ -13,9 +13,11 @@ const INDEX_CSS = readFileSync(join("src", "index.css"), "utf-8");
  */
 const REMOVED_TOKENS = [
   "--aw-header-height",
+  "--aw-footer-height",
   "--aw-nav-collapsed",
   "--aw-nav-expanded",
   "--aw-sidebar-width",
+  "--height-footer",
   "--width-sidebar-default",
   "--max-width-sidebar",
 ] as const;

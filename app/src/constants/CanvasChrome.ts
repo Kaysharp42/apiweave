@@ -56,23 +56,21 @@ export const CanvasFloatBottom = Math.max(
  */
 export const RunFollowPillHeight = 33;
 
-/** The shell footer's height (`--aw-footer-height`), for window-relative chrome. */
-export const ShellFooterHeight = 32;
-
 /** The Add-nodes action stack is one 36px control wide. */
 const ActionStackWidth = 36;
 
 /**
  * Sonner's offsets, in window coordinates.
  *
- * The default stack sits above the status bar and left of the canvas action
- * stack. Only a visible minimap needs more room, so the right inset moves out
- * past the map then; the run-follow pill is deliberately not cleared, because
- * it only exists mid-run after a camera move and lifting the whole stack for it
- * would leave toasts floating in the middle of the canvas.
+ * The default stack sits above the status bar — which now sits on the window
+ * floor, since the shell's footer strip is gone — and left of the canvas
+ * action stack. Only a visible minimap needs more room, so the right inset
+ * moves out past the map then; the run-follow pill is deliberately not
+ * cleared, because it only exists mid-run after a camera move and lifting the
+ * whole stack for it would leave toasts floating in the middle of the canvas.
  */
 export const ToastOffsets = {
-  bottom: ShellFooterHeight + StatusBarClearance,
+  bottom: StatusBarClearance,
   right: CanvasCornerGutter + ActionStackWidth + 8,
   minimapRight: CanvasCornerGutter + MiniMapSize.width + 8,
 } as const;

@@ -592,6 +592,7 @@ export type { GitMergeValueProps } from "./GitMergeValueProps";
 export type { MergeConflictGroup } from "./MergeConflictGroup";
 export type { ParsedValue } from "./ParsedValue";
 export type { AppSettingsSectionMeta } from "./AppSettingsSectionMeta";
+export type { AboutContentProps } from "./AboutContentProps";
 export type { WorkspaceCanvasPaneProps } from "./WorkspaceCanvasPaneProps";
 export type { WorkspaceDialogsProps } from "./WorkspaceDialogsProps";
 export type { DisclosureState } from "./DisclosureState";

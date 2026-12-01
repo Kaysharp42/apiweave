@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SidebarFooter } from "./SidebarFooter";
 import { AppContext } from "../../contexts/AppContext";
+import useAboutStore from "../../stores/AboutStore";
 import {
   installGitBridge,
   trackedStatus,
@@ -16,6 +17,10 @@ vi.mock("../../contexts/WorkspaceContext", () => ({
     currentWorkspace: { workspaceId: "ws-1", slug: "personal" },
   }),
 }));
+
+beforeEach(() => {
+  useAboutStore.setState({ isOpen: false });
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -55,6 +60,43 @@ function renderFooter(collapsed = false) {
   );
   return { setThemePreference };
 }
+
+describe("SidebarFooter About entry", () => {
+  it("keeps the version and opens About from it", async () => {
+    const user = userEvent.setup();
+    renderFooter();
+
+    expect(screen.getByText(/^v\d/)).toBeInTheDocument();
+    // The project's GitHub link moved into About.
+    expect(
+      screen.queryByRole("link", { name: "View on GitHub" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /^v\d.*, About APIWeave$/ }),
+    );
+
+    expect(useAboutStore.getState().isOpen).toBe(true);
+  });
+
+  it("no longer repeats the run status the floating bar owns", () => {
+    renderFooter();
+
+    expect(screen.queryByText("Running…")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Last run/)).not.toBeInTheDocument();
+  });
+
+  it("opens About from the rail's icon after Tutorials", async () => {
+    const user = userEvent.setup();
+    renderFooter(true);
+
+    await user.click(
+      screen.getByRole("button", { name: /^About APIWeave \(v/ }),
+    );
+
+    expect(useAboutStore.getState().isOpen).toBe(true);
+  });
+});
 
 describe("SidebarFooter tutorial entry", () => {
   it("exposes an accessible Tutorials action", () => {

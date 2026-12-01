@@ -10,7 +10,6 @@ import "allotment/dist/style.css";
 import { useLocation } from "react-router";
 import { SidebarDock } from "./SidebarDock";
 import { Workspace } from "./Workspace";
-import { MainFooter } from "./MainFooter";
 import { StatusBar } from "./StatusBar";
 import { useShallow } from "zustand/react/shallow";
 import { AgentSessionsProvider } from "../../contexts/AgentSessionsContext";
@@ -22,7 +21,6 @@ import { Sidebar } from "./Sidebar";
 import useSidebarStore from "../../stores/SidebarStore";
 import useEnvironmentStore from "../../stores/EnvironmentStore";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { HorizontalDivider } from "../atoms/HorizontalDivider";
 import { AgentDock } from "../organisms/AgentDock";
 import { UpdateBanner } from "../organisms/UpdateBanner";
 import { AboutDialog } from "../organisms/AboutDialog";
@@ -199,12 +197,12 @@ export function MainLayout({ children }: MainLayoutProps) {
       {/* Skip to main content link */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-sm focus:border focus:border-border focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-text-primary focus:outline-2 focus:outline-(--aw-primary) focus:outline-offset-2 dark:focus:border-border-dark dark:focus:bg-surface-dark-raised dark:focus:text-text-primary-dark"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-(--aw-radius-md) focus:border focus:border-border focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-text-primary focus:outline-2 focus:outline-(--aw-primary) focus:outline-offset-2"
       >
         Skip to main content
       </a>
 
-      <div className="flex flex-1 min-h-0 overflow-hidden bg-surface dark:bg-surface-dark">
+      <div className="flex flex-1 min-h-0 overflow-hidden bg-surface">
         {isCompact ? (
           <CompactShell>{content}</CompactShell>
         ) : (
@@ -212,14 +210,8 @@ export function MainLayout({ children }: MainLayoutProps) {
         )}
       </div>
 
-      <HorizontalDivider />
-
-      <footer>
-        <MainFooter />
-      </footer>
-
-      {/* App-wide, opened from the footer's version pill or the command
-          palette; renders nothing while closed. */}
+      {/* App-wide, opened from the sidebar footer's version entry or the
+          command palette; renders nothing while closed. */}
       <AboutDialog />
     </AgentSessionsProvider>
   );
@@ -261,7 +253,7 @@ function CompactShell({ children }: { readonly children: ReactNode }) {
       {openSessionId !== null && (
         <aside
           style={{ top: "var(--aw-top-row)" }}
-          className="fixed bottom-8 left-17 z-40 flex w-[min(22rem,calc(100vw-4.25rem))] flex-col overflow-hidden border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised"
+          className="fixed bottom-0 left-17 z-40 flex w-[min(22rem,calc(100vw-4.25rem))] flex-col overflow-hidden border border-border bg-surface-raised"
         >
           <AgentDock />
         </aside>

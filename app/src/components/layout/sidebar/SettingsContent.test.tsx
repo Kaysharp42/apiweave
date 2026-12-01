@@ -68,6 +68,7 @@ describe("SettingsContent workspace routes", () => {
     [/^Agents/, "/personal/personal/settings/agents"],
     [/^MCP server/, "/personal/personal/settings/mcp-server"],
     [/^Updates/, "/personal/personal/settings/updates"],
+    [/^About/, "/personal/personal/settings/about"],
   ])("navigates to %s", async (name, path) => {
     const user = userEvent.setup();
     const onNavigate = vi.fn();

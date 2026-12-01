@@ -433,7 +433,7 @@ the `--aw-top-row` block in `index.css`. Change it there.
   bar reports the run only, or nothing. Display-only: no controls, never
   hit-tested, and it never stages changes. The run-follow pill sits above it.
 - **Toasts:** bottom-right, float material, at most four, 300px wide. They sit
-  just above the status bar (86px from the window floor) and clear the canvas
+  just above the status bar (54px from the window floor) and clear the canvas
   action stack (56px from the right edge), or the minimap (180px) while it is
   showing.
 - **Page routes** (settings, environments, secrets, version history, projects,

@@ -1,12 +1,10 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CanvasCornerGutter,
   CanvasFloatBottom,
   MiniMapSize,
-  ShellFooterHeight,
   StatusBarClearance,
+  ToastOffsets,
   canvasActionsBottom,
 } from "./CanvasChrome";
 
@@ -33,11 +31,12 @@ describe("canvasActionsBottom", () => {
   });
 });
 
-describe("ShellFooterHeight", () => {
-  // The toaster's window-relative offset adds this number; if the footer token
-  // changes and this does not, toasts silently land on the status bar.
-  it("matches the footer height token", () => {
-    const css = readFileSync(join("src", "styles", "base.css"), "utf-8");
-    expect(css).toContain(`--aw-footer-height: ${ShellFooterHeight}px;`);
+describe("ToastOffsets", () => {
+  // With no footer strip the status bar sits on the window floor, so the
+  // toaster's window-relative offset is exactly the bar's clearance. If either
+  // number changes alone, toasts land on the bar.
+  it("sits just above the status bar's band", () => {
+    expect(ToastOffsets.bottom).toBe(StatusBarClearance);
+    expect(ToastOffsets.bottom).toBe(54);
   });
 });

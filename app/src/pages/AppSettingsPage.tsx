@@ -17,6 +17,10 @@ import { lazyNamed } from "../utils/lazyNamed";
  * all of them in the route chunk, which is the thing the route split is for.
  */
 const APP_SETTING_PANELS: Readonly<Record<string, ComponentType>> = {
+  about: lazyNamed(
+    () => import("../components/organisms/AboutSettingsPanel"),
+    "AboutSettingsPanel",
+  ),
   agents: lazyNamed(
     () => import("../components/organisms/AgentsSettingsPanel"),
     "AgentsSettingsPanel",

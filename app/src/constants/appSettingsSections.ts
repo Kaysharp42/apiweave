@@ -2,6 +2,7 @@ import {
   AppWindow,
   Bot,
   Globe,
+  Info,
   MousePointer2,
   Network,
   Plug,
@@ -62,5 +63,10 @@ export const APP_SETTINGS_SECTIONS: Readonly<
     icon: RefreshCw,
     title: "Updates",
     subtitle: "Check for and install new versions",
+  },
+  about: {
+    icon: Info,
+    title: "About",
+    subtitle: "Version, platform and where your data lives",
   },
 };

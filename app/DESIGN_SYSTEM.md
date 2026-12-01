@@ -112,7 +112,6 @@ Code, JSON and URLs take the same steps in JetBrains Mono (`font-mono`).
 | ---------------------------- | ----------------------------- | --------------------------------------------------------------------- |
 | `--aw-top-row`               | 36px (40px on macOS)          | The shell's shared top row: sidebar head, tab bar, page drag rows, update banner (`.aw-top-row`, `index.css`) |
 | `--aw-native-controls-inset` | 0, or the native controls' width + 8px on win32/linux | Right padding that keeps controls out from under min/max/close (`.aw-drag-row`, `-4`, `-6`) |
-| `--aw-footer-height` / `h-footer` | 32px                     | Main footer (`MainFooter`); `ShellFooterHeight` in `CanvasChrome.ts`  |
 | `node-compact`               | 200px                         | Compact node width                                                    |
 | `node-max`                   | 320px                         | Max node width                                                        |
 
@@ -121,7 +120,7 @@ Code, JSON and URLs take the same steps in JetBrains Mono (`font-mono`).
 Numbers the shell computes with live in TypeScript, next to what reads them:
 
 - **`constants/SidebarNav.ts`** — `SidebarWidths` (`rail` 68, `expanded` 248), `SidebarNavItems`, and `SIDEBAR_LABEL_ID` (the `<aside>` id that names the overlay dialog).
-- **`constants/CanvasChrome.ts`** — `StatusBarGeometry` (`bottom` 16, `height` 30, `gap` 8), `StatusBarClearance` (54), `RunFollowPillHeight` (33), `ShellFooterHeight` (32, checked against `--aw-footer-height` by `CanvasChrome.test.ts`), `ToastOffsets` (`bottom` 86, `right` 56, `minimapRight` 180), the bottom-left float's floor (`CanvasFloatBottom`, 54 — the status bar's band, so the tutorial companion cannot cover it), plus the canvas corner fixtures (`CanvasCornerGutter`, `MiniMapSize`, `CanvasToolbarBand`, `CanvasControlsClearance`).
+- **`constants/CanvasChrome.ts`** — `StatusBarGeometry` (`bottom` 16, `height` 30, `gap` 8), `StatusBarClearance` (54), `RunFollowPillHeight` (33), `ToastOffsets` (`bottom` 54, `right` 56, `minimapRight` 180), the bottom-left float's floor (`CanvasFloatBottom`, 54 — the status bar's band, so the tutorial companion cannot cover it), plus the canvas corner fixtures (`CanvasCornerGutter`, `MiniMapSize`, `CanvasToolbarBand`, `CanvasControlsClearance`).
 - **`electron/window_chrome.ts`** — `NATIVE_CONTROLS_HEIGHT` (36): the Windows/Linux `titleBarOverlay` height. Keep it equal to `--aw-top-row`. macOS places its traffic lights with `trafficLightPosition: { x: 12, y: 13 }` in `electron/main.ts`, in the 40px sidebar head and within the 68px rail's width (the expanded head pads its brand past them).
 - **`hooks/useSidebarChrome.ts`** — `AUTO_RAIL_QUERY` (`max-width: 1023.98px`).
 
@@ -326,29 +325,32 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `CanvasToolbar`         | `organisms/CanvasToolbar.tsx`         | Floating horizontal toolbar for the workflow canvas. Uses `Button`/`IconButton` atoms. |
 | `TabBar`                | `organisms/TabBar.tsx`                | Workspace tab strip with scroll overflow, context menu, close buttons.                 |
 | `KeyboardShortcutsHelp` | `organisms/KeyboardShortcutsHelp.tsx` | Modal displaying all keyboard shortcuts. Uses DaisyUI `kbd` elements.                  |
+| `AboutDialog`           | `organisms/AboutDialog.tsx`           | Modal shell around `AboutContent`; opened from the sidebar footer's version entry and the command palette. |
+| `AboutContent`          | `organisms/AboutContent.tsx`          | The app's self-description (versions, platform, data folder, links, credits), shared by the dialog and Settings › About. |
+| `AboutSettingsPanel`    | `organisms/AboutSettingsPanel.tsx`    | Settings › About card: `AboutContent` plus Copy diagnostics.                            |
 
 ### Layout
 
 | Component       | File                       | Purpose                                                    |
 | --------------- | -------------------------- | ---------------------------------------------------------- |
-| `MainLayout`     | `layout/MainLayout.tsx`     | Top-level shell: `SidebarDock` beside the agent\|canvas `Allotment` (never keyed), the main column with the kept-mounted canvas, `StatusBar`, `MainFooter`. Picks `CompactShell` or `DesktopSplit` in JS. |
+| `MainLayout`     | `layout/MainLayout.tsx`     | Top-level shell: `SidebarDock` beside the agent\|canvas `Allotment` (never keyed), the main column with the kept-mounted canvas and `StatusBar`. Picks `CompactShell` or `DesktopSplit` in JS. |
 | `SidebarDock`    | `layout/SidebarDock.tsx`    | The sidebar's slot: in flow at 248/68px, or the temporary overlay, a modal dialog with a Headless UI `FocusTrap` while open. |
 | `Sidebar`        | `layout/Sidebar.tsx`        | Head, nav, section list (expanded only), footer; 248px column or 68px rail. |
 | `SidebarHead`    | `layout/SidebarHead.tsx`    | Sidebar top row (`--aw-top-row`): window drag region and brand; the brand hides in the macOS rail under the traffic lights. |
 | `SidebarNav`     | `layout/SidebarNav.tsx`     | Workflows, Projects, Agents, Settings rows (lit plate + accent icon when active; tooltips in the rail) and the collapse control. |
 | `SidebarHeader`  | `layout/SidebarHeader.tsx`  | Sidebar section head: workspace switcher, create/import actions, search. |
-| `SidebarFooter`  | `layout/SidebarFooter.tsx`  | Sidebar foot: Tutorials, theme menu, git account, git sync; one icon column in the rail. |
+| `SidebarFooter`  | `layout/SidebarFooter.tsx`  | Sidebar foot: version entry → About, Tutorials, theme menu, git account, git sync; one icon column in the rail. |
 | `StatusBar`      | `layout/StatusBar.tsx`      | Display-only float, bottom centre of the main column: run state (the live region) and, on the canvas only, save state ("Saving…" / "Save failed" / "Unsaved changes" / "Saved"). |
 | `PageColumn`     | `layout/PageColumn.tsx`     | Every page route's layout: one `--aw-top-row` drag row (`head`), then a centred 1160px column or 880px with `size="narrow"` (`fill` for pages that manage their own scroll). |
 | `PageTitle`      | `layout/PageTitle.tsx`      | A page's title block (icon, 22px semibold title, subtitle, `meta` line, actions) inside `PageColumn`, under the drag row. |
 | `PageRouteFrame` | `layout/PageRouteFrame.tsx` | The opaque surface a page route paints over the kept-mounted canvas; mounts `AsciiField` behind it and a drag-surface lazy fallback. |
 | `TitleBar`       | `layout/TitleBar.tsx`       | Standalone drag bar for routes outside the shell (404, setup); stands down while the shell owns the chrome (`shellOwnsChrome`). |
-| `MainFooter`     | `layout/MainFooter.tsx`     | Bottom footer strip: the version button that opens About. |
 | `Workspace`      | `layout/Workspace.tsx`      | Main workspace area with tabs, canvas, side panels.        |
 
 Removed in Phase 3: `MainHeader` (top bar), `AppNavBar` (the separate nav rail; now `SidebarNav`), `organisms/WorkspacePageHeader` (now `PageColumn` + `PageTitle`), and `contexts/CanvasSurfaceContext` (now `stores/CanvasSurfaceStore`).
 
 Removed in Phase 4, slice 0: `molecules/ToggleSetting` (now `SwitchRow`).
+Removed in Phase 4, slice K: `layout/MainFooter` (the version/About entry moved to `SidebarFooter` and Settings › About).
 
 ### Nodes (ReactFlow)
 
@@ -461,13 +463,12 @@ app/
 │       │   ├── SidebarHead.tsx    — Drag region and brand
 │       │   ├── SidebarNav.tsx     — Global navigation
 │       │   ├── SidebarHeader.tsx  — Workspace, actions and search
-│       │   ├── SidebarFooter.tsx  — Sidebar foot (git, theme, tutorials)
+│       │   ├── SidebarFooter.tsx  — Sidebar foot (version/About, git, theme, tutorials)
 │       │   ├── StatusBar.tsx      — Floating run/save status
 │       │   ├── PageColumn.tsx     — Page drag row + 1160px column
 │       │   ├── PageTitle.tsx      — Page title block
 │       │   ├── PageRouteFrame.tsx — Page surface over the canvas; ASCII field
 │       │   ├── TitleBar.tsx       — Drag bar outside the shell (404, setup)
-│       │   ├── MainFooter.tsx     — Footer strip (version → About)
 │       │   └── Workspace.tsx      — Main workspace area
 │       └── nodes/
 │           ├── HTTPRequestNode.tsx — HTTP request node

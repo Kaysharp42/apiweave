@@ -4,6 +4,9 @@ import { render, screen } from "@testing-library/react";
 import { AppSettingsPage } from "../AppSettingsPage";
 
 // The panels talk to main over IPC; this page's job is only picking one.
+vi.mock("../../components/organisms/AboutSettingsPanel", () => ({
+  AboutSettingsPanel: () => <div>about panel</div>,
+}));
 vi.mock("../../components/organisms/AgentsSettingsPanel", () => ({
   AgentsSettingsPanel: () => <div>agents panel</div>,
 }));
@@ -45,6 +48,7 @@ function renderAt(path: string) {
 
 describe("AppSettingsPage", () => {
   it.each([
+    ["about", "About", "about panel"],
     ["agents", "Agents", "agents panel"],
     ["background", "Background", "background panel"],
     ["canvas", "Canvas", "canvas panel"],

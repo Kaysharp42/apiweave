@@ -45,7 +45,6 @@ vi.mock("../Sidebar", () => ({
     <div data-testid="sidebar" data-collapsed={String(collapsed)} />
   ),
 }));
-vi.mock("../MainFooter", () => ({ MainFooter: () => null }));
 vi.mock("../../organisms/UpdateBanner", () => ({
   UpdateBanner: () => null,
 }));
