@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
-import { AsciiField } from "./AsciiField";
+import { AsciiField, THEME_ATTRIBUTES } from "./AsciiField";
 import { SWEEP_TOTAL_MS } from "../../utils/asciiField";
 
 /** jsdom has no 2D context; this records what the field draws. */
@@ -118,6 +118,18 @@ describe("AsciiField", () => {
     expect(context.fillText).toHaveBeenCalled();
     for (const call of context.fillText.mock.calls) expect(call[1]).toBe(0);
     hidden.mockRestore();
+  });
+
+  test("watches the attributes a theme switch writes on <html>", () => {
+    // Two dark-family themes share `.dark` and change only `data-theme` or
+    // `data-interface-theme`; without the interface attribute the field would
+    // keep the previous theme's accent after switching between them.
+    expect(THEME_ATTRIBUTES).toEqual([
+      "class",
+      "data-theme",
+      "data-interface-theme",
+      "style",
+    ]);
   });
 
   test("replays the sweep when the theme changes the accent", async () => {

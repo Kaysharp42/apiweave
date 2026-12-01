@@ -27,12 +27,13 @@ function LocationProbe() {
 }
 
 function renderFooter(collapsed = false) {
+  const setThemePreference = vi.fn();
   render(
     <AppContext.Provider
       value={{
         darkMode: false,
         themePreference: "system",
-        setThemePreference: vi.fn(),
+        setThemePreference,
         autoSaveEnabled: true,
         setAutoSaveEnabled: vi.fn(),
       }}
@@ -52,6 +53,7 @@ function renderFooter(collapsed = false) {
       </MemoryRouter>
     </AppContext.Provider>,
   );
+  return { setThemePreference };
 }
 
 describe("SidebarFooter tutorial entry", () => {
@@ -80,13 +82,33 @@ describe("SidebarFooter tutorial entry", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("names the current theme and the override in the theme toggle", () => {
+  it("names the current theme on the theme menu's trigger", () => {
     renderFooter();
     expect(
-      screen.getByRole("button", {
-        name: "Theme: Light (system) — switch to Dark",
-      }),
+      screen.getByRole("button", { name: "Theme: Follow system" }),
     ).toBeInTheDocument();
+  });
+
+  it("offers all eight themes and picks one", async () => {
+    const user = userEvent.setup();
+    const { setThemePreference } = renderFooter();
+
+    await user.click(screen.getByRole("button", { name: "Theme: Follow system" }));
+
+    // Every theme is one click from anywhere in the app, not just light/dark.
+    for (const label of [
+      "Catppuccin Frappé",
+      "Catppuccin Macchiato",
+      "Catppuccin Mocha",
+      "OLED",
+      "Mono",
+    ]) {
+      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+    }
+
+    await user.click(screen.getByRole("button", { name: "Catppuccin Mocha" }));
+
+    expect(setThemePreference).toHaveBeenCalledWith("catppuccin-mocha");
   });
 });
 
@@ -135,9 +157,7 @@ describe("SidebarFooter rail", () => {
       .toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Git accounts" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", {
-        name: "Theme: Light (system) — switch to Dark",
-      }),
+      screen.getByRole("button", { name: "Theme: Follow system" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Tutorials" }),

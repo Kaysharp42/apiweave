@@ -19,8 +19,16 @@ const SESSION_SEED = Math.floor(Math.random() * 0x100000000);
 
 const FONT = `500 ${ASCII_FONT_SIZE}px "JetBrains Mono", ui-monospace, monospace`;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
-/** What the theme switch writes on `<html>` (App.tsx), plus inline tokens. */
-const THEME_ATTRIBUTES = ["class", "data-theme", "style"];
+/** What the theme switch writes on `<html>` (App.tsx), plus inline tokens.
+ * `data-interface-theme` is in the list because two dark-family themes can
+ * share `.dark` and change only the accent; without it the field would keep the
+ * previous theme's glyph colour. */
+export const THEME_ATTRIBUTES = [
+  "class",
+  "data-theme",
+  "data-interface-theme",
+  "style",
+];
 
 function prefersReducedMotion(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia(REDUCED_MOTION).matches;

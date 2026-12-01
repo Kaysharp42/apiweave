@@ -1,19 +1,38 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ThemeId } from "@shared/types/ThemeId";
+import { THEME_IDS } from "@shared/constants/themeIds";
 
 /**
  * Reads the real token values out of `base.css` so contrast tests measure the
  * stylesheet rather than a table someone kept up to date by hand.
  *
- * Since the neutral roles became alphas of one tint (`--aw-tint-rgb`), a
- * resolver that only understood hex literals could no longer see them — hence
- * the alpha compositing here: a colour is only readable once it is drawn over
- * a surface, and that surface is now part of the answer.
+ * Every theme is a cascade: `:root` is the light palette, `.dark` is a full
+ * dark palette layered over it, and each interface theme (`[data-interface-theme
+ * ="…"]`) re-declares the palette over the dark block. Resolving therefore
+ * means reading the blocks in cascade order and taking the last declaration,
+ * and neutral roles stay alphas of one tint, so the resolver composites — a
+ * colour is only readable once it is drawn over a surface, and that surface is
+ * now part of the answer.
  */
 
 const BASE_CSS = readFileSync(join("src", "styles", "base.css"), "utf-8");
 
-export type Theme = "light" | "dark";
+export type Theme = ThemeId;
+
+/** The two base themes, then the five layered over dark, in picker order. */
+export const THEMES: readonly Theme[] = THEME_IDS;
+
+/** The scope each theme declares its own palette in. */
+const OWN_SCOPE: Record<Theme, string> = {
+  light: ":root,",
+  dark: ".dark,",
+  oled: '[data-interface-theme="oled"]',
+  mono: '[data-interface-theme="mono"]',
+  "catppuccin-frappe": '[data-interface-theme="catppuccin-frappe"]',
+  "catppuccin-macchiato": '[data-interface-theme="catppuccin-macchiato"]',
+  "catppuccin-mocha": '[data-interface-theme="catppuccin-mocha"]',
+};
 
 export interface Rgba {
   r: number;
@@ -22,27 +41,52 @@ export interface Rgba {
   a: number;
 }
 
-/** `:root` comes first in the file, `.dark` second. */
-function scopeFor(theme: Theme): string {
-  const darkStart = BASE_CSS.indexOf(".dark,");
-  return theme === "light"
-    ? BASE_CSS.slice(0, darkStart)
-    : BASE_CSS.slice(darkStart);
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function declaration(name: string, theme: Theme): string | undefined {
-  const match = scopeFor(theme).match(new RegExp(`--${name}:\s*([^;]+);`));
-  return match?.[1]?.trim();
+/** The body of the first rule whose selector list starts with `selector`. */
+function ruleBody(selector: string): string {
+  const start = BASE_CSS.search(
+    new RegExp(`^${escapeRegExp(selector)}`, "m"),
+  );
+  if (start === -1) {
+    throw new Error(`base.css has no rule starting with ${selector}`);
+  }
+  const open = BASE_CSS.indexOf("{", start);
+  let depth = 0;
+  for (let at = open; at < BASE_CSS.length; at++) {
+    if (BASE_CSS[at] === "{") depth++;
+    else if (BASE_CSS[at] === "}") {
+      depth--;
+      if (depth === 0) return BASE_CSS.slice(open + 1, at);
+    }
+  }
+  throw new Error(`base.css has an unterminated rule: ${selector}`);
 }
 
 /**
- * Dark inherits any declaration it does not repeat — but the *value* still
- * resolves in dark. `--aw-surface: rgb(var(--aw-surface-rgb))` is written once
- * in `:root`; dark only overrides the channels, so resolving that inherited
- * declaration in light would hand back the light surface.
+ * The blocks that apply to a theme, in cascade order. Light is the base block
+ * on its own; dark and every interface theme start from it.
  */
-function inheritedDeclaration(name: string, theme: Theme): string | undefined {
-  return declaration(name, theme) ?? (theme === "dark" ? declaration(name, "light") : undefined);
+function cascade(theme: Theme): readonly string[] {
+  if (theme === "light") return [OWN_SCOPE.light];
+  if (theme === "dark") return [OWN_SCOPE.light, OWN_SCOPE.dark];
+  return [OWN_SCOPE.light, OWN_SCOPE.dark, OWN_SCOPE[theme]];
+}
+
+function declaredIn(body: string, name: string): string | undefined {
+  const match = body.match(new RegExp(`--${name}:\\s*([^;]+);`));
+  return match?.[1]?.trim();
+}
+
+function declaration(name: string, theme: Theme): string | undefined {
+  let value: string | undefined;
+  for (const scope of cascade(theme)) {
+    const found = declaredIn(ruleBody(scope), name);
+    if (found !== undefined) value = found;
+  }
+  return value;
 }
 
 function fromHex(hex: string): Rgba {
@@ -69,7 +113,7 @@ function fromHex(hex: string): Rgba {
 export function tokenColor(name: string, theme: Theme, depth = 0): Rgba {
   if (depth > 4) throw new Error(`--${name} alias chain too deep`);
 
-  const value = inheritedDeclaration(name, theme);
+  const value = declaration(name, theme);
   if (value === undefined) {
     throw new Error(`--${name} is not declared in ${theme}`);
   }
@@ -111,7 +155,7 @@ function tokenAlpha(value: string, theme: Theme, depth: number): number {
   if (alias?.[1] === undefined) return Number(value);
   if (depth > 4) throw new Error(`alpha alias chain too deep: ${value}`);
 
-  const declared = inheritedDeclaration(alias[1], theme);
+  const declared = declaration(alias[1], theme);
   if (declared === undefined) {
     throw new Error(`--${alias[1]} is not declared in ${theme}`);
   }
@@ -150,5 +194,5 @@ export function contrast(fg: Rgba, surface: Rgba): number {
 
 /** Whether a theme writes this token down itself, rather than inheriting it. */
 export function isDeclared(name: string, theme: Theme): boolean {
-  return declaration(name, theme) !== undefined;
+  return declaredIn(ruleBody(OWN_SCOPE[theme]), name) !== undefined;
 }

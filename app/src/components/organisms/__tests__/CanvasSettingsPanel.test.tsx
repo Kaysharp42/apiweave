@@ -68,15 +68,29 @@ describe("CanvasSettingsPanel auto-save", () => {
     expect(useCanvasPrefsStore.getState().minimapVisible).toBe(true);
   });
 
-  it("offers System, Light and Dark and defaults to System", async () => {
+  it("offers every theme and defaults to Follow system", async () => {
     const user = userEvent.setup();
     const { setThemePreference } = renderPanel(true);
 
-    expect(screen.getByRole("button", { name: "Follow system" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Follow system" }),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Follow system" }));
-    await user.click(screen.getByRole("option", { name: "Dark" }));
 
-    expect(setThemePreference).toHaveBeenCalledWith("dark");
+    for (const label of [
+      "Light",
+      "Dark",
+      "OLED",
+      "Mono",
+      "Catppuccin Frappé",
+      "Catppuccin Macchiato",
+    ]) {
+      expect(screen.getByRole("option", { name: label })).toBeInTheDocument();
+    }
+
+    await user.click(screen.getByRole("option", { name: "Catppuccin Mocha" }));
+
+    expect(setThemePreference).toHaveBeenCalledWith("catppuccin-mocha");
   });
 });

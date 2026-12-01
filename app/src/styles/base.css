@@ -247,6 +247,10 @@
 .dark,
 [data-theme="apiweave-dark"] {
   --aw-tint-rgb: 214 228 240; /* a cool near-white — the whole flip, one line */
+  /* The shadow/well side of the same idea: materials are drawn with the tint
+     highlight over a shade. Interface themes carry their own shade, so a
+     Catppuccin shadow keeps its hue instead of going pure black. */
+  --aw-shade-rgb: 0 0 0;
 
   /* Near-black with a faint cool cast: the page, the panels on it, the
      hover/floating step, and the canvas one step below the page. A floating
@@ -296,27 +300,39 @@
   --aw-branch-edge: #a78bfa;
   --aw-branch-label: #e9d5ff;
 
-  --aw-shadow-node: 0 1px 2px rgb(0 0 0 / 0.4);
-  --aw-shadow-node-hover: 0 2px 4px rgb(0 0 0 / 0.5);
-  --aw-shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.4);
-  --aw-shadow-float: 0 18px 44px -14px rgb(0 0 0 / 0.7), 0 2px 6px rgb(0 0 0 / 0.3);
+  /* Materials are expressed through the theme's own tint and shade, so an
+     interface theme that declares those two triples re-derives every one of
+     them without restating a single shadow. */
+  --aw-shadow-node: 0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
+  --aw-shadow-node-hover: 0 2px 4px rgb(var(--aw-shade-rgb) / 0.5);
+  --aw-shadow-overlay: 0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
+  --aw-shadow-float:
+    0 18px 44px -14px rgb(var(--aw-shade-rgb) / 0.7),
+    0 2px 6px rgb(var(--aw-shade-rgb) / 0.3);
 
-  --aw-lit: inset 0 1px 0 rgb(255 255 255 / 0.065), inset 0 0 0 1px rgb(214 228 240 / 0.045);
-  --aw-well: rgb(0 0 0 / 0.26);
-  --aw-inset: inset 0 1px 2px rgb(0 0 0 / 0.45), 0 1px 0 rgb(255 255 255 / 0.035);
+  --aw-lit:
+    inset 0 1px 0 rgb(255 255 255 / 0.065),
+    inset 0 0 0 1px rgb(var(--aw-tint-rgb) / 0.045);
+  --aw-well: rgb(var(--aw-shade-rgb) / 0.26);
+  --aw-inset:
+    inset 0 1px 2px rgb(var(--aw-shade-rgb) / 0.45),
+    0 1px 0 rgb(255 255 255 / 0.035);
   --aw-btn:
     linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.015)),
-    rgb(214 228 240 / 0.06);
+    rgb(var(--aw-tint-rgb) / 0.06);
   --aw-btn-hover:
     linear-gradient(180deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.03)),
-    rgb(214 228 240 / 0.09);
-  --aw-shadow-btn: inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(0 0 0 / 0.4);
-  --aw-shadow-primary: inset 0 1px 0 rgb(255 255 255 / 0.28), 0 1px 2px rgb(0 0 0 / 0.45);
+    rgb(var(--aw-tint-rgb) / 0.09);
+  --aw-shadow-btn:
+    inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
+  --aw-shadow-primary:
+    inset 0 1px 0 rgb(255 255 255 / 0.28), 0 1px 2px rgb(var(--aw-shade-rgb) / 0.45);
   --aw-key:
     linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.05)),
-    #1b1e21;
-  --aw-shadow-key: inset 0 1px 0 rgb(255 255 255 / 0.09), 0 1px 3px rgb(0 0 0 / 0.5);
-  --aw-glint: rgb(214 228 240 / 0.03);
+    rgb(var(--aw-surface-float-rgb));
+  --aw-shadow-key:
+    inset 0 1px 0 rgb(255 255 255 / 0.09), 0 1px 3px rgb(var(--aw-shade-rgb) / 0.5);
+  --aw-glint: rgb(var(--aw-tint-rgb) / 0.03);
 
   /* ── Node layer, dark ────────────────────────
      Radius and motion tokens are theme-independent and inherit from
@@ -326,7 +342,7 @@
   --aw-node-text-muted: var(--aw-text-muted);
 
   --aw-shadow-node-raised:
-    inset 0 1px 0 0 rgb(255 255 255 / 5%), 0 8px 24px -12px rgb(0 0 0 / 80%);
+    inset 0 1px 0 0 rgb(255 255 255 / 5%), 0 8px 24px -12px rgb(var(--aw-shade-rgb) / 80%);
 
   /* On a near-black surface, glow can be luminance: a wider, softer halo. */
   --aw-glow-running:
@@ -341,6 +357,276 @@
   --aw-glow-success:
     0 0 0 1px color-mix(in srgb, var(--aw-status-success) 55%, transparent),
     0 0 28px -6px color-mix(in srgb, var(--aw-status-success) 45%, transparent);
+}
+
+/* ──────────────────────────────────────────────
+   Interface themes — OLED, Mono, Catppuccin
+   ────────────────────────────────────────────── */
+
+/*
+ * These five are dark-family themes: each one is layered over the `.dark`
+ * block above (every `dark:` utility, the sonner toaster and the daisyUI dark
+ * theme all key off `.dark`, which stays on), and only re-declares the palette.
+ * Materials, scrollbars and the quiet text roles are expressed through
+ * `--aw-tint-rgb`, `--aw-shade-rgb` and the alpha scalars, so they re-derive
+ * from these two triples with no restatement.
+ *
+ * Accents are the one place a spec value was moved: the badge/active-tab pair
+ * (`text-primary` on a 10–20% wash of the same accent) is the darkest pair a
+ * theme draws, and Catppuccin's lavender sits just under 4.5:1 there. Each
+ * accent below is lifted in HSL lightness only, keeping its hue and
+ * saturation, until that pair clears the floor; the amounts are noted per
+ * theme. `theme-contrast.test.ts` recomputes both pairs for every theme.
+ *
+ * Surfaces keep the catppuccin grounds: `ink-1` is the page, `solid-1` (the
+ * mantle) is the panel and the floating layer — as in light, where the panel
+ * and the float are the same white — and the hover step is a small tint above
+ * the page. `solid-2` (surface-0) is too light to sit under text at this
+ * theme's contrast, so it is not used as a surface.
+ */
+
+/* OLED: true black ground, neutral white accent. `--accent` is #eeeeee, so
+   the canvas selection ink is a dimmer neutral (#b8b8b8), never the accent. */
+[data-interface-theme="oled"] {
+  --aw-tint-rgb: 255 255 255;
+  --aw-shade-rgb: 0 0 0;
+
+  --aw-a-border: 0.11;
+  --aw-a-secondary: 0.75;
+  --aw-a-muted: 0.54;
+
+  --aw-surface-rgb: 0 0 0;
+  --aw-surface-raised-rgb: 9 9 9;
+  --aw-surface-overlay-rgb: 20 20 20;
+  --aw-surface-sunken-rgb: 0 0 0;
+  --aw-surface-float-rgb: 20 20 20;
+
+  --aw-text-primary: #f2f2f2;
+  --aw-border-focus: #eeeeee;
+
+  --aw-primary: #eeeeee;
+  --aw-primary-light: #eeeeee;
+  --aw-primary-hover: #ffffff;
+  --aw-on-primary: #000000;
+
+  --aw-select: #b8b8b8;
+
+  --aw-status-success: #5dde89;
+  --aw-status-error: #ff6b6b;
+  --aw-status-warning: #f2b84b;
+  --aw-status-running: #facc15;
+  --aw-status-info: #67d8ff;
+
+  --aw-method-get: #5dde89;
+  --aw-method-post: #67d8ff;
+  --aw-method-put: #f2b84b;
+  --aw-method-patch: #a78bfa;
+  --aw-method-delete: #ff6b6b;
+  --aw-method-head: #2dd4bf;
+  --aw-method-options: #a78bfa;
+
+  --aw-branch-edge: #a78bfa;
+  --aw-branch-label: #e9d5ff;
+}
+
+/* Mono: the same neutral ink throughout, accent #f1f1f3. Selection ink
+   #c9c9cf is a dimmer neutral rather than the accent itself. */
+[data-interface-theme="mono"] {
+  --aw-tint-rgb: 232 232 236;
+  --aw-shade-rgb: 0 0 0;
+
+  --aw-a-border: 0.11;
+  --aw-a-secondary: 0.75;
+  --aw-a-muted: 0.54;
+
+  --aw-surface-rgb: 13 13 14;
+  --aw-surface-raised-rgb: 22 22 23;
+  --aw-surface-overlay-rgb: 31 31 33;
+  --aw-surface-sunken-rgb: 9 9 10;
+  --aw-surface-float-rgb: 31 31 33;
+
+  --aw-text-primary: #f1f1f3;
+  --aw-border-focus: #f1f1f3;
+
+  --aw-primary: #f1f1f3;
+  --aw-primary-light: #f1f1f3;
+  --aw-primary-hover: #ffffff;
+  --aw-on-primary: #09090b;
+
+  --aw-select: #c9c9cf;
+
+  --aw-status-success: #8fd8a8;
+  --aw-status-error: #ff7a7a;
+  --aw-status-warning: #e9c46a;
+  --aw-status-running: #facc15;
+  --aw-status-info: #a9c8e8;
+
+  --aw-method-get: #8fd8a8;
+  --aw-method-post: #a9c8e8;
+  --aw-method-put: #e9c46a;
+  --aw-method-patch: #c7b3e3;
+  --aw-method-delete: #ff7a7a;
+  --aw-method-head: #8fd3c4;
+  --aw-method-options: #c7b3e3;
+
+  --aw-branch-edge: #c7b3e3;
+  --aw-branch-label: #e8dcf5;
+}
+
+/* Catppuccin Frappé. Accent lifted #ca9ee6 → #dfc5f0 (+9.6% HSL lightness);
+   error lifted #e78284 → #e88a8c (+1.8%). Neither the hue nor the saturation
+   moved. */
+[data-interface-theme="catppuccin-frappe"] {
+  --aw-tint-rgb: 198 208 245;
+  --aw-shade-rgb: 14 15 24;
+
+  --aw-a-border: 0.12;
+  --aw-a-secondary: 0.8;
+  --aw-a-muted: 0.54;
+
+  --aw-surface-rgb: 48 52 70; /* base     */
+  --aw-surface-raised-rgb: 41 44 60; /* mantle   */
+  --aw-surface-overlay-rgb: 54 58 77; /* hover    */
+  --aw-surface-sunken-rgb: 35 38 52; /* crust    */
+  --aw-surface-float-rgb: 41 44 60; /* mantle   */
+
+  --aw-text-primary: #c6d0f5;
+  --aw-border-focus: #dfc5f0;
+
+  --aw-primary: #dfc5f0;
+  --aw-primary-light: #dfc5f0;
+  --aw-primary-hover: #e8d4f4;
+  --aw-on-primary: #303446;
+
+  --aw-select: #d4d7e6;
+
+  --aw-status-success: #a6d189;
+  --aw-status-error: #e88a8c;
+  --aw-status-warning: #e5c890;
+  --aw-status-running: #facc15;
+  --aw-status-info: #8caaee;
+
+  --aw-method-get: #a6d189;
+  --aw-method-post: #8caaee;
+  --aw-method-put: #e5c890;
+  --aw-method-patch: #b4befe;
+  --aw-method-delete: #e88a8c;
+  --aw-method-head: #81c8be;
+  --aw-method-options: #b4befe;
+
+  --aw-branch-edge: #b4befe;
+  --aw-branch-label: #e2d6fb;
+}
+
+/* Catppuccin Macchiato. Accent lifted #c6a0f6 → #cdacf7 (+2.6%). Error and
+   every other hue keep their spec value. */
+[data-interface-theme="catppuccin-macchiato"] {
+  --aw-tint-rgb: 202 211 245;
+  --aw-shade-rgb: 10 10 20;
+
+  --aw-a-border: 0.12;
+  --aw-a-secondary: 0.8;
+  --aw-a-muted: 0.54;
+
+  --aw-surface-rgb: 36 39 58; /* base     */
+  --aw-surface-raised-rgb: 30 32 48; /* mantle   */
+  --aw-surface-overlay-rgb: 43 46 65; /* hover    */
+  --aw-surface-sunken-rgb: 24 25 38; /* crust    */
+  --aw-surface-float-rgb: 30 32 48; /* mantle   */
+
+  --aw-text-primary: #cad3f5;
+  --aw-border-focus: #cdacf7;
+
+  --aw-primary: #cdacf7;
+  --aw-primary-light: #cdacf7;
+  --aw-primary-hover: #dabdf9;
+  --aw-on-primary: #24273a;
+
+  --aw-select: #d2d5e3;
+
+  --aw-status-success: #a6da95;
+  --aw-status-error: #ed8796;
+  --aw-status-warning: #eed49f;
+  --aw-status-running: #facc15;
+  --aw-status-info: #8aadf4;
+
+  --aw-method-get: #a6da95;
+  --aw-method-post: #8aadf4;
+  --aw-method-put: #eed49f;
+  --aw-method-patch: #b7bdf8;
+  --aw-method-delete: #ed8796;
+  --aw-method-head: #8bd5ca;
+  --aw-method-options: #b7bdf8;
+
+  --aw-branch-edge: #b7bdf8;
+  --aw-branch-label: #d9dcfa;
+}
+
+/* Catppuccin Mocha. Every spec value passes as written; the accent stays
+   #cba6f7. `running` uses the chrome amber (#facc15) rather than mocha's
+   yellow, because mocha's yellow is also `--aw-status-warning` and running
+   must never be the same swatch as an outcome or a warning. */
+[data-interface-theme="catppuccin-mocha"] {
+  --aw-tint-rgb: 205 214 244;
+  --aw-shade-rgb: 8 8 16;
+
+  --aw-a-border: 0.12;
+  --aw-a-secondary: 0.8;
+  --aw-a-muted: 0.54;
+
+  --aw-surface-rgb: 30 30 46; /* base     */
+  --aw-surface-raised-rgb: 24 24 37; /* mantle   */
+  --aw-surface-overlay-rgb: 37 37 54; /* hover    */
+  --aw-surface-sunken-rgb: 17 17 27; /* crust    */
+  --aw-surface-float-rgb: 24 24 37; /* mantle   */
+
+  --aw-text-primary: #cdd6f4;
+  --aw-border-focus: #cba6f7;
+
+  --aw-primary: #cba6f7;
+  --aw-primary-light: #cba6f7;
+  --aw-primary-hover: #d8b9f9;
+  --aw-on-primary: #1e1e2e;
+
+  --aw-select: #d5d8e4;
+
+  --aw-status-success: #a6e3a1;
+  --aw-status-error: #f38ba8;
+  --aw-status-warning: #f9e2af;
+  --aw-status-running: #facc15;
+  --aw-status-info: #89b4fa;
+
+  --aw-method-get: #a6e3a1;
+  --aw-method-post: #89b4fa;
+  --aw-method-put: #f9e2af;
+  --aw-method-patch: #b4befe;
+  --aw-method-delete: #f38ba8;
+  --aw-method-head: #94e2d5;
+  --aw-method-options: #b4befe;
+
+  --aw-branch-edge: #b4befe;
+  --aw-branch-label: #d9d6f8;
+}
+
+/* Every interface theme keeps `data-theme="apiweave-dark"`, so daisyUI's own
+   colour variables would still be the dark base's literals: the `:root` ground
+   (`--color-base-100`, read through `--root-bg`, which shows through during an
+   elastic overscroll), the green `--color-primary` behind `checkbox-primary`
+   (EnvironmentForm, WorkflowJsonEditor), and the status colours the JSON
+   viewer and daisyUI's `text-warning`/`bg-warning` utilities read. Point them at
+   the theme's own tokens. `:root` outranks daisyUI's `[data-theme]` theme rule, which is
+   emitted after this file in the same layer. */
+:root[data-interface-theme] {
+  --color-base-100: rgb(var(--aw-surface-rgb));
+  --color-base-200: rgb(var(--aw-surface-raised-rgb));
+  --color-base-300: rgb(var(--aw-surface-overlay-rgb));
+  --color-base-content: var(--aw-text-primary);
+  --color-primary: var(--aw-primary);
+  --color-primary-content: var(--aw-on-primary);
+  --color-success: var(--aw-status-success);
+  --color-info: var(--aw-status-info);
+  --color-warning: var(--aw-status-warning);
+  --color-error: var(--aw-status-error);
 }
 
 /* ──────────────────────────────────────────────

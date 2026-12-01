@@ -4,6 +4,7 @@ import { ToggleSetting } from "../molecules/ToggleSetting";
 import { Input } from "../atoms/Input";
 import ButtonSelect from "../ButtonSelect";
 import useCanvasPrefsStore from "../../stores/CanvasPrefsStore";
+import { THEME_OPTIONS } from "../../constants/interfaceThemes";
 import type { AppContextType } from "../../types/AppContextType";
 import type { CanvasDragMode } from "../../types/CanvasDragMode";
 import type { SelectOption, ThemePreference } from "../../types";
@@ -11,12 +12,6 @@ import type { SelectOption, ThemePreference } from "../../types";
 const DRAG_MODE_OPTIONS: SelectOption[] = [
   { value: "pan", label: "Pan the canvas" },
   { value: "select", label: "Box-select nodes" },
-];
-
-const THEME_OPTIONS: SelectOption[] = [
-  { value: "system", label: "Follow system" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
 ];
 
 const GRID_MIN = 8;
@@ -54,8 +49,9 @@ export function CanvasSettingsPanel() {
             Theme
           </p>
           <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
-            Follow system switches with your OS appearance; Light and Dark stay
-            put. The header toggle always picks one of the two explicit themes.
+            Follow system switches with your OS light or dark setting. A named
+            theme stays put; the last five restyle the dark palette. The
+            sidebar footer opens the same list.
           </p>
         </div>
         <ButtonSelect
@@ -64,7 +60,7 @@ export function CanvasSettingsPanel() {
           onChange={(value: string) =>
             setThemePreference(value as ThemePreference)
           }
-          containerClass="w-48 shrink-0"
+          containerClass="w-56 shrink-0"
         />
       </div>
 

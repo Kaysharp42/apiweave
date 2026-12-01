@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { contrast, tokenColor } from "../../styles/__tests__/themeTokens";
+import {
+  THEMES,
+  contrast,
+  tokenColor,
+} from "../../styles/__tests__/themeTokens";
 
 /**
  * WCAG contrast over the node layer, computed from the real token values in
@@ -38,8 +42,8 @@ const FOREGROUND: Check[] = [
 ];
 
 describe("node layer contrast", () => {
-  for (const theme of ["light", "dark"] as const) {
-    /** A node slab is a raised surface in both themes. */
+  for (const theme of THEMES) {
+    /** A node slab is a raised surface in every theme. */
     const surface = () => tokenColor("aw-surface-raised", theme);
 
     describe(theme, () => {

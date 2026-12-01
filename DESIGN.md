@@ -2,7 +2,8 @@
 name: APIWeave
 description: "Visual API Test Workflow Builder — product UI for a developer tool"
 colors:
-  # Dark is the default theme. Light is a full theme, not an afterthought.
+  # Follows the OS by default; dark and light are both full themes. The five
+  # interface themes layer over the dark block.
   primary: "#5dde89"
   primary-hover: "#7de5a1"
   on-primary: "#07160e"
@@ -66,9 +67,9 @@ layout:
 
 > **Migration status.** The look below is being rolled out in layers. Landed:
 > palette and theme values, fonts, chrome motion, radius tokens, the canvas
-> accent swap, the type scale (§3), the primitives (§4–§5) and the shell
-> (§5 Shell and navigation). Still to come: the five extra themes, and the
-> pages and long tail that still hand-roll their own chrome inside the page
+> accent swap, the type scale (§3), the primitives (§4–§5), the shell
+> (§5 Shell and navigation) and the seven themes (§2 Themes). Still to come:
+> the pages and long tail that still hand-roll their own chrome inside the page
 > column. Where this document and the code disagree on those, the code is
 > mid-migration and this document is the target.
 
@@ -89,7 +90,8 @@ float (menus, dialogs, toasts) cast a shadow.
 
 **Key characteristics:**
 
-- **Dark by default**, with a complete light theme. Every value is per theme.
+- **Follows the OS by default** (`system`), with complete light and dark
+  themes plus five interface themes. Every value is per theme.
 - **One tint, many alphas.** Neutral roles are alphas of one per-theme tint.
 - **Lit, not lifted.** Panels get a 1px lit edge; only floating surfaces cast
   a shadow, and all of them cast the same one.
@@ -155,9 +157,36 @@ the page to the panels and the floating layer.
   3:1 and, in light, deliberately stays under 4.5:1 — never content. The node
   layer reads muted *content*, so it uses `--aw-node-text-muted` instead.
 - **Enforcement:** `src/styles/__tests__/theme-contrast.test.ts` computes every
-  text/surface pair in both themes from `base.css`;
+  text/surface pair in every theme from `base.css`;
   `src/components/__tests__/node-layer-contrast.test.ts` applies the node
   floors. Retune a value and run them.
+
+### Themes
+
+Seven themes, chosen from Settings > Canvas or the sidebar footer's theme menu:
+**Follow system** (the default — the OS light/dark setting), **Light**,
+**Dark**, **OLED**, **Mono**, and **Catppuccin Frappé / Macchiato / Mocha**.
+
+- `light` is the base block (`:root`); every other theme is a full palette
+  layered over the dark block. `.dark` therefore stays on for all six, which is
+  what the 1,900 `dark:` utilities, sonner and the daisyUI dark theme key off
+  (invariant 12).
+- The five interface themes add `data-interface-theme="…"` on `<html>` and
+  declare only the palette — tint, shade, surfaces, ink, accent, status and
+  method colours. Materials, scrollbars, the quiet text roles and the glows are
+  expressed through `--aw-tint-rgb`, `--aw-shade-rgb` and the alpha scalars, so
+  they re-derive per theme instead of being restated five times.
+- Two Catppuccin accents and one error were lifted in HSL lightness only (hue
+  and saturation untouched) to clear the accent-on-its-own-wash floor; the
+  per-theme amounts are recorded in `base.css`. OLED and Mono use the neutral
+  `#eeeeee` / `#f1f1f3` accent their spec calls for, with a dimmer neutral for
+  the canvas selection ink so the accent is never the selection colour.
+- `AsciiField` watches `data-interface-theme` alongside `class` and
+  `data-theme`, so switching between two dark themes replays its sweep in the
+  new accent.
+- `index.html` paints the stored theme before the first frame (inline script,
+  allowed by a CSP hash), and `electron/window_chrome.ts` mirrors each theme's
+  page/panel/ink onto the native window frame.
 
 ### Semantic Status
 

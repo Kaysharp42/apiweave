@@ -187,6 +187,7 @@ export type { SidebarScrollPanelProps } from "./SidebarScrollPanelProps";
 export type { SidebarExportActionProps } from "./SidebarExportActionProps";
 export type { SidebarContextMenuProps } from "./SidebarContextMenuProps";
 export type { AppContextType } from "./AppContextType";
+export type { InterfaceTheme } from "./InterfaceTheme";
 export type { ThemePreference } from "./ThemePreference";
 export type { UseThemePreferenceResult } from "./UseThemePreferenceResult";
 export type { UpdateStatusContextValue } from "./UpdateStatusContextValue";

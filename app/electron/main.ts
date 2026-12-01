@@ -325,7 +325,7 @@ function installApplicationMenu(): void {
  */
 function applyWindowChrome(win: BrowserWindow, state: WindowChromeState): void {
   if (win.isDestroyed()) return
-  win.setBackgroundColor(windowColors(state.dark).background)
+  win.setBackgroundColor(windowColors(state.theme).background)
   if (process.platform !== "darwin") {
     win.setTitleBarOverlay({
       ...overlayColors(state),
@@ -341,7 +341,7 @@ async function createWindow(show = true): Promise<boolean> {
   // layouts on hover, and macOS keeps its traffic lights with hiddenInset.
   // Before the renderer has painted, the OS theme is the best guess at what it
   // will paint; the renderer corrects it as soon as its saved choice loads.
-  const colors = windowColors(nativeTheme.shouldUseDarkColors)
+  const colors = windowColors(nativeTheme.shouldUseDarkColors ? "dark" : "light")
   const win = new BrowserWindow({
     show,
     width: 1280,

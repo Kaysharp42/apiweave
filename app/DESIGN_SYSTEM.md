@@ -142,18 +142,40 @@ Two custom themes are defined in `src/index.css` with `@plugin "daisyui/theme"`:
 Both take their values from the same tokens as the Tailwind colours; see
 [Color Tokens](#color-tokens) and DESIGN.md.
 
+The five interface themes (OLED, Mono, Catppuccin Frappé / Macchiato / Mocha)
+do not add daisyUI themes: they keep `data-theme="apiweave-dark"` and override
+the `--aw-*` palette. The daisyUI colour variables the remaining components
+read (`checkbox-primary` reads `--color-primary`; `checkbox`, `collapse` and the
+root ground read `--color-base-*`; the JSON viewer and daisyUI's status
+utilities read `--color-success`/`-info`/`-warning`/`-error`) are pointed at the theme's own tokens by one
+`:root[data-interface-theme]` rule at the end of the theme blocks in
+`base.css`, so a checked box is the theme's accent rather than the dark base's
+green.
+
 ### Theme Switching
 
-The `App.tsx` component manages both:
+`App.tsx` (and the pre-paint script in `index.html`) manage three attributes on
+`<html>`:
 
-1. Tailwind `dark:` class on `<html>` — for Tailwind utility dark variants
-2. DaisyUI `data-theme` attribute — for DaisyUI component theming
+1. Tailwind `dark:` class — on for every theme except light.
+2. DaisyUI `data-theme` attribute — `apiweave` or `apiweave-dark`.
+3. `data-interface-theme` — the five themes that layer over the dark block;
+   removed for `system`, `light` and `dark`.
 
 ```tsx
 // In App.tsx useEffect
-document.documentElement.classList.add("dark"); // Tailwind
-document.documentElement.setAttribute("data-theme", "apiweave-dark"); // DaisyUI
+document.documentElement.classList.toggle("dark", darkMode); // Tailwind
+document.documentElement.setAttribute(
+  "data-theme",
+  darkMode ? "apiweave-dark" : "apiweave",
+); // DaisyUI
+document.documentElement.setAttribute("data-interface-theme", "oled"); // interface theme
 ```
+
+The stored preference (`localStorage["apiweave:v1:themePreference"]`) is read by
+the inline pre-paint script before the first frame, so the app never flashes the
+wrong theme; the script is allowed by a sha256 hash in the CSP
+(`electron/web_security.ts`).
 
 ---
 
@@ -307,7 +329,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `SidebarHead`    | `layout/SidebarHead.tsx`    | Sidebar top row (`--aw-top-row`): window drag region and brand; the brand hides in the macOS rail under the traffic lights. |
 | `SidebarNav`     | `layout/SidebarNav.tsx`     | Workflows, Projects, Agents, Settings rows (lit plate + accent icon when active; tooltips in the rail) and the collapse control. |
 | `SidebarHeader`  | `layout/SidebarHeader.tsx`  | Sidebar section head: workspace switcher, create/import actions, search. |
-| `SidebarFooter`  | `layout/SidebarFooter.tsx`  | Sidebar foot: Tutorials, theme, git account, git sync; one icon column in the rail. |
+| `SidebarFooter`  | `layout/SidebarFooter.tsx`  | Sidebar foot: Tutorials, theme menu, git account, git sync; one icon column in the rail. |
 | `StatusBar`      | `layout/StatusBar.tsx`      | Display-only float, bottom centre of the main column: run state (the live region) and, on the canvas only, save state. |
 | `PageColumn`     | `layout/PageColumn.tsx`     | Every page route's layout: one `--aw-top-row` drag row (`head`), then a centred 1160px column (`fill` for pages that manage their own scroll). |
 | `PageTitle`      | `layout/PageTitle.tsx`      | A page's title block (icon, 22px title, subtitle, actions) inside `PageColumn`, under the drag row. |
@@ -459,7 +481,10 @@ This contract is the single source of truth for all redesign decisions. Any devi
 
 ### 1. Palette Intent
 
-- **Dark first, light complete** — dark is the default look; light is a full theme with its own accent, not an inversion.
+- **Follow the OS by default, light and dark both complete** — `system` is the
+  default preference; light is a full theme with its own accent, not an
+  inversion, and five interface themes (OLED, Mono, Catppuccin) layer over the
+  dark block.
 - **Near-black cool surfaces** in dark; a soft grey ground with white panels in light.
 - **One accent per theme** — green in dark, burnt orange in light. Never on the canvas, where `--aw-select` replaces it.
 - **Semantic status colors** — success, error, warning, running, and info must be distinguishable by users with color-vision deficiencies (never rely on hue alone).

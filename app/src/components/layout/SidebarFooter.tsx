@@ -1,13 +1,11 @@
-import { useContext } from "react";
 import { useNavigate, useParams } from "react-router";
-import { BookOpen, Moon, Sun } from "lucide-react";
-import { AppContext } from "../../contexts/AppContext";
+import { BookOpen } from "lucide-react";
 import { IconButton } from "../atoms/IconButton";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
 import { useWorkspaceGitStatus } from "../../hooks/useWorkspaceGitStatus";
 import { GitAccountsMenu } from "./GitAccountsMenu";
 import { GitSyncControl } from "./GitSyncControl";
-import type { AppContextType } from "../../types/AppContextType";
+import { ThemeMenu } from "./ThemeMenu";
 import type { SidebarFooterProps } from "../../types";
 
 /** The tutorials link's destination, from the current org/workspace or the
@@ -35,14 +33,6 @@ function useTutorialsPath() {
  * account menu, the theme or Tutorials.
  */
 export function SidebarFooter({ collapsed }: SidebarFooterProps) {
-  const { darkMode, themePreference, setThemePreference } = useContext(
-    AppContext,
-  ) as AppContextType;
-  const nextTheme = darkMode ? "Light" : "Dark";
-  const effectiveMode = darkMode ? "Dark" : "Light";
-  const preferenceSuffix = themePreference === "system" ? " (system)" : "";
-  const themeActionLabel = `Theme: ${effectiveMode}${preferenceSuffix} — switch to ${nextTheme}`;
-
   const navigate = useNavigate();
   const tutorialsPath = useTutorialsPath();
   const { currentWorkspace } = useWorkspace();
@@ -61,23 +51,12 @@ export function SidebarFooter({ collapsed }: SidebarFooterProps) {
     </IconButton>
   );
 
-  const themeButton = (
-    <IconButton
-      tooltip={themeActionLabel}
-      size="md"
-      variant="secondary"
-      onClick={() => setThemePreference(darkMode ? "light" : "dark")}
-    >
-      {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-    </IconButton>
-  );
-
   if (collapsed) {
     return (
       <div className="flex shrink-0 flex-col items-center gap-1 border-t border-border p-2 dark:border-border-dark">
         <GitSyncControl feed={gitStatus} compact />
         <GitAccountsMenu status={gitStatus.status} />
-        {themeButton}
+        <ThemeMenu />
         {tutorialsButton}
       </div>
     );
@@ -87,7 +66,7 @@ export function SidebarFooter({ collapsed }: SidebarFooterProps) {
     <div className="shrink-0 border-t border-border p-2 dark:border-border-dark">
       <div className="flex items-center gap-1">
         {tutorialsButton}
-        {themeButton}
+        <ThemeMenu />
 
         <div className="ml-auto">
           <GitAccountsMenu status={gitStatus.status} />

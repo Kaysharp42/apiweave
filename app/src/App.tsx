@@ -26,6 +26,7 @@ import useCanvasSurfaceStore from "./stores/CanvasSurfaceStore";
 import { AppContext } from "./contexts/AppContext";
 import type { WorkspacePageRouteProps } from "./types/WorkspacePageRouteProps";
 import { useThemePreference } from "./hooks/useThemePreference";
+import { interfaceThemeFor } from "./constants/interfaceThemes";
 import { getStoredValue, setStoredValue } from "./utils/storedValue";
 import { lazyNamed } from "./utils/lazyNamed";
 import { PageRouteFrame } from "./components/layout/PageRouteFrame";
@@ -257,7 +258,7 @@ function WorkspacePageRoute({
 // ---------------------------------------------------------------------------
 
 function App() {
-  const { darkMode, themePreference, setThemePreference } =
+  const { darkMode, theme, themePreference, setThemePreference } =
     useThemePreference();
 
   const [autoSaveEnabled, setAutoSaveEnabled] = useState(() => {
@@ -270,32 +271,37 @@ function App() {
     }
   });
 
+  // The theme is painted before first paint by the inline script in
+  // `index.html`; this keeps it current after a switch (and after the OS
+  // flips under `system`). `.dark` stays on for every theme except light, and
+  // `data-interface-theme` names the five themes layered over the dark block.
   useEffect(() => {
     try {
-      if (darkMode) {
-        document.documentElement.classList.add("dark");
-        document.documentElement.setAttribute("data-theme", "apiweave-dark");
+      const root = document.documentElement;
+      root.classList.toggle("dark", darkMode);
+      root.setAttribute("data-theme", darkMode ? "apiweave-dark" : "apiweave");
+      const interfaceTheme = interfaceThemeFor(theme);
+      if (interfaceTheme === null) {
+        root.removeAttribute("data-interface-theme");
       } else {
-        document.documentElement.classList.remove("dark");
-        document.documentElement.setAttribute("data-theme", "apiweave");
+        root.setAttribute("data-interface-theme", interfaceTheme);
       }
     } catch {
       // ignore
     }
-  }, [darkMode]);
+  }, [darkMode, theme]);
 
   // The window background and native window-control overlay are painted by
   // main, which cannot read the theme preference or see a dialog's backdrop;
   // tell it, so a theme flip repaints them with the page rather than at the
-  // next launch, and a dialog dims the controls with everything else.
-  // `darkMode` is the resolved theme, so this also fires when the OS setting
-  // flips under a `system` preference.
+  // next launch, and a dialog dims the controls with everything else. `theme`
+  // is resolved, so this also fires when the OS setting flips under `system`.
   const windowDimmed = useWindowChromeStore((s) => s.backdrops > 0);
   useEffect(() => {
     void desktop
-      .applyChrome({ dark: darkMode, dimmed: windowDimmed })
+      .applyChrome({ theme, dimmed: windowDimmed })
       .catch(() => undefined);
-  }, [darkMode, windowDimmed]);
+  }, [theme, windowDimmed]);
 
   // Traffic lights sit over the top-left of the window on macOS; the stylesheet
   // keeps the shell's chrome clear of them. Set once — the platform cannot change while
