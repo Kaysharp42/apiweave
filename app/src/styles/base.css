@@ -112,12 +112,9 @@
   --aw-branch-edge: #6d28d9;
   --aw-branch-label: #4c1d95;
 
-  /* Spacing / sizing */
-  --aw-header-height: 48px;
+  /* Spacing / sizing — the sidebar's widths live in `SidebarWidths`
+     (`constants/SidebarNav.ts`), not in CSS: nothing renders one from a token. */
   --aw-footer-height: 32px;
-  --aw-nav-collapsed: 68px;
-  --aw-nav-expanded: 248px;
-  --aw-sidebar-width: 380px;
 
   /* Transitions — chrome motion: three durations on one decelerating curve */
   --aw-ease-chrome: cubic-bezier(0.2, 0.7, 0.2, 1);

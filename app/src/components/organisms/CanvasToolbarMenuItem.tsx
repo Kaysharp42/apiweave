@@ -22,7 +22,7 @@ export function CanvasToolbarMenuItem({
       className={[
         "flex w-full items-center gap-2 px-3 py-2 text-left text-body transition-colors duration-150 motion-reduce:transition-none",
         "text-text-primary dark:text-text-primary-dark",
-        "data-focus:bg-surface-overlay dark:data-focus:bg-surface-dark-overlay",
+        "data-focus:bg-surface-hover",
         "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2",
         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
       ].join(" ")}

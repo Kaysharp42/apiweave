@@ -141,6 +141,7 @@ export function MainLayout({ children }: MainLayoutProps) {
 
       <main
         id="main-content"
+        tabIndex={-1}
         className="relative min-w-0 flex-1 overflow-hidden"
       >
         {/* The tutorial companion's inert wrapper: the companion makes this

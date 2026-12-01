@@ -254,7 +254,7 @@ export function SidebarHeader({
                       className={[
                         "flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs",
                         "text-text-primary dark:text-text-primary-dark",
-                        "data-focus:bg-surface-overlay dark:data-focus:bg-surface-dark-overlay",
+                        "data-focus:bg-surface-hover",
                         "cursor-pointer transition-colors motion-reduce:transition-none",
                       ].join(" ")}
                     >

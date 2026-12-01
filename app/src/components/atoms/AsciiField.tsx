@@ -17,8 +17,20 @@ import {
  * shows a new one. */
 const SESSION_SEED = Math.floor(Math.random() * 0x100000000);
 
-const FONT = `500 ${ASCII_FONT_SIZE}px "JetBrains Mono", ui-monospace, monospace`;
+/**
+ * The mono family the bundled font declares (`--font-mono`, `index.css`), read
+ * at measure time so the field and every `font-mono` surface are one family.
+ * The fallback is the same string the token used before it was readable — a
+ * document whose stylesheet has not loaded still measures with a mono face.
+ */
+const MONO_FONT_TOKEN = "--font-mono";
+const FALLBACK_FONT_FAMILY = `"JetBrains Mono", ui-monospace, monospace`;
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+/** The `ctx.font` string for a resolved mono family. */
+function fontFor(family: string): string {
+  return `500 ${ASCII_FONT_SIZE}px ${family}`;
+}
 /** What the theme switch writes on `<html>` (App.tsx), plus inline tokens.
  * `data-interface-theme` is in the list because two dark-family themes can
  * share `.dark` and change only the accent; without it the field would keep the
@@ -31,7 +43,10 @@ export const THEME_ATTRIBUTES = [
 ];
 
 function prefersReducedMotion(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia(REDUCED_MOTION).matches;
+  return (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia(REDUCED_MOTION).matches
+  );
 }
 
 /**
@@ -50,7 +65,10 @@ function prefersReducedMotion(): boolean {
  * Rows are rebuilt only when the column count changes, and the canvas is
  * sized to the field, not to the page.
  */
-export function AsciiField({ className = "", seed = SESSION_SEED }: AsciiFieldProps) {
+export function AsciiField({
+  className = "",
+  seed = SESSION_SEED,
+}: AsciiFieldProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -72,12 +90,21 @@ export function AsciiField({ className = "", seed = SESSION_SEED }: AsciiFieldPr
     let cols = 0;
     let dpr = 0;
     let rows: readonly string[] = [];
+    let font = fontFor(FALLBACK_FONT_FAMILY);
     let cellWidth = measureCell();
     let color = readColor();
     let dprQuery: MediaQueryList | null = null;
 
+    function readFontFamily(): string {
+      const family = getComputedStyle(host)
+        .getPropertyValue(MONO_FONT_TOKEN)
+        .trim();
+      return family === "" ? FALLBACK_FONT_FAMILY : family;
+    }
+
     function measureCell(): number {
-      ctx.font = FONT;
+      font = fontFor(readFontFamily());
+      ctx.font = font;
       const width = ctx.measureText("M").width;
       return width > 0 ? width : ASCII_FALLBACK_CELL_WIDTH;
     }
@@ -109,8 +136,13 @@ export function AsciiField({ className = "", seed = SESSION_SEED }: AsciiFieldPr
     /** Draw the field. `elapsed` is ms into the sweep, or null when settled. */
     function paint(elapsed: number | null): void {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, cols * cellWidth + SWEEP_TRAVEL_PX, ASCII_ROWS * ASCII_LINE_HEIGHT);
-      ctx.font = FONT;
+      ctx.clearRect(
+        0,
+        0,
+        cols * cellWidth + SWEEP_TRAVEL_PX,
+        ASCII_ROWS * ASCII_LINE_HEIGHT,
+      );
+      ctx.font = font;
       // JetBrains Mono joins runs like `===` and `+++` into ligatures, which
       // breaks the cell grid; optimizeSpeed turns ligatures off.
       ctx.textRendering = "optimizeSpeed";
@@ -203,7 +235,7 @@ export function AsciiField({ className = "", seed = SESSION_SEED }: AsciiFieldPr
     sweep();
 
     // The bundled mono may still be loading; its advance decides the width.
-    void document.fonts?.load(FONT).then(() => {
+    void document.fonts?.load(font).then(() => {
       if (disposed) return;
       const measured = measureCell();
       if (measured === cellWidth) return;
@@ -227,7 +259,10 @@ export function AsciiField({ className = "", seed = SESSION_SEED }: AsciiFieldPr
       ref={hostRef}
       aria-hidden="true"
       data-testid="ascii-field"
-      className={["pointer-events-none absolute inset-0 select-none overflow-hidden", className]
+      className={[
+        "pointer-events-none absolute inset-0 select-none overflow-hidden",
+        className,
+      ]
         .filter(Boolean)
         .join(" ")}
     >

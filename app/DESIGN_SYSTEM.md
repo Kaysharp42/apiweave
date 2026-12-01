@@ -113,11 +113,6 @@ Code, JSON and URLs take the same steps in JetBrains Mono (`font-mono`).
 | `--aw-top-row`               | 36px (40px on macOS)          | The shell's shared top row: sidebar head, tab bar, page drag rows, update banner (`.aw-top-row`, `index.css`) |
 | `--aw-native-controls-inset` | 0, or the native controls' width + 8px on win32/linux | Right padding that keeps controls out from under min/max/close (`.aw-drag-row`, `-4`, `-6`) |
 | `--aw-footer-height` / `h-footer` | 32px                     | Main footer (`MainFooter`); `ShellFooterHeight` in `CanvasChrome.ts`  |
-| `--aw-nav-collapsed`         | 68px                          | Sidebar rail width. Mirrors `SidebarWidths.rail`; no reader yet       |
-| `--aw-nav-expanded`          | 248px                         | Sidebar expanded width. Mirrors `SidebarWidths.expanded`; no reader yet |
-| `--aw-header-height`         | 48px                          | Dead: the top bar it sized is gone. Remove                            |
-| `sidebar-default` / `--aw-sidebar-width` | 380px             | No reader in `src/`. Candidate for removal                            |
-| `sidebar-max`                | 600px                         | No reader in `src/`. Candidate for removal                            |
 | `node-compact`               | 200px                         | Compact node width                                                    |
 | `node-max`                   | 320px                         | Max node width                                                        |
 
@@ -126,7 +121,7 @@ Code, JSON and URLs take the same steps in JetBrains Mono (`font-mono`).
 Numbers the shell computes with live in TypeScript, next to what reads them:
 
 - **`constants/SidebarNav.ts`** — `SidebarWidths` (`rail` 68, `expanded` 248), `SidebarNavItems`, and `SIDEBAR_LABEL_ID` (the `<aside>` id that names the overlay dialog).
-- **`constants/CanvasChrome.ts`** — `StatusBarGeometry` (`bottom` 16, `height` 30, `gap` 8), `StatusBarClearance` (54), `RunFollowPillHeight` (33), `ShellFooterHeight` (32, checked against `--aw-footer-height` by `CanvasChrome.test.ts`), `ToastOffsets` (`bottom` 86, `right` 56, `minimapRight` 180), plus the canvas corner fixtures (`CanvasCornerGutter`, `MiniMapSize`, `CanvasToolbarBand`, `CanvasControlsClearance`).
+- **`constants/CanvasChrome.ts`** — `StatusBarGeometry` (`bottom` 16, `height` 30, `gap` 8), `StatusBarClearance` (54), `RunFollowPillHeight` (33), `ShellFooterHeight` (32, checked against `--aw-footer-height` by `CanvasChrome.test.ts`), `ToastOffsets` (`bottom` 86, `right` 56, `minimapRight` 180), the bottom-left float's floor (`CanvasFloatBottom`, 54 — the status bar's band, so the tutorial companion cannot cover it), plus the canvas corner fixtures (`CanvasCornerGutter`, `MiniMapSize`, `CanvasToolbarBand`, `CanvasControlsClearance`).
 - **`electron/window_chrome.ts`** — `NATIVE_CONTROLS_HEIGHT` (36): the Windows/Linux `titleBarOverlay` height. Keep it equal to `--aw-top-row`. macOS places its traffic lights with `trafficLightPosition: { x: 12, y: 13 }` in `electron/main.ts`, in the 40px sidebar head and within the 68px rail's width (the expanded head pads its brand past them).
 - **`hooks/useSidebarChrome.ts`** — `AUTO_RAIL_QUERY` (`max-width: 1023.98px`).
 

@@ -3,10 +3,23 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CanvasCornerGutter,
+  CanvasFloatBottom,
   MiniMapSize,
   ShellFooterHeight,
+  StatusBarClearance,
   canvasActionsBottom,
 } from "./CanvasChrome";
+
+describe("CanvasFloatBottom", () => {
+  // The tutorial companion sits in the canvas's bottom-left corner and the
+  // status bar in its bottom centre; at a narrow width their boxes meet.
+  it("clears the status bar's whole band", () => {
+    expect(CanvasFloatBottom).toBe(
+      Math.max(CanvasCornerGutter, StatusBarClearance),
+    );
+    expect(CanvasFloatBottom).toBeGreaterThanOrEqual(StatusBarClearance);
+  });
+});
 
 describe("canvasActionsBottom", () => {
   it("sits above the minimap when the map is showing", () => {

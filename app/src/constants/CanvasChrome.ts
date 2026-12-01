@@ -35,6 +35,21 @@ export const StatusBarClearance =
   StatusBarGeometry.bottom + StatusBarGeometry.height + StatusBarGeometry.gap;
 
 /**
+ * Bottom offset for the floats that share the canvas's lower-left corner — the
+ * tutorial follow-along strip and its expanded panel.
+ *
+ * The status bar sits at the bottom centre of the same column. At a narrow
+ * width a 20rem companion reaches under it, so the companion clears the bar's
+ * whole band at every width: one number instead of a horizontal-overlap
+ * measurement that would need resize observation. Above the narrower corner
+ * gutter now, the bar's bottom inset plus its height plus the gap.
+ */
+export const CanvasFloatBottom = Math.max(
+  CanvasCornerGutter,
+  StatusBarClearance,
+);
+
+/**
  * The run-follow pill's height: 13px text on its 19px line, 6px of vertical
  * padding and a 1px border each side. Written on the pill rather than left to
  * those three sums, so anything measuring the canvas floor reads one fact.

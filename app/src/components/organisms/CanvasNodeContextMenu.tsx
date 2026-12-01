@@ -52,7 +52,30 @@ export function CanvasNodeContextMenu({
     ready: false,
   });
 
-  useCloseOnOutsideOrEscape(true, () => onClose(), containerRef);
+  // Captured once, by the mounting render, before the search field's
+  // `autoFocus` takes focus in the commit — a later render (every keystroke in
+  // the search) would see that field instead. Escape and picking a node put
+  // focus back on the control the menu was opened from; a removed element is
+  // left alone rather than being replaced with `<body>`.
+  const [trigger] = useState<HTMLElement | null>(() =>
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement !== document.body
+      ? document.activeElement
+      : null,
+  );
+
+  const restoreTriggerFocus = (): void => {
+    if (trigger !== null && trigger.isConnected) trigger.focus();
+  };
+
+  useCloseOnOutsideOrEscape(
+    true,
+    (reason) => {
+      if (reason === "escape") restoreTriggerFocus();
+      onClose();
+    },
+    containerRef,
+  );
 
   const sections = useNodePaletteSections(workspaceId);
   const visibleSections = useMemo(
@@ -93,6 +116,7 @@ export function CanvasNodeContextMenu({
 
   const choose = (node: NodePaletteItem): void => {
     onSelect(node);
+    restoreTriggerFocus();
     onClose();
   };
 

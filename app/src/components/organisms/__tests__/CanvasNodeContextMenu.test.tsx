@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { CanvasNodeContextMenu } from "../CanvasNodeContextMenu";
 import { PaletteProvider } from "../../../contexts/PaletteContext";
 
-function renderMenu(props: Partial<{ onSelect: () => void; onClose: () => void }> = {}) {
+function renderMenu(
+  props: Partial<{ onSelect: () => void; onClose: () => void }> = {},
+) {
   return render(
     <PaletteProvider>
       <CanvasNodeContextMenu
@@ -49,7 +51,9 @@ describe("CanvasNodeContextMenu", () => {
     renderMenu({ onSelect });
 
     await userEvent.keyboard("delay");
-    expect(screen.getByRole("menuitem", { name: /Delay/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: /Delay/i }),
+    ).toBeInTheDocument();
     expect(screen.queryByText("GET Request")).not.toBeInTheDocument();
 
     await userEvent.keyboard("{Enter}");
@@ -75,5 +79,33 @@ describe("CanvasNodeContextMenu", () => {
 
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("returns focus to the element that opened it on Escape", async () => {
+    const opener = document.createElement("button");
+    opener.textContent = "Canvas opener";
+    document.body.append(opener);
+    opener.focus();
+    renderMenu();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it("returns focus to the opener after a node is picked", async () => {
+    const opener = document.createElement("button");
+    opener.textContent = "Canvas opener";
+    document.body.append(opener);
+    opener.focus();
+    renderMenu();
+
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: /GET Request/i }),
+    );
+
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
   });
 });

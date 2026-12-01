@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import CollectionManager from "../CollectionManager";
@@ -27,6 +27,7 @@ import { noteLocalWorkflowRemoval } from "../../utils/localWorkflowRemovals";
 import { projectInWorkspace } from "../../utils/projectInWorkspace";
 import useNavigationStore from "../../stores/NavigationStore";
 import { useScopeContext } from "../../hooks/useScopeContext";
+import { focusMainColumn } from "../../hooks/useSidebarChrome";
 import { useNavigationSelection } from "../../hooks/useNavigationControls";
 import { useSidebarRowActions } from "../../hooks/useSidebarRowActions";
 import { getLogger } from "../../utils/logger";
@@ -355,6 +356,19 @@ export function Sidebar({
     });
   };
 
+  // Railing while focus is inside the body (Ctrl+B from a row or the filter)
+  // would leave focus on an element that just became inert, which the browser
+  // drops to `<body>`. Move it to the main column before that happens. Closing
+  // the overlay takes the same path, and `useSidebarChrome`'s effect then puts
+  // focus back on the overlay's trigger — this runs first, being the child.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!collapsed) return;
+    const body = bodyRef.current;
+    if (body !== null && body.contains(document.activeElement)) {
+      focusMainColumn();
+    }
+  }, [collapsed]);
 
   return (
     <>
@@ -375,94 +389,110 @@ export function Sidebar({
 
         {/* The section panel and its header are the expanded sidebar's body.
             The rail keeps the flex slot empty so the footer stays at the
-            bottom; no list is squeezed into 68px. */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {!collapsed && (
-            <>
-              <SidebarHeader
-                selectedNav={selectedNav}
-                onCreateNew={handleCreateNew}
-                isRefreshing={isRefreshing}
-              />
+            bottom; no list is squeezed into 68px.
 
-              <div className="flex-1 overflow-hidden">
-                {/* One scroll region per panel: the workflow list is the only
-                    element that scrolls, and it owns the stable gutter. No
-                    second scroll container sits beside it on the sidebar's
-                    right edge. */}
-                <SidebarScrollPanel
-                  hidden={selectedNav !== "workflows"}
-                  isRefreshing={isRefreshing}
-                >
-                  <WorkflowList
-                    workflows={filteredWorkflows}
-                    collections={collections}
-                    environments={environments}
-                    selectedWorkflowId={selectedWorkflowId}
-                    isRefreshing={isRefreshing}
-                    searchQuery={searchQuery}
-                    onWorkflowClick={handleWorkflowClick}
-                    onExportWorkflow={handleExportWorkflow}
-                    onDeleteWorkflow={(workflowId: string, name: string) =>
-                      setDeleteWorkflowTarget({ workflowId, name })
-                    }
-                    onRenameWorkflow={rowActions.open.renameWorkflow}
-                    onMoveWorkflowToProject={rowActions.open.moveWorkflowToProject}
-                    onMoveWorkflowToWorkspace={
-                      rowActions.open.moveWorkflowToWorkspace
-                    }
-                    onCreateWorkflow={createNewWorkflow}
-                  />
-                </SidebarScrollPanel>
-                <SidebarScrollPanel
-                  hidden={selectedNav !== "projects"}
-                  isRefreshing={isRefreshing}
-                  className="p-2 motion-reduce:transition-none"
-                >
-                  <ProjectList
-                    projects={filteredProjects}
-                    workflows={allWorkflows}
-                    environments={environments}
-                    selectedWorkflowId={selectedWorkflowId}
-                    isRefreshing={isRefreshing}
-                    searchQuery={searchQuery}
-                    expandedProjects={expandedProjects}
-                    onToggleProject={toggleProject}
-                    onWorkflowClick={handleWorkflowClick}
-                    onExportWorkflow={handleExportWorkflow}
-                    onDeleteWorkflow={(workflowId: string, name: string) =>
-                      setDeleteWorkflowTarget({ workflowId, name })
-                    }
-                    onExportProject={handleExportProject}
-                    onDeleteProject={(projectId: string, name: string) =>
-                      setDeleteProjectTarget({ projectId, name })
-                    }
-                    onRenameProject={rowActions.open.renameProject}
-                    onMoveProjectToWorkspace={
-                      rowActions.open.moveProjectToWorkspace
-                    }
-                    onRenameWorkflow={rowActions.open.renameWorkflow}
-                    onMoveWorkflowToProject={rowActions.open.moveWorkflowToProject}
-                    onMoveWorkflowToWorkspace={
-                      rowActions.open.moveWorkflowToWorkspace
-                    }
-                    onCreateProject={() => setShowCollectionManager(true)}
-                    onAddWorkflowToProject={(projectId: string) => {
-                      setAddWorkflowToProjectTarget(projectId);
-                    }}
-                    onAssignWorkflowToProject={handleAssignWorkflowToProject}
-                  />
-                </SidebarScrollPanel>
-                {selectedNav === "agents" && <AgentsManager className="h-full" />}
-                {selectedNav === "settings" && (
-                  <SettingsContent
-                    onNavigate={(path: string) => navigate(path)}
-                    onSwitchNav={(section) => setNavState(section)}
-                  />
-                )}
-              </div>
-            </>
-          )}
+            The body stays mounted while collapsed and is made invisible
+            instead: unmounting it threw away every list's scroll position and
+            each section's own state on every collapse/expand, and the overlay
+            opens and closes the same way. `visibility: hidden` (unlike
+            `display: none`) keeps the boxes laid out, so scroll offsets
+            survive, and stops it painting; `inert` takes the subtree out of
+            the tab order, the accessibility tree, pointer input and
+            programmatic `focus()`. Focus inside it when it railed is moved out
+            first (see `bodyRef`). The flex slot itself is unchanged, so the
+            rail's layout is exactly as before. */}
+        <div
+          ref={bodyRef}
+          className={[
+            "flex min-h-0 flex-1 flex-col overflow-hidden",
+            collapsed ? "invisible" : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          inert={collapsed}
+        >
+          <SidebarHeader
+            selectedNav={selectedNav}
+            onCreateNew={handleCreateNew}
+            isRefreshing={isRefreshing}
+          />
+
+          <div className="flex-1 overflow-hidden">
+            {/* One scroll region per panel: the workflow list is the only
+                element that scrolls, and it owns the stable gutter. No
+                second scroll container sits beside it on the sidebar's
+                right edge. */}
+            <SidebarScrollPanel
+              hidden={selectedNav !== "workflows"}
+              isRefreshing={isRefreshing}
+            >
+              <WorkflowList
+                workflows={filteredWorkflows}
+                collections={collections}
+                environments={environments}
+                selectedWorkflowId={selectedWorkflowId}
+                isRefreshing={isRefreshing}
+                searchQuery={searchQuery}
+                onWorkflowClick={handleWorkflowClick}
+                onExportWorkflow={handleExportWorkflow}
+                onDeleteWorkflow={(workflowId: string, name: string) =>
+                  setDeleteWorkflowTarget({ workflowId, name })
+                }
+                onRenameWorkflow={rowActions.open.renameWorkflow}
+                onMoveWorkflowToProject={rowActions.open.moveWorkflowToProject}
+                onMoveWorkflowToWorkspace={
+                  rowActions.open.moveWorkflowToWorkspace
+                }
+                onCreateWorkflow={createNewWorkflow}
+              />
+            </SidebarScrollPanel>
+            <SidebarScrollPanel
+              hidden={selectedNav !== "projects"}
+              isRefreshing={isRefreshing}
+              className="p-2 motion-reduce:transition-none"
+            >
+              <ProjectList
+                projects={filteredProjects}
+                workflows={allWorkflows}
+                environments={environments}
+                selectedWorkflowId={selectedWorkflowId}
+                isRefreshing={isRefreshing}
+                searchQuery={searchQuery}
+                expandedProjects={expandedProjects}
+                onToggleProject={toggleProject}
+                onWorkflowClick={handleWorkflowClick}
+                onExportWorkflow={handleExportWorkflow}
+                onDeleteWorkflow={(workflowId: string, name: string) =>
+                  setDeleteWorkflowTarget({ workflowId, name })
+                }
+                onExportProject={handleExportProject}
+                onDeleteProject={(projectId: string, name: string) =>
+                  setDeleteProjectTarget({ projectId, name })
+                }
+                onRenameProject={rowActions.open.renameProject}
+                onMoveProjectToWorkspace={
+                  rowActions.open.moveProjectToWorkspace
+                }
+                onRenameWorkflow={rowActions.open.renameWorkflow}
+                onMoveWorkflowToProject={rowActions.open.moveWorkflowToProject}
+                onMoveWorkflowToWorkspace={
+                  rowActions.open.moveWorkflowToWorkspace
+                }
+                onCreateProject={() => setShowCollectionManager(true)}
+                onAddWorkflowToProject={(projectId: string) => {
+                  setAddWorkflowToProjectTarget(projectId);
+                }}
+                onAssignWorkflowToProject={handleAssignWorkflowToProject}
+              />
+            </SidebarScrollPanel>
+            {selectedNav === "agents" && <AgentsManager className="h-full" />}
+            {selectedNav === "settings" && (
+              <SettingsContent
+                onNavigate={(path: string) => navigate(path)}
+                onSwitchNav={(section) => setNavState(section)}
+              />
+            )}
+          </div>
         </div>
 
         <SidebarFooter collapsed={collapsed} />

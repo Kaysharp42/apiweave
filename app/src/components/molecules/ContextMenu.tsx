@@ -23,12 +23,44 @@ const VIEWPORT_MARGIN = 8;
 export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const triggerRef = useRef<HTMLElement | null>(null);
   const [position, setPosition] = useState<{ left: number; top: number }>({
     left: x,
     top: y,
   });
 
-  useCloseOnOutsideOrEscape(true, onClose, containerRef);
+  /**
+   * The element that opened the menu — the focused row for a keyboard open, or
+   * whatever had focus when a pointer opened it. Captured before the menu takes
+   * focus for itself, so closing can put it back. Only a still-connected
+   * element is refocused: an item can delete its own row, and focus must never
+   * be dropped to `<body>`.
+   */
+  const restoreTriggerFocus = (): void => {
+    const trigger = triggerRef.current;
+    triggerRef.current = null;
+    if (trigger !== null && trigger.isConnected) trigger.focus();
+  };
+
+  useLayoutEffect(() => {
+    if (triggerRef.current !== null) return;
+    triggerRef.current =
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+        ? document.activeElement
+        : null;
+  }, []);
+
+  useCloseOnOutsideOrEscape(
+    true,
+    (reason) => {
+      // An outside click dismisses only; it must not steal focus back from where
+      // the pointer went.
+      if (reason === "escape") restoreTriggerFocus();
+      onClose();
+    },
+    containerRef,
+  );
 
   // Measure once mounted, then pull the menu back inside the viewport. A row near
   // the bottom of a scrolled sidebar is the ordinary case, not the edge case, and
@@ -64,6 +96,7 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
   ): void => {
     if (event.key === "Escape") {
       event.preventDefault();
+      restoreTriggerFocus();
       onClose();
       return;
     }
@@ -99,6 +132,9 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
           onClick={() => {
             if (item.disabled === true) return;
             item.onSelect();
+            // The row may have been the thing the item deleted; focus return
+            // only happens while it is still on the page.
+            restoreTriggerFocus();
             onClose();
           }}
           onKeyDown={(event) => handleItemKeyDown(event, index)}

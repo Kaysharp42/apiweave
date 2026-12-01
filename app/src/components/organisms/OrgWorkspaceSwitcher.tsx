@@ -284,7 +284,7 @@ function WorkspaceItem({
       className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-body transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--aw-primary) ${
         isActive
           ? "bg-primary/10 text-primary dark:bg-primary-light/10 dark:text-primary-light"
-          : "text-text-primary hover:bg-surface-overlay focus-visible:bg-surface-overlay dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay dark:focus-visible:bg-surface-dark-overlay"
+          : "text-text-primary hover:bg-surface-hover focus-visible:bg-surface-hover dark:text-text-primary-dark"
       }`}
     >
       <span

@@ -57,7 +57,7 @@ export function SearchInput({
         <button
           type="button"
           onClick={() => onChange("")}
-          className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-xs p-0.5 text-text-muted transition-colors hover:bg-surface-overlay hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-muted-dark dark:hover:bg-surface-dark-overlay dark:hover:text-text-primary-dark"
+          className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer rounded-xs p-0.5 text-text-muted transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-muted-dark dark:hover:text-text-primary-dark"
           aria-label="Clear search"
         >
           <X className={iconSize[size] ?? "w-3.5 h-3.5"} />

@@ -167,14 +167,12 @@
 */
 @theme inline {
   /* Named widths/heights — Tailwind 4 reads each of these namespaces directly. */
-  --width-sidebar-default: 380px;
   --width-node-compact: 200px;
   --width-node: 320px; /* an expanded node with a screenshot: the HTTP node's max width */
 
   --min-width-node-compact: 200px;
 
   --max-width-node: 320px;
-  --max-width-sidebar: 600px;
 
   --height-footer: 32px;
 
@@ -247,7 +245,6 @@
 
   --font-sans: "DM Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: "DM Sans Variable", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
 
   /*
     Type scale — the whole of it (DESIGN.md §3). Tailwind's own steps are
@@ -317,6 +314,17 @@
   --animate-edge-fill: aw-edge-fill var(--aw-dur-edge-fill)
     var(--aw-ease-travel) forwards;
   --animate-strip-enter: aw-strip-enter var(--aw-dur-normal) var(--aw-ease-out);
+}
+
+/*
+  The mono family is read at runtime — `AsciiField` measures its cell with it —
+  so it lives in a plain `@theme` block rather than the `inline` one above: an
+  inlined theme value is baked into the `font-mono` utility and, being unused as
+  a variable, is pruned from `:root`. Declared here, both the utility and
+  `getComputedStyle(...).getPropertyValue("--font-mono")` read one value.
+*/
+@theme {
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
 }
 
 /*

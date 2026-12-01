@@ -17,6 +17,21 @@ import type { SidebarChromeState } from "../types/SidebarChromeState";
 export const AUTO_RAIL_QUERY = "(max-width: 1023.98px)";
 
 /**
+ * The last resort when the element that opened an overlay is gone by the time
+ * it closes (Ctrl+B from a control a navigation replaced). The canvas's active
+ * tab is the closest thing to "where the user was"; otherwise the main content
+ * region itself, which `MainLayout` gives `tabIndex={-1}` for exactly this.
+ * Focus is never deliberately dropped to `<body>`.
+ */
+export function focusMainColumn(): void {
+  const activeTab = document.querySelector<HTMLElement>(
+    '[role="tab"][aria-selected="true"]',
+  );
+  const target = activeTab ?? document.getElementById("main-content");
+  target?.focus();
+}
+
+/**
  * The sidebar's effective state, shared by the two shell branches.
  *
  * The persisted preference (`collapseNavBar`) is only changed by the explicit
@@ -35,6 +50,7 @@ export function useSidebarChrome(forceRail: boolean): SidebarChromeState {
   const { sidebarOverlayOpen, setSidebarOverlayOpen } =
     useSidebarOverlayControls();
   const triggerRef = useRef<HTMLElement | null>(null);
+  const overlayWasOpenRef = useRef(sidebarOverlayOpen);
 
   const autoRail = forceRail || isNarrow;
   const collapsedInFlow = autoRail ? true : isNavBarCollapsed;
@@ -48,25 +64,47 @@ export function useSidebarChrome(forceRail: boolean): SidebarChromeState {
     if (!collapsedInFlow && sidebarOverlayOpen) setSidebarOverlayOpen(false);
   }, [collapsedInFlow, sidebarOverlayOpen, setSidebarOverlayOpen]);
 
-  const openOverlay = () => {
-    // Captured before the FocusTrap moves focus in, so closing can always put
-    // it back where it came from.
+  // Remember what to return focus to. This is captured during the render that
+  // opens the overlay, while the DOM still has the pre-open focus: Ctrl+B opens
+  // from the window shortcut rather than through a control that could capture
+  // it, and the FocusTrap's initial focus cannot run before this render
+  // commits. Only the opening render captures — `overlayWasOpenRef` still holds
+  // "closed" until the effect below commits the open — so a later render while
+  // the overlay is up cannot take an element inside it as the trigger, and
+  // StrictMode's second pass of the opening render reads the same pre-open
+  // focus. A body focus is left as "no trigger".
+  if (overlayOpen && !overlayWasOpenRef.current) {
     triggerRef.current =
-      document.activeElement instanceof HTMLElement
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
         ? document.activeElement
         : null;
+  }
+
+  const openOverlay = () => {
     setSidebarOverlayOpen(true);
   };
 
   // Return focus to whatever opened the overlay. Headless UI's FocusTrap owns
   // the trap and the initial focus; this makes the return deterministic when
-  // the focused element survives the collapse (the rail's nav rows do).
+  // the focused element survives the collapse (the rail's nav rows do). When it
+  // does not — the shortcut was pressed from a control a navigation removed —
+  // focus goes to the main column rather than being dropped to `<body>`.
+  //
+  // The open/close edge is tracked in this effect rather than during render:
+  // StrictMode renders an update twice, and a ref advanced by the first pass
+  // would hide the close from the second.
   useEffect(() => {
-    if (overlayOpen) return;
+    const wasOpen = overlayWasOpenRef.current;
+    overlayWasOpenRef.current = overlayOpen;
+    if (!wasOpen || overlayOpen) return;
     const trigger = triggerRef.current;
-    if (trigger === null) return;
     triggerRef.current = null;
-    if (trigger.isConnected) trigger.focus();
+    if (trigger !== null && trigger.isConnected) {
+      trigger.focus();
+      return;
+    }
+    focusMainColumn();
   }, [overlayOpen]);
 
   return {

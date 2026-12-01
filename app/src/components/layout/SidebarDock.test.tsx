@@ -276,4 +276,110 @@ describe("SidebarDock overlay", () => {
     expect(overlayDialog()).not.toBeNull();
     expect(useNavigationStore.getState().collapseNavBar).toBe(true);
   });
+
+  // Ctrl+B is handled by the shortcut registry, not by a control inside the
+  // shell, so nothing handed `useSidebarChrome` a trigger to return to. The
+  // element that had focus when the overlay opened is that trigger.
+  it("returns focus to the element that had it when the overlay opened from Ctrl+B", async () => {
+    mockViewport(true);
+    act(() =>
+      useNavigationStore.setState({
+        collapseNavBar: false,
+        sidebarOverlayOpen: false,
+      }),
+    );
+    const chromeRef = { current: null } as MutableRefObject<SidebarChromeState | null>;
+    render(
+      <>
+        <Harness chromeRef={chromeRef}>
+          <MountCounter />
+        </Harness>
+        <main id="main-content" tabIndex={-1} data-testid="main-column" />
+      </>,
+    );
+
+    const opener = screen.getByTestId("expand");
+    opener.focus();
+
+    act(() => useNavigationStore.getState().toggleSidebarOverlay());
+    await waitFor(() => expect(overlayDialog()).not.toBeNull());
+
+    act(() => useNavigationStore.getState().toggleSidebarOverlay());
+    await waitFor(() => expect(overlayDialog()).toBeNull());
+
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+  });
+
+  it("falls back to the main column instead of <body> when the opener is gone", async () => {
+    mockViewport(true);
+    act(() =>
+      useNavigationStore.setState({
+        collapseNavBar: false,
+        sidebarOverlayOpen: false,
+      }),
+    );
+    const chromeRef = { current: null } as MutableRefObject<SidebarChromeState | null>;
+    render(
+      <>
+        <Harness chromeRef={chromeRef}>
+          <MountCounter />
+        </Harness>
+        <main id="main-content" tabIndex={-1} data-testid="main-column" />
+      </>,
+    );
+
+    // Nothing focused: the overlay opens from `<body>`, so there is no trigger
+    // to put focus back on when it closes.
+    expect(document.activeElement).toBe(document.body);
+
+    act(() => useNavigationStore.getState().toggleSidebarOverlay());
+    await waitFor(() => expect(overlayDialog()).not.toBeNull());
+
+    act(() => useNavigationStore.getState().toggleSidebarOverlay());
+    await waitFor(() => expect(overlayDialog()).toBeNull());
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId("main-column")),
+    );
+  });
+
+  // The trigger is captured on the opening render only. A later render while
+  // open sees focus already inside the overlay; taking that as the trigger
+  // would "return" focus to a row that the close just hid.
+  it("does not take an element inside the open overlay as the trigger on a later render", async () => {
+    mockViewport(true);
+    act(() =>
+      useNavigationStore.setState({
+        collapseNavBar: false,
+        sidebarOverlayOpen: false,
+      }),
+    );
+    const chromeRef = { current: null } as MutableRefObject<SidebarChromeState | null>;
+    const tree = () => (
+      <>
+        <Harness chromeRef={chromeRef}>
+          <button type="button" data-testid="inside">
+            row
+          </button>
+        </Harness>
+        <main id="main-content" tabIndex={-1} data-testid="main-column" />
+      </>
+    );
+    const { rerender } = render(tree());
+    expect(document.activeElement).toBe(document.body);
+
+    act(() => useNavigationStore.getState().toggleSidebarOverlay());
+    await waitFor(() => expect(overlayDialog()).not.toBeNull());
+    screen.getByTestId("inside").focus();
+
+    // Any unrelated render of the shell while the overlay is up.
+    rerender(tree());
+
+    act(() => useNavigationStore.getState().toggleSidebarOverlay());
+    await waitFor(() => expect(overlayDialog()).toBeNull());
+
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId("main-column")),
+    );
+  });
 });

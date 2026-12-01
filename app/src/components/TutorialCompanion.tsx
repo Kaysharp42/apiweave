@@ -15,19 +15,21 @@ import { Button } from "./atoms/Button";
 import { IconButton } from "./atoms/IconButton";
 import {
   CanvasControlsClearance,
-  CanvasCornerGutter,
+  CanvasFloatBottom,
 } from "../constants/CanvasChrome";
 import type { TutorialCompanionProps } from "../types";
 
 /**
  * Where the strip and the floating panel sit: one gutter off the canvas floor,
- * clear of the ReactFlow control column to its left. The max width is measured
- * from those same insets so the panel never overhangs the opposite edge.
+ * clear of the ReactFlow control column to its left, and above the floating
+ * status bar's band so a narrow canvas cannot put the two on top of each other.
+ * The max width is measured from those same insets so the panel never overhangs
+ * the opposite edge.
  */
 const floatStyle = {
   left: CanvasControlsClearance,
-  bottom: CanvasCornerGutter,
-  maxWidth: `calc(100% - ${CanvasControlsClearance + CanvasCornerGutter}px)`,
+  bottom: CanvasFloatBottom,
+  maxWidth: `calc(100% - ${CanvasControlsClearance + CanvasFloatBottom}px)`,
 } as const;
 
 /** The collapsed resume strip: title, step count, resume and close. */

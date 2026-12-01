@@ -37,7 +37,7 @@ export function KeyboardShortcutsHelp({
                 (shortcut) => (
                   <div
                     key={shortcut.action}
-                    className="flex items-center justify-between py-1.5 px-2 rounded-md hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors motion-reduce:transition-none"
+                    className="flex items-center justify-between py-1.5 px-2 rounded-md hover:bg-surface-hover transition-colors motion-reduce:transition-none"
                   >
                     <span className="text-body text-text-primary dark:text-text-primary-dark">
                       {shortcut.description}

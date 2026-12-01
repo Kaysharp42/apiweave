@@ -59,7 +59,12 @@ describe("AsciiField", () => {
     render(<AsciiField className="z-0" />);
     const layer = screen.getByTestId("ascii-field");
     expect(layer).toHaveAttribute("aria-hidden", "true");
-    expect(layer).toHaveClass("pointer-events-none", "absolute", "inset-0", "z-0");
+    expect(layer).toHaveClass(
+      "pointer-events-none",
+      "absolute",
+      "inset-0",
+      "z-0",
+    );
     expect(layer.querySelector("canvas")).not.toBeNull();
   });
 
@@ -73,6 +78,23 @@ describe("AsciiField", () => {
     withContext();
     render(<AsciiField seed={7} />);
     expect(requestFrame).toHaveBeenCalledTimes(1);
+  });
+
+  test("measures with the mono family from the --font-mono token", () => {
+    vi.spyOn(window, "getComputedStyle").mockReturnValue({
+      getPropertyValue: (name: string) =>
+        name === "--font-mono" ? '"IBM Plex Mono", monospace' : "",
+      color: "rgb(0, 0, 0)",
+    } as unknown as CSSStyleDeclaration);
+    withContext();
+    render(<AsciiField seed={7} />);
+    expect(context.font).toContain('"IBM Plex Mono", monospace');
+  });
+
+  test("falls back to the bundled mono family when the token is empty", () => {
+    withContext();
+    render(<AsciiField seed={7} />);
+    expect(context.font).toContain('"JetBrains Mono", ui-monospace, monospace');
   });
 
   test("lands every row in place and stops once the sweep is over", () => {
@@ -137,7 +159,10 @@ describe("AsciiField", () => {
     render(<AsciiField seed={7} />);
     expect(requestFrame).toHaveBeenCalledTimes(1);
     await act(async () => {
-      document.documentElement.style.setProperty("--aw-primary", "rgb(93 222 137)");
+      document.documentElement.style.setProperty(
+        "--aw-primary",
+        "rgb(93 222 137)",
+      );
       document.documentElement.classList.add("dark");
       // MutationObserver callbacks run as a microtask.
       await Promise.resolve();
@@ -148,7 +173,10 @@ describe("AsciiField", () => {
   test("stops the frame loop and disconnects its observers on unmount", () => {
     withContext();
     const resizeDisconnect = vi.spyOn(ResizeObserver.prototype, "disconnect");
-    const mutationDisconnect = vi.spyOn(MutationObserver.prototype, "disconnect");
+    const mutationDisconnect = vi.spyOn(
+      MutationObserver.prototype,
+      "disconnect",
+    );
     const removeListener = vi.spyOn(document, "removeEventListener");
     const { unmount } = render(<AsciiField seed={7} />);
 
@@ -156,6 +184,9 @@ describe("AsciiField", () => {
     expect(cancelFrame).toHaveBeenCalledWith(42);
     expect(resizeDisconnect).toHaveBeenCalled();
     expect(mutationDisconnect).toHaveBeenCalled();
-    expect(removeListener).toHaveBeenCalledWith("visibilitychange", expect.any(Function));
+    expect(removeListener).toHaveBeenCalledWith(
+      "visibilitychange",
+      expect.any(Function),
+    );
   });
 });

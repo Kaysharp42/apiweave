@@ -73,7 +73,7 @@ async function showWorkflow(workspaceId: string, workflowId: string): Promise<vo
 }
 
 const optionClass =
-  "group flex cursor-pointer items-center gap-3 rounded-xs px-3 py-2 text-body text-text-primary data-focus:bg-surface-overlay dark:text-text-primary-dark dark:data-focus:bg-surface-dark-overlay";
+  "group flex cursor-pointer items-center gap-3 rounded-xs px-3 py-2 text-body text-text-primary data-focus:bg-surface-hover dark:text-text-primary-dark";
 const iconClass =
   "h-4 w-4 shrink-0 text-primary dark:text-primary-light";
 const asideClass =
