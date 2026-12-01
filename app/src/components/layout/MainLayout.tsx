@@ -13,7 +13,6 @@ import { useLocation } from "react-router";
 import { AppNavBar } from "./AppNavBar";
 import { Sidebar } from "./Sidebar";
 import { Workspace } from "./Workspace";
-import { MainHeader } from "./MainHeader";
 import { MainFooter } from "./MainFooter";
 import { useShallow } from "zustand/react/shallow";
 import { AgentSessionsProvider } from "../../contexts/AgentSessionsContext";
@@ -34,6 +33,7 @@ import { AgentDock } from "../organisms/AgentDock";
 import { UpdateBanner } from "../organisms/UpdateBanner";
 import { AboutDialog } from "../organisms/AboutDialog";
 import { ErrorBoundary } from "../molecules/ErrorBoundary";
+import { useOwnWindowChrome } from "../../stores/WindowChromeStore";
 import type { MainLayoutProps } from "../../types/MainLayoutProps";
 import { isSettingsRoute } from "../../utils/isSettingsRoute";
 
@@ -64,6 +64,10 @@ const AGENT_PANE_MIN = 280;
 const AGENT_PANE_MAX = 900;
 
 export function MainLayout({ children }: MainLayoutProps) {
+  // The shell draws the window chrome itself (the sidebar's head and each
+  // route's own top row are drag surfaces), so the standalone TitleBar — which
+  // exists for the routes outside this shell — stands down while it is mounted.
+  useOwnWindowChrome();
   const { navigationSelectedValue, setNavState } = useNavigationSelection();
   const location = useLocation();
   // One selector rather than three. The claim `useShallow` supports here is
@@ -122,18 +126,28 @@ export function MainLayout({ children }: MainLayoutProps) {
   // the host and the inert helper operate on the same element.
   const contentRegionRef = useRef<HTMLDivElement>(null);
 
-  // One `<main>`, built once and handed to whichever branch renders.
+  // One content column, built once and handed to whichever branch renders.
+  //
+  // There is no shell strip above it: the top row is the route's own — the tab
+  // bar, the canvas welcome screen, the page head, or the update banner when it
+  // shows — and each of those is the drag surface (see Workspace and TabBar).
   const content = (
-    <main
-      id="main-content"
-      className="relative h-full min-w-0 flex-1 overflow-hidden"
-    >
-      {/* The tutorial companion's inert wrapper: the companion makes this
-          subtree inert when its instructions cover the content on a compact
-          layout. It wraps only the canvas + route children, so the companion
-          itself (a sibling) stays interactive. */}
-      <div ref={contentRegionRef} className="contents">
-        {/* The canvas outlives the route. It used to be the route element for
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
+      {/* Renders nothing unless there is an update to act on. It is a strip of
+          the main column, not of the whole window: the sidebar owns the
+          top-left corner. */}
+      <UpdateBanner />
+
+      <main
+        id="main-content"
+        className="relative min-w-0 flex-1 overflow-hidden"
+      >
+        {/* The tutorial companion's inert wrapper: the companion makes this
+            subtree inert when its instructions cover the content on a compact
+            layout. It wraps only the canvas + route children, so the companion
+            itself (a sibling) stays interactive. */}
+        <div ref={contentRegionRef} className="contents">
+          {/* The canvas outlives the route. It used to be the route element for
             the workflows paths, so opening Settings unmounted it and coming back
             built a new ReactFlow from scratch — which reset the viewport and threw
             away unsaved node and edge edits, the same loss `DesktopSplit` describes
@@ -146,26 +160,25 @@ export function MainLayout({ children }: MainLayoutProps) {
             `display: none` cannot be overridden from below, and ReactFlow holds its
             transform across the round trip, so the viewport comes back exactly
             where it was left rather than refitting. */}
-        {/* A canvas or page that fails to render costs the content area, not
+          {/* A canvas or page that fails to render costs the content area, not
             the nav, the sidebar or the agent dock's live sessions. */}
-        <div
-          className="absolute inset-0"
-          style={isCanvasCovered ? { display: "none" } : undefined}
-        >
-          <ErrorBoundary name="canvas">
-            <Workspace active={!isCanvasCovered} />
-          </ErrorBoundary>
+          <div
+            className="absolute inset-0"
+            style={isCanvasCovered ? { display: "none" } : undefined}
+          >
+            <ErrorBoundary name="canvas">
+              <Workspace active={!isCanvasCovered} />
+            </ErrorBoundary>
+          </div>
+
+          <ErrorBoundary name="page">{children}</ErrorBoundary>
         </div>
 
-        <ErrorBoundary name="page">
-          {children}
-        </ErrorBoundary>
-      </div>
-
-      <Suspense fallback={null}>
-        <TutorialCompanionHost contentRef={contentRegionRef} />
-      </Suspense>
-    </main>
+        <Suspense fallback={null}>
+          <TutorialCompanionHost contentRef={contentRegionRef} />
+        </Suspense>
+      </main>
+    </div>
   );
 
   return (
@@ -183,15 +196,6 @@ export function MainLayout({ children }: MainLayoutProps) {
         >
           Skip to main content
         </a>
-
-        <header>
-          <MainHeader />
-        </header>
-
-        <HorizontalDivider />
-
-        {/* Renders nothing unless there is an update to act on. */}
-        <UpdateBanner />
 
         <div className="flex flex-1 min-h-0 overflow-hidden bg-surface dark:bg-surface-dark">
           {isCompact ? (
@@ -259,7 +263,10 @@ function CompactShell({ children }: { readonly children: ReactNode }) {
           />
           {/* A plain positioning wrapper: `Sidebar` is the labelled landmark,
               and labelling the drawer too announced "Sidebar" twice. */}
-          <div className="fixed bottom-8 left-11 top-12 z-50 flex w-72 flex-col overflow-hidden border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised">
+          <div
+            style={{ top: "var(--aw-top-row)" }}
+            className="fixed bottom-8 left-11 z-50 flex w-72 flex-col overflow-hidden border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised"
+          >
             <Sidebar />
           </div>
         </>
@@ -273,7 +280,10 @@ function CompactShell({ children }: { readonly children: ReactNode }) {
           labelled <section>, and naming this too makes a screen reader announce
           the same region twice on the way in. */}
       {openSessionId !== null && (
-        <aside className="fixed bottom-8 left-11 top-12 z-40 flex w-[min(22rem,calc(100vw-3.5rem))] flex-col overflow-hidden border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised">
+        <aside
+          style={{ top: "var(--aw-top-row)" }}
+          className="fixed bottom-8 left-11 z-40 flex w-[min(22rem,calc(100vw-3.5rem))] flex-col overflow-hidden border border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised"
+        >
           <AgentDock />
         </aside>
       )}

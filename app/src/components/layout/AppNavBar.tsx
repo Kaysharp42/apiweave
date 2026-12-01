@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   ChevronLeft,
   ChevronRight,
+  Menu,
 } from "lucide-react";
 import { Transition } from "@headlessui/react";
 import { Tooltip } from "../atoms/Tooltip";
@@ -14,6 +15,8 @@ import { IconButton } from "../atoms/IconButton";
 import { useNavigationSelection, useNavBarCollapse } from "../../hooks/useNavigationControls";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
 import { AppNavBarItems } from "../../constants/AppNavBar";
+import { dragStyle, noDragStyle } from "../../utils/windowDragStyles";
+import useNavigationStore from "../../stores/NavigationStore";
 import type { NavSection } from "../../types/NavSection";
 import { isSettingsRoute } from "../../utils/isSettingsRoute";
 import { isTutorialRoute } from "../../utils/isTutorialRoute";
@@ -62,6 +65,9 @@ export function AppNavBar() {
   }>();
   const { navigationSelectedValue, setNavState } = useNavigationSelection();
   const { isNavBarCollapsed, toggleNavBarCollapse } = useNavBarCollapse();
+  const toggleMobileSidebar = useNavigationStore(
+    (state) => state.toggleMobileSidebar,
+  );
   const { currentOrg, currentWorkspace } = useWorkspace();
   const isOnSettingsRoute = isSettingsRoute(location.pathname);
   const isOnTutorialRoute = isTutorialRoute(location.pathname);
@@ -93,7 +99,28 @@ export function AppNavBar() {
       ].join(" ")}
       aria-label="Main navigation"
     >
-      <div className="flex-1 space-y-0.5 p-1">
+      {/* The rail's share of the shell top row: drag surface, and on macOS the
+          space that clears the traffic lights (they sit over the rail, at the
+          window's top-left). The compact shell's sidebar toggle lives at its
+          left end; it opts out of dragging so its click is not a window drag. */}
+      <div
+        style={dragStyle}
+        className="aw-top-row flex shrink-0 items-center justify-center px-1"
+      >
+        <IconButton
+          tooltip="Toggle sidebar"
+          size="sm"
+          onClick={toggleMobileSidebar}
+          style={noDragStyle}
+          className="md:hidden"
+        >
+          <Menu className="h-4 w-4" />
+        </IconButton>
+      </div>
+
+      {/* The same top gap the sidebar's workspace switcher uses below the
+          brand row, so the first nav item and that switcher start on one line. */}
+      <div className="flex-1 space-y-0.5 px-1 pb-1 pt-2.5">
         {navItems.map(({ id, label, icon: Icon }) => {
           const isSelected = navigationSelectedValue === id;
           const showUpdateDot = id === "settings" && updatePending;

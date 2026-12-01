@@ -2,19 +2,19 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MainHeader } from "./MainHeader";
+import { SidebarFooter } from "./SidebarFooter";
 import { AppContext } from "../../contexts/AppContext";
-import { installGitBridge, trackedStatus, untrackedStatus } from "../../__tests__/gitFixtures";
+import {
+  installGitBridge,
+  trackedStatus,
+  untrackedStatus,
+} from "../../__tests__/gitFixtures";
 
 vi.mock("../../contexts/WorkspaceContext", () => ({
   useWorkspace: () => ({
     currentOrg: { slug: "personal" },
     currentWorkspace: { workspaceId: "ws-1", slug: "personal" },
   }),
-}));
-
-vi.mock("../../stores/WindowChromeStore", () => ({
-  useOwnWindowChrome: () => false,
 }));
 
 afterEach(() => {
@@ -26,7 +26,7 @@ function LocationProbe() {
   return <div data-testid="location-probe">{location.pathname}</div>;
 }
 
-function renderHeader() {
+function renderFooter() {
   render(
     <AppContext.Provider
       value={{
@@ -43,7 +43,7 @@ function renderHeader() {
             path="*"
             element={
               <>
-                <MainHeader />
+                <SidebarFooter />
                 <LocationProbe />
               </>
             }
@@ -54,9 +54,9 @@ function renderHeader() {
   );
 }
 
-describe("MainHeader tutorial entry", () => {
+describe("SidebarFooter tutorial entry", () => {
   it("exposes an accessible Tutorials action", () => {
-    renderHeader();
+    renderFooter();
     expect(
       screen.getByRole("button", { name: "Tutorials" }),
     ).toBeInTheDocument();
@@ -64,7 +64,7 @@ describe("MainHeader tutorial entry", () => {
 
   it("navigates to the workspace tutorials route", async () => {
     const user = userEvent.setup();
-    renderHeader();
+    renderFooter();
 
     await user.click(screen.getByRole("button", { name: "Tutorials" }));
 
@@ -74,14 +74,14 @@ describe("MainHeader tutorial entry", () => {
   });
 
   it("leaves auto-save to App Settings rather than a second Save button", () => {
-    renderHeader();
+    renderFooter();
     expect(
       screen.queryByRole("button", { name: /auto-save/i }),
     ).not.toBeInTheDocument();
   });
 
   it("names the current theme and the override in the theme toggle", () => {
-    renderHeader();
+    renderFooter();
     expect(
       screen.getByRole("button", {
         name: "Theme: Light (system) — switch to Dark",
@@ -90,10 +90,10 @@ describe("MainHeader tutorial entry", () => {
   });
 });
 
-describe("MainHeader sync status", () => {
+describe("SidebarFooter sync status", () => {
   it("shows the current workspace's sync state when it is tracked", async () => {
     installGitBridge(trackedStatus({ uncommitted: true }));
-    renderHeader();
+    renderFooter();
 
     expect(
       await screen.findByRole("button", {
@@ -104,19 +104,23 @@ describe("MainHeader sync status", () => {
 
   it("shows none for a workspace that is not tracked", async () => {
     const { bridge } = installGitBridge(untrackedStatus);
-    renderHeader();
+    renderFooter();
 
     await vi.waitFor(() => expect(bridge.status).toHaveBeenCalledWith("ws-1"));
-    expect(screen.queryByRole("button", { name: /^Version history/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /^Version history/ }),
+    ).toBeNull();
   });
 
   it("follows its workspace through the one shared status feed", async () => {
     const { bridge, subscriptions } = installGitBridge(trackedStatus());
-    renderHeader();
+    renderFooter();
 
     await screen.findByRole("button", { name: "Version history: Synced" });
     // The accounts menu reads the same feed, but does not repeat the sync state.
-    expect(screen.getByRole("button", { name: "Git accounts" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Git accounts" }),
+    ).toBeInTheDocument();
     expect(bridge.status).toHaveBeenCalledTimes(1);
     expect(subscriptions()).toBe(1);
   });

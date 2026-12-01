@@ -119,8 +119,8 @@ import type { BackgroundSettings } from "@shared/types/BackgroundSettings"
 import type { WindowChromeState } from "@shared/types/WindowChromeState"
 import {
   isWindowChromeState,
+  NATIVE_CONTROLS_HEIGHT,
   overlayColors,
-  TITLE_BAR_HEIGHT,
   windowColors,
 } from "./window_chrome"
 import type { UpdatePolicy, UpdateStatus } from "@shared/types/UpdateStatus"
@@ -327,13 +327,16 @@ function applyWindowChrome(win: BrowserWindow, state: WindowChromeState): void {
   if (win.isDestroyed()) return
   win.setBackgroundColor(windowColors(state.dark).background)
   if (process.platform !== "darwin") {
-    win.setTitleBarOverlay({ ...overlayColors(state), height: TITLE_BAR_HEIGHT })
+    win.setTitleBarOverlay({
+      ...overlayColors(state),
+      height: NATIVE_CONTROLS_HEIGHT,
+    })
   }
 }
 
 /** Resolves whether the window loaded app://local/. */
 async function createWindow(show = true): Promise<boolean> {
-  // Native controls are drawn over the header rather than by us: Windows and
+  // Native controls are drawn over the main column's top row rather than by us: Windows and
   // Linux get titleBarOverlay, which is also what gives Windows 11 its snap
   // layouts on hover, and macOS keeps its traffic lights with hiddenInset.
   // Before the renderer has painted, the OS theme is the best guess at what it
@@ -349,18 +352,23 @@ async function createWindow(show = true): Promise<boolean> {
     // tile it decided on and ignores this hint, but Chromium still keeps the
     // *viewport* at the minimum — so the floor is kept at the smallest desktop
     // shell that still lays out: the 768px compact breakpoint plus room for
-    // the rail, and a header, content and footer that still fit vertically.
+    // the rail, and a top row, content and footer that still fit vertically.
     minWidth: 800,
     minHeight: 560,
     backgroundColor: colors.background,
     ...(process.platform === "darwin"
-      ? { titleBarStyle: "hiddenInset" as const }
+      ? {
+          titleBarStyle: "hiddenInset" as const,
+          // Centred in the rail's 40px top row (`--aw-top-row`), so the traffic
+          // lights never sit on a nav item.
+          trafficLightPosition: { x: 16, y: 13 },
+        }
       : {
           titleBarStyle: "hidden" as const,
           titleBarOverlay: {
             color: colors.titleBar,
             symbolColor: colors.symbols,
-            height: TITLE_BAR_HEIGHT,
+            height: NATIVE_CONTROLS_HEIGHT,
           },
         }),
     // Packaged Windows/macOS builds get the taskbar/dock icon from the exe's

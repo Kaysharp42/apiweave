@@ -95,7 +95,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Press Ctrl+S to flush immediately, or wait about 700 milliseconds after your last edit for the automatic save to persist the workflow.",
           detail:
-            "Auto-save is on by default. The header's save indicator shows whether it is enabled.",
+            "Auto-save is on by default. A dot on the workflow's tab means a change is still waiting to save; it clears when the save lands. Settings > App > Canvas turns the automatic save off, and Ctrl+S still flushes immediately.",
         },
       ],
       example: {

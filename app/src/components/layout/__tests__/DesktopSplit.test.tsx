@@ -48,7 +48,6 @@ vi.mock("../AppNavBar", () => ({
 vi.mock("../Sidebar", () => ({
   Sidebar: () => <div data-testid="sidebar-list" />,
 }));
-vi.mock("../MainHeader", () => ({ MainHeader: () => null }));
 vi.mock("../MainFooter", () => ({ MainFooter: () => null }));
 vi.mock("../../organisms/UpdateBanner", () => ({
   UpdateBanner: () => null,

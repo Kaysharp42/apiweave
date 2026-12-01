@@ -2,6 +2,7 @@ import { Suspense, type ComponentType } from "react";
 import { Navigate, useParams } from "react-router";
 import { APP_SETTINGS_SECTIONS } from "../constants/appSettingsSections";
 import { Spinner } from "../components/atoms/Spinner";
+import { dragStyle } from "../utils/windowDragStyles";
 import type { AppSettingsSectionMeta } from "../types";
 import { lazyNamed } from "../utils/lazyNamed";
 
@@ -74,7 +75,10 @@ export function AppSettingsPage() {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="flex items-center gap-3 px-6 py-6 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark">
+      <div
+        style={dragStyle}
+        className="aw-top-row aw-drag-row-6 flex items-center gap-3 py-6 pl-6 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark"
+      >
         <Icon
           className="w-5 h-5 text-text-secondary dark:text-text-secondary-dark"
           aria-hidden="true"

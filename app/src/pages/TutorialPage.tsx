@@ -388,6 +388,7 @@ export function TutorialPage() {
       headingRef={libraryHeadingRef}
       onBackToWorkspace={() => navigate(workspaceHref)}
       showBackToWorkspace={!isWide || lesson === null}
+      reservesWindowControls={!isWide}
       onSelectLesson={selectLesson}
     />
   );

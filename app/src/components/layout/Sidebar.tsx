@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import CollectionManager from "../CollectionManager";
 import AgentsManager from "../AgentsManager";
 import { SidebarHeader } from "./SidebarHeader";
+import { SidebarFooter } from "./SidebarFooter";
 import { WorkflowList } from "./sidebar/WorkflowList";
 import { ProjectList } from "./sidebar/ProjectList";
 import { SettingsContent } from "./sidebar/SettingsContent";
@@ -427,6 +428,8 @@ export function Sidebar() {
             />
           )}
         </div>
+
+        <SidebarFooter />
       </aside>
 
       {showCollectionManager && (

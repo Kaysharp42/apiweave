@@ -6,7 +6,6 @@ import { GitSyncStatusCard } from "../organisms/GitSyncStatusCard";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
 import { useGitSyncActions } from "../../hooks/useGitSyncActions";
 import { describeGitSync } from "../../utils/gitSync";
-import { noDragStyle } from "../../utils/windowDragStyles";
 import type {
   GitSyncControlProps,
   GitSyncIntent,
@@ -54,7 +53,7 @@ function TrackedGitSyncControl({
               <span className="hidden sm:inline">{view.label}</span>
             </PopoverButton>
             <PopoverPanel
-              anchor={{ to: "bottom end", gap: 6, padding: 8 }}
+              anchor={{ to: "top start", gap: 6, padding: 8 }}
               className="z-50 w-80 p-3 focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
             >
               <GitSyncStatusCard
@@ -73,11 +72,11 @@ function TrackedGitSyncControl({
 }
 
 /**
- * The header's sync status: one icon and word for where the current
+ * The sidebar footer's sync status: one icon and word for where the current
  * workspace's history stands, and a popover that explains it and offers what
  * to do. Absent for a workspace that is not tracked — there is nothing to
  * report — and when there is no bridge to ask (the browser build). `feed` is
- * the current workspace's, which the header reads once for every control in it.
+ * the current workspace's, which the footer reads once for every control in it.
  */
 export function GitSyncControl({ feed }: GitSyncControlProps) {
   const { currentOrg, currentWorkspace } = useWorkspace();
@@ -85,7 +84,7 @@ export function GitSyncControl({ feed }: GitSyncControlProps) {
   if (status === null || !status.tracked || currentWorkspace === null) return null;
 
   return (
-    <div style={noDragStyle}>
+    <div>
       {/* Keyed by workspace: what one workspace's actions were doing (busy, a failure) is not the next one's. */}
       <TrackedGitSyncControl
         key={status.workspaceId}

@@ -48,6 +48,12 @@ vi.mock("../components/layout/SidebarHeader", () => ({
   ),
 }));
 
+// The footer reads the workspace context, the git bridge and the theme. None
+// of it is part of the workflow-scoping behaviour asserted here.
+vi.mock("../components/layout/SidebarFooter", () => ({
+  SidebarFooter: () => null,
+}));
+
 vi.mock("../components/layout/sidebar/WorkflowList", () => ({
   WorkflowList: (props: WorkflowListProps) => {
     const workflow: Workflow = {

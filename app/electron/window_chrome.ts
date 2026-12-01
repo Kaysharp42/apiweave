@@ -2,8 +2,9 @@ import type { WindowChromeState } from "@shared/types/WindowChromeState"
 
 /**
  * The window's own colours, mirrored from the renderer's surface tokens: the
- * page background (`--aw-surface`) and the header the native window controls
- * sit in (`--aw-surface-raised` / `--aw-text-primary`). Kept as literals because
+ * page background (`--aw-surface`) and the top row the native window controls
+ * sit in (`--aw-surface-raised` / `--aw-text-primary`). Kept as
+ * literals because
  * main cannot read a CSS variable, and a mismatch is visible as a flash of the
  * wrong colour while the window paints.
  */
@@ -23,8 +24,14 @@ const BACKDROP = {
   light: { color: "#17181a", opacity: 0.4 },
 } as const
 
-/** `h-header` in index.css — the native overlay is exactly as tall as the bar it covers. */
-export const TITLE_BAR_HEIGHT = 48
+/**
+ * The height of the native controls overlay on Windows and Linux. It matches
+ * the shell's shared top row (`--aw-top-row` in index.css), so the
+ * min/max/close buttons float over the row that is already there — the tab
+ * bar, page head or update banner — and never over an app control, without
+ * adding a title-bar strip. Keep the two numbers in step.
+ */
+export const NATIVE_CONTROLS_HEIGHT = 36
 
 export function windowColors(dark: boolean): (typeof WINDOW_COLORS)[keyof typeof WINDOW_COLORS] {
   return dark ? WINDOW_COLORS.dark : WINDOW_COLORS.light

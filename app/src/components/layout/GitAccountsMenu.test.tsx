@@ -41,7 +41,7 @@ function LocationProbe() {
   return <div data-testid="location">{useLocation().pathname}</div>;
 }
 
-/** The menu fed the way the header feeds it: the current workspace's status. */
+/** The menu fed the way the sidebar footer feeds it: the current workspace's status. */
 function HeaderFeed() {
   return <GitAccountsMenu status={useWorkspaceGitStatus("ws-1").status} />;
 }

@@ -7,7 +7,7 @@ import {
 } from "./fixtures/desktop";
 
 /**
- * The header's sync status control, in each of its states.
+ * The sidebar footer's sync status control, in each of its states.
  *
  * Git has its own privileged bridge (`__APIWEAVE_GIT__`), separate from the IPC
  * one `installDesktopIpc` fakes, so the spec fakes that too: a status the page
@@ -328,7 +328,7 @@ test.describe("git sync status", () => {
     await captureEvidence(page, "git-sync-switcher-row.png");
   });
 
-  test("shows the workspace's account in the header's accounts menu", async ({ page }) => {
+  test("shows the workspace's account in the sidebar footer's accounts menu", async ({ page }) => {
     await installDesktopIpc(page);
     await installGitBridge(page, {
       ...SETTLED,

@@ -11,6 +11,7 @@ import { PromptDialog } from "../components/molecules/PromptDialog";
 import { ProjectRunPanel } from "../components/organisms/ProjectRunPanel";
 import useCanvasStore from "../stores/CanvasStore";
 import { useWorkspace } from "../contexts/WorkspaceContext";
+import { dragStyle, noDragStyle } from "../utils/windowDragStyles";
 import { apiweave } from "../utils/apiweaveClient";
 import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
 import { toast } from "sonner";
@@ -194,12 +195,16 @@ export function WorkspaceProjectPage() {
   return (
     <div className="flex flex-col h-full overflow-auto">
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 px-6 py-4 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark">
+      <div
+        style={dragStyle}
+        className="aw-top-row aw-drag-row-6 flex items-center gap-2 py-4 pl-6 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark"
+      >
         <Button
           variant="ghost"
           size="sm"
           onClick={() => navigate(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
           icon={<ArrowLeft className="w-4 h-4" />}
+          style={noDragStyle}
         >
           Back
         </Button>

@@ -29,6 +29,7 @@ import { CanvasSurfaceContext } from "./contexts/CanvasSurfaceContext";
 import { AppContext } from "./contexts/AppContext";
 import type { WorkspacePageRouteProps } from "./types/WorkspacePageRouteProps";
 import { useThemePreference } from "./hooks/useThemePreference";
+import { dragStyle } from "./utils/windowDragStyles";
 import { getStoredValue, setStoredValue } from "./utils/storedValue";
 import { lazyNamed } from "./utils/lazyNamed";
 
@@ -252,7 +253,12 @@ function WorkspacePageRoute({
     <div className="absolute inset-0 z-10 overflow-hidden bg-surface dark:bg-surface-dark">
       <Suspense
         fallback={
-          <div className="flex h-full items-center justify-center">
+          // The page head is in the lazy chunk, so the loading state is its
+          // own drag surface until the page arrives.
+          <div
+            style={dragStyle}
+            className="flex h-full items-center justify-center"
+          >
             <Spinner size="lg" />
           </div>
         }
@@ -308,8 +314,8 @@ function App() {
       .catch(() => undefined);
   }, [darkMode, windowDimmed]);
 
-  // Traffic lights sit inside the top-left of the header on macOS; the stylesheet
-  // pads the chrome clear of them. Set once — the platform cannot change while
+  // Traffic lights sit over the top-left of the window on macOS; the stylesheet
+  // keeps the shell's chrome clear of them. Set once — the platform cannot change while
   // the window is open.
   useEffect(() => {
     const platform = desktop.platform();

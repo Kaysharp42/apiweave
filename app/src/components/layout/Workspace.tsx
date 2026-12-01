@@ -15,6 +15,7 @@ import { useWorkspaceShortcuts } from "../../hooks/useWorkspaceShortcuts";
 import { useOpenTutorials } from "../../hooks/useOpenTutorials";
 import { WorkspaceCanvasPane } from "./WorkspaceCanvasPane";
 import { WorkspaceDialogs } from "./WorkspaceDialogs";
+import { dragStyle } from "../../utils/windowDragStyles";
 import { apiweave } from "../../utils/apiweaveClient";
 import { createBlankWorkflow } from "../../utils/createBlankWorkflow";
 import { getLogger } from "../../utils/logger";
@@ -122,6 +123,18 @@ export function Workspace({ active = true }: WorkspaceProps) {
           "aria-labelledby": workspaceTabId(activeTab.id),
         })}
       >
+        {/* With no tab open there is no tab bar to drag the window by, so an
+            empty top row stands in for it. A row in the flow, not an overlay:
+            the welcome screen scrolls once its recent list outgrows a short
+            window, and scrolled buttons must never pass under a drag region. */}
+        {!activeTab && (
+          <div
+            style={dragStyle}
+            aria-hidden="true"
+            className="aw-top-row shrink-0"
+          />
+        )}
+
         {activeTab ? (
           <WorkspaceCanvasPane
             tab={activeTab}

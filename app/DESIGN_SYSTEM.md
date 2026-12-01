@@ -292,8 +292,8 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `MainLayout`    | `layout/MainLayout.tsx`    | Top-level layout with AppNavBar, Sidebar, Workspace.       |
 | `AppNavBar`     | `layout/AppNavBar.tsx`     | Left icon navigation bar with collapse/expand.             |
 | `Sidebar`       | `layout/Sidebar.tsx`       | Workflow/project list with search, pagination, actions. |
-| `SidebarHeader` | `layout/SidebarHeader.tsx` | Sidebar header with breadcrumb, actions, search.           |
-| `MainHeader`    | `layout/MainHeader.tsx`    | Top header bar with logo, environment, theme controls.     |
+| `SidebarHeader` | `layout/SidebarHeader.tsx` | Sidebar head: brand drag region, workspace, actions, search. |
+| `SidebarFooter` | `layout/SidebarFooter.tsx` | Sidebar foot: git sync/account, theme toggle, tutorials.    |
 | `MainFooter`    | `layout/MainFooter.tsx`    | Bottom status bar.                                         |
 | `Workspace`     | `layout/Workspace.tsx`     | Main workspace area with tabs, canvas, side panels.        |
 
@@ -401,8 +401,8 @@ app/
 │       │   ├── MainLayout.tsx     — Top-level layout
 │       │   ├── AppNavBar.tsx      — Left icon navigation
 │       │   ├── Sidebar.tsx        — Workflow/project list
-│       │   ├── SidebarHeader.tsx  — Sidebar header
-│       │   ├── MainHeader.tsx     — Top header bar
+│       │   ├── SidebarHeader.tsx  — Sidebar head and drag region
+│       │   ├── SidebarFooter.tsx  — Sidebar foot (git, theme, tutorials)
 │       │   ├── MainFooter.tsx     — Bottom status bar
 │       │   └── Workspace.tsx      — Main workspace area
 │       └── nodes/

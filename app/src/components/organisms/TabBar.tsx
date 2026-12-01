@@ -14,6 +14,7 @@ import useTabStore from "../../stores/TabStore";
 import { confirmCloseTabs } from "../../stores/PendingEditsStore";
 import { useWorkspaceTabs } from "../../hooks/useWorkspaceTabs";
 import { shortcutLabel } from "../../constants/keyboardShortcuts";
+import { dragStyle, noDragStyle } from "../../utils/windowDragStyles";
 import type { WorkspaceTab } from "../../types/WorkspaceTab";
 import type { ContextMenuItem } from "../../types/ContextMenuItem";
 import type { ContextMenuState } from "../../types/ContextMenuState";
@@ -180,12 +181,16 @@ export function TabBar() {
   if (tabs.length === 0) return null;
 
   return (
-    <div className="relative flex items-stretch bg-surface-raised dark:bg-surface-dark-raised border-b border-border dark:border-border-dark select-none min-h-[36px]">
+    <div
+      style={dragStyle}
+      className="aw-drag-row aw-top-row relative flex items-stretch bg-surface-raised dark:bg-surface-dark-raised border-b border-border dark:border-border-dark select-none"
+    >
       {canScrollLeft && (
         <IconButton
           tooltip="Scroll tabs left"
           size="xs"
           onClick={() => scroll(-1)}
+          style={noDragStyle}
           className="sticky left-0 z-10 rounded-none border-r border-border dark:border-border-dark"
         >
           <ChevronLeft className="w-4 h-4" />
@@ -214,6 +219,7 @@ export function TabBar() {
                 aria-controls={WORKSPACE_TABPANEL_ID}
                 aria-keyshortcuts="Delete"
                 tabIndex={isActive ? 0 : -1}
+                style={noDragStyle}
                 onClick={() => setActive(tab.id)}
                 onMouseDown={(e) => handleMouseDown(e, tab.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
@@ -253,6 +259,7 @@ export function TabBar() {
                 tabIndex={-1}
                 aria-hidden="true"
                 title={`Close ${tab.name}`}
+                style={noDragStyle}
                 onClick={(e) => {
                   e.stopPropagation();
                   requestClose([tab.id], () => closeTab(tab.id));
@@ -279,6 +286,7 @@ export function TabBar() {
           tooltip="Scroll tabs right"
           size="xs"
           onClick={() => scroll(1)}
+          style={noDragStyle}
           className="sticky right-0 z-10 rounded-none border-l border-border dark:border-border-dark"
         >
           <ChevronRight className="w-4 h-4" />

@@ -45,7 +45,6 @@ vi.mock("../AppNavBar", () => ({
   AppNavBar: () => <div data-testid="nav-rail" />,
 }));
 vi.mock("../Sidebar", () => ({ Sidebar: () => <div data-testid="sidebar" /> }));
-vi.mock("../MainHeader", () => ({ MainHeader: () => null }));
 vi.mock("../MainFooter", () => ({ MainFooter: () => null }));
 vi.mock("../../organisms/UpdateBanner", () => ({
   UpdateBanner: () => null,

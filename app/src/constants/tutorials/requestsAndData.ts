@@ -405,7 +405,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Set a default environment",
           instruction:
-            "Pick an environment in the header's Default environment selector so it is preselected for new workflows.",
+            "Pick an environment from the canvas toolbar's environment selector. That choice is remembered as this machine's default, so it is preselected for new workflows.",
           detail:
             "The default is a per-machine convenience preference remembered locally. It is not the same thing as the environment a run uses, which is always the one chosen on the canvas.",
         },

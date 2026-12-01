@@ -160,7 +160,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Open the accounts menu",
           instruction:
-            "Open the round account button at the right end of the header, after the theme toggle. It shows the initials of the account the current workspace syncs as, or a plain person icon when it has none, with the workspace's sync icon as a corner badge.",
+            "Open the account button in the sidebar footer, at the right end of the row that holds the Tutorials and theme buttons. It shows the picture (GitHub) or initials (GitLab) of the account the current workspace syncs as, or a plain person icon when it has none. The sync state is not repeated on it: the sync control below it says that.",
           detail:
             "The panel lists every account gh and glab hold, grouped by host, marks the one this workspace uses, and offers Add GitHub account, Add GitLab account and Settings > Git accounts. For a workspace that is not tracked, or has no remote, it also offers Set up sync for this workspace…, which opens its Version history. The accounts are read from the tools each time the menu opens.",
         },
@@ -224,7 +224,7 @@ export const versionHistoryChapter: TutorialChapter = {
       example: {
         caption: "Where each account step lives",
         language: "text",
-        code: "Header, round account button   this workspace's account, sync badge\nSettings > App > Git accounts  tools, versions, accounts, Refresh, Sign in…\nSign-in dialog                 one-time code, Open browser again, Cancel\nVersion history > Remote       Account, then Repository, Create repository…\nCreate workspace               Sync with GitHub or GitLab (on once signed in)\nAgent-created workspace        Create a repository? dialog, same fields\nA created repository           empty, Private unless changed, apiweave-workspace",
+        code: "Sidebar footer, account button  this workspace's account\nSettings > App > Git accounts  tools, versions, accounts, Refresh, Sign in…\nSign-in dialog                 one-time code, Open browser again, Cancel\nVersion history > Remote       Account, then Repository, Create repository…\nCreate workspace               Sync with GitHub or GitLab (on once signed in)\nAgent-created workspace        Create a repository? dialog, same fields\nA created repository           empty, Private unless changed, apiweave-workspace",
       },
       expectedResult:
         "A GitHub or GitLab account is signed in from APIWeave, the workspace reaches its repository as that account, and APIWeave holds no token of its own.",
@@ -269,9 +269,9 @@ export const versionHistoryChapter: TutorialChapter = {
       chapterId: "version-history",
       title: "Connect a remote and sync",
       summary:
-        "Create an empty repository, connect it with an accepted URL, know what a sync cycle does, and read the status the header reports.",
+        "Create an empty repository, connect it with an accepted URL, know what a sync cycle does, and read the status the sidebar footer reports.",
       outcome:
-        "The workspace keeps a remote repository in step with it, and you can tell from the header what it is doing and what to do when it stops.",
+        "The workspace keeps a remote repository in step with it, and you can tell from the sync control in the sidebar footer what it is doing and what to do when it stops.",
       keywords: [
         "remote",
         "connect to remote",
@@ -312,7 +312,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Sync on demand",
           instruction:
-            "Click Sync now in the header's popover or in the panel to run a cycle immediately. In manual mode with edits waiting it opens the commit dialog first.",
+            "Click Sync now in the sidebar footer's sync popover or in the panel to run a cycle immediately. In manual mode with edits waiting it opens the commit dialog first.",
           detail:
             "Retry is Sync now under another name: it is offered after a failure and when a push was refused.",
         },
@@ -321,12 +321,12 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "In auto mode a commit about 30 seconds after your last edit starts a cycle: fetch the remote's branch, bring its changes in, then push yours. The app also runs a cycle when it launches and every 5 minutes while it is open.",
           detail:
-            "In manual mode the launches and the interval only fetch, so the header can report how many commits are waiting; Sync now is what commits and pushes.",
+            "In manual mode the launches and the interval only fetch, so the sidebar's sync control can report how many commits are waiting; Sync now is what commits and pushes.",
         },
         {
-          title: "Read the sync status in the header",
+          title: "Read the sync status in the sidebar footer",
           instruction:
-            "The header shows the workspace's state as an icon and a word. Click it for an explanation, when the workspace last synced, its last commit, and a link to Version history settings.",
+            "The sync control in the sidebar footer shows the workspace's state as an icon and a word. Click it for an explanation, when the workspace last synced, its last commit, and a link to Version history settings.",
           detail:
             "With a remote it reads Synced, Uncommitted changes, N to push when only commits are waiting, Unpushed changes when both are, Syncing, Incoming (N) when the remote has new commits in manual mode, Merge needed, Diverged, Read-only or Sync error. With no remote it reads Local history, Local history · uncommitted, Committing or Commit error. Commit now is offered only while edits are waiting, so a settled local history has nothing to commit and offers no action, and Commit error offers Retry.",
         },
@@ -351,7 +351,7 @@ export const versionHistoryChapter: TutorialChapter = {
         code: "https://host/owner/repo.git        HTTPS\nssh://git@host/owner/repo.git      SSH\ngit@host:owner/repo.git            SSH, scp-like\nfile:///path/to/repo.git           a drive or share\n\nRefused: http://, git://, a bare path, a URL with credentials",
       },
       expectedResult:
-        "The workspace pushes to the remote on its own schedule and brings other machines' commits in, and the header says what it is doing and what to do when it stops short.",
+        "The workspace pushes to the remote on its own schedule and brings other machines' commits in, and the sidebar's sync control says what it is doing and what to do when it stops short.",
       troubleshooting: [
         {
           title:
@@ -365,7 +365,7 @@ export const versionHistoryChapter: TutorialChapter = {
             "Git could not sign in to the host without asking. Sign in once with your usual git tool, or add an SSH key for the host, then connect again.",
         },
         {
-          title: "The header says Read-only",
+          title: "The sync control says Read-only",
           instruction:
             "The host does not accept pushes from your account to that repository, or the branch is protected. Read-only clears on the next push that sends commits and succeeds.",
         },
@@ -375,7 +375,7 @@ export const versionHistoryChapter: TutorialChapter = {
             "The remote moved during the push. Retry to bring their changes in first.",
         },
         {
-          title: "The header says Merge needed",
+          title: "The sync control says Merge needed",
           instruction:
             "Both sides changed the same field differently, or the two copies share no history. Review merge opens the merge view: choose a copy or a value for each conflict. The merge lesson covers it.",
         },
@@ -537,7 +537,7 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "When both this device and the remote gained commits, the app merges them by record, node and field. Changes that touch different things are combined into one merge commit.",
           detail:
-            "Where the same field changed differently on each side, the workspace stops at Merge needed in the header. A reconnect with no common commit lists a difference between the two copies the same way.",
+            "Where the same field changed differently on each side, the workspace stops at Merge needed in the sidebar's sync control. A reconnect with no common commit lists a difference between the two copies the same way.",
         },
         {
           title: "Know what waits",
@@ -549,7 +549,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Open the merge view",
           instruction:
-            "Click Review merge in the header's popover or in Version history settings. The Resolve merge view opens full-window over whatever you were doing.",
+            "Click Review merge in the sidebar footer's sync popover or in Version history settings. The Resolve merge view opens full-window over whatever you were doing.",
           detail:
             "Connecting a repository that holds this same workspace but no shared commit opens it as soon as Connect returns. Closing saves every valid choice; a value that is not valid JSON settles nothing and is not saved.",
         },
@@ -603,7 +603,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Settle a whole item, or everything",
           instruction:
-            "Accept yours or Accept remote above an item's fields settles all of them; if a value you typed would be replaced, it asks first. Accept all yours or Accept all remote in the header settles every conflict in every record and file after a confirmation, and any field can still be changed afterwards.",
+            "Accept yours or Accept remote above an item's fields settles all of them; if a value you typed would be replaced, it asks first. Accept all yours or Accept all remote in the merge view's header settles every conflict in every record and file after a confirmation, and any field can still be changed afterwards.",
           detail:
             "A whole-item or accept-all copy choice clears that item's field choices, so no older field pick can override it.",
         },
@@ -668,7 +668,7 @@ export const versionHistoryChapter: TutorialChapter = {
             "A value you typed does not make a valid record. Keep one copy for the field it changed, then finish again.",
         },
         {
-          title: "The header says Diverged",
+          title: "The sync control says Diverged",
           instruction:
             "A merge was abandoned. Every local commit is kept; Sync now combines the two again, and Discard local changes loads the remote's version instead.",
         },

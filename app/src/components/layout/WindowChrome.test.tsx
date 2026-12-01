@@ -30,7 +30,7 @@ afterEach(() => {
   const w = window as unknown as DesktopWindow;
   w.__APIWEAVE_IPC__ = stubbedIpc;
   delete w.__APIWEAVE_DESKTOP__;
-  useWindowChromeStore.setState({ headerOwnsChrome: false });
+  useWindowChromeStore.setState({ shellOwnsChrome: false });
   document.documentElement.classList.remove("chrome-merged");
 });
 
@@ -55,13 +55,14 @@ describe("TitleBar", () => {
     expect(
       screen.queryByRole("button", { name: "Close" }),
     ).not.toBeInTheDocument();
-    // Same height token as MainHeader, so boot/setup/404 wear matching chrome.
-    expect(container.firstElementChild).toHaveClass("h-header");
+    // Same top-row height as the shell's sidebar head and the native controls
+    // overlay, so boot/setup/404 wear matching chrome.
+    expect(container.firstElementChild).toHaveClass("aw-top-row");
   });
 
-  it("stands down once a routed header owns the chrome", () => {
+  it("stands down once the shell owns the chrome", () => {
     enterDesktopShell();
-    useWindowChromeStore.setState({ headerOwnsChrome: true });
+    useWindowChromeStore.setState({ shellOwnsChrome: true });
 
     const { container } = render(<TitleBar />);
 
@@ -80,14 +81,14 @@ describe("useOwnWindowChrome", () => {
 
     const { unmount } = render(<Probe />);
 
-    expect(useWindowChromeStore.getState().headerOwnsChrome).toBe(true);
+    expect(useWindowChromeStore.getState().shellOwnsChrome).toBe(true);
     expect(document.documentElement).toHaveClass("chrome-merged");
 
-    // Leaving a header-bearing route must hand the chrome back, or routes
-    // without a header (setup, 404) would lose their window buttons.
+    // Leaving the shell must hand the chrome back, or routes outside it (setup,
+    // 404) would lose their window buttons.
     unmount();
 
-    expect(useWindowChromeStore.getState().headerOwnsChrome).toBe(false);
+    expect(useWindowChromeStore.getState().shellOwnsChrome).toBe(false);
     expect(document.documentElement).not.toHaveClass("chrome-merged");
   });
 
@@ -96,7 +97,7 @@ describe("useOwnWindowChrome", () => {
 
     render(<Probe />);
 
-    expect(useWindowChromeStore.getState().headerOwnsChrome).toBe(false);
+    expect(useWindowChromeStore.getState().shellOwnsChrome).toBe(false);
     expect(document.documentElement).not.toHaveClass("chrome-merged");
   });
 });

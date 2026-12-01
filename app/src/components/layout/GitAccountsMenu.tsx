@@ -18,7 +18,6 @@ import {
   groupGitAccountsByHost,
   sameGitAccount,
 } from "../../utils/gitAccounts";
-import { noDragStyle } from "../../utils/windowDragStyles";
 import type {
   GitAccountsMenuPanelProps,
   GitAccountsMenuProps,
@@ -157,11 +156,11 @@ function triggerLabel(account: GitAccountRef | null): string {
 }
 
 /**
- * The header's accounts menu, where the Cloud account menu used to be: the
+ * The sidebar footer's accounts menu, where the Cloud account menu used to be: the
  * picture (GitHub) or initials (GitLab) of the account the current workspace
  * syncs as (a neutral person when it has none). The panel lists every `gh`/`glab` account by host, marks
  * the one this workspace uses, and signs in to another. Sync state is not
- * repeated here — the header's sync control is the one place that says it.
+ * repeated here — the footer's sync control is the one place that says it.
  * Absent with no bridge to ask (the browser build).
  */
 export function GitAccountsMenu({ status }: GitAccountsMenuProps) {
@@ -177,7 +176,7 @@ export function GitAccountsMenu({ status }: GitAccountsMenuProps) {
   const label = triggerLabel(account);
 
   return (
-    <div style={noDragStyle} className="flex items-center">
+    <div className="flex items-center">
       <Popover className="relative flex items-center">
         {({ close }) => (
           <>
@@ -199,11 +198,11 @@ export function GitAccountsMenu({ status }: GitAccountsMenuProps) {
                 <GitAvatar account={account} className="h-full w-full rounded-xs text-xs" />
               )}
             </PopoverButton>
-            {/* A plain square trigger, matching the header's other 36px
+            {/* A plain square trigger, matching the footer's other 32px
                 IconButtons: sync state lives in the sync control, not as a
                 second badge on the avatar. */}
             <PopoverPanel
-              anchor={{ to: "bottom end", gap: 6, padding: 8 }}
+              anchor={{ to: "top end", gap: 6, padding: 8 }}
               // A plain div, not a dialog: a group named by its own title, which is what it is.
               role="group"
               aria-labelledby={titleId}

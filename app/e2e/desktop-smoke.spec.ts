@@ -32,11 +32,18 @@ test.describe("desktop renderer smoke", () => {
     await expect(canvas.getByText("Get users", { exact: true })).toBeVisible();
   });
 
-  test("renders the desktop shell at a narrow viewport", async ({ page }) => {
+  test("renders the compact shell at a narrow viewport", async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
     await navigateDesktop(page, "/personal/workflows");
 
-    await expect(page.locator("header").first()).toBeVisible();
+    // There is no top bar any more: the nav rail is always mounted, and the
+    // sidebar is a drawer opened from the drag strip's "Toggle sidebar".
+    await expect(
+      page.getByRole("navigation", { name: "Main navigation" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Toggle sidebar" }),
+    ).toBeVisible();
     await expect(page.locator("body")).not.toBeEmpty();
   });
 

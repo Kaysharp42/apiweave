@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { BookOpen, Check, Circle, CircleDot, Search } from "lucide-react";
 import { Button } from "./atoms/Button";
+import { dragStyle, noDragStyle } from "../utils/windowDragStyles";
 import { Card } from "./molecules/Card";
 import { EmptyState } from "./molecules/EmptyState";
 import { SearchInput } from "./molecules/SearchInput";
@@ -111,6 +112,7 @@ function LibraryHeader({
   headingRef,
   progress,
   showBackToWorkspace,
+  reservesWindowControls,
   onBackToWorkspace,
   query,
   onQueryChange,
@@ -118,13 +120,23 @@ function LibraryHeader({
   headingRef: TutorialLibraryProps["headingRef"];
   progress: TutorialLibraryProps["progress"];
   showBackToWorkspace: boolean;
+  reservesWindowControls: boolean;
   onBackToWorkspace: () => void;
   query: string;
   onQueryChange: (value: string) => void;
 }) {
   return (
     <div className="shrink-0 space-y-3 pb-3">
-      <div className="flex items-start justify-between gap-2">
+      {/* The library's top row drags the window; the Back control opts out.
+          This is the tutorial route's main-column drag surface. As the whole
+          view it reaches the window's right edge, so it keeps clear of the
+          native window controls there. */}
+      <div
+        style={dragStyle}
+        className={`flex items-start justify-between gap-2 ${
+          reservesWindowControls ? "aw-drag-row" : ""
+        }`}
+      >
         <div className="min-w-0">
           <h1
             ref={headingRef}
@@ -146,6 +158,7 @@ function LibraryHeader({
             size="sm"
             onClick={onBackToWorkspace}
             className="shrink-0"
+            style={noDragStyle}
           >
             Back to workspace
           </Button>
@@ -310,6 +323,7 @@ export function TutorialLibrary({
   lastLessonId,
   onBackToWorkspace,
   showBackToWorkspace = true,
+  reservesWindowControls = false,
   onSelectLesson,
 }: TutorialLibraryProps) {
   const results = useMemo(() => searchTutorialLessons(query), [query]);
@@ -321,6 +335,7 @@ export function TutorialLibrary({
         headingRef={headingRef}
         progress={progress}
         showBackToWorkspace={showBackToWorkspace}
+        reservesWindowControls={reservesWindowControls}
         onBackToWorkspace={onBackToWorkspace}
         query={query}
         onQueryChange={onQueryChange}

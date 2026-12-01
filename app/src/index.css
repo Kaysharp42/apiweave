@@ -65,9 +65,9 @@
 
   `include` is an exact allowlist over daisyUI's base files, components and
   utilities (it emits nothing else, so a component added to the markup must be
-  added here). Everything named is a class the renderer applies: the navbar in
-  MainHeader, `checkbox` in EnvironmentForm/WorkflowJsonEditor, `collapse` in
-  NodePaletteSection. The form atoms, the switch and the spinner are our own.
+  added here). Everything named is a class the renderer applies: `checkbox` in
+  EnvironmentForm/WorkflowJsonEditor, `collapse` in NodePaletteSection. The form
+  atoms, the switch and the spinner are our own.
   The six base files are kept whole so the reset, root colours, scrollbar
   gutter/lock and noise token stay identical to the unrestricted build — they
   are a handful of `:root` rules, not component CSS.
@@ -77,7 +77,7 @@
   logs: false;
   include:
     rootcolor, svg, rootscrollgutter, properties, scrollbar, rootscrolllock,
-    navbar, checkbox, collapse;
+    checkbox, collapse;
 }
 
 /*
@@ -179,7 +179,6 @@
   --max-width-node: 320px;
   --max-width-sidebar: 600px;
 
-  --height-header: 48px;
   --height-footer: 32px;
 
   /*
@@ -340,20 +339,21 @@
 }
 
 /* ──────────────────────────────────────────────
-   Desktop shell — reserve the custom title bar's height (h-header = 3rem) from
-   the viewport so pages sized with h-screen / min-h-screen don't overflow under
-   it. Scoped to .desktop-shell (set on <html> only in the Electron build).
+   Desktop shell — reserve the standalone title bar's height (`--aw-top-row`)
+   from the viewport so pages sized with h-screen / min-h-screen don't overflow
+   under it. That bar only exists on routes outside the app shell (setup, 404);
+   scoped to .desktop-shell (set on <html> only in the Electron build).
    ────────────────────────────────────────────── */
 .desktop-shell .h-screen {
-  height: calc(100vh - 3rem);
+  height: calc(100vh - var(--aw-top-row));
 }
 .desktop-shell .min-h-screen {
-  min-height: calc(100vh - 3rem);
+  min-height: calc(100vh - var(--aw-top-row));
 }
 
-/* When MainHeader draws the window chrome itself (see WindowChromeStore), the
-   title bar is not rendered, so its 2rem must not stay reserved — otherwise a
-   dead strip is left at the bottom of the window. Higher specificity wins. */
+/* The app shell draws its own chrome (see WindowChromeStore), so the title bar
+   is not rendered and its height must not stay reserved — otherwise a dead
+   strip is left at the bottom of the window. Higher specificity wins. */
 .desktop-shell.chrome-merged .h-screen {
   height: 100vh;
 }
@@ -361,12 +361,66 @@
   min-height: 100vh;
 }
 
+/* ──────────────────────────────────────────────
+   Shell top row — the rail above its first item, the sidebar brand row and the
+   main column's first row (tab bar, page head or update banner) all share one
+   height per platform, so their content starts on the same line.
+   ────────────────────────────────────────────── */
+:root {
+  /* 36px is the height of the native controls overlay on Windows/Linux
+     (`NATIVE_CONTROLS_HEIGHT` in electron/window_chrome.ts — keep the two in
+     step). The main column's top row is never taller than this just to make
+     room; the controls float over the row that is already there. */
+  --aw-top-row: 36px;
+  /* Width the native window controls cover at the top-right, plus an 8px
+     gutter. Zero off Windows/Linux, so no other platform reserves space for
+     them. The `env()` fallbacks matter: outside the Window Controls Overlay the
+     variables are unset, `titlebar-area-width` then spans the viewport and only
+     the gutter remains. */
+  --aw-native-controls-inset: 0px;
+}
+[data-platform="darwin"] {
+  /* Traffic lights are 14px tall; 40px centres them in the rail's strip. */
+  --aw-top-row: 40px;
+}
+[data-platform="win32"],
+[data-platform="linux"] {
+  --aw-native-controls-inset: calc(
+    8px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)
+  );
+}
+
+/* The shared top row. `min-height` rather than `height`: a page head keeps its
+   own taller size, but its start still aligns with the rail and brand row. */
+.aw-top-row {
+  min-height: var(--aw-top-row);
+}
+
+/* A top row that is also a window drag handle (the inline `dragStyle`). Its
+   right end reserves the native controls' space so no interactive control is
+   drawn under the min/max/close buttons. The `-6`/`-4` variants add the row's
+   own horizontal padding on top of that inset. */
+.aw-drag-row {
+  padding-right: var(--aw-native-controls-inset);
+}
+.aw-drag-row-6 {
+  padding-right: calc(1.5rem + var(--aw-native-controls-inset));
+}
+.aw-drag-row-4 {
+  padding-right: calc(1rem + var(--aw-native-controls-inset));
+}
+
 /* macOS draws its traffic lights inside the top-left of the hidden title bar
-   (titleBarStyle: "hiddenInset"), so the brand steps clear of them. Windows and
-   Linux instead reserve the controls' width on the right, inline, from
-   `WINDOW_CONTROLS_INSET` — see utils/windowDragStyles.ts. */
-[data-platform="darwin"] .aw-window-chrome {
+   (titleBarStyle: "hiddenInset"), so the standalone TitleBar — the bar on
+   routes outside the shell — steps clear of them. The shell's icon rail owns
+   that clearance while it is expanded. Collapsed, the rail (44px) is narrower
+   than the lights (they end near x=70), so the sidebar head's brand steps
+   clear of the rest. */
+[data-platform="darwin"] .aw-title-bar {
   padding-left: 5rem;
+}
+[data-platform="darwin"] .aw-clear-traffic-lights {
+  padding-left: 2.5rem;
 }
 
 /* ──────────────────────────────────────────────
@@ -758,11 +812,11 @@ div.sash::before {
 /* ──────────────────────────────────────────────
    Sonner toasts — Electron frameless drag fix
    ──────────────────────────────────────────────
-   The desktop header is a -webkit-app-region: drag strip (48px tall at the
-   top). The toaster at top-right overlaps it; without no-drag the close
-   button's clicks are consumed as window drags and the toast appears not to
-   close. Pointer-events must also stay auto on the toast and its close
-   button even when the toaster is collapsed.
+   The app shell's window drag regions are at the top of the sidebar and of the
+   main column. Toasts share that plane with the window chrome in some layouts;
+   without no-drag a close button's clicks can be consumed as window drags and
+   the toast appears not to close. Pointer-events must also stay auto on the
+   toast and its close button even when the toaster is collapsed.
    ────────────────────────────────────────────── */
 [data-sonner-toaster],
 [data-sonner-toast],

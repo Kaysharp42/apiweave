@@ -13,6 +13,7 @@ import {
 import { Link } from "react-router";
 import { Badge } from "./atoms/Badge";
 import { Button } from "./atoms/Button";
+import { dragStyle, noDragStyle } from "../utils/windowDragStyles";
 import { TutorialCodeBlock } from "./molecules/TutorialCodeBlock";
 import { TutorialStepList } from "./molecules/TutorialStepList";
 import type { TutorialLessonViewProps, TutorialSectionProps } from "../types";
@@ -54,19 +55,24 @@ function TutorialLessonHeader({
 >) {
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div
+        style={dragStyle}
+        className="aw-drag-row mb-3 flex flex-wrap items-center gap-2"
+      >
         {showBackToLibrary && (
           <Button
             variant="ghost"
             size="sm"
             onClick={onBackToLibrary}
             icon={<ArrowLeft className="h-4 w-4" />}
+            style={noDragStyle}
           >
             All lessons
           </Button>
         )}
         <Link
           to={libraryHref}
+          style={noDragStyle}
           className="inline-flex items-center gap-1.5 rounded-xs px-2 py-1 text-xs font-medium text-text-secondary transition-colors hover:bg-surface-overlay hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-secondary-dark dark:hover:bg-surface-dark-overlay dark:hover:text-text-primary-dark"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -74,17 +80,21 @@ function TutorialLessonHeader({
         </Link>
       </div>
 
-      <p className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
-        {chapterTitle}
-      </p>
-      <h1
-        id="tutorial-lesson-heading"
-        ref={headingRef}
-        tabIndex={-1}
-        className="mt-1 font-display text-title font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
-      >
-        {lesson.title}
-      </h1>
+      {/* The article's drag surface: its title block, which has no controls.
+          The back links above it stay interactive. */}
+      <div style={dragStyle}>
+        <p className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
+          {chapterTitle}
+        </p>
+        <h1
+          id="tutorial-lesson-heading"
+          ref={headingRef}
+          tabIndex={-1}
+          className="mt-1 font-display text-title font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
+        >
+          {lesson.title}
+        </h1>
+      </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Badge variant={isComplete ? "success" : "secondary"} size="sm">

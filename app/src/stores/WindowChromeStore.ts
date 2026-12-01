@@ -4,12 +4,13 @@ import { isDesktopShell } from "../utils/isDesktopShell";
 
 interface WindowChromeState {
   /**
-   * True while a routed header (MainHeader) is mounted and drawing the window
-   * chrome itself. TitleBar renders nothing in that case, so the desktop app
-   * shows a single bar instead of stacking its title bar above the app header.
+   * True while the app shell is mounted and drawing the window chrome itself
+   * (a drag region at the top of the sidebar and of the main column). TitleBar
+   * renders nothing in that case, so the desktop app shows one chrome layer,
+   * not the standalone title bar above the shell.
    */
-  headerOwnsChrome: boolean;
-  setHeaderOwnsChrome: (owns: boolean) => void;
+  shellOwnsChrome: boolean;
+  setShellOwnsChrome: (owns: boolean) => void;
   /**
    * How many dialog backdrops are on screen. A count, not a flag: a confirm
    * can open over a dialog, and closing it must not undim the one beneath.
@@ -20,8 +21,8 @@ interface WindowChromeState {
 }
 
 const useWindowChromeStore = create<WindowChromeState>()((set) => ({
-  headerOwnsChrome: false,
-  setHeaderOwnsChrome: (owns: boolean) => set({ headerOwnsChrome: owns }),
+  shellOwnsChrome: false,
+  setShellOwnsChrome: (owns: boolean) => set({ shellOwnsChrome: owns }),
   backdrops: 0,
   addBackdrop: () => set((state) => ({ backdrops: state.backdrops + 1 })),
   removeBackdrop: () =>
@@ -44,29 +45,28 @@ export function useDimsWindow(): void {
 }
 
 /**
- * Claims the window chrome for the calling header while it is mounted.
+ * Claims the window chrome for the mounted app shell.
  *
  * Also flips `chrome-merged` on <html>: `.desktop-shell` reserves the standalone
- * title bar's 2rem from every h-screen page (see index.css), which would leave a
- * dead 2rem strip once TitleBar stops rendering. Routes without a header — login,
- * setup — never call this, so they keep TitleBar and the reservation.
+ * title bar's height from every h-screen page (see index.css), which would
+ * leave a dead strip once TitleBar stops rendering. Routes without the shell —
+ * login, setup, 404 — never call this, so they keep TitleBar and the
+ * reservation.
  */
-export function useOwnWindowChrome(): boolean {
-  const setHeaderOwnsChrome = useWindowChromeStore((s) => s.setHeaderOwnsChrome);
+export function useOwnWindowChrome(): void {
+  const setShellOwnsChrome = useWindowChromeStore((s) => s.setShellOwnsChrome);
   const isDesktop = isDesktopShell();
 
   useEffect(() => {
     if (!isDesktop) return;
 
-    setHeaderOwnsChrome(true);
+    setShellOwnsChrome(true);
     document.documentElement.classList.add("chrome-merged");
     return () => {
-      setHeaderOwnsChrome(false);
+      setShellOwnsChrome(false);
       document.documentElement.classList.remove("chrome-merged");
     };
-  }, [isDesktop, setHeaderOwnsChrome]);
-
-  return isDesktop;
+  }, [isDesktop, setShellOwnsChrome]);
 }
 
 export default useWindowChromeStore;

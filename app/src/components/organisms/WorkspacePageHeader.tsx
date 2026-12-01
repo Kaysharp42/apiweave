@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
+import { dragStyle } from "../../utils/windowDragStyles";
 
 interface WorkspacePageHeaderProps {
   readonly icon: ReactNode;
@@ -16,7 +17,10 @@ export function WorkspacePageHeader({
 }: WorkspacePageHeaderProps) {
   const { currentWorkspace } = useWorkspace();
   return (
-    <div className="flex items-center gap-3 px-6 py-6 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark">
+    <div
+      style={dragStyle}
+      className="aw-top-row aw-drag-row-6 flex items-center gap-3 py-6 pl-6 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark"
+    >
       {icon}
       <div>
         <h1 className="text-title font-bold font-display tracking-tight text-text-primary dark:text-text-primary-dark">

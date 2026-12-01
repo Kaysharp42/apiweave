@@ -13,6 +13,8 @@ import { SearchInput } from "../molecules/SearchInput";
 import { OrgWorkspaceSwitcher } from "../organisms/OrgWorkspaceSwitcher";
 import useSidebarStore from "../../stores/SidebarStore";
 import { useWorkspace } from "../../contexts/WorkspaceContext";
+import { dragStyle } from "../../utils/windowDragStyles";
+import { useNavBarCollapse } from "../../hooks/useNavigationControls";
 import type { SidebarHeaderProps } from "../../types";
 
 type LucideIcon = React.ComponentType<React.SVGProps<SVGSVGElement>>;
@@ -108,6 +110,7 @@ export function SidebarHeader({
   isRefreshing,
 }: SidebarHeaderProps) {
   const [state, dispatch] = useReducer(sidebarHeaderReducer, initialState);
+  const { isNavBarCollapsed } = useNavBarCollapse();
 
   // One selector rather than three; `useShallow` keeps re-renders identical
   // to the separate subscriptions it replaces.
@@ -199,6 +202,27 @@ export function SidebarHeader({
   return (
     <>
       <div className="flex flex-col border-b border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised">
+        {/* The sidebar's share of the shell top row: the window drag region.
+            It is empty of controls on purpose, so Electron's own
+            double-click-to-maximise works on it. macOS traffic lights sit over
+            the icon rail to the left; the expanded rail holds them, but the
+            collapsed one is narrower than they are, so the row then steps its
+            brand clear of them (`.aw-clear-traffic-lights` in index.css). */}
+        <div
+          style={dragStyle}
+          className={`${isNavBarCollapsed ? "aw-clear-traffic-lights " : ""}aw-top-row flex shrink-0 select-none items-center gap-2.5 border-b border-border bg-surface-raised px-3 dark:border-border-dark dark:bg-surface-dark-raised`}
+        >
+          <img
+            src="/apiweave.png"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none h-6 w-6 rounded-xs object-cover"
+          />
+          <span className="pointer-events-none font-sans text-heading font-extrabold tracking-tight text-text-primary dark:text-text-primary-dark">
+            APIWeave
+          </span>
+        </div>
+
         {/* Workspace scope sits above the section it scopes; the section name is
             the panel heading right below it. */}
         <div className="px-2.5 pb-2 pt-2.5">
