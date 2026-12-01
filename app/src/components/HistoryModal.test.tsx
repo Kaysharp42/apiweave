@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { RunSummary } from "@shared/types/RunSummary";
 import HistoryModal from "./HistoryModal";
 import { apiweave } from "../utils/apiweaveClient";
@@ -57,11 +58,14 @@ describe("HistoryModal", () => {
     const onSelectRun = vi.fn();
     render(<HistoryModal workflowId="wf-1" workspaceId="ws-1" onClose={() => {}} onSelectRun={onSelectRun} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Export JUnit XML report for run run-newer" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More actions for run run-newer" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Export JUnit XML" }));
     await waitFor(() =>
       expect(downloadReport).toHaveBeenCalledWith("apiweave-run-run-newer", "junit", "junit:run-newer"),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Export HTML report for run run-from-call" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "More actions for run run-from-call" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Export HTML report" }));
     await waitFor(() =>
       expect(downloadReport).toHaveBeenCalledWith("apiweave-run-run-from-call", "html", "html:run-from-call"),
     );
@@ -83,7 +87,7 @@ describe("HistoryModal", () => {
 
     expect(await screen.findByText("Rerun of run-fail")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Rerun the failed branches of run run-rerun" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Rerun the failed branches of run run-failed-1234" }));
+    await userEvent.click(screen.getByRole("button", { name: "Rerun the failed branches of run run-failed-1234" }));
     expect(onRerunFailed).toHaveBeenCalledWith("run-failed-1234");
     expect(onClose).toHaveBeenCalled();
   });
@@ -91,7 +95,7 @@ describe("HistoryModal", () => {
   it("lists run summaries for the workflow", async () => {
     render(<HistoryModal workflowId="wf-1" workspaceId="ws-1" onClose={() => {}} onSelectRun={() => {}} />);
 
-    await screen.findByText("Completed");
+    await screen.findByText("Passed");
     expect(apiweave.runs.history).toHaveBeenCalledWith(
       expect.objectContaining({ workspaceId: "ws-1", workflowId: "wf-1" }),
     );
@@ -108,32 +112,41 @@ describe("HistoryModal", () => {
       />,
     );
 
-    await screen.findByText("Failed");
-    const highlighted = document.querySelectorAll('[data-highlighted="true"]');
-    expect(highlighted).toHaveLength(1);
-    expect(highlighted[0]?.textContent).toContain("Failed");
-    expect(highlighted[0]?.querySelector('[aria-current="true"]')).not.toBeNull();
-    expect(highlighted[0]?.textContent).toContain("Linked run");
+    await screen.findByText("Linked run");
+    const marked = document.querySelectorAll('[aria-current="true"]');
+    expect(marked).toHaveLength(1);
+    expect(marked[0]?.textContent).toContain("Failed");
+    expect(marked[0]?.textContent).toContain("Linked run");
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+
+  it("reports a failed load as an error, not as an empty history", async () => {
+    vi.mocked(apiweave.runs.history).mockRejectedValue(new Error("boom"));
+    render(<HistoryModal workflowId="wf-1" workspaceId="ws-1" onClose={() => {}} onSelectRun={() => {}} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load run history.");
+    expect(screen.queryByText("No runs yet")).toBeNull();
+    expect(screen.queryByText(/newest first/)).toBeNull();
   });
 
   it("marks nothing when opened by hand", async () => {
     render(<HistoryModal workflowId="wf-1" workspaceId="ws-1" onClose={() => {}} onSelectRun={() => {}} />);
 
-    await screen.findByText("Completed");
-    expect(document.querySelectorAll("[data-highlighted]")).toHaveLength(0);
+    await screen.findByText("Passed");
+    expect(document.querySelectorAll("[aria-current]")).toHaveLength(0);
   });
 
   it("deletes a run after confirmation and reloads the list", async () => {
     const onSelectRun = vi.fn();
     render(<HistoryModal workflowId="wf-1" workspaceId="ws-1" onClose={() => {}} onSelectRun={onSelectRun} />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Delete run run-newer" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More actions for run run-newer" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete run…" }));
     vi.mocked(apiweave.runs.history).mockResolvedValue({ items: [runs[1]!], nextCursor: null });
-    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
 
     await waitFor(() => expect(apiweave.runs.delete).toHaveBeenCalledWith("ws-1", "run-newer"));
-    await waitFor(() => expect(screen.queryByText("Completed")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Passed")).toBeNull());
     expect(onSelectRun).not.toHaveBeenCalled();
   });
 });

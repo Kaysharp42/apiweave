@@ -1915,6 +1915,16 @@ function WorkflowCanvas({
     [nodes],
   );
 
+  // A run records only node ids; the timeline shows names. Derived and
+  // read-only, so it can never change a save or a run.
+  const timelineNodeLabels = useMemo(() => {
+    const labels: Record<string, string> = {};
+    for (const node of nodes) {
+      if (node.data.label) labels[node.id] = node.data.label;
+    }
+    return labels;
+  }, [nodes]);
+
   const rfInstanceRef = useRef<ReactFlowInstance<
     CanvasNode,
     CanvasEdge
@@ -2499,6 +2509,7 @@ function WorkflowCanvas({
             onClose={() => setTimelineRunId(null)}
             workspaceId={scope.workspaceId ?? null}
             runId={timelineRunId}
+            nodeLabels={timelineNodeLabels}
           />
         </Suspense>
       )}

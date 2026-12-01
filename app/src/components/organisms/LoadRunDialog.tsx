@@ -7,6 +7,7 @@ import { TextArea } from "../atoms/TextArea";
 import { FormField } from "../molecules/FormField";
 import { Modal } from "../molecules/Modal";
 import { ModalFormFooter } from "../molecules/ModalFormFooter";
+import { Notice } from "../molecules/Notice";
 import {
   MAX_ITERATION_DATA_BYTES,
   parseIterationData,
@@ -17,7 +18,7 @@ import type { LoadRunDialogProps, LoadRunRequest } from "../../types";
 const MAX_ITERATIONS = 100_000;
 
 const SECTION_HEADING =
-  "mb-2 text-xs font-semibold text-text-secondary dark:text-text-secondary-dark";
+  "mb-2 text-xs font-semibold text-text-secondary";
 
 /** Whole seconds typed in a field, as milliseconds; undefined when blank, null when not a positive number. */
 function secondsToMs(text: string): number | undefined | null {
@@ -39,13 +40,13 @@ function DataFileRow({ file, rows, onSelect, onClear }: DataFileRowProps) {
   const hasFile = file !== null;
 
   return (
-    <div className="flex items-center gap-3 rounded-sm border border-border px-3 py-2.5 dark:border-border-dark">
-      <FileSpreadsheet className="h-4 w-4 shrink-0 text-text-muted dark:text-text-muted-dark" aria-hidden="true" />
+    <div className="flex items-center gap-3 rounded-(--aw-radius-md) border border-border px-3 py-2.5">
+      <FileSpreadsheet className="h-4 w-4 shrink-0 text-text-muted" aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-body text-text-primary dark:text-text-primary-dark">
+        <p className="truncate text-body text-text-primary">
           {hasFile ? file.name : "No data file"}
         </p>
-        <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-xs text-text-secondary">
           {hasFile
             ? `${rows?.length ?? 0} rows, reused in order`
             : "CSV or JSON; each row is available as {{data.<column>}}"}
@@ -165,18 +166,13 @@ export function LoadRunDialog({ isOpen, onClose, onStart }: LoadRunDialogProps) 
       }
     >
       <form id={formId} noValidate onSubmit={submit} className="flex flex-col gap-6 p-5">
-        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary">
           Runs the workflow many times in parallel and reports per-step latency
           percentiles and throughput. Only the first failure of each step is kept.
         </p>
 
         {error !== undefined && (
-          <div
-            role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-body text-status-error dark:bg-status-error/20"
-          >
-            {error}
-          </div>
+          <Notice tone="error">{error}</Notice>
         )}
 
         <fieldset>
