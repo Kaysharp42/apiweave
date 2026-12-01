@@ -53,7 +53,7 @@ app/src/
     atoms/            — Button, Input, Badge, Spinner, Toggle, etc. (no business logic)
     molecules/        — Modal, FormField, Panel, Card, EmptyState (compositions of atoms)
     organisms/        — CanvasToolbar, TabBar, KeyboardShortcutsHelp (complex UI sections)
-    layout/           — MainLayout, Sidebar, MainHeader, Workspace (page structure)
+    layout/           — MainLayout, SidebarDock/Sidebar (+ Head, Nav, Header, Footer), StatusBar, PageColumn/PageTitle/PageRouteFrame, Workspace (page structure)
     nodes/            — HTTPRequestNode, AssertionNode, etc. (ReactFlow nodes)
   hooks/              — Custom React hooks
   stores/             — Zustand stores
@@ -160,6 +160,16 @@ The palette lives in **DESIGN.md** (front matter and §2): near-black cool surfa
 - **UI**: DM Sans Variable (`font-sans`, optical size pinned to 14) — all body text, labels, headings, inputs
 - **Code**: JetBrains Mono (`font-mono`) — code blocks, JSON, URLs
 - **Type scale**: six steps, 11px floor — `text-2xs` (11) → `text-xs` (12) → `text-body` (13) → `text-heading` (15) → `text-title` (22) → `text-figure` (30). Tailwind's own `text-sm`/`text-lg`/… are cleared, and they and any arbitrary `text-[Npx]` fail lint. See DESIGN.md §3.
+
+### App Shell
+
+There is no top bar (DESIGN.md §5 Shell and navigation; geometry in `app/DESIGN_SYSTEM.md` → Shell geometry).
+
+- **Sidebar** (`layout/Sidebar.tsx` in `layout/SidebarDock.tsx`): 248px, or a 68px icon rail (persisted, Ctrl+B). Head (drag region + brand) → nav (Workflows, Projects, Agents, Settings) → workspace switcher, search and list (expanded only) → footer (Tutorials, theme, git account, git sync). It sits *beside* the agent|canvas `Allotment`, never inside it; don't key the split on sidebar state, or the canvas remounts and unsaved edits are lost. Below 1024px it is always the rail. In the rail a section click (not Settings) opens it as a temporary modal overlay without changing the preference.
+- **Window chrome**: every top row is a drag region. A new top-row strip uses `dragStyle` with `noDragStyle` on its controls, the `aw-top-row` class (`--aw-top-row`, 36px / 40px macOS) and an `aw-drag-row*` class, so nothing sits under the native controls. `NATIVE_CONTROLS_HEIGHT` in `electron/window_chrome.ts` must equal `--aw-top-row`.
+- **Page routes** use `PageColumn` (drag row + 1160px column) with `PageTitle`; `PageRouteFrame` paints them over the kept-mounted canvas and mounts the decorative `AsciiField`. The canvas is full-bleed and never gets the field.
+- **StatusBar** floats at the bottom centre of the main column: run state, and save state on the canvas only. It is display-only. Never add a control to it: the save paths are autosave, the Save button and Ctrl+S, and nothing else.
+- **Toasts** are bottom-right, positioned from `ToastOffsets` in `constants/CanvasChrome.ts`; canvas coverage comes from `stores/CanvasSurfaceStore`.
 
 ### Button System
 

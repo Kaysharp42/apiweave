@@ -43,7 +43,7 @@ The environment-linked path keeps the template set in sync with a remote spec. T
 
 The Swagger URL is a field on an environment document, not a workflow setting. That choice is what makes it possible to swap the spec per stage (staging spec on one environment, production spec on another) without touching the canvas.
 
-1. Open the **Environments** page from the header.
+1. Open **Settings** in the sidebar; it opens on the **Environments** page.
 2. Create a new environment or open the one you want to attach the spec to.
 3. Find the **OpenAPI/Swagger URL** field and paste the spec URL. Both of these URL shapes are accepted:
 

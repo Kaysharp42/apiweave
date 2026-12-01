@@ -107,7 +107,7 @@ An agent launched from the canvas toolbar opens in the dock, a column between th
 - **Close the terminal** hides the dock. A live session keeps running.
 - Type into the terminal as you would any terminal. A finished session reopens read-only, with its output.
 
-The **Agents** entry in the left navigation rail lists every session in the workspace, live sessions first, then the most recent. Select one to open it in the dock. **Remove this session from the list** deletes APIWeave's record of it; the agent's own conversation history is untouched.
+The **Agents** entry in the sidebar lists every session in the workspace, live sessions first, then the most recent. Select one to open it in the dock. **Remove this session from the list** deletes APIWeave's record of it; the agent's own conversation history is untouched.
 
 Agent processes run in a separate helper process, so reloading the window does not end them. Quitting APIWeave stops every embedded session.
 

@@ -66,10 +66,11 @@ layout:
 
 > **Migration status.** The look below is being rolled out in layers. Landed:
 > palette and theme values, fonts, chrome motion, radius tokens, the canvas
-> accent swap, the type scale (§3) and the primitives (§4–§5). In progress:
-> the shell (§5 Navigation) and the pages and long tail that still hand-roll
-> their own chrome. Where this document and the code disagree on those, the
-> code is mid-migration and this document is the target.
+> accent swap, the type scale (§3), the primitives (§4–§5) and the shell
+> (§5 Shell and navigation). Still to come: the five extra themes, and the
+> pages and long tail that still hand-roll their own chrome inside the page
+> column. Where this document and the code disagree on those, the code is
+> mid-migration and this document is the target.
 
 ## 1. Overview
 
@@ -249,8 +250,8 @@ There is no backdrop blur anywhere in the app.
 
 - **Lit edge** (`--aw-lit`, `shadow-lit`): dark — an inset 1px top highlight
   plus an inset hairline ring; light — a hairline ring plus a 2px soft drop.
-  Every panel, card and sidebar carries it at rest. Replaces the stand-alone
-  1px border on panels.
+  Every panel and card carries it at rest; the sidebar, docked into the
+  shell, does not. Replaces the stand-alone 1px border on panels.
 - **Well** (`--aw-well` fill + `--aw-inset` edge, `shadow-inset`): the
   recessed track behind segmented controls, tab strips and switches.
 - **Raised control** (`--aw-btn` + `--aw-shadow-btn`, `bg-btn shadow-btn`):
@@ -346,21 +347,66 @@ Four values; nothing else.
 - **Badges**: flat 3px chips, 11px semibold with tabular figures, no border
   and no uppercase; a status badge washes in its hue at 10% and writes in it.
 
-### Navigation (target shell)
+### Shell and navigation
 
-- **Sidebar:** 248px expanded, collapses to a 68px icon rail (persisted). It
-  carries global navigation (workspace, workflows, environments, runs,
-  agents, settings), the workflow list, and the window drag region at its top.
-  The active item is a lit plate with ink text and an accent icon. Below the
-  narrow breakpoint the sidebar is the rail.
-- **No top bar.** Native window controls float in the window corner with
-  content inset around them. Save and Run live in a canvas-local toolbar;
-  autosave (700ms) and Ctrl+S are unchanged.
-- **Floating status bar:** bottom-centre, float shadow, shows run state and
-  save state. Display-only — it never stages changes.
-- **Toasts:** bottom-right, float material, stack of at most four.
-- **Page routes** (settings, run history, workspace pages) centre their content
-  in a 1160px column. **The canvas is always full-bleed.**
+The geometry below is code, not prose: `constants/SidebarNav.ts`
+(`SidebarWidths`), `constants/CanvasChrome.ts` (status bar, toasts, pill) and
+the `--aw-top-row` block in `index.css`. Change it there.
+
+- **Sidebar:** 248px expanded, a 68px icon rail collapsed. The collapse
+  control and Ctrl+B set the preference, which is persisted. Top to bottom:
+  the head (the window drag region and the brand), global navigation
+  (Workflows, Projects, Agents, Settings), then, when expanded, the workspace
+  switcher, actions, search and the section's list, and at the bottom the
+  footer (git sync, account, theme, Tutorials). The active item is a lit
+  plate with ink text and an accent icon. The sidebar is docked into the
+  shell: square, with a hairline right edge and no lit edge.
+- **The rail is icons only.** It shows the four section icons and the footer
+  controls, each with a tooltip. Clicking Workflows, Projects or Agents in the
+  rail opens the sidebar as a temporary overlay over the canvas instead of
+  squeezing a list into 68px or changing the user's preference (Settings just
+  opens its page). The overlay is a modal dialog
+  (focus moves in and is trapped, Escape and the backdrop close it, focus
+  returns to the trigger). Below 1024px, which includes the 800px window
+  floor, the sidebar is always the rail, and the preference is left as it is.
+- **The sidebar is not a split pane.** It sits beside the resizable
+  agent|canvas split, at a fixed width. As a pane, every width change
+  remounted the canvas.
+- **No top bar.** No strip above the content. Each route's own first row
+  (the tab bar, a page's drag row, the update banner) is the window's drag
+  handle, its controls opt out, and all of them share one height with the
+  sidebar head: `--aw-top-row`, 36px (40px on macOS). Windows and Linux draw
+  their native controls over that row's top-right corner (36px high), and
+  drag rows pad their right end clear of them (`.aw-drag-row*`). macOS's
+  traffic lights sit in the sidebar head's top-left corner, inside the 68px
+  rail's width: the rail hides its brand mark there, and the expanded head pads
+  its brand past them.
+  Save, Run and the environment selector live in the canvas toolbar; autosave
+  (700ms) and Ctrl+S are unchanged.
+- **Floating status bar:** a 30px float centred at the bottom of the main
+  column, 16px above its floor, on every route. It shows the run state (the
+  only live region) and, while the canvas is in front, the save state of the
+  active tab ("Saved" / "Unsaved changes"). On a page route the tab is hidden,
+  so the bar reports the run only, or nothing. Display-only: no controls, never
+  hit-tested, and it never stages changes. The run-follow pill sits above it.
+- **Toasts:** bottom-right, float material, at most four, 300px wide. They sit
+  just above the status bar (86px from the window floor) and clear the canvas
+  action stack (56px from the right edge), or the minimap (180px) while it is
+  showing.
+- **Page routes** (settings, environments, secrets, version history, projects,
+  tutorials) share `PageColumn`: one `--aw-top-row` drag row for breadcrumbs
+  and actions, then the content centred in a 1160px column with 24px sides.
+  The page title (`PageTitle`, 22px) sits in the column under the row, not in
+  it, so the row lines up with the sidebar head. **The canvas is always
+  full-bleed.**
+- **ASCII field:** page routes paint over a faint field of accent glyphs
+  glowing in from past the top-right corner (`AsciiField`). It is decoration:
+  hidden from assistive tech, never hit-tested, at an alpha low enough to keep
+  body text contrast. It sweeps in once when a page opens (rows slide in from
+  the right, top first, 520ms), again when the theme changes its accent, and is
+  otherwise static. Under reduced motion it is
+  painted in place. It is never mounted on the canvas: the canvas has no
+  accent.
 
 ### Side Panels
 
@@ -433,7 +479,7 @@ Governed by §7. Component-level form:
 - **Don't** bypass WorkflowContext for canvas state.
 - **Don't** use `any` types.
 - **Don't** use emoji as UI icons.
-- **Don't** choreograph page-load animations. Motion reports state or responds to input.
+- **Don't** choreograph page-load animations. Motion reports state or responds to input. The one exception is the ASCII field's single sweep-in behind a page (§5 Shell and navigation), which is off under reduced motion.
 - **Don't** apply glow or looping animation to the chrome, or to an idle node.
 - **Don't** reach for a modal first — exhaust inline and progressive alternatives.
 

@@ -2,7 +2,7 @@
 
 > **Branch:** `Kaysharp42/UI-rework` (app). Website work happens in the private
 > `apiweave-cloud` repo, on a fresh branch off its `origin/main`.
-> **Last updated:** 2026-12-01, end of Phase 2.
+> **Last updated:** 2026-12-01, end of Phase 3.
 > **Research reports:** [`docs/plans/ui-rework/`](ui-rework/) (index below).
 
 This is the handoff document. Everything needed to continue on another machine
@@ -60,6 +60,7 @@ Open decisions (ask the owner when you reach them):
 - **Logo.** The APIWeave logo image is still teal and no longer matches the palette. Recolour, or keep as brand mark?
 - **Default theme.** Currently "system" (follows the OS). OpenMouse defaults to dark. Change the default to dark in Phase 1b?
 - **Node layer (Phase 5).** Whether to bring OpenMouse materials onto the nodes themselves is a separate decision.
+- **Help launcher.** OpenMouse's 44px round help button was optional in Phase 3 and was not built. Build it (and decide what it opens: Tutorials already sits in the sidebar footer) or drop it.
 
 ## 4. Status
 
@@ -68,13 +69,13 @@ Open decisions (ask the owner when you reach them):
 | R | Research: OpenMouse app + website, APIWeave app + website, impact analysis | ✅ done — reports 01–06 |
 | 0 | Doctrine: `DESIGN.md`, `PRODUCT.md`, `app/DESIGN_SYSTEM.md`, `apiweave-context.md`, guard tests | ✅ done |
 | 1 | Tokens + fonts (values only, no component edits) | ✅ done |
-| 1b | Themes ×7 + pre-paint theme init | ⏭ next-but-one (can run before or after Phase 3) |
+| 1b | Themes ×7 + pre-paint theme init | ⏭ **next** (why: §6 Phase 1b) |
 | 2 | Core primitives (~25 components) + 13px type scale | ✅ done |
-| 3 | Shell: 248/68 sidebar, no top bar, floating status bar, toasts, ASCII field | ⏭ **next** |
-| 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ☐ |
+| 3 | Shell: 248/68 sidebar, no top bar, floating status bar, toasts, ASCII field | ✅ done (manual window testing on the three OSes outstanding) |
+| 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ☐ after 1b |
 | 5 | Optional: node layer materials (owner decision) | ☐ |
 | W1–W3 | Website rework | ☐ |
-| V | Video + stills rework | ☐ (after app Phases 2–3) |
+| V | Video + stills rework | ☐ (app Phases 2–3 are done, so it can start; settle the default theme in 1b first, since that is what the footage shows) |
 
 ### What Phases 0 + 1 changed
 
@@ -99,20 +100,40 @@ Open decisions (ask the owner when you reach them):
 - **Known, unchanged:** light status labels on their own 10% wash measure 3.7–5.2:1 — the same wash the old badges used, and above the 3:1 status-label floor in `theme-contrast.test.ts`.
 - Verified: `npm test` (439 files green), `typecheck`, `lint`, `build:app`, Playwright `accessibility.spec.ts` + `node-canvas-visual.spec.ts` (15/15).
 
+### What Phase 3 changed
+
+Commits `5194b06a`, `1739794d` (ASCII field), `c0764dd0` (no top bar),
+`1fdcedc4` (one sidebar), `d4145a50` (overlay as a modal), `ae2058ba`
+(status bar, toasts, page column).
+
+- **No top bar.** `MainHeader` is deleted. There is no replacement strip: each main-column route's own first row (tab bar, canvas welcome row, page drag row, update banner, tutorial heads) is the window drag surface, with its controls `no-drag`. One row height, `--aw-top-row` (36px, 40px on macOS, `index.css`), lines up the sidebar head and the main column. Drag rows reserve the native controls with `.aw-drag-row` / `-4` / `-6` (`padding-right` + `--aw-native-controls-inset`, non-zero on win32/linux only).
+- **Native controls.** `window_chrome.ts` `TITLE_BAR_HEIGHT` 48 → `NATIVE_CONTROLS_HEIGHT` 36 (keep it equal to `--aw-top-row`). Windows/Linux keep `titleBarOverlay`; macOS uses `trafficLightPosition: { x: 12, y: 13 }`, which puts the lights inside the 68px rail's top row (the rail hides its brand mark there; the expanded head pads left).
+- **Window chrome ownership.** `WindowChromeStore` `headerOwnsChrome` → `shellOwnsChrome` (`useOwnWindowChrome()` in `MainLayout`). The standalone `TitleBar` now only renders outside the shell (404, setup), and the `.desktop-shell` height rules were re-pointed at `--aw-top-row` for it (zeroed under `.chrome-merged`).
+- **One sidebar.** `AppNavBar` is deleted; `Sidebar` = `SidebarHead` (drag row + brand) → `SidebarNav` (Workflows, Projects, Agents, Settings; collapse control) → `SidebarHeader` + section list (expanded only) → `SidebarFooter` (git sync, accounts, theme, Tutorials; icon column in the rail). 248px / 68px from `constants/SidebarNav.ts` (`SidebarWidths`), preference persisted in `NavigationStore`, Ctrl+B toggles. Active row = lit plate (`bg-surface-raised shadow-lit`) + accent icon.
+- **Sidebar beside the split, not in it.** `SidebarDock` is a plain flex column before the agent|canvas `Allotment`; the split is no longer re-keyed on collapse, which used to remount the canvas (guarded in `DesktopSplit.test.tsx`).
+- **Auto-rail and overlay.** Below 1024px (`AUTO_RAIL_QUERY` in `useSidebarChrome.ts`, which covers the 800px window floor) the sidebar is the rail without writing the preference. A section click in the rail, or Ctrl+B while auto-railed, opens the sidebar as a temporary overlay (a placeholder holds the rail's slot so the canvas does not shift). Only the collapse control and Ctrl+B on a wide window write the preference; Settings navigates without an overlay. While open the overlay is a modal: `role="dialog"`, `aria-modal`, named by the sidebar's `<aside>` (`aria-labelledby`), Headless UI `FocusTrap` with InitialFocus + TabLock + RestoreFocus. `FocusLock` is deliberately off: it pinned Tab on TabLock's end guard and blocked the row `ContextMenu` portalled into `<body>`. Escape is handled on the overlay and ignores events from portalled descendants. Renames: `mobileSidebar*` → `sidebarOverlay*`, `constants/AppNavBar` → `constants/SidebarNav` (`SidebarNavItems`, `SidebarWidths`), `AppNavBar*` types → `SidebarNavItemConfig` / `SidebarWidthConfig`.
+- **Floating status bar.** `layout/StatusBar.tsx`: a float at the bottom centre of `<main>`, 16px up, 30px tall (`StatusBarGeometry` in `constants/CanvasChrome.ts`), `pointer-events-none`, `z-20`. Run state from `RunStatusStore` (the only `role="status"` live region); save state ("Saved" / "Unsaved changes" from the active tab's `isDirty`) only while the canvas is in front. Display-only, no controls. The run status left `MainFooter`, which now holds only the version button (About).
+- **Run-follow pill** sits above the bar (`StatusBarClearance` = 54px) with a fixed `RunFollowPillHeight` (33px).
+- **Toasts** bottom-right, `ToastOffsets` bottom 86px (footer 32 + clearance 54), right 56px (clears the canvas action stack), 180px while the canvas is in front with the minimap on. `CanvasSurfaceStore` (zustand) replaces `CanvasSurfaceContext` so the toaster can read canvas coverage; the cover mechanism itself is unchanged. The sonner `no-drag` workaround in `index.css` is gone with the header.
+- **Page routes.** `layout/PageColumn.tsx`: one `--aw-top-row` drag row (`aw-drag-row-6`, holds breadcrumbs/actions via `head`) above a centred column, `max-w-[1160px]`, 24px side padding. `PageTitle` (22px title, subtitle, icon, actions) sits in the column below the row, because a title block would make the row taller than the sidebar head. Used by the settings, environments, secrets, version history, project and tutorial pages. `WorkspacePageHeader` is deleted. The canvas stays full-bleed.
+- **ASCII field.** `atoms/AsciiField.tsx` + `utils/asciiField.ts`: clean-room canvas implementation of `03-website.md` §7.5 — seeded value noise and a glow from just past the top-right corner, 40 rows, 24–104 columns at 42% of the host width, 11px JetBrains Mono. It sweeps in once (rows from the right, top first, 520ms), then is static; reduced motion and a hidden document paint it in place. Re-reads `--aw-primary` on theme change, follows `devicePixelRatio`, `aria-hidden`, no pointer events. Mounted only by `layout/PageRouteFrame.tsx` (the opaque surface page routes paint over the kept-mounted canvas), never on the canvas.
+- **Tutorial copy** (`constants/tutorials/*`) points at the sidebar footer and the canvas toolbar instead of "the header".
+- **Tests:** `SidebarFooter.test.tsx` (was `MainHeader.test.tsx`), `SidebarNav.test.tsx` (was `AppNavBar.test.tsx`), new `SidebarHead`, `SidebarDock`, `StatusBar`, `PageColumn`, `PageRouteFrame`, `AsciiField`, `asciiField`, `CanvasChrome` tests; `WindowChrome`, `MainLayout`, `DesktopSplit`, `NavigationStore`, `Toast`, `MainFooter` tests updated; new Playwright `e2e/sidebar-overlay.spec.ts`; `desktop-smoke`, `git-sync-*` and `node-modal` specs updated for the new aria names.
+
 ## 5. Invariants & hazards (do not break)
 
 Full evidence with `file:line`: [`06-core-feature-impact.md`](ui-rework/06-core-feature-impact.md) §2.
 
 1. **Never rename an `--aw-*` token.** ~800 references in TSX/CSS read them by name (canvas edges, nodes, minimap, xterm palette). Change values only.
-2. **Canvas stays mounted across navigation** (`MainLayout.tsx` cover mechanism), or unsaved edits are lost.
+2. **Canvas stays mounted across navigation** (`MainLayout.tsx` cover mechanism, coverage reported through `CanvasSurfaceStore`), or unsaved edits are lost. The same holds for the shell around it: the sidebar sits *beside* the agent|canvas `Allotment`, and the split is never keyed on sidebar state (`DesktopSplit.test.tsx`).
 3. **Exactly one shell branch is mounted** (chosen in JS via `useMediaQuery`, not CSS `hidden`).
 4. **Agent terminal: one `MessagePort`, one holder.** Agent pane stays mounted and is collapsed with `visible`; `AgentTerminal` keyed on `sessionId:startedAt`.
 5. **xterm reads `--aw-term-*` live** from CSS (`AgentTerminal.tsx`). Keep names and the always-dark policy.
 6. **Edge motion is runtime-clocked**: `useRunChoreography` writes `--aw-dur-edge-fill`. Don't "harmonise" node motion tokens.
 7. **Floating bar is display-only.** Save model = 700ms autosave + Save + Ctrl+S, nothing else.
 8. **No accent on the canvas.** Anything new on the canvas reads `--aw-primary` (which is the selection ink there) or a status token — never a hard-coded accent. Tokens composed at `:root` must name `--aw-select` directly.
-9. **Removing `MainHeader` removes the window's drag region and the native-controls strip** (`MainHeader.tsx`, `window_chrome.ts` `TITLE_BAR_HEIGHT`, `utils/windowDragStyles.ts`, `.desktop-shell` height rules in `index.css`). Phase 3 must relocate all of it.
-10. **`minWidth: 800`** (`electron/main.ts`) vs a 248px sidebar: auto-collapse to the 68px rail at narrow widths.
+9. **The window has no title bar; every top row is the drag region.** Since Phase 3 the sidebar head and each main-column route's first row carry `dragStyle` (`utils/windowDragStyles.ts`), with every control inside `noDragStyle`. A new route or top-row strip must do the same, be `--aw-top-row` tall (`.aw-top-row`), and reserve the native controls with `.aw-drag-row*`. `--aw-top-row` (36px) and `NATIVE_CONTROLS_HEIGHT` (`window_chrome.ts`) must stay equal; macOS `trafficLightPosition` must stay inside the 68px rail.
+10. **`minWidth: 800`** (`electron/main.ts`) vs a 248px sidebar: the sidebar auto-rails below 1024px (`useSidebarChrome.ts`) without writing the user's preference.
 11. **Keyboard shortcuts go through the one registry**; new components don't add raw listeners.
 12. **`.dark` stays on for every non-light theme** — 1,916 `dark:` utilities, sonner and `applyChrome` key off it.
 13. **Guard tests parse `base.css` structure** (`themeTokens.ts` slices at `.dark,`). Keep the `:root, [data-theme="apiweave"]` / `.dark, [data-theme="apiweave-dark"]` layout.
@@ -137,27 +158,57 @@ landed. Two deviations from the checklist's wording, both deliberate:
 - Collapsible cards still unmount their body (as before) rather than keeping
   it mounted, so no behaviour changed; `DESIGN.md` §5 says so.
 
+### Phase 3 — shell ✅
+
+Spec: `02` §2 (shell anatomy, wireframes), `06` §2.1–2.4, 2.11, 2.14, §3.
+Done in the commits listed under "What Phase 3 changed" in §4.
+
+- [x] Sidebar 248px / 68px rail (persisted), global nav + workflow list; active item = lit plate + accent icon; auto-rail below the narrow breakpoint and at the 800px minimum window width.
+- [x] Remove `MainHeader`: drag region in the sidebar head and each main-column top row, native controls floating with insets (Windows/Linux `titleBarOverlay` at 36px, macOS traffic lights in the rail), `TITLE_BAR_HEIGHT` → `NATIVE_CONTROLS_HEIGHT`. The `.desktop-shell` height rules stay, re-pointed at `--aw-top-row`, for the standalone `TitleBar` on 404/setup.
+- [ ] **Still to do by hand:** dragging, double-click maximise and snap layouts (Windows 11 hover on maximise) on real Windows, macOS and Linux builds. Only unit and Playwright tests have run.
+- [x] Save/Run and the environment selector → canvas-local toolbar. Already true before Phase 3 (`CanvasToolbar`); nothing moved.
+- [x] Floating status bar (bottom-centre, display-only: run state + save state).
+- [x] Toasts bottom-right; the sonner drag-region fix in `index.css` is removed.
+- [x] Page routes centred at 1160px (`PageColumn`); canvas full-bleed.
+- [x] ASCII glow field behind page routes only (`PageRouteFrame`), never inside ReactFlow; painted in place under reduced motion.
+- [ ] Help launcher (44px round button): not built. Still an open owner decision (§3).
+- [x] Invariants 2–4, 9, 10 kept. `WindowChrome.test.tsx`, `MainLayout.test.tsx`, `DesktopSplit.test.tsx` and the e2e aria names updated.
+
+Deviations from the spec, all deliberate:
+
+- **The sidebar sits outside the split.** The plan put it inside the `Allotment`; as a pane, changing its width meant re-keying the split, which remounted the canvas. It is a fixed flex column beside the agent|canvas split instead.
+- **The rail shows section icons, not list rows.** OpenMouse's rail keeps its items; ours shows the four section icons and the footer controls. The workflow/project list opens through the overlay (a rail click on a section), so a collapsed sidebar never squeezes the list into 68px.
+- **Status bar placement and content.** It floats over `<main>` (the main column, not the window), 16px above its floor on every route. The save state shows only while the canvas is in front: on a page route the tab is covered, so the bar shows the run only and disappears when there is no run.
+- **Toast offsets** derive from the status bar (`ToastOffsets` in `constants/CanvasChrome.ts`): 86px up, 56px in, 180px in while the canvas minimap is visible.
+- **The page title is not in the drag row.** `PageColumn`'s row stays at `--aw-top-row` to line up with the sidebar head; `PageTitle` sits in the column below it.
+- **Global nav is Workflows, Projects, Agents, Settings.** The spec's list also named workspace, environments and runs. The workspace switcher sits in the expanded sidebar's section head, environments live under Settings (which opens on them), and runs stay on the canvas.
+
+In progress at the end of Phase 3 (not yet committed): a fix in `useAutoSave` that makes a tab's dirty tracking independent of the autosave setting, so the status bar's "Unsaved changes" is right with autosave off too.
+
+Open follow-ups (from the Phase 3 reviews; none blocks Phase 1b):
+
+- [ ] **Sidebar resize is lost.** The old list pane had a 280–480px sash; the spec fixes the sidebar at 248px. Decide whether to bring a resizable width back.
+- [ ] **The sidebar body unmounts on collapse.** `Sidebar` itself stays mounted, but everything under `!collapsed` (`SidebarHeader`, the lists, `AgentsManager`) unmounts, so scroll position and those components' own state are lost on every collapse/expand and overlay open.
+- [ ] **No "Saving…" / "Save failed" state** in the status bar: it shows only `isDirty`. Needs a save-status source; the bar must stay display-only.
+- [ ] **The footer is near-empty**: `MainFooter` now holds only the version button. Fold it into the sidebar footer or give it a reason to exist.
+- [ ] **The tutorial library's column is narrow** inside the 1160px page column.
+- [ ] **The tutorial companion can cover the status bar and run-follow pill** at narrow widths.
+- [ ] **Toasts can cover the run-follow pill** (the offsets clear the bar only, by design; see `ToastOffsets`).
+- [ ] **`ContextMenu` Escape returns focus to `<body>`** instead of the row that opened it.
+- [ ] **A Ctrl+B-opened overlay has no focus-return target**: no control opened it, so closing it has nowhere deliberate to send focus.
+- [ ] **Drag regions inside scroll containers** (page rows, tutorial heads) to verify on real Windows/macOS/Linux builds alongside the manual test above.
+- [ ] **ASCII field:** sweep travel/direction and sizing from the host's width are author choices; confirm with the owner. `AsciiField.tsx` hard-codes the font family string (`"JetBrains Mono", ui-monospace, monospace`) instead of reading the mono token.
+- [ ] **Dead tokens:** `--aw-header-height` (48px) in `base.css` has no reader since `MainHeader` went; `--aw-nav-collapsed` / `--aw-nav-expanded` mirror `SidebarWidths` but nothing reads them. Remove, or make the sidebar read them. The old list pane's widths are dead too: `--aw-sidebar-width` (`base.css`), `--width-sidebar-default` and `--max-width-sidebar` (`index.css`).
+
 ### Phase 1b — themes ×7 + pre-paint
 
+Next. It can run before or after Phase 4, and should go first: it is small and self-contained (`base.css` blocks, the theme preference, `index.html` pre-paint, `window_chrome.ts`), and Phase 4 restyles the settings pages that hold the theme picker and sweeps `dark:` utilities. With all seven themes in place first, Phase 4 can check each page against every theme once rather than again later. The default-theme decision (§3) also belongs here.
+
 - [ ] Add `[data-interface-theme="oled|mono|catppuccin-frappe|catppuccin-macchiato|catppuccin-mocha"]` blocks to `base.css` that re-declare the same `--aw-*` names (values: `01-design-tokens.md` theme tables). Check each against the contrast floors (adjust accents the way light's was adjusted).
-- [ ] Theme preference: extend `ThemePreference` (`system | light | dark | oled | mono | catppuccin-*`), `useThemePreference.ts`, the Canvas settings UI. `.dark` stays on for every non-light theme.
+- [ ] Theme preference: extend `ThemePreference` (`system | light | dark | oled | mono | catppuccin-*`), `useThemePreference.ts`, the Canvas settings UI, and the sidebar footer's theme button (`SidebarFooter.tsx`), which today only flips light ↔ dark. `.dark` stays on for every non-light theme. `AsciiField` re-reads the accent only when `class`, `data-theme` or `style` on `<html>` changes (`THEME_ATTRIBUTES`): add `data-interface-theme` there, or switching between two dark themes leaves the field in the old accent.
 - [ ] Pre-paint: a tiny inline script in `app/index.html` that reads the stored preference and sets the class/attribute before first paint (no flash). Mirror native chrome colours per theme in `window_chrome.ts`.
 - [ ] Extend `themeTokens.ts` + `theme-contrast.test.ts` to sweep every theme.
 - [ ] Owner decision: default theme dark vs system.
-
-### Phase 3 — shell
-
-Spec: `02` §2 (shell anatomy, wireframes), `06` §2.1–2.4, 2.11, 2.14, §3.
-
-- [ ] Sidebar 248px / 68px rail (persisted), global nav + workflow list; active item = lit plate + accent icon; auto-rail below the narrow breakpoint and at the 800px minimum window width.
-- [ ] Remove `MainHeader`: drag region in the sidebar header (and empty top strip of the main column), native controls floating with insets (Windows `titleBarOverlay`, macOS traffic lights), `.desktop-shell` height rules, `TITLE_BAR_HEIGHT`. Test dragging, double-click maximise, snap layouts on all three OSes.
-- [ ] Save/Run and the environment selector → canvas-local toolbar (the existing toolbar band).
-- [ ] Floating status bar (bottom-centre, display-only: run state + save state).
-- [ ] Toasts bottom-right (sonner position + the drag-region fix in `index.css` becomes unnecessary — remove it if so).
-- [ ] Page routes centred at 1160px; canvas full-bleed.
-- [ ] ASCII glow field behind page routes only (never inside ReactFlow), clean-room from the algorithm in `03-website.md` §5; off under reduced motion.
-- [ ] Help launcher (44px round button) — optional, owner to confirm.
-- [ ] Keep invariants 2–4, 9, 10. Update `WindowChrome.test.tsx`, `MainLayout.test.tsx`, `DesktopSplit.test.tsx`, e2e aria names.
 
 ### Phase 4 — pages + long tail
 

@@ -108,16 +108,27 @@ Code, JSON and URLs take the same steps in JetBrains Mono (`font-mono`).
 
 ## Spacing & Sizing
 
-| Token             | Value | Usage                     |
-| ----------------- | ----- | ------------------------- |
-| `header-height`   | 48px  | Main header               |
-| `footer-height`   | 32px  | Main footer               |
-| `nav-collapsed`   | 68px  | Sidebar rail width        |
-| `nav-expanded`    | 248px | Sidebar expanded width    |
-| `sidebar-default` | 380px | Default sidebar width     |
-| `sidebar-max`     | 600px | Max sidebar width         |
-| `node-compact`    | 200px | Compact node width        |
-| `node-max`        | 320px | Max node width            |
+| Token                        | Value                         | Usage                                                                 |
+| ---------------------------- | ----------------------------- | --------------------------------------------------------------------- |
+| `--aw-top-row`               | 36px (40px on macOS)          | The shell's shared top row: sidebar head, tab bar, page drag rows, update banner (`.aw-top-row`, `index.css`) |
+| `--aw-native-controls-inset` | 0, or the native controls' width + 8px on win32/linux | Right padding that keeps controls out from under min/max/close (`.aw-drag-row`, `-4`, `-6`) |
+| `--aw-footer-height` / `h-footer` | 32px                     | Main footer (`MainFooter`); `ShellFooterHeight` in `CanvasChrome.ts`  |
+| `--aw-nav-collapsed`         | 68px                          | Sidebar rail width. Mirrors `SidebarWidths.rail`; no reader yet       |
+| `--aw-nav-expanded`          | 248px                         | Sidebar expanded width. Mirrors `SidebarWidths.expanded`; no reader yet |
+| `--aw-header-height`         | 48px                          | Dead: the top bar it sized is gone. Remove                            |
+| `sidebar-default` / `--aw-sidebar-width` | 380px             | No reader in `src/`. Candidate for removal                            |
+| `sidebar-max`                | 600px                         | No reader in `src/`. Candidate for removal                            |
+| `node-compact`               | 200px                         | Compact node width                                                    |
+| `node-max`                   | 320px                         | Max node width                                                        |
+
+### Shell geometry
+
+Numbers the shell computes with live in TypeScript, next to what reads them:
+
+- **`constants/SidebarNav.ts`** — `SidebarWidths` (`rail` 68, `expanded` 248), `SidebarNavItems`, and `SIDEBAR_LABEL_ID` (the `<aside>` id that names the overlay dialog).
+- **`constants/CanvasChrome.ts`** — `StatusBarGeometry` (`bottom` 16, `height` 30, `gap` 8), `StatusBarClearance` (54), `RunFollowPillHeight` (33), `ShellFooterHeight` (32, checked against `--aw-footer-height` by `CanvasChrome.test.ts`), `ToastOffsets` (`bottom` 86, `right` 56, `minimapRight` 180), plus the canvas corner fixtures (`CanvasCornerGutter`, `MiniMapSize`, `CanvasToolbarBand`, `CanvasControlsClearance`).
+- **`electron/window_chrome.ts`** — `NATIVE_CONTROLS_HEIGHT` (36): the Windows/Linux `titleBarOverlay` height. Keep it equal to `--aw-top-row`. macOS places its traffic lights with `trafficLightPosition: { x: 12, y: 13 }` in `electron/main.ts`, in the 40px sidebar head and within the 68px rail's width (the expanded head pads its brand past them).
+- **`hooks/useSidebarChrome.ts`** — `AUTO_RAIL_QUERY` (`max-width: 1023.98px`).
 
 ---
 
@@ -255,6 +266,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `Divider`    | `atoms/Divider.tsx`    | Horizontal/vertical divider line.                                                                                        |
 | `Tooltip`    | `atoms/Tooltip.tsx`    | Hover/focus tooltip on Floating UI.                                                                                      |
 | `Backdrop`   | `atoms/Backdrop.tsx`   | The veil behind every dialog, inside its `Dialog`. Fades with it and dims the native window controls while mounted.      |
+| `AsciiField` | `atoms/AsciiField.tsx` | Decorative canvas of accent glyphs glowing in from the host's top-right corner (algorithm in `utils/asciiField.ts`). One 520ms sweep-in (again on a theme change), then static; painted in place under reduced motion. `aria-hidden`, no pointer events. Page routes only, through `PageRouteFrame`. Never on the ReactFlow canvas. |
 
 ### Molecules
 
@@ -289,15 +301,22 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 
 | Component       | File                       | Purpose                                                    |
 | --------------- | -------------------------- | ---------------------------------------------------------- |
-| `MainLayout`    | `layout/MainLayout.tsx`    | Top-level layout: sidebar dock, agent/canvas split.        |
-| `SidebarDock`   | `layout/SidebarDock.tsx`   | In-flow sidebar column or the modal overlay.               |
-| `Sidebar`       | `layout/Sidebar.tsx`       | Nav, workflow/project list, footer; 248px column or 68px rail. |
-| `SidebarHead`   | `layout/SidebarHead.tsx`   | Sidebar top row: window drag region and brand.             |
-| `SidebarNav`    | `layout/SidebarNav.tsx`    | Global navigation rows and the collapse/expand control.    |
-| `SidebarHeader` | `layout/SidebarHeader.tsx` | Sidebar section head: workspace, actions, search.          |
-| `SidebarFooter` | `layout/SidebarFooter.tsx` | Sidebar foot: git sync/account, theme toggle, tutorials.    |
-| `MainFooter`    | `layout/MainFooter.tsx`    | Bottom status bar.                                         |
-| `Workspace`     | `layout/Workspace.tsx`     | Main workspace area with tabs, canvas, side panels.        |
+| `MainLayout`     | `layout/MainLayout.tsx`     | Top-level shell: `SidebarDock` beside the agent\|canvas `Allotment` (never keyed), the main column with the kept-mounted canvas, `StatusBar`, `MainFooter`. Picks `CompactShell` or `DesktopSplit` in JS. |
+| `SidebarDock`    | `layout/SidebarDock.tsx`    | The sidebar's slot: in flow at 248/68px, or the temporary overlay, a modal dialog with a Headless UI `FocusTrap` while open. |
+| `Sidebar`        | `layout/Sidebar.tsx`        | Head, nav, section list (expanded only), footer; 248px column or 68px rail. |
+| `SidebarHead`    | `layout/SidebarHead.tsx`    | Sidebar top row (`--aw-top-row`): window drag region and brand; the brand hides in the macOS rail under the traffic lights. |
+| `SidebarNav`     | `layout/SidebarNav.tsx`     | Workflows, Projects, Agents, Settings rows (lit plate + accent icon when active; tooltips in the rail) and the collapse control. |
+| `SidebarHeader`  | `layout/SidebarHeader.tsx`  | Sidebar section head: workspace switcher, create/import actions, search. |
+| `SidebarFooter`  | `layout/SidebarFooter.tsx`  | Sidebar foot: Tutorials, theme, git account, git sync; one icon column in the rail. |
+| `StatusBar`      | `layout/StatusBar.tsx`      | Display-only float, bottom centre of the main column: run state (the live region) and, on the canvas only, save state. |
+| `PageColumn`     | `layout/PageColumn.tsx`     | Every page route's layout: one `--aw-top-row` drag row (`head`), then a centred 1160px column (`fill` for pages that manage their own scroll). |
+| `PageTitle`      | `layout/PageTitle.tsx`      | A page's title block (icon, 22px title, subtitle, actions) inside `PageColumn`, under the drag row. |
+| `PageRouteFrame` | `layout/PageRouteFrame.tsx` | The opaque surface a page route paints over the kept-mounted canvas; mounts `AsciiField` behind it and a drag-surface lazy fallback. |
+| `TitleBar`       | `layout/TitleBar.tsx`       | Standalone drag bar for routes outside the shell (404, setup); stands down while the shell owns the chrome (`shellOwnsChrome`). |
+| `MainFooter`     | `layout/MainFooter.tsx`     | Bottom footer strip: the version button that opens About. |
+| `Workspace`      | `layout/Workspace.tsx`      | Main workspace area with tabs, canvas, side panels.        |
+
+Removed in Phase 3: `MainHeader` (top bar), `AppNavBar` (the separate nav rail; now `SidebarNav`), `organisms/WorkspacePageHeader` (now `PageColumn` + `PageTitle`), and `contexts/CanvasSurfaceContext` (now `stores/CanvasSurfaceStore`).
 
 ### Nodes (ReactFlow)
 
@@ -328,7 +347,9 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 - `role="main" aria-label="Workflow canvas"` on `WorkflowCanvas`
 - `role="complementary" aria-label="Sidebar"` on `Sidebar`
 - `aria-label="Main navigation"` on the `SidebarNav` nav element
-- `role="dialog"` + `aria-modal` + focus trap on the sidebar overlay
+- `role="dialog"` + `aria-modal` + focus trap on the sidebar overlay, named by the sidebar's `<aside>` (`aria-labelledby`), only while it is open; Escape closes it but not a menu or prompt portalled from inside it (`e2e/sidebar-overlay.spec.ts`)
+- `role="status"` on the status bar's run segment only; the save state is not announced (it flips on every edit)
+- `aria-hidden="true"` and no pointer events on `AsciiField`
 - `aria-hidden="true"` on decorative `Skeleton` elements
 - All interactive buttons have explicit `title` attributes
 - Focus management in modals via Headless UI
@@ -377,6 +398,7 @@ app/
 │       │   ├── Divider.tsx        — Divider line
 │       │   ├── Tooltip.tsx        — Tooltip wrapper
 │       │   ├── Backdrop.tsx       — Dialog backdrop; dims the native window controls
+│       │   ├── AsciiField.tsx     — Decorative glyph field behind page routes
 │       │   ├── flow/
 │       │   │   ├── BaseNode.tsx       — Shared node shell; ⋯ and right-click open the shared ContextMenu
 │       │   │   └── NodeHandle.tsx     — Connection handle
@@ -408,7 +430,12 @@ app/
 │       │   ├── SidebarNav.tsx     — Global navigation
 │       │   ├── SidebarHeader.tsx  — Workspace, actions and search
 │       │   ├── SidebarFooter.tsx  — Sidebar foot (git, theme, tutorials)
-│       │   ├── MainFooter.tsx     — Bottom status bar
+│       │   ├── StatusBar.tsx      — Floating run/save status
+│       │   ├── PageColumn.tsx     — Page drag row + 1160px column
+│       │   ├── PageTitle.tsx      — Page title block
+│       │   ├── PageRouteFrame.tsx — Page surface over the canvas; ASCII field
+│       │   ├── TitleBar.tsx       — Drag bar outside the shell (404, setup)
+│       │   ├── MainFooter.tsx     — Footer strip (version → About)
 │       │   └── Workspace.tsx      — Main workspace area
 │       └── nodes/
 │           ├── HTTPRequestNode.tsx — HTTP request node
@@ -423,7 +450,7 @@ app/
 
 ## Full Redesign Contract
 
-> **Status:** Being rolled out in layers (2026-11-30). Palette, fonts, chrome motion, radius tokens and the canvas accent swap are landed; primitives, shell and type scale are in progress. DESIGN.md is the target.
+> **Status:** Being rolled out in layers (2026-12-01). Palette, fonts, chrome motion, radius tokens, the canvas accent swap, the type scale, the primitives and the shell are landed; the extra themes and the pages and long tail are in progress. DESIGN.md is the target.
 > **Scope:** Intent, rules, and constraints for the redesign.
 
 This contract is the single source of truth for all redesign decisions. Any deviation requires explicit amendment.
@@ -483,7 +510,7 @@ This contract is the single source of truth for all redesign decisions. Any devi
 - **Atom padding/margin:** 8px–12px internal padding for buttons, inputs, badges.
 - **Molecule padding/margin:** 12px–16px internal padding for cards, panels, form fields.
 - **Organism padding/margin:** 16px–24px internal padding for modals, slide panels, toolbars.
-- **Layout gaps:** 0px between nav rail and sidebar; 8px–12px between sidebar and workspace; 16px inside workspace panels.
+- **Layout gaps:** none between the sidebar and the agent|canvas split (a hairline edge separates them); 16px inside workspace panels; page routes put their content in `PageColumn`'s 1160px column with 24px sides.
 
 ---
 
@@ -496,7 +523,7 @@ This contract is the single source of truth for all redesign decisions. Any devi
   - **1024px** — small desktop / large tablet
   - **1440px** — standard desktop
 - **No horizontal scroll at any width** — overflow must be handled via truncation, scrollable containers, or responsive reflow.
-- **Sidebar behavior:** collapses to icon-only rail below 768px; fully hidden on 375px with hamburger toggle.
+- **Sidebar behavior:** 248px expanded or the 68px icon rail, by preference, at 1024px and wider. Below 1024px (`AUTO_RAIL_QUERY` in `hooks/useSidebarChrome.ts`) it is always the rail and the preference is left as it is; below 768px `CompactShell` replaces `DesktopSplit` and the rail stays. In the rail, a click on Workflows, Projects or Agents opens the sidebar as a temporary modal overlay, and so does Ctrl+B below 1024px (on a wider window Ctrl+B toggles the preference instead). It is never fully hidden: there is no hamburger.
 - **Canvas behavior:** maintains minimum usable node size (200px compact / 320px max) across all breakpoints; zoom controls adapt.
 
 ---

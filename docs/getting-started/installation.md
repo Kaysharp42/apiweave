@@ -94,7 +94,7 @@ When APIWeave opens for the first time:
 
 The local MCP bridge is opt-in. To enable it for a local AI agent:
 
-1. Open **Settings → MCP Server** from the left navigation rail.
+1. Open **Settings → MCP Server** in the sidebar.
 2. Turn on **Enable local MCP server**.
 3. The app binds a loopback HTTP server on `127.0.0.1` and writes a per-install token to a file in the data directory. **Regenerate token** in the MCP settings replaces it and closes sessions opened with the old one. The **Settings → MCP Server** page shows the URL and the token; point your local agent at the URL with the token. See [MCP Integration](../features/mcp-integration.md) for setup recipes.
 
