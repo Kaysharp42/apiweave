@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SettingsContent } from "./SettingsContent";
@@ -93,5 +93,82 @@ describe("SettingsContent workspace routes", () => {
 
     await user.click(screen.getByRole("button", { name }));
     expect(onNavigate).toHaveBeenCalledWith(path);
+  });
+});
+
+describe("SettingsContent current page", () => {
+  /** The sidebar's own click handler navigates for real, so the route updates. */
+  function RoutedSettingsContent() {
+    const navigate = useNavigate();
+    return (
+      <SettingsContent onNavigate={navigate} onSwitchNav={vi.fn()} />
+    );
+  }
+
+  function renderAt(entry: string) {
+    render(
+      <UpdateStatusProvider>
+        <MemoryRouter initialEntries={[entry]}>
+          <Routes>
+            <Route
+              path="/:orgSlug/:workspaceSlug/settings/:section"
+              element={<RoutedSettingsContent />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </UpdateStatusProvider>,
+    );
+  }
+
+  it("marks the current section, and only the current section, as the page", () => {
+    renderAt("/personal/personal/settings/environments");
+
+    const environments = screen.getByRole("button", {
+      name: /^Environments/,
+    });
+    expect(environments).toHaveAttribute("aria-current", "page");
+    expect(environments).toHaveClass("bg-surface-raised");
+    expect(environments).toHaveClass("shadow-lit");
+    expect(environments.querySelector("svg")).toHaveClass("text-primary");
+
+    // The other workspace rows and the app rows (About is slice K's) do not.
+    for (const name of [
+      /^Projects/,
+      /^Secrets/,
+      /^Version history/,
+      /^About/,
+      /^MCP server/,
+    ]) {
+      expect(screen.getByRole("button", { name })).not.toHaveAttribute(
+        "aria-current",
+      );
+    }
+  });
+
+  it("marks an app settings page in any workspace, trailing slash or not", () => {
+    renderAt("/acme/team/settings/about/");
+
+    expect(screen.getByRole("button", { name: /^About/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      screen.getAllByRole("button").filter((b) => b.hasAttribute("aria-current")),
+    ).toHaveLength(1);
+  });
+
+  it("moves the marker when the settings route changes", async () => {
+    const user = userEvent.setup();
+    renderAt("/personal/personal/settings/environments");
+
+    await user.click(screen.getByRole("button", { name: /^Secrets/ }));
+
+    expect(screen.getByRole("button", { name: /^Secrets/ })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      screen.getByRole("button", { name: /^Environments/ }),
+    ).not.toHaveAttribute("aria-current");
   });
 });
