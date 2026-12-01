@@ -125,7 +125,7 @@ describe("AsciiField", () => {
     render(<AsciiField seed={7} />);
     expect(requestFrame).toHaveBeenCalledTimes(1);
     await act(async () => {
-      document.documentElement.style.setProperty("--aw-primary", "#5dde89");
+      document.documentElement.style.setProperty("--aw-primary", "rgb(93 222 137)");
       document.documentElement.classList.add("dark");
       // MutationObserver callbacks run as a microtask.
       await Promise.resolve();
