@@ -14,28 +14,26 @@ export function WorkspaceVersionHistoryPage() {
   const handedOn = routeRepositoryDraft(useLocation().state);
 
   return (
-    <PageColumn>
+    <PageColumn size="narrow">
       <PageTitle
         icon={
           <GitBranch
-            className="h-5 w-5 text-text-secondary dark:text-text-secondary-dark"
+            className="h-5 w-5 text-text-secondary"
             aria-hidden="true"
           />
         }
         title="Version history (git)"
         subtitle={currentWorkspace?.name ?? "This workspace's history in git"}
       />
-      <div className="max-w-2xl">
-        {isLoading || currentWorkspace === null ? (
-          <Spinner size="lg" />
-        ) : (
-          <VersionHistoryPanel
-            workspaceId={currentWorkspace.workspaceId}
-            workspaceSlug={currentWorkspace.slug}
-            handedOn={handedOn}
-          />
-        )}
-      </div>
+      {isLoading || currentWorkspace === null ? (
+        <Spinner size="lg" />
+      ) : (
+        <VersionHistoryPanel
+          workspaceId={currentWorkspace.workspaceId}
+          workspaceSlug={currentWorkspace.slug}
+          handedOn={handedOn}
+        />
+      )}
     </PageColumn>
   );
 }

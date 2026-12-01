@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Input } from "../atoms/Input";
+import { FIELD_ERROR_CLASS } from "../atoms/fieldClasses";
 import { MonacoEditor } from "../node-modal/lazyMonaco";
 import { MONACO_THEME } from "../../utils/monacoTheme";
 import type { MergeValueControlProps } from "../../types";
@@ -19,7 +20,7 @@ function MonacoValue({
   return (
     <Suspense
       fallback={
-        <div className="flex h-40 items-center justify-center text-xs text-text-secondary dark:text-text-secondary-dark">
+        <div className="flex h-40 items-center justify-center text-xs text-text-secondary">
           Loading editor…
         </div>
       }
@@ -68,7 +69,15 @@ export function MergeValueControl({
     <div className="space-y-1">
       {long ? (
         <div
-          className="overflow-hidden rounded-xs border border-border dark:border-border-dark"
+          // Same ground as the merge view's fields: the well over the dialog's
+          // float, not over the raised panel (see MergeCompare).
+          className={[
+            "overflow-hidden rounded-(--aw-radius-md) bg-well shadow-inset",
+            "[&_.monaco-editor]:[--vscode-editor-background:transparent]!",
+            "[&_.monaco-editor]:[--vscode-editorGutter-background:transparent]!",
+            // The well lost its border, so an invalid value needs the field's error edge.
+            invalid ? FIELD_ERROR_CLASS : "",
+          ].join(" ")}
           aria-invalid={invalid}
           {...described}
         >
@@ -98,13 +107,13 @@ export function MergeValueControl({
         <p
           id={errorId}
           role="alert"
-          className="text-2xs text-status-error dark:text-(--aw-status-error)"
+          className="text-2xs text-status-error"
         >
           {error}
         </p>
       )}
       {!long && !textValue && (
-        <p className="text-2xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-2xs text-text-secondary">
           JSON: text in quotes; numbers, true, false and null as they are.
         </p>
       )}

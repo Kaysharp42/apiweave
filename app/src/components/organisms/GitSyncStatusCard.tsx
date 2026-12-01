@@ -79,15 +79,15 @@ export function GitSyncStatusCard({
         <GitSyncKindIcon indicator={view} />
         <span>{view.label}</span>
       </div>
-      <p className="text-body text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary">
         {view.explanation}
       </p>
       {view.detail !== null && (
-        <p className="max-h-20 overflow-y-auto wrap-break-word font-mono text-2xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="max-h-20 overflow-y-auto wrap-break-word font-mono text-2xs text-text-secondary">
           {view.detail}
         </p>
       )}
-      <ul className="space-y-0.5 text-xs text-text-secondary dark:text-text-secondary-dark">
+      <ul className="space-y-0.5 text-xs text-text-secondary">
         {lastSyncLines(status).map((line) => (
           <li key={line} className="wrap-break-word">
             {line}
@@ -95,7 +95,7 @@ export function GitSyncStatusCard({
         ))}
       </ul>
       {actions.error !== null && (
-        <p role="alert" className="text-xs text-status-error dark:text-(--aw-status-error)">
+        <p role="alert" className="text-xs text-status-error">
           {actions.error}
         </p>
       )}
@@ -109,7 +109,7 @@ export function GitSyncStatusCard({
         <Link
           to={settingsPath}
           onClick={onNavigate}
-          className="inline-block text-xs text-primary underline-offset-2 hover:underline dark:text-primary-light"
+          className="inline-block text-xs text-primary underline-offset-2 hover:underline"
         >
           {view.needsAuthor ? "Set your name and email" : "Version history settings"}
         </Link>

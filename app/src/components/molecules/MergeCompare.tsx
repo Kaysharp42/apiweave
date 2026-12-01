@@ -16,10 +16,22 @@ export function MergeCompare({ label, ours, theirs }: MergeCompareProps) {
   const sideBySide = useMediaQuery("(min-width: 1024px)");
   const text = typeof ours === "string" && typeof theirs === "string";
   return (
-    <div className="overflow-hidden rounded-xs border border-border dark:border-border-dark">
+    <div
+      // The editor ground is the field well over the float it sits on, not the
+      // well over the raised panel `utils/monacoTheme.ts` computes: the merge
+      // view is a dialog, so anything else would read a shade darker than the
+      // fields beside it. Transparent lets the well here show through.
+      className={[
+        "overflow-hidden rounded-(--aw-radius-md) bg-well shadow-inset",
+        "[&_.monaco-editor]:[--vscode-editor-background:transparent]!",
+        "[&_.monaco-diff-editor]:[--vscode-editor-background:transparent]!",
+        "[&_.monaco-editor]:[--vscode-editorGutter-background:transparent]!",
+        "[&_.monaco-diff-editor]:[--vscode-editorGutter-background:transparent]!",
+      ].join(" ")}
+    >
       <Suspense
         fallback={
-          <div className="flex h-48 items-center justify-center text-xs text-text-secondary dark:text-text-secondary-dark">
+          <div className="flex h-48 items-center justify-center text-xs text-text-secondary">
             Loading editor…
           </div>
         }

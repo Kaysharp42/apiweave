@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { GitBranch } from "lucide-react";
 import type { GitAccount } from "@shared/types/GitAccount";
 import type { GitAccountRef } from "@shared/types/GitAccountRef";
 import type { GitCreatedRepository } from "@shared/types/GitCreatedRepository";
@@ -8,11 +7,12 @@ import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommit
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import { Button } from "../atoms/Button";
 import { Spinner } from "../atoms/Spinner";
+import { Card } from "../molecules/Card";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
-import { DetailField } from "../molecules/DetailField";
 import { GitAccountPicker } from "../molecules/GitAccountPicker";
 import { GitAuthorForm } from "./GitAuthorForm";
-import { Panel } from "../molecules/Panel";
+import { KeyValueList } from "../molecules/KeyValueList";
+import { Notice } from "../molecules/Notice";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { CreateRepositoryDialog } from "./CreateRepositoryDialog";
 import { GitBranchDialog } from "./GitBranchDialog";
@@ -37,6 +37,7 @@ import type {
   GitRemoteSelection,
   GitRepositoryCreation,
   GitRepositoryDraft,
+  KeyValueItem,
   PanelMessage,
   RemoteAccountProps,
   RemoteSectionProps,
@@ -51,16 +52,20 @@ interface UntrackedProps {
 
 function Untracked({ busy, onTrack }: UntrackedProps) {
   return (
-    <div className="space-y-3">
-      <p className="text-body text-text-secondary dark:text-text-secondary-dark">
+    <Card
+      title="Track this workspace"
+      footer={
+        <Button variant="primary" loading={busy} onClick={onTrack}>
+          Track this workspace
+        </Button>
+      }
+    >
+      <p className="text-body text-text-secondary">
         Keep every change to this workspace as a commit in a local git
         repository, browsable with any git tool. Secret values never leave this
         device.
       </p>
-      <Button variant="primary" loading={busy} onClick={onTrack}>
-        Track this workspace
-      </Button>
-    </div>
+    </Card>
   );
 }
 
@@ -101,9 +106,9 @@ function RemoteAccount({
         />
       )}
       {problems.map((problem) => (
-        <p key={problem} className="text-xs text-status-warning">
+        <Notice key={problem} tone="warning">
           {problem}
-        </p>
+        </Notice>
       ))}
       <GitSignInButtons
         clis={clis}
@@ -133,15 +138,17 @@ function RemoteSection(props: RemoteSectionProps) {
     setConnectBranch("");
   };
 
-  return (
-    <div className="space-y-2 border-t border-border pt-4 dark:border-border-dark">
-      <DetailField label="Remote" mono={remoteUrl !== null} breakAll>
-        {remoteUrl ?? "Not connected"}
-      </DetailField>
-      <DetailField label="Branch" mono>
-        {branch}
-      </DetailField>
-      {remoteUrl !== null && props.onSwitchBranch !== undefined && (
+  const items: KeyValueItem[] = [
+    ...(remoteUrl === null
+      ? []
+      : [{ label: "Remote", value: remoteUrl, mono: true, breakAll: true }]),
+    { label: "Branch", value: branch, mono: true },
+  ];
+  const connected = remoteUrl !== null;
+  const accountFor = connected && HTTPS_REMOTE.test(remoteUrl) ? remoteUrl : null;
+  const footer = (
+    <>
+      {connected && props.onSwitchBranch !== undefined && (
         <Button
           variant="ghost"
           disabled={busy}
@@ -150,9 +157,25 @@ function RemoteSection(props: RemoteSectionProps) {
           Switch branch…
         </Button>
       )}
+      {connected && (
+        <Button
+          variant="ghost"
+          intent="error"
+          disabled={busy}
+          onClick={props.onDisconnect}
+        >
+          Disconnect
+        </Button>
+      )}
+    </>
+  );
+
+  return (
+    <Card title="Remote" flush footer={connected ? footer : undefined}>
+      <KeyValueList items={items} />
       {remoteUrl === null ? (
         <form
-          className="space-y-2"
+          className="space-y-3 border-t border-border px-4 py-3"
           onSubmit={(event) => {
             event.preventDefault();
             if (selection !== null)
@@ -190,20 +213,19 @@ function RemoteSection(props: RemoteSectionProps) {
           </Button>
         </form>
       ) : (
-        <>
-          <RemoteAccount
-            remoteUrl={remoteUrl}
-            value={account}
-            onChange={props.onChangeAccount}
-            busy={busy}
-            accounts={props.accounts}
-          />
-          <Button variant="ghost" disabled={busy} onClick={props.onDisconnect}>
-            Disconnect
-          </Button>
-        </>
+        accountFor !== null && (
+          <div className="space-y-3 border-t border-border px-4 py-3">
+            <RemoteAccount
+              remoteUrl={accountFor}
+              value={account}
+              onChange={props.onChangeAccount}
+              busy={busy}
+              accounts={props.accounts}
+            />
+          </div>
+        )
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -231,34 +253,45 @@ function Tracked({
   const needsAuthor = status.lastError?.code === "identity_missing";
   return (
     <div className="space-y-4">
-      <SwitchRow
-        bare
-        title="Commit automatically"
-        description="Commit about 30 seconds after your last edit. Off: commit only when you choose."
-        checked={status.mode === "auto"}
-        onChange={onToggleMode}
-        disabled={busy}
-      />
-      {needsAuthor ? (
-        <GitAuthorForm busy={busy} onCommit={onAuthor} />
-      ) : (
-        <GitSyncStatusCard
-          status={status}
-          actions={actions}
-          alwaysOfferDiscard
-        />
-      )}
+      <Card title="Sync" flush>
+        <div className="divide-y divide-border">
+          <SwitchRow
+            title="Commit automatically"
+            description="Commit about 30 seconds after your last edit. Off: commit only when you choose."
+            checked={status.mode === "auto"}
+            onChange={onToggleMode}
+            disabled={busy}
+          />
+          <div className="px-4 py-3">
+            {needsAuthor ? (
+              <GitAuthorForm busy={busy} onCommit={onAuthor} />
+            ) : (
+              <GitSyncStatusCard
+                status={status}
+                actions={actions}
+                alwaysOfferDiscard
+              />
+            )}
+          </div>
+        </div>
+      </Card>
       {remote}
-      <div className="border-t border-border pt-4 dark:border-border-dark">
-        <Button
-          variant="ghost"
-          intent="error"
-          disabled={busy}
-          onClick={onUntrack}
-        >
-          Stop tracking
-        </Button>
-      </div>
+      <Card
+        title="Stop tracking"
+        // No body: flush keeps the empty body from padding a gap above the footer.
+        flush
+        description="Deletes this workspace's local git repository and every commit in it."
+        footer={
+          <Button
+            variant="ghost"
+            intent="error"
+            disabled={busy}
+            onClick={onUntrack}
+          >
+            Stop tracking…
+          </Button>
+        }
+      />
       <GitSyncDialogs status={status} actions={actions} />
     </div>
   );
@@ -321,13 +354,27 @@ function TrackedView(
 function PanelBody(props: VersionHistoryPanelBodyProps) {
   if (!props.available) {
     return (
-      <p className="text-xs text-status-warning">
-        Version history is only available in the desktop app.
-      </p>
+      <Card title="Version history">
+        <Notice tone="warning">
+          Version history is only available in the desktop app.
+        </Notice>
+      </Card>
     );
   }
   if (props.status === null) {
-    return props.shownError === null ? <Spinner size="sm" /> : null;
+    if (props.shownError !== null) return null;
+    return (
+      <div aria-busy="true">
+        <Card title="Version history">
+          <div className="flex items-center gap-2">
+            <Spinner size="sm" />
+            <p className="text-body text-text-secondary">
+              Reading this workspace&rsquo;s git status…
+            </p>
+          </div>
+        </Card>
+      </div>
+    );
   }
   if (props.status.tracked) {
     return <TrackedView {...props} status={props.status} />;
@@ -481,8 +528,16 @@ export function VersionHistoryPanel({
   const currentBranch = status === null ? null : status.branch;
 
   return (
-    <Panel title="Version history (git)" icon={GitBranch}>
-      <div className="space-y-4 p-4">
+    <>
+      <div className="space-y-4">
+        {shownError !== null && (
+          <Notice tone="error">{shownError}</Notice>
+        )}
+        {message?.tone === "notice" && (
+          <Notice tone="warning" live>
+            {message.text}
+          </Notice>
+        )}
         <PanelBody
           available={available}
           status={status}
@@ -501,19 +556,6 @@ export function VersionHistoryPanel({
           onSwitchBranch={() => setSwitchingBranch(true)}
           onUntrack={() => setConfirming("untrack")}
         />
-        {shownError !== null && (
-          <p
-            role="alert"
-            className="text-xs text-status-error dark:text-(--aw-status-error)"
-          >
-            {shownError}
-          </p>
-        )}
-        {message?.tone === "notice" && (
-          <p role="status" className="text-xs text-status-warning">
-            {message.text}
-          </p>
-        )}
       </div>
       <VersionHistoryDialogs
         workspaceId={workspaceId}
@@ -553,6 +595,6 @@ export function VersionHistoryPanel({
         message="Its local git repository and every commit in it are deleted. The workspace itself is not changed."
         confirmLabel="Stop tracking"
       />
-    </Panel>
+    </>
   );
 }

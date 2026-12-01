@@ -214,7 +214,7 @@ describe("VersionHistoryPanel", () => {
     render(<VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />);
 
     await user.click(
-      await screen.findByRole("button", { name: /^stop tracking$/i }),
+      await screen.findByRole("button", { name: /^stop tracking…$/i }),
     );
     expect(bridge.untrack).not.toHaveBeenCalled();
     const confirm = await screen.findAllByRole("button", {
@@ -233,7 +233,10 @@ describe("VersionHistoryPanel", () => {
     const { bridge } = installGitBridge(local());
     render(<VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />);
 
-    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    // No remote: the card offers the connect form instead of a Remote row.
+    expect(
+      await screen.findByRole("textbox", { name: "Repository URL" }),
+    ).toBeInTheDocument();
     const connect = screen.getByRole("button", { name: /connect to remote/i });
     expect(connect).toBeDisabled();
     // With no account, the picker is the URL field, for any host.
@@ -709,7 +712,10 @@ describe("VersionHistoryPanel", () => {
     expect(screen.getByRole("textbox", { name: "Repository URL" })).toHaveValue(
       "https://example.com/other.git",
     );
-    expect(screen.getByText("Not connected")).toBeInTheDocument();
+    // Still not connected: the connect form is what the card offers.
+    expect(
+      screen.getByRole("button", { name: /connect to remote/i }),
+    ).toBeInTheDocument();
   });
 
   it("asks before it disconnects, then disconnects", async () => {
@@ -733,7 +739,10 @@ describe("VersionHistoryPanel", () => {
     await user.click(confirm[confirm.length - 1]!);
 
     expect(bridge.disconnectRemote).toHaveBeenCalledWith("ws-1");
-    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    // Disconnected: the remote row is gone and the connect form is back.
+    expect(
+      await screen.findByRole("textbox", { name: "Repository URL" }),
+    ).toBeInTheDocument();
   });
 
   it("offers Discard local changes for any connected workspace, and asks first", async () => {
