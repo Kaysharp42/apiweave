@@ -556,7 +556,7 @@ glyph and copy alone (reduced motion).
   connecting or on focus: 11px, selection ink, soft halo. Assertion pass/fail
   sockets keep `--aw-status-success`/`--aw-status-error` (DESIGN §5).
 - **Socket labels** ("Pass", "Fail", "ready", "complete"): 11px/500 sentence
-  case on a `NodeChip`-sized key plate, shown on node hover or socket focus,
+  case on a `NodeChip`-sized key plate, shown on socket hover or socket focus (owner, 2026-12-02),
   in secondary ink — the pass/fail labels may keep their status ink (they name
   an outcome). Both stream outputs get a label. Today each label is a sibling
   revealed by an unnamed `group-hover` on the 8px socket's wrapper
@@ -833,8 +833,11 @@ New `atoms/flow/SocketLabel.tsx` (`{ children, tone?: "neutral" | "success" |
 `<SocketLabel>` as a child of the `Handle`, positioned to the left of a right
 socket. Fix the stale comment (`:7-9`). One CSS rule in the handle section of
 `index.css` reveals it, next to the existing dot rule (`index.css:707-716`):
-`.react-flow__node:hover .aw-socket-label,
+`.react-flow__handle.aw-node-handle:hover .aw-socket-label,
 .react-flow__handle.aw-node-handle:focus-visible .aw-socket-label { opacity: 1 }`
+— the socket itself, not the whole node: on node hover the inward plates
+covered the type chip and rest line of narrow nodes (Slice D review; owner
+chose socket hover, 2026-12-02, landing in Slice V)
 (opacity transition on `--aw-dur-fast`, none under reduced motion).
 
 Wiring is per slice, because the callers are theirs: Slice B makes
@@ -1500,6 +1503,16 @@ Slice C review leftovers (Y):
 - Repeated text: a failed Call workflow says "Sub-workflow failed: 1 of 12
   nodes failed" and "12 nodes, 1 failed"; Merge repeats its branch count in
   the run strip, metrics and chip (both predate Phase 5).
+
+Slice D review leftovers (Y):
+
+- After closing the fullscreen screenshot viewer with Escape, focus lands on
+  the editor's "Node name" field instead of the "View the screenshot full
+  size" button — `Modal`'s nested-dialog focus return (not D's code).
+- With two chips, the browser node's title truncates to "Open c…" at 100%
+  zoom (predates Phase 5).
+- SSE/WebSocket metrics repeat the count ("3 · 1.8s") after the "3 events"
+  result line (predates Phase 5).
 
 ### 9.7 Risks that remain
 
