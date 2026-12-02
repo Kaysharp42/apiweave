@@ -1488,6 +1488,19 @@ collide); `NodeField` (Slice 0) doesn't link its error to its field; fields
 nested in the add-form well are faint in dark themes; Pass/Fail labels sit
 over the expanded form's right edge on hover.
 
+Slice C review leftovers (Y):
+
+- `NodeRunLine` (Slice 0/0b) can only emphasise its first part, so "verb,
+  then figure" (the spec's "waits 1.5s") is unreachable — Delay now reads
+  "1.5s delay"; and prose such as Merge's "Waits for all branches" always
+  renders mono. Add an argument-figure or prose option.
+- `MergeNode.tsx:~177` (predates Phase 5): a failed merge still opens the
+  "Merged branches" box when expanded — show it only when `mergedCount !==
+  undefined`.
+- Repeated text: a failed Call workflow says "Sub-workflow failed: 1 of 12
+  nodes failed" and "12 nodes, 1 failed"; Merge repeats its branch count in
+  the run strip, metrics and chip (both predate Phase 5).
+
 ### 9.7 Risks that remain
 
 - **Shared worktree, parallel wave.** Six agents edit and run `npm test` /
