@@ -1538,6 +1538,50 @@ Slice V review leftovers (Y):
 - `app/DESIGN_SYSTEM.md:~232-233` still lists `shadow-node-hover` and
   `shadow-node-selected`; nothing in `src` uses either.
 
+Owner sign-off (2026-12-02): the direction stands, from the sheets in
+`.omo/evidence/node-redesign/signoff/` (`overview.png`, `grid/`, `pairs/`,
+`NOTES.md`). Every new problem from the sheet review goes into Y:
+
+- N1: in OLED and the three Catppuccin themes, nodes inside a frame lose
+  their fill (the frame's 5% tint lifts the sunken ground to the slab's
+  value).
+- N2: after an assertion passes, the edge leaving its Fail socket to the
+  skipped branch is painted as traversed (edges take the source node's
+  status regardless of socket) — predates Phase 5.
+- N3: type chips (gRPC, Web, SSE, WS) sit at the header's right end while
+  metadata chips sit after the title — one place for both.
+- N4: a finished HTTP node repeats its status code in the metrics
+  ("200 OK" then "200 · — · —") — predates Phase 5.
+- N5: a failed SSE node shows its idle line and no reason — check the
+  mock's error field against the node first.
+- N6: a selected note shows the textarea resize grip.
+- N7: the expanded HTTP URL wraps mid-word ("auth/l | ogin").
+- N8: a selected frame's top border runs through the ungroup glyph.
+- N9: the browser node grows with its locator text with no maximum width
+  and overlaps the next node in the fixture.
+
+Y is split by file ownership so three slices can run at once:
+
+- **Y1 (node primitives):** `atoms/flow/` (`BaseNode`, `NodeRunLineText`,
+  `NodeRunStrip`, `NodeField`) and `DelayNode`, `MergeNode`, `TerminalNode`.
+  Rest-line first word mono 500 ink; an argument-figure option ("waits
+  1.5s") and a prose option (Merge/End sentences not mono); title minimum
+  width (HTTP "G.", browser "Open c…"); one chip place (N3);
+  `data-node-affordance` on the status glyph; `NodeField` links its error;
+  Merge's failed box and repeated count.
+- **Y2 (node fixes):** `AssertionNode`/`AssertionEditor`, `HTTPRequestNode`,
+  `CallWorkflowNode`, `SseNode`, `WebsocketNode`, `BrowserNode(Body)`,
+  `BeautifyButton`, tutorials. "N failed" chip; the B, A, C and D leftovers
+  on those files; N4, N5, N7, N9.
+- **Y3 (canvas, theme, docs):** `index.css`, `base.css`, `CustomEdge` and
+  edge run-state, `GroupNode`, `NoteNode`, `RunFollowPill`,
+  `WorkflowCanvas`, `nodeControlClasses`, `Modal`, `e2e/`, `DESIGN.md`,
+  `DESIGN_SYSTEM.md`, the plan. N1, N2, N6, N8; selected edge style; delete
+  key reveal along the edge; RunFollowPill hover; `darkModeRef`;
+  Catppuccin running amber; note title offset; faint nested wells in dark;
+  Modal nested focus return; stale shadow rows; the e2e assertion for
+  `data-node-affordance`; docs for Y1 and Y2.
+
 ### 9.7 Risks that remain
 
 - **Shared worktree, parallel wave.** Six agents edit and run `npm test` /
