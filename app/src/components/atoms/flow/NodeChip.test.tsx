@@ -36,6 +36,23 @@ describe("NodeChip", () => {
     expect(screen.getByText("1.5s").className).toContain("font-sans");
   });
 
+  it("truncates with an ellipsis when a busy header squeezes it", () => {
+    render(<NodeChip title="needs secret">needs secret</NodeChip>);
+    const chip = screen.getByText("needs secret");
+
+    // Inline-block (not inline-flex) so the chip itself can ellipsize; a flex
+    // container clips its anonymous text at a character boundary instead.
+    expect(chip.className).toContain("inline-block");
+    expect(chip.className).toContain("truncate");
+    expect(chip.className).toContain("min-w-0");
+    expect(chip.className).not.toContain("shrink-0");
+  });
+
+  it("titles a plain-text chip with its own text so a truncated one can be read", () => {
+    render(<NodeChip>Web</NodeChip>);
+    expect(screen.getByText("Web")).toHaveAttribute("title", "Web");
+  });
+
   it("passes a title through and hides the glyph from assistive tech", () => {
     const { container } = render(
       <NodeChip title="2 parallel branches" icon={<Snowflake />}>

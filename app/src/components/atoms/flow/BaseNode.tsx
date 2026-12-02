@@ -339,91 +339,122 @@ export function BaseNode({
                 </span>
               )}
 
-              <span
-                className={[
-                  "flex-1 truncate text-heading font-semibold leading-tight tracking-[-0.01em]",
-                  status === "skipped" ? "text-text-secondary" : "text-text-primary",
-                ].join(" ")}
-                title={title}
-              >
-                {title}
-              </span>
+              {/* Title and chips share one wrapping row, one line tall, whose
+                  8px row gap puts every line after the first out of view. So
+                  a chip is shown whole or not at all — never "W…" or "3…" —
+                  and chips follow the title rather than floating to the
+                  header's right edge (one place for every chip).
 
-              {typeChip}
-
-              {config.affordance && (
-                <span className="flex shrink-0 items-center">
-                  {config.affordance}
-                </span>
-              )}
-
-              {showMenu && nodeId && (
-                /* The reveal sits on this wrapper, not on the IconButton. The
-                   button already owns `transition-[background,box-shadow,color]`
-                   and there is no class merge here, so a second `transition-*`
-                   utility on it would fight that one: stylesheet order decides,
-                   and the hover wash would snap while the opacity ran at the
-                   wrong duration. Two elements, two transitions, no conflict.
-                   It stays a span, so the button is never `hidden` and keeps
-                   its place in the tab order. */
+                  Who gives way is decided by the line break, which reads each
+                  item's flex basis: the title's is 56px (`basis-14`), so chips
+                  that fit beside a 56px title stay on the line and later ones
+                  wrap out. 56px, not more: on a 320px node with a status
+                  glyph it leaves room for the 99px schema-warning chip, the
+                  one chip that is a control. The title then grows (`grow`) into what is left, up
+                  to its own text (`max-w-max`), and truncates only if that is
+                  not enough — "Check the…" keeps its warning chip, a short
+                  title ("End") is not padded. Its `mr-1` plus the row's 4px
+                  gap keeps 8px after the title and 4px between chips. No
+                  observer: the flex algorithm alone. */}
+              <div className="flex h-5 min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-2 overflow-hidden">
                 <span
                   className={[
-                    "nodrag flex shrink-0 items-center transition-opacity duration-aw-fast ease-aw-standard motion-reduce:transition-none",
-                    menuVisibility,
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
+                    "mr-1 max-w-max basis-14 grow truncate text-heading font-semibold leading-tight tracking-[-0.01em]",
+                    status === "skipped" ? "text-text-secondary" : "text-text-primary",
+                  ].join(" ")}
+                  title={title}
                 >
+                  {title}
+                </span>
+
+                {/* `contents`: the wrapper is a hook for tests and styles, not
+                    a box, so each chip is its own item in the row's line
+                    break. */}
+                {typeChip && (
+                  <span data-node-chips="true" className="contents">
+                    {typeChip}
+                  </span>
+                )}
+              </div>
+
+              <span className="flex shrink-0 items-center gap-2">
+                {config.affordance && (
+                  <span
+                    data-node-affordance={status}
+                    className="flex shrink-0 items-center"
+                  >
+                    {config.affordance}
+                  </span>
+                )}
+
+                {showMenu && nodeId && (
+                  /* The reveal sits on this wrapper, not on the IconButton. The
+                     button already owns `transition-[background,box-shadow,color]`
+                     and there is no class merge here, so a second `transition-*`
+                     utility on it would fight that one: stylesheet order decides,
+                     and the hover wash would snap while the opacity ran at the
+                     wrong duration. Two elements, two transitions, no conflict.
+                     It stays a span, so the button is never `hidden` and keeps
+                     its place in the tab order. */
+                  <span
+                    className={[
+                      "nodrag flex shrink-0 items-center transition-opacity duration-aw-fast ease-aw-standard motion-reduce:transition-none",
+                      menuVisibility,
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  >
+                    <IconButton
+                      size="xs"
+                      variant="ghost"
+                      className="nodrag"
+                      title="Node actions"
+                      aria-label="Node actions"
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                      // The open menu closes itself on any outside mousedown, which
+                      // lands before this click. Remember whether the press began
+                      // on an open menu so the click closes it rather than
+                      // reopening it — without hiding the press from other
+                      // popovers that also need to close.
+                      onMouseDown={() => {
+                        menuOpenAtPressRef.current = menuOpen;
+                      }}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        const wasOpen = menuOpen || menuOpenAtPressRef.current;
+                        menuOpenAtPressRef.current = false;
+                        if (wasOpen) {
+                          useCanvasStore.getState().closeNodeMenu();
+                          return;
+                        }
+                        const rect = event.currentTarget.getBoundingClientRect();
+                        openNodeMenuAt(rect.left, rect.bottom + 4);
+                      }}
+                    >
+                      <MoreHorizontal className="w-4 h-4" />
+                    </IconButton>
+                  </span>
+                )}
+
+                {collapsible && (
                   <IconButton
                     size="xs"
                     variant="ghost"
                     className="nodrag"
-                    title="Node actions"
-                    aria-label="Node actions"
-                    aria-haspopup="menu"
-                    aria-expanded={menuOpen}
-                    // The open menu closes itself on any outside mousedown, which
-                    // lands before this click. Remember whether the press began
-                    // on an open menu so the click closes it rather than
-                    // reopening it — without hiding the press from other
-                    // popovers that also need to close.
-                    onMouseDown={() => {
-                      menuOpenAtPressRef.current = menuOpen;
-                    }}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      const wasOpen = menuOpen || menuOpenAtPressRef.current;
-                      menuOpenAtPressRef.current = false;
-                      if (wasOpen) {
-                        useCanvasStore.getState().closeNodeMenu();
-                        return;
-                      }
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      openNodeMenuAt(rect.left, rect.bottom + 4);
-                    }}
+                    aria-expanded={isExpanded}
+                    aria-label={isExpanded ? "Collapse node" : "Expand node"}
+                    title={isExpanded ? "Collapse" : "Expand"}
+                    onClick={() => setIsExpanded(!isExpanded)}
                   >
-                    <MoreHorizontal className="w-4 h-4" />
+                    {isExpanded ? (
+                      <ChevronUp className="w-4 h-4" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" />
+                    )}
                   </IconButton>
-                </span>
-              )}
-
-              {collapsible && (
-                <IconButton
-                  size="xs"
-                  variant="ghost"
-                  className="nodrag"
-                  aria-expanded={isExpanded}
-                  aria-label={isExpanded ? "Collapse node" : "Expand node"}
-                  title={isExpanded ? "Collapse" : "Expand"}
-                  onClick={() => setIsExpanded(!isExpanded)}
-                >
-                  {isExpanded ? (
-                    <ChevronUp className="w-4 h-4" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4" />
-                  )}
-                </IconButton>
-              )}
+                )}
+              </span>
             </div>
           )}
 

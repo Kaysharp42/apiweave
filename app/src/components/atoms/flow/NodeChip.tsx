@@ -25,20 +25,34 @@ export function NodeChip({
   title,
   className = "",
 }: NodeChipProps) {
+  // A truncated chip keeps its full text on hover: a plain-text chip is its
+  // own title unless the caller gave a better one.
+  const fullTitle =
+    title ?? (typeof children === "string" ? children : undefined);
+
   return (
     <span
       className={[
-        "inline-flex h-4.5 shrink-0 items-center gap-1 whitespace-nowrap rounded-node-chip px-1.5 text-2xs font-medium leading-none tabular-nums",
+        // Inline-block rather than inline-flex so the chip itself can
+        // ellipsize: a flex container clips its anonymous text instead of
+        // setting an ellipsis, and a squeezed header shows "needs se". The
+        // fixed 18px line height keeps the 11px text vertically centred.
+        "inline-block h-4.5 max-w-full min-w-0 truncate rounded-node-chip px-1.5 align-middle text-2xs font-medium leading-4.5 tabular-nums",
         TONE_CLASS[tone],
         mono ? "font-mono" : "font-sans",
         className,
       ]
         .filter(Boolean)
         .join(" ")}
-      {...(title && { title })}
+      {...(fullTitle && { title: fullTitle })}
     >
       {icon && (
-        <span aria-hidden="true" className="flex items-center">
+        // The full 18px line, top-aligned, with the glyph centred in it by
+        // flex: `align-middle` sets it on the x-height and leaves it ~1px low.
+        <span
+          aria-hidden="true"
+          className="mr-1 inline-flex h-4.5 items-center align-top"
+        >
           {icon}
         </span>
       )}

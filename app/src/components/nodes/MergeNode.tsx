@@ -122,6 +122,28 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
   const branchWord = (count: number) => (count === 1 ? "branch" : "branches");
   const conditionalResult = result?.mergeStrategy === "conditional";
 
+  // A failed merge has no merged count, and without a line of its own the
+  // strip would fall back to the strategy sentence — "Continues when any
+  // completes" on a node that did not continue. It says it failed, and why
+  // when the run gave a reason.
+  const failure =
+    status === "error"
+      ? {
+          operation: "failed",
+          ...(result && "error" in result && typeof result.error === "string"
+            ? { argument: result.error }
+            : {}),
+        }
+      : undefined;
+  const resultLine =
+    failure ??
+    (mergedCount !== undefined
+      ? {
+          operation: "merged",
+          argument: `${mergedCount} ${branchWord(mergedCount)}`,
+        }
+      : undefined);
+
   return (
     <BaseNode
       title={label ?? "Merge"}
@@ -133,29 +155,14 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
       handleRight={{ type: "source" }}
       collapsible={true}
       typeChip={typeChip}
-      restLine={{ operation: stratRest }}
+      // A sentence, not code: prose keeps "Waits for all branches" in DM Sans
+      // rather than setting the whole line in mono.
+      restLine={{ operation: stratRest, prose: true }}
       activityLine={{
         operation: "waiting on",
         argument: `${branchCount} ${branchWord(branchCount)}`,
       }}
-      {...(mergedCount !== undefined && {
-        resultSummary: {
-          operation: "merged",
-          argument: `${mergedCount} ${branchWord(mergedCount)}`,
-        },
-      })}
-      metrics={[
-        {
-          label: "branches",
-          value:
-            mergedCount !== undefined
-              ? `${mergedCount} ${branchWord(mergedCount)}`
-              : null,
-        },
-        // The merge result records when it merged, not how long it waited, so
-        // this cell holds the row's shape rather than inventing a duration.
-        { label: "duration", value: null },
-      ]}
+      {...(resultLine && { resultSummary: resultLine })}
       progress={status === "running" ? "indeterminate" : null}
       className="min-w-node-compact"
     >
@@ -174,7 +181,22 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
               ariaLabel="Open merge node editor to change strategy"
             />
 
-            {result && (
+            {/* A failed merge has no merged count: the box would announce
+                "Merged branches" over an empty result. It opens only once
+                there is an outcome to show. Its warning is not tied to the
+                count, so it stays a line of its own whether the merge
+                succeeded or failed. */}
+            {result?.warning && (
+              <div className="flex gap-1.5 text-xs text-status-warning">
+                <AlertTriangle
+                  className="mt-0.5 w-3 h-3 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{result.warning}</span>
+              </div>
+            )}
+
+            {result && mergedCount !== undefined && (
               <div className="space-y-1 rounded-node-ctl bg-well p-2 text-xs shadow-inset">
                 <div className="flex items-center gap-1.5 text-text-primary">
                   <CheckCircle
@@ -194,16 +216,6 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
                       {result.branchCount} {branchWord(result.branchCount)}{" "}
                       {conditionalResult ? "passed" : "merged"}
                     </NodeChip>
-                  </div>
-                )}
-
-                {result.warning && (
-                  <div className="flex gap-1.5 text-status-warning">
-                    <AlertTriangle
-                      className="mt-0.5 w-3 h-3 shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span>{result.warning}</span>
                   </div>
                 )}
 

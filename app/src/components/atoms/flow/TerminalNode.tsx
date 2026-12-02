@@ -54,7 +54,9 @@ export function TerminalNode({
   // result to report beyond having been reached, so it is handed over as the
   // resting identity *and* as both run-strip lines — otherwise `BaseNode` drops
   // the rest line the moment the node has a status and leaves the slab blank.
-  const line = { operation: restLine };
+  // `entry point` and `final step` are noun phrases, not code: prose sets them
+  // in DM Sans instead of mono.
+  const line = { operation: restLine, prose: true };
 
   return (
     <BaseNode

@@ -33,7 +33,9 @@ export interface BaseNodeProps {
   invalid?: boolean;
   /**
    * Short identity chips in the header — a protocol (`gRPC`), the delay
-   * duration, the branch count. Expected to be `NodeChip`s.
+   * duration, the branch count. Expected to be `NodeChip`s. Every chip follows
+   * the title in one row. Short of room the title truncates first, down to
+   * 56px; past that, a chip that does not fit whole is hidden, never cut.
    */
   typeChip?: ReactNode;
   /**

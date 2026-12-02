@@ -4,7 +4,6 @@ import { Clock } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
 import { nodeInputClass } from "../atoms/flow/nodeControlClasses";
-import { formatDuration } from "../../utils/formatNodeMetrics";
 import type { DelayNodeProps } from "../../types/DelayNodeProps";
 
 const DelayNode = ({ id, data, selected }: DelayNodeProps) => {
@@ -34,12 +33,22 @@ const DelayNode = ({ id, data, selected }: DelayNodeProps) => {
       handleRight={{ type: "source" }}
       collapsible={true}
       typeChip={typeChip}
-      // The duration is the figure, and `figure` styles the operation: so the
-      // duration leads (`1.5s delay`, like `200 OK`) and the word follows.
-      restLine={{ operation: humanLabel, argument: "delay", figure: true }}
-      activityLine={{ operation: humanLabel, argument: "waiting", figure: true }}
-      resultSummary={{ operation: humanLabel, argument: "waited", figure: true }}
-      metrics={[{ label: "duration", value: formatDuration(duration) }]}
+      // The verb is the node's identity word and the duration is the figure:
+      // "waits 1.5s", "waiting 1.5s", "waited 1.5s". `argumentFigure` keeps the
+      // duration in DM Sans 600 tabular while the verb stays mono ink.
+      restLine={{ operation: "waits", argument: humanLabel, argumentFigure: true }}
+      activityLine={{
+        operation: "waiting",
+        argument: humanLabel,
+        argumentFigure: true,
+      }}
+      resultSummary={{
+        operation: "waited",
+        argument: humanLabel,
+        argumentFigure: true,
+      }}
+      // No metrics row: its one cell was the configured duration, which the
+      // chip and the result line already say ("1.5s", "waited 1.5s").
       progress={status === "running" ? "indeterminate" : null}
       className="min-w-[180px]"
     >
