@@ -1,10 +1,11 @@
+import { Fragment } from "react";
 import { OpenNodeEditorButton } from "../atoms/flow/OpenNodeEditorButton";
 import { BrowserScreenshot } from "../molecules/BrowserScreenshot";
 import useSidebarStore from "../../stores/SidebarStore";
 import { browserStepFacts } from "../../utils/browserStep";
 import type { BrowserNodeBodyProps } from "../../types";
 
-const LABEL_CLASS = "shrink-0 text-text-secondary dark:text-text-secondary-dark";
+const LABEL_CLASS = "text-text-secondary";
 const VALUE_CLASS = "min-w-0 break-all font-mono text-(--aw-node-text-muted)";
 
 /**
@@ -20,7 +21,7 @@ export function BrowserNodeBody({ nodeId, status, summary, result }: BrowserNode
   const error = result?.error ?? "";
 
   return (
-    <div className="w-node space-y-2 border-t border-border p-3 text-xs dark:border-border-dark">
+    <div className="w-node space-y-2 p-3 text-xs">
       {/* Expanded, BaseNode drops the rest line; before a run nothing else says what the step does. */}
       {status === "idle" && (
         <div className="flex items-baseline gap-1.5 font-mono leading-tight">
@@ -34,7 +35,7 @@ export function BrowserNodeBody({ nodeId, status, summary, result }: BrowserNode
       )}
 
       {error !== "" && (
-        <p role="alert" className="text-status-error dark:text-(--aw-status-error)">
+        <p role="alert" className="text-status-error">
           {error}
         </p>
       )}
@@ -42,6 +43,7 @@ export function BrowserNodeBody({ nodeId, status, summary, result }: BrowserNode
       {screenshotId !== undefined && workspaceId && (
         <OpenNodeEditorButton
           nodeId={nodeId}
+          appearance="frame"
           label={<BrowserScreenshot workspaceId={workspaceId} artifactId={screenshotId} />}
           ariaLabel="Screenshot of the page after the step: open the step's full result"
           className="block w-full"
@@ -51,12 +53,12 @@ export function BrowserNodeBody({ nodeId, status, summary, result }: BrowserNode
       {step?.evidenceNote !== undefined && <p className="text-(--aw-node-text-muted)">{step.evidenceNote}</p>}
 
       {facts.length > 0 && (
-        <dl className="space-y-1">
+        <dl className="grid grid-cols-[auto_1fr] items-baseline gap-x-2 gap-y-1">
           {facts.map(([label, value]) => (
-            <div key={label} className="flex gap-1.5">
+            <Fragment key={label}>
               <dt className={LABEL_CLASS}>{label}</dt>
               <dd className={VALUE_CLASS}>{value}</dd>
-            </div>
+            </Fragment>
           ))}
         </dl>
       )}

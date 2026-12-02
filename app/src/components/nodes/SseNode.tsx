@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react";
 import { Radio } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
+import { NodeChip } from "../atoms/flow/NodeChip";
 import { STREAM_NODE_HANDLES } from "../atoms/flow/StreamOutputHandle";
 import { formatCount, formatDuration, formatStreamRestLine } from "../../utils/formatNodeMetrics";
 import type { SseNodeProps } from "../../types/SseNodeProps";
@@ -23,10 +24,10 @@ function SseNode({ id, data, selected }: SseNodeProps) {
       nodeId={id}
       {...STREAM_NODE_HANDLES}
       collapsible={false}
-      typeChip={<span className="rounded-node-chip bg-status-info/10 px-1.5 py-0.5 font-mono text-2xs text-status-info">SSE</span>}
+      typeChip={<NodeChip>SSE</NodeChip>}
       restLine={formatStreamRestLine(finishRuleCount, maxEvents, "event")}
       activityLine={{ operation: "listening", ...(eventType ? { argument: eventType } : {}) }}
-      {...(eventCount === undefined ? {} : { resultSummary: { operation: "received", argument: formatCount(eventCount, "event") } })}
+      {...(eventCount === undefined ? {} : { resultSummary: { operation: formatCount(eventCount, "event"), figure: true } })}
       metrics={[
         { label: "events", value: eventCount === undefined ? null : String(eventCount) },
         { label: "duration", value: formatDuration(data.executionResult?.duration) },

@@ -6,6 +6,17 @@ import useSidebarStore from "../../stores/SidebarStore";
 import { apiweave } from "../../utils/apiweaveClient";
 import type { BrowserNodeProps } from "../../types";
 
+// A step's secret warning is part of what the node reports; the hook reads the
+// workspace through contexts the node test does not provide.
+vi.mock("../../hooks/useSecretNamesInScope", () => ({
+  useSecretNamesInScope: () => ({
+    names: [],
+    workspaceId: "workspace-1",
+    environmentId: null,
+    refresh: () => undefined,
+  }),
+}));
+
 function mount(data: BrowserNodeProps["data"]) {
   return render(
     <ReactFlowProvider>
@@ -39,6 +50,19 @@ describe("BrowserNode", () => {
     expect(screen.getByText("type into")).toBeTruthy();
     expect(screen.getByText("getByLabel('Password')")).toBeTruthy();
     expect(screen.queryByText(/hunter2/)).toBeNull();
+  });
+
+  it("flags a fill whose secret is not set, and names the secret on hover", () => {
+    mount({
+      config: {
+        action: "fill",
+        locator: { kind: "label", value: "Password" },
+        value: "{{secrets.UNSET_PASSWORD_1}}",
+      },
+    });
+
+    const chip = screen.getByText("needs secret");
+    expect(chip).toHaveAttribute("title", expect.stringContaining("UNSET_PASSWORD_1"));
   });
 
   describe("expanded", () => {

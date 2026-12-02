@@ -38,6 +38,7 @@ describe("GrpcNode", () => {
   it("has the ready and complete outputs for a server-streaming call", () => {
     const { container, getByText } = render(node(streaming));
     expect(sourceHandles(container)).toEqual(["ready", "complete"]);
+    expect(getByText("ready")).toBeTruthy();
     expect(getByText("complete")).toBeTruthy();
   });
 

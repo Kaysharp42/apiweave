@@ -1,6 +1,7 @@
 import { memo, useMemo } from "react";
 import { Cable } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
+import { NodeChip } from "../atoms/flow/NodeChip";
 import { STREAM_NODE_HANDLES } from "../atoms/flow/StreamOutputHandle";
 import { formatCount, formatDuration, formatStreamRestLine } from "../../utils/formatNodeMetrics";
 import type { WebsocketNodeProps } from "../../types/WebsocketNodeProps";
@@ -22,10 +23,10 @@ function WebsocketNode({ id, data, selected }: WebsocketNodeProps) {
       nodeId={id}
       {...STREAM_NODE_HANDLES}
       collapsible={false}
-      typeChip={<span className="rounded-node-chip bg-status-info/10 px-1.5 py-0.5 font-mono text-2xs text-status-info">WS</span>}
+      typeChip={<NodeChip>WS</NodeChip>}
       restLine={formatStreamRestLine(finishRuleCount, maxMessages, "message")}
       activityLine={{ operation: "listening" }}
-      {...(messageCount === undefined ? {} : { resultSummary: { operation: "received", argument: formatCount(messageCount, "message") } })}
+      {...(messageCount === undefined ? {} : { resultSummary: { operation: formatCount(messageCount, "message"), figure: true } })}
       metrics={[
         { label: "messages", value: messageCount === undefined ? null : String(messageCount) },
         { label: "duration", value: formatDuration(data.executionResult?.duration) },

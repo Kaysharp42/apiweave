@@ -7,6 +7,11 @@ import type { BrowserScreenshotProps } from "../../types";
 
 const ALT = "The page after the step ran. Password fields are painted over.";
 
+/** The well a screenshot sits in, on the canvas and in the node editor alike. */
+const FRAME_CLASS = "block w-full rounded-node-ctl bg-well p-1 shadow-inset";
+
+const IMAGE_CLASS = "block w-full rounded-node-chip";
+
 /**
  * The node editor steps to the previous or next node on an arrow key, from a
  * window listener that skips handled events. While the screenshot is open the
@@ -27,18 +32,18 @@ function ExpandableScreenshot({ source, className }: { source: string; className
         onClick={() => setOpen(true)}
         aria-label="View the screenshot full size"
         title="View full size"
-        className="group relative block w-full cursor-zoom-in rounded-xs focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+        className={`group relative ${FRAME_CLASS} cursor-zoom-in focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)`}
       >
-        <img src={source} alt={ALT} draggable={false} className={`block w-full rounded-xs border border-border dark:border-border-dark ${className}`} />
+        <img src={source} alt={ALT} draggable={false} className={`${IMAGE_CLASS} ${className}`} />
         <span
           aria-hidden="true"
-          className="absolute top-2 right-2 rounded-xs border border-border bg-surface-raised/90 p-1 text-text-secondary transition-colors group-hover:text-text-primary dark:border-border-dark dark:bg-surface-dark-raised/90 dark:text-text-secondary-dark dark:group-hover:text-text-primary-dark"
+          className="absolute top-2 right-2 rounded-node-ctl bg-key p-1 text-text-secondary shadow-key transition-colors group-hover:text-text-primary"
         >
           <Maximize2 className="h-4 w-4" />
         </span>
       </button>
       <Modal isOpen={open} onClose={() => setOpen(false)} title="Screenshot" size="fullscreen" scrollable={false}>
-        <div onKeyDown={claimArrowKeys} className="flex h-full items-center justify-center bg-surface-overlay p-4 dark:bg-surface-dark-overlay">
+        <div onKeyDown={claimArrowKeys} className="flex h-full items-center justify-center bg-surface-overlay p-4">
           <img src={source} alt={ALT} draggable={false} className="max-h-full max-w-full object-contain" />
         </div>
       </Modal>
@@ -71,15 +76,14 @@ export function BrowserScreenshot({ workspaceId, artifactId, expandable = false,
     };
   }, [workspaceId, artifactId]);
 
-  if (error !== null) return <p className="text-xs text-text-secondary dark:text-text-secondary-dark">{error}</p>;
+  if (error !== null) return <p className="text-xs text-text-secondary">{error}</p>;
   if (source === null) return <Spinner size="sm" />;
   if (expandable) return <ExpandableScreenshot source={source} className={className} />;
+  // A span, not a div: on the canvas this sits inside the node's "open the
+  // editor" button, which only admits phrasing content.
   return (
-    <img
-      src={source}
-      alt={ALT}
-      draggable={false}
-      className={`block w-full rounded-xs border border-border dark:border-border-dark ${className}`}
-    />
+    <span className={FRAME_CLASS}>
+      <img src={source} alt={ALT} draggable={false} className={`${IMAGE_CLASS} ${className}`} />
+    </span>
   );
 }

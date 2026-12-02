@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo } from "react";
 import { useUpdateNodeInternals } from "@xyflow/react";
 import { Waypoints } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
+import { NodeChip } from "../atoms/flow/NodeChip";
 import { STREAM_NODE_HANDLES } from "../atoms/flow/StreamOutputHandle";
 import { formatDuration } from "../../utils/formatNodeMetrics";
 import type { BaseNodeProps } from "../../types/BaseNodeProps";
@@ -45,7 +46,7 @@ function GrpcNode({ id, data, selected }: GrpcNodeProps) {
       nodeId={id}
       {...handles}
       collapsible={false}
-      typeChip={<span className="rounded-node-chip bg-status-info/10 px-1.5 py-0.5 font-mono text-2xs text-status-info">gRPC</span>}
+      typeChip={<NodeChip>gRPC</NodeChip>}
       restLine={{ operation: call, ...(target ? { argument: target } : {}) }}
       activityLine={{ operation: "calling", argument: call }}
       {...(grpcStatus === undefined ? {} : { resultSummary: { operation: "returned", argument: grpcStatus } })}

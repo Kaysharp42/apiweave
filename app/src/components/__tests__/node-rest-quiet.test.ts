@@ -103,11 +103,6 @@ const LEGITIMATE: Record<string, string[]> = {
  */
 const PENDING: Record<string, true> = {
   "HTTPRequestNode.tsx": true, // A
-  "BrowserNode.tsx": true, // D
-  "BrowserNodeBody.tsx": true, // D
-  "GrpcNode.tsx": true, // D
-  "SseNode.tsx": true, // D
-  "WebsocketNode.tsx": true, // D
 };
 
 function violations(path: string): string[] {

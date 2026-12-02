@@ -12,7 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
-import { Badge } from "../atoms/Badge";
+import { NodeChip } from "../atoms/flow/NodeChip";
 import { BrowserNodeBody } from "./BrowserNodeBody";
 import { secretNameOf } from "../node-modal/SecretNameField";
 import { useSecretNamesInScope } from "../../hooks/useSecretNamesInScope";
@@ -64,11 +64,11 @@ function BrowserNode({ id, data, selected }: BrowserNodeProps) {
       typeChip={
         <>
           {needsSecret && (
-            <Badge variant="warning" size="sm" className="shrink-0" title={`The secret ${secret} is not set: a run fails this step`}>
+            <NodeChip tone="warning" title={`The secret ${secret} is not set: a run fails this step`}>
               needs secret
-            </Badge>
+            </NodeChip>
           )}
-          <span className="rounded-node-chip bg-method-head/10 px-1.5 py-0.5 font-mono text-2xs text-method-head">WEB</span>
+          <NodeChip>Web</NodeChip>
         </>
       }
       restLine={summary}
