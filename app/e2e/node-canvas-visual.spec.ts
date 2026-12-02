@@ -495,6 +495,63 @@ const KINDS_MID_RUN: RunEvent[] = [
  * cascade resolves them exactly as the canvas does — a hard-coded expectation
  * here would pass in one theme and lie in the other six.
  */
+/**
+ * The rendered colour of a frame's interior vs a member slab inside it (N1).
+ * Both are composited over the canvas ground with the browser's own colour
+ * parser, through a 1×1 canvas, so a theme's `color-mix` strings resolve
+ * exactly as they paint.
+ */
+async function frameInteriorVsSlab(
+  page: Page,
+): Promise<{ frame: number[]; slab: number[]; maxDelta: number } | null> {
+  return page.evaluate(() => {
+    const frame = document.querySelector<HTMLElement>(
+      '.react-flow__node[data-id="frame-browser"] .aw-group',
+    );
+    const member = document.querySelector<HTMLElement>(
+      '.react-flow__node[data-id="browser-checkout"]',
+    );
+    const slab = member?.querySelector<HTMLElement>(
+      '[aria-label^="Node status:"]',
+    );
+    const flow = document.querySelector<HTMLElement>(".react-flow");
+    const groundEl =
+      flow?.closest<HTMLElement>(".bg-surface-sunken") ??
+      flow?.parentElement ??
+      null;
+    if (!frame || !slab || !groundEl) return null;
+
+    const ground = getComputedStyle(groundEl).backgroundColor;
+    const frameBg = getComputedStyle(frame).backgroundColor;
+    const slabBg = getComputedStyle(slab).backgroundColor;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const context = canvas.getContext("2d");
+    if (!context) return null;
+
+    const sample = (color: string): number[] => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = ground;
+      context.fillRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    };
+
+    const framePixel = sample(frameBg);
+    const slabPixel = sample(slabBg);
+    return {
+      frame: framePixel,
+      slab: slabPixel,
+      maxDelta: Math.max(
+        ...framePixel.map((value, index) => Math.abs(value - slabPixel[index])),
+      ),
+    };
+  });
+}
+
 async function canvasComputed(page: Page): Promise<{
   nodeBackgrounds: string[];
   edgeStroke: string;
@@ -641,9 +698,10 @@ for (const theme of THEMES) {
       });
       await shootCanvas(page, `current-canvas-idle-${theme}`);
 
-      // An idle canvas carries no glow at all. This is the performance rule as
-      // much as the aesthetic one — glow cost is bounded by run concurrency.
+      // An idle canvas carries no glow at all, and no status affordance
+      // either: the absence of the glyph is the idle state (brief §2.4).
       await expect(page.locator("[data-node-glow]")).toHaveCount(0);
+      await expect(page.locator("[data-node-affordance]")).toHaveCount(0);
 
       const idle = await canvasComputed(page);
 
@@ -782,6 +840,12 @@ for (const theme of THEMES) {
       await expect(page.getByLabel("Node status: Error").first()).toBeVisible();
       await expect(page.getByLabel("Node status: Success").first()).toBeVisible();
 
+      // A running or finished node carries its status affordance.
+      expect(
+        await page.locator("[data-node-affordance]").count(),
+        "a run state must render a status affordance",
+      ).toBeGreaterThan(0);
+
       // A failed node's minimap rect is the error colour (finding 12). Without
       // the inline style every rect was `rgb(226, 226, 226)`.
       const mixed = await canvasComputed(page);
@@ -806,6 +870,22 @@ for (const theme of THEMES) {
         path: `${EVIDENCE}/current-kinds-full-idle-${theme}.png`,
       });
       await shootCanvas(page, `current-kinds-idle-${theme}`);
+
+      // N1: the frame's wash must not lift its interior to the member slab's
+      // own value, or a node inside a frame loses its fill and reads as an
+      // outline. The slab stays a real step above the ground inside its frame.
+      const separation = await frameInteriorVsSlab(page);
+      expect(separation, "frame or member slab was not found").not.toBeNull();
+      expect(
+        separation!.maxDelta,
+        `frame ${separation!.frame.join(",")} vs slab ${separation!.slab.join(",")}`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        separation!.slab.reduce((sum, channel) => sum + channel, 0),
+        `slab ${separation!.slab.join(",")} is not lighter than frame ${separation!.frame.join(",")}`,
+      ).toBeGreaterThan(
+        separation!.frame.reduce((sum, channel) => sum + channel, 0),
+      );
 
       // Every kind renders: the seven the checkout graph lacks and the two
       // ends. A missing renderer shows up as a boundary tile, not a class.
@@ -922,6 +1002,109 @@ test.describe("node layer behaviour", () => {
     expect(gap, "edge e5 or its nodes were not found").not.toBeNull();
     expect(Math.abs(gap!.source), `source gap ${gap!.source}px`).toBeLessThan(1.5);
     expect(Math.abs(gap!.target), `target gap ${gap!.target}px`).toBeLessThan(1.5);
+  });
+
+  test("a skipped branch is not painted as traversed (N2)", async ({ page }) => {
+    await openCanvas(page, CHECKOUT_FIXTURE);
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await page.waitForTimeout(400);
+
+    // The assertion passes, so its Fail branch never runs. The runner says
+    // nothing about the Backoff target (it stays idle), so the edge must read
+    // the untaken socket itself and stay a resting, dashed hairline rather
+    // than take the assertion's success colour.
+    await emit(page, [
+      { kind: "node.status", nodeId: "assert-token", status: "passed" },
+    ]);
+    await page.waitForTimeout(400);
+
+    const failEdge = page.locator(
+      '.react-flow__edge[data-id="e4"] .react-flow__edge-path',
+    );
+    const idleEdge = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--aw-edge-idle)";
+      document.body.appendChild(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
+    });
+    await expect(failEdge).toHaveCSS("stroke", idleEdge);
+    await expect(failEdge).toHaveCSS("stroke-dasharray", "2px, 6px");
+  });
+
+  test("hovering anywhere on an edge reveals its delete key", async ({
+    page,
+  }) => {
+    await openCanvas(page, CHECKOUT_FIXTURE);
+
+    const deleteEdge = page.locator('[data-edge-id="e6"]');
+    // The wrapper is the element whose opacity the reveal animates; the
+    // button itself is always in the DOM (that keeps it keyboard reachable).
+    const wrapper = deleteEdge.locator("xpath=..");
+    await expect(wrapper).toHaveCSS("opacity", "0");
+
+    // A point a fifth of the way along the path is nowhere near the midpoint
+    // key, which is where the old reveal was limited to.
+    const point = await page.evaluate(() => {
+      const path = document.querySelector<SVGPathElement>(
+        '.react-flow__edge[data-id="e6"] .react-flow__edge-path',
+      );
+      const ctm = path?.getScreenCTM();
+      if (!path || !ctm) return null;
+      const at = path.getPointAtLength(path.getTotalLength() * 0.25);
+      const screen = at.matrixTransform(ctm);
+      return { x: screen.x, y: screen.y };
+    });
+    expect(point).not.toBeNull();
+    await page.mouse.move(point!.x, point!.y);
+    await expect(wrapper).toHaveCSS("opacity", "1");
+
+    // Selecting the edge marks it in the selection ink and keeps the key
+    // revealed once the pointer leaves.
+    await page.mouse.click(point!.x, point!.y);
+    await page.mouse.move(4, 4);
+    await expect(wrapper).toHaveCSS("opacity", "1");
+    const select = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      probe.style.color = "var(--aw-select)";
+      document.body.appendChild(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
+    });
+    await expect(
+      page.locator(
+        '.react-flow__edge[data-id="e6"] .react-flow__edge-path',
+      ),
+    ).toHaveCSS("stroke", select);
+  });
+
+  test("a field nested in an add-form well still reads as a field (dark)", async ({
+    page,
+  }) => {
+    await openCanvas(page, CHECKOUT_FIXTURE);
+
+    const assertion = page.locator('.react-flow__node[data-id="assert-token"]');
+    await assertion
+      .getByRole("button", { name: /expand/i })
+      .first()
+      .click();
+    const path = page.locator("#assertion-path");
+    await expect(path).toBeVisible();
+
+    const colours = await path.evaluate((element) => {
+      // The field itself carries `bg-well` too; start from its parent so the
+      // ancestor is the add-form well, not the field.
+      const well = element.parentElement?.closest(".bg-well");
+      if (!well) return null;
+      return {
+        field: getComputedStyle(element).backgroundColor,
+        well: getComputedStyle(well).backgroundColor,
+      };
+    });
+    expect(colours, "the assertion form well was not found").not.toBeNull();
+    expect(colours!.field).not.toBe(colours!.well);
   });
 
   test("edge deletion is reachable from the keyboard", async ({ page }) => {

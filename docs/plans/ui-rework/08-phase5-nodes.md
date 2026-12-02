@@ -1582,6 +1582,20 @@ Y is split by file ownership so three slices can run at once:
   Modal nested focus return; stale shadow rows; the e2e assertion for
   `data-node-affordance`; docs for Y1 and Y2.
 
+Y3 closed (2026-12-02): N1 (per-theme `--aw-group-wash`, 2% in OLED and the
+three Catppuccin themes; slab now clears the frame interior in all seven
+themes), N2 (an assertion's untaken branch stays dashed: the edge reads its
+socket against the source's outcome, because the runner never marks an
+untaken branch's target), N6 (note body
+auto-resizes, no grip), N8 (ungroup glyph on its own key plate); selected-edge
+ink; delete key revealed anywhere on the edge; run-follow hover; `darkModeRef`
+removed; note title/body alignment; nested-field plate in dark; nested-modal
+focus return with tests; `data-node-affordance` and the N1/N2 e2e assertions;
+stale `shadow-node-hover`/`shadow-node-selected` rows removed. Catppuccin
+`--aw-status-running` stays the chrome amber: each flavour's yellow *is* its
+`--aw-status-warning` here, and running must never share a warning's swatch.
+The docs for Y1 and Y2 land with those slices; Y is not done until they do.
+
 ### 9.7 Risks that remain
 
 - **Shared worktree, parallel wave.** Six agents edit and run `npm test` /

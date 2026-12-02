@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { presentationFor } from "./CustomEdge";
+import {
+  baseEdgeStroke,
+  effectiveEdgeStatus,
+  presentationFor,
+} from "./CustomEdge";
 import type { NodeStatus } from "../types/NodeStatus";
 
 /**
@@ -69,6 +73,62 @@ describe("edge presentation by source status", () => {
     // there is no appearance a branch can have before a run reaches it.
     expect(presentationFor("idle").stroke).toBe("var(--aw-edge-idle)");
     expect(presentationFor("idle").stroke).not.toContain("--aw-status");
+  });
+
+  it("does not paint an assertion's untaken branch (N2)", () => {
+    // A passed assertion follows only its Pass edges, a failed one only its
+    // Fail edges; the other socket's edges carried nothing and rest dashed.
+    expect(effectiveEdgeStatus("success", "fail")).toBe("skipped");
+    expect(effectiveEdgeStatus("error", "pass")).toBe("skipped");
+    const untaken = presentationFor(effectiveEdgeStatus("success", "fail"));
+    expect(untaken.phase).toBe("resting");
+    expect(untaken.dash).toBe("2 6");
+
+    // The taken branch keeps the source's colour: a failed assertion's Fail
+    // edge stays red.
+    expect(effectiveEdgeStatus("success", "pass")).toBe("success");
+    expect(effectiveEdgeStatus("error", "fail")).toBe("error");
+    // A running assertion has not chosen yet: both sockets arm.
+    expect(effectiveEdgeStatus("running", "fail")).toBe("running");
+    expect(effectiveEdgeStatus("running", "pass")).toBe("running");
+    // Every other socket (none, stream `ready`/`complete`) takes the source.
+    for (const status of ["success", "error", "warning", "running"] as const) {
+      expect(effectiveEdgeStatus(status, null)).toBe(status);
+      expect(effectiveEdgeStatus(status, "ready")).toBe(status);
+    }
+  });
+
+  it("marks a selected resting edge in the selection ink, never the accent", () => {
+    const idle = presentationFor("idle");
+    expect(baseEdgeStroke(idle, false)).toEqual({
+      stroke: "var(--aw-edge-idle)",
+      strokeWidth: 1,
+    });
+    expect(baseEdgeStroke(idle, true)).toEqual({
+      stroke: "var(--aw-select)",
+      strokeWidth: 1.5,
+    });
+    expect(baseEdgeStroke(idle, true).stroke).not.toContain("--aw-primary");
+
+    // A skipped edge is still resting, so selection marks it too.
+    expect(baseEdgeStroke(presentationFor("skipped"), true).stroke).toBe(
+      "var(--aw-select)",
+    );
+  });
+
+  it("leaves a live edge's base to the run, so selection cannot repaint it", () => {
+    // Armed and traversed edges paint their colour on the overlay; the base
+    // stays the idle hairline. Selecting one must change neither the base nor
+    // the overlay, so a run colour always wins.
+    for (const status of ["running", "success", "error", "warning"] as const) {
+      const presentation = presentationFor(status);
+      expect(baseEdgeStroke(presentation, true)).toEqual(
+        baseEdgeStroke(presentation, false),
+      );
+      expect(baseEdgeStroke(presentation, true).stroke).toBe(
+        "var(--aw-edge-idle)",
+      );
+    }
   });
 
   it("never puts a status the run reached behind an unfilled edge", () => {

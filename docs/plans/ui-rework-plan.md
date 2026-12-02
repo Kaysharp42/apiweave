@@ -274,6 +274,18 @@ Commits `4a3d2bf5` … `b8c3fdfe`, then this slice's spec and docs. The brief is
 - **Socket labels** reveal on socket hover or focus, not node hover (owner,
   2026-12-02): on node hover the inward plates covered a narrow node's type
   chip and rest line. Landing in V.
+- **Y3 — canvas, theme and docs** (the Y fix batch; canvas slice only). Frames
+  keep their six tints on a per-theme `--aw-group-wash` (2% in OLED and
+  Catppuccin) so a member slab always stays above its frame's interior; an
+  assertion's untaken branch stays dashed instead of taking the source's
+  colour; selected resting edges draw in `--aw-select`; the edge delete key
+  reveals anywhere along the edge or on selection; the run-follow pill layers
+  its hover tint over the float; the note's title and body share a text edge
+  and its body auto-resizes with no grip; the ungroup glyph gets a key plate;
+  a field nested in a well takes a raised plate in dark themes; nested modals
+  return focus to their opener; and the e2e spec pins `data-node-affordance`
+  plus the frame/slab separation and skipped-branch checks. Catppuccin running
+  stays the chrome amber (each flavour's yellow is its warning).
 - **Deferred after Phase 5:** nothing sets `data.assertionStats` (searched
   `src`, `core`, `shared`, `electron`; since `7516d56f`), so the assertion
   outcome chip, per-row Passed/Failed and the "N passed / N failed" line never
@@ -480,6 +492,8 @@ the nodes themselves (wells, lit slabs, DM Sans figures). Own visual baselines;
       `CustomEdge.tsx`: 112 → 0.
 - [ ] V: review sheets and **owner sign-off on the frames**.
 - [ ] Y: the review leftovers collected in `08-phase5-nodes.md` §9.6b.
+      Y3 (canvas, theme and docs) is done except the docs for Y1 and Y2,
+      which land with those slices; Y1 and Y2 are outstanding.
 
 ### Website (W1–W3)
 

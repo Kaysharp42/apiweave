@@ -54,6 +54,20 @@
 }
 
 /*
+  The hover tint for a float. `bg-surface-hover` is a translucent wash: on a
+  float it replaces the opaque material with a see-through one, so over the
+  canvas it reads as nothing in dark themes. This layers the same tint *over*
+  the float's own fill instead, one solid-colour gradient, so it works in every
+  theme without touching the material beneath.
+*/
+@utility bg-float-hover {
+  background-image: linear-gradient(
+    rgb(var(--aw-tint-rgb) / 0.08),
+    rgb(var(--aw-tint-rgb) / 0.08)
+  );
+}
+
+/*
   The app toggles dark mode with the `.dark` class on <html>, so Tailwind's
   `dark:` variant must follow the class rather than the media query.
 */
@@ -505,6 +519,15 @@
   stroke: var(--aw-edge-idle);
 }
 
+/* A selected edge: the same neutral selection ink as the node ring, never the
+   accent. `CustomEdge` writes this inline for its resting path (which wins over
+   this rule); it is the baseline for any edge type drawn outside it. Run
+   colours win while a run is showing, because the run paints the overlay and
+   a live edge's inline stroke/overlay are left alone. */
+.react-flow .react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--aw-select);
+}
+
 /* The travelling dot on an active edge. One GPU-composited element per
    active edge — never a stroke-dashoffset animation across every edge. */
 .aw-edge-flow-dot {
@@ -753,6 +776,19 @@
   border-width: 1px;
 }
 
+/* A field nested in a well. Two recesses in a row (the add-form well, then the
+   field's own well) leave the field's edge reading as nothing in the dark
+   themes — the assertion add form and the HTTP extractor form both showed it.
+   The nested field takes the raised plate instead, so it still reads as a field
+   against the well it sits in. `bg-transparent` is the prefix-input inside a
+   single well (the extractor path), which must stay transparent. */
+.dark
+  .react-flow__node
+  :is(.bg-well, .bg-surface-overlay)
+  :is(input, textarea, select):not(.bg-transparent) {
+  background-color: rgb(var(--aw-surface-raised-rgb));
+}
+
 /* ──────────────────────────────────────────────
    Allotment (Split Pane) — both themes
 
@@ -852,7 +888,13 @@ div.sash::before {
   inset: 0;
   border: 1.5px dashed color-mix(in srgb, var(--aw-group-tint) 45%, transparent);
   border-radius: var(--aw-radius-node);
-  background: color-mix(in srgb, var(--aw-group-tint) 5%, transparent);
+  /* Per-theme: a 5% tint stays inside the sunken ground in light and the
+     neutral dark, but would lift it to the slab in OLED and Catppuccin (N1). */
+  background: color-mix(
+    in srgb,
+    var(--aw-group-tint) var(--aw-group-wash, 5%),
+    transparent
+  );
 }
 
 .aw-group[data-selected="true"] {
@@ -889,6 +931,15 @@ div.sash::before {
   font-weight: 500;
   line-height: 1.5;
   cursor: grab;
+}
+
+/* The ungroup glyph rides on the frame's top border with the rest of the bar.
+   A key plate of its own (the same material as the name pill) keeps the dashed
+   border from drawing through the glyph (N8). */
+.aw-group__ungroup {
+  background: var(--aw-key);
+  border-radius: var(--aw-radius-md);
+  box-shadow: var(--aw-shadow-key);
 }
 
 /* The tint leaves the chrome to the user's label alone: the pill shows it as

@@ -38,4 +38,41 @@ describe("NoteNode", () => {
     expect(screen.getByDisplayValue("Pause before the fallback request.")).toBeTruthy();
     expect(screen.queryByLabelText(/Node status:/)).toBeNull();
   });
+
+  it("sets the title and the body on the same line, and grows instead of showing a resize grip", () => {
+    render(
+      <ReactFlowProvider>
+        <NoteNode
+          id="note-1"
+          type="note"
+          selected
+          dragging={false}
+          draggable
+          selectable
+          deletable
+          zIndex={0}
+          isConnectable={false}
+          positionAbsoluteX={0}
+          positionAbsoluteY={0}
+          data={{
+            label: "Retry plan",
+            config: { content: "Pause before the fallback request." },
+          }}
+        />
+      </ReactFlowProvider>,
+    );
+
+    const title = screen.getByLabelText("Note title");
+    const body = screen.getByLabelText("Content for Retry plan");
+
+    // The header's padding, glyph and gap put the title's field at 32px; the
+    // body's wrapper uses the same `pl-8`, so the two text edges line up.
+    expect(title.closest("header")).toHaveClass("gap-1.5");
+    expect(body.parentElement?.parentElement).toHaveClass("pl-8");
+
+    // Auto-resize removes the native grip and lets the note grow with its
+    // content (N6).
+    expect(body).toHaveClass("resize-none");
+    expect(body).not.toHaveClass("resize-y");
+  });
 });

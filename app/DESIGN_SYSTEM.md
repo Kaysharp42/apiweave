@@ -205,6 +205,7 @@ Node-layer only (see DESIGN.md §7):
 ```css
 var(--aw-node-text-muted)     /* muted node content — 4.83:1, unlike --aw-text-muted */
 var(--aw-node-wash)           /* state body wash — 6% in light, 0% in dark */
+var(--aw-group-wash)          /* frame tint wash — 5% light/dark, 2% OLED + Catppuccin */
 var(--aw-radius-node)         /* 14px — the node slab */
 var(--aw-shadow-node-raised)  /* lit edge: ring + 1–2px contact shadow, no drop */
 var(--aw-edge-idle)           /* idle edge stroke — 3:1 on the canvas ground */
@@ -229,8 +230,6 @@ These properties automatically switch values between light and dark themes.
 | `shadow-primary`       | A filled button's inset top highlight (`--aw-shadow-primary`)        |
 | `shadow-float`         | Menus, popovers, dialogs, toasts, with `bg-surface-float`. `shadow-modal`/`-popover` alias it |
 | `shadow-node`          | Legacy node shadow — still used outside the node shell               |
-| `shadow-node-hover`    | Node hover state                                                     |
-| `shadow-node-selected` | Node selected ring                                                   |
 | `shadow-node-raised`   | The node slab's lit edge: hairline ring + 1–2px contact shadow, no drop. Carried at rest |
 | `shadow-glow-running`  | Running state ring + halo (amber). State signal only                 |
 | `shadow-glow-error`    | Error state ring + halo (red). Persists until the node re-runs        |
@@ -583,7 +582,9 @@ Elevation is binary: on the page (lit edge) or floating (one shadow). Values are
 | **Lifted** | `--aw-shadow-overlay` | A control under the pointer                 |
 | **Float**  | `--aw-surface-float` + `--aw-shadow-float` | Menus, popovers, dialogs, toasts |
 
-- `shadow-node-selected` → 2px ring in `--aw-select` (not a shadow).
+- A float's hover is the `bg-float-hover` utility: it layers the tint over the
+  float's opaque fill. `bg-surface-hover` is translucent, so over a float it
+  replaces the material instead of tinting it and reads as no change in dark.
 - No `backdrop-filter` anywhere.
 
 ---
@@ -705,6 +706,9 @@ The canvas states are defined once, in `BaseNode`'s `statusConfig`. Border alpha
 - **`skipped` never renders a check.** It is a real state with its own affordance, not a success with a caveat.
 - **Success settles, failure persists.** The success glow runs `animate-node-settle` once and is removed; the error glow holds. On a finished canvas the only lit thing is what failed.
 - **An idle node carries no glow, no ring, no status glyph and no animation** — only its lit slab (`shadow-node-raised`). This bounds glow cost by run concurrency rather than node count.
+- **A frame never flattens its members:** `--aw-group-wash` (5% in light and the neutral dark, 2% in OLED and Catppuccin) keeps a member slab above the frame's interior, so the slab reads as a fill rather than an outline.
+- **Edges:** an assertion's untaken branch (Fail after a pass, Pass after a failure) stays dashed instead of taking the source's colour; a selected resting edge draws in `--aw-select` at 1.5px while a live edge keeps its run colour; the delete key is revealed anywhere along the edge's interaction path, on selection, and on focus.
+- **A field inside a well** takes the raised plate (`--aw-surface-raised`) in dark themes, so it is not a second recess in a row (the assertion add form, the HTTP extractor form).
 
 ---
 

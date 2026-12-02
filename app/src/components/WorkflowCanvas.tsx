@@ -298,18 +298,12 @@ function WorkflowCanvas({
   onShowVariablesPanel = () => {},
 }: WorkflowCanvasProps) {
   const context = useContext(AppContext);
-  const { darkMode, autoSaveEnabled } = context || {
-    darkMode: false,
+  const { autoSaveEnabled } = context || {
     autoSaveEnabled: true,
   };
   const scope = useScopeContext();
   const location = useLocation();
   const navigate = useNavigate();
-
-  const darkModeRef = useRef(darkMode);
-  useEffect(() => {
-    darkModeRef.current = darkMode;
-  }, [darkMode]);
 
   const {
     variables: workflowVariables,

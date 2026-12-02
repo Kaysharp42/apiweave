@@ -33,7 +33,7 @@ function NoteNode({ id, data, selected }: NodeProps<CanvasNode>) {
         .filter(Boolean)
         .join(" ")}
     >
-      <header className="flex items-center gap-2 px-3 pt-3">
+      <header className="flex items-center gap-1.5 px-3 pt-3">
         <StickyNote
           aria-hidden="true"
           className="h-3.5 w-3.5 shrink-0 text-text-secondary"
@@ -50,11 +50,17 @@ function NoteNode({ id, data, selected }: NodeProps<CanvasNode>) {
         />
       </header>
 
-      <div className="px-3 pb-3">
+      {/* `pl-8` matches the title's field box: the header's px-3 (12px) plus
+          the 14px glyph and the 6px gap. The title and the body start on the
+          same vertical line (the title used to sit ~20px to the right). */}
+      <div className="pl-8 pr-3 pb-3">
         <TextArea
           variant="bare"
           size="sm"
-          className="nodrag min-h-24 resize-y font-sans"
+          autoResize
+          // Grow with the content instead of offering a resize grip: the grip
+          // was the one native widget on an otherwise flat plate (N6).
+          className="nodrag min-h-24 font-sans"
           value={content}
           onChange={(event) => patchConfig("content", event.target.value)}
           placeholder="Write the context this branch needs..."

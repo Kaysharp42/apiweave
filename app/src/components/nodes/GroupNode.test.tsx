@@ -53,4 +53,13 @@ describe("GroupNode tints", () => {
       "true",
     );
   });
+
+  it("puts the ungroup glyph on its own key plate so the frame border does not cross it", () => {
+    renderFrame("blue");
+
+    // The bar rides on the frame's top border (N8); the key material masks it.
+    expect(screen.getByRole("button", { name: "Ungroup Checkout" })).toHaveClass(
+      "aw-group__ungroup",
+    );
+  });
 });

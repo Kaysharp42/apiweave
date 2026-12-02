@@ -498,6 +498,15 @@ Governed by §7. Component-level form:
   edge (hairline ring plus a 1–2px contact shadow) and no blurred drop. Its
   transparent at-rest border is the state channel, so a state change never
   moves a pixel.
+- **A frame never flattens its members:** a frame's tint wash is
+  `--aw-group-wash` — 5% in light and the neutral dark, 2% in OLED and the
+  three Catppuccin themes, whose raised slab sits only a short step above the
+  sunken ground. The frame's interior always stays below the slab, so a member
+  node reads as a filled plate rather than an outline. The tint itself is
+  carried by the border and the dot, not by the wash alone.
+- **Notes share one text edge:** the note's glyph is a 32px gutter; its title
+  and body start on the same line. The body grows with its content and shows no
+  native resize grip.
 - **States:** Default flat. Running = amber border + breathing glow + run
   strip. Success = green border, glow settles away over 600ms. Error = red
   border, glow persists. Skipped = hairline + dash. **Selected = a full-strength
@@ -509,9 +518,15 @@ Governed by §7. Component-level form:
 ### Connections (ReactFlow)
 
 - **Path:** bezier; edges leaving one node fan out from one source point.
-- **State from the source node:** idle stroke in `--aw-edge-idle`, which clears
-  3:1 against the canvas ground in every theme; active 1.5px amber with one
-  travelling dot; traversed green at 55%; failed red; skipped dashed.
+- **State is what the path carried:** idle stroke in `--aw-edge-idle`, which
+  clears 3:1 against the canvas ground in every theme; active 1.5px amber with
+  one travelling dot; traversed green at 55%; failed red; skipped dashed. An
+  assertion's untaken branch rests dashed: a passed assertion's Fail edges and
+  a failed one's Pass edges never carried control, so they never take the
+  source's colour.
+- **Selected edge:** a resting edge draws in the neutral selection ink
+  (`--aw-select`) at 1.5px — never the accent. A live edge keeps the colour the
+  run painted.
 - **Handles:** 8px neutral sockets at rest; on approach, focus or while
   connecting they grow to 11px in the **selection ink** with a soft halo — not
   the accent. Assertion pass/fail sockets keep their status colours. The 20px
@@ -521,8 +536,9 @@ Governed by §7. Component-level form:
   plate, revealed by hovering or focusing the socket itself — not the node, or
   the inward plate covers a narrow node's type chip and rest line. Both stream
   outputs are labelled.
-- **Midpoint affordance:** delete `×` is a 20px round key on hover or focus,
-  reachable by tab. The design's insert `+` is not built yet.
+- **Midpoint affordance:** delete `×` is a 20px round key, revealed by hovering
+  anywhere along the edge's interaction path, by selecting the edge, or by
+  focus; it stays reachable by tab. The design's insert `+` is not built yet.
 - **Backdrop:** one grid that pans and zooms with the graph — 2.5px dots at a
   24px gap in muted ink at 22%.
 - **Dashed means metadata;** solid means control.

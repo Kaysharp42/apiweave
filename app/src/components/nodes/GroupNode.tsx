@@ -113,6 +113,10 @@ function GroupNode({ id, data, selected }: NodeProps<CanvasNode>) {
               <IconButton
                 size="xs"
                 variant="ghost"
+                // A key plate of its own, so the frame's dashed top border does
+                // not run through the glyph: the glyph sits on the border line
+                // with the rest of the bar (N8).
+                className="aw-group__ungroup"
                 tooltip="Ungroup"
                 aria-label={`Ungroup ${label}`}
                 // Through the same pure transform the keyboard path uses, so

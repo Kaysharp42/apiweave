@@ -1,9 +1,17 @@
-import { Fragment } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { X } from "lucide-react";
 import { Backdrop } from "../atoms/Backdrop";
 import type { ModalInternalProps } from "../../types";
 import { IconButton } from "../atoms/IconButton";
+
+/**
+ * Headless UI restores focus when a dialog's leave transition ends
+ * (`duration-chrome-fast`, 120ms). A nested dialog's parent focus trap can
+ * re-run its own `initialFocus` in the same window and steal the focus back,
+ * so the shared modal restores after that transition instead.
+ */
+const FOCUS_RETURN_DELAY_MS = 200;
 
 export function Modal({
   isOpen,
@@ -28,13 +36,56 @@ export function Modal({
 
   const panelSize = sizeClasses[size] ?? sizeClasses.md;
 
+  /**
+   * The element focused when this dialog opened. Captured during the render
+   * that flips `isOpen` on, before any child layout effect (Headless UI's
+   * focus trap) can move focus. `document.activeElement` is the trigger.
+   */
+  const restoreFocusRef = useRef<HTMLElement | null>(null);
+  // Starts false so a dialog whose component mounts already open still
+  // captures its trigger on the first render.
+  const wasOpenRef = useRef(false);
+  if (isOpen !== wasOpenRef.current) {
+    wasOpenRef.current = isOpen;
+    if (isOpen) {
+      const active = document.activeElement;
+      restoreFocusRef.current =
+        active instanceof HTMLElement && active !== document.body ? active : null;
+    }
+  }
+
+  /**
+   * Headless UI's own `initialFocus` runs again whenever the dialog becomes
+   * the top layer (a nested dialog closing does exactly that), which is how a
+   * nested fullscreen viewer sent focus to the editor's "Node name" field.
+   * Focusing it ourselves, once per open, keeps the first focus and leaves the
+   * later top-layer change to the restore below.
+   */
+  useEffect(() => {
+    if (!isOpen || !initialFocus) return;
+    const frame = requestAnimationFrame(() => {
+      initialFocus.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isOpen, initialFocus]);
+
+  useEffect(() => {
+    if (isOpen) return;
+    const target = restoreFocusRef.current;
+    restoreFocusRef.current = null;
+    if (!target || !target.isConnected) return;
+    const timer = window.setTimeout(() => {
+      if (target.isConnected) target.focus({ preventScroll: true });
+    }, FOCUS_RETURN_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [isOpen]);
+
   return (
     <Transition appear show={isOpen} as={Fragment}>
       <Dialog
         as="div"
         className="relative z-50"
         onClose={onClose}
-        {...(initialFocus && { initialFocus })}
       >
         <Backdrop />
 

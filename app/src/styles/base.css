@@ -209,6 +209,13 @@
      matrix can keep one class string for both themes. */
   --aw-node-wash: 6%;
 
+  /* Frame wash: how much of the user's frame tint tints its interior. A
+     dark-family canvas has only a step between the sunken ground and the
+     raised slab, so a 5% tint can lift the ground to the slab's own value and
+     the nodes inside read as outlines (N1). OLED and the Catppuccin themes
+     lower this; light and the neutral dark keep 5%. */
+  --aw-group-wash: 5%;
+
   /* Node elevation — a lit edge, not a lift. The slab sits on the canvas, so by
      the Binary Elevation Rule it casts no float shadow: a hairline ring plus a
      1px contact shadow. The ring is an *outer* ring because the transparent
@@ -463,6 +470,11 @@
 
   --aw-branch-edge: #a78bfa;
   --aw-branch-label: #e9d5ff;
+
+  /* The canvas is true black and the slab #090909: a 5% tint wash lightened
+     the frame's interior past the slab. 2% keeps the tint (the border carries
+     the colour) while leaving the slab above its own frame's ground. */
+  --aw-group-wash: 2%;
 }
 
 /* Mono: the same neutral ink throughout, accent #f1f1f3. Selection ink
@@ -558,6 +570,11 @@
 
   --aw-branch-edge: #b4befe;
   --aw-branch-label: #e2d6fb;
+
+  /* Mantle is one short step above crust, so a 5% tint over crust reached the
+     slab's own value. 2% keeps the frame's tint without flattening its
+     members (N1). */
+  --aw-group-wash: 2%;
 }
 
 /* Catppuccin Macchiato. Accent lifted #c6a0f6 → #cdacf7 (+2.6%); error lifted
@@ -606,6 +623,9 @@
 
   --aw-branch-edge: #b7bdf8;
   --aw-branch-label: #d9dcfa;
+
+  /* See Frappé: 5% reached the slab, 2% keeps the gap (N1). */
+  --aw-group-wash: 2%;
 }
 
 /* Catppuccin Mocha. Every spec value passes as written; the accent stays
@@ -652,6 +672,9 @@
 
   --aw-branch-edge: #b4befe;
   --aw-branch-label: #d9d6f8;
+
+  /* See Frappé: 5% reached the slab, 2% keeps the gap (N1). */
+  --aw-group-wash: 2%;
 }
 
 /* Every interface theme keeps `data-theme="apiweave-dark"`, so daisyUI's own
