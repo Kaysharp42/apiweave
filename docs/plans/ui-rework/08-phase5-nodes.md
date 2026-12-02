@@ -1449,6 +1449,27 @@ e2e specs in the row cover the rest.
     (including the `ScrollableNodeTextArea` follow-up, now done).
 - §8 steps 4–5 (orchestrator + owner).
 
+### 9.6b Slice Y candidates (from the wave-1 reviews)
+
+Collected for the fix batch after the owner's review; each needs a fix or
+an explicit "leave it".
+
+- `RunFollowPill.tsx:22`: `hover:bg-surface-overlay` equals the float in
+  dark themes, so hover does nothing; `surface-hover` is translucent over
+  the canvas — layer the hover tint over the float instead.
+- Selected edges have no style of their own (`CustomEdge` ignores
+  `selected`; no `.react-flow__edge.selected` rule) — predates Phase 5.
+- The edge delete key reveals only when the pointer is over the key's own
+  spot at the midpoint, not anywhere along the edge — predates Phase 5.
+- `index.css:~566` comment still says Slice F trims the minimap's inline
+  style (done); `WorkflowCanvas.tsx` `darkModeRef` is written, never read.
+- `--aw-status-running` resolves to the dark amber `rgb(250,204,21)` in
+  Catppuccin Mocha too — check it is the intended per-theme value.
+- Rest line: §4 asks for the first word in mono ink weight 500; the rest
+  line uses secondary ink without weight 500.
+- Note: the title sits ~20px right of the body text (after the glyph); the
+  dashed edge is faint in dark-family themes (matches the spec's alpha).
+
 ### 9.7 Risks that remain
 
 - **Shared worktree, parallel wave.** Six agents edit and run `npm test` /
