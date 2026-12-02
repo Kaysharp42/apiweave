@@ -79,8 +79,7 @@ const ALLOWED_INK = new Set([
 
 /**
  * The remaining real uses, as whole matched substrings. A new entry needs a
- * reason next to it. These two files stay pending until Slice B and Slice C
- * land; the lists are already in their post-sweep shape.
+ * reason next to it. The lists are in their post-sweep shape.
  */
 const LEGITIMATE: Record<string, string[]> = {
   // The invalid field's error edge and its error focus ring: a field's
@@ -97,9 +96,9 @@ const LEGITIMATE: Record<string, string[]> = {
 };
 
 /**
- * Wave-1 files still wearing the old kind hues. Each slice removes its own
- * entries, and the second assertion below fails once a file no longer needs
- * its exemption.
+ * Files still wearing the old kind hues, empty since the last wave-1 slice.
+ * The mechanism stays so the next sweep can stage a file, but the assertion
+ * below keeps it from silently growing back into a place to hide violations.
  */
 const PENDING: Record<string, true> = {};
 
@@ -116,6 +115,12 @@ function violations(path: string): string[] {
 describe("node layer stays quiet at rest", () => {
   it("finds the node sources to scan", () => {
     expect(FILES.length).toBeGreaterThan(20);
+  });
+
+  it("has no pending files left", () => {
+    // Wave 1 is done: nothing may be excused from the guard. A file that comes
+    // back here is a regression the scan should be failing on, not hiding.
+    expect(Object.keys(PENDING)).toEqual([]);
   });
 
   it("keeps kind and status hues off every non-pending file", () => {

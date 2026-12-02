@@ -6,8 +6,9 @@ import type { NodeHandleProps } from "../../../types/NodeHandleProps";
  * A connection socket — the plug an edge visibly lands in.
  *
  * At rest this reads as a socket, not a button: an 8px neutral dot, no ring.
- * The selection ink means "you can touch this", so it appears on node hover
- * and while a connection is being dragged — not permanently (DESIGN.md §7).
+ * The selection ink means "you can touch this", so it appears while the
+ * pointer is on the node and while a connection is being dragged — not
+ * permanently (DESIGN.md §7).
  *
  * **The element is 8px, and that is deliberate.** ReactFlow derives an edge's
  * attachment point from this box's *outer face*, not its centre, so the box is

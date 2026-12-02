@@ -73,7 +73,7 @@ Later decisions (answered by the owner on 2026-12-01):
 | 2 | Core primitives (~25 components) + 13px type scale | ✅ done |
 | 3 | Shell: 248/68 sidebar, no top bar, floating status bar, toasts, ASCII field | ✅ done (manual window testing on the three OSes outstanding) |
 | 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ✅ done (manual window testing still outstanding) |
-| 5 | Node layer materials (owner: yes) | ⏭ **next** |
+| 5 | Node layer materials (owner: yes) | ✅ done (owner sign-off on the evidence and the Y fix batch, brief §9.6b, outstanding) |
 | W1–W3 | Website rework | ☐ |
 | V | Video + stills rework | ☐ (app Phases 2–3 are done, so it can start; the default theme stays `system`, so footage can pick either light or dark) |
 
@@ -214,6 +214,71 @@ The brief is [`07-phase4-pages.md`](ui-rework/07-phase4-pages.md).
   `canvas-undo` and `desktop-smoke`. Verified: `npm test`,
   `npm run typecheck`, `npm run lint`, `npm run build:app` (all green), and the
   full Playwright suite.
+
+### What Phase 5 changed
+
+Commits `4a3d2bf5` … `b8c3fdfe`, then this slice's spec and docs. The brief is
+[`08-phase5-nodes.md`](ui-rework/08-phase5-nodes.md).
+
+- **0 — foundation** (`4a3d2bf5`). Node tokens: the lit slab (ring plus a 1–2px
+  contact shadow instead of a blurred drop), the node radius family on the
+  chrome steps (14/6/6/3), `--aw-node-wash` (6% light, 0% dark) and
+  `--aw-edge-idle` (3:1 on the sunken ground), and a full-strength selection
+  ring. The canvas CSS block: one transparent wrapper reset for every node type
+  (the square dark plates are gone), the dark `.react-flow` ground override
+  deleted, an edge baseline, the scoped keyboard-focus outline, the socket-label
+  reveal, and floats for Controls and the minimap frame. `BaseNode` loses the
+  kind cap, the tinted tile and the idle glyph, gains `invalid`, and reveals ⋯
+  on hover/focus/selection; `NodeRunStrip` gains figures and the rest-line
+  fallback; node fields become wells; `ScrollableNodeTextArea` gets a
+  keyboard-only ring; `OpenNodeEditorButton` gets `button`/`frame` appearances;
+  new `NodeChip`, `SocketLabel` and `NodeHandle` `label`. New guards:
+  `node-rest-quiet` (with a pending list) and `node-perf-budget`.
+- **0b — review fixes** (`d1365c5c`). ⋯ fades on its own wrapper so it never
+  fights the button's own transition; socket labels open inward from either
+  edge; finished run lines lead with the rest line and figures.
+- **A — HTTP** (`da25ee97`). The method is a word, not a hue; the status line
+  leads with its figure; branches/attempts/headers/extractors are neutral
+  `NodeChip`s; method select, URL and key-value fields are wells; the response
+  body reads in a well. The schema-warning trigger is a warning chip and its
+  popover is the float material, portalled out of the clipping slab.
+  `ExtractorForm`, `FileUploadSection` and `BeautifyButton` move to atoms/field
+  classes in the modal too.
+- **B — assertion** (`1b0dc156`). Neutral at rest; the `1/2` / `2/2` chip only
+  appears after a run (an owner follow-up changes a failed chip to `N failed`
+  in Slice Y); Pass/Fail sockets are named through `NodeHandle`; `invalid` is
+  the error border plus a line, not a ring that fights selection; rows sit on
+  wells; the help box is quiet prose; `AssertionEditor` is swept.
+- **C — flow nodes** (`355252d6`). Start/End in neutral wells, Delay figures
+  first, Merge loses the fake `<select>` for a static strategy row, Call
+  workflow maps on wells with outcome glyphs only where they mean something;
+  the unused `nodes/index.ts` barrel is deleted.
+- **D — browser + streams** (`b0479c18`). Neutral chips, "needs secret" as a
+  warning tone, the screenshot in a well with `appearance="frame"`, neutral
+  gRPC/SSE/WS chips, and both stream outputs labelled — `ready` on the main
+  socket, `complete` on the second.
+- **E — note, frame, failure** (`6249f608`). The note is a flat dashed plate
+  with bare wells (`TextArea variant="bare"`) and no eyebrow; frames keep their
+  six user tints with a neutral key pill, well swatches and selection-ink
+  resizer; the failure tile is on node materials with a secondary Retry.
+- **F — edges, fixtures, minimap** (`6ca83cc5`). Idle edges use
+  `--aw-edge-idle`; the delete chip is a round key; the toolbar, run-follow
+  pill, add-node stack and palette popover are floats and the "+" is secondary;
+  the minimap paints through inline `style.fill` (state only) and the
+  `maskColor` prop is gone.
+- **V — baselines and docs** (this slice). `node-canvas-visual` gains an
+  `AW_EVIDENCE_DIR` override, three themes (light, dark, Catppuccin Mocha), a
+  second fixture with every kind the checkout graph lacks, and computed-style
+  pins for the Phase 5 bugs. `node-rest-quiet` asserts its pending list is
+  empty. `DESIGN.md`, `DESIGN_SYSTEM.md` and this file record the rules.
+- **Socket labels** reveal on socket hover or focus, not node hover (owner,
+  2026-12-02): on node hover the inward plates covered a narrow node's type
+  chip and rest line. Landing in V.
+- **Deferred after Phase 5:** nothing sets `data.assertionStats` (searched
+  `src`, `core`, `shared`, `electron`; since `7516d56f`), so the assertion
+  outcome chip, per-row Passed/Failed and the "N passed / N failed" line never
+  appear in a real run. Wire the run's assertion results to the node
+  (core/runner + run polling), with tests; its own commit and review.
 
 ## 5. Invariants & hazards (do not break)
 
@@ -386,12 +451,35 @@ Open follow-ups after Phase 4:
       section (theme out of Canvas, which renames a route), a theme gallery, a
       docked run inspector, and whether the right panel's Settings tab should
       exist once workflow-level settings have a home.
-- [ ] **`ScrollableNodeTextArea` draws no focus ring** (unconditional
-      `outline-hidden`); fix with the Phase 5 node restyle.
+- [x] **`ScrollableNodeTextArea` draws no focus ring** (unconditional
+      `outline-hidden`); fixed in Phase 5 Slice 0 (`4a3d2bf5`): a
+      keyboard-only ring on its well.
 
-### Phase 5 — node layer (owner decided: yes)
+### Phase 5 — node layer ✅ (owner sign-off outstanding)
 
-OpenMouse materials on the nodes themselves (wells, lit slabs, DM Sans figures). Own visual baselines; `DESIGN.md` §7 governs.
+Done in the commits listed under "What Phase 5 changed" in §4; the brief is
+[`08-phase5-nodes.md`](ui-rework/08-phase5-nodes.md). OpenMouse materials on
+the nodes themselves (wells, lit slabs, DM Sans figures). Own visual baselines;
+`DESIGN.md` §7 governs.
+
+- [x] Slice 0: tokens, canvas CSS, `BaseNode`/`NodeRunStrip`/field wells,
+      `NodeChip`, `SocketLabel`, `NodeHandle` labels, `OpenNodeEditorButton`
+      appearances, guards.
+- [x] Slice 0b: the review fixes from the foundation (⋯ wrapper, label side,
+      rest-line fallback and figures).
+- [x] A: HTTP node (+ `ExtractorForm`, `FileUploadSection`, `BeautifyButton`).
+- [x] B: Assertion node (+ `AssertionEditor`, named Pass/Fail sockets).
+- [x] C: Start/End, Delay, Merge, Call workflow; unused `nodes/index.ts` gone.
+- [x] D: Browser (+ `BrowserScreenshot`), gRPC, SSE, WebSocket, both stream
+      socket labels.
+- [x] E: Note, frame, failure tile.
+- [x] F: Edges, toolbar, run-follow pill, add-node stack, empty hint, minimap.
+- [x] V: spec extended (three themes, second fixture, computed-style
+      assertions); pending list empty; docs.
+- [x] `dark:` in `components/nodes/` + `components/atoms/flow/` +
+      `CustomEdge.tsx`: 112 → 0.
+- [ ] V: review sheets and **owner sign-off on the frames**.
+- [ ] Y: the review leftovers collected in `08-phase5-nodes.md` §9.6b.
 
 ### Website (W1–W3)
 

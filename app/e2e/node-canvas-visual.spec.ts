@@ -1,32 +1,45 @@
+import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { DESKTOP_WORKSPACE } from "./fixtures/desktop";
 
 /**
  * Visual and behavioural QA for the node layer ("The Living Run", DESIGN.md §7).
  *
- * Seeds an eight-node graph over the desktop IPC mock, drives a fake run
- * through `onRunProgress`, and captures the canvas in each state into
- * `.omo/evidence/node-redesign/after/` — the same filenames as the `before/`
- * set, so the two directories diff frame for frame.
+ * Seeds two graphs over the desktop IPC mock: the eight-node checkout graph
+ * that has carried the evidence set since before Phase 5, and a second graph
+ * with every node kind that one lacks (gRPC streaming, SSE, WebSocket, browser,
+ * call workflow, a frame and a note). It drives a fake run through
+ * `onRunProgress` and captures the canvas in each state.
+ *
+ * Evidence lands in `.omo/evidence/node-redesign/after/` by default so the
+ * frames sit beside the `before/` set; `AW_EVIDENCE_DIR` overrides the folder
+ * (Slice V uses it so a verification run does not overwrite the committed
+ * evidence).
  *
  * The assertions here are the ones a screenshot cannot make: that an idle node
  * carries no glow layer, that a failed node keeps its glow after the run ends
- * while a successful one does not, and that edge deletion is reachable from the
- * keyboard.
+ * while a successful one does not, that edge deletion is reachable from the
+ * keyboard — and the computed-style checks that stop the Phase 5 canvas bugs
+ * coming back: minimap paint, idle edge stroke, method hue at rest, socket
+ * labels, transparent node wrappers and the sunken canvas ground.
  *
  * Playwright's bundled Chromium may not be installed locally. Either run
  * `npx playwright install chromium`, or point the run at an installed browser:
  * `PW_CHANNEL=msedge npx playwright test node-canvas-visual`.
  */
 
-const WORKFLOW_ID = "wf-node-canvas-visual";
+const EVIDENCE =
+  process.env.AW_EVIDENCE_DIR ?? "../.omo/evidence/node-redesign/after";
+mkdirSync(EVIDENCE, { recursive: true });
 
-/**
- * Repo-root evidence directory, so `after/` sits beside the `before/` and
- * `reference/` sets it is meant to be diffed against. Playwright runs with
- * `app/` as its cwd.
- */
-const EVIDENCE = "../.omo/evidence/node-redesign/after";
+const WORKFLOW_ID = "wf-node-canvas-visual";
+const KINDS_WORKFLOW_ID = "wf-node-canvas-kinds";
+const SWAGGER_WORKFLOW_ID = "wf-node-canvas-swagger";
+
+type CanvasTheme = "light" | "dark" | "catppuccin-mocha";
+
+/** Owner decision (brief §10 Q14): Mocha covers the interface-theme path. */
+const THEMES: readonly CanvasTheme[] = ["light", "dark", "catppuccin-mocha"];
 
 const httpConfig = (method: string, url: string) => ({
   method,
@@ -103,8 +116,198 @@ const WORKFLOW = {
     { edgeId: "e8", source: "merge-1", target: "end-1", sourceHandle: null, targetHandle: null },
   ],
   variables: {},
+  // A complete Workflow: the Run button saves first, and the mock echoes this
+  // object back from `workflows.update`. Without `rev` the echo fails
+  // `WorkflowSchema` and a "Failed to save workflow" toast lands in the frames.
+  tags: [],
+  nodeTemplates: [],
   selectedEnvironmentId: null,
+  rev: 0,
+  createdAt: "2026-07-20T00:00:00.000Z",
+  updatedAt: "2026-07-20T00:00:00.000Z",
 } as const;
+
+/**
+ * Every kind the checkout graph lacks, plus start/end so the branches land
+ * somewhere. The browser step sits inside a frame to show a member moving with
+ * its label; the note stands alone.
+ */
+const KINDS_WORKFLOW = {
+  workflowId: KINDS_WORKFLOW_ID,
+  workspaceId: DESKTOP_WORKSPACE.workspaceId,
+  name: "Streaming checkout",
+  description: "Every node kind the checkout graph lacks",
+  nodes: [
+    { nodeId: "start-2", type: "start", label: "Start", position: { x: 0, y: 280 }, config: {} },
+    {
+      nodeId: "grpc-stream",
+      type: "grpc",
+      label: "Watch orders",
+      position: { x: 200, y: 160 },
+      config: {
+        callType: "server-streaming",
+        target: "orders.shop.dev:443",
+        tls: true,
+        service: "shop.Orders",
+        method: "Watch",
+        schemaSource: "reflection",
+      },
+    },
+    {
+      nodeId: "sse-feed",
+      type: "sse",
+      label: "Price feed",
+      position: { x: 200, y: 430 },
+      config: {
+        url: "https://api.shop.dev/events",
+        eventType: "price",
+        maxEvents: 3,
+        timeout: 30,
+      },
+    },
+    {
+      nodeId: "ws-feed",
+      type: "websocket",
+      label: "Inventory socket",
+      position: { x: 200, y: 690 },
+      config: {
+        url: "wss://api.shop.dev/feed",
+        maxMessages: 5,
+        timeout: 30,
+      },
+    },
+    {
+      nodeId: "frame-browser",
+      type: "group",
+      label: "Checkout page",
+      position: { x: 470, y: 80 },
+      config: { width: 380, height: 320, color: "blue" },
+    },
+    {
+      nodeId: "browser-checkout",
+      type: "browser",
+      label: "Open checkout",
+      position: { x: 60, y: 90 },
+      parentId: "frame-browser",
+      config: { action: "navigate", url: "https://shop.dev/checkout" },
+    },
+    {
+      nodeId: "call-orders",
+      type: "workflow",
+      label: "Load order summary",
+      position: { x: 500, y: 470 },
+      config: {
+        targetWorkflowId: "wf-order-service",
+        targetWorkflowName: "Order service",
+        inputMapping: {},
+        outputMapping: {},
+      },
+    },
+    {
+      nodeId: "note-kinds",
+      type: "note",
+      label: "Streaming",
+      position: { x: 540, y: 680 },
+      config: { content: "Price events and socket messages feed the order watcher." },
+    },
+    { nodeId: "end-2", type: "end", label: "End", position: { x: 880, y: 470 }, config: {} },
+  ],
+  edges: [
+    { edgeId: "k1", source: "start-2", target: "grpc-stream", sourceHandle: null, targetHandle: null },
+    { edgeId: "k2", source: "grpc-stream", target: "browser-checkout", sourceHandle: "ready", targetHandle: null },
+    { edgeId: "k3", source: "grpc-stream", target: "call-orders", sourceHandle: "complete", targetHandle: null },
+    { edgeId: "k4", source: "browser-checkout", target: "end-2", sourceHandle: null, targetHandle: null },
+    { edgeId: "k5", source: "call-orders", target: "end-2", sourceHandle: null, targetHandle: null },
+    { edgeId: "k6", source: "sse-feed", target: "end-2", sourceHandle: "ready", targetHandle: null },
+    { edgeId: "k7", source: "ws-feed", target: "end-2", sourceHandle: "complete", targetHandle: null },
+  ],
+  variables: {},
+  tags: [],
+  nodeTemplates: [],
+  selectedEnvironmentId: null,
+  rev: 0,
+  createdAt: "2026-07-20T00:00:00.000Z",
+  updatedAt: "2026-07-20T00:00:00.000Z",
+} as const;
+
+/**
+ * One OpenAPI-imported request whose spec has since drifted. The environment
+ * points at a Swagger URL; the mock import returns an operation at a new path,
+ * which is what makes `useSwaggerRefresh` put a warning on the node — and the
+ * warning chip is the only way to open the schema popover.
+ */
+const SWAGGER_WORKFLOW = {
+  workflowId: SWAGGER_WORKFLOW_ID,
+  workspaceId: DESKTOP_WORKSPACE.workspaceId,
+  name: "Swagger drift",
+  description: "Schema warning evidence graph",
+  nodes: [
+    { nodeId: "start-3", type: "start", label: "Start", position: { x: 0, y: 180 }, config: {} },
+    {
+      nodeId: "openapi-login",
+      type: "http-request",
+      label: "Login",
+      position: { x: 240, y: 160 },
+      config: {
+        ...httpConfig("POST", "https://api.shop.dev/auth/login"),
+        openapiMeta: {
+          source: "openapi",
+          definitionScope: "",
+          definitionName: "Shop API",
+          method: "POST",
+          path: "/auth/login",
+          fingerprint: "fp-old",
+          operationId: "login",
+        },
+      },
+    },
+    { nodeId: "end-3", type: "end", label: "End", position: { x: 560, y: 180 }, config: {} },
+  ],
+  edges: [
+    { edgeId: "s1", source: "start-3", target: "openapi-login", sourceHandle: null, targetHandle: null },
+    { edgeId: "s2", source: "openapi-login", target: "end-3", sourceHandle: null, targetHandle: null },
+  ],
+  variables: {},
+  tags: [],
+  nodeTemplates: [],
+  selectedEnvironmentId: "env-swagger",
+  rev: 0,
+  createdAt: "2026-07-20T00:00:00.000Z",
+  updatedAt: "2026-07-20T00:00:00.000Z",
+} as const;
+
+const SWAGGER_ENVIRONMENT = {
+  environmentId: "env-swagger",
+  name: "Staging",
+  swaggerDocUrl: "https://shop.dev/openapi.json",
+  variables: {},
+  scopeType: "workspace",
+  scopeId: DESKTOP_WORKSPACE.workspaceId,
+  isDefault: true,
+  allowedWorkspaceIds: [],
+  createdAt: "2026-07-20T00:00:00.000Z",
+  updatedAt: "2026-07-20T00:00:00.000Z",
+} as const;
+
+/** The refreshed spec moved the operation, leaving `/auth/login` unmatched. */
+const SWAGGER_NODES = [
+  {
+    label: "Login",
+    config: {
+      method: "POST",
+      url: "https://api.shop.dev/v2/auth/login",
+      openapiMeta: {
+        source: "openapi",
+        definitionScope: "",
+        definitionName: "Shop API",
+        method: "POST",
+        path: "/v2/auth/login",
+        fingerprint: "fp-new",
+        operationId: "loginV2",
+      },
+    },
+  },
+] as const;
 
 interface RunEvent {
   kind: string;
@@ -114,21 +317,39 @@ interface RunEvent {
   error?: string;
 }
 
+interface WorkflowFixture {
+  readonly workflow: { readonly name: string; readonly workflowId: string };
+  readonly entry: string;
+}
+
 declare global {
   interface Window {
     __EMIT_RUN__?: (event: RunEvent) => void;
   }
 }
 
+interface IpcOptions {
+  readonly workflow: unknown;
+  readonly theme: CanvasTheme;
+  readonly environments?: readonly unknown[];
+  readonly swaggerNodes?: readonly unknown[];
+}
+
 /** The desktop IPC mock, plus a run stream the test can drive by hand. */
 async function installRunnableIpc(
   page: Page,
-  options: { dark: boolean },
+  options: IpcOptions,
 ): Promise<void> {
   await page.addInitScript(
-    ({ workflow, workspace, dark }) => {
-      localStorage.setItem("apiweave:v1:themePreference", dark ? "dark" : "light");
-      localStorage.setItem("themePreference", dark ? "dark" : "light");
+    ({ workflow, workspace, theme, environments, swaggerNodes }) => {
+      localStorage.setItem("apiweave:v1:themePreference", theme);
+      localStorage.setItem("themePreference", theme);
+      // The evidence set is shot with the minimap on: it is where the run
+      // colours have to show (finding 12).
+      localStorage.setItem(
+        "apiweave:v1:canvasPrefs",
+        JSON.stringify({ state: { minimapVisible: true }, version: 0 }),
+      );
 
       const listeners: ((event: unknown) => void)[] = [];
       const ok = (data: unknown) => ({ ok: true as const, data });
@@ -141,14 +362,17 @@ async function installRunnableIpc(
         "workflows.list": () => ok({ items: [workflow], total: 1 }),
         "workflows.get": () => ok(workflow),
         "workflows.update": () => ok(workflow),
+        "workflows.importOpenapiUrl": () =>
+          ok({ nodes: swaggerNodes, stats: {} }),
         "runs.checkInputs": () =>
-          ok({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId, workflowName: workflow.name, environment: null, missing: [] }),
+          ok({ workspaceId: workspace.workspaceId, workflowId: (workflow as { workflowId: string }).workflowId, workflowName: (workflow as { name: string }).name, environment: null, missing: [] }),
         "runs.create": () => ok({ runId: "run-evidence-1" }),
         "runs.get": () =>
           ok({ runId: "run-evidence-1", nodeStatuses: {}, results: [] }),
         "runs.getLatest": () => ok(null),
         "runs.getLatestFailed": () => ok(null),
         "secrets.list": () => ok([]),
+        "environments.list": () => ok({ items: environments, total: environments.length }),
       };
 
       window.__APIWEAVE_IPC__ = {
@@ -172,18 +396,25 @@ async function installRunnableIpc(
         for (const callback of [...listeners]) callback(event);
       };
     },
-    { workflow: WORKFLOW, workspace: DESKTOP_WORKSPACE, dark: options.dark },
+    {
+      workflow: options.workflow,
+      workspace: DESKTOP_WORKSPACE,
+      theme: options.theme,
+      environments: options.environments ?? [],
+      swaggerNodes: options.swaggerNodes ?? [],
+    },
   );
 }
 
-async function openCanvas(page: Page): Promise<void> {
-  await page.goto(`/#/${DESKTOP_WORKSPACE.slug}/workflows/${WORKFLOW_ID}`, {
-    waitUntil: "domcontentloaded",
-  });
+async function openCanvas(page: Page, fixture: WorkflowFixture): Promise<void> {
+  await page.goto(
+    `/#/${DESKTOP_WORKSPACE.slug}/workflows/${fixture.workflow.workflowId}`,
+    { waitUntil: "domcontentloaded" },
+  );
 
   // The route alone does not mount the canvas — the workflow has to be opened
   // from the sidebar list, which is what seeds WorkflowContext.
-  const entry = page.getByRole("button", { name: /Checkout API regression/ }).first();
+  const entry = page.getByRole("button", { name: new RegExp(fixture.entry) }).first();
   await entry.waitFor({ state: "visible", timeout: 30_000 });
   await entry.click();
 
@@ -195,6 +426,21 @@ async function openCanvas(page: Page): Promise<void> {
   if (await collapse.count()) await collapse.click().catch(() => undefined);
   await fitView(page);
 }
+
+const CHECKOUT_FIXTURE: WorkflowFixture = {
+  workflow: WORKFLOW,
+  entry: "Checkout API regression",
+};
+
+const KINDS_FIXTURE: WorkflowFixture = {
+  workflow: KINDS_WORKFLOW,
+  entry: "Streaming checkout",
+};
+
+const SWAGGER_FIXTURE: WorkflowFixture = {
+  workflow: SWAGGER_WORKFLOW,
+  entry: "Swagger drift",
+};
 
 async function fitView(page: Page): Promise<void> {
   const fit = page.locator(".react-flow__controls-fitview").first();
@@ -231,14 +477,163 @@ const MID_RUN: RunEvent[] = [
   { kind: "node.status", nodeId: "backoff", status: "passed" },
 ];
 
-for (const theme of ["dark", "light"] as const) {
-  test.describe(`node canvas — ${theme}`, () => {
-    test.beforeEach(async ({ page }) => {
-      await installRunnableIpc(page, { dark: theme === "dark" });
-    });
+const KINDS_MID_RUN: RunEvent[] = [
+  { kind: "node.status", nodeId: "grpc-stream", status: "passed" },
+  { kind: "node.status", nodeId: "sse-feed", status: "running" },
+  {
+    kind: "node.status",
+    nodeId: "ws-feed",
+    status: "failed",
+    error: "socket closed",
+  },
+  { kind: "node.status", nodeId: "browser-checkout", status: "passed" },
+  { kind: "node.status", nodeId: "call-orders", status: "passed" },
+];
 
+/**
+ * Runs a computed-style sweep. Token probes are appended to the page so the
+ * cascade resolves them exactly as the canvas does — a hard-coded expectation
+ * here would pass in one theme and lie in the other six.
+ */
+async function canvasComputed(page: Page): Promise<{
+  nodeBackgrounds: string[];
+  edgeStroke: string;
+  idleEdge: string;
+  flowBackground: string;
+  groundBackground: string;
+  sunken: string;
+  runningAnimations: string[];
+  methodHueUses: string[];
+  minimap: {
+    count: number;
+    inlineStyles: number;
+    greyFill: number;
+    fills: string[];
+  };
+  error: string;
+}> {
+  return page.evaluate(() => {
+    const resolveToken = (token: string): string => {
+      const probe = document.createElement("span");
+      probe.style.color = `var(${token})`;
+      document.body.appendChild(probe);
+      const value = getComputedStyle(probe).color;
+      probe.remove();
+      return value;
+    };
+
+    const flow = document.querySelector<HTMLElement>(".react-flow");
+    const ground =
+      flow?.closest<HTMLElement>(".bg-surface-sunken") ??
+      flow?.parentElement ??
+      null;
+    const sunken = resolveToken("--aw-surface-sunken");
+    const error = resolveToken("--aw-status-error");
+    const idleEdge = resolveToken("--aw-edge-idle");
+
+    const nodeBackgrounds = [
+      ...document.querySelectorAll<HTMLElement>(".react-flow__node"),
+    ].map((node) => getComputedStyle(node).backgroundColor);
+
+    const edge = document.querySelector<SVGPathElement>(
+      '.react-flow__edge[data-id="e5"] .react-flow__edge-path',
+    );
+
+    const runningAnimations = document
+      .getAnimations()
+      .filter(
+        (animation) =>
+          animation.playState === "running" &&
+          animation.effect instanceof KeyframeEffect &&
+          animation.effect.target instanceof Element &&
+          flow?.contains(animation.effect.target),
+      )
+      .map((animation) => {
+        const effect = animation.effect as KeyframeEffect | null;
+        return effect?.target?.className?.toString?.() ?? "unknown";
+      });
+
+    // No method hue at rest (brief §1.3 finding 1, owner Q1 option A). Resolve
+    // every method token, then look for it in the painted properties of each
+    // HTTP node. A class-name check is added too: it names the utility that
+    // caused a regression instead of only its colour.
+    const methodTokens = [
+      "--aw-method-get",
+      "--aw-method-post",
+      "--aw-method-put",
+      "--aw-method-delete",
+      "--aw-method-patch",
+      "--aw-method-options",
+      "--aw-method-head",
+    ];
+    const methodColours = new Set(methodTokens.map(resolveToken));
+    const methodHueUses: string[] = [];
+    const paintedProperties = [
+      "color",
+      "backgroundColor",
+      "borderTopColor",
+      "borderRightColor",
+      "borderBottomColor",
+      "borderLeftColor",
+      "outlineColor",
+      "fill",
+      "stroke",
+      "textDecorationColor",
+      "caretColor",
+    ] as const;
+
+    for (const id of ["login", "cart", "retry-cart"]) {
+      const node = document.querySelector<HTMLElement>(
+        `.react-flow__node[data-id="${id}"]`,
+      );
+      if (!node) {
+        methodHueUses.push(`${id}: missing`);
+        continue;
+      }
+      for (const element of [node, ...node.querySelectorAll<HTMLElement>("*")]) {
+        const className = element.getAttribute("class") ?? "";
+        if (/(?:^|\s)(?:text|bg|border|ring|fill|stroke|outline)-method-/.test(className)) {
+          methodHueUses.push(`${id}: ${className}`);
+        }
+        const style = getComputedStyle(element);
+        for (const property of paintedProperties) {
+          if (methodColours.has(style[property])) {
+            methodHueUses.push(`${id}: ${property} ${style[property]}`);
+          }
+        }
+      }
+    }
+
+    const minimapRects = [
+      ...document.querySelectorAll<SVGRectElement>(".react-flow__minimap-node"),
+    ];
+    const fills = minimapRects.map((rect) => getComputedStyle(rect).fill);
+
+    return {
+      nodeBackgrounds,
+      edgeStroke: edge ? getComputedStyle(edge).stroke : "",
+      idleEdge,
+      flowBackground: flow ? getComputedStyle(flow).backgroundColor : "",
+      groundBackground: ground ? getComputedStyle(ground).backgroundColor : "",
+      sunken,
+      runningAnimations,
+      methodHueUses,
+      minimap: {
+        count: minimapRects.length,
+        inlineStyles: minimapRects.filter((rect) => rect.style.fill !== "").length,
+        greyFill: fills.filter((fill) => fill === "rgb(226, 226, 226)").length,
+        fills,
+      },
+      error,
+    };
+  });
+}
+
+for (const theme of THEMES) {
+  test.describe(`node canvas — ${theme}`, () => {
     test(`captures every node state (${theme})`, async ({ page }) => {
-      await openCanvas(page);
+      await installRunnableIpc(page, { workflow: WORKFLOW, theme });
+      await openCanvas(page, CHECKOUT_FIXTURE);
 
       // ── Idle ────────────────────────────────────────────────────────────
       await page.screenshot({
@@ -250,11 +645,106 @@ for (const theme of ["dark", "light"] as const) {
       // much as the aesthetic one — glow cost is bounded by run concurrency.
       await expect(page.locator("[data-node-glow]")).toHaveCount(0);
 
-      // ── Selected ────────────────────────────────────────────────────────
+      const idle = await canvasComputed(page);
+
+      // Every wrapper paints nothing (finding 14). Before Phase 5 the dark
+      // themes put a square `--aw-surface-raised` plate behind six node types.
+      for (const background of idle.nodeBackgrounds) {
+        expect(background, "a node wrapper paints a background").toBe(
+          "rgba(0, 0, 0, 0)",
+        );
+      }
+
+      // The ReactFlow root is transparent; the canvas root paints sunken
+      // (finding 15). Before, a dark `.react-flow` rule painted the page colour
+      // over the root and hid the sunken ground.
+      expect(idle.flowBackground).toBe("rgba(0, 0, 0, 0)");
+      expect(idle.groundBackground).toBe(idle.sunken);
+
+      // The idle edge is a real stroke, not a transparent hairline (finding 11).
+      expect(idle.edgeStroke).not.toBe("none");
+      expect(idle.edgeStroke).not.toBe("rgba(0, 0, 0, 0)");
+      expect(idle.edgeStroke).toBe(idle.idleEdge);
+
+      // No method hue at rest on an HTTP node (finding 1).
+      expect(idle.methodHueUses, idle.methodHueUses.join("\n")).toEqual([]);
+
+      // Minimap colours are inline styles now, because a stylesheet rule beats
+      // an SVG presentation attribute (finding 12). Every rect must carry one,
+      // and none may fall back to ReactFlow's grey.
+      expect(idle.minimap.count).toBeGreaterThan(0);
+      expect(
+        idle.minimap.inlineStyles,
+        "a minimap rect has no inline fill",
+      ).toBe(idle.minimap.count);
+      expect(
+        idle.minimap.greyFill,
+        "a minimap rect still paints ReactFlow's grey",
+      ).toBe(0);
+
+      // Nothing loops on an idle canvas.
+      expect(
+        idle.runningAnimations,
+        `still animating: ${idle.runningAnimations.join(", ")}`,
+      ).toEqual([]);
+
+      // Socket labels belong to the socket, not the node (owner, 2026-12-02).
+      // Node hover reveals nothing; the socket itself reveals its name, and a
+      // focused handle does too. Handles are not natively focusable, so the
+      // focus case adds a tabindex before the keyboard focus, exactly the
+      // selector the stylesheet documents.
+      const assertionNode = page.locator(
+        '.react-flow__node[data-id="assert-token"]',
+      );
+      const passLabel = assertionNode
+        .locator(".aw-socket-label")
+        .filter({ hasText: "Pass" })
+        .first();
+      // SocketLabel is a direct child of the Handle element.
+      const passHandle = passLabel.locator("xpath=..");
+
+      await expect(passLabel).toHaveCSS("opacity", "0");
+      await assertionNode.hover();
+      // The label fades over --aw-dur-fast (180ms), so a retrying `toHaveCSS`
+      // would match "0" on its first poll before a wrong reveal had moved.
+      // Let any transition finish, then read the settled value once.
+      await page.waitForTimeout(400);
+      expect(
+        await passLabel.evaluate((element) => getComputedStyle(element).opacity),
+        "node hover must not reveal labels",
+      ).toBe("0");
+
+      await passHandle.hover();
+      await expect(passLabel, "socket hover must reveal the label").toHaveCSS(
+        "opacity",
+        "1",
+      );
+
+      await page.mouse.move(4, 4);
+      await passHandle.evaluate((element) =>
+        element.setAttribute("tabindex", "0"),
+      );
+      await page.keyboard.press("Tab");
+      await passHandle.focus();
+      await expect(passLabel, "socket focus must reveal the label").toHaveCSS(
+        "opacity",
+        "1",
+      );
+
+      // Keyboard focus on a node paints the scoped outline. ReactFlow's own
+      // stylesheet sets `outline: none` at a higher specificity than a plain
+      // `.react-flow__node:focus-visible`, so this pins the scoped selector
+      // (brief §2.5).
       const login = page
         .locator(".react-flow__node")
         .filter({ hasText: "Login" })
         .first();
+      await page.keyboard.press("Tab");
+      await login.evaluate((element) => (element as HTMLElement).focus());
+      await expect(login).toHaveCSS("outline-style", "solid");
+      await expect(login).toHaveCSS("outline-width", "2px");
+
+      // ── Selected ────────────────────────────────────────────────────────
       await login.getByText("Login", { exact: true }).click();
       await page.waitForTimeout(400);
       await shootCanvas(page, `current-canvas-selected-${theme}`);
@@ -292,6 +782,11 @@ for (const theme of ["dark", "light"] as const) {
       await expect(page.getByLabel("Node status: Error").first()).toBeVisible();
       await expect(page.getByLabel("Node status: Success").first()).toBeVisible();
 
+      // A failed node's minimap rect is the error colour (finding 12). Without
+      // the inline style every rect was `rgb(226, 226, 226)`.
+      const mixed = await canvasComputed(page);
+      expect(mixed.minimap.fills).toContain(mixed.error);
+
       // ── Close-up ────────────────────────────────────────────────────────
       const zoomIn = page.locator(".react-flow__controls-zoomin").first();
       for (let i = 0; i < 4; i++) {
@@ -301,18 +796,69 @@ for (const theme of ["dark", "light"] as const) {
       await page.waitForTimeout(600);
       await shootCanvas(page, `current-canvas-closeup-${theme}`);
     });
+
+    test(`captures every node kind (${theme})`, async ({ page }) => {
+      await installRunnableIpc(page, { workflow: KINDS_WORKFLOW, theme });
+      await openCanvas(page, KINDS_FIXTURE);
+
+      // ── Idle ────────────────────────────────────────────────────────────
+      await page.screenshot({
+        path: `${EVIDENCE}/current-kinds-full-idle-${theme}.png`,
+      });
+      await shootCanvas(page, `current-kinds-idle-${theme}`);
+
+      // Every kind renders: the seven the checkout graph lacks and the two
+      // ends. A missing renderer shows up as a boundary tile, not a class.
+      await expect(page.locator(".react-flow__node-grpc")).toHaveCount(1);
+      await expect(page.locator(".react-flow__node-sse")).toHaveCount(1);
+      await expect(page.locator(".react-flow__node-websocket")).toHaveCount(1);
+      await expect(page.locator(".react-flow__node-browser")).toHaveCount(1);
+      await expect(page.locator(".react-flow__node-workflow")).toHaveCount(1);
+      await expect(page.locator(".react-flow__node-group")).toHaveCount(1);
+      await expect(page.locator(".react-flow__node-note")).toHaveCount(1);
+
+      // ── Hover: the sockets are the only thing that changes at rest ──────
+      const grpcNode = page.locator('.react-flow__node[data-id="grpc-stream"]');
+      await grpcNode.hover();
+      await page.waitForTimeout(300);
+      await shootCanvas(page, `current-kinds-hover-${theme}`);
+
+      // ── Selected ────────────────────────────────────────────────────────
+      const callNode = page.locator('.react-flow__node[data-id="call-orders"]');
+      await callNode.getByText("Load order summary", { exact: true }).click();
+      await page.waitForTimeout(400);
+      await shootCanvas(page, `current-kinds-selected-${theme}`);
+
+      // ── Mixed ──────────────────────────────────────────────────────────
+      await fitView(page);
+      await page.getByRole("button", { name: "Run", exact: true }).click();
+      await page.waitForTimeout(400);
+      await emit(page, KINDS_MID_RUN);
+      await shootCanvas(page, `current-kinds-mixed-${theme}`);
+      await page.screenshot({
+        path: `${EVIDENCE}/current-kinds-full-mixed-${theme}.png`,
+      });
+
+      // ── Finished: the failure holds, everything else settles ────────────
+      await emit(page, [
+        { kind: "node.status", nodeId: "sse-feed", status: "passed" },
+        { kind: "run.completed", status: "failed" },
+      ]);
+      await page.waitForTimeout(900);
+      await shootCanvas(page, `current-kinds-finished-${theme}`);
+    });
   });
 }
 
 test.describe("node layer behaviour", () => {
   test.beforeEach(async ({ page }) => {
-    await installRunnableIpc(page, { dark: true });
+    await installRunnableIpc(page, { workflow: WORKFLOW, theme: "dark" });
   });
 
   test("failure keeps its glow after the run ends; success settles", async ({
     page,
   }) => {
-    await openCanvas(page);
+    await openCanvas(page, CHECKOUT_FIXTURE);
     await page.getByRole("button", { name: "Run", exact: true }).click();
     await page.waitForTimeout(400);
     await emit(page, MID_RUN);
@@ -331,7 +877,7 @@ test.describe("node layer behaviour", () => {
   });
 
   test("a run strip reports metrics with a stable row shape", async ({ page }) => {
-    await openCanvas(page);
+    await openCanvas(page, CHECKOUT_FIXTURE);
     await page.getByRole("button", { name: "Run", exact: true }).click();
     await page.waitForTimeout(400);
     await emit(page, MID_RUN);
@@ -341,7 +887,7 @@ test.describe("node layer behaviour", () => {
   });
 
   test("edges land on their nodes, not in open canvas", async ({ page }) => {
-    await openCanvas(page);
+    await openCanvas(page, CHECKOUT_FIXTURE);
 
     // ReactFlow takes an edge's endpoint from the handle element's outer face,
     // not its centre, so the handle's *box* is the socket and the hit area has
@@ -379,7 +925,7 @@ test.describe("node layer behaviour", () => {
   });
 
   test("edge deletion is reachable from the keyboard", async ({ page }) => {
-    await openCanvas(page);
+    await openCanvas(page, CHECKOUT_FIXTURE);
 
     // The button exists in the tab order even while visually hidden, and
     // reveals itself on focus. Before the redesign there was no keyboard path
@@ -389,6 +935,60 @@ test.describe("node layer behaviour", () => {
     await deleteEdge.focus();
     await expect(deleteEdge).toBeFocused();
     await expect(deleteEdge).toBeVisible();
+  });
+
+});
+
+test.describe("schema popover", () => {
+  test.beforeEach(async ({ page }) => {
+    await installRunnableIpc(page, {
+      workflow: SWAGGER_WORKFLOW,
+      theme: "dark",
+      environments: [SWAGGER_ENVIRONMENT],
+      swaggerNodes: SWAGGER_NODES,
+    });
+  });
+
+  test("escapes the node that anchors it", async ({ page }) => {
+    await openCanvas(page, SWAGGER_FIXTURE);
+
+    // Force the refresh rather than waiting for the auto-refresh to settle:
+    // the button is the same `refreshSwaggerTemplates` path with `force: true`.
+    await page.getByRole("button", { name: "Refresh from OpenAPI spec" }).click();
+
+    const trigger = page.getByLabel("Show Swagger warning details");
+    await trigger.waitFor({ state: "visible", timeout: 15_000 });
+    await trigger.hover();
+
+    const popover = page.getByRole("dialog", { name: "Swagger warning details" });
+    await expect(popover).toBeVisible();
+
+    // The node slab clips its overflow. The popover is a floating material, so
+    // it must be portalled outside the node (and outside ReactFlow's panning
+    // viewport) — otherwise the warning text is cut off at the slab's edge.
+    const placement = await page.evaluate(() => {
+      const dialog = document.getElementById("schema-warning-popover");
+      const node = document.querySelector(
+        '.react-flow__node[data-id="openapi-login"]',
+      );
+      if (!dialog || !node) return null;
+      return {
+        inNode: node.contains(dialog),
+        inFlow: Boolean(dialog.closest(".react-flow")),
+        inBody: document.body.contains(dialog),
+        visible: dialog.getBoundingClientRect().height > 0,
+      };
+    });
+
+    expect(placement).not.toBeNull();
+    expect(placement!.inNode, "popover is clipped by the node").toBe(false);
+    expect(placement!.inFlow, "popover sits inside the ReactFlow viewport").toBe(
+      false,
+    );
+    expect(placement!.inBody).toBe(true);
+    expect(placement!.visible).toBe(true);
+
+    await shootCanvas(page, "current-canvas-schema-popover-dark");
   });
 });
 
@@ -401,13 +1001,13 @@ test.describe("reduced motion", () => {
     // `matchMedia("(prefers-reduced-motion: reduce)").matches` is true and the
     // glow layer's computed animation-name is `none`.
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await installRunnableIpc(page, { dark: true });
+    await installRunnableIpc(page, { workflow: WORKFLOW, theme: "dark" });
   });
 
   test("no looping animation runs, and every state stays legible", async ({
     page,
   }) => {
-    await openCanvas(page);
+    await openCanvas(page, CHECKOUT_FIXTURE);
     await page.getByRole("button", { name: "Run", exact: true }).click();
     await page.waitForTimeout(400);
     await emit(page, MID_RUN);

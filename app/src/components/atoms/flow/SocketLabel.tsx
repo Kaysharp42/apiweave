@@ -1,7 +1,7 @@
 import type { SocketLabelProps } from "../../../types/SocketLabelProps";
 
 /**
- * The name of a connection socket, shown on node hover or socket focus.
+ * The name of a connection socket, shown on socket hover or socket focus.
  *
  * Rendered as a child of the `Handle` element: children do not change
  * `offsetWidth`, which is what ReactFlow measures to attach an edge, so the

@@ -107,7 +107,7 @@ interface BranchHandleProps {
 /**
  * One of the assertion node's two outgoing sockets. Both are the same object
  * in two colours, so they are one component rather than two copies. The socket
- * name is `NodeHandle`'s label, revealed on node hover or socket focus.
+ * name is `NodeHandle`'s label, revealed on socket hover or socket focus.
  */
 const BranchHandle = ({
   id,

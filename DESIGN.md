@@ -68,13 +68,13 @@ layout:
 > **Migration status.** The look below is rolled out across the app. Landed:
 > palette and theme values, fonts, chrome motion, radius tokens, the canvas
 > accent swap, the type scale (§3), the primitives (§4–§5), the shell (§5 Shell
-> and navigation), the seven themes (§2 Themes), and the pages and long tail —
+> and navigation), the seven themes (§2 Themes), the pages and long tail —
 > settings, environments, secrets, version history, projects, tutorials, run
-> views, the node modal and the right panel. **Phase 5** brings the same
-> materials onto the nodes themselves (§7 is the target for those); until then
-> a node keeps its pre-rework chrome, and the website and marketing media are
-> separate phases. Where this document and the code disagree, the code is
-> mid-migration and this document is the target.
+> views, the node modal and the right panel — and **Phase 5**, which brought the
+> same materials onto the nodes, handles, edges and canvas fixtures (§5 Nodes,
+> §5 Connections, §7). The website and marketing media are separate phases.
+> Where this document and the code disagree, the code is mid-migration and this
+> document is the target.
 
 ## 1. Overview
 
@@ -233,7 +233,10 @@ current — a primary button, the active nav item, an on switch, the selected
 segment, focus. It is never a background wash, a gradient, or decoration.
 
 **The Status-Only Saturation Rule.** Saturated colours other than the accent
-are reserved for status and HTTP methods.
+are reserved for status and HTTP methods. On the canvas, method hues are not
+used at rest (the method is a word); status hues appear only for run state,
+outcome chips, the assertion sockets and a warning chip for a problem a run
+will hit (a missing secret, a drifted OpenAPI schema).
 
 ## 3. Typography
 
@@ -311,8 +314,10 @@ There is no backdrop blur anywhere in the app.
 
 ### Node Layer Vocabulary
 
-- **Node Raised** (`--aw-shadow-node-raised`): inner top highlight plus a soft
-  drop. Every node at rest.
+- **Node Raised** (`--aw-shadow-node-raised`): the lit edge composed at node
+  scale — in dark an inset top highlight plus a hairline ring and a 1–2px
+  contact shadow; in light a hairline ring plus that contact shadow. No
+  blurred drop. Every node at rest.
 - **Glow** (`--aw-glow-running` / `-error` / `-warning` / `-success` /
   `-select`): a 1px coloured ring plus a halo, mixed from the status token it
   names (`-select` from `--aw-select`). A state signal, never decoration.
@@ -329,7 +334,8 @@ shadow) or floating (float shadow). Nothing in between, no stacking tiers.
 `--aw-radius-sm` 3px (chips, badges, keyboard hints) · `--aw-radius-md` 6px
 (buttons, inputs, menu items, segments) · `--aw-radius-lg` 10px (cards,
 popovers, menus) · `--aw-radius-xl` 14px (panels, dialogs, the node slab).
-Four values; nothing else.
+Four values; nothing else. The node family follows the same steps under its
+own names: slab 14, icon tile and control 6, chip 3, rail round.
 
 ### Buttons
 
@@ -479,30 +485,44 @@ Governed by §7. Component-level form:
 
 - **Shape:** soft slab, 180–320px wide, `--aw-radius-node` 14px.
 - **BaseNode:** header (28px icon tile + title + type chip + one status
-  affordance), optional run strip, connection handles.
+  affordance), optional run strip, connection handles. `⋯` appears on hover,
+  focus, selection or while its menu is open; the chevron is always shown,
+  because it is how a node expands.
 - **Rest state is quiet:** icon tile, title, one muted rest line
-  (`POST api.shop.dev/auth/login`). Configuration is one chevron away.
-- **Kind colour** is drawn twice: a 12% tint on the icon tile and a 3px cap on
-  the slab's top edge. No method pill.
+  (`POST api.shop.dev/auth/login`). Configuration is one chevron away. An idle
+  node shows no status glyph — the absence is the state.
+- **Kind is told by shape, glyph and words:** the tile is a neutral key in a
+  well with the glyph in secondary ink; the title and type chip name the
+  protocol. There is no kind hue and no kind cap at rest, and no method pill.
+- **The slab is lit, not lifted:** opaque `--aw-surface-raised` with the lit
+  edge (hairline ring plus a 1–2px contact shadow) and no blurred drop. Its
+  transparent at-rest border is the state channel, so a state change never
+  moves a pixel.
 - **States:** Default flat. Running = amber border + breathing glow + run
   strip. Success = green border, glow settles away over 600ms. Error = red
-  border, glow persists. Skipped = hairline + dash. **Selected = neutral
-  selection ring** (`--aw-glow-select`), composing with any state glow.
+  border, glow persists. Skipped = hairline + dash. **Selected = a full-strength
+  neutral selection ring** (`--aw-glow-select`, 2px of `--aw-select`),
+  composing with any state glow.
 - **One fact, one rendering:** one 16px status affordance plus the border and
   glow that state implies.
 
 ### Connections (ReactFlow)
 
 - **Path:** bezier; edges leaving one node fan out from one source point.
-- **State from the source node:** idle hairline; active 1.5px amber with one
+- **State from the source node:** idle stroke in `--aw-edge-idle`, which clears
+  3:1 against the canvas ground in every theme; active 1.5px amber with one
   travelling dot; traversed green at 55%; failed red; skipped dashed.
 - **Handles:** 8px neutral sockets at rest; on approach, focus or while
   connecting they grow to 11px in the **selection ink** with a soft halo — not
   the accent. Assertion pass/fail sockets keep their status colours. The 20px
   hit area is a pseudo-element, never the handle box (edges attach to the
   box's outer face).
-- **Midpoint affordance:** insert `+` and delete `×` on hover or focus,
-  reachable by tab.
+- **Socket labels** ("Pass", "Fail", "ready", "complete"): 11px/500 on a key
+  plate, revealed by hovering or focusing the socket itself — not the node, or
+  the inward plate covers a narrow node's type chip and rest line. Both stream
+  outputs are labelled.
+- **Midpoint affordance:** delete `×` is a 20px round key on hover or focus,
+  reachable by tab. The design's insert `+` is not built yet.
 - **Backdrop:** one grid that pans and zooms with the graph — 2.5px dots at a
   24px gap in muted ink at 22%.
 - **Dashed means metadata;** solid means control.
@@ -528,7 +548,8 @@ Governed by §7. Component-level form:
 - **Don't** use backdrop blur, glassmorphism, gradient text, or gradient washes.
 - **Don't** use uppercase labels or positive letter-spacing.
 - **Don't** give a resting panel a drop shadow, or stack elevation tiers.
-- **Don't** use a radius outside 3/6/10/14 (and the node family).
+- **Don't** use a radius outside 3/6/10/14, or the node family's 14 (slab) /
+  6 (tile, control) / 3 (chip) / round (rail).
 - **Don't** use saturated colours except the accent, status and methods.
 - **Don't** use coloured side stripes thicker than 1px on cards, rows or callouts.
 - **Don't** add save paths — 700ms debounced autosave, plus the one Save button and Ctrl+S that flush it. The floating bar never stages changes.
@@ -556,8 +577,10 @@ is present and inert. Status becomes something you read rather than notice.
    glow count is bounded by run concurrency, not node count.
 2. **Quiet at rest, informative in motion.** The node body is a stage, not a
    form. Configuration lives one chevron away.
-3. **Motion explains causality.** Nothing animates that isn't reporting state.
-4. **Green is an outcome.** The accent does not exist on the canvas; selection
+3. **Kind is told by glyph and words.** The tile, title and type chip carry
+   identity; no kind hue is painted at rest.
+4. **Motion explains causality.** Nothing animates that isn't reporting state.
+5. **Green is an outcome.** The accent does not exist on the canvas; selection
    and focus are neutral, so green only ever means passed.
 
 **Success settles, failure persists.** A succeeded node's glow fades over

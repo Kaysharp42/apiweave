@@ -1598,14 +1598,17 @@ Q16 in Phase 5, state-only minimap; Q17 full).
 ## 11. Checklist (copy into `ui-rework-plan.md` §6 Phase 5 when starting)
 
 - [ ] P: "before" evidence captured (`.omo/evidence/node-redesign/before/`, `before-full/` × 7 themes).
-- [ ] Owner answered §10 (Q1–Q17).
-- [ ] Slice 0: tokens (lit slab, node radii, `--aw-node-wash`, `--aw-edge-idle`, full-strength select ring), canvas CSS (one wrapper reset, dark ground override deleted, edge baseline, scoped node focus outline, socket-label reveal, float Controls/minimap frame), `BaseNode` shell (no cap, neutral tile, no idle glyph, ⋯ on hover/focus, `invalid`, `handleRight.label`), `NodeRunStrip` (figures, rest-line fallback, well rail), wells for node fields, `ScrollableNodeTextArea` focus ring, `OpenNodeEditorButton` (`button`/`frame`), `NodeHandle` `label`, `NodeChip`, `SocketLabel`, `tileHue` removed from every caller, guards `node-rest-quiet` (with pending list) and `node-perf-budget`.
-- [ ] A: HTTP node (+ ExtractorForm, FileUploadSection, BeautifyButton).
-- [ ] B: Assertion node (+ AssertionEditor, `BranchHandle` labels via `NodeHandle`).
-- [ ] C: Start/End, Delay, Merge (no fake select), Call workflow; unused `nodes/index.ts` deleted.
-- [ ] D: Browser (+ BrowserScreenshot, screenshot `appearance="frame"`), gRPC, SSE, WebSocket, both stream socket labels.
-- [ ] E: Note (flat, `TextArea variant="bare"`), frame (neutral chrome), failure tile.
-- [ ] F: Edges (idle token, delete key), toolbar, run-follow pill, add-node stack + palette popover, empty hint, minimap (`minimapPaint`, inline-style paint, no `maskColor`, `WorkflowCanvas` wiring).
-- [ ] V: spec extended (3 themes, second fixture, computed-style assertions); pending list empty; docs; review sheets; **owner sign-off on the frames**.
-- [ ] `dark:` in `components/nodes/` + `components/atoms/flow/` + `CustomEdge.tsx`: 112 → 0.
+- [x] Owner answered §10 (Q1–Q17).
+- [x] Slice 0: tokens (lit slab, node radii, `--aw-node-wash`, `--aw-edge-idle`, full-strength select ring), canvas CSS (one wrapper reset, dark ground override deleted, edge baseline, scoped node focus outline, socket-label reveal, float Controls/minimap frame), `BaseNode` shell (no cap, neutral tile, no idle glyph, ⋯ on hover/focus, `invalid`, `handleRight.label`), `NodeRunStrip` (figures, rest-line fallback, well rail), wells for node fields, `ScrollableNodeTextArea` focus ring, `OpenNodeEditorButton` (`button`/`frame`), `NodeHandle` `label`, `NodeChip`, `SocketLabel`, `tileHue` removed from every caller, guards `node-rest-quiet` (with pending list) and `node-perf-budget`.
+- [x] 0b: foundation review fixes (⋯ fades on its own wrapper, labels open inward, finished run lines fall back to the rest line with figures).
+- [x] A: HTTP node (+ ExtractorForm, FileUploadSection, BeautifyButton).
+- [x] B: Assertion node (+ AssertionEditor, `BranchHandle` labels via `NodeHandle`).
+- [x] C: Start/End, Delay, Merge (no fake select), Call workflow; unused `nodes/index.ts` deleted.
+- [x] D: Browser (+ BrowserScreenshot, screenshot `appearance="frame"`), gRPC, SSE, WebSocket, both stream socket labels.
+- [x] E: Note (flat, `TextArea variant="bare"`), frame (neutral chrome), failure tile.
+- [x] F: Edges (idle token, delete key), toolbar, run-follow pill, add-node stack + palette popover, empty hint, minimap (`minimapPaint`, inline-style paint, no `maskColor`, `WorkflowCanvas` wiring).
+- [x] V: spec extended (3 themes, second fixture, computed-style assertions); pending list empty; docs.
+- [ ] V: review sheets; **owner sign-off on the frames**.
+- [ ] Y: fix batch from the owner's review (if any).
+- [x] `dark:` in `components/nodes/` + `components/atoms/flow/` + `CustomEdge.tsx`: 112 → 0.
 - [ ] Invariants 1, 6, 7, 8, 11, 12, 13 re-checked; full `npm test`, `typecheck`, `lint`, `build:app`, full Playwright suite green; `graphify update .`.

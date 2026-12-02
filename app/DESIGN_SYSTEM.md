@@ -204,8 +204,10 @@ Node-layer only (see DESIGN.md §7):
 
 ```css
 var(--aw-node-text-muted)     /* muted node content — 4.83:1, unlike --aw-text-muted */
+var(--aw-node-wash)           /* state body wash — 6% in light, 0% in dark */
 var(--aw-radius-node)         /* 14px — the node slab */
-var(--aw-shadow-node-raised)  /* inner top highlight + soft drop */
+var(--aw-shadow-node-raised)  /* lit edge: ring + 1–2px contact shadow, no drop */
+var(--aw-edge-idle)           /* idle edge stroke — 3:1 on the canvas ground */
 var(--aw-glow-running)        /* amber state ring + halo */
 var(--aw-ease-out)            /* cubic-bezier(0.16, 1, 0.3, 1) */
 var(--aw-dur-settle)          /* 600ms — success glow fade-out */
@@ -229,7 +231,7 @@ These properties automatically switch values between light and dark themes.
 | `shadow-node`          | Legacy node shadow — still used outside the node shell               |
 | `shadow-node-hover`    | Node hover state                                                     |
 | `shadow-node-selected` | Node selected ring                                                   |
-| `shadow-node-raised`   | The node slab: inner top highlight + soft drop. Carried at rest       |
+| `shadow-node-raised`   | The node slab's lit edge: hairline ring + 1–2px contact shadow, no drop. Carried at rest |
 | `shadow-glow-running`  | Running state ring + halo (amber). State signal only                 |
 | `shadow-glow-error`    | Error state ring + halo (red). Persists until the node re-runs        |
 | `shadow-glow-warning`  | Warning / retry state ring + halo                                    |
@@ -278,7 +280,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `Button`     | `atoms/Button.tsx`     | `primary` (filled), `secondary` (raised plate), `ghost` × intent × size (24/28/32/38px). Supports `loading`, `icon`, `fullWidth`, `disabled`. |
 | `IconButton` | `atoms/IconButton.tsx` | Icon-only square (24/30/32/38px), ghost by default, with optional tooltip. Supports `size`, `variant`, `disabled`.         |
 | `Input`      | `atoms/Input.tsx`      | Text field in the well look (`fieldClasses.ts`), with label, helper text and error; `variant="bare"` shows the well only on hover or focus and draws no ring (the modal focuses it as it opens). A disabled field keeps its value in secondary ink instead of being dimmed to half. |
-| `TextArea`   | `atoms/TextArea.tsx`   | Multi-line field in the same look, with optional auto-resize. Its own error/helper message carries an id the field points at with `aria-describedby`. |
+| `TextArea`   | `atoms/TextArea.tsx`   | Multi-line field in the same look, with optional auto-resize and `variant="bare"` (the well lights on hover or focus, no resting plate — used by the canvas note). Its own error/helper message carries an id the field points at with `aria-describedby`. |
 | `Select`     | `atoms/Select.tsx`     | Native `<select>` in the field look, for plain form fields.                                                              |
 | `Badge`      | `atoms/Badge.tsx`      | Flat 3px chip: `variant` (default/secondary/outline/ghost/primary/success/error/warning/running/info), `size` (xs/sm/md/lg). A status tone writes in its hue on a 10% wash of it and clears 4.5:1 there in every theme. |
 | `Toggle`     | `atoms/Toggle.tsx`     | The switch: a checkbox announced as `role="switch"`, drawn as a 36×20 well track with a key thumb. In a `FormField` with an error the track takes the error edge, like a text field. |
@@ -356,8 +358,12 @@ Removed in Phase 4, slice K: `layout/MainFooter` (the version/About entry moved 
 
 | Component         | File                            | Purpose                                                        |
 | ----------------- | ------------------------------- | -------------------------------------------------------------- |
-| `BaseNode`        | `atoms/flow/BaseNode.tsx`       | Shared node shell; its ⋯ button and right-click both open the shared `ContextMenu`, rendered by the canvas from the store. |
-| `NodeHandle`      | `atoms/flow/NodeHandle.tsx`     | Typed connection handle.                                       |
+| `BaseNode`        | `atoms/flow/BaseNode.tsx`       | Shared node shell: neutral key tile in a well, no kind hue or idle glyph, lit slab, full-strength selection ring. Its ⋯ button appears on hover, focus, selection or an open menu, and both it and right-click open the shared `ContextMenu`, rendered by the canvas from the store. |
+| `NodeChip`        | `atoms/flow/NodeChip.tsx`       | Flat 11px chip on a node: `tone` is `neutral` by default; a status tone only for a run outcome (the assertion `2/2`) or a warning (browser "needs secret", HTTP schema warning). |
+| `SocketLabel`     | `atoms/flow/SocketLabel.tsx`    | A socket's name on a key plate, rendered as a child of the Handle and revealed by hovering or focusing that socket. |
+| `NodeHandle`      | `atoms/flow/NodeHandle.tsx`     | Typed connection handle (8px socket, 20px pseudo-element hit area, optional label). |
+| `OpenNodeEditorButton` | `atoms/flow/OpenNodeEditorButton.tsx` | Opens the node modal: a ghost `Button` by default, or a bare `frame` around arbitrary content (the browser screenshot). |
+| `RunMiniMap`      | `components/RunMiniMap.tsx`     | The canvas minimap, forked from ReactFlow's: state-only node paint through an inline `style.fill` (a presentation attribute loses to the stylesheet), frozen while the run camera moves. |
 | `HTTPRequestNode` | `nodes/HTTPRequestNode.tsx`     | HTTP request node with method, URL, headers, body, extractors. |
 | `AssertionNode`   | `nodes/AssertionNode.tsx`       | Assertion node for response validation.                        |
 | `DelayNode`       | `nodes/DelayNode.tsx`           | Delay node for timing control.                                 |
@@ -601,9 +607,9 @@ Tailwind's `rounded-*` classes are not yet wired to these properties; the primit
 | Class              | Property                 | Value  | Usage                                       |
 | ------------------ | ------------------------ | ------ | ------------------------------------------- |
 | `rounded-node`     | `--aw-radius-node`       | 14px   | The node slab                               |
-| `rounded-node-tile`| `--aw-radius-node-tile`  | 8px    | The 28px icon tile                          |
-| `rounded-node-ctl` | `--aw-radius-node-ctl`   | 8px    | Method select, URL input, node menu items   |
-| `rounded-node-chip`| `--aw-radius-node-chip`  | 6px    | Method pill, count badges, type chips       |
+| `rounded-node-tile`| `--aw-radius-node-tile`  | 6px    | The 28px icon tile                          |
+| `rounded-node-ctl` | `--aw-radius-node-ctl`   | 6px    | Method select, URL input, node menu items   |
+| `rounded-node-chip`| `--aw-radius-node-chip`  | 3px    | Count badges, type chips, socket labels     |
 | `rounded-node-rail`| `--aw-radius-node-rail`  | 9999px | Progress rail, status dot, midpoint circles |
 
 The node family is additive and scoped by name; using `rounded-node*` outside `components/nodes/` or `components/atoms/flow/` is a doctrine violation. See DESIGN.md §7.
@@ -688,7 +694,7 @@ The canvas states are defined once, in `BaseNode`'s `statusConfig`. Border alpha
 
 | State                 | Border                     | Glow                                               | Affordance             | Body                        |
 | --------------------- | -------------------------- | -------------------------------------------------- | ---------------------- | --------------------------- |
-| `idle`                | `--aw-border`              | none                                               | hollow ring, muted     | rest line                   |
+| `idle`                | transparent (lit edge)     | none                                               | none                   | rest line                   |
 | `running`             | `--aw-status-running` @70% | `glow-running` + `animate-node-breathe`            | spinner, amber         | activity + rail + metrics   |
 | `success`             | `--aw-status-success` @40% | `glow-success`, settles to none over 600ms         | check, green           | result summary + metrics    |
 | `error`               | `--aw-status-error` @70%   | `glow-error`, **persists**                         | ✗, red                 | error summary + metrics     |
@@ -698,7 +704,7 @@ The canvas states are defined once, in `BaseNode`'s `statusConfig`. Border alpha
 
 - **`skipped` never renders a check.** It is a real state with its own affordance, not a success with a caveat.
 - **Success settles, failure persists.** The success glow runs `animate-node-settle` once and is removed; the error glow holds. On a finished canvas the only lit thing is what failed.
-- **An idle node carries no glow, no ring, and no animation** — only `shadow-node-raised`. This bounds glow cost by run concurrency rather than node count.
+- **An idle node carries no glow, no ring, no status glyph and no animation** — only its lit slab (`shadow-node-raised`). This bounds glow cost by run concurrency rather than node count.
 
 ---
 

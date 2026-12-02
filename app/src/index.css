@@ -563,8 +563,8 @@
   border-radius: var(--aw-radius-md);
 }
 
-/* Minimap frame — the same float. Its palette and the mask stay below; Slice F
-   trims the inline style that still paints over this. */
+/* Minimap frame — the same float. Its palette and the mask stay below; the
+   inline style now carries only size and margin, so this frame paints. */
 .react-flow .react-flow__minimap {
   background: rgb(var(--aw-surface-float-rgb));
   border: 0;
@@ -731,8 +731,10 @@
   border-radius: var(--aw-radius-node-rail);
 }
 
-/* A socket's name — rendered as a child by NodeHandle/SocketLabel. */
-.react-flow__node:hover .aw-socket-label,
+/* A socket's name — rendered as a child by NodeHandle/SocketLabel. The socket
+   itself reveals it, not the whole node: on node hover the inward plates
+   covered the type chip and rest line of narrow nodes. */
+.react-flow__handle.aw-node-handle:hover .aw-socket-label,
 .react-flow__handle.aw-node-handle:focus-visible .aw-socket-label {
   opacity: 1;
 }
