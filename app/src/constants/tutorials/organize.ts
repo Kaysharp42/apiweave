@@ -341,18 +341,18 @@ export const organizeChapter: TutorialChapter = {
             "Placeholders like {{env.BASE_URL}} and {{secrets.API_KEY}} work in every field, so the imported request is usable against your selected environment.",
         },
         {
-          title: "Heed the Check API badge",
+          title: "Heed the Check the API warning",
           instruction:
-            "When a refreshed spec no longer matches a node originally imported from it, the node gets a Check API badge. Open it to see the mismatch reason, the last refresh time, and the source URL.",
+            "When a refreshed spec no longer matches a node originally imported from it, a warning sign appears in the node's header (its tooltip reads Check the API). Click it to see the mismatch reason, the last refresh time, and the source URL.",
           detail:
-            "A refresh never overwrites your edited body, headers or parameters. The badge is a drift signal; you decide how to reconcile it.",
+            "A refresh never overwrites your edited body, headers or parameters. The warning is a drift signal; you decide how to reconcile it.",
         },
         {
           title: "Import from a file instead",
           instruction:
             "Open the Import panel from the canvas toolbar, choose OpenAPI, upload a .json or .yaml spec, click Preview, optionally pick a server URL, filter by tags or enable Sanitize sensitive headers, then click Add to Nodes.",
           detail:
-            "A file-imported group is local to the workflow, does not depend on an environment, does not refresh, and never produces Check API badges.",
+            "A file-imported group is local to the workflow, does not depend on an environment, does not refresh, and never produces Check the API warnings.",
         },
         {
           title: "Know the supported versions and limits",
@@ -366,7 +366,7 @@ export const organizeChapter: TutorialChapter = {
         code: "Direct spec URL:         https://api.example.com/v3/api-docs\nDirect spec URL:         https://api.example.com/swagger/v1/swagger.json\nSwagger UI landing URL:  https://api.example.com/swagger-ui/index.html",
       },
       expectedResult:
-        "The Add Nodes panel gains a Swagger group full of ready-to-drag request templates, and nodes that drifted from the spec are flagged with a Check API badge.",
+        "The Add Nodes panel gains a Swagger group full of ready-to-drag request templates, and nodes that drifted from the spec are flagged with a Check the API warning sign.",
       troubleshooting: [
         {
           title: "Refresh reports Select an environment before refreshing Swagger",

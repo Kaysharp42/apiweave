@@ -11,6 +11,7 @@ import { NodeField } from "../atoms/flow/NodeField";
 import { NodeSelectField } from "../atoms/flow/NodeSelectField";
 import { nodeInputClass } from "../atoms/flow/nodeControlClasses";
 import { useTemplateAutocomplete } from "../molecules/TemplateAutocomplete";
+import { ASSERTION_SOURCES } from "../../constants/assertionSources";
 import type {
   AssertionNodeProps,
   AssertionItem,
@@ -18,14 +19,6 @@ import type {
 import type { AssertionOperator } from "../../types";
 
 type AssertionSource = AssertionItem["source"];
-
-const ASSERTION_SOURCES = [
-  { value: "prev", label: "Previous node result (prev.*)" },
-  { value: "variables", label: "Workflow variables (variables.*)" },
-  { value: "status", label: "HTTP status code" },
-  { value: "cookies", label: "Cookies" },
-  { value: "headers", label: "Response headers" },
-] as const;
 
 const ASSERTION_OPERATORS = [
   { value: "equals", label: "Equals (==)" },
@@ -301,8 +294,10 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
   // shell's success check read as two checks on one node.
   const icon = useMemo(() => <ListChecks className="w-4 h-4" />, []);
 
-  // The ratio reports an outcome, so it is the one chip on this node allowed a
-  // status tone. Before a run there is no outcome to report.
+  // The outcome reports itself, so it is the one chip on this node allowed a
+  // status tone. A failure names the count ("1 failed") rather than the ratio:
+  // "1/2" is the same size for one failure out of two and out of a hundred.
+  // Before a run there is no outcome to report.
   const typeChip = useMemo(() => {
     if (!data.assertionStats) return null;
 
@@ -312,7 +307,9 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
 
     return (
       <NodeChip tone={failed ? "error" : "success"}>
-        {failed ? failedCount : passedCount}/{data.assertionStats.totalCount}
+        {failed
+          ? `${failedCount} failed`
+          : `${passedCount}/${data.assertionStats.totalCount}`}
       </NodeChip>
     );
   }, [data.assertionStats]);
@@ -352,6 +349,10 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
       "assertions",
       assertions.filter((_, i) => i !== index),
     );
+    // Rows are addressed by index, so a row being edited below the deleted one
+    // moves up with it; left alone, the open editor would sit on (and Save
+    // would overwrite) the row that slid into its place.
+    if (editingIndex > index) setEditingIndex(editingIndex - 1);
   };
 
   const assertionCount = data.config?.assertions?.length ?? 0;
@@ -405,14 +406,15 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
         argument: `${assertionCount} assertion${assertionCount !== 1 ? "s" : ""}`,
       }}
       {...(resultSummary && { resultSummary })}
-      metrics={[
-        {
-          label: "passed",
-          value: stats ? `${stats.passedCount}/${stats.totalCount}` : null,
-        },
-        // Assertion stats are counts; the runner does not time the check itself.
-        { label: "duration", value: null },
-      ]}
+      // N4: only cells with something to add. The runner does not time the
+      // check, so there is no duration. A full pass already reads "2/2" on the
+      // chip and "2 passed" on the result line; only a failure gains from the
+      // ratio, because neither "1 failed" says out of how many.
+      metrics={
+        stats && stats.failedCount > 0
+          ? [{ label: "passed", value: `${stats.passedCount}/${stats.totalCount}` }]
+          : []
+      }
       progress={status === "running" ? "indeterminate" : null}
       className="min-w-[250px]"
     >
@@ -447,7 +449,11 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
 
                     return (
                       <div
-                        key={`${assertion.source}-${assertion.path}-${assertion.operator}-${assertion.expectedValue}`}
+                        // The row has no id of its own, and two assertions can
+                        // be identical in content. Deleting by index shifts the
+                        // list, so index is the identity the edit/delete targets
+                        // already use; keying by content collided instead.
+                        key={index}
                         className="space-y-1 rounded-node-ctl bg-surface-hover p-1.5"
                       >
                         {editingIndex === index ? (

@@ -30,12 +30,22 @@ function useGrpcHandles(
 }
 
 function GrpcNode({ id, data, selected }: GrpcNodeProps) {
-  const { target, service, method, expectedStatus, callType } = data.config ?? {};
+  const { target, service, method, callType } = data.config ?? {};
   const handles = useGrpcHandles(id, callType);
   const status = data.executionStatus ?? "idle";
   const grpcStatus = data.executionResult?.response?.status;
+  const error = data.executionResult?.error;
+  const duration = formatDuration(data.executionResult?.duration);
   const icon = useMemo(() => <Waypoints className="h-4 w-4" />, []);
   const call = service && method ? `${service.split(".").at(-1)}/${method}` : "no method chosen";
+
+  // A failed call reports the runner's cause. Without it the strip fell back to
+  // the rest line ("Orders/Watch"), so a failed stream looked idle.
+  const resultSummary = error
+    ? { operation: "failed", argument: error }
+    : grpcStatus === undefined
+      ? undefined
+      : { operation: "returned", argument: grpcStatus };
 
   return (
     <BaseNode
@@ -49,11 +59,11 @@ function GrpcNode({ id, data, selected }: GrpcNodeProps) {
       typeChip={<NodeChip>gRPC</NodeChip>}
       restLine={{ operation: call, ...(target ? { argument: target } : {}) }}
       activityLine={{ operation: "calling", argument: call }}
-      {...(grpcStatus === undefined ? {} : { resultSummary: { operation: "returned", argument: grpcStatus } })}
-      metrics={[
-        { label: "status", value: grpcStatus ?? (expectedStatus ? `expects ${expectedStatus}` : null) },
-        { label: "duration", value: formatDuration(data.executionResult?.duration) },
-      ]}
+      {...(resultSummary && { resultSummary })}
+      // N4: the status is the result line ("returned OK", or the failure that
+      // names it), and "expects OK" is configuration, not a measurement. The
+      // row carries the duration alone, and is absent when there is none.
+      metrics={duration ? [{ label: "duration", value: duration }] : []}
       progress={status === "running" ? "indeterminate" : null}
       className="min-w-node-compact"
     />

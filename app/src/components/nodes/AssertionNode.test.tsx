@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import AssertionNode from "./AssertionNode";
@@ -33,7 +33,11 @@ describe("AssertionNode", () => {
     useCanvasStore.setState({ expandedNodeIds: new Set<string>() });
   });
 
-  it("shows no outcome chip before a run and a toned ratio after one", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("shows no outcome chip before a run and names the failure count after one", () => {
     const { container, rerender } = renderNode({
       config: { assertions: ASSERTIONS },
     });
@@ -59,12 +63,39 @@ describe("AssertionNode", () => {
         />
       </ReactFlowProvider>,
     );
-    // The metrics row also prints `1/2`; the chip is the toned one.
+    // A failure names the count; the ratio is the same size for one in two and
+    // one in a hundred. The metrics row keeps the ratio.
+    const chip = screen
+      .getAllByText("1 failed")
+      .find((el) => el.className.includes("rounded-node-chip"));
+    expect(chip).toBeTruthy();
+    expect(chip!.className).toContain("text-status-error");
+    // The ratio is the one thing "1 failed" does not say: out of how many.
+    expect(
+      screen.getByRole("group", { name: "Node metrics" }).textContent,
+    ).toBe("1/2");
+  });
+
+  it("keeps the ratio for a full pass, in the success tone", () => {
+    renderNode({
+      config: { assertions: ASSERTIONS },
+      executionStatus: "success",
+      assertionStats: {
+        passedCount: 2,
+        failedCount: 0,
+        totalCount: 2,
+        passed: [{ index: 0 }, { index: 1 }],
+        failed: [],
+      },
+    });
     const chips = screen
-      .getAllByText("1/2")
+      .getAllByText("2/2")
       .filter((el) => el.className.includes("rounded-node-chip"));
     expect(chips).toHaveLength(1);
-    expect(chips[0]!.className).toContain("text-status-error");
+    expect(chips[0]!.className).toContain("text-status-success");
+    // The chip says 2/2 and the result line "2 passed"; a metrics row would
+    // only say it a third time (and the check is not timed).
+    expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
   });
 
   it("names both branch sockets so they read on hover and to a screen reader", () => {
@@ -189,5 +220,62 @@ describe("AssertionNode", () => {
       describedBy,
     );
     expect(patch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the open editor on its row when a row above it is deleted", () => {
+    const third = {
+      source: "status" as const,
+      path: "",
+      operator: "equals" as const,
+      expectedValue: "200",
+    };
+    const all = [...ASSERTIONS, third];
+    const { rerender } = renderNode({ config: { assertions: all } });
+    expand();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit assertion 3" }));
+    fireEvent.change(screen.getByLabelText("Assertion expected value"), {
+      target: { value: "201" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Delete assertion 1" }));
+    expect(patch).toHaveBeenLastCalledWith("assertions", [ASSERTIONS[1], third]);
+
+    // The update path writes the shorter list back into the node's data.
+    rerender(
+      <ReactFlowProvider>
+        <AssertionNode
+          id="assert-1"
+          data={{ config: { assertions: [ASSERTIONS[1]!, third] } }}
+        />
+      </ReactFlowProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(patch).toHaveBeenLastCalledWith("assertions", [
+      ASSERTIONS[1],
+      { ...third, expectedValue: "201" },
+    ]);
+  });
+
+  it("renders two identical assertions as two distinct rows", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const duplicate = { ...ASSERTIONS[0]! };
+    renderNode({ config: { assertions: [duplicate, { ...duplicate }] } });
+    expand();
+
+    expect(screen.getByRole("button", { name: "Delete assertion 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete assertion 2" })).toBeTruthy();
+    expect(error.mock.calls.flat().join(" ")).not.toMatch(/same key/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit assertion 2" }));
+    fireEvent.change(screen.getByLabelText("Assertion expected value"), {
+      target: { value: "8" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // The second row changed, not the first: content-based keys collided and
+    // React could keep the wrong one mounted.
+    expect(patch).toHaveBeenCalledWith("assertions", [
+      duplicate,
+      { ...duplicate, expectedValue: "8" },
+    ]);
   });
 });

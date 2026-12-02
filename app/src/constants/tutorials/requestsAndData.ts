@@ -63,7 +63,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Add path variables",
           instruction:
-            "In the node's expanded inline body, use the Path Variables field with the hint Use :varName in URL. Set the URL to /users/:id and the row to id=42.",
+            "In the node's expanded inline body, use the Path variables field with the hint Use :varName in URL. Set the URL to /users/:id and the row to id=42.",
           detail:
             "Path variables substitute named segments in the URL path rather than appending a query string.",
         },

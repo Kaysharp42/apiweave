@@ -8,6 +8,7 @@ export function BeautifyButton({
   value,
   onChange,
   className = "",
+  size = "sm",
 }: BeautifyButtonProps) {
   const handleBeautifyJson = () => {
     // Format-only, never minify: the button says "Format JSON", so a second
@@ -23,7 +24,7 @@ export function BeautifyButton({
   return (
     <IconButton
       tooltip="Format JSON"
-      size="xs"
+      size={size}
       variant="ghost"
       className={["nodrag", className].filter(Boolean).join(" ")}
       onClick={handleBeautifyJson}

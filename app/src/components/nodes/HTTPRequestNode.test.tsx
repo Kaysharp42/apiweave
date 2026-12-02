@@ -96,6 +96,17 @@ describe("HTTPRequestNode", () => {
     }
   });
 
+  it("renders no chip for a zero branch count", () => {
+    const { container } = renderNode({
+      config: { method: "GET", url: "https://api.test" },
+      branchCount: 0,
+    });
+    // `0 && ...` renders a literal 0 in React; the branch chip needs a count
+    // above one.
+    expect(container.textContent).not.toContain("HTTP Request0");
+    expect(screen.queryByTitle("0 parallel branches")).toBeNull();
+  });
+
   it("names each extractor's delete button and patches the extractors", () => {
     renderNode({
       config: {
@@ -128,6 +139,12 @@ describe("HTTPRequestNode", () => {
       name: "Show Swagger warning details",
     });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    // Icon-only on the canvas, so it always fits the header row (a hidden
+    // chip that is a button would be an invisible tab stop). The name lives in
+    // the label and, for the pointer, the title.
+    expect(trigger.textContent).toBe("");
+    expect(trigger.getAttribute("title")).toBe("Check the API");
+    expect(trigger.className).toContain("text-status-warning");
 
     // Keyboard focus opens it (as hover does); Escape returns focus here.
     act(() => trigger.focus());
@@ -148,6 +165,72 @@ describe("HTTPRequestNode", () => {
     fireEvent.click(trigger);
     expect(screen.getByRole("dialog")).toBeTruthy();
     fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("keeps the status in the result line and shows only the measurements it has", () => {
+    renderNode({
+      config: { method: "GET", url: "https://api.test" },
+      executionStatus: "success",
+      executionResult: {
+        statusCode: 200,
+        responseTimeMs: 120,
+        responseSizeBytes: 512,
+      },
+    });
+    expect(screen.getByText("OK")).toBeTruthy();
+    const metrics = screen.getByRole("group", { name: "Node metrics" });
+    // "200 OK" already carries the code; the row is duration and size only.
+    expect(metrics.textContent).not.toContain("200");
+    expect(metrics.textContent).toContain("120ms");
+    expect(metrics.textContent).toContain("512 B");
+  });
+
+  it("renders no metrics row rather than a row of dashes", () => {
+    renderNode({
+      config: { method: "GET", url: "https://api.test" },
+      executionStatus: "success",
+      executionResult: { statusCode: 204 },
+    });
+    expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
+  });
+
+  it("gives the URL its own full-width row that never splits a token", () => {
+    renderNode({
+      config: {
+        method: "POST",
+        url: "https://api.shop.dev/v2/auth/login",
+      },
+    });
+    expand();
+    const field = screen.getByLabelText("Request URL");
+    expect(field.className).toContain("break-normal");
+    expect(field.className).toContain("w-full");
+    expect(field.getAttribute("title")).toBe(
+      "https://api.shop.dev/v2/auth/login",
+    );
+    // The method select and the URL no longer share a flex row: at half width
+    // the URL wrapped inside `login`.
+    expect(field.parentElement?.className).toContain("space-y-1");
+  });
+
+  it("opens the schema warning on hover and leaves it open on the click that follows", () => {
+    renderNode({
+      config: { method: "GET", url: "https://api.test" },
+      schemaRefreshWarning: { text: "Response schema changed" },
+    });
+    const trigger = screen.getByRole("button", {
+      name: "Show Swagger warning details",
+    });
+
+    fireEvent.mouseEnter(trigger);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    // The pointer opened it before the click; the click must not close it.
+    fireEvent.click(trigger);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    // Without another hover, the next click toggles it closed.
+    fireEvent.click(trigger);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

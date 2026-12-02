@@ -311,6 +311,7 @@ const SWAGGER_NODES = [
 
 interface RunEvent {
   kind: string;
+  runId?: string;
   nodeId?: string;
   status?: string;
   statusCode?: number;
@@ -333,6 +334,8 @@ interface IpcOptions {
   readonly theme: CanvasTheme;
   readonly environments?: readonly unknown[];
   readonly swaggerNodes?: readonly unknown[];
+  /** What `runs.get` returns once a run finishes: the full per-node results. */
+  readonly runResults?: readonly unknown[];
 }
 
 /** The desktop IPC mock, plus a run stream the test can drive by hand. */
@@ -341,7 +344,7 @@ async function installRunnableIpc(
   options: IpcOptions,
 ): Promise<void> {
   await page.addInitScript(
-    ({ workflow, workspace, theme, environments, swaggerNodes }) => {
+    ({ workflow, workspace, theme, environments, swaggerNodes, runResults }) => {
       localStorage.setItem("apiweave:v1:themePreference", theme);
       localStorage.setItem("themePreference", theme);
       // The evidence set is shot with the minimap on: it is where the run
@@ -368,7 +371,7 @@ async function installRunnableIpc(
           ok({ workspaceId: workspace.workspaceId, workflowId: (workflow as { workflowId: string }).workflowId, workflowName: (workflow as { name: string }).name, environment: null, missing: [] }),
         "runs.create": () => ok({ runId: "run-evidence-1" }),
         "runs.get": () =>
-          ok({ runId: "run-evidence-1", nodeStatuses: {}, results: [] }),
+          ok({ runId: "run-evidence-1", nodeStatuses: {}, results: runResults }),
         "runs.getLatest": () => ok(null),
         "runs.getLatestFailed": () => ok(null),
         "secrets.list": () => ok([]),
@@ -402,6 +405,7 @@ async function installRunnableIpc(
       theme: options.theme,
       environments: options.environments ?? [],
       swaggerNodes: options.swaggerNodes ?? [],
+      runResults: options.runResults ?? [],
     },
   );
 }
@@ -956,16 +960,6 @@ test.describe("node layer behaviour", () => {
     await expect(page.getByLabel("Node status: Running")).toHaveCount(0);
   });
 
-  test("a run strip reports metrics with a stable row shape", async ({ page }) => {
-    await openCanvas(page, CHECKOUT_FIXTURE);
-    await page.getByRole("button", { name: "Run", exact: true }).click();
-    await page.waitForTimeout(400);
-    await emit(page, MID_RUN);
-
-    const metrics = page.getByRole("group", { name: "Node metrics" }).first();
-    await expect(metrics).toBeVisible();
-  });
-
   test("edges land on their nodes, not in open canvas", async ({ page }) => {
     await openCanvas(page, CHECKOUT_FIXTURE);
 
@@ -1213,5 +1207,74 @@ test.describe("reduced motion", () => {
     await expect(page.getByLabel("Node status: Success").first()).toBeVisible();
 
     await shootCanvas(page, "current-canvas-reduced-motion-dark");
+  });
+});
+
+/**
+ * The metrics row (N4): measurements only, in a fixed order, never the status
+ * the result line already reads, and no row at all when nothing was measured.
+ * The live stream carries only status, code and error; duration and size land
+ * when the finished run is read back, so the mock answers `runs.get` with them.
+ */
+test.describe("node metrics row", () => {
+  const LOGIN_RESULT = {
+    nodeId: "login",
+    nodeType: "http-request",
+    status: "passed",
+    startedAt: "2026-07-20T00:00:00.000Z",
+    // The runner's shape: duration on the result, the size on the response.
+    duration: 142,
+    response: { statusCode: 200, responseSizeBytes: 512 },
+  };
+
+  const loginMetrics = (page: Page) =>
+    page
+      .locator('.react-flow__node[data-id="login"]')
+      .getByRole("group", { name: "Node metrics" });
+
+  test("a finished request shows duration then size, and not its status", async ({
+    page,
+  }) => {
+    await installRunnableIpc(page, {
+      workflow: WORKFLOW,
+      theme: "dark",
+      runResults: [LOGIN_RESULT],
+    });
+    await openCanvas(page, CHECKOUT_FIXTURE);
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await page.waitForTimeout(400);
+    await emit(page, MID_RUN);
+    await emit(page, [
+      { kind: "run.finished", runId: "run-evidence-1", status: "failed" },
+    ]);
+
+    const metrics = loginMetrics(page);
+    await expect(metrics).toBeVisible();
+    // The row's shape: exactly these cells, in this order.
+    const cells = metrics.locator("[aria-label]");
+    await expect(cells).toHaveCount(2);
+    await expect(cells.nth(0)).toHaveAttribute("aria-label", "duration: 142ms");
+    await expect(cells.nth(1)).toHaveAttribute("aria-label", "size: 512 B");
+    // "200 OK" is the result line; the row does not say it again.
+    await expect(metrics).not.toContainText("200");
+    await expect(metrics).not.toContainText("\u2014");
+  });
+
+  test("a node with nothing measured has no metrics row", async ({ page }) => {
+    await installRunnableIpc(page, { workflow: WORKFLOW, theme: "dark" });
+    await openCanvas(page, CHECKOUT_FIXTURE);
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await page.waitForTimeout(400);
+    await emit(page, MID_RUN);
+
+    const login = page.locator('.react-flow__node[data-id="login"]');
+    // The result line is there; a row of dashes beside it is not.
+    await expect(login.getByText("OK", { exact: true })).toBeVisible();
+    await expect(loginMetrics(page)).toHaveCount(0);
+    await expect(
+      page
+        .locator('.react-flow__node[data-id="retry-cart"]')
+        .getByRole("group", { name: "Node metrics" }),
+    ).toHaveCount(0);
   });
 });

@@ -48,6 +48,7 @@ function BrowserNode({ id, data, selected }: BrowserNodeProps) {
   const needsSecret = secret !== "" && names !== null && !names.includes(secret);
   const status = data.executionStatus ?? "idle";
   const page = data.executionResult?.browser?.title ?? data.executionResult?.browser?.url;
+  const duration = formatDuration(data.executionResult?.duration);
   const Icon = ACTION_ICONS[action];
   const icon = useMemo(() => <Icon className="h-4 w-4" />, [Icon]);
 
@@ -74,9 +75,14 @@ function BrowserNode({ id, data, selected }: BrowserNodeProps) {
       restLine={summary}
       activityLine={summary}
       {...(page === undefined ? {} : { resultSummary: { operation: "on", argument: page } })}
-      metrics={[{ label: "duration", value: formatDuration(data.executionResult?.duration) }]}
+      metrics={duration ? [{ label: "duration", value: duration }] : []}
       progress={status === "running" ? "indeterminate" : null}
-      className="min-w-node-compact"
+      // The locator is arbitrary text and the widest node in the graph:
+      // `max-w-node` (320px) is wider than the 300px spacing the canvas lays
+      // steps out on, so a long locator ran under the next node. 288px keeps
+      // the column inside that spacing; the rest line then truncates with the
+      // full locator in its `title`.
+      className="min-w-node-compact max-w-72!"
     >
       {({ isExpanded }) =>
         isExpanded ? (

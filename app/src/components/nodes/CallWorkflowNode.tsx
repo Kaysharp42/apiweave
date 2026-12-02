@@ -72,6 +72,10 @@ const SubWorkflowSummary = ({
   // Pre-fix runs (and harness runs, which persist nothing) carry no child run.
   const subRunId = subWorkflow.runId;
   const forEach = subWorkflow.forEach;
+  // The run strip above already reports the counts ("12 nodes · 1 failed").
+  // On a failure the expanded body only adds the reason; repeating the counts
+  // here said the same thing twice.
+  const showCounts = result.error === undefined;
 
   return (
     <div className="rounded-node-ctl bg-well p-2 text-xs shadow-inset">
@@ -90,14 +94,20 @@ const SubWorkflowSummary = ({
         <span>{result.error ?? result.message}</span>
       </div>
       {forEach ? (
-        <ForEachSummary subWorkflow={subWorkflow} workspaceId={workspaceId} />
+        <ForEachSummary
+          subWorkflow={subWorkflow}
+          workspaceId={workspaceId}
+          showCounts={showCounts}
+        />
       ) : (
         <>
-          <div className="text-text-secondary">
-            {countOf(subWorkflow.nodeCount, "node")}
-            {subWorkflow.failedNodeCount > 0 &&
-              `, ${subWorkflow.failedNodeCount} failed`}
-          </div>
+          {showCounts && (
+            <div className="text-text-secondary">
+              {countOf(subWorkflow.nodeCount, "node")}
+              {subWorkflow.failedNodeCount > 0 &&
+                `, ${subWorkflow.failedNodeCount} failed`}
+            </div>
+          )}
           {subWorkflow.outputVariableNames.length > 0 && (
             <div className="mt-1 text-(--aw-node-text-muted)">
               Mapped: {subWorkflow.outputVariableNames.join(", ")}
@@ -133,19 +143,23 @@ const SubWorkflowSummary = ({
 const ForEachSummary = ({
   subWorkflow,
   workspaceId,
+  showCounts,
 }: {
   subWorkflow: SubWorkflow;
   workspaceId: string | null | undefined;
+  showCounts: boolean;
 }) => {
   const forEach = subWorkflow.forEach;
   if (!forEach) return null;
 
   return (
     <div className="mt-1 space-y-1">
-      <div className="text-text-secondary">
-        {countOf(forEach.itemCount, "item")}
-        {forEach.failedCount > 0 && `, ${forEach.failedCount} failed`}
-      </div>
+      {showCounts && (
+        <div className="text-text-secondary">
+          {countOf(forEach.itemCount, "item")}
+          {forEach.failedCount > 0 && `, ${forEach.failedCount} failed`}
+        </div>
+      )}
       {subWorkflow.outputVariableNames.length > 0 && (
         <div className="text-(--aw-node-text-muted)">
           Mapped: {subWorkflow.outputVariableNames.join(", ")}
@@ -216,15 +230,22 @@ const MappingChip = ({ inputCount, outputCount }: MappingChipProps) => {
 };
 
 /**
- * The run-strip copy for a finished call: `12 nodes` / `12 nodes · 3 failed`.
+ * The run-strip copy for a finished call: `12 nodes` / `12 nodes · 3 failed`,
+ * or `failed <reason>` when the call failed before the child ran (no target,
+ * a bad input mapping) and so has no counts to report.
  *
  * Kept out of the component so the node function stays a description of the
  * node rather than a pile of formatting branches.
  */
 function summaryFor(
-  subWorkflow: SubWorkflow | undefined,
+  result: CallResult | undefined,
 ): NodeRunLine | undefined {
-  if (!subWorkflow) return undefined;
+  const subWorkflow = result?.subWorkflow;
+  if (!subWorkflow) {
+    return result?.error
+      ? { operation: "failed", argument: result.error }
+      : undefined;
+  }
 
   // The count leads, so the line is a figure: DM Sans tabular, not mono.
   if (subWorkflow.forEach) {
@@ -250,28 +271,6 @@ function summaryFor(
   return { operation, figure: true };
 }
 
-/** The metrics row holds its shape: a missing field renders `—`, never gone. */
-function metricsFor(subWorkflow: SubWorkflow | undefined) {
-  if (subWorkflow?.forEach) {
-    return [
-      {
-        label: "items",
-        value: countOf(subWorkflow.forEach.itemCount, "item"),
-      },
-      // The sub-workflow summary carries counts, not a wall-clock duration.
-      { label: "duration", value: null },
-    ];
-  }
-  return [
-    {
-      label: "nodes",
-      value: subWorkflow ? countOf(subWorkflow.nodeCount, "node") : null,
-    },
-    // The sub-workflow summary carries counts, not a wall-clock duration.
-    { label: "duration", value: null },
-  ];
-}
-
 /**
  * Which run to draw. `executionStatus`/`executionResult` are what the canvas
  * writes during a run; the bare `status`/`result` are the older shape still
@@ -282,7 +281,6 @@ function resolveRun(data: WorkflowCallNodeProps["data"]) {
   return {
     status: data.executionStatus ?? data.status ?? "idle",
     result,
-    subWorkflow: result?.subWorkflow,
   };
 }
 
@@ -340,7 +338,7 @@ const CallWorkflowBody = ({
 
 const CallWorkflowNode = ({ id, data, selected = false }: WorkflowCallNodeProps) => {
   const { label, config = {} } = data;
-  const { status, result, subWorkflow } = resolveRun(data);
+  const { status, result } = resolveRun(data);
   const workspaceId = useSidebarStore((state) => state.activeWorkspaceId);
   const targetWorkflowId = config.targetWorkflowId;
   const [resolvedTargetName, setResolvedTargetName] = useState<
@@ -386,7 +384,7 @@ const CallWorkflowNode = ({ id, data, selected = false }: WorkflowCallNodeProps)
     targetWorkflowId,
     targetNameResolved,
   );
-  const resultSummary = summaryFor(subWorkflow);
+  const resultSummary = summaryFor(result);
 
   return (
     <BaseNode
@@ -404,7 +402,9 @@ const CallWorkflowNode = ({ id, data, selected = false }: WorkflowCallNodeProps)
       restLine={restLine}
       activityLine={activityLine}
       {...(resultSummary && { resultSummary })}
-      metrics={metricsFor(subWorkflow)}
+      // No metrics row: the result line already carries the counts, and the
+      // runner reports no duration for a call — the row only ever repeated
+      // "12 nodes" beside a lone "—".
       progress={status === "running" ? "indeterminate" : null}
       className="min-w-node-compact"
     >

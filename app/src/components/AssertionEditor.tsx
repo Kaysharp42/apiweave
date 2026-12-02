@@ -5,8 +5,9 @@ import {
   NODE_SELECT_CLASS,
   nodeInputClass,
 } from "./atoms/flow/nodeControlClasses";
-import type { AssertionEditorProps } from "../types";
+import { ASSERTION_SOURCES } from "../constants/assertionSources";
 import type { AssertionValue } from "../types";
+import type { AssertionEditorProps } from "../types";
 
 export default function AssertionEditor({
   value,
@@ -22,6 +23,7 @@ export default function AssertionEditor({
   };
   const { source, path, operator, expectedValue } = local;
   const inputRef = useRef<HTMLInputElement>(null);
+  const sourceRef = useRef<HTMLSelectElement>(null);
   const pathErrorId = useId();
   const expectedErrorId = useId();
   const [errors, setErrors] = useState<{ path: string; expectedValue: string }>(
@@ -29,7 +31,9 @@ export default function AssertionEditor({
   );
 
   useEffect(() => {
-    if (inputRef.current) inputRef.current.focus();
+    // A status row has no path field; focus the source select instead so the
+    // editor still lands on something editable.
+    (inputRef.current ?? sourceRef.current)?.focus();
   }, []);
 
   const validate = (): boolean => {
@@ -62,45 +66,59 @@ export default function AssertionEditor({
     <form className="space-y-2" onSubmit={(e) => e.preventDefault()}>
       <div className="grid grid-cols-2 gap-2">
         <select
+          ref={sourceRef}
           value={source}
-          onChange={(e) =>
+          onChange={(e) => {
+            const next = e.target.value as AssertionValue["source"];
+            // `status` reads the code itself, so a stored path would be dead
+            // data — clear it when the source moves there.
+            if (next === "status") {
+              setErrors((previous) => ({ ...previous, path: "" }));
+            }
             onChange({
               ...local,
-              source: e.target.value as AssertionValue["source"],
-            })
-          }
+              source: next,
+              ...(next === "status" ? { path: "" } : {}),
+            });
+          }}
           onKeyDown={handleKey}
           aria-label="Assertion source"
-          className={NODE_SELECT_CLASS}
+          className={
+            source === "status"
+              ? `${NODE_SELECT_CLASS} col-span-2`
+              : NODE_SELECT_CLASS
+          }
         >
-          <option value="prev">Previous node result</option>
-          <option value="variables">Workflow variables</option>
-          <option value="status">HTTP status code</option>
-          <option value="cookies">Cookies</option>
-          <option value="headers">Response headers</option>
+          {ASSERTION_SOURCES.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
         </select>
-        <div>
-          <input
-            ref={inputRef}
-            type="text"
-            value={path}
-            onChange={(e) => onChange({ ...local, path: e.target.value })}
-            onKeyDown={handleKey}
-            placeholder="path or name"
-            aria-label="Assertion path or name"
-            aria-invalid={errors.path ? true : undefined}
-            aria-describedby={errors.path ? pathErrorId : undefined}
-            className={nodeInputClass({
-              invalid: Boolean(errors.path),
-              mono: true,
-            })}
-          />
-          {errors.path && (
-            <div id={pathErrorId} className={NODE_ERROR_CLASS}>
-              {errors.path}
-            </div>
-          )}
-        </div>
+        {source !== "status" && (
+          <div>
+            <input
+              ref={inputRef}
+              type="text"
+              value={path}
+              onChange={(e) => onChange({ ...local, path: e.target.value })}
+              onKeyDown={handleKey}
+              placeholder="path or name"
+              aria-label="Assertion path or name"
+              aria-invalid={errors.path ? true : undefined}
+              aria-describedby={errors.path ? pathErrorId : undefined}
+              className={nodeInputClass({
+                invalid: Boolean(errors.path),
+                mono: true,
+              })}
+            />
+            {errors.path && (
+              <div id={pathErrorId} className={NODE_ERROR_CLASS}>
+                {errors.path}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-2">

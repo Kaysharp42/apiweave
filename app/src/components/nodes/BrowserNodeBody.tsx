@@ -21,7 +21,7 @@ export function BrowserNodeBody({ nodeId, status, summary, result }: BrowserNode
   const error = result?.error ?? "";
 
   return (
-    <div className="w-node space-y-2 p-3 text-xs">
+    <div className="w-full space-y-2 p-3 text-xs">
       {/* Expanded, BaseNode drops the rest line; before a run nothing else says what the step does. */}
       {status === "idle" && (
         <div className="flex items-baseline gap-1.5 font-mono leading-tight">

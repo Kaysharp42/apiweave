@@ -108,7 +108,7 @@ const METHOD_SELECT_CLASS =
 
 /** The URL field keeps its field height while the autocomplete panel grows. */
 const URL_FIELD_CLASS =
-  "nodrag min-h-[58px] flex-1 resize-y rounded-node-ctl bg-well px-2 py-1 text-xs font-mono text-text-primary shadow-inset placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
+  "nodrag min-h-[58px] w-full resize-y rounded-node-ctl bg-well px-2 py-1 text-xs font-mono text-text-primary shadow-inset break-normal placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
 
 /** A read-only value on a well chip: an extractor's name or its path. */
 const EXTRACTOR_VALUE_CLASS =
@@ -131,6 +131,16 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
   const [isOpen, setIsOpen] = useState(false);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  // Hover opens the popover before the click lands, so a plain toggle would
+  // close what the pointer just opened. Remember that hover (not focus) opened
+  // it and let the first click keep it open; a second click closes it. Keyboard
+  // focus never sets this, so Enter still toggles as before.
+  const openedByHoverRef = useRef(false);
+
+  const closePopover = useCallback(() => {
+    openedByHoverRef.current = false;
+    setIsOpen(false);
+  }, []);
 
   // The node card clips its overflow, so the popover is portalled to the body
   // and positioned against the trigger; "inside" means the wrapper or it.
@@ -154,12 +164,12 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
     if (!isOpen) return undefined;
 
     const handleClickOutside = (event: MouseEvent | TouchEvent) => {
-      if (!isInside(event.target)) setIsOpen(false);
+      if (!isInside(event.target)) closePopover();
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setIsOpen(false);
+        closePopover();
         triggerRef.current?.focus();
       }
     };
@@ -175,15 +185,15 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
       document.removeEventListener("touchstart", handleClickOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, isInside]);
+  }, [isOpen, isInside, closePopover]);
 
   const handleWarningPopoverBlur = useCallback(
     (event: React.FocusEvent) => {
       const nextFocusedElement = event.relatedTarget;
       if (!nextFocusedElement) return;
-      if (!isInside(nextFocusedElement)) setIsOpen(false);
+      if (!isInside(nextFocusedElement)) closePopover();
     },
-    [isInside],
+    [isInside, closePopover],
   );
 
   const refreshedLabel = useMemo(
@@ -197,8 +207,11 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
     <div
       ref={wrapperRef}
       className="relative shrink-0"
-      onMouseEnter={() => setIsOpen(true)}
-      onMouseLeave={() => setIsOpen(false)}
+      onMouseEnter={() => {
+        openedByHoverRef.current = true;
+        setIsOpen(true);
+      }}
+      onMouseLeave={closePopover}
       onFocus={() => setIsOpen(true)}
       onBlur={handleWarningPopoverBlur}
     >
@@ -208,20 +221,29 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
           refs.setReference(node);
         }}
         type="button"
-        className="nodrag shrink-0 cursor-pointer rounded-node-chip focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
-        title={warning.text ?? "Swagger docs changed. Verify this request."}
+        // Icon-only: the header row hides a chip that does not fit, and a
+        // hidden chip that is also a button is a tab stop nobody can see. The
+        // glyph always fits; the label carries the meaning, the title names it
+        // for the pointer, and the popover holds the details.
+        className="nodrag flex h-4.5 w-4.5 shrink-0 cursor-pointer items-center justify-center rounded-node-chip text-status-warning focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+        title="Check the API"
         aria-haspopup="true"
         aria-expanded={isOpen}
         aria-controls="schema-warning-popover"
         aria-label="Show Swagger warning details"
         onClick={(event) => {
           event.stopPropagation();
+          if (openedByHoverRef.current) {
+            // The hover that preceded this click opened it; keep it open. The
+            // next click (no fresh hover) toggles it closed.
+            openedByHoverRef.current = false;
+            setIsOpen(true);
+            return;
+          }
           setIsOpen((previousState) => !previousState);
         }}
       >
-        <NodeChip tone="warning" icon={<AlertTriangle className="h-3 w-3" />}>
-          Check the API
-        </NodeChip>
+        <AlertTriangle className="h-3 w-3" aria-hidden="true" />
       </button>
 
       {isOpen && (
@@ -438,7 +460,7 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
         {data.schemaRefreshWarning && (
           <SchemaWarningBadge warning={data.schemaRefreshWarning} />
         )}
-        {data.branchCount && data.branchCount > 1 && (
+        {data.branchCount !== undefined && data.branchCount > 1 && (
           <NodeChip
             icon={<Snowflake className="h-3 w-3" />}
             title={`${data.branchCount} parallel branches`}
@@ -463,6 +485,8 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
   const url = data.config?.url ?? "";
   const result = data.executionResult;
   const responseTime = result?.responseTimeMs ?? result?.duration;
+  const durationMetric = formatDuration(responseTime);
+  const sizeMetric = formatSize(result?.responseSizeBytes);
 
   /** `200 OK`, `502 Bad Gateway`, or the transport error when there is no code. */
   const resultSummary = useMemo(() => {
@@ -503,13 +527,14 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
         ...(url && { argument: url }),
       }}
       {...(resultSummary && { resultSummary })}
+      // The status code is already the result line above. Repeating it here —
+      // "200 OK" then "200 · — · —" — says one thing twice and pads the row
+      // with dashes for measurements that never arrived.
       metrics={[
-        {
-          label: "status",
-          value: result?.statusCode ? String(result.statusCode) : null,
-        },
-        { label: "duration", value: formatDuration(responseTime) },
-        { label: "size", value: formatSize(result?.responseSizeBytes) },
+        ...(durationMetric
+          ? [{ label: "duration", value: durationMetric }]
+          : []),
+        ...(sizeMetric ? [{ label: "size", value: sizeMetric }] : []),
       ]}
       progress={status === "running" ? "indeterminate" : null}
       className="max-w-node"
@@ -517,7 +542,7 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
       {({ isExpanded }) =>
         !isExpanded ? null : (
           <div className="space-y-1.5 p-3">
-            <div className="flex items-start gap-1">
+            <div className="space-y-1">
               <select
                 aria-label="HTTP method"
                 className={METHOD_SELECT_CLASS}
@@ -531,10 +556,16 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
                 ))}
               </select>
 
+              {/* The URL gets its own row: beside the method select it was
+                  narrow enough to split `auth/login` inside the word. At full
+                  node width a normal URL fits on one line, and `break-normal`
+                  keeps a longer one intact (it scrolls) instead of cutting it
+                  mid-token. */}
               <TemplateTextArea
                 aria-label="Request URL"
                 placeholder="Enter URL..."
                 rows={2}
+                title={url}
                 className={URL_FIELD_CLASS}
                 value={url}
                 onValueChange={(next) => updateNodeData("url", next)}
@@ -600,6 +631,7 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
                     />
                     <div className="absolute top-1 right-1">
                       <BeautifyButton
+                        size="xs"
                         value={stringifyBody(data.config?.body)}
                         onChange={(val) => updateNodeData("body", val)}
                       />

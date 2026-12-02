@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import GrpcNode from "./GrpcNode";
 import type { GrpcNodeProps } from "../../types";
@@ -50,5 +50,42 @@ describe("GrpcNode", () => {
     rerender(node(streaming));
     expect(sourceHandles(container)).toEqual(["ready", "complete"]);
     expect(updateNodeInternals).toHaveBeenCalledWith("grpc_1");
+  });
+
+  it("reports a failed streaming call with the runner's reason", () => {
+    render(
+      <ReactFlowProvider>
+        <GrpcNode
+          id="grpc_1"
+          data={{
+            config: streaming,
+            executionStatus: "error",
+            executionResult: { error: "stream closed" },
+          }}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(screen.getByText("failed")).toBeTruthy();
+    expect(screen.getByText("stream closed")).toBeTruthy();
+    // No duration recorded, so no metrics row — not "expects OK · —".
+    expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
+  });
+
+  it("says the status once, in the result line, and keeps only the duration as a metric", () => {
+    render(
+      <ReactFlowProvider>
+        <GrpcNode
+          id="grpc_1"
+          data={{
+            config: { ...streaming, expectedStatus: "OK" },
+            executionStatus: "success",
+            executionResult: { response: { status: "OK" }, duration: 420 },
+          }}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(screen.getByText("returned")).toBeTruthy();
+    const metrics = screen.getByRole("group", { name: "Node metrics" });
+    expect(metrics.textContent).toBe("420ms");
   });
 });

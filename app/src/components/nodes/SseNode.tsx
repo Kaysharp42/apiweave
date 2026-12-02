@@ -4,6 +4,8 @@ import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
 import { STREAM_NODE_HANDLES } from "../atoms/flow/StreamOutputHandle";
 import { formatCount, formatDuration, formatStreamRestLine } from "../../utils/formatNodeMetrics";
+import type { NodeMetric } from "../../types/NodeMetric";
+import type { NodeRunLine } from "../../types/NodeRunLine";
 import type { SseNodeProps } from "../../types/SseNodeProps";
 
 // fallow-ignore-next-line complexity -- this presentational node derives labels and optional display slots directly from stream configuration; moving those branches to helpers would not simplify the rendered contract.
@@ -12,8 +14,24 @@ function SseNode({ id, data, selected }: SseNodeProps) {
   const eventType = data.config?.eventType;
   const finishRuleCount = data.config?.finishConditions?.length ?? 0;
   const eventCount = data.executionResult?.body?.eventCount;
+  const error = data.executionResult?.error;
   const status = data.executionStatus ?? "idle";
   const icon = useMemo(() => <Radio className="h-4 w-4" />, []);
+
+  // A failed stream must say so and give the reason, as the HTTP node does.
+  // The runner writes the cause to `executionResult.error`; without this the
+  // strip falls back to the idle rest line ("collect 3 events").
+  const resultSummary: NodeRunLine | undefined = error
+    ? { operation: "failed", argument: error }
+    : eventCount === undefined
+      ? undefined
+      : { operation: formatCount(eventCount, "event"), figure: true };
+
+  // The count is the result line now; repeating it here printed "3 · 1.8s".
+  const duration = formatDuration(data.executionResult?.duration);
+  const metrics: NodeMetric[] = duration
+    ? [{ label: "duration", value: duration }]
+    : [];
 
   return (
     <BaseNode
@@ -27,11 +45,8 @@ function SseNode({ id, data, selected }: SseNodeProps) {
       typeChip={<NodeChip>SSE</NodeChip>}
       restLine={formatStreamRestLine(finishRuleCount, maxEvents, "event")}
       activityLine={{ operation: "listening", ...(eventType ? { argument: eventType } : {}) }}
-      {...(eventCount === undefined ? {} : { resultSummary: { operation: formatCount(eventCount, "event"), figure: true } })}
-      metrics={[
-        { label: "events", value: eventCount === undefined ? null : String(eventCount) },
-        { label: "duration", value: formatDuration(data.executionResult?.duration) },
-      ]}
+      {...(resultSummary && { resultSummary })}
+      metrics={metrics}
       progress={status === "running" ? "indeterminate" : null}
       className="min-w-node-compact"
     />
