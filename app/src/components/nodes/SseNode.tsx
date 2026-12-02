@@ -18,7 +18,6 @@ function SseNode({ id, data, selected }: SseNodeProps) {
     <BaseNode
       title={data.label ?? "SSE Stream"}
       icon={icon}
-      tileHue="var(--aw-status-info)"
       status={status}
       selected={selected ?? false}
       nodeId={id}

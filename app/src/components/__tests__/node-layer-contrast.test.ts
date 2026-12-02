@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   THEMES,
   contrast,
+  over,
   tokenColor,
 } from "../../styles/__tests__/themeTokens";
 
@@ -16,6 +17,8 @@ import {
  *   - rest line, metrics, glyphs:   3.0:1  (11–12px supporting text and
  *                                          non-text UI; 4.5:1 is the target)
  *   - status borders:               3.0:1  (non-text UI)
+ *   - idle edges, selection:        3.0:1  on the canvas ground (WCAG 1.4.11:
+ *                                          connections are needed to read it)
  *
  * This is what caught `--aw-text-muted` as too quiet for a metrics row the
  * user is meant to read — fine as an input placeholder, not fine as content.
@@ -36,7 +39,6 @@ const FOREGROUND: Check[] = [
   { what: "success glyph + border", token: "aw-status-success", floor: 3 },
   { what: "error glyph + border", token: "aw-status-error", floor: 3 },
   { what: "warning glyph + border", token: "aw-status-warning", floor: 3 },
-  { what: "assertion tile hue", token: "aw-status-info", floor: 3 },
   // The canvas swaps the accent for --aw-select (index.css `.react-flow`).
   { what: "focus ring / selection", token: "aw-select", floor: 3 },
 ];
@@ -45,6 +47,7 @@ describe("node layer contrast", () => {
   for (const theme of THEMES) {
     /** A node slab is a raised surface in every theme. */
     const surface = () => tokenColor("aw-surface-raised", theme);
+    const sunken = () => tokenColor("aw-surface-sunken", theme);
 
     describe(theme, () => {
       for (const { what, token, floor } of FOREGROUND) {
@@ -56,6 +59,31 @@ describe("node layer contrast", () => {
           ).toBeGreaterThanOrEqual(floor);
         });
       }
+
+      it("draws an idle edge at 3:1 on the canvas ground", () => {
+        const ratio = contrast(tokenColor("aw-edge-idle", theme), sunken());
+        expect(
+          ratio,
+          `--aw-edge-idle is ${ratio.toFixed(2)}:1 on --aw-surface-sunken`,
+        ).toBeGreaterThanOrEqual(3);
+      });
+
+      it("draws the selection ring at 3:1 on the canvas ground", () => {
+        const ratio = contrast(tokenColor("aw-select", theme), sunken());
+        expect(
+          ratio,
+          `--aw-select is ${ratio.toFixed(2)}:1 on --aw-surface-sunken`,
+        ).toBeGreaterThanOrEqual(3);
+      });
+
+      it("keeps node-muted content readable inside a well", () => {
+        const well = over(tokenColor("aw-well", theme), surface());
+        const ratio = contrast(tokenColor("aw-node-text-muted", theme), well);
+        expect(
+          ratio,
+          `--aw-node-text-muted is ${ratio.toFixed(2)}:1 on a well over raised`,
+        ).toBeGreaterThanOrEqual(3);
+      });
 
       it("keeps supporting text visibly quieter than the title", () => {
         const title = contrast(tokenColor("aw-text-primary", theme), surface());

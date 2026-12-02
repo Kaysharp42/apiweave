@@ -55,7 +55,6 @@ function BrowserNode({ id, data, selected }: BrowserNodeProps) {
     <BaseNode
       title={data.label ?? "Browser step"}
       icon={icon}
-      tileHue="var(--aw-method-head)"
       status={status}
       selected={selected ?? false}
       nodeId={id}

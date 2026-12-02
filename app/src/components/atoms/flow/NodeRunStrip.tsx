@@ -11,13 +11,25 @@ import type { NodeRunLine } from "../../../types/NodeRunLine";
 
 function RunLine({ line }: { line: NodeRunLine }) {
   return (
-    <div className="flex items-baseline gap-1.5 font-mono text-xs leading-tight">
-      <span className="shrink-0 text-text-primary dark:text-text-primary-dark">
+    <div className="flex items-baseline gap-1.5 text-xs leading-tight">
+      <span
+        className={[
+          "shrink-0 text-text-primary",
+          line.figure ? "font-sans font-semibold tabular-nums" : "font-mono",
+        ].join(" ")}
+      >
         {line.operation}
       </span>
       {line.argument && (
         <span
-          className="truncate text-text-secondary dark:text-text-secondary-dark"
+          className={[
+            "truncate text-text-secondary",
+            // A figure's remainder is a reason ("OK"), so it reads as prose; a
+            // code-like remainder (a URL, a service id) stays mono.
+            line.figure ? "" : "font-mono",
+          ]
+            .filter(Boolean)
+            .join(" ")}
           title={line.argument}
         >
           {line.argument}
@@ -42,7 +54,7 @@ function ProgressRail({ progress }: { progress: number | "indeterminate" }) {
 
   return (
     <div
-      className="h-0.5 w-full overflow-hidden rounded-node-rail bg-surface-overlay dark:bg-surface-dark-overlay"
+      className="h-0.5 w-full overflow-hidden rounded-node-rail bg-well"
       role="progressbar"
       aria-label="Node progress"
       {...(indeterminate
@@ -78,11 +90,14 @@ export function NodeRunStrip({
   status,
   activityLine,
   resultSummary,
+  restLine,
   metrics,
   progress = null,
 }: NodeRunStripProps) {
   const isRunning = status === "running";
-  const line = isRunning ? activityLine : (resultSummary ?? activityLine);
+  // A finished node never falls back to the activity line: "calling
+  // OrderService/Watch" in the past tense is a lie about what just happened.
+  const line = isRunning ? activityLine : (resultSummary ?? restLine);
   const showRail = isRunning && progress !== null;
   const hasMetrics = metrics !== undefined && metrics.length > 0;
 

@@ -40,7 +40,6 @@ function GrpcNode({ id, data, selected }: GrpcNodeProps) {
     <BaseNode
       title={data.label ?? "gRPC Call"}
       icon={icon}
-      tileHue="var(--aw-status-info)"
       status={status}
       selected={selected ?? false}
       nodeId={id}

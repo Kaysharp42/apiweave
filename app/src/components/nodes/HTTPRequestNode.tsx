@@ -399,12 +399,9 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
 
   const icon = useMemo(() => <Globe className="w-4 h-4" />, []);
 
-  // The method carries the node's identity hue: the icon tile and the slab's
-  // 3px cap are both drawn from it. The name itself is not encoded by colour
-  // alone either — it is the first word of the rest line (`POST api.shop…`),
-  // and the method select once the node is expanded. So there is no pill: it
-  // was a third rendering of one fact, and it took width from the title.
-  const tileHue = `var(--aw-method-${method.toLowerCase()})`;
+  // The method is the first word of the rest line (`POST api.shop…`) and the
+  // method select once the node is expanded, so it is named by words rather
+  // than by a colour at rest.
 
   const attemptCount = data.executionResult?.attempts?.length;
   const typeChip = useMemo(
@@ -460,7 +457,6 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
     <BaseNode
       title={data.label ?? "HTTP Request"}
       icon={icon}
-      tileHue={tileHue}
       status={status}
       selected={selected ?? false}
       nodeId={id}

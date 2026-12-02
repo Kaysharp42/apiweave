@@ -29,7 +29,6 @@ const DelayNode = ({ id, data, selected }: DelayNodeProps) => {
     <BaseNode
       title={data.label ?? "Delay"}
       icon={icon}
-      tileHue="var(--aw-status-warning)"
       status={status}
       selected={selected ?? false}
       nodeId={id}

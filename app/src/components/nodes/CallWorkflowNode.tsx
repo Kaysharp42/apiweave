@@ -364,7 +364,6 @@ const CallWorkflowNode = ({ id, data, selected = false }: WorkflowCallNodeProps)
     <BaseNode
       title={label ?? "Call Workflow"}
       icon={icon}
-      tileHue="var(--aw-status-info)"
       status={status}
       selected={selected}
       nodeId={id}

@@ -26,14 +26,14 @@ export interface BaseNodeProps {
   collapsible?: boolean;
   showMenu?: boolean;
   /**
-   * The node type's hue, as a token reference — `"var(--aw-method-post)"`.
-   * Tints the icon tile at 12% and colours the icon at full strength. Hues come
-   * from the existing method and status tokens; the node layer introduces none.
+   * A run-blocking validity problem (the assertion node's empty form). Run
+   * state wins: this only paints the error border while the node is idle or
+   * skipped.
    */
-  tileHue?: string;
+  invalid?: boolean;
   /**
-   * Short identity chip in the header — the HTTP method, the delay duration,
-   * the branch count. Rendered in mono at 11px.
+   * Short identity chips in the header — a protocol (`gRPC`), the delay
+   * duration, the branch count. Expected to be `NodeChip`s.
    */
   typeChip?: ReactNode;
   /**
@@ -51,10 +51,4 @@ export interface BaseNodeProps {
   /** Progress rail state. Rendered only while running. */
   progress?: NodeProgress;
   className?: string;
-  /**
-   * @deprecated Superseded by `typeChip`. Still rendered in the chip slot as a
-   * fallback so the node types can migrate one at a time; removed once the last
-   * caller is gone.
-   */
-  titleExtra?: ReactNode;
 }

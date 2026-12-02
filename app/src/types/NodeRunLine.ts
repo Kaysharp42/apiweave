@@ -12,4 +12,10 @@ export interface NodeRunLine {
   operation: string;
   /** Muted remainder, in `--aw-text-secondary`. Omit for a single-part line. */
   argument?: string;
+  /**
+   * The operation is a figure — a status code, count or duration — and is set
+   * in DM Sans 600 with tabular figures instead of mono. The argument then
+   * reads as prose; a non-figure line keeps both parts in mono.
+   */
+  figure?: boolean;
 }

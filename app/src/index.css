@@ -439,19 +439,28 @@
 }
 
 /* ──────────────────────────────────────────────
-   React Flow — Token-Based Dark Mode Overrides
+   React Flow — token-based canvas chrome
    ────────────────────────────────────────────── */
 
-/* React Flow canvas background */
-.dark .react-flow {
-  background-color: var(--aw-surface);
+/* Every node type gets one wrapper reset, scoped under `.react-flow` (0,2,0)
+   so it beats ReactFlow's per-type defaults (0,1,0) without `!important`.
+   The wrapper paints nothing: the slab does. `.react-flow__node-group` keeps
+   its own reset in the group section, where the frame's pointer rules live. */
+.react-flow .react-flow__node {
+  background-color: transparent;
+  border: 0;
+  padding: 0;
 }
 
-/* Node defaults in dark mode */
-.dark .react-flow__node {
-  background-color: var(--aw-surface-raised);
-  border-color: var(--aw-border);
-  color: var(--aw-text-primary);
+/* Keyboard focus on a node. ReactFlow's own stylesheet is imported after this
+   one and sets `.react-flow__node.selectable:focus-visible { outline: none }`
+   (0,3,0), so the scope and `.selectable` are both required: this selector is
+   0,4,0 and paints. Outline rather than box-shadow so it can never replace a
+   state glow. */
+.react-flow .react-flow__node.selectable:focus-visible {
+  outline: 2px solid var(--aw-select);
+  outline-offset: 2px;
+  border-radius: var(--aw-radius-node);
 }
 
 /* An expanded node grows downward across whatever sits below it. ReactFlow
@@ -493,11 +502,7 @@
    baseline for edges ReactFlow draws itself.
    ────────────────────────────────────────────── */
 .react-flow .react-flow__edge-path {
-  stroke: var(--aw-border);
-}
-
-.dark .react-flow__edge-path {
-  stroke: color-mix(in srgb, var(--aw-text-muted) 70%, transparent);
+  stroke: var(--aw-edge-idle);
 }
 
 /* The travelling dot on an active edge. One GPU-composited element per
@@ -528,44 +533,49 @@
   font-weight: 600;
 }
 
-/* Controls — token-based styling, both themes */
+/* Controls — a canvas float: opaque, no border, the one float shadow. */
 .react-flow .react-flow__controls {
-  background-color: var(--aw-surface-raised);
-  border: 1px solid var(--aw-border);
-  border-radius: var(--aw-radius-sm);
-  box-shadow: var(--aw-shadow-raised);
+  background: rgb(var(--aw-surface-float-rgb));
+  border: 0;
+  border-radius: var(--aw-radius-lg);
+  box-shadow: var(--aw-shadow-float);
   overflow: hidden;
 }
 
 .react-flow__controls button {
+  width: 30px;
+  height: 30px;
   cursor: pointer;
-  background-color: var(--aw-surface-raised);
-  border-bottom: 1px solid var(--aw-border);
-  color: var(--aw-text-primary);
-  transition: background-color var(--aw-transition-fast, 150ms);
+  background-color: transparent;
+  border: 0;
+  color: var(--aw-text-secondary);
+  transition: background-color var(--aw-dur-chrome-fast) var(--aw-ease-chrome);
 }
 
 .react-flow__controls button:hover {
-  background-color: var(--aw-surface-overlay);
+  background-color: var(--aw-glint);
+  color: var(--aw-text-primary);
 }
 
 .react-flow__controls button:focus-visible {
   outline: var(--aw-focus-ring-width) solid var(--aw-primary);
   outline-offset: var(--aw-focus-ring-offset);
-  border-radius: var(--aw-radius-sm);
+  border-radius: var(--aw-radius-md);
 }
 
-/* Minimap — token-based styling, both themes */
+/* Minimap frame — the same float. Its palette and the mask stay below; Slice F
+   trims the inline style that still paints over this. */
 .react-flow .react-flow__minimap {
-  background-color: var(--aw-surface-raised);
-  border: 1px solid var(--aw-border);
-  border-radius: var(--aw-radius-sm);
+  background: rgb(var(--aw-surface-float-rgb));
+  border: 0;
+  border-radius: var(--aw-radius-lg);
+  box-shadow: var(--aw-shadow-float);
 }
 
 .react-flow .react-flow__minimap:focus-visible {
   outline: var(--aw-focus-ring-width) solid var(--aw-primary);
   outline-offset: var(--aw-focus-ring-offset);
-  border-radius: var(--aw-radius-sm);
+  border-radius: var(--aw-radius-lg);
 }
 
 .react-flow .react-flow__minimap-mask {
@@ -721,6 +731,12 @@
   border-radius: var(--aw-radius-node-rail);
 }
 
+/* A socket's name — rendered as a child by NodeHandle/SocketLabel. */
+.react-flow__node:hover .aw-socket-label,
+.react-flow__handle.aw-node-handle:focus-visible .aw-socket-label {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aw-node-handle__dot {
     transition: none;
@@ -777,37 +793,6 @@ div.sash::before {
   div.sash::before {
     transition: none;
   }
-}
-
-/* ──────────────────────────────────────────────
-   React Flow Node Wrapper Reset
-   (remove default white background from wrappers;
-    each node component handles its own styling)
-   ────────────────────────────────────────────── */
-.react-flow__node-default,
-.react-flow__node-input,
-.react-flow__node-output,
-.react-flow__node-http-request,
-.react-flow__node-assertion,
-.react-flow__node-delay,
-.react-flow__node-start,
-.react-flow__node-end,
-.react-flow__node-merge {
-  background-color: transparent !important;
-  border: none !important;
-  padding: 0 !important;
-}
-
-.dark .react-flow__node-default,
-.dark .react-flow__node-input,
-.dark .react-flow__node-output,
-.dark .react-flow__node-http-request,
-.dark .react-flow__node-assertion,
-.dark .react-flow__node-delay,
-.dark .react-flow__node-start,
-.dark .react-flow__node-end,
-.dark .react-flow__node-merge {
-  background-color: transparent !important;
 }
 
 /* ──────────────────────────────────────────────

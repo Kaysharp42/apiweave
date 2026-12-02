@@ -84,10 +84,44 @@ describe("BaseNode state matrix", () => {
     expect(container.querySelector("[data-node-glow]")).toBeNull();
   });
 
+  it("renders no status glyph at idle", () => {
+    // The absence of a glyph is the idle state; a hollow circle on every node
+    // repeated fifteen times and told the reader nothing.
+    const { container } = renderNode(<BaseNode title="Login">body</BaseNode>);
+    expect(container.querySelector("svg.lucide-circle")).toBeNull();
+  });
+
+  it("shows a status glyph once the node is running", () => {
+    const { container } = renderNode(
+      <BaseNode title="Login" status="running">
+        body
+      </BaseNode>,
+    );
+    expect(container.querySelector("svg.lucide-loader-circle")).not.toBeNull();
+  });
+
   it("says skipped rather than showing a success affordance", () => {
     renderNode(<BaseNode title="Login" status="skipped" />);
     expect(screen.getByText("skipped")).toBeInTheDocument();
     expect(screen.queryByLabelText("Node status: Success")).toBeNull();
+  });
+});
+
+describe("BaseNode invalid", () => {
+  it("paints the error border without a glow layer while idle", () => {
+    const { container } = renderNode(<BaseNode title="Login" invalid />);
+
+    const slab = screen.getByLabelText("Node status: Idle");
+    expect(slab.className).toContain("border-status-error");
+    expect(container.querySelector("[data-node-glow]")).toBeNull();
+  });
+
+  it("loses to a run state", () => {
+    renderNode(<BaseNode title="Login" invalid status="success" />);
+
+    const slab = screen.getByLabelText("Node status: Success");
+    expect(slab.className).toContain("--aw-status-success");
+    expect(slab.className).not.toContain("border-status-error");
   });
 });
 
@@ -128,6 +162,22 @@ describe("BaseNode rest line", () => {
     expect(screen.getByText("200")).toBeInTheDocument();
     expect(screen.getByText("OK")).toBeInTheDocument();
     expect(screen.queryByText("sending request")).toBeNull();
+  });
+
+  it("falls back to the rest line, not the present-tense activity, once finished", () => {
+    // A finished node that reports no result must not read "calling
+    // OrderService/Watch": the run is over.
+    renderNode(
+      <BaseNode
+        title="Watch orders"
+        status="success"
+        restLine={{ operation: "calls", argument: "OrderService/Watch" }}
+        activityLine={{ operation: "calling", argument: "OrderService/Watch" }}
+      />,
+    );
+
+    expect(screen.getByText("calls")).toBeInTheDocument();
+    expect(screen.queryByText("calling")).toBeNull();
   });
 });
 
@@ -214,8 +264,31 @@ describe("BaseNode action menu", () => {
     });
   });
 
-  it("opens at the ⋯ button and closes again on a second click", async () => {
+  it("keeps the header ⋯ in the tab order while it is hidden at rest", () => {
     renderWithMenu();
+    const trigger = screen.getByRole("button", { name: "Node actions" });
+
+    // Hidden by opacity, never display:none/visibility:hidden: a keyboard user
+    // can still Tab to it and it reveals itself on focus.
+    expect(trigger.className).toContain("opacity-0");
+    expect(trigger.className).toContain("group-hover/node:opacity-100");
+    expect(trigger).not.toHaveAttribute("tabindex", "-1");
+    expect(trigger).toBeEnabled();
+  });
+
+  it("shows the header ⋯ when the node is selected", () => {
+    renderNode(
+      <BaseNode title="Login" nodeId="node-1" selected>
+        body
+      </BaseNode>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Node actions" }).className,
+    ).toContain("opacity-100");
+  });
+
+  it("opens at the ⋯ button and closes again on a second click", async () => {    renderWithMenu();
     const trigger = screen.getByRole("button", { name: "Node actions" });
     const rect = {
       left: 40,

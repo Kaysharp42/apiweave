@@ -15,29 +15,40 @@
 
 /** Label above a control. Pair with `NODE_HINT_CLASS` for the parenthetical. */
 export const NODE_LABEL_CLASS =
-  "block text-xs font-semibold mb-0.5 text-text-secondary dark:text-text-secondary-dark";
+  "block pb-1 text-xs font-medium text-text-secondary";
 
 /** The `(key=value)` aside inside a label. */
 export const NODE_HINT_CLASS = "font-normal text-(--aw-node-text-muted)";
 
 /** Validation message under a control. */
-export const NODE_ERROR_CLASS = "text-xs mt-1 text-(--aw-status-error)";
+export const NODE_ERROR_CLASS = "block pt-1 text-xs text-status-error";
+
+/**
+ * Read-only code or a description preview: a well, not a bordered overlay box.
+ */
+export const NODE_PREVIEW_CLASS =
+  "rounded-node-ctl bg-well shadow-inset px-2 py-1.5 font-mono text-xs text-text-secondary";
 
 /**
  * Shared by every control; the per-control classes below extend it. Width is
  * deliberately absent — callers set it, and two Tailwind width utilities in one
- * class string do not resolve by source order.
+ * class string do not resolve by source order. `border` is absent too: it is
+ * shared by both colour sets, and a `border` here plus a `border-0` in a colour
+ * set would resolve by stylesheet order, not class order.
  */
 const NODE_CONTROL_BASE =
-  "nodrag border rounded-node-ctl focus-visible:outline-2 focus-visible:outline-offset-(--aw-focus-ring-offset)";
+  "nodrag rounded-node-ctl focus-visible:outline-2 focus-visible:outline-offset-(--aw-focus-ring-offset)";
 
-/** Resting colours: neutral border, raised surface, accent focus ring. */
+/** Resting colours: a recessed well, ink text, the accent-turned-selection ring. */
 const NODE_CONTROL_RESTING =
-  "border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-(--aw-primary)";
+  "bg-well shadow-inset text-text-primary placeholder:text-text-muted focus-visible:outline-(--aw-primary)";
 
-/** Invalid colours: the error hue carries border, text, tint and focus ring. */
+/**
+ * Invalid colours: the well gains an error edge and an error focus ring; the
+ * text stays ink and the message under the field carries the error.
+ */
 const NODE_CONTROL_INVALID =
-  "border-(--aw-status-error) text-(--aw-status-error) bg-(--aw-status-error)/5 focus-visible:outline-(--aw-status-error)";
+  "bg-well shadow-inset inset-ring-1 inset-ring-status-error text-text-primary focus-visible:outline-(--aw-status-error)";
 
 export const NODE_SELECT_CLASS = `${NODE_CONTROL_BASE} w-full px-1.5 py-0.5 text-xs ${NODE_CONTROL_RESTING} cursor-pointer`;
 

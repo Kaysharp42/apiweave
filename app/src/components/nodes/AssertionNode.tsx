@@ -364,7 +364,6 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
     <BaseNode
       title={data.label ?? "Assertions"}
       icon={icon}
-      tileHue="var(--aw-status-info)"
       status={status}
       selected={selected ?? false}
       nodeId={id}

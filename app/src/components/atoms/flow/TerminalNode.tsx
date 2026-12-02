@@ -13,7 +13,6 @@ export const TERMINAL_NODE_PRESETS = {
   start: {
     title: "Start",
     icon: <Play className="w-3.5 h-3.5 fill-current" />,
-    tileHue: "var(--aw-status-success)",
     restLine: "entry point",
     description:
       "Entry point for workflow execution. Connect this node to your first request or control step.",
@@ -22,9 +21,6 @@ export const TERMINAL_NODE_PRESETS = {
   end: {
     title: "End",
     icon: <Square className="w-3 h-3 fill-current" />,
-    // Deliberately neutral rather than the old "End = red". A terminal node is
-    // not a failed node, and red on this canvas means failure.
-    tileHue: "var(--aw-text-secondary)",
     restLine: "final step",
     description:
       "Final step of the workflow. Use it to mark completion after all required branches and assertions finish.",
@@ -49,7 +45,6 @@ export function TerminalNode({
   status = "idle",
   title,
   icon,
-  tileHue,
   restLine,
   description,
   handleLeft = false,
@@ -65,7 +60,6 @@ export function TerminalNode({
     <BaseNode
       title={title}
       icon={icon}
-      tileHue={tileHue}
       status={status}
       selected={selected}
       nodeId={nodeId}

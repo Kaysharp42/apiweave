@@ -27,6 +27,10 @@
   --aw-a-border: 0.13;
   --aw-a-secondary: 0.82;
   --aw-a-muted: 0.55;
+  /* The idle edge stroke's alpha. 0.48 is the lightest value that still
+     clears 3:1 on the canvas ground; a theme that cannot may redeclare this
+     one scalar rather than growing a second stroke token. */
+  --aw-a-edge: 0.48;
 
   /* Surfaces — the one palette a theme still owns outright. Channels rather
      than hexes so Tailwind can still take an opacity modifier (bg-surface/90).
@@ -55,6 +59,10 @@
      the paired palettes, which is why a hover fill grew a visible edge. */
   --aw-border: rgb(var(--aw-tint-rgb) / var(--aw-a-border));
   --aw-border-focus: #903e14;
+  /* The idle edge stroke. Declared once, in the base block: the tint and the
+     alpha scalar flip per theme, so the token never needs a twin
+     (`theme-contrast.test.ts` pins that pattern for --aw-border). */
+  --aw-edge-idle: rgb(var(--aw-tint-rgb) / var(--aw-a-edge));
 
   /* Scrollbars — the border tint at a weight that reads as a moving thumb.
      The 10% hairline alpha disappears here, so these are their own token
@@ -190,15 +198,23 @@
 
   /* Node radius */
   --aw-radius-node: 14px; /* the node slab                        */
-  --aw-radius-node-tile: 8px; /* 28px icon tile                       */
-  --aw-radius-node-ctl: 8px; /* method select, URL input, menu items  */
-  --aw-radius-node-chip: 6px; /* method pill, count badges, labels    */
+  --aw-radius-node-tile: 6px; /* 28px icon tile                       */
+  --aw-radius-node-ctl: 6px; /* method select, URL input, menu items  */
+  --aw-radius-node-chip: 3px; /* method pill, count badges, labels    */
   --aw-radius-node-rail: 9999px; /* progress rail, status dot, midpoints  */
 
-  /* Node elevation — inner top highlight is what makes the slab read
-     as a lit object rather than a flat rectangle. */
+  /* Node state wash: light cannot express state as luminance, so a running,
+     error or warning node takes this much of its status hue on the body.
+     Dark has the glow and stays neutral, so the wash is zero there and the
+     matrix can keep one class string for both themes. */
+  --aw-node-wash: 6%;
+
+  /* Node elevation — a lit edge, not a lift. The slab sits on the canvas, so by
+     the Binary Elevation Rule it casts no float shadow: a hairline ring plus a
+     1px contact shadow. The ring is an *outer* ring because the transparent
+     state border sits outside the padding box and the fill paints under it. */
   --aw-shadow-node-raised:
-    inset 0 1px 0 0 rgb(255 255 255 / 90%), 0 4px 12px -6px rgb(9 9 11 / 10%);
+    0 0 0 1px rgb(30 30 24 / 0.075), 0 1px 2px rgb(30 30 24 / 0.06);
 
   /* Node glow — a state signal, never a decoration. Every value is
      color-mixed from an existing --aw-status-* token, so the palette
@@ -216,8 +232,7 @@
   --aw-glow-success:
     0 0 0 1px color-mix(in srgb, var(--aw-status-success) 75%, transparent),
     0 0 16px -8px color-mix(in srgb, var(--aw-status-success) 55%, transparent);
-  --aw-glow-select: 0 0 0 2px
-    color-mix(in srgb, var(--aw-select) 60%, transparent);
+  --aw-glow-select: 0 0 0 2px var(--aw-select);
 
   /* Node motion — the canvas uses this four-step set rather than the
      three ease-in-out chrome transitions above. */
@@ -264,6 +279,7 @@
   --aw-a-border: 0.11;
   --aw-a-secondary: 0.75;
   --aw-a-muted: 0.54;
+  --aw-a-edge: 0.4;
 
   --aw-text-primary: #eef0f2;
 
@@ -353,9 +369,12 @@
      ────────────────────────────────────────── */
 
   --aw-node-text-muted: var(--aw-text-muted);
+  --aw-node-wash: 0%;
 
   --aw-shadow-node-raised:
-    inset 0 1px 0 0 rgb(255 255 255 / 5%), 0 8px 24px -12px rgb(var(--aw-shade-rgb) / 80%);
+    inset 0 1px 0 rgb(255 255 255 / 0.065),
+    0 0 0 1px rgb(var(--aw-tint-rgb) / 0.07),
+    0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
 
   /* On a near-black surface, glow can be luminance: a wider, softer halo. */
   --aw-glow-running:
@@ -503,6 +522,9 @@
   --aw-a-border: 0.12;
   --aw-a-secondary: 0.8;
   --aw-a-muted: 0.54;
+  /* The dark block's 0.4 lands at 2.81:1 on this theme's crust; the edge
+     paint needs its own alpha to clear 3:1 (node-layer-contrast.test.ts). */
+  --aw-a-edge: 0.45;
 
   --aw-surface-rgb: 48 52 70; /* base     */
   --aw-surface-raised-rgb: 41 44 60; /* mantle   */
@@ -549,6 +571,8 @@
   --aw-a-border: 0.12;
   --aw-a-secondary: 0.8;
   --aw-a-muted: 0.54;
+  /* 0.4 lands at 2.96:1 on this theme's crust; the edge paints at 0.43. */
+  --aw-a-edge: 0.43;
 
   --aw-surface-rgb: 36 39 58; /* base     */
   --aw-surface-raised-rgb: 30 32 48; /* mantle   */

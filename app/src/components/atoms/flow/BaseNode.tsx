@@ -3,7 +3,6 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
-  Circle,
   Loader2,
   Minus,
   MoreHorizontal,
@@ -20,13 +19,18 @@ import type { BaseNodeProps } from "../../../types/BaseNodeProps";
 /**
  * The node slab — the shared shell behind every canvas node.
  *
- * Quiet at rest, informative in motion (DESIGN.md §7). An idle node is a soft
- * slab carrying an icon tile, a title, and one muted rest line; it has no glow,
- * no ring and no animation, which is what bounds glow cost by run concurrency
- * rather than node count. A running node is the brightest thing on the canvas.
+ * Quiet at rest, informative in motion (DESIGN.md §7). An idle node is a lit
+ * slab carrying a neutral icon tile, a title, and one muted rest line; it has
+ * no glow, no status glyph, no ring and no animation, which is what bounds glow
+ * cost by run concurrency rather than node count. A running node is the
+ * brightest thing on the canvas.
  *
  * Status is drawn **once**: a single 16px affordance plus the border and glow
  * that state implies. Not a badge and a dot and an icon.
+ *
+ * Kind has no hue: the tile is a neutral key in a well, and identity comes from
+ * the glyph and the words (DESIGN.md §7). An idle canvas therefore carries no
+ * outcome colour except the assertion sockets.
  */
 
 interface StatusPresentation {
@@ -38,13 +42,16 @@ interface StatusPresentation {
   glowMotion: string;
   /** Base opacity of the glow layer, before any animation. */
   glowRest: string;
+  /** The 16px status glyph, or null at idle (the absence *is* the idle state). */
   affordance: React.ReactNode;
   ariaLabel: string;
   /** Socket colour for the outgoing edge, so handle and edge agree. Null keeps the resting socket. */
   handleColor: string | null;
   /**
-   * Slab background. Light mode cannot express state as luminance, so it takes
-   * a 6% body tint instead; dark mode has the glow and stays neutral.
+   * Slab background. Light cannot express state as luminance, so running,
+   * error and warning take a body wash of `--aw-node-wash` (6% in light, 0% in
+   * dark, so one class string serves both themes). Success settles to neutral
+   * in both themes.
    */
   surface: string;
 }
@@ -53,18 +60,13 @@ const AFFORDANCE_CLASS = "w-4 h-4 shrink-0";
 
 const statusConfig: Record<NodeStatus, StatusPresentation> = {
   idle: {
-    border: "border-border dark:border-border-dark",
+    border: "border-transparent",
     glow: null,
     glowMotion: "",
     glowRest: "",
-    affordance: (
-      <Circle
-        className={`${AFFORDANCE_CLASS} text-(--aw-node-text-muted)`}
-        aria-hidden="true"
-      />
-    ),
+    affordance: null,
     ariaLabel: "Idle",
-    surface: "bg-surface-raised dark:bg-surface-dark-raised",
+    surface: "bg-surface-raised",
     handleColor: null,
   },
   running: {
@@ -75,12 +77,13 @@ const statusConfig: Record<NodeStatus, StatusPresentation> = {
     glowRest: "opacity-100",
     affordance: (
       <Loader2
-        className={`${AFFORDANCE_CLASS} animate-spin motion-reduce:animate-none text-(--aw-status-running)`}
+        className={`${AFFORDANCE_CLASS} animate-spin motion-reduce:animate-none text-status-running`}
         aria-hidden="true"
       />
     ),
     ariaLabel: "Running",
-    surface: "bg-[color-mix(in_srgb,var(--aw-status-running)_6%,var(--aw-surface-raised))] dark:bg-surface-dark-raised",
+    surface:
+      "bg-[color-mix(in_srgb,var(--aw-status-running)_var(--aw-node-wash),var(--aw-surface-raised))]",
     handleColor: "var(--aw-status-running)",
   },
   success: {
@@ -93,12 +96,12 @@ const statusConfig: Record<NodeStatus, StatusPresentation> = {
     glowRest: "opacity-0",
     affordance: (
       <Check
-        className={`${AFFORDANCE_CLASS} text-(--aw-status-success)`}
+        className={`${AFFORDANCE_CLASS} text-status-success`}
         aria-hidden="true"
       />
     ),
     ariaLabel: "Success",
-    surface: "bg-[color-mix(in_srgb,var(--aw-status-success)_6%,var(--aw-surface-raised))] dark:bg-surface-dark-raised",
+    surface: "bg-surface-raised",
     handleColor: "var(--aw-status-success)",
   },
   error: {
@@ -108,13 +111,11 @@ const statusConfig: Record<NodeStatus, StatusPresentation> = {
     glowMotion: "",
     glowRest: "opacity-100",
     affordance: (
-      <X
-        className={`${AFFORDANCE_CLASS} text-(--aw-status-error)`}
-        aria-hidden="true"
-      />
+      <X className={`${AFFORDANCE_CLASS} text-status-error`} aria-hidden="true" />
     ),
     ariaLabel: "Error",
-    surface: "bg-[color-mix(in_srgb,var(--aw-status-error)_6%,var(--aw-surface-raised))] dark:bg-surface-dark-raised",
+    surface:
+      "bg-[color-mix(in_srgb,var(--aw-status-error)_var(--aw-node-wash),var(--aw-surface-raised))]",
     handleColor: "var(--aw-status-error)",
   },
   warning: {
@@ -124,16 +125,17 @@ const statusConfig: Record<NodeStatus, StatusPresentation> = {
     glowRest: "opacity-100",
     affordance: (
       <RotateCw
-        className={`${AFFORDANCE_CLASS} text-(--aw-status-warning)`}
+        className={`${AFFORDANCE_CLASS} text-status-warning`}
         aria-hidden="true"
       />
     ),
     ariaLabel: "Warning",
-    surface: "bg-[color-mix(in_srgb,var(--aw-status-warning)_6%,var(--aw-surface-raised))] dark:bg-surface-dark-raised",
+    surface:
+      "bg-[color-mix(in_srgb,var(--aw-status-warning)_var(--aw-node-wash),var(--aw-surface-raised))]",
     handleColor: "var(--aw-status-warning)",
   },
   skipped: {
-    border: "border-border dark:border-border-dark",
+    border: "border-transparent",
     glow: null,
     glowMotion: "",
     glowRest: "",
@@ -145,7 +147,7 @@ const statusConfig: Record<NodeStatus, StatusPresentation> = {
       />
     ),
     ariaLabel: "Skipped",
-    surface: "bg-surface-raised dark:bg-surface-dark-raised",
+    surface: "bg-surface-raised",
     handleColor: null,
   },
 };
@@ -161,13 +163,13 @@ export function BaseNode({
   icon,
   status = "idle",
   selected = false,
+  invalid = false,
   handleLeft = false,
   handleRight = false,
   extraHandles = null,
   nodeId,
   collapsible = true,
   showMenu = true,
-  tileHue,
   typeChip = null,
   restLine,
   activityLine,
@@ -175,7 +177,6 @@ export function BaseNode({
   metrics,
   progress = null,
   className = "",
-  titleExtra = null,
 }: BaseNodeProps) {
   // A node rendered without an id (tests, previews) still needs a stable key
   // for the UI-only expansion state.
@@ -208,25 +209,21 @@ export function BaseNode({
     useCanvasStore.getState().openNodeMenu({ nodeId, x, y, collapsible });
   };
 
-  const config = statusConfig[status] ?? statusConfig.idle;
+  const stateConfig = statusConfig[status] ?? statusConfig.idle;
+  // Precedence: a run state wins over `invalid`. Only an idle or skipped node
+  // borrows the error border to report a run-blocking problem — no glow, no
+  // wash, no glyph change.
+  const config =
+    invalid && (status === "idle" || status === "skipped")
+      ? { ...stateConfig, border: "border-status-error" }
+      : stateConfig;
   const running = hasRun(status);
+  const separated = running || isExpanded;
 
-  // The kind's hue arrives as a token reference (`var(--aw-method-post)`) and
-  // is wired in as a custom property on the slab, so the icon tile and the
-  // 3px cap both read one value and no colour literal enters the component.
-  //
-  // `borderTopColor` is inline rather than a class because the status border
-  // colours all four sides: which of the two wins on the top edge would
-  // otherwise depend on the order Tailwind happens to emit them in.
-  const slabStyle = {
-    fontSize: "12px",
-    ...(tileHue && {
-      "--aw-node-tile-hue": tileHue,
-      borderTopColor: tileHue,
-    }),
-  } as React.CSSProperties;
-
-  const chip = typeChip ?? titleExtra;
+  const menuVisibility =
+    selected || menuOpen
+      ? "opacity-100"
+      : "opacity-0 group-hover/node:opacity-100 focus-visible:opacity-100";
 
   const body = (
     <>
@@ -235,13 +232,14 @@ export function BaseNode({
           status={status}
           {...(activityLine && { activityLine })}
           {...(resultSummary && { resultSummary })}
+          {...(restLine && { restLine })}
           {...(metrics && { metrics })}
           progress={progress}
         />
       )}
 
       {!running && status === "skipped" && (
-        <div className="px-3 py-2 font-mono text-xs leading-tight text-(--aw-node-text-muted)">
+        <div className="px-3 py-2 text-xs leading-tight text-(--aw-node-text-muted)">
           skipped
         </div>
       )}
@@ -250,7 +248,7 @@ export function BaseNode({
           it summarises is on screen in full, so repeating it is noise. */}
       {!running && status !== "skipped" && !isExpanded && restLine && (
         <div className="flex items-baseline gap-1.5 px-3 py-2 font-mono text-xs leading-tight">
-          <span className="shrink-0 text-text-secondary dark:text-text-secondary-dark">
+          <span className="shrink-0 text-text-secondary">
             {restLine.operation}
           </span>
           {restLine.argument && (
@@ -270,12 +268,6 @@ export function BaseNode({
     </>
   );
 
-  const hasBody =
-    running ||
-    status === "skipped" ||
-    restLine !== undefined ||
-    children !== undefined;
-
   return (
     <>
       {handleLeft && (
@@ -283,6 +275,7 @@ export function BaseNode({
           type={handleLeft.type ?? "target"}
           position="left"
           {...(handleLeft.id && { id: handleLeft.id })}
+          {...(handleLeft.label && { label: handleLeft.label })}
           {...(handleLeft.style && { style: handleLeft.style })}
         />
       )}
@@ -290,7 +283,7 @@ export function BaseNode({
       {/* The wrapper exists so the glow layer sits outside the slab's
           overflow-hidden, which would otherwise clip its halo. It also carries
           the selection ring, which composes with the state glow rather than
-          replacing it. */}
+          replacing it, and the named group the header's ⋯ reveal keys off. */}
       <div
         // Stable contract for index.css: an expanded node grows down across its
         // neighbours, and ReactFlow's wrapper is what decides who paints on top.
@@ -304,7 +297,7 @@ export function BaseNode({
           openNodeMenuAt(event.clientX, event.clientY);
         }}
         className={[
-          "relative rounded-node",
+          "group/node relative rounded-node",
           selected ? "shadow-glow-select" : "",
         ]
           .filter(Boolean)
@@ -332,61 +325,57 @@ export function BaseNode({
 
         <div
           className={[
-            "relative flex flex-col rounded-node border min-w-[180px] max-w-node overflow-hidden shadow-node-raised",
+            "relative flex flex-col rounded-node border min-w-[180px] max-w-node overflow-hidden text-xs shadow-node-raised",
             config.surface,
             "transition-colors duration-aw-fast ease-aw-standard motion-reduce:transition-none",
             config.border,
-            // What kind of node this is, on the one edge nothing else uses.
-            // Legible at any zoom, costs no layout, and takes no width from
-            // the title — which is what a method pill in the header did.
-            tileHue ? "border-t-[3px]" : "",
             className,
           ]
             .filter(Boolean)
             .join(" ")}
-          style={slabStyle}
           aria-label={`Node status: ${config.ariaLabel}`}
         >
           {title && (
             <div
               className={[
                 "flex items-center gap-2 px-3 py-2",
-                hasBody ? "border-b border-border dark:border-border-dark" : "",
+                separated ? "border-b border-border" : "",
               ]
                 .filter(Boolean)
                 .join(" ")}
             >
               {icon && (
-                <span
-                  className={[
-                    "flex h-7 w-7 shrink-0 items-center justify-center rounded-node-tile",
-                    tileHue
-                      ? "bg-[color-mix(in_srgb,var(--aw-node-tile-hue)_12%,transparent)] text-(--aw-node-tile-hue)"
-                      : "bg-surface-overlay dark:bg-surface-dark-overlay text-text-secondary dark:text-text-secondary-dark",
-                  ].join(" ")}
-                >
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-node-tile bg-well text-text-secondary shadow-inset">
                   {icon}
                 </span>
               )}
 
               <span
-                className="flex-1 truncate text-heading font-semibold leading-tight tracking-[-0.01em] text-text-primary dark:text-text-primary-dark"
+                className={[
+                  "flex-1 truncate text-heading font-semibold leading-tight tracking-[-0.01em]",
+                  status === "skipped" ? "text-text-secondary" : "text-text-primary",
+                ].join(" ")}
                 title={title}
               >
                 {title}
               </span>
 
-              {chip}
+              {typeChip}
 
-              <span className="flex shrink-0 items-center">
-                {config.affordance}
-              </span>
+              {config.affordance && (
+                <span className="flex shrink-0 items-center">
+                  {config.affordance}
+                </span>
+              )}
 
               {showMenu && nodeId && (
                 <IconButton
                   size="xs"
                   variant="ghost"
-                  className="nodrag"
+                  // No class merge in this codebase: two `opacity-*` utilities
+                  // resolve by stylesheet order, so a selected/open menu emits
+                  // only `opacity-100` rather than adding it on top of `opacity-0`.
+                  className={`nodrag transition-opacity duration-aw-fast motion-reduce:transition-none ${menuVisibility}`}
                   title="Node actions"
                   aria-label="Node actions"
                   aria-haspopup="menu"
@@ -416,20 +405,21 @@ export function BaseNode({
               )}
 
               {collapsible && (
-                <button
-                  type="button"
-                  onClick={() => setIsExpanded(!isExpanded)}
-                  className="p-1 rounded-node-ctl border-none bg-transparent text-text-secondary dark:text-text-secondary-dark hover:text-text-primary dark:hover:text-text-primary-dark hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay nodrag focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) cursor-pointer transition-colors motion-reduce:transition-none"
-                  style={{ WebkitTapHighlightColor: "transparent" }}
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  className="nodrag"
                   aria-expanded={isExpanded}
+                  aria-label={isExpanded ? "Collapse node" : "Expand node"}
                   title={isExpanded ? "Collapse" : "Expand"}
+                  onClick={() => setIsExpanded(!isExpanded)}
                 >
                   {isExpanded ? (
                     <ChevronUp className="w-4 h-4" />
                   ) : (
                     <ChevronDown className="w-4 h-4" />
                   )}
-                </button>
+                </IconButton>
               )}
             </div>
           )}
@@ -443,6 +433,7 @@ export function BaseNode({
           type={handleRight.type ?? "source"}
           position="right"
           {...(handleRight.id && { id: handleRight.id })}
+          {...(handleRight.label && { label: handleRight.label })}
           {...(handleRight.style && { style: handleRight.style })}
           // The source socket agrees with the edge leaving it: once this node
           // has a state, its outgoing edge carries that state's colour.

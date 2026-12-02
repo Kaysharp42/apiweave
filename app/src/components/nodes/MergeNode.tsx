@@ -122,7 +122,6 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
     <BaseNode
       title={label ?? "Merge"}
       icon={icon}
-      tileHue="var(--aw-branch-edge)"
       status={status}
       selected={selected}
       nodeId={id}

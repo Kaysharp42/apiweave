@@ -17,7 +17,6 @@ function WebsocketNode({ id, data, selected }: WebsocketNodeProps) {
     <BaseNode
       title={data.label ?? "WebSocket"}
       icon={icon}
-      tileHue="var(--aw-status-info)"
       status={status}
       selected={selected ?? false}
       nodeId={id}
