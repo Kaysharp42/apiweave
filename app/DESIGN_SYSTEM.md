@@ -317,6 +317,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `WorkspaceEmptyState` | `molecules/WorkspaceEmptyState.tsx` | Workspace launch screen: logo, recent workflows, and one primary CTA plus equal-width secondary actions.                    |
 | `BrowserScreenshot`   | `molecules/BrowserScreenshot.tsx`   | A browser step's screenshot, loaded from the run's artifacts; used by the result pane (`expandable`: opens full size) and the expanded canvas node. |
 | `SearchInput`         | `molecules/SearchInput.tsx`         | Search input with icon and clear button.                                                                                    |
+| `BeautifyButton`      | `molecules/BeautifyButton.tsx`      | Format-JSON icon button (`value`, `onChange`). `size` defaults to `sm` (30px) for chrome; a node passes `xs`.                |
 | `KeyValueEditor`      | `molecules/KeyValueEditor.tsx`      | Key-value pair editor for headers, query params, etc.                                                                       |
 | `StatusBadge`         | `molecules/StatusBadge.tsx`         | Unified status chip for runs, nodes, etc. Plain text, not a live region: the status bar holds the app's only one. Its label clears 4.5:1 on its own 10% wash in every theme. |
 | `SlidePanel`          | `molecules/SlidePanel.tsx`          | Slide-in panel for side content.                                                                                            |
@@ -359,8 +360,11 @@ Removed in Phase 4, slice K: `layout/MainFooter` (the version/About entry moved 
 
 | Component         | File                            | Purpose                                                        |
 | ----------------- | ------------------------------- | -------------------------------------------------------------- |
-| `BaseNode`        | `atoms/flow/BaseNode.tsx`       | Shared node shell: neutral key tile in a well, no kind hue or idle glyph, lit slab, full-strength selection ring. Its ⋯ button appears on hover, focus, selection or an open menu, and both it and right-click open the shared `ContextMenu`, rendered by the canvas from the store. |
-| `NodeChip`        | `atoms/flow/NodeChip.tsx`       | Flat 11px chip on a node: `tone` is `neutral` by default; a status tone only for a run outcome (the assertion `2/2`) or a warning (browser "needs secret", HTTP schema warning). |
+| `BaseNode`        | `atoms/flow/BaseNode.tsx`       | Shared node shell: neutral key tile in a well, no kind hue or idle glyph, lit slab, full-strength selection ring. The header puts the title and its chips on one wrapping line (a chip shows whole or is hidden), then the status glyph, ⋯ and chevron; the glyph's wrapper carries `data-node-affordance` and there is none at idle. Its ⋯ button appears on hover, focus, selection or an open menu, and both it and right-click open the shared `ContextMenu`, rendered by the canvas from the store. |
+| `NodeChip`        | `atoms/flow/NodeChip.tsx`       | Flat 11px chip on a node: `tone` is `neutral` by default; a status tone only for a run outcome (the assertion `N failed` / `2/2`) or a warning (browser "needs secret"). The HTTP schema warning is an icon-only button, not a chip, because a hidden chip that is a control would still be a tab stop. In the header a chip is shown whole or not at all; plain text is its own `title`. |
+| `NodeRunLine` / `NodeRunLineText` | `types/NodeRunLine.ts`, `atoms/flow/NodeRunLineText.tsx` | One `NodeRunLine` as type: plain code (mono, first word weight 500), `figure` (`200 OK`), `argumentFigure` (`waits 1.5s`) or `prose` (sentences in DM Sans). `tone="rest"` keeps the first word in ink and sets the remainder one step quieter. |
+| `NodeField`       | `atoms/flow/NodeField.tsx`      | Label, control and validation message. With an `error`, the child whose `id` matches `htmlFor` gets `aria-invalid` and an appended `aria-describedby`; the children are cloned, so the control never remounts. |
+| `NodeRunStrip`    | `atoms/flow/NodeRunStrip.tsx`   | The run strip: the activity line while running or the result line when finished, a progress rail while running, and the metrics row. Callers pass only cells with a value, so an empty row is never rendered. |
 | `SocketLabel`     | `atoms/flow/SocketLabel.tsx`    | A socket's name on a key plate, rendered as a child of the Handle and revealed by hovering or focusing that socket. |
 | `NodeHandle`      | `atoms/flow/NodeHandle.tsx`     | Typed connection handle (8px socket, 20px pseudo-element hit area, optional label). |
 | `OpenNodeEditorButton` | `atoms/flow/OpenNodeEditorButton.tsx` | Opens the node modal: a ghost `Button` by default, or a bare `frame` around arbitrary content (the browser screenshot). |
@@ -372,6 +376,8 @@ Removed in Phase 4, slice K: `layout/MainFooter` (the version/About entry moved 
 | `CallWorkflowNode`| `nodes/CallWorkflowNode.tsx`    | Invokes another workflow as a step.                            |
 | `StartNode`       | `nodes/StartNode.tsx`           | Workflow start node.                                           |
 | `EndNode`         | `nodes/EndNode.tsx`             | Workflow end node.                                             |
+
+`ASSERTION_SOURCES` (`constants/assertionSources.ts`) is the one list the assertion add form and the in-place editor both render (`value`, `label`), so the templates they name cannot drift apart.
 
 ### Hooks
 
@@ -698,18 +704,17 @@ The canvas states are defined once, in `BaseNode`'s `statusConfig`. Border alpha
 | State                 | Border                     | Glow                                               | Affordance             | Body                        |
 | --------------------- | -------------------------- | -------------------------------------------------- | ---------------------- | --------------------------- |
 | `idle`                | transparent (lit edge)     | none                                               | none                   | rest line                   |
-| `running`             | `--aw-status-running` @70% | `glow-running` + `animate-node-breathe`            | spinner, amber         | activity + rail + metrics   |
-| `success`             | `--aw-status-success` @40% | `glow-success`, settles to none over 600ms         | check, green           | result summary + metrics    |
-| `error`               | `--aw-status-error` @70%   | `glow-error`, **persists**                         | ✗, red                 | error summary + metrics     |
-| `warning` / retry     | `--aw-status-warning` @70% | `glow-warning`                                     | ⟳, amber               | reason + metrics            |
+| `running`             | `--aw-status-running` @70% | `glow-running` + `animate-node-breathe`            | spinner, amber         | activity + rail + metrics when measured |
+| `success`             | `--aw-status-success` @40% | `glow-success`, settles to none over 600ms         | check, green           | result summary + metrics when measured |
+| `error`               | `--aw-status-error` @70%   | `glow-error`, **persists**                         | ✗, red                 | error summary + metrics when measured |
+| `warning` / retry     | `--aw-status-warning` @70% | `glow-warning`                                     | ⟳, amber               | reason + metrics when measured |
 | `skipped`             | `--aw-border`              | none                                               | `–` dash, muted        | `skipped`, muted            |
 | `selected` (any)      | + `glow-select` ring       | composes with the state glow                       | unchanged              | unchanged                   |
 
 - **`skipped` never renders a check.** It is a real state with its own affordance, not a success with a caveat.
 - **Success settles, failure persists.** The success glow runs `animate-node-settle` once and is removed; the error glow holds. On a finished canvas the only lit thing is what failed.
 - **An idle node carries no glow, no ring, no status glyph and no animation** — only its lit slab (`shadow-node-raised`). This bounds glow cost by run concurrency rather than node count.
-- **A frame never flattens its members:** `--aw-group-wash` (5% in light and the neutral dark, 2% in OLED and Catppuccin) keeps a member slab above the frame's interior, so the slab reads as a fill rather than an outline.
-- **Edges:** an assertion's untaken branch (Fail after a pass, Pass after a failure) stays dashed instead of taking the source's colour; a selected resting edge draws in `--aw-select` at 1.5px while a live edge keeps its run colour; the delete key is revealed anywhere along the edge's interaction path, on selection, and on focus.
+- **Frames and edges:** the frame wash and border mix (tokens above), the untaken assertion branch, the selected edge and the delete key are specified in `DESIGN.md` §5 (Nodes, Connections). `CustomEdge` decides an untaken branch by the source handle (`fail` after a pass, `pass` after a failure), because the runner leaves the untaken target idle.
 - **A field inside a well** takes the raised plate (`--aw-surface-raised`) in dark themes, so it is not a second recess in a row (the assertion add form, the HTTP extractor form).
 
 ---

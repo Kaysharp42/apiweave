@@ -73,7 +73,7 @@ Later decisions (answered by the owner on 2026-12-01):
 | 2 | Core primitives (~25 components) + 13px type scale | ✅ done |
 | 3 | Shell: 248/68 sidebar, no top bar, floating status bar, toasts, ASCII field | ✅ done (manual window testing on the three OSes outstanding) |
 | 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ✅ done (manual window testing still outstanding) |
-| 5 | Node layer materials (owner: yes) | ✅ done (owner sign-off on the evidence and the Y fix batch, brief §9.6b, outstanding) |
+| 5 | Node layer materials (owner: yes) | ✅ complete — owner sign-off 2026-12-02; push pending; assertion-results wiring is a post-Phase 5 follow-up |
 | W1–W3 | Website rework | ☐ |
 | V | Video + stills rework | ☐ (app Phases 2–3 are done, so it can start; the default theme stays `system`, so footage can pick either light or dark) |
 
@@ -286,6 +286,18 @@ Commits `4a3d2bf5` … `b8c3fdfe`, then this slice's spec and docs. The brief is
   return focus to their opener; and the e2e spec pins `data-node-affordance`
   plus the frame/slab separation and skipped-branch checks. Catppuccin running
   stays the chrome amber (each flavour's yellow is its warning).
+- **The rest of the Y fix batch** (Y3 is above, `cd8eb8c8`). Y1
+  (`69568933`): the rest line's first word is mono 500 ink; `NodeRunLine` gains
+  `argumentFigure` and `prose`; the title and chips share one wrapping row (a
+  chip whole or hidden); the status glyph's wrapper carries
+  `data-node-affordance`; `NodeField` links its error; Merge's failed box and
+  repeated count. Y2 (`6d0912f9`): the "N failed" assertion chip; streams and
+  gRPC read `executionResult.error`; metrics keep only what they measure; the
+  HTTP schema warning is icon-only; the browser node is capped at 288px;
+  `BeautifyButton` takes a `size`. Y4 (`cd768c6e`): frame borders carry the
+  tint in OLED and Catppuccin. Y5 (`073fa055`): the schema popover opens toward
+  its node and closes cleanly, long URLs stay visible, and a failed node hides
+  a 0 duration. The owner signed off on 2026-12-02.
 - **Deferred after Phase 5:** nothing sets `data.assertionStats` (searched
   `src`, `core`, `shared`, `electron`; since `7516d56f`), so the assertion
   outcome chip, per-row Passed/Failed and the "N passed / N failed" line never
@@ -467,12 +479,18 @@ Open follow-ups after Phase 4:
       `outline-hidden`); fixed in Phase 5 Slice 0 (`4a3d2bf5`): a
       keyboard-only ring on its well.
 
-### Phase 5 — node layer ✅ (owner sign-off outstanding)
+### Phase 5 — node layer ✅ (complete; push pending)
 
 Done in the commits listed under "What Phase 5 changed" in §4; the brief is
 [`08-phase5-nodes.md`](ui-rework/08-phase5-nodes.md). OpenMouse materials on
 the nodes themselves (wells, lit slabs, DM Sans figures). Own visual baselines;
 `DESIGN.md` §7 governs.
+
+Phase 5 is complete: every slice and the Y fix batch landed, and the owner
+signed off on 2026-12-02. The branch has not been pushed. The follow-ups
+below stay open; the largest is wiring the run's assertion results to
+`data.assertionStats`, without which the assertion chip, per-row
+Passed/Failed and the "N passed / N failed" line never appear in a real run.
 
 - [x] Slice 0: tokens, canvas CSS, `BaseNode`/`NodeRunStrip`/field wells,
       `NodeChip`, `SocketLabel`, `NodeHandle` labels, `OpenNodeEditorButton`
@@ -490,10 +508,27 @@ the nodes themselves (wells, lit slabs, DM Sans figures). Own visual baselines;
       assertions); pending list empty; docs.
 - [x] `dark:` in `components/nodes/` + `components/atoms/flow/` +
       `CustomEdge.tsx`: 112 → 0.
-- [ ] V: review sheets and **owner sign-off on the frames**.
-- [ ] Y: the review leftovers collected in `08-phase5-nodes.md` §9.6b.
-      Y3 (canvas, theme and docs) is done except the docs for Y1 and Y2,
-      which land with those slices; Y1 and Y2 are outstanding.
+- [x] V: review sheets and **owner sign-off on the frames** (2026-12-02).
+- [x] Y: the review leftovers collected in `08-phase5-nodes.md` §9.6b
+      (Y1–Y5, `69568933`, `6d0912f9`, `cd8eb8c8`, `cd768c6e`, `073fa055`).
+- [x] Full gate on a clean detached worktree at `073fa055`: every Phase 5
+      code commit typechecked; at that commit `typecheck`, `lint` and
+      `build:app` pass, `npm test` passes 492 files (6,509 tests, 3 skipped),
+      and the full Playwright suite passes 91 (Y5 review).
+- [ ] Pushed.
+
+Open follow-ups from Phase 5 (none blocks completion):
+
+- **Catppuccin's running amber is shared, by design.** Each flavour's yellow
+  is its warning hue, and running must never wear a warning's swatch.
+- **The before/after harness emits `run.completed` where the app listens for
+  `run.finished`.** The `.omo` harness is not shipped.
+- **A dialog that closes straight into another hands focus to the first
+  dialog's opener** — Headless UI's nested-close behaviour; it predates
+  Phase 5.
+- **Wire the run's assertion results to `data.assertionStats`** (core/runner
+  plus run polling, with tests): a separate task with its own commit and
+  review.
 
 ### Website (W1–W3)
 

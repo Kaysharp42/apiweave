@@ -235,8 +235,8 @@ segment, focus. It is never a background wash, a gradient, or decoration.
 **The Status-Only Saturation Rule.** Saturated colours other than the accent
 are reserved for status and HTTP methods. On the canvas, method hues are not
 used at rest (the method is a word); status hues appear only for run state,
-outcome chips, the assertion sockets and a warning chip for a problem a run
-will hit (a missing secret, a drifted OpenAPI schema).
+outcome chips, the assertion sockets and a warning for a problem a run will
+hit (a missing-secret chip, a drifted-schema glyph).
 
 ## 3. Typography
 
@@ -484,13 +484,41 @@ the `--aw-top-row` block in `index.css`. Change it there.
 Governed by §7. Component-level form:
 
 - **Shape:** soft slab, 180–320px wide, `--aw-radius-node` 14px.
-- **BaseNode:** header (28px icon tile + title + type chip + one status
-  affordance), optional run strip, connection handles. `⋯` appears on hover,
-  focus, selection or while its menu is open; the chevron is always shown,
-  because it is how a node expands.
+- **BaseNode:** header (28px icon tile, then the title and its chips on one
+  wrapping line, then the status glyph, `⋯` and chevron), optional run strip,
+  connection handles. `⋯` appears on hover, focus, selection or while its menu
+  is open; the chevron is always shown, because it is how a node expands.
+- **One header line for title and chips:** they share a wrapping row one line
+  high, so a chip shows whole or not at all. Every chip sits right after the
+  title. The title has a 56px basis: it grows up to its own text and gives way
+  before the chips. A long title truncates; a chip that does not fit is hidden.
 - **Rest state is quiet:** icon tile, title, one muted rest line
   (`POST api.shop.dev/auth/login`). Configuration is one chevron away. An idle
   node shows no status glyph — the absence is the state.
+- **Run lines:** plain code sets its first word in mono 500 ink and the rest one
+  step quieter. Three other forms: `figure` (`200 OK`, `2 assertions` — the
+  figure leads in DM Sans 600 tabular, the remainder reads as prose),
+  `argumentFigure` (`waits 1.5s` — the verb stays the mono word, the duration is
+  the figure) and `prose` ("Waits for all branches", all DM Sans).
+- **Metrics say only what they measure:** a cell appears only with a value, and
+  the row is absent when nothing was measured. It never repeats the status or
+  count the result line already carries, and never pads a missing cell with a
+  dash. A failed node that recorded 0ms hides its duration; a real 0 on success
+  still shows.
+- **Failures name their reason:** when a failure has a cause but no result to
+  report, the result line reads `failed <reason>`. HTTP, gRPC and both streams
+  read the runner's `error`, so a stream that never opened cannot fall back to
+  its idle line.
+- **The assertion chip reports the outcome:** `N failed` in the error tone, or
+  `2/2` in the success tone. It is absent before a run. A failure names the
+  count rather than a ratio, so the chip says how much is broken.
+- **Schema warning:** an icon-only warning button with the "Check the API"
+  tooltip; the portalled popover holds the details. Icon-only because a chip
+  that does not fit is hidden, and a hidden chip that is a control would still
+  be a tab stop.
+- **The browser node is capped at 288px** (`max-w-72`), inside the canvas's
+  300px step; `max-w-node` (320px) would let a long locator run under the next
+  node. The rest line truncates, with the full locator as its `title`.
 - **Kind is told by shape, glyph and words:** the tile is a neutral key in a
   well with the glyph in secondary ink; the title and type chip name the
   protocol. There is no kind hue and no kind cap at rest, and no method pill.

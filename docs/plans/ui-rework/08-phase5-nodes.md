@@ -1,7 +1,8 @@
 # Phase 5 — the node layer: design brief
 
-> **Status:** design brief, not yet implemented. Written 2026-12-02 against
-> `Kaysharp42/UI-rework` at `fb1e0662` (end of Phase 4).
+> **Status:** implemented; Phase 5 complete, owner sign-off 2026-12-02, push
+> pending (§9.6b, §11). Written 2026-12-02 against `Kaysharp42/UI-rework` at
+> `fb1e0662` (end of Phase 4); the audit below describes that starting point.
 > **Inputs:** [`../ui-rework-plan.md`](../ui-rework-plan.md) §3–§6,
 > `DESIGN.md` (§4 materials, §5 Nodes and Connections, §7 The Living Run),
 > `app/DESIGN_SYSTEM.md`, [`06-core-feature-impact.md`](06-core-feature-impact.md)
@@ -1459,84 +1460,101 @@ an explicit "leave it".
 
 - `RunFollowPill.tsx:22`: `hover:bg-surface-overlay` equals the float in
   dark themes, so hover does nothing; `surface-hover` is translucent over
-  the canvas — layer the hover tint over the float instead.
+  the canvas — layer the hover tint over the float instead. — done `cd8eb8c8`.
 - Selected edges have no style of their own (`CustomEdge` ignores
-  `selected`; no `.react-flow__edge.selected` rule) — predates Phase 5.
+  `selected`; no `.react-flow__edge.selected` rule) — predates Phase 5. — done
+  `cd8eb8c8`.
 - The edge delete key reveals only when the pointer is over the key's own
-  spot at the midpoint, not anywhere along the edge — predates Phase 5.
+  spot at the midpoint, not anywhere along the edge — predates Phase 5. — done
+  `cd8eb8c8`.
 - `index.css:~566` comment still says Slice F trims the minimap's inline
-  style (done); `WorkflowCanvas.tsx` `darkModeRef` is written, never read.
+  style (done); `WorkflowCanvas.tsx` `darkModeRef` is written, never read. —
+  done `cd8eb8c8`.
 - `--aw-status-running` resolves to the dark amber `rgb(250,204,21)` in
-  Catppuccin Mocha too — check it is the intended per-theme value.
+  Catppuccin Mocha too — check it is the intended per-theme value. — left: by
+  design; each flavour's yellow is its warning (`cd8eb8c8`).
 - Rest line: §4 asks for the first word in mono ink weight 500; the rest
-  line uses secondary ink without weight 500.
+  line uses secondary ink without weight 500. — done `69568933`.
 - Note: the title sits ~20px right of the body text (after the glyph); the
-  dashed edge is faint in dark-family themes (matches the spec's alpha).
+  dashed edge is faint in dark-family themes (matches the spec's alpha). —
+  done `cd8eb8c8` (one text edge); the dashed edge keeps the spec's alpha.
 
 Owner answers (2026-12-02):
 
 - Assertion chip when any assertion failed reads **"N failed"** (error
-  tone); a full pass keeps "2/2" (success). Slice Y, `AssertionNode.tsx`.
+  tone); a full pass keeps "2/2" (success). Slice Y, `AssertionNode.tsx`. —
+  done `6d0912f9`.
 - **After Phase 5, a separate task:** nothing ever sets
   `data.assertionStats` (searched src, core, shared, electron; since
   `7516d56f`), so the outcome chip, per-row Passed/Failed and the
   "N passed / N failed" line never appear in a real run. Wire the run's
   assertion results to the node (core/runner + run polling), with tests;
-  its own commit and review.
+  its own commit and review. — left: separate post-Phase 5 task.
 
-Slice B review leftovers (Y): the editor's source options drop the
-"(prev.*)" suffix the add form uses; the editor shows a path field for the
-`status` source; row keys are built from content (two identical assertions
-collide); `NodeField` (Slice 0) doesn't link its error to its field; fields
-nested in the add-form well are faint in dark themes; Pass/Fail labels sit
-over the expanded form's right edge on hover.
+Slice B review leftovers (Y):
+
+- The editor's source options drop the "(prev.*)" suffix the add form uses —
+  done `6d0912f9` (both render `ASSERTION_SOURCES`).
+- The editor shows a path field for the `status` source — done `6d0912f9`.
+- Row keys are built from content (two identical assertions collide) — done
+  `6d0912f9` (rows key by index).
+- `NodeField` (Slice 0) doesn't link its error to its field — done `69568933`.
+- Fields nested in the add-form well are faint in dark themes — done
+  `cd8eb8c8`.
+- Pass/Fail labels sit over the expanded form's right edge on hover — done
+  `cda18993` (labels reveal on the socket, not the node).
 
 Slice C review leftovers (Y):
 
 - `NodeRunLine` (Slice 0/0b) can only emphasise its first part, so "verb,
   then figure" (the spec's "waits 1.5s") is unreachable — Delay now reads
   "1.5s delay"; and prose such as Merge's "Waits for all branches" always
-  renders mono. Add an argument-figure or prose option.
+  renders mono. Add an argument-figure or prose option. — done `69568933`.
 - `MergeNode.tsx:~177` (predates Phase 5): a failed merge still opens the
   "Merged branches" box when expanded — show it only when `mergedCount !==
-  undefined`.
+  undefined`. — done `69568933`.
 - Repeated text: a failed Call workflow says "Sub-workflow failed: 1 of 12
   nodes failed" and "12 nodes, 1 failed"; Merge repeats its branch count in
-  the run strip, metrics and chip (both predate Phase 5).
+  the run strip, metrics and chip (both predate Phase 5). — done `69568933`
+  (Merge), `6d0912f9` (Call workflow).
 
 Slice D review leftovers (Y):
 
 - After closing the fullscreen screenshot viewer with Escape, focus lands on
   the editor's "Node name" field instead of the "View the screenshot full
-  size" button — `Modal`'s nested-dialog focus return (not D's code).
+  size" button — `Modal`'s nested-dialog focus return (not D's code). — done
+  `cd8eb8c8` (the modal restores its opener after the leave transition).
 - With two chips, the browser node's title truncates to "Open c…" at 100%
-  zoom (predates Phase 5).
+  zoom (predates Phase 5). — left: intended; the title gives way before chips
+  (`69568933`).
 - SSE/WebSocket metrics repeat the count ("3 · 1.8s") after the "3 events"
-  result line (predates Phase 5).
+  result line (predates Phase 5). — done `6d0912f9`.
 
 Slice A review leftovers (Y):
 
 - The HTTP title collapses to "G." when the header is busy ("Check the
   API" + `3x` + status + ⋯): `BaseNode`'s title is `flex-1 truncate` with no
   minimum — give the title a minimum width or make the warning chip
-  icon-only when space is short.
+  icon-only when space is short. — done `69568933` (56px title basis) and
+  `6d0912f9` (icon-only warning button).
 - Tutorials still use the old copy: `constants/tutorials/organize.ts`
   ("Check API badge", ~:344–369) and `requestsAndData.ts:~66` ("Path
-  Variables").
+  Variables"). — done `6d0912f9`.
 - `BeautifyButton` went `sm` → `xs` for every caller (modal JSON body
   header, `WorkflowJsonEditor` footer); add a `size` prop so chrome keeps
-  30px.
+  30px. — done `6d0912f9` (`sm` default, `xs` in the node).
 - Schema popover: a mouse click first opens it (hover/focus) then toggles it
-  closed — same as before Phase 5.
+  closed — same as before Phase 5. — done `6d0912f9` (hover-then-click keeps
+  it open); `073fa055` stops Escape reopening it.
 
 Slice V review leftovers (Y):
 
 - §8 step 3's "no idle node has a status glyph" has no e2e assertion: the
   glyph has no DOM hook. Add `data-node-affordance` in `BaseNode.tsx:~354`
   and assert none exists on an idle canvas (`BaseNode.test.tsx` covers it
-  meanwhile).
+  meanwhile). — done `69568933`; e2e `cd8eb8c8`.
 - `app/DESIGN_SYSTEM.md:~232-233` still lists `shadow-node-hover` and
-  `shadow-node-selected`; nothing in `src` uses either.
+  `shadow-node-selected`; nothing in `src` uses either. — done `cd8eb8c8`.
 
 Owner sign-off (2026-12-02): the direction stands, from the sheets in
 `.omo/evidence/node-redesign/signoff/` (`overview.png`, `grid/`, `pairs/`,
@@ -1544,21 +1562,24 @@ Owner sign-off (2026-12-02): the direction stands, from the sheets in
 
 - N1: in OLED and the three Catppuccin themes, nodes inside a frame lose
   their fill (the frame's 5% tint lifts the sunken ground to the slab's
-  value).
+  value). — done `cd8eb8c8` (per-theme wash); border tint `cd768c6e`.
 - N2: after an assertion passes, the edge leaving its Fail socket to the
   skipped branch is painted as traversed (edges take the source node's
-  status regardless of socket) — predates Phase 5.
+  status regardless of socket) — predates Phase 5. — done `cd8eb8c8`.
 - N3: type chips (gRPC, Web, SSE, WS) sit at the header's right end while
-  metadata chips sit after the title — one place for both.
+  metadata chips sit after the title — one place for both. — done `69568933`.
 - N4: a finished HTTP node repeats its status code in the metrics
-  ("200 OK" then "200 · — · —") — predates Phase 5.
+  ("200 OK" then "200 · — · —") — predates Phase 5. — done `6d0912f9`.
 - N5: a failed SSE node shows its idle line and no reason — check the
-  mock's error field against the node first.
-- N6: a selected note shows the textarea resize grip.
-- N7: the expanded HTTP URL wraps mid-word ("auth/l | ogin").
-- N8: a selected frame's top border runs through the ungroup glyph.
+  mock's error field against the node first. — done `6d0912f9` (and
+  WebSocket/gRPC).
+- N6: a selected note shows the textarea resize grip. — done `cd8eb8c8`.
+- N7: the expanded HTTP URL wraps mid-word ("auth/l | ogin"). — done
+  `6d0912f9` (own row, no split token) and `073fa055` (no hidden tail).
+- N8: a selected frame's top border runs through the ungroup glyph. — done
+  `cd8eb8c8`.
 - N9: the browser node grows with its locator text with no maximum width
-  and overlaps the next node in the fixture.
+  and overlaps the next node in the fixture. — done `6d0912f9` (288px cap).
 
 Y is split by file ownership so three slices can run at once:
 
@@ -1594,7 +1615,23 @@ focus return with tests; `data-node-affordance` and the N1/N2 e2e assertions;
 stale `shadow-node-hover`/`shadow-node-selected` rows removed. Catppuccin
 `--aw-status-running` stays the chrome amber: each flavour's yellow *is* its
 `--aw-status-warning` here, and running must never share a warning's swatch.
-The docs for Y1 and Y2 land with those slices; Y is not done until they do.
+Y4 (`cd768c6e`) carries the frame's tint in the dashed border in OLED and
+Catppuccin; Y5 (`073fa055`) the schema popover, long URLs and the hidden 0ms
+on failure. The docs for Y1, Y2, Y4 and Y5 land in the Phase 5 close-out docs
+commit; Y is complete (2026-12-02).
+
+Left open after Y (owner-accepted or out of scope):
+
+- Catppuccin's running amber is shared with the chrome, by design: each
+  flavour's yellow is its warning, and running must differ from warning.
+- The run's assertion results are not wired to `data.assertionStats`; that is
+  a separate post-Phase 5 task with its own commit and review.
+- Headless UI hands focus to the first dialog's opener when one dialog closes
+  straight into another; it predates Phase 5.
+- The `.omo` before/after harness emits `run.completed` where the app listens
+  for `run.finished`; the harness is not shipped.
+- The browser title shortens ("Open c…") beside two chips, which is intended:
+  the title gives way before the chips.
 
 ### 9.7 Risks that remain
 
@@ -1664,7 +1701,7 @@ Q16 in Phase 5, state-only minimap; Q17 full).
 
 ## 11. Checklist (copy into `ui-rework-plan.md` §6 Phase 5 when starting)
 
-- [ ] P: "before" evidence captured (`.omo/evidence/node-redesign/before/`, `before-full/` × 7 themes).
+- [x] P: "before" evidence captured (`.omo/evidence/node-redesign/before/`, `before-full/` × 7 themes; 196 frames at `fb1e0662`).
 - [x] Owner answered §10 (Q1–Q17).
 - [x] Slice 0: tokens (lit slab, node radii, `--aw-node-wash`, `--aw-edge-idle`, full-strength select ring), canvas CSS (one wrapper reset, dark ground override deleted, edge baseline, scoped node focus outline, socket-label reveal, float Controls/minimap frame), `BaseNode` shell (no cap, neutral tile, no idle glyph, ⋯ on hover/focus, `invalid`, `handleRight.label`), `NodeRunStrip` (figures, rest-line fallback, well rail), wells for node fields, `ScrollableNodeTextArea` focus ring, `OpenNodeEditorButton` (`button`/`frame`), `NodeHandle` `label`, `NodeChip`, `SocketLabel`, `tileHue` removed from every caller, guards `node-rest-quiet` (with pending list) and `node-perf-budget`.
 - [x] 0b: foundation review fixes (⋯ fades on its own wrapper, labels open inward, finished run lines fall back to the rest line with figures).
@@ -1675,7 +1712,10 @@ Q16 in Phase 5, state-only minimap; Q17 full).
 - [x] E: Note (flat, `TextArea variant="bare"`), frame (neutral chrome), failure tile.
 - [x] F: Edges (idle token, delete key), toolbar, run-follow pill, add-node stack + palette popover, empty hint, minimap (`minimapPaint`, inline-style paint, no `maskColor`, `WorkflowCanvas` wiring).
 - [x] V: spec extended (3 themes, second fixture, computed-style assertions); pending list empty; docs.
-- [ ] V: review sheets; **owner sign-off on the frames**.
-- [ ] Y: fix batch from the owner's review (if any).
+- [x] V: review sheets; **owner sign-off on the frames** (2026-12-02).
+- [x] Y: fix batch from the owner's review (Y1–Y5; `69568933`, `6d0912f9`,
+      `cd8eb8c8`, `cd768c6e`, `073fa055`).
 - [x] `dark:` in `components/nodes/` + `components/atoms/flow/` + `CustomEdge.tsx`: 112 → 0.
-- [ ] Invariants 1, 6, 7, 8, 11, 12, 13 re-checked; full `npm test`, `typecheck`, `lint`, `build:app`, full Playwright suite green; `graphify update .`.
+- [x] Invariants 1, 6, 7, 8, 11, 12, 13 re-checked; full `npm test`, `typecheck`, `lint`, `build:app`, full Playwright suite green — a clean detached worktree at `073fa055`: every Phase 5 code commit typechecked; at that commit `typecheck`, `lint` and `build:app` pass and `npm test` passes 492 files (6,509 tests, 3 skipped); the Y5 review ran the full Playwright suite there: 91 passed.
+- [x] `graphify update .` (after `073fa055`).
+- [ ] Pushed.
