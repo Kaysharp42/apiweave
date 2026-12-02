@@ -7,6 +7,7 @@ import {
 import type { TextAreaProps } from "../../types";
 import { resolveInvalid, useFieldControlBinding } from "./fieldControlContext";
 import {
+  FIELD_BARE_CLASS,
   FIELD_CLASS,
   FIELD_ERROR_CLASS,
   FIELD_ERROR_TEXT_CLASS,
@@ -23,12 +24,13 @@ const SIZE_CLASSES: Record<NonNullable<TextAreaProps["size"]>, string> = {
 
 function buildTextAreaClassName(
   size: NonNullable<TextAreaProps["size"]>,
+  variant: NonNullable<TextAreaProps["variant"]>,
   invalid: boolean,
   autoResize: boolean,
   className: string,
 ): string {
   return [
-    FIELD_CLASS,
+    variant === "bare" ? FIELD_BARE_CLASS : FIELD_CLASS,
     SIZE_CLASSES[size],
     invalid ? FIELD_ERROR_CLASS : "",
     autoResize ? "resize-none overflow-hidden" : "",
@@ -47,6 +49,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
       error,
       helperText,
       size = "md",
+      variant = "field",
       autoResize = false,
       className = "",
       id: externalId,
@@ -93,6 +96,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           onChange={onChange}
           className={buildTextAreaClassName(
             size,
+            variant,
             showsInvalid,
             autoResize,
             className,

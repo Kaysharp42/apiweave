@@ -849,7 +849,7 @@ div.sash::before {
   position: absolute;
   inset: 0;
   border: 1.5px dashed color-mix(in srgb, var(--aw-group-tint) 45%, transparent);
-  border-radius: var(--aw-radius-node, 8px);
+  border-radius: var(--aw-radius-node);
   background: color-mix(in srgb, var(--aw-group-tint) 5%, transparent);
 }
 
@@ -875,17 +875,28 @@ div.sash::before {
 .aw-group__pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   max-width: 22ch;
   padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--aw-group-tint) 35%, transparent);
-  border-radius: 999px;
-  background: var(--aw-surface-raised);
+  border: 0;
+  border-radius: var(--aw-radius-md);
+  background: var(--aw-key);
+  box-shadow: var(--aw-shadow-key);
   color: var(--aw-text-secondary);
   font-size: var(--text-2xs);
   font-weight: 500;
   line-height: 1.5;
   cursor: grab;
+}
+
+/* The tint leaves the chrome to the user's label alone: the pill shows it as
+   an 8px dot instead of tinting its own border. */
+.aw-group__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--aw-group-tint);
 }
 
 .aw-group__name,
@@ -915,9 +926,10 @@ div.sash::before {
   align-items: center;
   gap: 3px;
   padding: 3px 6px;
-  border: 1px solid color-mix(in srgb, var(--aw-group-tint) 35%, transparent);
-  border-radius: 999px;
-  background: var(--aw-surface-raised);
+  border: 0;
+  border-radius: var(--aw-radius-md);
+  background: var(--aw-well);
+  box-shadow: var(--aw-inset);
 }
 
 .aw-group__swatch {

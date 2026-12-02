@@ -112,7 +112,6 @@ const PENDING: Record<string, true> = {
   "GrpcNode.tsx": true, // D
   "SseNode.tsx": true, // D
   "WebsocketNode.tsx": true, // D
-  "NoteNode.tsx": true, // E
 };
 
 function violations(path: string): string[] {

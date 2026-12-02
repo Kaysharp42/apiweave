@@ -323,6 +323,19 @@ describe("TextArea", () => {
     );
   });
 
+  it("reads as a bare field until hovered or focused in the bare variant", () => {
+    render(<TextArea id="body" variant="bare" />);
+    const textarea = screen.getByRole("textbox");
+    expect(textarea).toHaveClass("bg-transparent", "hover:bg-well");
+    expect(textarea).not.toHaveClass("bg-well");
+    // Same quiet focus as Input's bare variant: the well lights, no ring.
+    expect(textarea).toHaveClass(
+      "focus-visible:bg-well",
+      "focus-visible:outline-hidden",
+    );
+    expect(textarea.className).not.toContain("focus-visible:outline-2");
+  });
+
   it("invokes onChange when typing", () => {
     const onChange = vi.fn();
     render(<TextArea id="body" label="Body" value="" onChange={onChange} />);

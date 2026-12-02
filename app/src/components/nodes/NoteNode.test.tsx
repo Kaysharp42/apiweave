@@ -34,7 +34,7 @@ describe("NoteNode", () => {
     expect(screen.getByLabelText("Canvas note: Retry plan")).toBeTruthy();
     // The title is edited on the note itself — it has no details dialog.
     expect(screen.getByLabelText("Note title")).toHaveValue("Retry plan");
-    expect(screen.getByText("Annotation")).toBeTruthy();
+    expect(screen.queryByText("Annotation")).toBeNull();
     expect(screen.getByDisplayValue("Pause before the fallback request.")).toBeTruthy();
     expect(screen.queryByLabelText(/Node status:/)).toBeNull();
   });
