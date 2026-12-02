@@ -12,16 +12,16 @@ export function EmptyCanvasHint() {
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex select-none items-end justify-center pb-24">
       <div className="max-w-sm px-6 text-center">
-        <p className="text-body font-medium text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body font-medium text-text-secondary">
           Nothing here yet
         </p>
-        <p className="mt-1.5 text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark">
+        <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
           Drag a node in from{" "}
-          <span className="font-medium text-text-secondary dark:text-text-secondary-dark">
+          <span className="font-medium text-text-secondary">
             Add nodes
           </span>
           , or bring a whole project across with{" "}
-          <span className="font-medium text-text-secondary dark:text-text-secondary-dark">
+          <span className="font-medium text-text-secondary">
             Import
           </span>
           .

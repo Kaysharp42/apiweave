@@ -10,7 +10,7 @@ describe("edge presentation by source status", () => {
   it("draws an idle edge as a hairline with no colour on it", () => {
     const idle = presentationFor("idle");
     expect(idle.strokeWidth).toBe(1);
-    expect(idle.stroke).toBe("var(--aw-border)");
+    expect(idle.stroke).toBe("var(--aw-edge-idle)");
     expect(idle.phase).toBe("resting");
     expect(idle.dash).toBeUndefined();
   });
@@ -67,7 +67,7 @@ describe("edge presentation by source status", () => {
     // green, so opening a workflow nobody had run showed every pass branch
     // already lit. The status table is now the only source of edge colour, so
     // there is no appearance a branch can have before a run reaches it.
-    expect(presentationFor("idle").stroke).toBe("var(--aw-border)");
+    expect(presentationFor("idle").stroke).toBe("var(--aw-edge-idle)");
     expect(presentationFor("idle").stroke).not.toContain("--aw-status");
   });
 

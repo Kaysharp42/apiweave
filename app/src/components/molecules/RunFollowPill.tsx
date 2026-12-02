@@ -19,9 +19,9 @@ export function RunFollowPill({ onResume }: RunFollowPillProps) {
       // The toaster's offset is derived from this height, so it is set here
       // rather than left to the padding and the line height.
       style={{ height: RunFollowPillHeight }}
-      className="flex items-center gap-1.5 px-2.5 rounded-xs text-body font-medium bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark border border-border dark:border-border-dark shadow-node hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors motion-reduce:transition-none"
+      className="flex items-center gap-1.5 rounded-(--aw-radius-lg) bg-surface-float px-2.5 text-body font-medium text-text-primary shadow-float transition-colors hover:bg-surface-overlay motion-reduce:transition-none"
     >
-      <LocateFixed className="w-4 h-4 shrink-0 text-primary dark:text-primary-light" />
+      <LocateFixed className="h-4 w-4 shrink-0 text-text-primary" />
       Resume follow
     </button>
   );

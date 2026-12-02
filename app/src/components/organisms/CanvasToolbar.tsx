@@ -121,7 +121,7 @@ export function CanvasToolbar({
     >
       <div
         ref={barRef}
-        className="pointer-events-auto flex max-w-full min-w-0 flex-nowrap items-center gap-1.5 px-2 py-1.5 rounded-xs bg-surface-raised dark:bg-surface-dark-raised border border-border dark:border-border-dark shadow-node"
+        className="pointer-events-auto flex max-w-full min-w-0 flex-nowrap items-center gap-1.5 bg-surface-float px-2 py-1.5 shadow-float rounded-(--aw-radius-lg)"
         role="toolbar"
         aria-label="Workflow actions"
         data-density={density}

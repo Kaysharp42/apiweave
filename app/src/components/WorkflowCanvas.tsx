@@ -98,6 +98,10 @@ import {
 import { isLocalWorkflowRemoval } from "../utils/localWorkflowRemovals";
 import { hasDuplicateConnection } from "../utils/canvasConnections";
 import {
+  minimapNodeColor,
+  minimapNodeStroke,
+} from "../utils/minimapPaint";
+import {
   canApplyBackgroundRefresh,
   shouldActOnDetach,
   writeFollowsBaseRevision,
@@ -240,10 +244,10 @@ const fitViewOptions = {
 // Wrapping it in one nested the two and stacked their 15px default margins,
 // which is how it ended up 27px off the edge instead of the 10px written here.
 // Margin — not bottom/right — is what the panel classes actually position by.
+// Only size and margin live here: the frame's fill, radius and shadow are the
+// canvas float in index.css, which an inline background/border/radius would
+// paint over.
 const miniMapStyle = {
-  backgroundColor: "var(--aw-surface-raised)",
-  border: "1px solid var(--aw-border)",
-  borderRadius: "var(--aw-radius-sm)",
   width: MiniMapSize.width,
   height: MiniMapSize.height,
   margin: CanvasCornerGutter,
@@ -1876,37 +1880,6 @@ function WorkflowCanvas({
     }),
   });
 
-  // ── Minimap & visual config ─────────────────────────────────────────
-
-  const getNodeColor = useCallback((n: Node<WorkflowCanvasNodeData>) => {
-    if (n.data?.executionStatus === "running")
-      return "var(--aw-status-running)";
-    if (n.data?.executionStatus === "success")
-      return "var(--aw-status-success)";
-    if (n.data?.executionStatus === "error") return "var(--aw-status-error)";
-
-    // A frame is the biggest node on the canvas and the least important thing
-    // in an overview — painted in the node colour it dominates the minimap.
-    if (n.type === "group")
-      return "color-mix(in srgb, var(--aw-text-muted) 22%, transparent)";
-    if (n.type === "start") return "var(--aw-primary-light)";
-    if (n.type === "end") return "var(--aw-status-error)";
-    if (n.type === "httpRequest" || n.type === "http-request")
-      return "var(--aw-status-info)";
-    if (n.type === "sse" || n.type === "grpc") return "var(--aw-status-info)";
-    if (n.type === "assertion") return "var(--aw-status-success)";
-    if (n.type === "delay") return "var(--aw-status-warning)";
-    if (n.type === "merge") return "var(--aw-branch-edge)";
-    if (n.type === "note") return "var(--aw-status-warning)";
-
-    return "var(--aw-text-muted)";
-  }, []);
-
-  const getNodeStrokeColor = useCallback((n: Node<WorkflowCanvasNodeData>) => {
-    if (n.data?.executionStatus === "error") return "var(--aw-status-error)";
-    return "var(--aw-border)";
-  }, []);
-
   // Every new workflow is seeded with `start` and `end`, so "empty" is "nothing
   // but the two endpoints" — key it off the node count alone and the hint never
   // appears once.
@@ -2217,12 +2190,9 @@ function WorkflowCanvas({
             frozen={isCameraMoving || isUserPanning}
             position="bottom-right"
             paint={{
-              nodeColor: getNodeColor,
-              nodeStrokeColor: getNodeStrokeColor,
+              nodeColor: minimapNodeColor,
+              nodeStrokeColor: minimapNodeStroke,
               nodeStrokeWidth: 1,
-              maskColor: darkMode
-                ? "color-mix(in srgb, var(--aw-surface) 64%, transparent)"
-                : "color-mix(in srgb, var(--aw-text-primary) 5%, transparent)",
             }}
             style={miniMapStyle}
             zoomable

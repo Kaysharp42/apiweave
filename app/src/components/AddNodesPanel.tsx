@@ -39,7 +39,7 @@ export default function AddNodesPanel({
           <button
             type="button"
             onClick={() => onShowVariablesPanel(true)}
-            className="flex h-9 w-9 items-center justify-center rounded-xs border border-border bg-surface-raised text-primary shadow-node transition-colors hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-(--aw-primary) dark:border-border-dark dark:bg-surface-dark-raised dark:text-primary-light dark:hover:bg-surface-dark-overlay"
+            className="flex h-9 w-9 items-center justify-center rounded-(--aw-radius-md) bg-btn text-text-primary shadow-btn transition-colors hover:bg-btn-hover focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
             aria-label="Show panel"
           >
             <PanelRightOpen className="h-4 w-4" />
@@ -53,7 +53,7 @@ export default function AddNodesPanel({
             <Tooltip content={open ? "Close node palette" : "Add node"}>
               <Popover.Button
                 disabled={isModalOpen}
-                className="flex h-9 w-9 items-center justify-center rounded-xs border border-(--aw-primary) bg-(--aw-primary) text-on-primary shadow-node transition-colors hover:bg-(--aw-primary-hover) focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex h-9 w-9 items-center justify-center rounded-(--aw-radius-md) bg-btn text-text-primary shadow-btn transition-colors hover:bg-btn-hover focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label={open ? "Close node palette" : "Add nodes"}
               >
                 {open ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
@@ -71,7 +71,7 @@ export default function AddNodesPanel({
             >
               <Popover.Panel
                 anchor={{ to: "top end", gap: 8, padding: 12 }}
-                className="z-50 flex h-[min(60vh,640px)] w-72 flex-col overflow-hidden rounded-xs border border-border bg-surface-raised shadow-node dark:border-border-dark dark:bg-surface-dark-raised"
+                className="z-50 flex h-[min(60vh,640px)] w-72 flex-col overflow-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
               >
                 <NodePalette
                   key={paletteKey}
