@@ -2,8 +2,11 @@ import { memo, useState, useMemo } from "react";
 import { useNodeConfigPatch } from "../../hooks/useNodeConfigPatch";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeHandle } from "../atoms/flow/NodeHandle";
+import { NodeChip } from "../atoms/flow/NodeChip";
+import { Button } from "../atoms/Button";
+import { IconButton } from "../atoms/IconButton";
 import AssertionEditor from "../AssertionEditor";
-import { Info, ListChecks, Pencil, Trash2 } from "lucide-react";
+import { Check, ListChecks, Pencil, Trash2, X } from "lucide-react";
 import { NodeField } from "../atoms/flow/NodeField";
 import { NodeSelectField } from "../atoms/flow/NodeSelectField";
 import { nodeInputClass } from "../atoms/flow/nodeControlClasses";
@@ -17,30 +20,30 @@ import type { AssertionOperator } from "../../types";
 type AssertionSource = AssertionItem["source"];
 
 const ASSERTION_SOURCES = [
-  { value: "prev", label: "Previous Node Result (prev.*)" },
-  { value: "variables", label: "Workflow Variables (variables.*)" },
-  { value: "status", label: "HTTP Status Code" },
+  { value: "prev", label: "Previous node result (prev.*)" },
+  { value: "variables", label: "Workflow variables (variables.*)" },
+  { value: "status", label: "HTTP status code" },
   { value: "cookies", label: "Cookies" },
-  { value: "headers", label: "Response Headers" },
+  { value: "headers", label: "Response headers" },
 ] as const;
 
 const ASSERTION_OPERATORS = [
   { value: "equals", label: "Equals (==)" },
-  { value: "notEquals", label: "Not Equals (!=)" },
+  { value: "notEquals", label: "Not equals (!=)" },
   { value: "contains", label: "Contains" },
-  { value: "notContains", label: "Does Not Contain" },
-  { value: "gt", label: "Greater Than (>)" },
-  { value: "gte", label: "Greater Than or Equal (>=)" },
-  { value: "lt", label: "Less Than (<)" },
-  { value: "lte", label: "Less Than or Equal (<=)" },
+  { value: "notContains", label: "Does not contain" },
+  { value: "gt", label: "Greater than (>)" },
+  { value: "gte", label: "Greater than or equal (>=)" },
+  { value: "lt", label: "Less than (<)" },
+  { value: "lte", label: "Less than or equal (<=)" },
   { value: "count", label: "Count (array length)" },
   { value: "exists", label: "Exists" },
-  { value: "notExists", label: "Does Not Exist" },
+  { value: "notExists", label: "Does not exist" },
   { value: "matches", label: "Matches regex" },
-  { value: "notMatches", label: "Does Not Match regex" },
+  { value: "notMatches", label: "Does not match regex" },
   { value: "type", label: "Is of type" },
-  { value: "matchesSchema", label: "Matches JSON Schema" },
-  { value: "matchesSnapshot", label: "Matches Snapshot" },
+  { value: "matchesSchema", label: "Matches JSON schema" },
+  { value: "matchesSnapshot", label: "Matches snapshot" },
 ] as const;
 
 /** What to type for each operator's expected value. */
@@ -52,13 +55,16 @@ const EXPECTED_PLACEHOLDERS: Partial<Record<AssertionOperator, string>> = {
   matchesSchema: '{"type": "object", "required": ["id"]}',
 };
 
-/** What the path field is called, and shows, per assertion source. */
+/**
+ * What the path field asks for, per source. Only `prev` takes a path; the
+ * others take a single name, and the label is what tells the user so.
+ */
 const PATH_LABELS: Record<AssertionSource, string> = {
-  prev: "Path (e.g., body.status)",
+  prev: "Path",
   variables: "Variable name",
   cookies: "Cookie name",
   headers: "Header name",
-  status: "HTTP Status Code",
+  status: "Path",
 };
 
 const PATH_PLACEHOLDERS: Record<AssertionSource, string> = {
@@ -69,6 +75,22 @@ const PATH_PLACEHOLDERS: Record<AssertionSource, string> = {
   status: "",
 };
 
+/** The row's path, written the way the user will read it in a template. */
+function assertionPath(assertion: AssertionItem): string {
+  switch (assertion.source) {
+    case "prev":
+      return `{{prev.${assertion.path}}}`;
+    case "variables":
+      return `{{variables.${assertion.path}}}`;
+    case "cookies":
+      return `Cookie: ${assertion.path}`;
+    case "headers":
+      return `Header: ${assertion.path}`;
+    case "status":
+      return "status";
+  }
+}
+
 interface AssertionFormProps {
   onAdd: (assertion: AssertionItem) => void;
 }
@@ -76,19 +98,26 @@ interface AssertionFormProps {
 interface BranchHandleProps {
   id: "pass" | "fail";
   label: string;
+  labelTone: "success" | "error";
   color: string;
   /** Pixels above (negative) or below the node's vertical centre. */
   offsetY: number;
 }
 
 /**
- * One of the assertion node's two outgoing sockets, with the name of the branch
- * revealed on hover. Both sockets are the same object in two colours, so they
- * are one component rather than two copies.
+ * One of the assertion node's two outgoing sockets. Both are the same object
+ * in two colours, so they are one component rather than two copies. The socket
+ * name is `NodeHandle`'s label, revealed on node hover or socket focus.
  */
-const BranchHandle = ({ id, label, color, offsetY }: BranchHandleProps) => (
+const BranchHandle = ({
+  id,
+  label,
+  labelTone,
+  color,
+  offsetY,
+}: BranchHandleProps) => (
   <div
-    className="group absolute"
+    className="absolute"
     style={{ top: "50%", right: 0, transform: `translateY(${offsetY}px)` }}
   >
     <NodeHandle
@@ -96,20 +125,10 @@ const BranchHandle = ({ id, label, color, offsetY }: BranchHandleProps) => (
       position="right"
       id={id}
       color={color}
+      label={label}
+      labelTone={labelTone}
       style={{ position: "relative" }}
     />
-    <div
-      className="absolute text-xs font-semibold pointer-events-none select-none text-right opacity-0 group-hover:opacity-100 transition-opacity motion-reduce:transition-none"
-      style={{
-        right: 14,
-        top: -4,
-        lineHeight: "1",
-        whiteSpace: "nowrap",
-        color,
-      }}
-    >
-      {label}
-    </div>
   </div>
 );
 
@@ -199,10 +218,10 @@ const AssertionForm = ({ onAdd }: AssertionFormProps) => {
   };
 
   return (
-    <div className="space-y-1.5 p-2 rounded-node-ctl border border-border dark:border-border-dark bg-surface-overlay dark:bg-surface-dark-overlay">
+    <div className="space-y-1.5 rounded-node-ctl bg-well p-2 shadow-inset">
       <NodeSelectField
         id="assertion-source"
-        label="Assert On"
+        label="Assert on"
         value={source}
         onChange={(next) => setSource(next as AssertionSource)}
         options={ASSERTION_SOURCES}
@@ -220,7 +239,10 @@ const AssertionForm = ({ onAdd }: AssertionFormProps) => {
             placeholder={PATH_PLACEHOLDERS[source]}
             value={path}
             onChange={(e) => setPath(e.target.value)}
-            className={nodeInputClass({ invalid: Boolean(errors.path) })}
+            className={nodeInputClass({
+              invalid: Boolean(errors.path),
+              mono: true,
+            })}
           />
         </NodeField>
       )}
@@ -236,7 +258,7 @@ const AssertionForm = ({ onAdd }: AssertionFormProps) => {
       {!["exists", "notExists"].includes(operator) && (
         <NodeField
           htmlFor="assertion-expected-value"
-          label={operator === "count" ? "Expected Count" : "Expected Value"}
+          label={operator === "count" ? "Expected count" : "Expected value"}
           error={errors.expectedValue}
         >
           <input
@@ -253,14 +275,17 @@ const AssertionForm = ({ onAdd }: AssertionFormProps) => {
         </NodeField>
       )}
 
-      <button
+      <Button
         type="button"
+        variant="secondary"
+        size="xs"
+        fullWidth
+        className="nodrag"
         onClick={handleAdd}
         aria-label="Add assertion"
-        className="w-full px-2 py-1 text-surface-raised dark:text-surface-dark-raised text-xs font-semibold rounded-node-ctl nodrag transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none bg-primary dark:bg-primary-light"
       >
-        Add Assertion
-      </button>
+        Add assertion
+      </Button>
     </div>
   );
 };
@@ -276,23 +301,19 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
   // shell's success check read as two checks on one node.
   const icon = useMemo(() => <ListChecks className="w-4 h-4" />, []);
 
+  // The ratio reports an outcome, so it is the one chip on this node allowed a
+  // status tone. Before a run there is no outcome to report.
   const typeChip = useMemo(() => {
     if (!data.assertionStats) return null;
 
     const failed = data.assertionStats.failedCount > 0;
+    const passedCount = data.assertionStats.passedCount;
+    const failedCount = data.assertionStats.failedCount;
 
     return (
-      <span
-        className={`shrink-0 text-2xs font-mono px-1.5 py-0.5 rounded-node-chip ${
-          failed
-            ? "bg-[color-mix(in_srgb,var(--aw-status-error)_12%,transparent)] text-(--aw-status-error)"
-            : "bg-[color-mix(in_srgb,var(--aw-status-success)_12%,transparent)] text-(--aw-status-success)"
-        }`}
-      >
-        {failed
-          ? `${data.assertionStats.failedCount}/${data.assertionStats.totalCount}`
-          : `${data.assertionStats.passedCount}/${data.assertionStats.totalCount}`}
-      </span>
+      <NodeChip tone={failed ? "error" : "success"}>
+        {failed ? failedCount : passedCount}/{data.assertionStats.totalCount}
+      </NodeChip>
     );
   }, [data.assertionStats]);
 
@@ -304,12 +325,14 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
         <BranchHandle
           id="pass"
           label="Pass"
+          labelTone="success"
           color="var(--aw-status-success)"
           offsetY={-20}
         />
         <BranchHandle
           id="fail"
           label="Fail"
+          labelTone="error"
           color="var(--aw-status-error)"
           offsetY={20}
         />
@@ -353,11 +376,12 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
 
       return {
         operation: `${stats.failedCount} failed`,
+        figure: true,
         ...(failedPath && { argument: failedPath }),
       };
     }
 
-    return { operation: `${stats.passedCount} passed` };
+    return { operation: `${stats.passedCount} passed`, figure: true };
   }, [stats, data.config?.assertions]);
 
   return (
@@ -369,10 +393,12 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
       nodeId={id}
       handleLeft={{ type: "target" }}
       collapsible={true}
+      invalid={Boolean(data.invalid)}
       typeChip={typeChip}
       extraHandles={extraHandles}
       restLine={{
         operation: `${assertionCount} assertion${assertionCount !== 1 ? "s" : ""}`,
+        figure: true,
       }}
       activityLine={{
         operation: "checking",
@@ -388,151 +414,148 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
         { label: "duration", value: null },
       ]}
       progress={status === "running" ? "indeterminate" : null}
-      className={`min-w-[250px] ${data?.invalid ? "ring-2 ring-(--aw-status-error)" : ""}`}
+      className="min-w-[250px]"
     >
       {({ isExpanded }) => (
-        <div className={isExpanded ? "p-3 space-y-1.5" : ""}>
+        <div className={isExpanded ? "space-y-1.5 p-3" : ""}>
+          {data.invalid && (
+            <div
+              className={
+                isExpanded
+                  ? "text-xs text-status-error"
+                  : "px-3 pb-2 text-xs text-status-error"
+              }
+            >
+              Fix the highlighted assertion
+            </div>
+          )}
+
           {isExpanded && (
-            <div className="space-y-2 pt-1 border-t border-border dark:border-border-dark">
+            <div className="space-y-2">
               <AssertionForm onAdd={handleAddAssertion} />
 
               {data.config?.assertions && data.config.assertions.length > 0 ? (
                 <div className="space-y-1.5">
-                  {data.config.assertions.map((assertion, index) => (
-                    <div
-                      key={`${assertion.source}-${assertion.path}-${assertion.operator}-${assertion.expectedValue}`}
-                      className="p-1.5 border rounded-node-ctl space-y-0.5 border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised"
-                    >
-                      {editingIndex === index ? (
-                        <AssertionEditor
-                          value={editDraft}
-                          onChange={(next) =>
-                            setEditDraft(next as AssertionItem)
-                          }
-                          onCancel={() => {
-                            setEditingIndex(-1);
-                            setEditDraft(null);
-                          }}
-                          onSave={() => {
-                            const updated = (data.config?.assertions ?? []).map(
-                              (a, i) => (i === index ? { ...editDraft } : a),
-                            );
-                            updateNodeData("assertions", updated);
-                            setEditingIndex(-1);
-                            setEditDraft(null);
-                          }}
-                        />
-                      ) : (
-                        <div className="flex items-start justify-between gap-1">
-                          <div className="flex-1 min-w-0">
-                            {data.assertionStats?.passed?.some(
-                              (p) => p.index === index,
-                            ) && (
-                              <div className="mb-1 text-xs font-semibold text-(--aw-status-success)">
-                                &check; Passed
-                              </div>
-                            )}
-                            {data.assertionStats?.failed?.some(
-                              (f) => f.index === index,
-                            ) && (
-                              <div className="mb-1 text-xs">
-                                <div className="font-semibold text-(--aw-status-error)">
-                                  &times; Failed
-                                </div>
-                                <div className="mt-0.5 text-(--aw-status-error)">
-                                  {
-                                    data.assertionStats.failed.find(
-                                      (f) => f.index === index,
-                                    )?.message
+                  {data.config.assertions.map((assertion, index) => {
+                    const passed = data.assertionStats?.passed?.some(
+                      (p) => p.index === index,
+                    );
+                    const failure = data.assertionStats?.failed?.find(
+                      (f) => f.index === index,
+                    );
+                    const path = assertionPath(assertion);
+
+                    return (
+                      <div
+                        key={`${assertion.source}-${assertion.path}-${assertion.operator}-${assertion.expectedValue}`}
+                        className="space-y-1 rounded-node-ctl bg-surface-hover p-1.5"
+                      >
+                        {editingIndex === index ? (
+                          <AssertionEditor
+                            value={editDraft}
+                            onChange={(next) =>
+                              setEditDraft(next as AssertionItem)
+                            }
+                            onCancel={() => {
+                              setEditingIndex(-1);
+                              setEditDraft(null);
+                            }}
+                            onSave={() => {
+                              const updated = (
+                                data.config?.assertions ?? []
+                              ).map((a, i) =>
+                                i === index ? { ...editDraft } : a,
+                              );
+                              updateNodeData("assertions", updated);
+                              setEditingIndex(-1);
+                              setEditDraft(null);
+                            }}
+                          />
+                        ) : (
+                          <div className="flex items-start justify-between gap-1">
+                            <div className="min-w-0 flex-1">
+                              {passed && (
+                                <NodeChip
+                                  tone="success"
+                                  className="mb-1"
+                                  icon={
+                                    <Check className="h-3 w-3 text-status-success" />
                                   }
+                                >
+                                  Passed
+                                </NodeChip>
+                              )}
+                              {failure && (
+                                <div className="mb-1 space-y-0.5">
+                                  <NodeChip
+                                    tone="error"
+                                    icon={<X className="h-3 w-3" />}
+                                  >
+                                    Failed
+                                  </NodeChip>
+                                  <div className="text-xs text-status-error">
+                                    {failure.message}
+                                  </div>
                                 </div>
+                              )}
+
+                              <div
+                                className="truncate font-mono text-xs text-text-primary"
+                                title={path}
+                              >
+                                {path}
                               </div>
-                            )}
-                            <div className="text-xs">
-                              <div className="font-semibold text-(--aw-status-success)">
-                                {assertion.source === "prev"
-                                  ? "{{prev."
-                                  : assertion.source === "variables"
-                                    ? "{{variables."
-                                    : assertion.source === "status"
-                                      ? "status"
-                                      : assertion.source === "cookies"
-                                        ? "Cookie: "
-                                        : "Header: "}
-                                {assertion.source !== "status" &&
-                                  assertion.path}
-                                {(assertion.source === "prev" ||
-                                  assertion.source === "variables") &&
-                                  "}}"}
-                              </div>
-                              <div className="mt-0.5 text-text-secondary dark:text-text-secondary-dark">
-                                {assertion.operator}{" "}
-                                <code className="px-0.5 rounded-node-chip bg-surface-overlay dark:bg-surface-dark-overlay">
-                                  {assertion.expectedValue}
-                                </code>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-text-secondary">
+                                <span>{assertion.operator}</span>
+                                {assertion.expectedValue && (
+                                  <code className="rounded-node-chip bg-well px-1.5 py-0.5 font-mono text-2xs text-text-secondary shadow-inset">
+                                    {assertion.expectedValue}
+                                  </code>
+                                )}
                               </div>
                             </div>
+
+                            <div className="flex shrink-0 gap-1">
+                              <IconButton
+                                size="xs"
+                                variant="ghost"
+                                className="nodrag"
+                                tooltip={`Edit assertion ${index + 1}`}
+                                onClick={() => {
+                                  setEditingIndex(index);
+                                  setEditDraft({ ...assertion });
+                                }}
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </IconButton>
+                              <IconButton
+                                size="xs"
+                                variant="ghost"
+                                className="nodrag hover:text-status-error!"
+                                tooltip={`Delete assertion ${index + 1}`}
+                                onClick={() => handleDeleteAssertion(index)}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </IconButton>
+                            </div>
                           </div>
-                          <div className="flex gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingIndex(index);
-                                setEditDraft({ ...assertion });
-                              }}
-                              className="px-1.5 py-0.5 text-status-warning bg-(--aw-status-warning)/10 border border-status-warning/30 text-xs rounded-node-ctl nodrag transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none"
-                              title="Edit assertion"
-                            >
-                              <Pencil className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteAssertion(index)}
-                              className="px-1.5 py-0.5 text-status-error bg-(--aw-status-error)/10 border border-status-error/30 text-xs rounded-node-ctl nodrag transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none"
-                              title="Delete assertion"
-                            >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
-                <div className="text-xs italic py-2 text-(--aw-node-text-muted)">
+                <div className="py-2 text-xs text-(--aw-node-text-muted)">
                   No assertions yet. Add one above.
                 </div>
               )}
 
-              <div className="text-xs space-y-1 p-2 rounded-node-ctl border bg-(--aw-status-info)/5 border-status-info/30">
-                <p className="flex items-center gap-1">
-                  <Info className="w-3 h-3 shrink-0 text-(--aw-status-info)" />
-                  <span>
-                    <strong>Pass/Fail:</strong> Connect the green handle for
-                    all-pass, red for any-fail.
-                  </span>
-                </p>
+              <div className="space-y-1 text-xs text-(--aw-node-text-muted)">
+                <p>Connect Pass for all-pass, Fail for any failure.</p>
                 <p>
-                  Use{" "}
-                  <code className="px-1.5 py-0.5 rounded-node-chip text-xs font-mono bg-surface-overlay dark:bg-surface-dark-overlay text-(--aw-status-info)">
-                    prev.*
-                  </code>{" "}
-                  to reference previous node results, or{" "}
-                  <code className="px-1.5 py-0.5 rounded-node-chip text-xs font-mono bg-surface-overlay dark:bg-surface-dark-overlay text-(--aw-status-info)">
-                    variables.*
-                  </code>{" "}
-                  for workflow variables.
-                </p>
-                <p className="text-xs">
-                  <strong>Path examples:</strong>{" "}
-                  <code className="px-1.5 py-0.5 rounded-node-chip text-xs font-mono bg-surface-overlay dark:bg-surface-dark-overlay text-(--aw-status-info)">
-                    body.data[0].id
-                  </code>
-                  ,
-                  <code className="px-1.5 py-0.5 rounded-node-chip text-xs font-mono bg-surface-overlay dark:bg-surface-dark-overlay text-(--aw-status-info)">
-                    response.user.email
-                  </code>
+                  Paths read <code className="font-mono">prev.*</code> or{" "}
+                  <code className="font-mono">variables.*</code>, e.g.{" "}
+                  <code className="font-mono">body.data[0].id</code>.
                 </p>
               </div>
             </div>

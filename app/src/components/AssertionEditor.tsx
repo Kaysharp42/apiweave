@@ -1,6 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "./atoms/Button";
-import { Select } from "./atoms/Select";
+import {
+  NODE_ERROR_CLASS,
+  NODE_SELECT_CLASS,
+  nodeInputClass,
+} from "./atoms/flow/nodeControlClasses";
 import type { AssertionEditorProps } from "../types";
 import type { AssertionValue } from "../types";
 
@@ -18,6 +22,8 @@ export default function AssertionEditor({
   };
   const { source, path, operator, expectedValue } = local;
   const inputRef = useRef<HTMLInputElement>(null);
+  const pathErrorId = useId();
+  const expectedErrorId = useId();
   const [errors, setErrors] = useState<{ path: string; expectedValue: string }>(
     { path: "", expectedValue: "" },
   );
@@ -55,7 +61,7 @@ export default function AssertionEditor({
   return (
     <form className="space-y-2" onSubmit={(e) => e.preventDefault()}>
       <div className="grid grid-cols-2 gap-2">
-        <Select
+        <select
           value={source}
           onChange={(e) =>
             onChange({
@@ -65,14 +71,14 @@ export default function AssertionEditor({
           }
           onKeyDown={handleKey}
           aria-label="Assertion source"
-          className="px-2 py-1 text-body rounded-sm"
+          className={NODE_SELECT_CLASS}
         >
-          <option value="prev">prev</option>
-          <option value="variables">variables</option>
-          <option value="status">status</option>
-          <option value="cookies">cookies</option>
-          <option value="headers">headers</option>
-        </Select>
+          <option value="prev">Previous node result</option>
+          <option value="variables">Workflow variables</option>
+          <option value="status">HTTP status code</option>
+          <option value="cookies">Cookies</option>
+          <option value="headers">Response headers</option>
+        </select>
         <div>
           <input
             ref={inputRef}
@@ -82,10 +88,15 @@ export default function AssertionEditor({
             onKeyDown={handleKey}
             placeholder="path or name"
             aria-label="Assertion path or name"
-            className={`w-full px-2 py-1 text-body border rounded-sm font-mono bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${errors.path ? "border-status-error dark:border-(--aw-status-error)" : "border-border dark:border-border-dark"}`}
+            aria-invalid={errors.path ? true : undefined}
+            aria-describedby={errors.path ? pathErrorId : undefined}
+            className={nodeInputClass({
+              invalid: Boolean(errors.path),
+              mono: true,
+            })}
           />
           {errors.path && (
-            <div className="text-2xs text-status-error dark:text-(--aw-status-error) mt-1">
+            <div id={pathErrorId} className={NODE_ERROR_CLASS}>
               {errors.path}
             </div>
           )}
@@ -93,7 +104,7 @@ export default function AssertionEditor({
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <Select
+        <select
           value={operator}
           onChange={(e) =>
             onChange({
@@ -103,24 +114,25 @@ export default function AssertionEditor({
           }
           onKeyDown={handleKey}
           aria-label="Assertion operator"
-          className="px-2 py-1 text-body rounded-sm"
+          className={NODE_SELECT_CLASS}
         >
           <option value="equals">Equals (==)</option>
-          <option value="notEquals">Not Equals (!=)</option>
+          <option value="notEquals">Not equals (!=)</option>
           <option value="contains">Contains</option>
-          <option value="notContains">Does Not Contain</option>
-          <option value="gt">Greater Than (&gt;)</option>
-          <option value="gte">Greater Than or Equal (&gt;=)</option>
-          <option value="lt">Less Than (&lt;)</option>
-          <option value="lte">Less Than or Equal (&lt;=)</option>
+          <option value="notContains">Does not contain</option>
+          <option value="gt">Greater than (&gt;)</option>
+          <option value="gte">Greater than or equal (&gt;=)</option>
+          <option value="lt">Less than (&lt;)</option>
+          <option value="lte">Less than or equal (&lt;=)</option>
           <option value="count">Count (array length)</option>
           <option value="exists">Exists</option>
-          <option value="notExists">Does Not Exist</option>
+          <option value="notExists">Does not exist</option>
           <option value="matches">Matches regex</option>
-          <option value="notMatches">Does Not Match regex</option>
+          <option value="notMatches">Does not match regex</option>
           <option value="type">Is of type</option>
-          <option value="matchesSchema">Matches JSON Schema</option>
-        </Select>
+          <option value="matchesSchema">Matches JSON schema</option>
+          <option value="matchesSnapshot">Matches snapshot</option>
+        </select>
 
         {!["exists", "notExists"].includes(operator) ? (
           <div>
@@ -133,26 +145,45 @@ export default function AssertionEditor({
               onKeyDown={handleKey}
               placeholder="expected value"
               aria-label="Assertion expected value"
-              className={`w-full px-2 py-1 text-body border rounded-sm font-mono bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${errors.expectedValue ? "border-status-error dark:border-(--aw-status-error)" : "border-border dark:border-border-dark"}`}
+              aria-invalid={errors.expectedValue ? true : undefined}
+              aria-describedby={
+                errors.expectedValue ? expectedErrorId : undefined
+              }
+              className={nodeInputClass({
+                invalid: Boolean(errors.expectedValue),
+                mono: true,
+              })}
             />
             {errors.expectedValue && (
-              <div className="text-2xs text-status-error dark:text-(--aw-status-error) mt-1">
+              <div id={expectedErrorId} className={NODE_ERROR_CLASS}>
                 {errors.expectedValue}
               </div>
             )}
           </div>
         ) : (
-          <div className="text-body text-text-secondary dark:text-text-secondary-dark flex items-center px-2">
+          <div className="flex items-center px-2 text-xs text-text-secondary">
             No value required
           </div>
         )}
       </div>
 
-      <div className="flex gap-2 justify-end">
-        <Button type="button" variant="ghost" size="xs" onClick={onCancel}>
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="nodrag"
+          onClick={onCancel}
+        >
           Cancel
         </Button>
-        <Button type="button" variant="primary" size="xs" onClick={handleSave}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          className="nodrag"
+          onClick={handleSave}
+        >
           Save
         </Button>
       </div>

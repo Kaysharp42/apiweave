@@ -103,7 +103,6 @@ const LEGITIMATE: Record<string, string[]> = {
  */
 const PENDING: Record<string, true> = {
   "HTTPRequestNode.tsx": true, // A
-  "AssertionNode.tsx": true, // B
   "DelayNode.tsx": true, // C
   "MergeNode.tsx": true, // C
   "CallWorkflowNode.tsx": true, // C
