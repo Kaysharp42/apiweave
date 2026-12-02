@@ -1470,6 +1470,24 @@ an explicit "leave it".
 - Note: the title sits ~20px right of the body text (after the glyph); the
   dashed edge is faint in dark-family themes (matches the spec's alpha).
 
+Owner answers (2026-12-02):
+
+- Assertion chip when any assertion failed reads **"N failed"** (error
+  tone); a full pass keeps "2/2" (success). Slice Y, `AssertionNode.tsx`.
+- **After Phase 5, a separate task:** nothing ever sets
+  `data.assertionStats` (searched src, core, shared, electron; since
+  `7516d56f`), so the outcome chip, per-row Passed/Failed and the
+  "N passed / N failed" line never appear in a real run. Wire the run's
+  assertion results to the node (core/runner + run polling), with tests;
+  its own commit and review.
+
+Slice B review leftovers (Y): the editor's source options drop the
+"(prev.*)" suffix the add form uses; the editor shows a path field for the
+`status` source; row keys are built from content (two identical assertions
+collide); `NodeField` (Slice 0) doesn't link its error to its field; fields
+nested in the add-form well are faint in dark themes; Pass/Fail labels sit
+over the expanded form's right edge on hover.
+
 ### 9.7 Risks that remain
 
 - **Shared worktree, parallel wave.** Six agents edit and run `npm test` /
