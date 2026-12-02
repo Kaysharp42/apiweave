@@ -63,7 +63,13 @@ export function NodeHandle({
         })}
       />
       {label && (
-        <SocketLabel {...(labelTone && { tone: labelTone })}>{label}</SocketLabel>
+        <SocketLabel
+          // The label opens into the node, mirroring the socket's edge.
+          side={position === "left" ? "left" : "right"}
+          {...(labelTone && { tone: labelTone })}
+        >
+          {label}
+        </SocketLabel>
       )}
     </Handle>
   );

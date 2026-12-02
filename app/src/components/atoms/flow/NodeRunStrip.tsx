@@ -1,6 +1,6 @@
 import { METRIC_SEPARATOR, metricText } from "../../../utils/formatNodeMetrics";
+import { NodeRunLineText } from "./NodeRunLineText";
 import type { NodeRunStripProps } from "../../../types/NodeRunStripProps";
-import type { NodeRunLine } from "../../../types/NodeRunLine";
 
 /**
  * The three-row run strip: activity line, progress rail, metrics.
@@ -8,36 +8,6 @@ import type { NodeRunLine } from "../../../types/NodeRunLine";
  * Exists only once a node has run or is running — an idle node has no strip at
  * all, which is what keeps a resting canvas quiet and cheap (DESIGN.md §7).
  */
-
-function RunLine({ line }: { line: NodeRunLine }) {
-  return (
-    <div className="flex items-baseline gap-1.5 text-xs leading-tight">
-      <span
-        className={[
-          "shrink-0 text-text-primary",
-          line.figure ? "font-sans font-semibold tabular-nums" : "font-mono",
-        ].join(" ")}
-      >
-        {line.operation}
-      </span>
-      {line.argument && (
-        <span
-          className={[
-            "truncate text-text-secondary",
-            // A figure's remainder is a reason ("OK"), so it reads as prose; a
-            // code-like remainder (a URL, a service id) stays mono.
-            line.figure ? "" : "font-mono",
-          ]
-            .filter(Boolean)
-            .join(" ")}
-          title={line.argument}
-        >
-          {line.argument}
-        </span>
-      )}
-    </div>
-  );
-}
 
 /**
  * A 2px rail. Determinate fills to a fraction; indeterminate sweeps a partial
@@ -105,7 +75,7 @@ export function NodeRunStrip({
 
   return (
     <div className="flex flex-col gap-1.5 px-3 py-2 animate-strip-enter motion-reduce:animate-none">
-      {line && <RunLine line={line} />}
+      {line && <NodeRunLineText line={line} />}
 
       {showRail && <ProgressRail progress={progress} />}
 

@@ -137,6 +137,47 @@ describe("BaseNode rest line", () => {
     expect(screen.getByText("api.shop.dev/auth/login")).toBeInTheDocument();
   });
 
+  it("sets a figure rest line in DM Sans, the same face as the run strip", () => {
+    const line = { operation: "waits", argument: "1.5s", figure: true };
+    const { unmount } = renderNode(<BaseNode title="Delay" restLine={line} />);
+    const rest = {
+      operation: screen.getByText("waits").className,
+      argument: screen.getByText("1.5s").className,
+    };
+    unmount();
+
+    // Finished with no summary, the strip paints the same line.
+    renderNode(<BaseNode title="Delay" status="success" restLine={line} />);
+    const strip = {
+      operation: screen.getByText("waits").className,
+      argument: screen.getByText("1.5s").className,
+    };
+
+    for (const { operation, argument } of [rest, strip]) {
+      expect(operation).toContain("font-sans");
+      expect(operation).toContain("font-semibold");
+      expect(operation).toContain("tabular-nums");
+      expect(operation).not.toContain("font-mono");
+      expect(argument).not.toContain("font-mono");
+    }
+    // Rest stays one step quieter than the run strip's ink.
+    expect(rest.operation).toContain("text-text-secondary");
+    expect(strip.operation).toContain("text-text-primary");
+  });
+
+  it("keeps a code-like rest line in mono", () => {
+    renderNode(
+      <BaseNode
+        title="Login"
+        restLine={{ operation: "POST", argument: "api.shop.dev/auth/login" }}
+      />,
+    );
+    expect(screen.getByText("POST").className).toContain("font-mono");
+    expect(screen.getByText("api.shop.dev/auth/login").className).toContain(
+      "font-mono",
+    );
+  });
+
   it("replaces the rest line with the run strip once running", () => {
     renderNode(
       <BaseNode
@@ -267,13 +308,32 @@ describe("BaseNode action menu", () => {
   it("keeps the header ⋯ in the tab order while it is hidden at rest", () => {
     renderWithMenu();
     const trigger = screen.getByRole("button", { name: "Node actions" });
+    // The reveal and its transition live on the wrapper, so the button keeps
+    // its own hover wash transition instead of fighting a second one.
+    const reveal = trigger.parentElement as HTMLElement;
 
     // Hidden by opacity, never display:none/visibility:hidden: a keyboard user
     // can still Tab to it and it reveals itself on focus.
-    expect(trigger.className).toContain("opacity-0");
-    expect(trigger.className).toContain("group-hover/node:opacity-100");
+    expect(reveal.className).toContain("opacity-0");
+    expect(reveal.className).toContain("group-hover/node:opacity-100");
+    expect(reveal.className).toContain("has-[:focus-visible]:opacity-100");
+    expect(reveal.className).toContain("transition-opacity");
+    expect(reveal.className).toContain("duration-aw-fast");
+    expect(reveal.className).toContain("nodrag");
+    expect(trigger.className).toContain("transition-[background,box-shadow,color]");
+    expect(trigger.className).not.toContain("opacity-0");
     expect(trigger).not.toHaveAttribute("tabindex", "-1");
     expect(trigger).toBeEnabled();
+  });
+
+  it("opens the header ⋯ menu from the keyboard", async () => {
+    renderWithMenu();
+    const trigger = screen.getByRole("button", { name: "Node actions" });
+
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(useCanvasStore.getState().nodeMenu?.nodeId).toBe("node-1");
   });
 
   it("shows the header ⋯ when the node is selected", () => {
@@ -284,7 +344,8 @@ describe("BaseNode action menu", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Node actions" }).className,
+      screen.getByRole("button", { name: "Node actions" }).parentElement
+        ?.className,
     ).toContain("opacity-100");
   });
 
@@ -364,6 +425,23 @@ describe("BaseNode action menu", () => {
 
     expect(event.defaultPrevented).toBe(false);
     expect(useCanvasStore.getState().nodeMenu).toBeNull();
+  });
+});
+
+describe("BaseNode socket labels", () => {
+  it("opens a socket's label into the node on either side", () => {
+    renderNode(
+      <BaseNode
+        title="Login"
+        handleLeft={{ type: "target", label: "in" }}
+        handleRight={{ type: "source", label: "out" }}
+      />,
+    );
+
+    // A right-edge socket's name opens to its left, a left-edge socket's to
+    // its right: either way the plate sits inside the slab, never off-canvas.
+    expect(screen.getByText("out").className).toContain("right-full");
+    expect(screen.getByText("in").className).toContain("left-full");
   });
 });
 

@@ -112,6 +112,7 @@ export type { NodeProgress } from "./NodeProgress";
 export type { NodeRunStripProps } from "./NodeRunStripProps";
 export type { NodeChipProps } from "./NodeChipProps";
 export type { SocketLabelProps } from "./SocketLabelProps";
+export type { NodeRunLineTextProps } from "./NodeRunLineTextProps";
 export type { PacedEvent } from "./PacedEvent";
 export type { ChoreographyState } from "./ChoreographyState";
 export type { DrainResult } from "./DrainResult";

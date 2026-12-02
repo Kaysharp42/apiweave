@@ -12,6 +12,7 @@ import {
 import { IconButton } from "../IconButton";
 import { NodeHandle } from "./NodeHandle";
 import { NodeRunStrip } from "./NodeRunStrip";
+import { NodeRunLineText } from "./NodeRunLineText";
 import useCanvasStore from "../../../stores/CanvasStore";
 import type { NodeStatus } from "../../../types/NodeStatus";
 import type { BaseNodeProps } from "../../../types/BaseNodeProps";
@@ -223,7 +224,7 @@ export function BaseNode({
   const menuVisibility =
     selected || menuOpen
       ? "opacity-100"
-      : "opacity-0 group-hover/node:opacity-100 focus-visible:opacity-100";
+      : "opacity-0 group-hover/node:opacity-100 has-[:focus-visible]:opacity-100";
 
   const body = (
     <>
@@ -247,19 +248,7 @@ export function BaseNode({
       {/* The rest line is the collapsed node's identity. Expanded, the config
           it summarises is on screen in full, so repeating it is noise. */}
       {!running && status !== "skipped" && !isExpanded && restLine && (
-        <div className="flex items-baseline gap-1.5 px-3 py-2 font-mono text-xs leading-tight">
-          <span className="shrink-0 text-text-secondary">
-            {restLine.operation}
-          </span>
-          {restLine.argument && (
-            <span
-              className="truncate text-(--aw-node-text-muted)"
-              title={restLine.argument}
-            >
-              {restLine.argument}
-            </span>
-          )}
-        </div>
+        <NodeRunLineText line={restLine} tone="rest" className="px-3 py-2" />
       )}
 
       {children && typeof children === "function"
@@ -369,39 +358,53 @@ export function BaseNode({
               )}
 
               {showMenu && nodeId && (
-                <IconButton
-                  size="xs"
-                  variant="ghost"
-                  // No class merge in this codebase: two `opacity-*` utilities
-                  // resolve by stylesheet order, so a selected/open menu emits
-                  // only `opacity-100` rather than adding it on top of `opacity-0`.
-                  className={`nodrag transition-opacity duration-aw-fast motion-reduce:transition-none ${menuVisibility}`}
-                  title="Node actions"
-                  aria-label="Node actions"
-                  aria-haspopup="menu"
-                  aria-expanded={menuOpen}
-                  // The open menu closes itself on any outside mousedown, which
-                  // lands before this click. Remember whether the press began
-                  // on an open menu so the click closes it rather than
-                  // reopening it — without hiding the press from other
-                  // popovers that also need to close.
-                  onMouseDown={() => {
-                    menuOpenAtPressRef.current = menuOpen;
-                  }}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    const wasOpen = menuOpen || menuOpenAtPressRef.current;
-                    menuOpenAtPressRef.current = false;
-                    if (wasOpen) {
-                      useCanvasStore.getState().closeNodeMenu();
-                      return;
-                    }
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    openNodeMenuAt(rect.left, rect.bottom + 4);
-                  }}
+                /* The reveal sits on this wrapper, not on the IconButton. The
+                   button already owns `transition-[background,box-shadow,color]`
+                   and there is no class merge here, so a second `transition-*`
+                   utility on it would fight that one: stylesheet order decides,
+                   and the hover wash would snap while the opacity ran at the
+                   wrong duration. Two elements, two transitions, no conflict.
+                   It stays a span, so the button is never `hidden` and keeps
+                   its place in the tab order. */
+                <span
+                  className={[
+                    "nodrag flex shrink-0 items-center transition-opacity duration-aw-fast ease-aw-standard motion-reduce:transition-none",
+                    menuVisibility,
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
                 >
-                  <MoreHorizontal className="w-4 h-4" />
-                </IconButton>
+                  <IconButton
+                    size="xs"
+                    variant="ghost"
+                    className="nodrag"
+                    title="Node actions"
+                    aria-label="Node actions"
+                    aria-haspopup="menu"
+                    aria-expanded={menuOpen}
+                    // The open menu closes itself on any outside mousedown, which
+                    // lands before this click. Remember whether the press began
+                    // on an open menu so the click closes it rather than
+                    // reopening it — without hiding the press from other
+                    // popovers that also need to close.
+                    onMouseDown={() => {
+                      menuOpenAtPressRef.current = menuOpen;
+                    }}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      const wasOpen = menuOpen || menuOpenAtPressRef.current;
+                      menuOpenAtPressRef.current = false;
+                      if (wasOpen) {
+                        useCanvasStore.getState().closeNodeMenu();
+                        return;
+                      }
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      openNodeMenuAt(rect.left, rect.bottom + 4);
+                    }}
+                  >
+                    <MoreHorizontal className="w-4 h-4" />
+                  </IconButton>
+                </span>
               )}
 
               {collapsible && (

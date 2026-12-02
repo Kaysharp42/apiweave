@@ -16,6 +16,25 @@ describe("SocketLabel", () => {
     expect(label.closest("[aria-hidden='true']")).toBeNull();
   });
 
+  it("opens into the node on either side of a socket", () => {
+    const { rerender } = render(<SocketLabel side="right">Pass</SocketLabel>);
+    // A right-edge socket's label sits to its left: inside the slab.
+    expect(screen.getByText("Pass").className).toContain("right-full");
+    expect(screen.getByText("Pass").className).toContain("mr-1.5");
+    expect(screen.getByText("Pass").className).not.toContain("left-full");
+
+    rerender(<SocketLabel side="left">in</SocketLabel>);
+    // A left-edge socket's label mirrors it: to its right, inside the slab,
+    // rather than spilling off the node's left edge.
+    expect(screen.getByText("in").className).toContain("left-full");
+    expect(screen.getByText("in").className).toContain("ml-1.5");
+    expect(screen.getByText("in").className).not.toContain("right-full");
+
+    // A label with no side keeps the common output-side placement.
+    rerender(<SocketLabel>Pass</SocketLabel>);
+    expect(screen.getByText("Pass").className).toContain("right-full");
+  });
+
   it("keeps a status ink only for a label that names an outcome", () => {
     const { rerender } = render(<SocketLabel tone="success">Pass</SocketLabel>);
     expect(screen.getByText("Pass").className).toContain("text-status-success");
