@@ -168,6 +168,68 @@ describe("HTTPRequestNode", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("closes from the popover's source link without reopening when focus returns", () => {
+    renderNode({
+      config: { method: "GET", url: "https://api.test" },
+      schemaRefreshWarning: {
+        text: "Response schema changed",
+        sourceUrl: "https://api.test/openapi.json",
+      },
+    });
+    const trigger = screen.getByRole("button", {
+      name: "Show Swagger warning details",
+    });
+    act(() => trigger.focus());
+    const sourceLink = screen.getByRole("link", {
+      name: "https://api.test/openapi.json",
+    });
+    act(() => sourceLink.focus());
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // Escape's focus return was the only focus the guard skipped: tabbing back
+    // in still opens the popover.
+    act(() => trigger.blur());
+    act(() => trigger.focus());
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  it("does not pull focus from a field elsewhere when Escape closes a hovered popover", () => {
+    const { container } = renderNode({
+      config: { method: "GET", url: "https://api.test" },
+      schemaRefreshWarning: { text: "Response schema changed" },
+    });
+    const elsewhere = document.createElement("input");
+    document.body.appendChild(elsewhere);
+    act(() => elsewhere.focus());
+    const trigger = screen.getByRole("button", {
+      name: "Show Swagger warning details",
+    });
+    fireEvent.mouseEnter(trigger.parentElement ?? container);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.activeElement).toBe(elsewhere);
+
+    // Nothing was left armed: the next focus on the trigger opens it.
+    act(() => trigger.focus());
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    elsewhere.remove();
+  });
+
+  it("shows no duration for a request that failed before it was sent", () => {
+    renderNode({
+      config: { method: "GET", url: "https://api.test" },
+      executionStatus: "error",
+      executionResult: { error: "Failed to build request body", duration: 0 },
+    });
+    expect(screen.getByText("failed")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
+  });
+
   it("keeps the status in the result line and shows only the measurements it has", () => {
     renderNode({
       config: { method: "GET", url: "https://api.test" },
@@ -195,7 +257,7 @@ describe("HTTPRequestNode", () => {
     expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
   });
 
-  it("gives the URL its own full-width row that never splits a token", () => {
+  it("stores a long URL whole: it breaks only when it does not fit its row", () => {
     renderNode({
       config: {
         method: "POST",
@@ -204,7 +266,16 @@ describe("HTTPRequestNode", () => {
     });
     expand();
     const field = screen.getByLabelText("Request URL");
-    expect(field.className).toContain("break-normal");
+    // `wrap-break-word` is `overflow-wrap: break-word`: a URL that fits stays
+    // on one line, and one that does not breaks instead of hiding its tail.
+    // `field-sizing-content` grows the field to the wrapped lines, so the tail
+    // is not hidden below the two-row height either.
+    expect(field.className).toContain("wrap-break-word");
+    expect(field.className).toContain("field-sizing-content");
+    expect(field.className).not.toContain("break-normal");
+    // Capped: past about seven lines the field scrolls instead of growing the
+    // node without bound.
+    expect(field.className).toContain("max-h-30");
     expect(field.className).toContain("w-full");
     expect(field.getAttribute("title")).toBe(
       "https://api.shop.dev/v2/auth/login",

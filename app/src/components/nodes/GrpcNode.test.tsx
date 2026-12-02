@@ -88,4 +88,40 @@ describe("GrpcNode", () => {
     const metrics = screen.getByRole("group", { name: "Node metrics" });
     expect(metrics.textContent).toBe("420ms");
   });
+
+  it("shows no duration for a handshake that failed before connecting", () => {
+    render(
+      <ReactFlowProvider>
+        <GrpcNode
+          id="grpc_1"
+          data={{
+            config: unary,
+            executionStatus: "error",
+            executionResult: { error: "connection refused", duration: 0 },
+          }}
+        />
+      </ReactFlowProvider>,
+    );
+    expect(screen.getByText("failed")).toBeTruthy();
+    // The runner records 0 for a call that never started; "0ms" would read as
+    // a measurement of nothing.
+    expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
+  });
+
+  it("keeps a real 0ms duration on a successful call", () => {
+    render(
+      <ReactFlowProvider>
+        <GrpcNode
+          id="grpc_1"
+          data={{
+            config: unary,
+            executionStatus: "success",
+            executionResult: { response: { status: "OK" }, duration: 0 },
+          }}
+        />
+      </ReactFlowProvider>,
+    );
+    const metrics = screen.getByRole("group", { name: "Node metrics" });
+    expect(metrics.textContent).toBe("0ms");
+  });
 });

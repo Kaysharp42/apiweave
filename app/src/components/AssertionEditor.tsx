@@ -83,11 +83,10 @@ export default function AssertionEditor({
           }}
           onKeyDown={handleKey}
           aria-label="Assertion source"
-          className={
-            source === "status"
-              ? `${NODE_SELECT_CLASS} col-span-2`
-              : NODE_SELECT_CLASS
-          }
+          // The source names the template it reads (`Previous node result
+          // (prev.*)`), so it needs the whole row; half of a node's width cut
+          // the label to `Previous node resu…`.
+          className={`${NODE_SELECT_CLASS} col-span-2`}
         >
           {ASSERTION_SOURCES.map((option) => (
             <option key={option.value} value={option.value}>
@@ -96,7 +95,7 @@ export default function AssertionEditor({
           ))}
         </select>
         {source !== "status" && (
-          <div>
+          <div className="col-span-2">
             <input
               ref={inputRef}
               type="text"
@@ -119,9 +118,7 @@ export default function AssertionEditor({
             )}
           </div>
         )}
-      </div>
 
-      <div className="grid grid-cols-2 gap-2">
         <select
           value={operator}
           onChange={(e) =>

@@ -66,4 +66,24 @@ describe("SseNode", () => {
     });
     expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
   });
+
+  it("shows no duration for a stream that failed before opening", () => {
+    mount({
+      config: { url: "https://api.test/events", maxEvents: 3 },
+      executionStatus: "error",
+      executionResult: { error: "connection refused", duration: 0 },
+    });
+    expect(screen.getByText("failed")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
+  });
+
+  it("keeps a real 0ms duration on a successful stream", () => {
+    mount({
+      config: { url: "https://api.test/events", maxEvents: 3 },
+      executionStatus: "success",
+      executionResult: { body: { eventCount: 3 }, duration: 0 },
+    });
+    const metrics = screen.getByRole("group", { name: "Node metrics" });
+    expect(metrics.textContent).toBe("0ms");
+  });
 });

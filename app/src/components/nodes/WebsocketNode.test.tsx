@@ -36,4 +36,24 @@ describe("WebsocketNode", () => {
     const metrics = screen.getByRole("group", { name: "Node metrics" });
     expect(metrics.textContent).toBe("2.4s");
   });
+
+  it("shows no duration for a socket that failed before opening", () => {
+    mount({
+      config: { url: "wss://api.test/feed", maxMessages: 5 },
+      executionStatus: "error",
+      executionResult: { error: "connection refused", duration: 0 },
+    });
+    expect(screen.getByText("failed")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
+  });
+
+  it("keeps a real 0ms duration on a successful socket", () => {
+    mount({
+      config: { url: "wss://api.test/feed", maxMessages: 5 },
+      executionStatus: "success",
+      executionResult: { body: { messageCount: 5 }, duration: 0 },
+    });
+    const metrics = screen.getByRole("group", { name: "Node metrics" });
+    expect(metrics.textContent).toBe("0ms");
+  });
 });

@@ -35,7 +35,12 @@ function GrpcNode({ id, data, selected }: GrpcNodeProps) {
   const status = data.executionStatus ?? "idle";
   const grpcStatus = data.executionResult?.response?.status;
   const error = data.executionResult?.error;
-  const duration = formatDuration(data.executionResult?.duration);
+  // A handshake that failed before it connected records no elapsed time (0),
+  // and "0ms" reads as a measurement of a call that never ran. A real 0 on a
+  // successful call is still a measurement.
+  const durationMs = data.executionResult?.duration;
+  const duration =
+    status === "error" && durationMs === 0 ? null : formatDuration(durationMs);
   const icon = useMemo(() => <Waypoints className="h-4 w-4" />, []);
   const call = service && method ? `${service.split(".").at(-1)}/${method}` : "no method chosen";
 

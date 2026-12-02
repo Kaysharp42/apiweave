@@ -108,7 +108,7 @@ const METHOD_SELECT_CLASS =
 
 /** The URL field keeps its field height while the autocomplete panel grows. */
 const URL_FIELD_CLASS =
-  "nodrag min-h-[58px] w-full resize-y rounded-node-ctl bg-well px-2 py-1 text-xs font-mono text-text-primary shadow-inset break-normal placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
+  "nodrag min-h-[58px] w-full resize-y rounded-node-ctl bg-well px-2 py-1 text-xs font-mono text-text-primary shadow-inset wrap-break-word field-sizing-content max-h-30 placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
 
 /** A read-only value on a well chip: an extractor's name or its path. */
 const EXTRACTOR_VALUE_CLASS =
@@ -136,6 +136,11 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
   // it and let the first click keep it open; a second click closes it. Keyboard
   // focus never sets this, so Enter still toggles as before.
   const openedByHoverRef = useRef(false);
+  // Escape returns focus to the trigger from inside the popover. That focus
+  // event reaches the wrapper's `onFocus`, which cannot tell it from the user
+  // tabbing in and would reopen what Escape just closed. Set only for the
+  // duration of that one `focus()` call.
+  const isRestoringFocusRef = useRef(false);
 
   const closePopover = useCallback(() => {
     openedByHoverRef.current = false;
@@ -146,7 +151,9 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
   // and positioned against the trigger; "inside" means the wrapper or it.
   const { refs, floatingStyles } = useFloating({
     open: isOpen,
-    placement: "bottom-end",
+    // The trigger is an icon beside the title, so the popover grows to its
+    // right edge: `bottom-end` spread it left over the neighbouring node.
+    placement: "bottom-start",
     whileElementsMounted: autoUpdate,
     middleware: [offset(4), flip(), shift({ padding: 8 })],
   });
@@ -170,7 +177,21 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         closePopover();
-        triggerRef.current?.focus();
+        // Return focus only when it was inside the popover: a hover-opened
+        // popover must not pull focus out of a field elsewhere on the canvas.
+        // `focus()` dispatches its focus event synchronously, so the guard is
+        // disarmed right after it and can never outlive this one call, even if
+        // the trigger could not take focus.
+        const trigger = triggerRef.current;
+        const active = document.activeElement;
+        if (trigger && active !== trigger && isInside(active)) {
+          isRestoringFocusRef.current = true;
+          try {
+            trigger.focus();
+          } finally {
+            isRestoringFocusRef.current = false;
+          }
+        }
       }
     };
 
@@ -212,7 +233,10 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
         setIsOpen(true);
       }}
       onMouseLeave={closePopover}
-      onFocus={() => setIsOpen(true)}
+      onFocus={() => {
+        if (isRestoringFocusRef.current) return;
+        setIsOpen(true);
+      }}
       onBlur={handleWarningPopoverBlur}
     >
       <button
@@ -485,7 +509,13 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
   const url = data.config?.url ?? "";
   const result = data.executionResult;
   const responseTime = result?.responseTimeMs ?? result?.duration;
-  const durationMetric = formatDuration(responseTime);
+  // A request that failed before it was sent (auth, body, pre-request script)
+  // records 0, and "0ms" would read as a measurement of nothing — the same
+  // rule as gRPC, SSE and WebSocket.
+  const durationMetric =
+    status === "error" && responseTime === 0
+      ? null
+      : formatDuration(responseTime);
   const sizeMetric = formatSize(result?.responseSizeBytes);
 
   /** `200 OK`, `502 Bad Gateway`, or the transport error when there is no code. */
@@ -558,9 +588,12 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
 
               {/* The URL gets its own row: beside the method select it was
                   narrow enough to split `auth/login` inside the word. At full
-                  node width a normal URL fits on one line, and `break-normal`
-                  keeps a longer one intact (it scrolls) instead of cutting it
-                  mid-token. */}
+                  node width a normal URL fits on one line; `wrap-break-word`
+                  breaks a token that cannot fit instead of clipping its tail,
+                  and `field-sizing-content` grows the field to those lines
+                  rather than hiding the rest below two rows — up to
+                  `max-h-30` (about seven lines), past which it scrolls so a
+                  URL carrying a token cannot grow the node without bound. */}
               <TemplateTextArea
                 aria-label="Request URL"
                 placeholder="Enter URL..."

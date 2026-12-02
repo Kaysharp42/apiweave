@@ -28,7 +28,11 @@ function SseNode({ id, data, selected }: SseNodeProps) {
       : { operation: formatCount(eventCount, "event"), figure: true };
 
   // The count is the result line now; repeating it here printed "3 · 1.8s".
-  const duration = formatDuration(data.executionResult?.duration);
+  // A stream that failed before it opened records 0ms, which would read as a
+  // measurement of a connection that never existed.
+  const durationMs = data.executionResult?.duration;
+  const duration =
+    status === "error" && durationMs === 0 ? null : formatDuration(durationMs);
   const metrics: NodeMetric[] = duration
     ? [{ label: "duration", value: duration }]
     : [];

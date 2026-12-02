@@ -26,7 +26,11 @@ function WebsocketNode({ id, data, selected }: WebsocketNodeProps) {
       : { operation: formatCount(messageCount, "message"), figure: true };
 
   // The count leads the result line; the metrics row carries only the duration.
-  const duration = formatDuration(data.executionResult?.duration);
+  // A socket that never opened records 0ms, which would read as a measurement
+  // of a connection that never existed.
+  const durationMs = data.executionResult?.duration;
+  const duration =
+    status === "error" && durationMs === 0 ? null : formatDuration(durationMs);
   const metrics: NodeMetric[] = duration
     ? [{ label: "duration", value: duration }]
     : [];

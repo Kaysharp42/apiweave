@@ -54,4 +54,32 @@ describe("AssertionEditor", () => {
     });
     expect(screen.getByLabelText("Assertion path or name")).toBeTruthy();
   });
+
+  it("gives the source the whole row, with the path and operator below it", () => {
+    mount(ROW);
+    const source = screen.getByRole("combobox", { name: "Assertion source" });
+    const operator = screen.getByRole("combobox", { name: "Assertion operator" });
+    // `Previous node result (prev.*)` needs the full row: at half width the
+    // select cut it to `Previous node resu…`.
+    expect(source.className).toContain("col-span-2");
+    // Source, then the path's own row, then operator and expected value.
+    expect(source.nextElementSibling).toBe(
+      screen.getByLabelText("Assertion path or name").parentElement,
+    );
+    expect(screen.getByLabelText("Assertion path or name").parentElement?.className).toContain(
+      "col-span-2",
+    );
+    expect(operator.parentElement).toBe(source.parentElement);
+  });
+
+  it("keeps the source on the whole row for a status assertion, with no path row", () => {
+    mount({ ...ROW, source: "status", path: "" });
+    const source = screen.getByRole("combobox", { name: "Assertion source" });
+    expect(source.className).toContain("col-span-2");
+    expect(source.nextElementSibling).toBe(
+      screen.getByRole("combobox", { name: "Assertion operator" }),
+    );
+    expect(screen.queryByLabelText("Assertion path or name")).toBeNull();
+    expect(screen.getByLabelText("Assertion expected value")).toBeTruthy();
+  });
 });
