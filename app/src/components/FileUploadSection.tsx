@@ -11,9 +11,6 @@ import { FormField } from "./molecules/FormField";
 import type { FileUpload } from "../types/FileUpload";
 import type { FileUploadSectionProps } from "../types";
 
-// Re-export for backward compatibility
-export type { FileUpload } from "../types/FileUpload";
-
 const EMPTY_FILE_UPLOADS: FileUpload[] = [];
 const EMPTY_VARIABLES: Record<string, unknown> = {};
 
@@ -100,7 +97,7 @@ export default function FileUploadSection({
       {fileUploads.map((file, index) => (
         <div
           key={`${file.fieldName}-${file.name}`}
-          className="flex items-center gap-3 rounded-(--aw-radius-md) bg-surface-overlay p-3"
+          className="flex items-center gap-3 rounded-(--aw-radius-md) bg-well p-3 shadow-inset"
         >
           <FilePlus2
             className="h-5 w-5 shrink-0 text-text-muted"
@@ -168,7 +165,7 @@ export default function FileUploadSection({
       )}
 
       {showForm && (
-        <div className="space-y-4 rounded-(--aw-radius-md) bg-surface-overlay p-4">
+        <div className="space-y-4 rounded-(--aw-radius-md) bg-well p-4 shadow-inset">
           <div className="grid gap-4 md:grid-cols-2">
             <FormField label="File name" required>
               <Input
@@ -193,7 +190,7 @@ export default function FileUploadSection({
                   }));
                   setPreviewImage(null);
                 }}
-                className="h-10 cursor-pointer px-3"
+                className="cursor-pointer"
               >
                 <option value="base64">Embedded base64</option>
                 <option value="path">Local file path</option>
@@ -334,7 +331,7 @@ export default function FileUploadSection({
             >
               Cancel
             </Button>
-            <Button size="sm" onClick={handleAddFile}>
+            <Button size="sm" variant="secondary" onClick={handleAddFile}>
               Add file
             </Button>
           </div>

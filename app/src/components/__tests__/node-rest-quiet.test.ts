@@ -101,9 +101,7 @@ const LEGITIMATE: Record<string, string[]> = {
  * entries, and the second assertion below fails once a file no longer needs
  * its exemption.
  */
-const PENDING: Record<string, true> = {
-  "HTTPRequestNode.tsx": true, // A
-};
+const PENDING: Record<string, true> = {};
 
 function violations(path: string): string[] {
   const file = path.split("/").at(-1) ?? path;

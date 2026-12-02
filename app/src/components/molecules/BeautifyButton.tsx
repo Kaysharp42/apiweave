@@ -23,9 +23,9 @@ export function BeautifyButton({
   return (
     <IconButton
       tooltip="Format JSON"
-      size="sm"
+      size="xs"
       variant="ghost"
-      className={className}
+      className={["nodrag", className].filter(Boolean).join(" ")}
       onClick={handleBeautifyJson}
     >
       <Braces className="w-4 h-4" />

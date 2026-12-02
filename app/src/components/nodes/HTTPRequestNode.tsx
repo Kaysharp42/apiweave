@@ -1,7 +1,17 @@
 import { memo, useState, useCallback, useMemo, useEffect, useRef } from "react";
+import {
+  autoUpdate,
+  flip,
+  FloatingPortal,
+  offset,
+  shift,
+  useFloating,
+} from "@floating-ui/react";
 import { useNodeConfigPatch } from "../../hooks/useNodeConfigPatch";
 import { useWorkflow } from "../../contexts/WorkflowContext";
 import { BaseNode } from "../atoms/flow/BaseNode";
+import { NodeChip } from "../atoms/flow/NodeChip";
+import { IconButton } from "../atoms/IconButton";
 import FileUploadSection from "../FileUploadSection";
 import type { FileUpload } from "../../types/FileUpload";
 import {
@@ -12,8 +22,6 @@ import {
   ChevronUp,
   Snowflake,
   Repeat,
-  ExternalLink,
-  Clock3,
   Globe,
 } from "lucide-react";
 import { formatDuration, formatSize } from "../../utils/formatNodeMetrics";
@@ -35,6 +43,7 @@ import {
   NODE_TEXTAREA_CLASS,
   nodeInputClass,
 } from "../atoms/flow/nodeControlClasses";
+import { FIELD_ERROR_CLASS } from "../atoms/fieldClasses";
 import type { NodeStatus } from "../../types/NodeStatus";
 import type { HttpMethod } from "@shared/types/HttpMethod";
 import type {
@@ -51,14 +60,14 @@ import type {
 const KEY_VALUE_FIELDS = [
   {
     configKey: "queryParams",
-    label: "Query Params",
+    label: "Query parameters",
     hint: "(key=value)",
     ariaLabel: "Query parameters",
     placeholder: "page=1\nlimit=10",
   },
   {
     configKey: "pathVariables",
-    label: "Path Variables",
+    label: "Path variables",
     hint: "(Use :varName in URL)",
     ariaLabel: "Path variables",
     placeholder: "userId={{prev.response.body.id}}",
@@ -93,15 +102,17 @@ const HTTP_METHODS: HttpMethod[] = [
   "OPTIONS",
 ];
 
-const methodBadgeClasses: Record<HttpMethod, string> = {
-  GET: "text-method-get bg-method-get/10 border-method-get/30",
-  POST: "text-method-post bg-method-post/10 border-method-post/30",
-  PUT: "text-method-put bg-method-put/10 border-method-put/30",
-  DELETE: "text-method-delete bg-method-delete/10 border-method-delete/30",
-  PATCH: "text-method-patch bg-method-patch/10 border-method-patch/30",
-  HEAD: "text-method-head bg-method-head/10 border-method-head/30",
-  OPTIONS: "text-method-options bg-method-options/10 border-method-options/30",
-};
+/** A narrow well for the method: the select sizes to its content, beside the URL. */
+const METHOD_SELECT_CLASS =
+  "nodrag shrink-0 cursor-pointer rounded-node-ctl bg-well px-1.5 py-0.5 text-xs font-mono text-text-primary shadow-inset focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
+
+/** The URL field keeps its field height while the autocomplete panel grows. */
+const URL_FIELD_CLASS =
+  "nodrag min-h-[58px] flex-1 resize-y rounded-node-ctl bg-well px-2 py-1 text-xs font-mono text-text-primary shadow-inset placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
+
+/** A read-only value on a well chip: an extractor's name or its path. */
+const EXTRACTOR_VALUE_CLASS =
+  "min-w-0 flex-1 truncate rounded-node-chip bg-well px-1.5 py-0.5 font-mono text-xs text-text-primary shadow-inset";
 
 const formatRefreshTime = (isoValue: string | undefined): string => {
   if (!isoValue) return "Unavailable";
@@ -121,16 +132,29 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
+  // The node card clips its overflow, so the popover is portalled to the body
+  // and positioned against the trigger; "inside" means the wrapper or it.
+  const { refs, floatingStyles } = useFloating({
+    open: isOpen,
+    placement: "bottom-end",
+    whileElementsMounted: autoUpdate,
+    middleware: [offset(4), flip(), shift({ padding: 8 })],
+  });
+  const isInside = useCallback(
+    (target: EventTarget | null) =>
+      target instanceof Node &&
+      Boolean(
+        wrapperRef.current?.contains(target) ||
+        refs.floating.current?.contains(target),
+      ),
+    [refs.floating],
+  );
+
   useEffect(() => {
     if (!isOpen) return undefined;
 
     const handleClickOutside = (event: MouseEvent | TouchEvent) => {
-      if (
-        wrapperRef.current &&
-        !wrapperRef.current.contains(event.target as Node)
-      ) {
-        setIsOpen(false);
-      }
+      if (!isInside(event.target)) setIsOpen(false);
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -151,18 +175,16 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
       document.removeEventListener("touchstart", handleClickOutside);
       document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen]);
+  }, [isOpen, isInside]);
 
-  const handleWarningPopoverBlur = useCallback((event: React.FocusEvent) => {
-    const nextFocusedElement = event.relatedTarget;
-    if (!nextFocusedElement) return;
-    if (
-      wrapperRef.current &&
-      !wrapperRef.current.contains(nextFocusedElement as Node)
-    ) {
-      setIsOpen(false);
-    }
-  }, []);
+  const handleWarningPopoverBlur = useCallback(
+    (event: React.FocusEvent) => {
+      const nextFocusedElement = event.relatedTarget;
+      if (!nextFocusedElement) return;
+      if (!isInside(nextFocusedElement)) setIsOpen(false);
+    },
+    [isInside],
+  );
 
   const refreshedLabel = useMemo(
     () => formatRefreshTime(warning?.refreshedAt),
@@ -181,9 +203,12 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
       onBlur={handleWarningPopoverBlur}
     >
       <button
-        ref={triggerRef}
+        ref={(node) => {
+          triggerRef.current = node;
+          refs.setReference(node);
+        }}
         type="button"
-        className="nodrag text-xs px-1.5 py-0.5 rounded-node-chip font-mono border border-status-warning/30 bg-status-warning/10 text-status-warning flex items-center gap-0.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+        className="nodrag shrink-0 cursor-pointer rounded-node-chip focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
         title={warning.text ?? "Swagger docs changed. Verify this request."}
         aria-haspopup="true"
         aria-expanded={isOpen}
@@ -194,55 +219,63 @@ const SchemaWarningBadge = ({ warning }: SchemaWarningBadgeProps) => {
           setIsOpen((previousState) => !previousState);
         }}
       >
-        <AlertTriangle className="w-3 h-3" />
-        Check API
+        <NodeChip tone="warning" icon={<AlertTriangle className="h-3 w-3" />}>
+          Check the API
+        </NodeChip>
       </button>
 
       {isOpen && (
-        <div
-          id="schema-warning-popover"
-          role="dialog"
-          aria-label="Swagger warning details"
-          className="nodrag absolute top-full right-0 mt-1 z-120 w-[260px] max-w-[calc(100vw-2rem)] rounded-node-ctl border border-(--aw-status-warning) p-2 shadow-node bg-surface-raised dark:bg-surface-dark-raised"
-        >
-          <div className="text-xs font-semibold mb-1 text-(--aw-status-warning)">
-            Swagger Warning
-          </div>
-          <p className="text-xs leading-snug wrap-break-word text-text-primary dark:text-text-primary-dark">
-            {warning.text}
-          </p>
-
-          <div className="mt-2 pt-2 border-t space-y-1 text-xs border-border dark:border-border-dark text-text-secondary dark:text-text-secondary-dark">
-            <div className="flex items-center gap-1">
-              <Clock3 className="w-3 h-3" />
-              <span className="font-semibold">Refreshed:</span>
+        <FloatingPortal>
+          <div
+            ref={refs.setFloating}
+            style={floatingStyles}
+            id="schema-warning-popover"
+            role="dialog"
+            aria-label="Swagger warning details"
+            className="nodrag z-120 w-[260px] max-w-[calc(100vw-2rem)] rounded-(--aw-radius-lg) bg-surface-float p-2.5 shadow-float"
+            onMouseEnter={() => setIsOpen(true)}
+          >
+            <div className="mb-1 flex items-center gap-1 text-xs font-semibold text-text-primary">
+              <AlertTriangle
+                className="h-3 w-3 shrink-0 text-status-warning"
+                aria-hidden="true"
+              />
+              Swagger warning
             </div>
-            <div className="pl-4 text-text-primary dark:text-text-primary-dark">
-              {refreshedLabel}
-            </div>
+            <p className="text-xs leading-snug wrap-break-word text-text-primary">
+              {warning.text}
+            </p>
 
-            <div className="flex items-center gap-1 pt-1">
-              <ExternalLink className="w-3 h-3" />
-              <span className="font-semibold">Source:</span>
-            </div>
-
-            {warning.sourceUrl ? (
-              <a
-                href={warning.sourceUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="pl-4 block underline hover:opacity-80 break-all cursor-pointer text-(--aw-primary) focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
-                title={warning.sourceUrl}
-              >
-                {warning.sourceUrl}
-              </a>
-            ) : (
-              <div className="pl-4 text-(--aw-node-text-muted)">
-                Unavailable
+            <dl className="mt-2 space-y-1 border-t border-border pt-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <dt className="text-2xs text-text-secondary">Refreshed</dt>
+                <dd className="text-2xs tabular-nums text-text-primary">
+                  {refreshedLabel}
+                </dd>
               </div>
-            )}
+              <div className="flex flex-col gap-0.5">
+                <dt className="text-2xs text-text-secondary">Source</dt>
+                <dd>
+                  {warning.sourceUrl ? (
+                    <a
+                      href={warning.sourceUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block break-all font-mono text-2xs text-text-primary underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+                      title={warning.sourceUrl}
+                    >
+                      {warning.sourceUrl}
+                    </a>
+                  ) : (
+                    <span className="text-2xs text-(--aw-node-text-muted)">
+                      Unavailable
+                    </span>
+                  )}
+                </dd>
+              </div>
+            </dl>
           </div>
-        </div>
+        </FloatingPortal>
       )}
     </div>
   );
@@ -288,34 +321,27 @@ const ResponsePreview = ({ result, status }: ResponsePreviewProps) => {
   ].filter((metadata): metadata is string => Boolean(metadata));
 
   return (
-    <div className="mt-2 pt-2 border-t border-border dark:border-border-dark">
-      <div className="text-xs font-semibold mb-1 text-text-secondary dark:text-text-secondary-dark">
+    <div className="mt-2 border-t border-border pt-2">
+      <div className="mb-1 text-xs font-medium text-text-secondary">
         Response
       </div>
 
       {responseMetadata.length > 0 && (
-        <div className="mt-1 flex items-center gap-1 flex-wrap text-xs text-text-secondary dark:text-text-secondary-dark">
+        <div className="mt-1 flex flex-wrap items-center gap-1">
           {responseMetadata.map((metadata) => (
-            <span
-              key={metadata}
-              className="px-1.5 py-0.5 rounded-node-chip bg-surface-overlay dark:bg-surface-dark-overlay"
-            >
-              {metadata}
-            </span>
+            <NodeChip key={metadata}>{metadata}</NodeChip>
           ))}
         </div>
       )}
 
       {result.cookies && Object.keys(result.cookies).length > 0 && (
-        <div className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
-          <span className="font-semibold">Cookies:</span>
-          <div className="pl-2 text-xs space-y-0.5 mt-0.5">
+        <div className="mt-1 text-xs text-text-secondary">
+          <span className="font-medium">Cookies</span>
+          <div className="mt-0.5 space-y-0.5 pl-2">
             {Object.entries(result.cookies).map(([key, value]) => (
-              <div key={key}>
-                <code className="px-1 rounded-node-chip bg-surface-overlay dark:bg-surface-dark-overlay">
-                  {key}
-                </code>
-                : {value}
+              <div key={key} className="flex items-center gap-1">
+                <NodeChip mono>{key}</NodeChip>
+                <span className="text-xs text-text-primary">: {value}</span>
               </div>
             ))}
           </div>
@@ -324,47 +350,46 @@ const ResponsePreview = ({ result, status }: ResponsePreviewProps) => {
 
       {result.body && (
         <div
-          className={`mt-1 rounded-node-ctl ${status === "error" ? "border border-status-error bg-(--aw-status-error)/5" : ""}`}
+          className={[
+            "mt-1 rounded-node-ctl bg-well shadow-inset",
+            status === "error" ? FIELD_ERROR_CLASS : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
         >
-          <div
-            className={`text-xs font-semibold mb-0.5 flex items-center justify-between ${status === "error" ? "text-(--aw-status-error)" : "text-text-secondary dark:text-text-secondary-dark"}`}
-          >
-            <span>Body{status === "error" ? " (Error)" : ""}</span>
+          <div className="mb-0.5 flex items-center justify-between text-xs font-medium text-text-secondary">
+            <span>Body</span>
             <div className="flex items-center gap-1">
-              <button
-                type="button"
+              <IconButton
+                tooltip={isBodyBeautified ? "Minify JSON" : "Beautify JSON"}
+                size="xs"
+                variant="ghost"
+                className="nodrag"
                 onClick={handleToggleBodyFormat}
-                aria-label={isBodyBeautified ? "Minify JSON" : "Beautify JSON"}
-                className="p-1.5 rounded-sm transition-colors nodrag cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none"
-                title={isBodyBeautified ? "Minify JSON" : "Beautify JSON"}
               >
-                <Puzzle className="w-3 h-3" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsBodyExpanded(!isBodyExpanded)}
-                aria-label={
+                <Puzzle className="h-3 w-3" />
+              </IconButton>
+              <IconButton
+                tooltip={
                   isBodyExpanded
                     ? "Collapse response body"
                     : "Expand response body"
                 }
-                className="p-1.5 rounded-sm transition-colors nodrag cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none"
-                title={isBodyExpanded ? "Collapse" : "Expand"}
+                size="xs"
+                variant="ghost"
+                className="nodrag"
+                onClick={() => setIsBodyExpanded(!isBodyExpanded)}
               >
                 {isBodyExpanded ? (
-                  <ChevronUp className="w-3 h-3" />
+                  <ChevronUp className="h-3 w-3" />
                 ) : (
-                  <ChevronDown className="w-3 h-3" />
+                  <ChevronDown className="h-3 w-3" />
                 )}
-              </button>
+              </IconButton>
             </div>
           </div>
           <textarea
-            className={`w-full px-1.5 py-1 border text-xs font-mono nodrag rounded-node-ctl overflow-y-auto resize-y min-h-[100px] focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${
-              status === "error"
-                ? "bg-(--aw-status-error)/5 border-(--aw-status-error) text-(--aw-status-error)"
-                : "bg-surface-raised dark:bg-surface-dark-raised border-border dark:border-border-dark text-text-primary dark:text-text-primary-dark"
-            }`}
+            className="nodrag block w-full resize-y overflow-y-auto rounded-node-ctl bg-transparent px-1.5 py-1 font-mono text-xs text-text-primary outline-hidden focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
             style={{ height: isBodyExpanded ? "600px" : "150px" }}
             aria-label="Response body"
             value={bodyStr}
@@ -374,9 +399,13 @@ const ResponsePreview = ({ result, status }: ResponsePreviewProps) => {
         </div>
       )}
 
-      {result.error && (
-        <div className="text-xs mt-1 p-1.5 rounded-node-ctl bg-(--aw-status-error)/5 text-status-error">
-          <span className="font-semibold">Error:</span> {result.error}
+      {(result.error || status === "error") && (
+        <div className="mt-1 text-xs text-status-error">
+          <span className="font-medium">Error:</span>{" "}
+          {result.error ||
+            (result.statusCode
+              ? `HTTP ${result.statusCode}`
+              : "The request failed.")}
         </div>
       )}
     </div>
@@ -388,7 +417,6 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
   const { availableVariables } = useWorkflow();
 
   const method = (data.config?.method ?? "GET") as HttpMethod;
-  const methodBadgeClass = methodBadgeClasses[method] ?? methodBadgeClasses.GET;
 
   const headerCount = countKeyValuePairs(data.config?.headers);
   const extractorCount = data.config?.extractors
@@ -411,20 +439,20 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
           <SchemaWarningBadge warning={data.schemaRefreshWarning} />
         )}
         {data.branchCount && data.branchCount > 1 && (
-          <span
-            className="text-2xs px-1.5 py-0.5 rounded-node-chip font-mono bg-surface-overlay dark:bg-surface-dark-overlay text-text-secondary dark:text-text-secondary-dark flex shrink-0 items-center gap-0.5"
+          <NodeChip
+            icon={<Snowflake className="h-3 w-3" />}
             title={`${data.branchCount} parallel branches`}
           >
-            <Snowflake className="w-3 h-3" /> {data.branchCount}x
-          </span>
+            {data.branchCount}x
+          </NodeChip>
         )}
         {attemptCount !== undefined && attemptCount > 1 && (
-          <span
-            className="text-2xs px-1.5 py-0.5 rounded-node-chip font-mono bg-surface-overlay dark:bg-surface-dark-overlay text-text-secondary dark:text-text-secondary-dark flex shrink-0 items-center gap-0.5"
+          <NodeChip
+            icon={<Repeat className="h-3 w-3" />}
             title={`Sent ${attemptCount} times`}
           >
-            <Repeat className="w-3 h-3" /> {attemptCount}
-          </span>
+            {attemptCount}
+          </NodeChip>
         )}
       </>
     ),
@@ -444,6 +472,8 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
       const phrase = httpStatusText(result.statusCode);
       return {
         operation: String(result.statusCode),
+        // A status code is a figure: DM Sans 600 tabular, not mono.
+        figure: true,
         ...(phrase && { argument: phrase }),
       };
     }
@@ -486,54 +516,54 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
     >
       {({ isExpanded }) =>
         !isExpanded ? null : (
-        <div className="p-3 space-y-1.5">
-          <div className="flex gap-1 items-start">
-            <select
-              aria-label="HTTP method"
-              className={`nodrag px-2 py-1 border rounded-node-ctl text-xs font-mono focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) cursor-pointer ${methodBadgeClass}`}
-              value={method}
-              onChange={(e) => updateNodeData("method", e.target.value)}
-            >
-              {HTTP_METHODS.map((httpMethod) => (
-                <option key={httpMethod} value={httpMethod}>
-                  {httpMethod === "DELETE" ? "DEL" : httpMethod}
-                </option>
-              ))}
-            </select>
-
-            <TemplateTextArea
-              aria-label="Request URL"
-              placeholder="Enter URL..."
-              rows={2}
-              className="nodrag flex-1 px-2 py-1 border border-border dark:border-border-dark rounded-node-ctl text-xs font-mono bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) resize-y min-h-[58px]"
-              value={url}
-              onValueChange={(next) => updateNodeData("url", next)}
-            />
-          </div>
-
-          <div className="flex gap-1.5 text-2xs flex-wrap text-(--aw-node-text-muted)">
-            {headerCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-node-chip bg-surface-overlay dark:bg-surface-dark-overlay">
-                {headerCount} header{headerCount > 1 ? "s" : ""}
-              </span>
-            )}
-            {extractorCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-node-chip bg-[color-mix(in_srgb,var(--aw-status-success)_12%,transparent)] text-(--aw-status-success)">
-                {extractorCount} extractor{extractorCount > 1 ? "s" : ""}
-              </span>
-            )}
-            {hasBody && bodyPreview && (
-              <span
-                className="px-1.5 py-0.5 rounded-node-chip font-mono truncate max-w-full bg-surface-overlay dark:bg-surface-dark-overlay"
-                title={stringifyBody(data.config?.body)}
+          <div className="space-y-1.5 p-3">
+            <div className="flex items-start gap-1">
+              <select
+                aria-label="HTTP method"
+                className={METHOD_SELECT_CLASS}
+                value={method}
+                onChange={(e) => updateNodeData("method", e.target.value)}
               >
-                {bodyPreview}
-              </span>
-            )}
-          </div>
+                {HTTP_METHODS.map((httpMethod) => (
+                  <option key={httpMethod} value={httpMethod}>
+                    {httpMethod === "DELETE" ? "DEL" : httpMethod}
+                  </option>
+                ))}
+              </select>
 
-          {isExpanded && (
-            <div className="space-y-1.5 pt-1 border-t border-border dark:border-border-dark">
+              <TemplateTextArea
+                aria-label="Request URL"
+                placeholder="Enter URL..."
+                rows={2}
+                className={URL_FIELD_CLASS}
+                value={url}
+                onValueChange={(next) => updateNodeData("url", next)}
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {headerCount > 0 && (
+                <NodeChip>
+                  {headerCount} header{headerCount > 1 ? "s" : ""}
+                </NodeChip>
+              )}
+              {extractorCount > 0 && (
+                <NodeChip>
+                  {extractorCount} extractor{extractorCount > 1 ? "s" : ""}
+                </NodeChip>
+              )}
+              {hasBody && bodyPreview && (
+                <NodeChip
+                  mono
+                  title={stringifyBody(data.config?.body)}
+                  className="max-w-full"
+                >
+                  <span className="min-w-0 truncate">{bodyPreview}</span>
+                </NodeChip>
+              )}
+            </div>
+
+            <div className="space-y-1.5 border-t border-border pt-1.5">
               {KEY_VALUE_FIELDS.map((field) => (
                 <NodeField
                   key={field.configKey}
@@ -547,7 +577,9 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
                     className={NODE_TEXTAREA_CLASS}
                     rows={2}
                     placeholder={field.placeholder}
-                    value={stringifyKeyValuePairs(data.config?.[field.configKey])}
+                    value={stringifyKeyValuePairs(
+                      data.config?.[field.configKey],
+                    )}
                     onValueChange={(next) =>
                       updateNodeData(field.configKey, next)
                     }
@@ -593,12 +625,12 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
                 />
               </NodeField>
 
-              <div className="border-t pt-2 mt-2 border-border dark:border-border-dark">
-                <div className="block text-xs font-semibold mb-1 flex items-center gap-1 text-text-secondary dark:text-text-secondary-dark">
-                  <Puzzle className="w-3.5 h-3.5" />
+              <div className="mt-2 border-t border-border pt-2">
+                <div className="mb-1 flex items-center gap-1 text-xs font-medium text-text-secondary">
+                  <Puzzle className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Store response as variables</span>
                 </div>
-                <div className="space-y-1 mb-2">
+                <div className="mb-2 space-y-1">
                   {data.config?.extractors &&
                   Object.entries(data.config.extractors).length > 0 ? (
                     Object.entries(data.config.extractors).map(
@@ -607,20 +639,31 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
                         return (
                           <div
                             key={varName}
-                            className="flex gap-1 items-center text-xs"
+                            className="flex items-center gap-1 text-xs"
                           >
-                            <code className="px-1.5 py-0.5 rounded-node-chip flex-1 truncate bg-(--aw-status-success)/10 text-status-success">
+                            <span
+                              className={EXTRACTOR_VALUE_CLASS}
+                              title={varName}
+                            >
                               {varName}
-                            </code>
-                            <span className="text-(--aw-node-text-muted)">
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              className="text-(--aw-node-text-muted)"
+                            >
                               &larr;
                             </span>
-                            <code className="px-1.5 py-0.5 rounded-node-chip flex-1 truncate bg-(--aw-status-info)/10 text-status-info">
+                            <span
+                              className={EXTRACTOR_VALUE_CLASS}
+                              title={displayPath}
+                            >
                               {displayPath}
-                            </code>
-                            <button
-                              type="button"
-                              className="nodrag shrink-0 cursor-pointer text-(--aw-status-error) focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+                            </span>
+                            <IconButton
+                              tooltip={`Delete extractor ${varName}`}
+                              size="xs"
+                              variant="ghost"
+                              className="nodrag shrink-0 hover:text-status-error!"
                               onClick={() => {
                                 const newExtractors = {
                                   ...data.config?.extractors,
@@ -628,17 +671,16 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
                                 delete newExtractors[varName];
                                 updateNodeData("extractors", newExtractors);
                               }}
-                              title="Delete extractor"
                             >
-                              <Trash2 className="w-3 h-3" />
-                            </button>
+                              <Trash2 className="h-3 w-3" />
+                            </IconButton>
                           </div>
                         );
                       },
                     )
                   ) : (
-                    <div className="text-xs italic text-(--aw-node-text-muted)">
-                      No extractors configured
+                    <div className="text-xs text-(--aw-node-text-muted)">
+                      No extractors yet
                     </div>
                   )}
                 </div>
@@ -661,13 +703,12 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
                 variables={availableVariables}
               />
             </div>
-          )}
 
-          <ResponsePreview
-            result={data.executionResult}
-            status={data.executionStatus}
-          />
-        </div>
+            <ResponsePreview
+              result={data.executionResult}
+              status={data.executionStatus}
+            />
+          </div>
         )
       }
     </BaseNode>
