@@ -1529,6 +1529,15 @@ Slice A review leftovers (Y):
 - Schema popover: a mouse click first opens it (hover/focus) then toggles it
   closed — same as before Phase 5.
 
+Slice V review leftovers (Y):
+
+- §8 step 3's "no idle node has a status glyph" has no e2e assertion: the
+  glyph has no DOM hook. Add `data-node-affordance` in `BaseNode.tsx:~354`
+  and assert none exists on an idle canvas (`BaseNode.test.tsx` covers it
+  meanwhile).
+- `app/DESIGN_SYSTEM.md:~232-233` still lists `shadow-node-hover` and
+  `shadow-node-selected`; nothing in `src` uses either.
+
 ### 9.7 Risks that remain
 
 - **Shared worktree, parallel wave.** Six agents edit and run `npm test` /
