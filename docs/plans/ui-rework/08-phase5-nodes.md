@@ -1514,6 +1514,21 @@ Slice D review leftovers (Y):
 - SSE/WebSocket metrics repeat the count ("3 · 1.8s") after the "3 events"
   result line (predates Phase 5).
 
+Slice A review leftovers (Y):
+
+- The HTTP title collapses to "G." when the header is busy ("Check the
+  API" + `3x` + status + ⋯): `BaseNode`'s title is `flex-1 truncate` with no
+  minimum — give the title a minimum width or make the warning chip
+  icon-only when space is short.
+- Tutorials still use the old copy: `constants/tutorials/organize.ts`
+  ("Check API badge", ~:344–369) and `requestsAndData.ts:~66` ("Path
+  Variables").
+- `BeautifyButton` went `sm` → `xs` for every caller (modal JSON body
+  header, `WorkflowJsonEditor` footer); add a `size` prop so chrome keeps
+  30px.
+- Schema popover: a mouse click first opens it (hover/focus) then toggles it
+  closed — same as before Phase 5.
+
 ### 9.7 Risks that remain
 
 - **Shared worktree, parallel wave.** Six agents edit and run `npm test` /
