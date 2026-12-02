@@ -12,6 +12,11 @@ import { NodeSelectField } from "../atoms/flow/NodeSelectField";
 import { nodeInputClass } from "../atoms/flow/nodeControlClasses";
 import { useTemplateAutocomplete } from "../molecules/TemplateAutocomplete";
 import { ASSERTION_SOURCES } from "../../constants/assertionSources";
+import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
+import {
+  assertionEvaluations,
+  evaluationsForRules,
+} from "../../utils/assertionEvaluations";
 import type {
   AssertionNodeProps,
   AssertionItem,
@@ -81,6 +86,37 @@ function assertionPath(assertion: AssertionItem): string {
       return `Header: ${assertion.path}`;
     case "status":
       return "status";
+  }
+}
+
+/**
+ * Why one rule did not pass, in the runner's own words where it has them.
+ *
+ * The evaluation records the compared types, never the values themselves, so
+ * a message built here can never echo a response body (or a token) onto the
+ * canvas. A rule that failed a plain comparison has no `detail`; its
+ * `actualState` still says whether the value was missing or wrong.
+ */
+function assertionFailureMessage(rule: AssertionEvaluation): string {
+  if (rule.detail) return rule.detail;
+
+  switch (rule.reasonCode) {
+    case "source-unavailable":
+      return "No upstream response to check";
+    case "ambiguous-source":
+      return "More than one upstream response to check";
+    case "template-unresolved":
+      return "Expected value still contains a template";
+    case "comparison-error":
+      return "The comparison could not run";
+    case "skipped-after-failure":
+      return "Not checked: an earlier rule failed";
+    case "legacy-result":
+      return "Recorded by an older run";
+    default:
+      return rule.actualState === "missing"
+        ? "Value is missing"
+        : "Value does not match";
   }
 }
 
@@ -297,22 +333,44 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
   // The outcome reports itself, so it is the one chip on this node allowed a
   // status tone. A failure names the count ("1 failed") rather than the ratio:
   // "1/2" is the same size for one failure out of two and out of a hundred.
-  // Before a run there is no outcome to report.
+  // Before a run there is no outcome to report: the evaluations arrive with the
+  // finished run's node result, the same one the node modal reads.
+  // Only while they still describe the configured rules: a rule added,
+  // removed or reordered since the run would shift every verdict onto the
+  // wrong row.
+  const evaluations = useMemo(
+    () =>
+      evaluationsForRules(
+        assertionEvaluations(data.executionResult),
+        data.config?.assertions ?? [],
+      ),
+    [data.executionResult, data.config?.assertions],
+  );
+  const outcomes = useMemo(() => {
+    const passed = new Set<number>();
+    const failed = new Map<number, string>();
+    const skipped = new Set<number>();
+    for (const rule of evaluations) {
+      if (rule.outcome === "pass") passed.add(rule.ruleIndex);
+      else if (rule.outcome === "fail") {
+        failed.set(rule.ruleIndex, assertionFailureMessage(rule));
+      } else skipped.add(rule.ruleIndex);
+    }
+    return { passed, failed, skipped };
+  }, [evaluations]);
+
   const typeChip = useMemo(() => {
-    if (!data.assertionStats) return null;
+    if (evaluations.length === 0) return null;
 
-    const failed = data.assertionStats.failedCount > 0;
-    const passedCount = data.assertionStats.passedCount;
-    const failedCount = data.assertionStats.failedCount;
-
+    const failed = outcomes.failed.size > 0;
     return (
       <NodeChip tone={failed ? "error" : "success"}>
         {failed
-          ? `${failedCount} failed`
-          : `${passedCount}/${data.assertionStats.totalCount}`}
+          ? `${outcomes.failed.size} failed`
+          : `${outcomes.passed.size}/${evaluations.length}`}
       </NodeChip>
     );
-  }, [data.assertionStats]);
+  }, [evaluations, outcomes]);
 
   const extraHandles = useMemo(
     () => (
@@ -356,34 +414,34 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
   };
 
   const assertionCount = data.config?.assertions?.length ?? 0;
-  const stats = data.assertionStats;
   const status = data.executionStatus ?? "idle";
 
   /**
    * `2 passed`, or `1 failed: data.accessToken` — naming *what* broke is the
-   * whole value of the summary. Falls back to the failure message when the
-   * failed assertion no longer resolves to a configured path.
+   * whole value of the summary. Falls back to the failure reason when the
+   * failed rule no longer resolves to a configured path.
    */
   const resultSummary = useMemo(() => {
-    if (!stats) return undefined;
+    if (evaluations.length === 0) return undefined;
 
-    if (stats.failedCount > 0) {
-      const firstFailure = stats.failed?.[0];
+    const failedCount = outcomes.failed.size;
+    if (failedCount > 0) {
+      const firstFailure = evaluations.find((rule) => rule.outcome === "fail");
       const failedPath =
         firstFailure !== undefined
-          ? (data.config?.assertions?.[firstFailure.index]?.path ??
-            firstFailure.message)
+          ? (data.config?.assertions?.[firstFailure.ruleIndex]?.path ??
+            assertionFailureMessage(firstFailure))
           : undefined;
 
       return {
-        operation: `${stats.failedCount} failed`,
+        operation: `${failedCount} failed`,
         figure: true,
         ...(failedPath && { argument: failedPath }),
       };
     }
 
-    return { operation: `${stats.passedCount} passed`, figure: true };
-  }, [stats, data.config?.assertions]);
+    return { operation: `${outcomes.passed.size} passed`, figure: true };
+  }, [evaluations, outcomes, data.config?.assertions]);
 
   return (
     <BaseNode
@@ -411,8 +469,13 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
       // chip and "2 passed" on the result line; only a failure gains from the
       // ratio, because neither "1 failed" says out of how many.
       metrics={
-        stats && stats.failedCount > 0
-          ? [{ label: "passed", value: `${stats.passedCount}/${stats.totalCount}` }]
+        outcomes.failed.size > 0
+          ? [
+              {
+                label: "passed",
+                value: `${outcomes.passed.size}/${evaluations.length}`,
+              },
+            ]
           : []
       }
       progress={status === "running" ? "indeterminate" : null}
@@ -439,12 +502,9 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
               {data.config?.assertions && data.config.assertions.length > 0 ? (
                 <div className="space-y-1.5">
                   {data.config.assertions.map((assertion, index) => {
-                    const passed = data.assertionStats?.passed?.some(
-                      (p) => p.index === index,
-                    );
-                    const failure = data.assertionStats?.failed?.find(
-                      (f) => f.index === index,
-                    );
+                    const passed = outcomes.passed.has(index);
+                    const failure = outcomes.failed.get(index);
+                    const skipped = outcomes.skipped.has(index);
                     const path = assertionPath(assertion);
 
                     return (
@@ -491,7 +551,7 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
                                   Passed
                                 </NodeChip>
                               )}
-                              {failure && (
+                              {failure !== undefined && (
                                 <div className="mb-1 space-y-0.5">
                                   <NodeChip
                                     tone="error"
@@ -500,9 +560,14 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
                                     Failed
                                   </NodeChip>
                                   <div className="text-xs text-status-error">
-                                    {failure.message}
+                                    {failure}
                                   </div>
                                 </div>
+                              )}
+                              {skipped && (
+                                <NodeChip tone="neutral" className="mb-1">
+                                  Skipped
+                                </NodeChip>
                               )}
 
                               <div

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
+import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
 import AssertionNode from "./AssertionNode";
 import useCanvasStore from "../../stores/CanvasStore";
 import type { AssertionNodeData } from "../../types";
@@ -14,6 +15,82 @@ const ASSERTIONS: NonNullable<AssertionNodeData["config"]>["assertions"] = [
   { source: "prev", path: "body.id", operator: "equals", expectedValue: "7" },
   { source: "headers", path: "X-Trace", operator: "exists", expectedValue: "" },
 ];
+
+/** The rules the run-result tests evaluate below. */
+const OUTCOME_ASSERTIONS: NonNullable<
+  AssertionNodeData["config"]
+>["assertions"] = [
+  { source: "prev", path: "body.id", operator: "equals", expectedValue: "7" },
+  {
+    source: "prev",
+    path: "body.accessToken",
+    operator: "matchesSchema",
+    expectedValue: '{"type": "string"}',
+  },
+];
+
+/**
+ * One rule evaluation exactly as the runner records it in the run result:
+ * `executionResult.assertions`. Values are deliberately absent — the runner
+ * records the compared types, not the response.
+ */
+function evaluation(
+  overrides: Partial<AssertionEvaluation> = {},
+): AssertionEvaluation {
+  return {
+    ruleIndex: 0,
+    source: "prev",
+    path: "body.id",
+    operator: "equals",
+    sourceNodeId: "http-1",
+    expectedState: "literal",
+    expectedType: "string",
+    actualState: "present",
+    actualType: "string",
+    outcome: "pass",
+    reasonCode: "passed",
+    ...overrides,
+  };
+}
+
+const PASS_1 = evaluation();
+const PASS_2 = evaluation({
+  ruleIndex: 1,
+  path: "body.accessToken",
+  operator: "matchesSchema",
+  expectedState: "literal",
+  expectedType: "object",
+});
+const FAIL_1 = evaluation({
+  ruleIndex: 1,
+  path: "body.accessToken",
+  operator: "matchesSchema",
+  expectedState: "literal",
+  expectedType: "object",
+  actualState: "missing",
+  actualType: null,
+  outcome: "fail",
+  reasonCode: "comparison-failed",
+  detail: "1 schema violation",
+  schemaErrors: [{ path: "", message: "Value is missing." }],
+});
+/** Rule 0 compared and did not match; no `detail`, so the node says why. */
+const FAIL_0 = evaluation({
+  actualType: "number",
+  outcome: "fail",
+  reasonCode: "comparison-failed",
+});
+const SKIPPED = evaluation({
+  ruleIndex: 1,
+  path: "body.accessToken",
+  operator: "matchesSchema",
+  expectedState: "literal",
+  expectedType: "object",
+  actualState: "not-evaluated",
+  actualType: null,
+  outcome: "skipped",
+  reasonCode: "skipped-after-failure",
+});
 
 function renderNode(data: AssertionNodeData) {
   return render(
@@ -39,7 +116,7 @@ describe("AssertionNode", () => {
 
   it("shows no outcome chip before a run and names the failure count after one", () => {
     const { container, rerender } = renderNode({
-      config: { assertions: ASSERTIONS },
+      config: { assertions: OUTCOME_ASSERTIONS },
     });
     expect(
       container.querySelector(".rounded-node-chip:not(.aw-socket-label)"),
@@ -50,15 +127,9 @@ describe("AssertionNode", () => {
         <AssertionNode
           id="assert-1"
           data={{
-            config: { assertions: ASSERTIONS },
+            config: { assertions: OUTCOME_ASSERTIONS },
             executionStatus: "error",
-            assertionStats: {
-              passedCount: 1,
-              failedCount: 1,
-              totalCount: 2,
-              passed: [{ index: 0 }],
-              failed: [{ index: 1, message: "header missing" }],
-            },
+            executionResult: { assertions: [PASS_1, FAIL_1] },
           }}
         />
       </ReactFlowProvider>,
@@ -78,15 +149,9 @@ describe("AssertionNode", () => {
 
   it("keeps the ratio for a full pass, in the success tone", () => {
     renderNode({
-      config: { assertions: ASSERTIONS },
+      config: { assertions: OUTCOME_ASSERTIONS },
       executionStatus: "success",
-      assertionStats: {
-        passedCount: 2,
-        failedCount: 0,
-        totalCount: 2,
-        passed: [{ index: 0 }, { index: 1 }],
-        failed: [],
-      },
+      executionResult: { assertions: [PASS_1, PASS_2] },
     });
     const chips = screen
       .getAllByText("2/2")
@@ -133,20 +198,74 @@ describe("AssertionNode", () => {
 
   it("shows each row's outcome and the failure message after a run", () => {
     renderNode({
-      config: { assertions: ASSERTIONS },
+      config: { assertions: OUTCOME_ASSERTIONS },
       executionStatus: "error",
-      assertionStats: {
-        passedCount: 1,
-        failedCount: 1,
-        totalCount: 2,
-        passed: [{ index: 0 }],
-        failed: [{ index: 1, message: "header missing" }],
-      },
+      executionResult: { assertions: [PASS_1, FAIL_1] },
     });
     expand();
     expect(screen.getByText("Passed")).toBeTruthy();
     expect(screen.getByText("Failed")).toBeTruthy();
-    expect(screen.getByText("header missing")).toBeTruthy();
+    expect(screen.getByText("1 schema violation")).toBeTruthy();
+  });
+
+  it("shows a rule the run never reached as skipped, not passed or failed", () => {
+    renderNode({
+      config: { assertions: OUTCOME_ASSERTIONS },
+      executionStatus: "error",
+      executionResult: { assertions: [FAIL_0, SKIPPED] },
+    });
+    expand();
+    expect(screen.getByText("Value does not match")).toBeTruthy();
+    expect(screen.getByText("Skipped")).toBeTruthy();
+    // The skipped rule is neither a pass nor a failure; only the first rule
+    // failed.
+    expect(screen.getAllByText("Failed")).toHaveLength(1);
+  });
+
+  it.each([
+    ["a rule deleted", [OUTCOME_ASSERTIONS[1]!]],
+    ["a rule added", [...OUTCOME_ASSERTIONS, ASSERTIONS[0]!]],
+    ["the rules reordered", [OUTCOME_ASSERTIONS[1]!, OUTCOME_ASSERTIONS[0]!]],
+    [
+      "a rule's path changed",
+      [{ ...OUTCOME_ASSERTIONS[0]!, path: "body.name" }, OUTCOME_ASSERTIONS[1]!],
+    ],
+  ])(
+    "drops the last run's outcome once the rules no longer match it (%s)",
+    (_edit, rules) => {
+      const { container } = renderNode({
+        config: { assertions: rules },
+        executionStatus: "error",
+        executionResult: { assertions: [PASS_1, FAIL_1] },
+      });
+      expect(
+        container.querySelector(".rounded-node-chip:not(.aw-socket-label)"),
+      ).toBeNull();
+      expect(screen.queryByText("1 failed")).toBeNull();
+      expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
+      // A verdict keyed by position would land beside a different rule.
+      expand();
+      expect(screen.queryByText("Passed")).toBeNull();
+      expect(screen.queryByText("Failed")).toBeNull();
+    },
+  );
+
+  it("keeps the verdict when only a rule's expected value changed", () => {
+    // The evaluation records the expected value's type, never the value, so
+    // this edit cannot be told apart; the verdict stays on its own rule.
+    renderNode({
+      config: {
+        assertions: [
+          { ...OUTCOME_ASSERTIONS[0]!, expectedValue: "8" },
+          OUTCOME_ASSERTIONS[1]!,
+        ],
+      },
+      executionStatus: "error",
+      executionResult: { assertions: [PASS_1, FAIL_1] },
+    });
+    expand();
+    expect(screen.getByText("Passed")).toBeTruthy();
+    expect(screen.getByText("Failed")).toBeTruthy();
   });
 
   it("labels the name field for the source it reads", () => {

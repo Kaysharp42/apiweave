@@ -41,7 +41,7 @@ import {
 } from "./node-modal";
 import { normalizeHttpRequestConfig } from "./node-modal/httpRequestConfigCompat";
 import { readSnapshotActual } from "../utils/snapshotActual";
-import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
+import { assertionEvaluations } from "../utils/assertionEvaluations";
 import type { HttpMethod } from "@shared/types/HttpMethod";
 import { HttpMethodSchema } from "@shared/zod-schemas/HttpMethodSchema";
 import type { NodeModalProps } from "../types/NodeModalProps";
@@ -80,12 +80,6 @@ const EMPTY_CONFIG: Record<string, never> = {};
 
 const NO_CONFIG_TYPES: NodeModalNodeType[] = ["start", "end"];
 
-/** The rule evaluations an Assertion node's last result carries, if any. */
-function assertionEvaluations(result: unknown): readonly AssertionEvaluation[] {
-  if (typeof result !== "object" || result === null) return [];
-  const assertions = (result as { assertions?: unknown }).assertions;
-  return Array.isArray(assertions) ? (assertions as AssertionEvaluation[]) : [];
-}
 const HTTP_METHODS: HttpMethod[] = [
   "GET",
   "POST",

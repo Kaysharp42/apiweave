@@ -298,11 +298,12 @@ Commits `4a3d2bf5` … `b8c3fdfe`, then this slice's spec and docs. The brief is
   tint in OLED and Catppuccin. Y5 (`073fa055`): the schema popover opens toward
   its node and closes cleanly, long URLs stay visible, and a failed node hides
   a 0 duration. The owner signed off on 2026-12-02.
-- **Deferred after Phase 5:** nothing sets `data.assertionStats` (searched
-  `src`, `core`, `shared`, `electron`; since `7516d56f`), so the assertion
-  outcome chip, per-row Passed/Failed and the "N passed / N failed" line never
-  appear in a real run. Wire the run's assertion results to the node
-  (core/runner + run polling), with tests; its own commit and review.
+- **Done after Phase 5:** the Assertion node's outcome chip, per-row
+  Passed/Failed/Skipped and the "N passed / N failed" line now read the run's
+  `executionResult.assertions` (the runner's `RunResult.assertions`, put on
+  the node by the run hydration); nothing had ever set the old
+  `data.assertionStats`, which is deleted. A result that no longer matches
+  the configured rules is dropped rather than shown on the wrong row.
 
 ## 5. Invariants & hazards (do not break)
 
@@ -487,10 +488,9 @@ the nodes themselves (wells, lit slabs, DM Sans figures). Own visual baselines;
 `DESIGN.md` §7 governs.
 
 Phase 5 is complete: every slice and the Y fix batch landed, and the owner
-signed off on 2026-12-02. The branch has not been pushed. The follow-ups
-below stay open; the largest is wiring the run's assertion results to
-`data.assertionStats`, without which the assertion chip, per-row
-Passed/Failed and the "N passed / N failed" line never appear in a real run.
+signed off on 2026-12-02. It was pushed as `fb1e0662..a550cb05`. The
+assertion-results follow-up is done (the node reads
+`executionResult.assertions`); the follow-ups below stay open.
 
 - [x] Slice 0: tokens, canvas CSS, `BaseNode`/`NodeRunStrip`/field wells,
       `NodeChip`, `SocketLabel`, `NodeHandle` labels, `OpenNodeEditorButton`
@@ -515,7 +515,9 @@ Passed/Failed and the "N passed / N failed" line never appear in a real run.
       code commit typechecked; at that commit `typecheck`, `lint` and
       `build:app` pass, `npm test` passes 492 files (6,509 tests, 3 skipped),
       and the full Playwright suite passes 91 (Y5 review).
-- [ ] Pushed.
+- [x] Pushed (`fb1e0662..a550cb05`).
+- [x] Follow-up: the run's assertion results reach the Assertion node
+      (`executionResult.assertions`; `assertionStats` deleted).
 
 Open follow-ups from Phase 5 (none blocks completion):
 
@@ -526,9 +528,8 @@ Open follow-ups from Phase 5 (none blocks completion):
 - **A dialog that closes straight into another hands focus to the first
   dialog's opener** — Headless UI's nested-close behaviour; it predates
   Phase 5.
-- **Wire the run's assertion results to `data.assertionStats`** (core/runner
-  plus run polling, with tests): a separate task with its own commit and
-  review.
+- ~~**Wire the run's assertion results to the Assertion node.**~~ Done: it
+  reads `executionResult.assertions`; `assertionStats` is deleted.
 
 ### Website (W1–W3)
 

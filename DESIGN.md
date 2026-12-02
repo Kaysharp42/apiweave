@@ -511,7 +511,11 @@ Governed by §7. Component-level form:
   its idle line.
 - **The assertion chip reports the outcome:** `N failed` in the error tone, or
   `2/2` in the success tone. It is absent before a run. A failure names the
-  count rather than a ratio, so the chip says how much is broken.
+  count rather than a ratio, so the chip says how much is broken. Expanded,
+  each rule shows `Passed`, `Failed` with its reason in error ink (never a
+  value), or a neutral `Skipped` for a rule the run never reached. A result
+  that no longer matches the configured rules is not shown, so a verdict never
+  sits beside a rule it was not about.
 - **Schema warning:** an icon-only warning button with the "Check the API"
   tooltip; the portalled popover holds the details. Icon-only because a chip
   that does not fit is hidden, and a hidden chip that is a control would still

@@ -229,7 +229,6 @@ export type { SchemaWarning } from "./SchemaWarning";
 export type { AssertionNodeProps } from "./AssertionNodeProps";
 export type { AssertionNodeData } from "./AssertionNodeData";
 export type { AssertionItem } from "./AssertionItem";
-export type { AssertionStats } from "./AssertionStats";
 export type { DelayNodeProps } from "./DelayNodeProps";
 export type { DelayNodeData } from "./DelayNodeData";
 export type { MergeNodeProps } from "./MergeNodeProps";

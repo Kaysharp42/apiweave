@@ -1,7 +1,8 @@
 # Phase 5 — the node layer: design brief
 
-> **Status:** implemented; Phase 5 complete, owner sign-off 2026-12-02, push
-> pending (§9.6b, §11). Written 2026-12-02 against `Kaysharp42/UI-rework` at
+> **Status:** implemented; Phase 5 complete, owner sign-off 2026-12-02,
+> pushed as `fb1e0662..a550cb05`; the assertion-results follow-up (§9.6b) is
+> done. Written 2026-12-02 against `Kaysharp42/UI-rework` at
 > `fb1e0662` (end of Phase 4); the audit below describes that starting point.
 > **Inputs:** [`../ui-rework-plan.md`](../ui-rework-plan.md) §3–§6,
 > `DESIGN.md` (§4 materials, §5 Nodes and Connections, §7 The Living Run),
@@ -960,9 +961,19 @@ swaps for an atom (§2.1).
 
 ### 5.3 Assertion (`nodes/AssertionNode.tsx`, + `AssertionEditor.tsx`)
 
-- Tile: `ListChecks`, neutral. The `typeChip` result (`1/2` / `2/2`) is a
-  `NodeChip` with tone `error`/`success` — it reports an outcome, so it may
-  carry a hue; it shows only after a run.
+- Tile: `ListChecks`, neutral. The `typeChip` result is a `NodeChip` with
+  tone `error`/`success` — it reports an outcome, so it may carry a hue; it
+  shows only after a run. A failure reads "N failed" (the "passed" metric
+  keeps the ratio, `1/2`); a full pass reads `2/2` (§9.6b).
+- The outcome is read from the run's node result,
+  `executionResult.assertions` (one `AssertionEvaluation` per configured
+  rule; `outcome` decides pass, fail and skipped, as the node modal and the
+  reporters do), through `utils/assertionEvaluations.ts`. A new run clears
+  it; it appears with the end-of-run hydration or when a run is opened from
+  history. A result whose rule count, or any rule's source, path or
+  operator, no longer matches the configured rules is dropped whole, so a
+  verdict never lands beside a different rule; an edit to only the expected
+  value keeps the verdict (the evaluation records its type, not the value).
 - Sockets: `BranchHandle` keeps the pinned success/error colours and passes
   `label="Pass"`/`"Fail"` with `labelTone` to `NodeHandle` (§4.8), deleting
   its own label `<div>` (`:101-112`).
@@ -978,7 +989,10 @@ swaps for an atom (§2.1).
   "Add assertion" as `Button size="xs" variant="secondary" fullWidth`.
 - Assertion rows: path in mono **ink** (not green), operator in secondary,
   expected value in a mono well chip; after a run, a `NodeChip` "Passed" /
-  "Failed" with the message under it in error ink; edit/delete as
+  "Failed" with the reason under it in error ink (the evaluation's `detail`,
+  else a phrase for its `reasonCode`/`actualState` — "Value is missing",
+  "Value does not match"; never a value), or a neutral "Skipped" for a rule
+  the run never reached; edit/delete as
   `IconButton xs ghost` named "Edit assertion N" / "Delete assertion N".
 - Help box → two lines of 12px node-muted prose ("Connect Pass for all-pass,
   Fail for any failure." and "Paths read `prev.*` or `variables.*`, e.g.
@@ -1489,7 +1503,10 @@ Owner answers (2026-12-02):
   `7516d56f`), so the outcome chip, per-row Passed/Failed and the
   "N passed / N failed" line never appear in a real run. Wire the run's
   assertion results to the node (core/runner + run polling), with tests;
-  its own commit and review. — left: separate post-Phase 5 task.
+  its own commit and review. — done: the runner already recorded them in
+  `RunResult.assertions`, which the run hydration puts on
+  `data.executionResult`; the node reads them there (§5.3) and
+  `assertionStats` is deleted.
 
 Slice B review leftovers (Y):
 
@@ -1624,8 +1641,8 @@ Left open after Y (owner-accepted or out of scope):
 
 - Catppuccin's running amber is shared with the chrome, by design: each
   flavour's yellow is its warning, and running must differ from warning.
-- The run's assertion results are not wired to `data.assertionStats`; that is
-  a separate post-Phase 5 task with its own commit and review.
+- ~~The run's assertion results are not wired to `data.assertionStats`.~~
+  Done after Phase 5: the node reads `executionResult.assertions` (§5.3).
 - Headless UI hands focus to the first dialog's opener when one dialog closes
   straight into another; it predates Phase 5.
 - The `.omo` before/after harness emits `run.completed` where the app listens
@@ -1718,4 +1735,6 @@ Q16 in Phase 5, state-only minimap; Q17 full).
 - [x] `dark:` in `components/nodes/` + `components/atoms/flow/` + `CustomEdge.tsx`: 112 → 0.
 - [x] Invariants 1, 6, 7, 8, 11, 12, 13 re-checked; full `npm test`, `typecheck`, `lint`, `build:app`, full Playwright suite green — a clean detached worktree at `073fa055`: every Phase 5 code commit typechecked; at that commit `typecheck`, `lint` and `build:app` pass and `npm test` passes 492 files (6,509 tests, 3 skipped); the Y5 review ran the full Playwright suite there: 91 passed.
 - [x] `graphify update .` (after `073fa055`).
-- [ ] Pushed.
+- [x] Pushed (`fb1e0662..a550cb05`).
+- [x] Follow-up: the run's assertion results reach the Assertion node
+      (`executionResult.assertions`; `assertionStats` deleted).

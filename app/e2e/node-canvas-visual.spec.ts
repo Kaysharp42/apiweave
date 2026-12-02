@@ -372,6 +372,32 @@ async function installRunnableIpc(
         "runs.create": () => ok({ runId: "run-evidence-1" }),
         "runs.get": () =>
           ok({ runId: "run-evidence-1", nodeStatuses: {}, results: runResults }),
+        // One finished run in the history, so opening it can be shown: it is
+        // the run `runs.get` answers for.
+        "runs.history": () =>
+          ok({
+            items: [
+              {
+                runId: "run-evidence-1",
+                workspaceId: workspace.workspaceId,
+                workflowId: (workflow as { workflowId: string }).workflowId,
+                status: "failed",
+                trigger: "manual",
+                startedAt: "2026-07-20T00:00:00.000Z",
+                completedAt: "2026-07-20T00:00:01.000Z",
+                duration: 1000,
+                failedNodes: [],
+                failedNodeCount: 0,
+                nodeCount: 0,
+                iteration: null,
+                resumeFromRunId: null,
+                workflowRev: null,
+                createdAt: "2026-07-20T00:00:00.000Z",
+                updatedAt: "2026-07-20T00:00:01.000Z",
+              },
+            ],
+            nextCursor: null,
+          }),
         "runs.getLatest": () => ok(null),
         "runs.getLatestFailed": () => ok(null),
         "secrets.list": () => ok([]),
@@ -1219,7 +1245,6 @@ test.describe("reduced motion", () => {
 test.describe("node metrics row", () => {
   const LOGIN_RESULT = {
     nodeId: "login",
-    nodeType: "http-request",
     status: "passed",
     startedAt: "2026-07-20T00:00:00.000Z",
     // The runner's shape: duration on the result, the size on the response.
@@ -1276,5 +1301,208 @@ test.describe("node metrics row", () => {
         .locator('.react-flow__node[data-id="retry-cart"]')
         .getByRole("group", { name: "Node metrics" }),
     ).toHaveCount(0);
+  });
+});
+
+/**
+ * The Assertion node reads the run result the same way the node modal and the
+ * run output do: `executionResult.assertions`, one `AssertionEvaluation` per
+ * configured rule, `outcome` deciding pass and fail. The live stream carries no
+ * per-rule data, so this is the end-of-run `runs.get` hydration — the mock
+ * below answers with the runner's real shape.
+ */
+test.describe("assertion node outcomes", () => {
+  const ASSERTION_RESULT = {
+    nodeId: "assert-token",
+    status: "failed",
+    duration: 0,
+    startedAt: "2026-07-20T00:00:00.000Z",
+    completedAt: "2026-07-20T00:00:00.100Z",
+    response: {},
+    error: null,
+    // Rule 0 checked the status and passed; rule 1 checked for the token and
+    // found it missing. Values are never recorded, only the compared types.
+    assertions: [
+      {
+        ruleIndex: 0,
+        source: "status",
+        path: "",
+        operator: "equals",
+        sourceNodeId: "login",
+        expectedState: "literal",
+        expectedType: "number",
+        actualState: "present",
+        actualType: "number",
+        outcome: "pass",
+        reasonCode: "passed",
+      },
+      {
+        ruleIndex: 1,
+        source: "prev",
+        path: "body.accessToken",
+        operator: "exists",
+        sourceNodeId: "login",
+        expectedState: "not-required",
+        expectedType: null,
+        actualState: "missing",
+        actualType: null,
+        outcome: "fail",
+        reasonCode: "comparison-failed",
+      },
+    ],
+  };
+
+  /** The node alone, with enough margin for the slab's glow. */
+  async function shootAssertionNode(
+    page: Page,
+    name: string,
+  ): Promise<void> {
+    const box = await page
+      .locator('.react-flow__node[data-id="assert-token"]')
+      .boundingBox();
+    if (!box) return;
+    const pad = 16;
+    await page.screenshot({
+      path: `${EVIDENCE}/${name}.png`,
+      clip: {
+        x: Math.max(0, box.x - pad),
+        y: Math.max(0, box.y - pad),
+        width: box.width + pad * 2,
+        height: box.height + pad * 2,
+      },
+    });
+  }
+
+  for (const theme of ["light", "dark"] as const) {
+    test(`a passed and a failed rule render on the node (${theme})`, async ({
+      page,
+    }) => {
+      await installRunnableIpc(page, {
+        workflow: WORKFLOW,
+        theme,
+        runResults: [ASSERTION_RESULT],
+      });
+      await openCanvas(page, CHECKOUT_FIXTURE);
+      await page.getByRole("button", { name: "Run", exact: true }).click();
+      await page.waitForTimeout(400);
+      await emit(page, [
+        { kind: "node.status", nodeId: "assert-token", status: "failed" },
+        { kind: "run.finished", runId: "run-evidence-1", status: "failed" },
+      ]);
+
+      const node = page.locator('.react-flow__node[data-id="assert-token"]');
+      // The chip and the result line both read "1 failed"; the chip is the
+      // outcome, the line names what broke.
+      await expect(
+        node.locator(".rounded-node-chip").filter({ hasText: "1 failed" }),
+      ).toBeVisible();
+      // The ratio is the metrics row; the failure names what broke.
+      await expect(
+        node.getByRole("group", { name: "Node metrics" }),
+      ).toHaveText("1/2");
+      await expect(node).toContainText("body.accessToken");
+      await shootAssertionNode(page, `assertion-node-collapsed-${theme}`);
+
+      await node.getByRole("button", { name: /expand/i }).first().click();
+      await expect(node.getByText("Passed", { exact: true })).toBeVisible();
+      await expect(node.getByText("Failed", { exact: true })).toBeVisible();
+      await expect(node.getByText("Value is missing")).toBeVisible();
+      // The expanded body grows downward; refit so the whole node (and its
+      // final row) is inside the viewport rather than clipped at its edge.
+      await fitView(page);
+      await shootAssertionNode(page, `assertion-node-expanded-${theme}`);
+    });
+  }
+
+  /** Run once and let the end-of-run hydration paint the outcome. */
+  async function runToFailure(page: Page): Promise<void> {
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await page.waitForTimeout(400);
+    await emit(page, [
+      { kind: "node.status", nodeId: "assert-token", status: "running" },
+    ]);
+    // Running: the stream carries no per-rule data, so there is no outcome yet.
+    const node = page.locator('.react-flow__node[data-id="assert-token"]');
+    await expect(
+      node.locator(".rounded-node-chip").filter({ hasText: /failed|\d\/\d/ }),
+    ).toHaveCount(0);
+    await shootAssertionNode(page, "assertion-node-running");
+    await emit(page, [
+      { kind: "node.status", nodeId: "assert-token", status: "failed" },
+      { kind: "run.finished", runId: "run-evidence-1", status: "failed" },
+    ]);
+    await expect(
+      node.locator(".rounded-node-chip").filter({ hasText: "1 failed" }),
+    ).toBeVisible();
+  }
+
+  test("a new run clears the last run's outcome until its own lands", async ({
+    page,
+  }) => {
+    await installRunnableIpc(page, {
+      workflow: WORKFLOW,
+      theme: "dark",
+      runResults: [ASSERTION_RESULT],
+    });
+    await openCanvas(page, CHECKOUT_FIXTURE);
+    await runToFailure(page);
+
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await page.waitForTimeout(400);
+    const node = page.locator('.react-flow__node[data-id="assert-token"]');
+    // The previous "1 failed" is not this run's answer.
+    await expect(node).not.toContainText("1 failed");
+    await shootAssertionNode(page, "assertion-node-rerun-in-progress");
+  });
+
+  test("opening a run from history paints its outcome", async ({ page }) => {
+    await installRunnableIpc(page, {
+      workflow: WORKFLOW,
+      theme: "dark",
+      runResults: [ASSERTION_RESULT],
+    });
+    await openCanvas(page, CHECKOUT_FIXTURE);
+    const node = page.locator('.react-flow__node[data-id="assert-token"]');
+    await expect(node).not.toContainText("1 failed");
+
+    await page.keyboard.press("Escape");
+    const inline = page.getByRole("button", { name: "Run history" });
+    if (await inline.count()) await inline.first().click();
+    else {
+      await page.getByRole("button", { name: /more/i }).first().click();
+      await page.getByRole("menuitem", { name: "Run history" }).click();
+    }
+    await page
+      .getByRole("list", { name: "Run history" })
+      .getByRole("button")
+      .first()
+      .click();
+    await expect(
+      node.locator(".rounded-node-chip").filter({ hasText: "1 failed" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await shootAssertionNode(page, "assertion-node-history");
+  });
+
+  test("deleting a rule after the run drops the stale outcome", async ({
+    page,
+  }) => {
+    await installRunnableIpc(page, {
+      workflow: WORKFLOW,
+      theme: "dark",
+      runResults: [ASSERTION_RESULT],
+    });
+    await openCanvas(page, CHECKOUT_FIXTURE);
+    await runToFailure(page);
+
+    const node = page.locator('.react-flow__node[data-id="assert-token"]');
+    await node.getByRole("button", { name: /expand/i }).first().click();
+    await node.getByRole("button", { name: "Delete assertion 1" }).click();
+    // Rule 2 is now row 1: rule 1's "Passed" must not land beside it.
+    await expect(node.getByText("Passed", { exact: true })).toHaveCount(0);
+    await expect(node.getByText("Failed", { exact: true })).toHaveCount(0);
+    await expect(node).not.toContainText("1 failed");
+    await fitView(page);
+    await shootAssertionNode(page, "assertion-node-rules-edited");
   });
 });

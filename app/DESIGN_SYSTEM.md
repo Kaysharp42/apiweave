@@ -370,7 +370,7 @@ Removed in Phase 4, slice K: `layout/MainFooter` (the version/About entry moved 
 | `OpenNodeEditorButton` | `atoms/flow/OpenNodeEditorButton.tsx` | Opens the node modal: a ghost `Button` by default, or a bare `frame` around arbitrary content (the browser screenshot). |
 | `RunMiniMap`      | `components/RunMiniMap.tsx`     | The canvas minimap, forked from ReactFlow's: state-only node paint through an inline `style.fill` (a presentation attribute loses to the stylesheet), frozen while the run camera moves. |
 | `HTTPRequestNode` | `nodes/HTTPRequestNode.tsx`     | HTTP request node with method, URL, headers, body, extractors. |
-| `AssertionNode`   | `nodes/AssertionNode.tsx`       | Assertion node for response validation.                        |
+| `AssertionNode`   | `nodes/AssertionNode.tsx`       | Assertion node for response validation. Its outcome comes from the run's `executionResult.assertions`, read through `utils/assertionEvaluations.ts` (shared with `NodeModal`) and dropped when the configured rules no longer match it. |
 | `DelayNode`       | `nodes/DelayNode.tsx`           | Delay node for timing control.                                 |
 | `MergeNode`       | `nodes/MergeNode.tsx`           | Merge node for parallel branch synchronization.                |
 | `CallWorkflowNode`| `nodes/CallWorkflowNode.tsx`    | Invokes another workflow as a step.                            |
