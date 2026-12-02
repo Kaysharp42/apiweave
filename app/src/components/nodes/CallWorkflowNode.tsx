@@ -8,12 +8,15 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
+import { Button } from "../atoms/Button";
+import { NodeChip } from "../atoms/flow/NodeChip";
 import { OpenNodeEditorButton } from "../atoms/flow/OpenNodeEditorButton";
 import useSidebarStore from "../../stores/SidebarStore";
 import useCanvasStore from "../../stores/CanvasStore";
 import useTabStore from "../../stores/TabStore";
 import { apiweave } from "../../utils/apiweaveClient";
 import type { WorkflowCallNodeProps } from "../../types/WorkflowCallNodeProps";
+import type { NodeRunLine } from "../../types/NodeRunLine";
 
 type CallResult = NonNullable<WorkflowCallNodeProps["data"]["result"]>;
 type SubWorkflow = NonNullable<CallResult["subWorkflow"]>;
@@ -43,6 +46,11 @@ function iterationRunId(iteration: { runId?: string | undefined }): string {
   return iteration.runId ?? "";
 }
 
+/** `1 node`, `12 nodes`. */
+function countOf(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 interface SubWorkflowSummaryProps {
   result: CallResult;
   workspaceId: string | null | undefined;
@@ -66,12 +74,18 @@ const SubWorkflowSummary = ({
   const forEach = subWorkflow.forEach;
 
   return (
-    <div className="text-xs p-2 rounded-node-ctl border border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised text-text-secondary dark:text-text-secondary-dark">
-      <div className="font-medium mb-1 flex items-center gap-2">
+    <div className="rounded-node-ctl bg-well p-2 text-xs shadow-inset">
+      <div className="flex items-center gap-1.5 font-medium text-text-primary">
         {subWorkflow.status === "passed" ? (
-          <CheckCircle className="w-4 h-4 text-(--aw-status-success)" />
+          <CheckCircle
+            className="w-4 h-4 shrink-0 text-status-success"
+            aria-hidden="true"
+          />
         ) : (
-          <XCircle className="w-4 h-4 text-(--aw-status-error)" />
+          <XCircle
+            className="w-4 h-4 shrink-0 text-status-error"
+            aria-hidden="true"
+          />
         )}
         <span>{result.error ?? result.message}</span>
       </div>
@@ -79,8 +93,8 @@ const SubWorkflowSummary = ({
         <ForEachSummary subWorkflow={subWorkflow} workspaceId={workspaceId} />
       ) : (
         <>
-          <div>
-            {subWorkflow.nodeCount} node(s)
+          <div className="text-text-secondary">
+            {countOf(subWorkflow.nodeCount, "node")}
             {subWorkflow.failedNodeCount > 0 &&
               `, ${subWorkflow.failedNodeCount} failed`}
           </div>
@@ -90,8 +104,11 @@ const SubWorkflowSummary = ({
             </div>
           )}
           {subRunId && workspaceId && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="xs"
+              icon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
+              className="nodrag mt-2"
               onClick={() =>
                 void openSubWorkflowRun(
                   workspaceId,
@@ -99,11 +116,9 @@ const SubWorkflowSummary = ({
                   subRunId,
                 )
               }
-              className="nodrag cursor-pointer mt-2 flex items-center gap-1 text-(--aw-primary) focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
             >
-              <ExternalLink className="w-3 h-3" aria-hidden="true" />
               Open this run in the target workflow
-            </button>
+            </Button>
           )}
         </>
       )}
@@ -127,8 +142,8 @@ const ForEachSummary = ({
 
   return (
     <div className="mt-1 space-y-1">
-      <div>
-        {forEach.itemCount} item(s)
+      <div className="text-text-secondary">
+        {countOf(forEach.itemCount, "item")}
         {forEach.failedCount > 0 && `, ${forEach.failedCount} failed`}
       </div>
       {subWorkflow.outputVariableNames.length > 0 && (
@@ -143,16 +158,26 @@ const ForEachSummary = ({
             className="flex items-center gap-1.5 text-(--aw-node-text-muted)"
           >
             {iteration.status === "passed" ? (
-              <CheckCircle className="w-3.5 h-3.5 text-(--aw-status-success)" />
+              <CheckCircle
+                className="w-3.5 h-3.5 text-status-success"
+                aria-hidden="true"
+              />
             ) : iteration.status === "failed" ? (
-              <XCircle className="w-3.5 h-3.5 text-(--aw-status-error)" />
+              <XCircle
+                className="w-3.5 h-3.5 text-status-error"
+                aria-hidden="true"
+              />
             ) : (
-              <Circle className="w-3.5 h-3.5" />
+              <Circle className="w-3.5 h-3.5" aria-hidden="true" />
             )}
             <span>Item {iteration.index + 1}</span>
             {iterationRunId(iteration) && workspaceId && (
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="xs"
+                icon={<ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />}
+                className="nodrag"
+                aria-label={`Open item ${iteration.index + 1} run in the target workflow`}
                 onClick={() =>
                   void openSubWorkflowRun(
                     workspaceId,
@@ -160,11 +185,9 @@ const ForEachSummary = ({
                     iterationRunId(iteration),
                   )
                 }
-                className="nodrag cursor-pointer inline-flex items-center gap-0.5 text-(--aw-primary) focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
               >
-                <ExternalLink className="w-3 h-3" aria-hidden="true" />
                 Open
-              </button>
+              </Button>
             )}
           </div>
         ))}
@@ -182,17 +205,13 @@ interface MappingChipProps {
 const MappingChip = ({ inputCount, outputCount }: MappingChipProps) => {
   if (inputCount === 0 && outputCount === 0) return null;
 
-  const plural = (count: number, noun: string) =>
-    `${count} ${noun}${count === 1 ? "" : "s"}`;
-
   return (
-    <span
-      className="shrink-0 flex items-center gap-1 text-2xs font-mono px-1.5 py-0.5 rounded-node-chip bg-[color-mix(in_srgb,var(--aw-status-info)_12%,transparent)] text-(--aw-status-info)"
-      title={`${plural(inputCount, "input")}, ${plural(outputCount, "output")}`}
+    <NodeChip
+      icon={<ArrowRightLeft className="w-3 h-3" />}
+      title={`${countOf(inputCount, "input")}, ${countOf(outputCount, "output")}`}
     >
-      <ArrowRightLeft className="w-2.5 h-2.5" aria-hidden="true" />
       {inputCount}/{outputCount}
-    </span>
+    </NodeChip>
   );
 };
 
@@ -204,22 +223,31 @@ const MappingChip = ({ inputCount, outputCount }: MappingChipProps) => {
  */
 function summaryFor(
   subWorkflow: SubWorkflow | undefined,
-): { operation: string; argument?: string } | undefined {
+): NodeRunLine | undefined {
   if (!subWorkflow) return undefined;
 
+  // The count leads, so the line is a figure: DM Sans tabular, not mono.
   if (subWorkflow.forEach) {
-    const operation = `${subWorkflow.forEach.itemCount} ${subWorkflow.forEach.itemCount === 1 ? "item" : "items"}`;
+    const operation = countOf(subWorkflow.forEach.itemCount, "item");
     if (subWorkflow.forEach.failedCount > 0) {
-      return { operation, argument: `${subWorkflow.forEach.failedCount} failed` };
+      return {
+        operation,
+        argument: `${subWorkflow.forEach.failedCount} failed`,
+        figure: true,
+      };
     }
-    return { operation };
+    return { operation, figure: true };
   }
 
-  const operation = `${subWorkflow.nodeCount} ${subWorkflow.nodeCount === 1 ? "node" : "nodes"}`;
+  const operation = countOf(subWorkflow.nodeCount, "node");
   if (subWorkflow.failedNodeCount > 0) {
-    return { operation, argument: `${subWorkflow.failedNodeCount} failed` };
+    return {
+      operation,
+      argument: `${subWorkflow.failedNodeCount} failed`,
+      figure: true,
+    };
   }
-  return { operation };
+  return { operation, figure: true };
 }
 
 /** The metrics row holds its shape: a missing field renders `—`, never gone. */
@@ -228,7 +256,7 @@ function metricsFor(subWorkflow: SubWorkflow | undefined) {
     return [
       {
         label: "items",
-        value: `${subWorkflow.forEach.itemCount} items`,
+        value: countOf(subWorkflow.forEach.itemCount, "item"),
       },
       // The sub-workflow summary carries counts, not a wall-clock duration.
       { label: "duration", value: null },
@@ -237,7 +265,7 @@ function metricsFor(subWorkflow: SubWorkflow | undefined) {
   return [
     {
       label: "nodes",
-      value: subWorkflow ? `${subWorkflow.nodeCount} nodes` : null,
+      value: subWorkflow ? countOf(subWorkflow.nodeCount, "node") : null,
     },
     // The sub-workflow summary carries counts, not a wall-clock duration.
     { label: "duration", value: null },
@@ -298,7 +326,7 @@ const CallWorkflowBody = ({
   result,
   workspaceId,
 }: CallWorkflowBodyProps) => (
-  <div className="space-y-2 pt-1 border-t border-border dark:border-border-dark">
+  <div className="space-y-2">
     <OpenNodeEditorButton
       nodeId={nodeId}
       label={hasTarget ? "Change target" : "Choose target workflow"}

@@ -2,6 +2,8 @@ import { memo, useMemo } from "react";
 import { useNodeConfigPatch } from "../../hooks/useNodeConfigPatch";
 import { Clock } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
+import { NodeChip } from "../atoms/flow/NodeChip";
+import { nodeInputClass } from "../atoms/flow/nodeControlClasses";
 import { formatDuration } from "../../utils/formatNodeMetrics";
 import type { DelayNodeProps } from "../../types/DelayNodeProps";
 
@@ -15,11 +17,7 @@ const DelayNode = ({ id, data, selected }: DelayNodeProps) => {
   const icon = useMemo(() => <Clock className="w-4 h-4" />, []);
 
   const typeChip = useMemo(
-    () => (
-      <span className="shrink-0 text-2xs font-mono px-1.5 py-0.5 rounded-node-chip bg-[color-mix(in_srgb,var(--aw-status-warning)_12%,transparent)] text-(--aw-status-warning)">
-        {humanLabel}
-      </span>
-    ),
+    () => <NodeChip title={`Waits ${humanLabel}`}>{humanLabel}</NodeChip>,
     [humanLabel],
   );
 
@@ -36,9 +34,11 @@ const DelayNode = ({ id, data, selected }: DelayNodeProps) => {
       handleRight={{ type: "source" }}
       collapsible={true}
       typeChip={typeChip}
-      restLine={{ operation: "waits", argument: humanLabel }}
-      activityLine={{ operation: "waiting", argument: humanLabel }}
-      resultSummary={{ operation: "waited", argument: humanLabel }}
+      // The duration is the figure, and `figure` styles the operation: so the
+      // duration leads (`1.5s delay`, like `200 OK`) and the word follows.
+      restLine={{ operation: humanLabel, argument: "delay", figure: true }}
+      activityLine={{ operation: humanLabel, argument: "waiting", figure: true }}
+      resultSummary={{ operation: humanLabel, argument: "waited", figure: true }}
       metrics={[{ label: "duration", value: formatDuration(duration) }]}
       progress={status === "running" ? "indeterminate" : null}
       className="min-w-[180px]"
@@ -50,14 +50,14 @@ const DelayNode = ({ id, data, selected }: DelayNodeProps) => {
               <input
                 type="number"
                 aria-label="Delay duration in milliseconds"
-                className="nodrag flex-1 px-1.5 py-1 border border-border dark:border-border-dark rounded-node-ctl text-xs font-mono bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+                className={nodeInputClass({ width: "flex-1" })}
                 value={duration}
                 onChange={(e) =>
                   patchConfig("duration", parseInt(e.target.value) || 0)
                 }
                 min="0"
               />
-              <span className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
+              <span className="text-xs font-medium text-text-secondary">
                 ms
               </span>
             </div>

@@ -75,7 +75,7 @@ export function TerminalNode({
       {({ isExpanded }) =>
         isExpanded ? (
           <div className="p-3">
-            <div className="text-xs leading-relaxed rounded-node-ctl border border-border dark:border-border-dark bg-surface-overlay dark:bg-surface-dark-overlay p-2 text-text-secondary dark:text-text-secondary-dark">
+            <div className="rounded-node-ctl bg-well shadow-inset px-2 py-1.5 text-xs leading-relaxed text-text-secondary">
               {description}
             </div>
           </div>
