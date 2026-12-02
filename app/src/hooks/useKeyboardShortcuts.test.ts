@@ -38,6 +38,21 @@ describe("useKeyboardShortcuts", () => {
     expect(onNextTab).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves a chord it has no callback for to whoever does", () => {
+    // The shell mounts this hook with only onToggleSidebar while a page route
+    // covers the canvas; it must not swallow Ctrl+W there.
+    renderHook(() => useKeyboardShortcuts({ onToggleSidebar: vi.fn() }));
+    const event = new KeyboardEvent("keydown", {
+      key: "w",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+  });
+
   it("fires onNewWorkflow for ctrl+n", () => {
     const onNewWorkflow = vi.fn();
     renderHook(() => useKeyboardShortcuts({ onNewWorkflow }));

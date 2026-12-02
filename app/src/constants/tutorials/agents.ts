@@ -166,7 +166,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Enable the bridge",
           instruction:
-            "Open Settings → MCP Server and turn on Enable local MCP server. The app binds a loopback HTTP server on 127.0.0.1 and writes a per-install token.",
+            "Open Settings → MCP server and turn on Enable local MCP server. The app binds a loopback HTTP server on 127.0.0.1 and writes a per-install token.",
           detail:
             "It prefers port 47271 and picks a free loopback port if that one is taken. Off by default; nothing listens until you enable it.",
         },
@@ -246,7 +246,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Connection refused (direct HTTP)",
           instruction:
-            "APIWeave must be running and the bridge enabled. Copy the current URL from the MCP Server settings page instead of assuming 47271.",
+            "APIWeave must be running and the bridge enabled. Copy the current URL from the MCP server settings page instead of assuming 47271.",
         },
         {
           title: "401 Unauthorized",

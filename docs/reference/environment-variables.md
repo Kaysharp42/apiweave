@@ -89,7 +89,7 @@ Secrets do not move between machines. `keyfile.json` is sealed by the operating 
 
 - **If development changes do not appear**, stop and restart `npm run dev`. It builds the renderer and Electron once and then launches the app; it does not watch for changes.
 - **If the main process refuses to start with a database error**, the user data directory is not writable. Check permissions and free disk space.
-- **If an MCP client cannot connect**, enable the bridge in **Settings → MCP Server** and copy the live loopback URL from that page. APIWeave prefers port `47271` and automatically selects a free fallback if that port is occupied.
+- **If an MCP client cannot connect**, enable the bridge in **Settings → MCP server** and copy the live loopback URL from that page. APIWeave prefers port `47271` and automatically selects a free fallback if that port is occupied.
 - **If APIWeave says your stored secrets cannot be decrypted at startup**, `keyfile.json` is missing or the operating system keychain will not open it. Quit, then restore `keyfile.json` from the same backup as the database, or unlock the keychain (on Linux, start GNOME Keyring or KWallet). After moving to a new machine, choose to delete the stored secrets and re-enter them.
 - **If an installed agent shows as not installed on Linux or macOS**, the login shell's `PATH` does not include it. Check that `$SHELL -ilc env` (an interactive login shell, which is what APIWeave runs) prints a `PATH` with the agent's folder, then restart APIWeave.
 

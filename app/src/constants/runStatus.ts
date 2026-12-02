@@ -3,9 +3,8 @@ import type { StatusBadgeProps } from "../types";
 
 /**
  * One label for a run's status everywhere it is shown. `completed` reads
- * "Passed" (the same state ProjectRunPanel used to call "Passed" and the
- * history modal "Completed"); `cancelled` is the neutral "Cancelled";
- * running is its own amber state, never info blue.
+ * "Passed"; `cancelled` is the neutral "Cancelled"; running is its own amber
+ * state, never info blue.
  */
 export const RUN_STATUS_BADGE: Record<
   RunSummary["status"] | "skipped",

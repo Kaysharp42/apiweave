@@ -65,12 +65,15 @@ layout:
 <!-- markdownlint-disable-next-line MD025 -->
 # Design System: APIWeave
 
-> **Migration status.** The look below is being rolled out in layers. Landed:
+> **Migration status.** The look below is rolled out across the app. Landed:
 > palette and theme values, fonts, chrome motion, radius tokens, the canvas
-> accent swap, the type scale (§3), the primitives (§4–§5), the shell
-> (§5 Shell and navigation) and the seven themes (§2 Themes). Still to come:
-> the pages and long tail that still hand-roll their own chrome inside the page
-> column. Where this document and the code disagree on those, the code is
+> accent swap, the type scale (§3), the primitives (§4–§5), the shell (§5 Shell
+> and navigation), the seven themes (§2 Themes), and the pages and long tail —
+> settings, environments, secrets, version history, projects, tutorials, run
+> views, the node modal and the right panel. **Phase 5** brings the same
+> materials onto the nodes themselves (§7 is the target for those); until then
+> a node keeps its pre-rework chrome, and the website and marketing media are
+> separate phases. Where this document and the code disagree, the code is
 > mid-migration and this document is the target.
 
 ## 1. Overview

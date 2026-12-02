@@ -375,7 +375,7 @@ export function Sidebar({
       <aside
         id={SIDEBAR_LABEL_ID}
         data-collapsed={collapsed}
-        className="flex h-full w-full flex-col overflow-hidden bg-surface text-text-primary dark:bg-surface-dark dark:text-text-primary-dark"
+        className="flex h-full w-full flex-col overflow-hidden bg-surface text-text-primary"
         aria-label="Sidebar"
       >
         <SidebarHead collapsed={collapsed} />
@@ -542,7 +542,7 @@ export function Sidebar({
         message={
           <span>
             Permanently delete workflow{" "}
-            <strong className="text-text-primary dark:text-text-primary-dark">
+            <strong className="text-text-primary">
               &quot;{deleteWorkflowTarget?.name ?? "Untitled workflow"}&quot;
             </strong>
             ? This removes its graph and run history links from this workspace
@@ -561,7 +561,7 @@ export function Sidebar({
         message={
           <span>
             Permanently delete project{" "}
-            <strong className="text-text-primary dark:text-text-primary-dark">
+            <strong className="text-text-primary">
               &quot;{deleteProjectTarget?.name ?? "Untitled project"}&quot;
             </strong>
             ? Workflows will stay in your workspace but lose this project
@@ -586,10 +586,10 @@ export function Sidebar({
         open={!!addWorkflowToProjectTarget}
         onClose={() => setAddWorkflowToProjectTarget(null)}
         onSubmit={handleCreateWorkflowInProject}
-        title="New Workflow in Project"
+        title="New workflow in project"
         message="Enter a name for the new workflow. It will be automatically assigned to this project."
         placeholder="My Workflow"
-        submitLabel="Create & Assign"
+        submitLabel="Create & assign"
       />
 
       <SidebarRowDialogs

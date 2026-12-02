@@ -21,9 +21,10 @@ const COLUMN_WIDTH: Record<NonNullable<PageColumnProps["size"]>, string> = {
  * uses this — it is full-bleed.
  *
  * `fill` hands the scrolling to the page's own regions, so the column keeps no
- * bottom padding of its own: the 64px that clears the floating status bar is
- * applied *inside* each scroller instead. Otherwise the scroll area stopped
- * 64px above the window floor and its content ended on a hard cut.
+ * bottom padding of its own and adds no scroll container. A scroller that needs
+ * to clear the floating status bar opts in with `aw-page-scroll`; the column
+ * cannot pad every `.overflow-y-auto` for them, because a page also nests
+ * scrollers that do not reach the window floor (the tutorial library's list).
  */
 export function PageColumn({
   head,
@@ -44,7 +45,7 @@ export function PageColumn({
 
       {fill ? (
         <div
-          className={`mx-auto flex min-h-0 w-full ${width} flex-1 flex-col px-6 pt-6 [&_.overflow-y-auto]:pb-16`}
+          className={`mx-auto flex min-h-0 w-full ${width} flex-1 flex-col px-6 pt-6`}
         >
           {children}
         </div>

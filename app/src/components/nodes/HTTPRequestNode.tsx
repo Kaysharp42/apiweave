@@ -600,7 +600,7 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
               <div className="border-t pt-2 mt-2 border-border dark:border-border-dark">
                 <div className="block text-xs font-semibold mb-1 flex items-center gap-1 text-text-secondary dark:text-text-secondary-dark">
                   <Puzzle className="w-3.5 h-3.5" />
-                  <span>Store Response As Variables</span>
+                  <span>Store response as variables</span>
                 </div>
                 <div className="space-y-1 mb-2">
                   {data.config?.extractors &&

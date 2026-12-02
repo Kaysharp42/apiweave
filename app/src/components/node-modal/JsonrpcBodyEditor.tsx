@@ -98,6 +98,10 @@ export function JsonrpcBodyEditor({
           </Suspense>
         </div>
       </FormField>
+      {/* These two are `bare` on purpose: they sit in the padded Request body
+          card, not a `Card flush`, so a row's own px-4/py-3 would double the
+          card's inset and its hover would paint an inner band. Each switch
+          keeps its own `aria-label`. */}
       <SwitchRow
         bare
         title="Send as a notification"

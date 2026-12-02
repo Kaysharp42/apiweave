@@ -38,6 +38,9 @@ import "monaco-editor/editor/contrib/wordPartOperations/browser/wordPartOperatio
 import "monaco-editor/languages/features/json/register";
 import "monaco-editor/languages/definitions/javascript/register";
 import "monaco-editor/languages/definitions/graphql/register";
+// SOAP bodies are edited as XML (`SoapBodyEditor`), so its grammar is loaded
+// like the others rather than leaving the editor on plain text.
+import "monaco-editor/languages/definitions/xml/register";
 import editorWorker from "monaco-editor/editor/editor.worker?worker";
 import jsonWorker from "monaco-editor/languages/features/json/json.worker?worker";
 import { installMonacoTheme } from "../utils/monacoTheme";
@@ -69,4 +72,19 @@ loader.config({ monaco });
 // `vs`/`vs-dark`, and follows every theme switch (see `utils/monacoTheme.ts`).
 // This runs before the first editor mounts, because `lazyMonaco` awaits this
 // module before it hands the component to React.
-installMonacoTheme(monaco);
+const disposeMonacoTheme = installMonacoTheme(monaco);
+
+// The theme's caret is the accent, and Monaco mirrors the caret into the
+// overview ruler at every editor's top-right. That mark reads as decoration,
+// so the ruler cursor is turned off on every editor — diff panes included —
+// rather than giving up the accent caret.
+const hideRulerCursor = monaco.editor.onDidCreateEditor((editor) => {
+  editor.updateOptions({ hideCursorInOverviewRuler: true });
+});
+
+// Dev-server module reloads re-run this module: drop the old theme observer
+// and editor listener before installing the next ones.
+import.meta.hot?.dispose(() => {
+  disposeMonacoTheme();
+  hideRulerCursor.dispose();
+});

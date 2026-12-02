@@ -1,4 +1,15 @@
 import type { Theme } from "json-edit-react";
+import { isMac } from "./keyboardShortcuts";
+
+/**
+ * Monaco's own default editor font size, which every editor in the app uses
+ * because no call site sets `fontSize`: 12px on macOS, 14px elsewhere
+ * (`EDITOR_FONT_DEFAULTS` in monaco-editor). The JSON tree matches the code
+ * editor beside it, so it reads the same default rather than hard-coding 14.
+ */
+export function monacoDefaultFontSize(): string {
+  return isMac() ? "12px" : "14px";
+}
 
 /**
  * The one `json-edit-react` palette, in every theme.
@@ -24,7 +35,7 @@ export const JSON_EDITOR_THEME: Theme = {
       backgroundColor: "transparent",
       color: "var(--aw-text-primary)",
       fontFamily: "var(--font-mono)",
-      fontSize: "14px",
+      fontSize: monacoDefaultFontSize(),
     },
     property: { color: "var(--aw-method-post)" },
     string: { color: "var(--aw-status-success)" },

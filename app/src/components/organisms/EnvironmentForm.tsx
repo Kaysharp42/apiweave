@@ -222,7 +222,7 @@ export function EnvironmentForm({
             </FormField>
 
             <FormField
-              label="Swagger Doc URL"
+              label="Swagger doc URL"
               hint="Optional OpenAPI spec URL for this environment"
             >
               <Input

@@ -113,6 +113,24 @@ describe("ButtonSelect", () => {
     expect(container.querySelector(".animate-spin")).not.toBeNull();
   });
 
+  it("does not dim while loading, so its own spinner stays readable", () => {
+    render(
+      <ButtonSelect options={OPTIONS} value="env-dev" label="Project" loading />,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Project: Development" }),
+    ).not.toHaveClass("opacity-50");
+  });
+
+  it("dims an explicitly disabled trigger", () => {
+    render(<ButtonSelect options={OPTIONS} value="" disabled />);
+
+    expect(
+      screen.getByRole("button", { name: "No environment" }),
+    ).toHaveClass("opacity-50");
+  });
+
   it("keeps a truncated option's full value in a native tooltip", async () => {
     const user = userEvent.setup();
     const longName = "A project name far too long for a 280px side panel";

@@ -76,7 +76,10 @@ function cascade(theme: Theme): readonly string[] {
 }
 
 function declaredIn(body: string, name: string): string | undefined {
-  const match = body.match(new RegExp(`--${name}:\\s*([^;]+);`));
+  // Comments mention tokens by name (and sometimes a whole `--aw-x:` example),
+  // so the declarations are matched with comment blocks removed.
+  const declarations = body.replace(/\/\*[\s\S]*?\*\//g, "");
+  const match = declarations.match(new RegExp(`--${name}:\\s*([^;]+);`));
   return match?.[1]?.trim();
 }
 
@@ -127,6 +130,21 @@ export function tokenColor(name: string, theme: Theme, depth = 0): Rgba {
       g: Number(channels[2]),
       b: Number(channels[3]),
       a: 1,
+    };
+  }
+
+  // A literal functional colour such as `rgb(30 30 24 / 0.045)` (`--aw-well`
+  // in light). The composed form below reads a token as its anchor; this one
+  // is already the anchor.
+  const literal = value.match(
+    /^rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:\/\s*([\d.]+))?\s*\)$/,
+  );
+  if (literal) {
+    return {
+      r: Number(literal[1]),
+      g: Number(literal[2]),
+      b: Number(literal[3]),
+      a: literal[4] === undefined ? 1 : Number(literal[4]),
     };
   }
 

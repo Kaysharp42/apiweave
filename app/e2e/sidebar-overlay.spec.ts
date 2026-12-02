@@ -113,6 +113,29 @@ test.describe("sidebar overlay", () => {
     await expect(overlay(page)).toHaveCount(0);
   });
 
+  test("Ctrl+B opens the overlay on a Settings page, where the canvas is covered", async ({
+    page,
+  }) => {
+    // The canvas stands its shortcuts down on a page route; the sidebar
+    // shortcut is a shell one and has to keep working there.
+    await page.setViewportSize({ width: 900, height: 760 });
+    await installDesktopIpc(page);
+    await navigateDesktop(page, "/personal/personal/settings/canvas");
+    const heading = page.getByRole("heading", { level: 1 });
+    await expect(heading).toBeVisible();
+    await expect(overlay(page)).toHaveCount(0);
+
+    // Put focus on the page rather than in a field, which would swallow Ctrl+B.
+    await heading.click();
+    await page.keyboard.press("Control+b");
+
+    await expect(overlay(page)).toHaveCount(1);
+    expect(await focusedInside(page, overlay(page))).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(overlay(page)).toHaveCount(0);
+  });
+
   test("a row context menu inside the overlay closes alone on Escape", async ({
     page,
   }) => {

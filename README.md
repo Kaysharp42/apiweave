@@ -91,7 +91,7 @@ The AppImage needs FUSE 2 (`sudo pacman -S fuse2` on Arch), or run it with `--ap
 
 To connect your agents, you turn on one setting and click **Connect**. You edit no config files.
 
-1. Open APIWeave and go to **Settings → MCP Server**.
+1. Open APIWeave and go to **Settings → MCP server**.
 2. Turn on **Enable local MCP server**.
 3. Under **Connect your agents**, click **Connect all**, or **Connect** next to each client you use.
 4. Restart the agent.
@@ -112,7 +112,7 @@ How the connection behaves:
 - **It needs Node.js 20 or newer** on your machine, because the launcher runs with your own `node`. The settings page tells you if it is missing.
 - **The status of each client is shown**: Connected, Old entry (click **Replace**), Not connected, or Not found.
 
-**Using another MCP client** (Gemini CLI, Copilot CLI, Windsurf, …)? Point it at the launcher. Copy the exact path from **Settings → MCP Server**:
+**Using another MCP client** (Gemini CLI, Copilot CLI, Windsurf, …)? Point it at the launcher. Copy the exact path from **Settings → MCP server**:
 
 ```json
 {

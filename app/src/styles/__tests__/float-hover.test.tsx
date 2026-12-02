@@ -18,6 +18,10 @@ const FLOAT_FILES = [
   "src/components/organisms/KeyboardShortcutsHelp.tsx",
   "src/components/layout/SidebarHeader.tsx",
   "src/components/layout/sidebar/ProjectItem.tsx",
+  // The project manager and the import panel are modals: their rows and drop
+  // zone step up with the tint, not the overlay colour that equals the float.
+  "src/components/CollectionManager.tsx",
+  "src/components/ImportToNodesPanel.tsx",
 ] as const;
 
 const INTERACTIVE_OVERLAY =

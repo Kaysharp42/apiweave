@@ -322,7 +322,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Pin the spec URL on an environment",
           instruction:
-            "Open Settings → Environments, create or open an environment, and paste the spec URL into the Swagger Doc URL field. Save.",
+            "Open Settings → Environments, create or open an environment, and paste the spec URL into the Swagger doc URL field. Save.",
           detail:
             "Both a direct spec URL and a Swagger UI landing URL are accepted. Putting the URL on the environment lets you swap specs per stage without touching the canvas.",
         },
@@ -376,7 +376,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Refresh reports the environment has no Swagger/OpenAPI URL",
           instruction:
-            "Open the Environment editor and paste the spec URL into the Swagger Doc URL field.",
+            "Open the Environment editor and paste the spec URL into the Swagger doc URL field.",
         },
         {
           title: "Only some endpoints import from a multi-definition Swagger UI",

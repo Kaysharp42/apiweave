@@ -16,8 +16,8 @@ const FOCUS_RING_CLASS =
 /** The trigger is a secondary button: a raised plate, the current label, a chevron. */
 const TRIGGER_CLASS = [
   "group flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-(--aw-radius-md) bg-btn text-body font-medium text-text-primary shadow-btn",
-  "transition-[background,box-shadow] duration-chrome-fast ease-chrome hover:bg-btn-hover",
-  "data-disabled:cursor-not-allowed data-disabled:opacity-50",
+  "transition-[background,box-shadow,opacity] duration-chrome-fast ease-chrome hover:bg-btn-hover",
+  "data-disabled:cursor-not-allowed",
 ].join(" ");
 
 /**
@@ -67,6 +67,9 @@ export default function ButtonSelect({
       className={[
         TRIGGER_CLASS,
         iconOnly ? "w-8 justify-center" : "w-full px-2.5",
+        // While a choice is being applied the control stays at full contrast so
+        // its own spinner is readable; only an explicitly disabled trigger dims.
+        disabled ? "opacity-50" : "",
         FOCUS_RING_CLASS,
         buttonClass,
       ]

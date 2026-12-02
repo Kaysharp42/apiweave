@@ -257,7 +257,7 @@ export class McpLauncher {
     }
     throw new LauncherError(
       `APIWeave did not start its MCP server within ${Math.round(timeoutMs / 1000)} seconds. ` +
-        "Open APIWeave and check that Settings → MCP Server is on.",
+        "Open APIWeave and check that Settings → MCP server is on.",
     )
   }
 
@@ -353,7 +353,7 @@ export class McpLauncher {
     if (launch === null) {
       throw new LauncherError(
         "APIWeave has not been opened on this computer yet, so it cannot be started from here. " +
-          "Open APIWeave once and turn on Settings → MCP Server.",
+          "Open APIWeave once and turn on Settings → MCP server.",
       )
     }
     // An agent that is itself an Electron app can leave this set, and it would

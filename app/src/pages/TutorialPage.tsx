@@ -278,7 +278,7 @@ function TutorialPageContent({
         <aside className="flex w-80 shrink-0 flex-col overflow-hidden border-r border-border p-4">
           {library}
         </aside>
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div className="aw-page-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[72ch] px-6 py-6">
             {lessonArticle ?? (lessonNotFound ? notFound : selectPrompt)}
             {lessonArticle !== null && resetButton}
@@ -290,7 +290,7 @@ function TutorialPageContent({
 
   if (lessonArticle !== null) {
     return (
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <div className="aw-page-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[72ch] px-4 py-6">
           {lessonArticle}
           {resetButton}
@@ -301,7 +301,7 @@ function TutorialPageContent({
 
   if (lessonNotFound) {
     return (
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <div className="aw-page-scroll min-h-0 min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto max-w-[72ch] px-4 py-6">{notFound}</div>
       </div>
     );

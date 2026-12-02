@@ -1,6 +1,4 @@
 import type { Run } from "@shared/types/Run";
-import { nodeResultBadge } from "../constants/runStatus";
-import type { StatusBadgeProps } from "../types";
 import type { TimelineData } from "../types/TimelineData";
 import type { TimelineRow } from "../types/TimelineRow";
 
@@ -75,11 +73,4 @@ export function formatTimelineDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return "0ms";
   if (ms < 1000) return `${Math.round(ms)}ms`;
   return `${(ms / 1000).toFixed(2)}s`;
-}
-
-/** Map a runner status to a StatusBadge-compatible status, through NODE_RESULT_BADGE. */
-export function timelineBadgeStatus(
-  status: string,
-): StatusBadgeProps["status"] {
-  return nodeResultBadge(status).status;
 }

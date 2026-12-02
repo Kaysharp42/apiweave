@@ -955,7 +955,7 @@ export function WorkflowJsonEditor({
                       onChange={handleWorkflowJsonChange}
                       spellCheck={false}
                       aria-label="Workflow JSON editor"
-                      className="flex-1 p-3 bg-surface dark:bg-surface-dark text-text-primary dark:text-text-primary-dark font-mono text-xs leading-[1.6] resize-none outline-hidden border-none"
+                      className="flex-1 p-3 bg-surface dark:bg-surface-dark text-text-primary dark:text-text-primary-dark font-mono text-xs leading-[1.6] resize-none border-none focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2"
                       style={{ tabSize: 2 }}
                     />
                   </div>

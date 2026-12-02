@@ -11,11 +11,12 @@ import type { CssColor, MonacoThemeTarget } from "../types";
  * the live `--aw-*` tokens and re-applies it whenever `<html>` carries a
  * different theme.
  *
- * The accent is deliberately not used here. An accented caret also paints an
- * accent mark in the overview ruler at every editor's top-right (Monaco draws
- * that ruler cursor from `editorCursor.foreground`), where it reads as a
- * decoration. The caret takes the ink; selection stays on the neutral
- * `--aw-select`, as it does everywhere else in the chrome.
+ * The caret is the accent. Monaco paints an overview-ruler cursor from
+ * `editorCursor.foreground` at every editor's top-right, where an accent mark
+ * reads as a decoration; `config/monaco.ts` turns that ruler cursor off for
+ * every editor, which lets the caret be the accent without the mark. Selection
+ * stays on the neutral `--aw-select`, as it does everywhere else in the
+ * chrome.
  */
 
 /** Monaco requires `/^[a-z0-9-]+$/i`; a name of our own keeps it out of `vs`. */
@@ -192,7 +193,7 @@ export function buildMonacoTheme(
   set("editor.foreground", hex("--aw-text-primary"));
   set("editor.lineHighlightBackground", hex("--aw-surface-overlay"));
   set("editor.lineHighlightBorder", "#00000000");
-  set("editorCursor.foreground", hex("--aw-text-primary"));
+  set("editorCursor.foreground", hex("--aw-primary"));
   set("editorLineNumber.foreground", hex("--aw-text-muted"));
   set("editorLineNumber.activeForeground", hex("--aw-text-secondary"));
   set("editorIndentGuide.background1", hex("--aw-border"));

@@ -15,6 +15,7 @@ import { useGitAccounts } from "../../hooks/useGitAccounts";
 import { git } from "../../utils/apiweaveClient";
 import {
   GIT_PROVIDERS,
+  gitAccountInitials,
   groupGitAccountsByHost,
   sameGitAccount,
 } from "../../utils/gitAccounts";
@@ -140,9 +141,14 @@ function needsSyncSetup(status: WorkspaceGitStatus | null): boolean {
   return status !== null && (!status.tracked || status.remoteUrl === null);
 }
 
-/** The trigger's name: the menu and the workspace's account, when it has one. */
+/**
+ * The trigger's name: the initials drawn in the avatar, then the menu and the
+ * workspace's account, when it has one. The visible initials have to be in the
+ * accessible name (WCAG 2.5.3), so the name starts with them.
+ */
 function triggerLabel(account: GitAccountRef | null): string {
   return [
+    account === null ? null : gitAccountInitials(account.login),
     "Git accounts",
     account === null
       ? null

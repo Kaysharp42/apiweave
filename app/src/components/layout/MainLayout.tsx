@@ -26,6 +26,7 @@ import { UpdateBanner } from "../organisms/UpdateBanner";
 import { AboutDialog } from "../organisms/AboutDialog";
 import { ErrorBoundary } from "../molecules/ErrorBoundary";
 import { useOwnWindowChrome } from "../../stores/WindowChromeStore";
+import { useSidebarShortcut } from "../../hooks/useSidebarShortcut";
 import type { MainLayoutProps } from "../../types/MainLayoutProps";
 import { isSettingsRoute } from "../../utils/isSettingsRoute";
 
@@ -60,6 +61,9 @@ export function MainLayout({ children }: MainLayoutProps) {
   // route's own top row are drag surfaces), so the standalone TitleBar — which
   // exists for the routes outside this shell — stands down while it is mounted.
   useOwnWindowChrome();
+  // Ctrl+B belongs to the shell, not the canvas: it keeps working while a page
+  // route covers the canvas and stands its own shortcuts down.
+  useSidebarShortcut();
   const { navigationSelectedValue, setNavState } = useNavigationSelection();
   const location = useLocation();
   // One selector rather than three. The claim `useShallow` supports here is

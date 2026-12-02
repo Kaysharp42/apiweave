@@ -119,7 +119,7 @@ describe("buildMonacoTheme", () => {
     expect(theme.colors["editor.background"]).toBe("#f5f5f5");
     expect(theme.colors["editorGutter.background"]).toBe("#f5f5f5");
     expect(theme.colors["editor.foreground"]).toBe("#17181a");
-    expect(theme.colors["editorCursor.foreground"]).toBe("#17181a");
+    expect(theme.colors["editorCursor.foreground"]).toBe("#903e14");
     expect(theme.colors["editorLineNumber.foreground"]).toBe("#1e1e188c");
   });
 
@@ -130,7 +130,7 @@ describe("buildMonacoTheme", () => {
     // 26% shade over the panel (20, 22, 24).
     expect(theme.colors["editor.background"]).toBe("#0f1012");
     expect(theme.colors["editor.foreground"]).toBe("#eef0f2");
-    expect(theme.colors["editorCursor.foreground"]).toBe("#eef0f2");
+    expect(theme.colors["editorCursor.foreground"]).toBe("#5dde89");
   });
 
   test("selection and highlight roles keep their alpha", () => {
@@ -174,9 +174,8 @@ describe("buildMonacoTheme", () => {
           const color = tokenColor(name.replace(/^--/, ""), theme);
           return `rgba(${color.r}, ${color.g}, ${color.b}, ${color.a})`;
         } catch {
-          // `--aw-well` is an alpha literal, which the CSS-file resolver does
-          // not follow; the builder then falls back to the panel, which is all
-          // the base decision needs.
+          // A token the CSS-file resolver cannot follow leaves the role unset,
+          // which is enough for the base decision below.
           return "";
         }
       };
@@ -184,6 +183,27 @@ describe("buildMonacoTheme", () => {
       expect(buildMonacoTheme(read).base).toBe(
         theme === "light" ? "vs" : "vs-dark",
       );
+    }
+  });
+
+  test("every token the theme reads parses in all seven themes", () => {
+    // Record what the builder asks for, then resolve each name from the real
+    // stylesheet. The parser only accepts hex and `rgb()`/`rgba()`, so a token
+    // written in a form Monaco cannot take would leave its role unset.
+    const read: string[] = [];
+    buildMonacoTheme((name) => {
+      read.push(name);
+      return "";
+    });
+    const tokens = [...new Set(read)];
+    expect(tokens.length).toBeGreaterThan(20);
+
+    for (const theme of THEMES) {
+      for (const name of tokens) {
+        const color = tokenColor(name.replace(/^--/, ""), theme);
+        const literal = `rgba(${color.r}, ${color.g}, ${color.b}, ${color.a})`;
+        expect(cssColorToHex(literal), `${name} in ${theme}`).not.toBeNull();
+      }
     }
   });
 });

@@ -57,16 +57,16 @@ export function PromptDialog({
             leaveTo="opacity-0 scale-95"
           >
             <Dialog.Panel className="w-full max-w-md rounded-(--aw-radius-xl) bg-surface-float shadow-float">
-              <div className="flex items-start gap-3 border-b border-border p-5 dark:border-border-dark">
-                <div className="shrink-0 rounded-full bg-primary/10 p-1 dark:bg-primary-light/10">
-                  <Icon className="h-5 w-5 text-primary dark:text-primary-light" />
+              <div className="flex items-start gap-3 border-b border-border p-5">
+                <div className="shrink-0 rounded-full bg-primary/10 p-1">
+                  <Icon className="h-5 w-5 text-primary" />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <Dialog.Title className="truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
+                  <Dialog.Title className="truncate text-body font-semibold text-text-primary">
                     {title}
                   </Dialog.Title>
                   {message && (
-                    <Dialog.Description className="mt-1 text-body text-text-secondary dark:text-text-secondary-dark">
+                    <Dialog.Description className="mt-1 text-body text-text-secondary">
                       {message}
                     </Dialog.Description>
                   )}
@@ -81,7 +81,7 @@ export function PromptDialog({
                   onChange={(e) => setValue(e.target.value)}
                   placeholder={placeholder}
                   aria-label={title}
-                  className="h-8 w-full rounded-xs border border-border bg-surface-raised px-2.5 text-body text-text-primary placeholder:text-text-muted transition-[border-color,outline] duration-chrome-fast ease-chrome focus:border-primary focus:outline-hidden focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:placeholder:text-text-muted-dark dark:focus:border-primary-light"
+                  className="h-8 w-full rounded-xs border border-border bg-surface-raised px-2.5 text-body text-text-primary placeholder:text-text-muted transition-[border-color,outline] duration-chrome-fast ease-chrome focus:border-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
                 />
 
                 <div className="flex justify-end gap-2 mt-4">

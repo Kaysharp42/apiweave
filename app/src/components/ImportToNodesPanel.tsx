@@ -110,7 +110,7 @@ export function FileUploadDropzone({
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
-      className="border border-dashed border-border dark:border-border-dark rounded-xs p-6 text-center cursor-pointer hover:border-primary dark:hover:border-primary-light hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors motion-reduce:transition-none"
+      className="border border-dashed border-border rounded-xs p-6 text-center cursor-pointer hover:border-primary hover:bg-surface-hover transition-colors motion-reduce:transition-none"
       onClick={openFilePicker}
     >
       <input
@@ -122,11 +122,11 @@ export function FileUploadDropzone({
         className="hidden"
       />
       <div>
-        <Upload className="w-12 h-12 mx-auto text-text-muted dark:text-text-muted-dark mb-2" />
-        <div className="text-body font-medium text-text-primary dark:text-text-primary-dark">
+        <Upload className="w-12 h-12 mx-auto text-text-muted mb-2" />
+        <div className="text-body font-medium text-text-primary">
           Click to upload or drag and drop
         </div>
-        <div className="text-xs text-text-secondary dark:text-text-secondary-dark">
+        <div className="text-xs text-text-secondary">
           {description}
         </div>
       </div>
@@ -149,14 +149,14 @@ export function PasteAreaField({
 }: PasteAreaFieldProps) {
   return (
     <div>
-      <label className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2">
+      <label className="block text-body font-medium text-text-primary mb-2">
         {label}
       </label>
       <TextArea
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full h-40 px-4 py-3 font-mono text-body bg-surface-raised dark:bg-surface-dark-raised rounded-xs"
+        className="w-full h-40 px-4 py-3 font-mono text-body bg-surface-raised rounded-xs"
       />
     </div>
   );
@@ -169,7 +169,7 @@ interface SanitizeCheckboxProps {
 
 export function SanitizeCheckbox({ checked, onChange }: SanitizeCheckboxProps) {
   return (
-    <label className="flex items-center gap-2 text-body text-text-primary dark:text-text-primary-dark">
+    <label className="flex items-center gap-2 text-body text-text-primary">
       <input
         type="checkbox"
         checked={checked}
@@ -603,7 +603,7 @@ export function ImportToNodesPanel({
         {/* OpenAPI Tab */}
         {activeTab === "openapi" && (
           <div className="space-y-4">
-            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-body text-primary dark:text-primary-light border border-primary/20 dark:border-primary/30">
+            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-body text-primary border border-primary/20 dark:border-primary/30">
               <Info size={18} className="shrink-0 mt-0.5" />
               <span>
                 Upload or paste an OpenAPI specification. Requests will be added
@@ -646,7 +646,7 @@ export function ImportToNodesPanel({
         {/* HAR Tab */}
         {activeTab === "har" && (
           <div className="space-y-4">
-            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-body text-primary dark:text-primary-light border border-primary/20 dark:border-primary/30">
+            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-body text-primary border border-primary/20 dark:border-primary/30">
               <Info size={18} className="shrink-0 mt-0.5" />
               <span>
                 Upload or paste a HAR (HTTP Archive) file. Requests will be
@@ -689,7 +689,7 @@ export function ImportToNodesPanel({
         {/* Curl Tab */}
         {activeTab === "curl" && (
           <div className="space-y-4">
-            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-body text-primary dark:text-primary-light border border-primary/20 dark:border-primary/30">
+            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-body text-primary border border-primary/20 dark:border-primary/30">
               <Info size={18} className="shrink-0 mt-0.5" />
               <span>
                 Paste one or more curl commands. They will be parsed and added
@@ -700,7 +700,7 @@ export function ImportToNodesPanel({
             <div>
               <label
                 htmlFor="import-to-nodes-curl-commands"
-                className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                className="block text-body font-medium text-text-primary mb-2"
               >
                 Curl Commands
               </label>
@@ -711,7 +711,7 @@ export function ImportToNodesPanel({
                 placeholder={
                   'Paste curl command(s) here. Example:\ncurl -X GET "https://api.example.com/users"\ncurl -X POST "https://api.example.com/users" -H "Content-Type: application/json" -d \'{"name": "John"}\'\n\nOr multiple commands separated by && or on separate lines'
                 }
-                className="w-full h-40 px-4 py-3 font-mono text-body bg-surface-raised dark:bg-surface-dark-raised rounded-xs"
+                className="w-full h-40 px-4 py-3 font-mono text-body bg-surface-raised rounded-xs"
               />
             </div>
 
@@ -730,7 +730,7 @@ export function ImportToNodesPanel({
         {/* WSDL Tab */}
         {activeTab === "wsdl" && (
           <div className="space-y-4">
-            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-body text-primary dark:text-primary-light border border-primary/20 dark:border-primary/30">
+            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-body text-primary border border-primary/20 dark:border-primary/30">
               <Info size={18} className="shrink-0 mt-0.5" />
               <span>
                 Paste a WSDL 1.1 document or choose a file. Each SOAP operation
@@ -748,7 +748,7 @@ export function ImportToNodesPanel({
               onFileInputChange={handleFileInputChange}
             />
             <div>
-              <label htmlFor="import-to-nodes-wsdl" className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2">
+              <label htmlFor="import-to-nodes-wsdl" className="block text-body font-medium text-text-primary mb-2">
                 WSDL
               </label>
               <TextArea
@@ -756,7 +756,7 @@ export function ImportToNodesPanel({
                 value={pastedText}
                 onChange={(e) => setPastedText(e.target.value)}
                 placeholder={'Paste a WSDL 1.1 document here, for example a <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" ...> block.'}
-                className="w-full h-40 px-4 py-3 font-mono text-body bg-surface-raised dark:bg-surface-dark-raised rounded-xs"
+                className="w-full h-40 px-4 py-3 font-mono text-body bg-surface-raised rounded-xs"
               />
             </div>
             <ImportActionButton disabled={isLoading || !pastedText.trim()} loading={isLoading} onClick={handleImport} />

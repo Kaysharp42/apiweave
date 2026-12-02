@@ -109,7 +109,7 @@ describe("GitAccountsMenu", () => {
     renderMenu();
 
     const trigger = await screen.findByRole("button", {
-      name: "Git accounts — this workspace uses octo-work on github.com",
+      name: "OW — Git accounts — this workspace uses octo-work on github.com",
     });
     expect(trigger).toHaveTextContent("OW");
     vi.unstubAllGlobals();

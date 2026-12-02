@@ -1,5 +1,9 @@
-import { describe, expect, test } from "vitest";
-import { JSON_EDITOR_THEME } from "./jsonEditorTheme";
+import { describe, expect, test, vi } from "vitest";
+import { isMac } from "./keyboardShortcuts";
+import {
+  JSON_EDITOR_THEME,
+  monacoDefaultFontSize,
+} from "./jsonEditorTheme";
 
 /**
  * Every colour in the tree theme is a live theme token. A `-dark` name would
@@ -61,8 +65,18 @@ describe("JSON_EDITOR_THEME", () => {
   test("uses the editor's type: mono at the editor size", () => {
     expect(JSON_EDITOR_THEME.styles.container).toMatchObject({
       fontFamily: "var(--font-mono)",
-      fontSize: "14px",
+      fontSize: isMac() ? "12px" : "14px",
     });
+  });
+
+  test("takes Monaco's macOS default font size on a Mac", () => {
+    vi.stubGlobal("navigator", { platform: "MacIntel" });
+    expect(monacoDefaultFontSize()).toBe("12px");
+    vi.unstubAllGlobals();
+
+    vi.stubGlobal("navigator", { platform: "Linux x86_64" });
+    expect(monacoDefaultFontSize()).toBe("14px");
+    vi.unstubAllGlobals();
   });
 
   test("keeps null plain and brackets at regular weight", () => {

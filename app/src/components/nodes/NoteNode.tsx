@@ -55,7 +55,7 @@ function NoteNode({ id, data, selected }: NodeProps<CanvasNode>) {
           <div className="border-b border-[color-mix(in_srgb,var(--aw-text-muted)_18%,transparent)]" />
         </div>
         <input
-          className="nodrag relative z-10 mb-1.5 w-full truncate border-0 bg-transparent p-0 font-display text-body font-bold tracking-[-0.01em] text-text-primary outline-hidden placeholder:font-normal placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-primary-dark"
+          className="nodrag relative z-10 mb-1.5 w-full truncate border-0 bg-transparent p-0 font-display text-body font-bold tracking-[-0.01em] text-text-primary placeholder:font-normal placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-primary-dark"
           value={title}
           onChange={(event) => updateNodeData(id, { label: event.target.value })}
           placeholder="Note"

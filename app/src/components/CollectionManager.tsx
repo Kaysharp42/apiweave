@@ -508,17 +508,17 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                 variant="ghost"
                 size="sm"
                 onClick={handleBackFromWorkflows}
-                className="flex items-center gap-1 text-text-secondary dark:text-text-secondary-dark hover:text-text-primary dark:hover:text-text-primary-dark"
+                className="flex items-center gap-1 text-text-secondary hover:text-text-primary"
               >
                 <ArrowLeft className="w-4 h-4" /> Back to projects
               </Button>
 
               <div>
-                <h3 className="text-body font-semibold text-text-secondary dark:text-text-secondary-dark mb-2">
+                <h3 className="text-body font-semibold text-text-secondary mb-2">
                   Execution Order (drag to reorder)
                 </h3>
                 {workflowOrder.length === 0 ? (
-                  <div className="text-center py-8 text-text-secondary dark:text-text-secondary-dark text-body">
+                  <div className="text-center py-8 text-text-secondary text-body">
                     No workflows in this project yet
                   </div>
                 ) : (
@@ -533,20 +533,20 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                         className={`flex items-center gap-2 p-3 border rounded-sm transition-all ${
                           draggedIndex === index
                             ? "border-primary bg-primary/5 opacity-50"
-                            : "border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised"
+                            : "border-border bg-surface-raised"
                         } ${!wo.enabled ? "opacity-60" : ""}`}
                       >
-                        <div className="cursor-grab active:cursor-grabbing text-text-muted dark:text-text-muted-dark">
+                        <div className="cursor-grab active:cursor-grabbing text-text-muted">
                           <GripVertical className="w-5 h-5" />
                         </div>
                         <div className="shrink-0 w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-semibold text-body">
                           {index + 1}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="font-medium text-text-primary dark:text-text-primary-dark truncate">
+                          <div className="font-medium text-text-primary truncate">
                             {wo.workflow?.name || wo.workflowId}
                           </div>
-                          <div className="text-xs text-text-secondary dark:text-text-secondary-dark">
+                          <div className="text-xs text-text-secondary">
                             {wo.workflow?.nodes?.length || 0} nodes
                           </div>
                         </div>
@@ -557,7 +557,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                           className={
                             wo.enabled
                               ? "text-status-success hover:bg-status-success/10"
-                              : "text-text-muted hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay"
+                              : "text-text-muted hover:bg-surface-hover"
                           }
                           tooltip={wo.enabled ? "Enabled" : "Disabled"}
                         >
@@ -601,7 +601,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
 
               {(availableWorkflows.length > 0 || selectedProject) && (
                 <div>
-                  <h3 className="text-body font-semibold text-text-secondary dark:text-text-secondary-dark mb-2">
+                  <h3 className="text-body font-semibold text-text-secondary mb-2">
                     Add More Workflows
                   </h3>
                   <Select
@@ -619,7 +619,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                 </div>
               )}
 
-              <div className="flex gap-2 justify-end pt-4 border-t border-border dark:border-border-dark">
+              <div className="flex gap-2 justify-end pt-4 border-t border-border">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -646,7 +646,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
               <div>
                 <label
                   htmlFor="project-name"
-                  className="block text-body font-medium text-text-secondary dark:text-text-secondary-dark mb-1"
+                  className="block text-body font-medium text-text-secondary mb-1"
                 >
                   Project Name *
                 </label>
@@ -656,14 +656,14 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                   value={formData.name}
                   onChange={(e) => updateFormData({ name: e.target.value })}
                   size="sm"
-                  className="w-full bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark"
+                  className="w-full bg-surface-raised text-text-primary"
                   placeholder="e.g., Staging Tests"
                 />
               </div>
               <div>
                 <label
                   htmlFor="project-description"
-                  className="block text-body font-medium text-text-secondary dark:text-text-secondary-dark mb-1"
+                  className="block text-body font-medium text-text-secondary mb-1"
                 >
                   Description
                 </label>
@@ -674,13 +674,13 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                     updateFormData({ description: e.target.value })
                   }
                   size="sm"
-                  className="w-full bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark resize-none"
+                  className="w-full bg-surface-raised text-text-primary resize-none"
                   placeholder="Optional description…"
                   rows={3}
                 />
               </div>
               <div>
-                <div className="block text-body font-medium text-text-secondary dark:text-text-secondary-dark mb-2">
+                <div className="block text-body font-medium text-text-secondary mb-2">
                   Project Color
                 </div>
                 <div className="flex gap-2 flex-wrap">
@@ -689,7 +689,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                       type="button"
                       key={color}
                       onClick={() => updateFormData({ color })}
-                      className={`w-8 h-8 rounded-full border-2 transition-all p-0 ${formData.color === color ? "border-text-primary dark:border-text-primary-dark scale-110" : "border-border dark:border-border-dark"}`}
+                      className={`w-8 h-8 rounded-full border-2 transition-all p-0 ${formData.color === color ? "border-text-primary scale-110" : "border-border"}`}
                       style={{ backgroundColor: color }}
                       title={color}
                       aria-label={`Select color ${color}`}
@@ -709,7 +709,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
           ) : (
             <div className="space-y-2">
               {visibleProjects.length === 0 ? (
-                <div className="text-center py-8 text-text-secondary dark:text-text-secondary-dark">
+                <div className="text-center py-8 text-text-secondary">
                   <p>No projects yet</p>
                   <p className="text-body mt-2">
                     Create one to organize your workflows
@@ -719,7 +719,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                 visibleProjects.map((project) => (
                   <div
                     key={getProjectId(project)}
-                    className="p-3 border border-border dark:border-border-dark rounded-sm hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors"
+                    className="p-3 border border-border rounded-sm hover:bg-surface-hover transition-colors"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -730,15 +730,15 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                           />
                         )}
                         <div className="min-w-0 flex-1">
-                          <div className="font-medium text-text-primary dark:text-text-primary-dark truncate">
+                          <div className="font-medium text-text-primary truncate">
                             {project.name}
                           </div>
                           {project.description && (
-                            <div className="text-xs text-text-secondary dark:text-text-secondary-dark truncate">
+                            <div className="text-xs text-text-secondary truncate">
                               {project.description}
                             </div>
                           )}
-                          <div className="text-xs text-text-secondary dark:text-text-secondary-dark mt-1">
+                          <div className="text-xs text-text-secondary mt-1">
                             {project.workflowCount} workflow
                             {project.workflowCount !== 1 ? "s" : ""}
                           </div>
@@ -791,7 +791,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                 ))
               )}
 
-              <div className="pt-4 border-t border-border dark:border-border-dark">
+              <div className="pt-4 border-t border-border">
                 <Button variant="primary" size="sm" onClick={handleCreate}>
                   <Plus className="w-4 h-4 mr-1" /> New Project
                 </Button>
@@ -815,10 +815,10 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
         open={showCreateWorkflowPrompt}
         onClose={() => setShowCreateWorkflowPrompt(false)}
         onSubmit={handleCreateNewWorkflowInProject}
-        title="New Workflow in Project"
+        title="New workflow in project"
         message="Enter a name for the new workflow. It will be created and added to this project."
         placeholder="My Workflow"
-        submitLabel="Create & Add"
+        submitLabel="Create & add"
       />
     </>
   );

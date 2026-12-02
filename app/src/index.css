@@ -413,6 +413,14 @@
   padding-right: calc(1rem + var(--aw-native-controls-inset));
 }
 
+/* A scroller on a `PageColumn fill` page that needs to clear the floating
+   status bar opts in by name. The page owns its scroll regions, so the column
+   cannot reach into every `.overflow-y-auto` — that also padded scrollers
+   which do not reach the window floor. */
+.aw-page-scroll {
+  padding-bottom: 4rem;
+}
+
 /* macOS draws its traffic lights inside the top-left of the hidden title bar
    (titleBarStyle: "hiddenInset"). The standalone TitleBar — the bar on routes
    outside the shell — steps clear of them, and so does the expanded sidebar

@@ -2,7 +2,7 @@
 
 > **Branch:** `Kaysharp42/UI-rework` (app). Website work happens in the private
 > `apiweave-cloud` repo, on a fresh branch off its `origin/main`.
-> **Last updated:** 2026-12-01, end of Phase 1b.
+> **Last updated:** 2026-12-01, end of Phase 4.
 > **Research reports:** [`docs/plans/ui-rework/`](ui-rework/) (index below).
 
 This is the handoff document. Everything needed to continue on another machine
@@ -72,8 +72,8 @@ Later decisions (answered by the owner on 2026-12-01):
 | 1b | Themes ×7 + pre-paint theme init | ✅ done |
 | 2 | Core primitives (~25 components) + 13px type scale | ✅ done |
 | 3 | Shell: 248/68 sidebar, no top bar, floating status bar, toasts, ASCII field | ✅ done (manual window testing on the three OSes outstanding) |
-| 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ⏭ **next** |
-| 5 | Node layer materials (owner: yes) | ☐ |
+| 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ✅ done (manual window testing still outstanding) |
+| 5 | Node layer materials (owner: yes) | ⏭ **next** |
 | W1–W3 | Website rework | ☐ |
 | V | Video + stills rework | ☐ (app Phases 2–3 are done, so it can start; the default theme stays `system`, so footage can pick either light or dark) |
 
@@ -120,6 +120,101 @@ Commits `5194b06a`, `1739794d` (ASCII field), `c0764dd0` (no top bar),
 - **Tutorial copy** (`constants/tutorials/*`) points at the sidebar footer and the canvas toolbar instead of "the header".
 - **Tests:** `SidebarFooter.test.tsx` (was `MainHeader.test.tsx`), `SidebarNav.test.tsx` (was `AppNavBar.test.tsx`), new `SidebarHead`, `SidebarDock`, `StatusBar`, `PageColumn`, `PageRouteFrame`, `AsciiField`, `asciiField`, `CanvasChrome` tests; `WindowChrome`, `MainLayout`, `DesktopSplit`, `NavigationStore`, `Toast`, `MainFooter` tests updated; new Playwright `e2e/sidebar-overlay.spec.ts`; `desktop-smoke`, `git-sync-*` and `node-modal` specs updated for the new aria names.
 
+### What Phase 4 changed
+
+Commits `3902b682` (primitives), `c8ee7959` (settings I), `552d5e74`
+(settings II), `a4885e6c` (environments and secrets), `fcf0a7c7` (version
+history), `dd09e859` + `ccb70460` (project), `c8199267` (node modal I),
+`266dd097` (node modal II), `6a6d2905` (right panel), `fc633363` (tutorials),
+`c2775390` (save states), `77932878` (run views), `c7004620` (footer and
+About), `166028f3` (sidebar settings), `95712ee2` (first fix batch),
+`c48aab61` + `e7230bb0` (review fix batches Y1/Y2), then the cleanup slice.
+The brief is [`07-phase4-pages.md`](ui-rework/07-phase4-pages.md).
+
+- **Shared primitives.** New `SettingRow`, `SwitchRow`, `RowList`/`ListRow`,
+  `KeyValueList`, `Notice`, `FigureStrip` and `ActionMenu`; `Card` gains
+  `description`, `flush`, `footer` and `headingLevel` (default 2), `Panel` gains
+  `header`, `PageColumn` gains `size` (wide 1160 / narrow 880), `PageTitle` gains
+  `meta` and the 600/−0.01em weight, `Input` gains `variant="bare"`.
+  `StatusBadge` loses its live-region role; `constants/runStatus.ts` is the one
+  Passed/Failed/Cancelled map. `ToggleSetting` is deleted. **`FormField` now
+  names its control:** `fieldControlContext` moves `id` and
+  `aria-describedby` off the wrapper onto the first `Input`/`TextArea`/
+  `Select`/`Toggle`, which gives ~200 fields a screen-reader name and fixes the
+  unnamed switches in the node modal (§1.3, §4.9).
+- **App settings.** One centred 880px column of `Card`s, rows inside
+  (`Card flush` + `divide-y`), per-section `width` deleted. The section title
+  is "MCP server" (swept through four tests), and **Settings › About** is new
+  (`AboutContent` split out of `AboutDialog`, `AboutSettingsPanel`). The update
+  policy is a `Segmented` with the selected option's description; the browser
+  and environment pickers are `ButtonSelect`s. Network keeps its explicit Save
+  (main validates the certificate files). Load failures are `Notice`s with
+  `aria-busy` on the card, never a skeleton.
+- **Environments and Secrets.** One collapsible `Card flush` per workspace with
+  `ListRow` rows, a details card on the right built from `KeyValueList`, and
+  the new delete-environment `ConfirmDialog`. The Secrets `<table>`, its Scope
+  column and the two scope badges are gone (`ScopeBadge`,
+  `EnvironmentScopeBadge` deleted). Rows are visible on focus, not hover-only.
+- **Version history.** Narrow column, the inner duplicate `Panel` removed;
+  Track / Sync / Remote / Stop tracking are cards, remote details a
+  `KeyValueList`, notices `Notice`. `MergeCompare`'s editor sits on the field
+  well over the dialog float.
+- **Project.** `useProjectRun` holds the run state and `ProjectRunPanel` became
+  `ProjectRunCards` (Latest run + Run history). Run project and the environment
+  picker moved into the title row; the latest run is a `FigureStrip` plus
+  `ListRow`s; exports and "Assign existing…" are `ActionMenu`s; the hand-rolled
+  dropdown and its `inset-0` catcher are gone. The colour tile's invalid
+  `"var(--aw-primary)" + "20"` fallback is fixed. The page gets a unit test.
+- **Node modal.** Opaque request bar (no backdrop blur), the node name as a
+  bare `Input`, every boolean a `SwitchRow`, previews and bodies in wells,
+  dashed placeholders as `EmptyState`, `KeyValueList` in
+  `BrowserOutputPanel`, status-code badges coloured by class. The JSON tree is
+  `JSON_EDITOR_THEME`, a constant of `var(--aw-*)` roles in all seven themes
+  (`useJsonEditorDarkTheme` deleted). Controls a `FormField` cannot name pass
+  their own labels (WCAG 2.5.3 fixes, form-data rows named per row). Monaco:
+  language features trimmed to JSON/JavaScript/GraphQL **plus XML for SOAP**,
+  the overview-ruler cursor is off on every editor, the caret is the accent
+  again, the theme observer is disposed on HMR, and the JSON tree takes
+  Monaco's own default font size (12px macOS / 14px elsewhere).
+- **Right panel.** One 48px header row (`PanelTabs` text-only, so three tabs fit
+  at 280px), the empty-title `Panel` header gone; the Settings tab's search box
+  and hand-rolled project dropdown become one `SettingRow` + `ButtonSelect`
+  (with a loading state and a feedback path); Variables and Functions swept
+  onto wells and `Badge secondary`; `SearchInput` replaces the raw search field.
+- **Tutorials.** 320px library at ≥1024px, 72ch reading measure, title weight
+  fixed, "Back to workspace" in the drag row, "All lessons" only. A fill page's
+  status-bar clearance is now an opt-in `aw-page-scroll` class instead of
+  `PageColumn` padding every nested scroller.
+- **Run views.** `HistoryModal` is a `ListRow` list with one `ActionMenu` per
+  run ("Export JUnit XML", "Export HTML report", "Delete run…") and shared
+  status labels; `RunTimelinePanel` shows node names (`nodeLabels` memo in
+  `WorkflowCanvas`), a `FigureStrip`, amber running bars and `aria-pressed`
+  rows; `LoadRunDialog` swept.
+- **Shell and long tail.** Footer strip removed; version/About live in the
+  sidebar footer (expanded and rail) and Settings › About. Status bar reports
+  "Saving…" / "Save failed" (display-only). The sidebar settings list marks
+  `aria-current="page"`. **Ctrl+B is a shell shortcut** (`useSidebarShortcut`),
+  so it opens the overlay on Settings pages too, where the canvas's shortcuts
+  stand down. `ButtonSelect` no longer dims while loading; the keyboard focus
+  ring is no longer cancelled by `outline-hidden` on the prompt field, palette
+  row and note title; derived copy is sentence case.
+- **Sweep.** `dark:` utilities in `app/src` went from 1,567 at the start of
+  Phase 4 (1,916 before the rework) to 809, by
+  touching files, never a codemod; what remains is in files Phase 4 did not
+  own — the node canvas (Phase 5), the agent dock and the legacy import modals
+  — plus a few genuine alpha steps. `DetailField`, `DetailsPanel`,
+  `ErrorBanner`, `useDarkMode` and `timelineBadgeStatus` (no production caller)
+  are deleted.
+- **Tests:** a case per new primitive in `molecules.test.tsx`; new
+  `WorkspaceProjectPage`, `WorkflowSettingsPanel` and
+  `RunTimelinePanel` tests; `jsonEditorTheme`, `useSidebarShortcut`,
+  `monacoTheme` token-parse and `float-hover` guard tests; the FormField rename
+  swept through every suite; e2e `sidebar-overlay` (Ctrl+B on Settings),
+  `node-modal`, `settings-pages`, `git-sync-*`, `accessibility`, `tutorial`,
+  `canvas-undo` and `desktop-smoke`. Verified: `npm test`,
+  `npm run typecheck`, `npm run lint`, `npm run build:app` (all green), and the
+  full Playwright suite.
+
 ## 5. Invariants & hazards (do not break)
 
 Full evidence with `file:line`: [`06-core-feature-impact.md`](ui-rework/06-core-feature-impact.md) §2.
@@ -135,7 +230,7 @@ Full evidence with `file:line`: [`06-core-feature-impact.md`](ui-rework/06-core-
 9. **The window has no title bar; every top row is the drag region.** Since Phase 3 the sidebar head and each main-column route's first row carry `dragStyle` (`utils/windowDragStyles.ts`), with every control inside `noDragStyle`. A new route or top-row strip must do the same, be `--aw-top-row` tall (`.aw-top-row`), and reserve the native controls with `.aw-drag-row*`. `--aw-top-row` (36px) and `NATIVE_CONTROLS_HEIGHT` (`window_chrome.ts`) must stay equal; macOS `trafficLightPosition` must stay inside the 68px rail.
 10. **`minWidth: 800`** (`electron/main.ts`) vs a 248px sidebar: the sidebar auto-rails below 1024px (`useSidebarChrome.ts`) without writing the user's preference.
 11. **Keyboard shortcuts go through the one registry**; new components don't add raw listeners.
-12. **`.dark` stays on for every non-light theme** — 1,916 `dark:` utilities, sonner and `applyChrome` key off it.
+12. **`.dark` stays on for every non-light theme** — 809 `dark:` utilities, sonner and `applyChrome` key off it.
 13. **Guard tests parse `base.css` structure** (`themeTokens.ts` slices at `.dark,`). Keep the `:root, [data-theme="apiweave"]` / `.dark, [data-theme="apiweave-dark"]` layout.
 
 ## 6. Remaining phases
@@ -185,20 +280,20 @@ Deviations from the spec, all deliberate:
 
 Fixed at the end of Phase 3: `useAutoSave` marks a tab dirty on any edit whatever the autosave setting (it used to return before `markDirty` when autosave was off, so the status bar said "Saved" over unsaved work). Autosave off now only skips the debounced write; re-hydration bumps `hydrationVersion` into `resetSnapshotKey` so it is never an edit. Turning autosave back on lets the existing debounce write edits made while it was off.
 
-Open follow-ups (from the Phase 3 reviews; none blocks Phase 1b):
+Open follow-ups (from the Phase 3 reviews; none blocks Phase 5):
 
-- [ ] **Sidebar resize is lost.** The old list pane had a 280–480px sash; the spec fixes the sidebar at 248px. Decide whether to bring a resizable width back.
+- [x] **Sidebar resize is lost.** Decided (owner, 2026-12-01): the sidebar stays fixed at 248px / 68px. No resize handle comes back.
+- [x] **No "Saving…" / "Save failed" state** in the status bar. Done in slice S: `TabStore.setSaveState` + `trackSaveState` around `saveWorkflow`, display-only; failed > saving > dirty > saved.
+- [x] **The footer is near-empty.** Done in slice K: the footer strip is gone; version/About moved into the sidebar footer and Settings › About.
+- [x] **The tutorial library's column is narrow.** Done in slice I: 320px library at ≥1024px, 72ch lesson measure.
 - [ ] **The sidebar body unmounts on collapse.** `Sidebar` itself stays mounted, but everything under `!collapsed` (`SidebarHeader`, the lists, `AgentsManager`) unmounts, so scroll position and those components' own state are lost on every collapse/expand and overlay open.
-- [ ] **No "Saving…" / "Save failed" state** in the status bar: it shows only `isDirty`. Needs a save-status source; the bar must stay display-only.
-- [ ] **The footer is near-empty**: `MainFooter` now holds only the version button. Fold it into the sidebar footer or give it a reason to exist.
-- [ ] **The tutorial library's column is narrow** inside the 1160px page column.
 - [ ] **The tutorial companion can cover the status bar and run-follow pill** at narrow widths.
 - [ ] **Toasts can cover the run-follow pill** (the offsets clear the bar only, by design; see `ToastOffsets`).
 - [ ] **`ContextMenu` Escape returns focus to `<body>`** instead of the row that opened it.
 - [ ] **A Ctrl+B-opened overlay has no focus-return target**: no control opened it, so closing it has nowhere deliberate to send focus.
-- [ ] **Drag regions inside scroll containers** (page rows, tutorial heads) to verify on real Windows/macOS/Linux builds alongside the manual test above.
+- [ ] **Manual window testing on real operating systems.** Dragging, double-click maximise and snap layouts (Windows 11 hover on maximise), the traffic lights and native-controls insets, and drag regions inside scroll containers (page rows, tutorial heads) have only run under unit and Playwright tests. Check on real Windows, macOS and Linux builds before release.
 - [ ] **ASCII field:** sweep travel/direction and sizing from the host's width are author choices; confirm with the owner. `AsciiField.tsx` hard-codes the font family string (`"JetBrains Mono", ui-monospace, monospace`) instead of reading the mono token.
-- [ ] **Dead tokens:** `--aw-header-height` (48px) in `base.css` has no reader since `MainHeader` went; `--aw-nav-collapsed` / `--aw-nav-expanded` mirror `SidebarWidths` but nothing reads them. Remove, or make the sidebar read them. The old list pane's widths are dead too: `--aw-sidebar-width` (`base.css`), `--width-sidebar-default` and `--max-width-sidebar` (`index.css`).
+- [ ] **Dead tokens:** `--aw-header-height` (48px) in `base.css` has no reader since `MainHeader` went; `--aw-nav-collapsed` / `--aw-nav-expanded` mirror `SidebarWidths` but nothing reads them. Remove, or make the sidebar read them. The old list pane's widths are dead too: `--aw-sidebar-width` (`base.css`), `--width-sidebar-default` and `--max-width-sidebar` (`index.css`). (Slice K removed `--aw-footer-height` and `--height-footer`; the rest remain.)
 
 ### Phase 1b — themes ×7 + pre-paint ✅
 
@@ -210,13 +305,89 @@ Done in `e16f9780`, `405af8d8` and `3cfa0a65`. Default stays `system` (owner, §
 - [x] Pre-paint: an inline classic script in `app/index.html`, its sha256 in the CSP (`electron/web_security.ts`, no `unsafe-inline`); a test recomputes the hash and checks the script lists every theme id. `window_chrome.ts` mirrors each theme's ground, panel and ink (tied to `base.css` by a test); main stores the last resolved theme (`window.theme` in `app_settings`) and opens the next window in it.
 - [x] `themeTokens.ts` resolves each theme's cascade; contrast, node-layer and status-hue sweeps run over every theme; a guard keeps floats above panels in every dark-family theme.
 
-Left for Phase 4: Monaco editors use stock `vs-dark` in every dark-family theme (neutral grey blocks in Catppuccin/OLED) — build an editor theme from the tokens (`HTTPRequestConfigPanel.tsx`, `MergeCompare.tsx`, `GraphqlBodyEditor.tsx`, …). Inside a float, `hover:bg-surface-overlay` (e.g. `SearchInput.tsx`) no longer shows, since float = overlay in every dark-family theme — use `bg-surface-hover`. With `system`, an OS light/dark flip while the app is closed shows the old window colour until the renderer's first chrome update.
+Left for Phase 4, now done: Monaco editors use the token-built theme in every
+dark-family theme (`utils/monacoTheme.ts`, applied in `config/monaco.ts`; the
+caret is the accent and the overview-ruler cursor is off). Inside a float,
+`hover:bg-surface-overlay` no longer shows, since float = overlay in every
+dark-family theme — those steps are `bg-surface-hover` now, guarded by
+`styles/__tests__/float-hover.test.tsx`. Still open: with `system`, an OS
+light/dark flip while the app is closed shows the old window colour until the
+renderer's first chrome update.
 
-### Phase 4 — pages + long tail
+### Phase 4 — pages + long tail ✅
 
-- [ ] Settings pages → OpenMouse settings layout (cards with switch rows).
-- [ ] Node modal / inspector panels → cards; run history and run views.
-- [ ] Sweep redundant `dark:` utilities (1,916) and ad-hoc `rounded*` (401) file by file as touched — no big-bang codemod.
+Done in the commits listed under "What Phase 4 changed" in §4; the brief is
+[`07-phase4-pages.md`](ui-rework/07-phase4-pages.md). Every slice landed:
+
+- [x] Wait: shell bug fixes (`2642cf21`) and Monaco theming (`adbdfede`) committed.
+- [x] Slice 0: primitives (`SettingRow`, `SwitchRow`, `RowList`/`ListRow`,
+      `KeyValueList`, `Notice`, `FigureStrip`, `ActionMenu`), `FormField`
+      labels its control, `ToggleSetting` → `SwitchRow`, `StatusBadge` role,
+      shared run status, `Card`/`Panel`/`PageColumn`/`PageTitle`/`Input`.
+- [x] A: Canvas, Background, Browser, Updates, Network settings; "MCP server".
+- [x] B: MCP, Agents, Git accounts settings.
+- [x] C: Environments + Secrets (delete confirm; Scope column and scope badges gone).
+- [x] D: Version history.
+- [x] E: Project page + run cards (`useProjectRun`).
+- [x] G: Node modal shell, non-Monaco panels, output panels, JSON tree theme.
+- [x] G2: Monaco-bearing node-modal panels (on the landed Monaco theme).
+- [x] H: Right panel.
+- [x] I: Tutorials (closes the "narrow library column" follow-up).
+- [x] S: Status bar "Saving…" / "Save failed"; running is amber.
+- [x] F: Run history + timeline (node names) + load run (after S).
+- [x] K: Footer strip removed; version/About in the sidebar footer and Settings › About (after A).
+- [x] J: Sidebar settings active state (after A and K).
+- [x] Z: Delete `DetailField`/`DetailsPanel`/`ErrorBanner`; docs; review
+      leftovers (float hover steps, Monaco HMR + XML + ruler cursor, the
+      `dark:`-free focus rings, `ButtonSelect` loading, Ctrl+B on Settings,
+      dead `useDarkMode`/`timelineBadgeStatus`, the copy sweep).
+
+Deliberate deviations (author decisions, to confirm with the owner):
+
+- **`JsonrpcBodyEditor`'s two booleans stay `SwitchRow bare`.** They sit inside
+  the padded **Request body** card, not a `Card flush`; a non-bare row would add
+  a second 16px inset and hover as an inner band. They keep their own
+  `aria-label`s, so the accessible name is unchanged.
+- **The `dark:` sweep is file-by-file, not exhaustive.** 1,567 → 809 in Phase 4 (1,916 before the rework). What
+  remains lives in files Phase 4 did not own (the node canvas, which Phase 5
+  restyles; the agent dock; the legacy OpenAPI/HAR/Postman/Curl import modals;
+  a few shell pieces) or is an alpha step that really differs (`bg-primary/5
+  dark:bg-primary/10`, `border-primary/20 dark:border-primary/30`). No codemod.
+- **A note on `--aw-primary-light`:** it still exists and still equals
+  `--aw-primary` in all seven themes; the sweep removed the duplicate
+  utilities, not the token (invariant 1 forbids renaming or deleting it).
+
+Open follow-ups after Phase 4:
+
+- [ ] **Manual window testing on real operating systems.** Dragging,
+      double-click maximise, snap layouts (Windows 11 hover on maximise),
+      traffic-light placement and drag regions inside scroll containers have
+      only run under unit/Playwright tests. Check real Windows, macOS and Linux
+      builds. Carried from Phase 3.
+- [ ] **The sidebar body unmounts on collapse** (scroll position and component
+      state lost on every collapse/expand and overlay open).
+- [ ] **The tutorial companion can cover the status bar and run-follow pill**
+      at narrow widths; **toasts can cover the run-follow pill** (by design of
+      the offsets).
+- [ ] **`ContextMenu` Escape returns focus to `<body>`**, and a Ctrl+B-opened
+      overlay has no focus-return target.
+- [ ] **With `system`, an OS light/dark flip while the app is closed** shows
+      the old window colour until the renderer's first chrome update.
+- [ ] **Dead tokens and the ASCII field's hard-coded mono stack** (see the
+      Phase 3 list).
+- [ ] **The remaining 809 `dark:` utilities.** Most sit in the node canvas
+      (`nodes/*`, `atoms/flow/*` — Phase 5), the legacy import/export modals
+      (`OpenAPIImport`, `HARImport`, `PostmanImportPanel`, `CurlImport`,
+      `WorkflowExportImport`, `CollectionExportImport`), `WorkflowJsonEditor`,
+      the agent surfaces (`AgentDock`, `AgentsManager`, `AgentLaunchMenu`),
+      `TutorialCompanion`, `OrgWorkspaceSwitcher` and a few shell pieces.
+      Sweep each file when it is next touched; Phase 5 owns the node ones.
+- [ ] **Revisit later (owner, brief §10.3):** an "Appearance" settings
+      section (theme out of Canvas, which renames a route), a theme gallery, a
+      docked run inspector, and whether the right panel's Settings tab should
+      exist once workflow-level settings have a home.
+- [ ] **`ScrollableNodeTextArea` draws no focus ring** (unconditional
+      `outline-hidden`); fix with the Phase 5 node restyle.
 
 ### Phase 5 — node layer (owner decided: yes)
 
