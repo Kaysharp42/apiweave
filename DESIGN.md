@@ -502,8 +502,13 @@ Governed by §7. Component-level form:
   `--aw-group-wash` — 5% in light and the neutral dark, 2% in OLED and the
   three Catppuccin themes, whose raised slab sits only a short step above the
   sunken ground. The frame's interior always stays below the slab, so a member
-  node reads as a filled plate rather than an outline. The tint itself is
-  carried by the border and the dot, not by the wash alone.
+  node reads as a filled plate rather than an outline. A tint is carried by the
+  dashed border and the dot: the border paints `--aw-group-border-mix` of the
+  tint (45% in light, dark and mono; 75% in OLED and Catppuccin, where the 2%
+  wash leaves it the only tint on the frame). A selected frame's border adds
+  35 points, up to the full tint: 80% or 100%. The Catppuccin violet tint is the
+  theme's mauve (`--aw-group-tint-violet`), because its branch-edge lavender
+  reads as the info blue once it is only a dashed edge.
 - **Notes share one text edge:** the note's glyph is a 32px gutter; its title
   and body start on the same line. The body grows with its content and shows no
   native resize grip.

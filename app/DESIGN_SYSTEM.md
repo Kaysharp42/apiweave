@@ -206,6 +206,8 @@ Node-layer only (see DESIGN.md §7):
 var(--aw-node-text-muted)     /* muted node content — 4.83:1, unlike --aw-text-muted */
 var(--aw-node-wash)           /* state body wash — 6% in light, 0% in dark */
 var(--aw-group-wash)          /* frame tint wash — 5% light/dark, 2% OLED + Catppuccin */
+var(--aw-group-border-mix)    /* frame dashed-border tint — 45% light/dark/mono, 75% OLED + Catppuccin; selected +35, max 100% */
+var(--aw-group-tint-violet)   /* violet frame tint — branch edge, Catppuccin mauve */
 var(--aw-radius-node)         /* 14px — the node slab */
 var(--aw-shadow-node-raised)  /* lit edge: ring + 1–2px contact shadow, no drop */
 var(--aw-edge-idle)           /* idle edge stroke — 3:1 on the canvas ground */

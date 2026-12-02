@@ -886,10 +886,13 @@ div.sash::before {
 .aw-group {
   position: absolute;
   inset: 0;
-  border: 1.5px dashed color-mix(in srgb, var(--aw-group-tint) 45%, transparent);
+  border: 1.5px dashed
+    color-mix(in srgb, var(--aw-group-tint) var(--aw-group-border-mix, 45%), transparent);
   border-radius: var(--aw-radius-node);
   /* Per-theme: a 5% tint stays inside the sunken ground in light and the
-     neutral dark, but would lift it to the slab in OLED and Catppuccin (N1). */
+     neutral dark, but would lift it to the slab in OLED and Catppuccin (N1).
+     The border mix is per-theme for the same reason: once the wash drops to
+     2%, the dashed edge is the only place the tint still reads. */
   background: color-mix(
     in srgb,
     var(--aw-group-tint) var(--aw-group-wash, 5%),
@@ -897,8 +900,15 @@ div.sash::before {
   );
 }
 
+/* Selection keeps a fixed step above the resting border: 80% where the rest is
+   45%, the full tint where it is 75%. A flat 80% sat 5 points over OLED's and
+   Catppuccin's resting edge, leaving only the resize handles to show it. */
 .aw-group[data-selected="true"] {
-  border-color: color-mix(in srgb, var(--aw-group-tint) 80%, transparent);
+  border-color: color-mix(
+    in srgb,
+    var(--aw-group-tint) min(100%, calc(var(--aw-group-border-mix, 45%) + 35%)),
+    transparent
+  );
 }
 
 /* The bar rides on the top edge, outside the box, so the frame's own area

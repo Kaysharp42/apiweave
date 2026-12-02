@@ -209,6 +209,16 @@
      matrix can keep one class string for both themes. */
   --aw-node-wash: 6%;
 
+  /* Frame border: how much of the user's tint paints the dashed edge. Light,
+     dark and mono keep the original 45%; OLED and the Catppuccin themes raise
+     it because their 2% wash leaves the tint almost entirely to this edge. */
+  --aw-group-border-mix: 45%;
+
+  /* The violet frame tint. It follows the branch edge everywhere except the
+     Catppuccin themes, where that token is a lavender that reads as the info
+     blue once it is the only tint on a dashed edge; those use their mauve. */
+  --aw-group-tint-violet: var(--aw-branch-edge);
+
   /* Frame wash: how much of the user's frame tint tints its interior. A
      dark-family canvas has only a step between the sunken ground and the
      raised slab, so a 5% tint can lift the ground to the slab's own value and
@@ -473,8 +483,10 @@
 
   /* The canvas is true black and the slab #090909: a 5% tint wash lightened
      the frame's interior past the slab. 2% keeps the tint (the border carries
-     the colour) while leaving the slab above its own frame's ground. */
+     the colour) while leaving the slab above its own frame's ground. The edge
+     takes over the tint at a stronger mix than the default 45%. */
   --aw-group-wash: 2%;
+  --aw-group-border-mix: 75%;
 }
 
 /* Mono: the same neutral ink throughout, accent #f1f1f3. Selection ink
@@ -573,8 +585,10 @@
 
   /* Mantle is one short step above crust, so a 5% tint over crust reached the
      slab's own value. 2% keeps the frame's tint without flattening its
-     members (N1). */
+     members (N1); the edge carries the tint at 75%. */
   --aw-group-wash: 2%;
+  --aw-group-border-mix: 75%;
+  --aw-group-tint-violet: #ca9ee6;
 }
 
 /* Catppuccin Macchiato. Accent lifted #c6a0f6 → #cdacf7 (+2.6%); error lifted
@@ -624,8 +638,11 @@
   --aw-branch-edge: #b7bdf8;
   --aw-branch-label: #d9dcfa;
 
-  /* See Frappé: 5% reached the slab, 2% keeps the gap (N1). */
+  /* See Frappé: 5% reached the slab, 2% keeps the gap (N1); the edge carries
+     the tint at 75%. */
   --aw-group-wash: 2%;
+  --aw-group-border-mix: 75%;
+  --aw-group-tint-violet: #c6a0f6;
 }
 
 /* Catppuccin Mocha. Every spec value passes as written; the accent stays
@@ -673,8 +690,11 @@
   --aw-branch-edge: #b4befe;
   --aw-branch-label: #d9d6f8;
 
-  /* See Frappé: 5% reached the slab, 2% keeps the gap (N1). */
+  /* See Frappé: 5% reached the slab, 2% keeps the gap (N1); the edge carries
+     the tint at 75%. */
   --aw-group-wash: 2%;
+  --aw-group-border-mix: 75%;
+  --aw-group-tint-violet: #cba6f7;
 }
 
 /* Every interface theme keeps `data-theme="apiweave-dark"`, so daisyUI's own
