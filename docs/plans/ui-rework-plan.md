@@ -564,6 +564,13 @@ Open follow-ups after Phase 4:
       brings the whole plate into view when a row at the list's edge is
       tabbed to. All four edges show in every theme and state. Pinned in
       `e2e/sidebar-row-actions.spec.ts`. L9.
+- [x] **L10: running prose quotes an option name.** The Merge tips and the
+      delay-and-merge lesson read “Wait for all”, “Wait for any” and “First
+      completes” in typographic quotes, matching the app's house style
+      (`“Notify me” stays the default`), as do the lessons' “Conditional” and
+      the HTTP lesson's auth types, and the Conditions card's empty state and
+      tooltip; option names listed inside a sentence are quoted too. Headings
+      and the options' own labels are unchanged. L10.
 - [ ] **Revisit later (owner, brief §10.3):** an "Appearance" settings
       section (theme out of Canvas, which renames a route), a theme gallery, a
       docked run inspector, and whether the right panel's Settings tab should

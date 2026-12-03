@@ -50,10 +50,10 @@ const FilterCardIcon = createCardIcon(Filter);
 const InfoCardIcon = createCardIcon(Info);
 
 const STRATEGY_TIPS: Record<NodeModalMergeStrategy, string> = {
-  all: "Tip: Use Wait for all when downstream nodes need every branch result.",
-  any: "Tip: Use Wait for any for fastest-success fallback flows.",
+  all: "Tip: Use “Wait for all” when downstream nodes need every branch result.",
+  any: "Tip: Use “Wait for any” for fastest-success fallback flows.",
   first:
-    "Tip: First completes is useful when branch order is less important than response speed.",
+    "Tip: “First completes” is useful when branch order is less important than response speed.",
   conditional:
     "Tip: Conditional merge evaluates branch fields before allowing the workflow to continue.",
 };
@@ -204,7 +204,7 @@ export function MergeConfigPanel({
   const renderConditionsDisabled = () => (
     <Card title="Conditions" icon={FilterCardIcon} flush headingLevel={3}>
       <Tooltip
-        content="Conditions only apply to Conditional strategy"
+        content="Conditions only apply to the “Conditional” strategy"
         placement="top"
       >
         <EmptyState
@@ -212,7 +212,7 @@ export function MergeConfigPanel({
             <Filter className="h-8 w-8 text-text-muted" strokeWidth={1.5} />
           }
           title="Conditions are available for Conditional strategy"
-          description="Switch the merge strategy to Conditional to add branch rules."
+          description="Switch the merge strategy to “Conditional” to add branch rules."
           className="py-6"
         />
       </Tooltip>

@@ -268,14 +268,14 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Bring branches together with a Merge",
           instruction:
-            "Drag a Merge node from Control flow and connect each branch's output into it. On the Strategy tab, choose one of Wait for all, Wait for any, First completes or Conditional.",
+            "Drag a Merge node from Control flow and connect each branch's output into it. On the Strategy tab, choose one of “Wait for all”, “Wait for any”, “First completes” or “Conditional”.",
           detail:
-            "Wait for all needs every branch; Wait for any continues after the first successful branch; First completes uses the first branch result.",
+            "“Wait for all” needs every branch; “Wait for any” continues after the first successful branch; “First completes” uses the first branch result.",
         },
         {
           title: "Configure a conditional merge",
           instruction:
-            "Choose Conditional, then on the Conditions tab add rules with Branch index, Field path, Operator and Value. Set Evaluate with to AND or OR.",
+            "Choose “Conditional”, then on the Conditions tab add rules with Branch index, Field path, Operator and Value. Under Evaluate with, choose AND or OR.",
           detail:
             "Each condition is checked against that branch's result, for example branch 0, response.statusCode, equals, 200.",
         },
@@ -301,7 +301,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "A merge never continues",
           instruction:
-            "Under Wait for all, one branch has not completed or has failed. Check the run timeline for the branch that stalled.",
+            "Under “Wait for all”, one branch has not completed or has failed. Check the run timeline for the branch that stalled.",
         },
         {
           title: "prev.* after a merge is empty",
