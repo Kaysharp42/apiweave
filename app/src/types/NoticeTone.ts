@@ -1,1 +1,1 @@
-export type NoticeTone = "error" | "warning" | "info";
+export type NoticeTone = "error" | "warning" | "info" | "success";

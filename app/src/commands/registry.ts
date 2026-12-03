@@ -9,27 +9,27 @@ import type {
 const nodeCommands: readonly CanvasNodeTemplate[] = [
   {
     type: "http-request",
-    label: "GET Request",
+    label: "GET request",
     config: { method: "GET" },
   },
   {
     type: "http-request",
-    label: "POST Request",
+    label: "POST request",
     config: { method: "POST" },
   },
   {
     type: "http-request",
-    label: "PUT Request",
+    label: "PUT request",
     config: { method: "PUT" },
   },
   {
     type: "http-request",
-    label: "DELETE Request",
+    label: "DELETE request",
     config: { method: "DELETE" },
   },
   {
     type: "http-request",
-    label: "PATCH Request",
+    label: "PATCH request",
     config: { method: "PATCH" },
   },
   { type: "sse", label: "SSE Stream", config: { maxEvents: 1, timeout: 30 } },

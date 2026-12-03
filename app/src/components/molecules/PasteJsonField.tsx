@@ -17,21 +17,14 @@ export function PasteJsonField({
   };
 
   return (
-    <div>
-      <label
-        htmlFor={id}
-        className="block text-body font-medium mb-2 text-text-primary dark:text-text-primary-dark"
-      >
-        {label}
-      </label>
-      <TextArea
-        id={id}
-        value={value}
-        onChange={handleChange}
-        placeholder={placeholder}
-        rows={rows}
-        className={className}
-      />
-    </div>
+    <TextArea
+      id={id}
+      label={label}
+      value={value}
+      onChange={handleChange}
+      placeholder={placeholder}
+      rows={rows}
+      className={className}
+    />
   );
 }

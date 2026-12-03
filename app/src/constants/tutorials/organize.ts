@@ -44,7 +44,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Drag a preset onto a canvas",
           instruction:
-            "Open the Add nodes panel and expand Saved Presets. Drag a preset onto the canvas; it creates a normal node carrying the preset's configuration and name.",
+            "Open the Add nodes panel and expand Saved presets. Drag a preset onto the canvas; it creates a normal node carrying the preset's configuration and name.",
           detail:
             "Presets are ordered by name and labelled with their node type; HTTP presets also show a method badge.",
         },
@@ -79,10 +79,10 @@ export const organizeChapter: TutorialChapter = {
         code: "Preset                SQLite, with your workflows   survives restart   whole workspace\nSwagger-imported group  React state in the window     session only       current window\nCopy/paste a node       sessionStorage                session only       current session",
       },
       expectedResult:
-        "The preset appears immediately under Saved Presets in the Add nodes panel and drags into any workflow in the workspace.",
+        "The preset appears immediately under Saved presets in the Add nodes panel and drags into any workflow in the workspace.",
       troubleshooting: [
         {
-          title: "The Saved Presets section is missing",
+          title: "The Saved presets section is missing",
           instruction:
             "The workspace has no presets yet, or the canvas has not resolved a workspace. Save one preset to make the section appear.",
         },
@@ -128,7 +128,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Create a project",
           instruction:
-            "Switch the sidebar to Projects, then click New project (or Create Project in the empty state). Fill in a name, optional description and a colour tag, then save.",
+            "Switch the sidebar to Projects, then click New project (or Create project in the empty state). Fill in a name, optional description and a colour tag, then save.",
         },
         {
           title: "Attach workflows from the workflow side",
@@ -350,7 +350,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Import from a file instead",
           instruction:
-            "Open the Import panel from the canvas toolbar, choose OpenAPI, upload a .json or .yaml spec, click Preview, optionally pick a server URL, filter by tags or enable Sanitize sensitive headers, then click Add to Nodes.",
+            "Open the Import panel from the canvas toolbar, choose OpenAPI, upload a .json or .yaml spec, click Preview, optionally pick a server URL, filter by tags or enable Sanitize sensitive headers, then click Add to nodes.",
           detail:
             "A file-imported group is local to the workflow, does not depend on an environment, does not refresh, and never produces Check the API warnings.",
         },
@@ -436,7 +436,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Add to nodes",
           instruction:
-            "Click Add to Nodes. The parsed requests are saved into a group in the Add nodes panel; open it and drag the ones you want onto the canvas, where they behave like any other HTTP Request node.",
+            "Click Add to nodes. The parsed requests are saved into a group in the Add nodes panel; open it and drag the ones you want onto the canvas, where they behave like any other HTTP Request node.",
         },
         {
           title: "Scrub captured credentials",

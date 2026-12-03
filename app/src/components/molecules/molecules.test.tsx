@@ -1369,6 +1369,23 @@ describe("Notice", () => {
     expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
+  it("announces a success only when it answers an action", () => {
+    const { rerender } = render(
+      <Notice tone="success" title="Import successful">
+        Two workflows imported.
+      </Notice>,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    rerender(
+      <Notice tone="success" title="Import successful" live>
+        Two workflows imported.
+      </Notice>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Import successful");
+  });
+
   it("dismisses from its close button", async () => {
     const onDismiss = vi.fn();
     render(

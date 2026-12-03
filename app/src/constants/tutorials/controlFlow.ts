@@ -251,7 +251,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Add a delay",
           instruction:
-            "Drag a Delay node from Control Flow and connect it in the path you want to pace. On the Duration tab, set Delay (ms); the default is 1000.",
+            "Drag a Delay node from Control flow and connect it in the path you want to pace. On the Duration tab, set Delay (ms); the default is 1000.",
         },
         {
           title: "Add jitter",
@@ -268,7 +268,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Bring branches together with a Merge",
           instruction:
-            "Drag a Merge node from Control Flow and connect each branch's output into it. On the Strategy tab, choose one of Wait for All, Wait for Any, First Completes or Conditional.",
+            "Drag a Merge node from Control flow and connect each branch's output into it. On the Strategy tab, choose one of Wait for All, Wait for Any, First Completes or Conditional.",
           detail:
             "Wait for All needs every branch; Wait for Any continues after the first successful branch; First Completes uses the first branch result.",
         },
@@ -575,7 +575,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Add a Call Workflow node",
           instruction:
-            "Drag Call Workflow from Control Flow. It has one input and one output.",
+            "Drag Call Workflow from Control flow. It has one input and one output.",
         },
         {
           title: "Pick the target",

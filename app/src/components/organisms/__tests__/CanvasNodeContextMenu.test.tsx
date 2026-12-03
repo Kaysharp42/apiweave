@@ -30,16 +30,16 @@ describe("CanvasNodeContextMenu", () => {
       screen.getByRole("menu", { name: "Add node to canvas" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Streaming")).toBeInTheDocument();
-    expect(screen.getByText("Control Flow")).toBeInTheDocument();
+    expect(screen.getByText("Control flow")).toBeInTheDocument();
 
     await userEvent.click(
-      screen.getByRole("menuitem", { name: /GET Request/i }),
+      screen.getByRole("menuitem", { name: /GET request/i }),
     );
 
     expect(onSelect).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "http-request",
-        label: "GET Request",
+        label: "GET request",
         method: "GET",
       }),
     );
@@ -54,7 +54,7 @@ describe("CanvasNodeContextMenu", () => {
     expect(
       screen.getByRole("menuitem", { name: /Delay/i }),
     ).toBeInTheDocument();
-    expect(screen.queryByText("GET Request")).not.toBeInTheDocument();
+    expect(screen.queryByText("GET request")).not.toBeInTheDocument();
 
     await userEvent.keyboard("{Enter}");
     expect(onSelect).toHaveBeenCalledWith(
@@ -114,7 +114,7 @@ describe("CanvasNodeContextMenu", () => {
     renderMenu();
 
     await userEvent.click(
-      screen.getByRole("menuitem", { name: /GET Request/i }),
+      screen.getByRole("menuitem", { name: /GET request/i }),
     );
 
     expect(document.activeElement).toBe(opener);

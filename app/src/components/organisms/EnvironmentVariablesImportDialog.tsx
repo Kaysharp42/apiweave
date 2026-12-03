@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
-import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { parseVariablesFile } from "@shared/env-file/envFile";
 import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { Input } from "../atoms/Input";
 import { Toggle } from "../atoms/Toggle";
+import { Card } from "../molecules/Card";
 import { Modal } from "../molecules/Modal";
+import { Notice } from "../molecules/Notice";
+import { RowList } from "../molecules/RowList";
 import {
   deleteScopedSecret,
   fetchScopedPublicKey,
@@ -186,14 +188,7 @@ export function EnvironmentVariablesImportDialog({
           onChange={(event) => void pick(event)}
         />
 
-        {error && (
-          <p
-            role="alert"
-            className="flex items-start gap-2 text-body text-status-error dark:text-(--aw-status-error)"
-          >
-            <AlertCircle size={16} className="mt-0.5 shrink-0" /> {error}
-          </p>
-        )}
+        {error && <Notice tone="error">{error}</Notice>}
 
         {rows && (
           <>
@@ -202,34 +197,36 @@ export function EnvironmentVariablesImportDialog({
               checked={overwrite}
               onChange={(event) => setOverwrite(event.target.checked)}
             />
-            <ul className="divide-y divide-border rounded-sm border border-border dark:divide-border-dark dark:border-border-dark">
-              {rows.map((row) => {
-                const status = envImportStatus(row, variables, secretNames);
-                const badge = STATUS_BADGE[status];
-                return (
-                  <li key={row.key} className="flex items-center gap-3 px-3 py-2">
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-mono text-body text-text-primary dark:text-text-primary-dark">
-                        {row.key}
+            <Card flush headingLevel={3}>
+              <RowList ariaLabel="Variables to import">
+                {rows.map((row) => {
+                  const status = envImportStatus(row, variables, secretNames);
+                  const badge = STATUS_BADGE[status];
+                  return (
+                    <li key={row.key} className="flex items-center gap-3 px-4 py-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-mono text-body text-text-primary">
+                          {row.key}
+                        </span>
+                        <span className="block truncate font-mono text-xs text-text-secondary">
+                          {row.asSecret ? "•••••••• (stored as a secret)" : row.value || "(empty)"}
+                        </span>
                       </span>
-                      <span className="block truncate font-mono text-xs text-text-secondary dark:text-text-secondary-dark">
-                        {row.asSecret ? "•••••••• (stored as a secret)" : row.value || "(empty)"}
-                      </span>
-                    </span>
-                    <Badge variant={badge.variant} size="sm">
-                      {badge.label}
-                    </Badge>
-                    <Toggle
-                      label="Secret"
-                      aria-label={`Store ${row.key} as a secret`}
-                      checked={row.asSecret}
-                      onChange={(event) => toggleSecret(row.key, event.target.checked)}
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+                      <Badge variant={badge.variant} size="sm">
+                        {badge.label}
+                      </Badge>
+                      <Toggle
+                        label="Secret"
+                        aria-label={`Store ${row.key} as a secret`}
+                        checked={row.asSecret}
+                        onChange={(event) => toggleSecret(row.key, event.target.checked)}
+                      />
+                    </li>
+                  );
+                })}
+              </RowList>
+            </Card>
+            <p className="text-xs text-text-secondary">
               Secrets are sealed into this environment's secret store as{" "}
               <code>{"{{secrets.NAME}}"}</code> and never shown again. Plain
               variables are added to the form; save the environment to keep

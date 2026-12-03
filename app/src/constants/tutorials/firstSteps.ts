@@ -44,9 +44,9 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Add an HTTP Request node",
           instruction:
-            "Click the plus button at the bottom-right of the canvas to open the Add nodes panel, then drag GET Request onto the canvas.",
+            "Click the plus button at the bottom-right of the canvas to open the Add nodes panel, then drag GET request onto the canvas.",
           detail:
-            "The palette groups nodes under HTTP Requests, Streaming, Control Flow, Validation, Annotations and Layout.",
+            "The palette groups nodes under HTTP requests, Streaming, Control flow, Validation, Annotations and Layout.",
         },
         {
           title: "Add an Assertion node",
@@ -58,14 +58,14 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Connect the nodes and remove the direct edge",
           instruction:
-            "Drag from Start's output handle to the GET Request's input handle, then from GET Request's output to the Assertion's input, then from the Assertion's pass handle to the End node's input. Finally select the direct Start → End edge and press Delete.",
+            "Drag from Start's output handle to the GET request's input handle, then from GET request's output to the Assertion's input, then from the Assertion's pass handle to the End node's input. Finally select the direct Start → End edge and press Delete.",
           detail:
             "That leaves three edges: Start → GET, GET → Assertion, Assertion (pass) → End. The direct Start → End edge is what a new workflow starts with; leaving it in lets a run reach End without calling the API. The Assertion's fail handle can stay unwired — the run records the failure and ends that branch.",
         },
         {
           title: "Point the request at a public endpoint",
           instruction:
-            "Double-click the GET Request node to open its editor. On the Params tab, set the URL to https://httpbin.org/get and leave the method as GET.",
+            "Double-click the GET request node to open its editor. On the Params tab, set the URL to https://httpbin.org/get and leave the method as GET.",
           detail:
             "httpbin.org is a public, auth-free test service. It is normally reachable and returns 200 for /get, but it is a third-party host: if it is down or your network blocks it, the request node turns red with a connection error (see the troubleshooting below).",
         },
@@ -244,7 +244,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Click the plus button at the bottom-right to open the Add nodes panel, then drag a node onto the canvas. You can also click a palette row to add it, or right-click the canvas for the node menu.",
           detail:
-            "Sections include HTTP Requests, Streaming, Control Flow, Validation, Annotations (Note) and Layout (Group Frame), plus Saved Presets and imported groups when present.",
+            "Sections include HTTP requests, Streaming, Control flow, Validation, Annotations (Note) and Layout (Group Frame), plus Saved presets and imported groups when present.",
         },
         {
           title: "Connect with handles",

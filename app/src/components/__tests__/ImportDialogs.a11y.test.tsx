@@ -33,7 +33,7 @@ const dialogs: Array<[string, (onClose: () => void) => ReactElement]> = [
   ["Import HAR file", (onClose) => <HARImport onClose={onClose} />],
   ["Import OpenAPI", (onClose) => <OpenAPIImport onClose={onClose} />],
   [
-    "Import to Add Nodes",
+    "Import to add nodes",
     (onClose) => <ImportToNodesPanel isOpen onClose={onClose} workflowId="wf-1" onTemplatesSaved={() => {}} />,
   ],
   [

@@ -2,10 +2,9 @@ import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { Upload } from "lucide-react";
 import type { FileDropZoneProps } from "../../types";
 
-const DEFAULT_HINT_CLASS =
-  "text-xs text-text-secondary dark:text-text-secondary-dark";
+const DEFAULT_HINT_CLASS = "text-xs text-text-secondary";
 const BASE_CLASS =
-  "block w-full border border-dashed rounded-sm p-6 text-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
+  "block w-full border border-dashed rounded-(--aw-radius-lg) p-6 text-center transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
 
 /**
  * The dashed file-picker shared by the import dialogs: a real button, so it is
@@ -51,18 +50,16 @@ export function FileDropZone({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={`${BASE_CLASS} ${
-          isDragging
-            ? "border-primary bg-primary/5 dark:border-primary-light dark:bg-primary-light/10"
-            : "border-border hover:bg-surface dark:border-border-dark dark:hover:bg-surface-dark"
+          isDragging ? "border-primary" : "border-border hover:bg-surface-hover"
         }`}
         onClick={() => inputRef.current?.click()}
       >
         <Upload
           size={32}
-          className="mx-auto mb-2 text-text-muted dark:text-text-muted-dark"
+          className="mx-auto mb-2 text-text-muted"
           aria-hidden="true"
         />
-        <span className="block font-medium text-text-primary dark:text-text-primary-dark">
+        <span className="block font-medium text-text-primary">
           {title}
         </span>
         <span className={`block ${hintClassName}`}>{hint}</span>

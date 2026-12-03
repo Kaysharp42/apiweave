@@ -11,8 +11,11 @@ import { X, Copy, Check, AlertTriangle, Sparkles, Pencil } from "lucide-react";
 import { Dialog, Transition, TransitionChild } from "@headlessui/react";
 import { Backdrop } from "./atoms/Backdrop";
 import { Button } from "./atoms/Button";
+import { IconButton } from "./atoms/IconButton";
 import { BeautifyButton } from "./molecules/BeautifyButton";
+import { CheckboxOption } from "./molecules/CheckboxOption";
 import { ConfirmDialog } from "./molecules/ConfirmDialog";
+import { Segmented } from "./molecules/Segmented";
 import {
   matchShortcut,
   shortcutLabel,
@@ -804,53 +807,41 @@ export function WorkflowJsonEditor({
             leaveFrom="opacity-100 scale-100"
             leaveTo="opacity-0 scale-95"
           >
-            <Dialog.Panel className="w-[90vw] max-w-5xl h-[85vh] bg-surface dark:bg-surface-dark rounded-sm border border-border dark:border-border-dark flex flex-col overflow-hidden">
+            <Dialog.Panel className="w-[90vw] max-w-5xl h-[85vh] bg-surface-float rounded-(--aw-radius-xl) shadow-float flex flex-col overflow-hidden">
               {/* Header */}
-              <div className="flex items-center justify-between px-5 py-3 border-b border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised">
+              <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-surface-raised">
                 <div className="flex items-center gap-3">
-                  <h2 className="text-heading font-bold text-text-primary dark:text-text-primary-dark">
-                    Workflow Editor
+                  <h2 className="text-heading font-semibold text-text-primary">
+                    Workflow editor
                   </h2>
                   {isDirty && viewMode === "json" && (
-                    <span className="text-xs font-medium text-warning bg-warning/10 px-2 py-0.5 rounded-sm">
+                    <span className="rounded-(--aw-radius-sm) bg-status-warning/10 px-2 py-0.5 text-xs font-medium text-status-warning">
                       Unsaved changes
                     </span>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  {/* View mode tabs */}
-                  <div className="flex items-center gap-1 mr-2 bg-surface-raised dark:bg-surface-dark-raised rounded-md p-0.5">
-                    <Button
-                      onClick={() =>
-                        dispatch({ type: "set-view-mode", value: "json" })
-                      }
-                      variant="ghost"
-                      size="xs"
-                      className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-sm transition-colors ${
-                        viewMode === "json"
-                          ? "bg-surface dark:bg-surface-dark text-text-primary dark:text-text-primary-dark border border-border dark:border-border-dark"
-                          : "text-text-secondary dark:text-text-secondary-dark hover:text-text-primary dark:hover:text-text-primary-dark"
-                      }`}
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                      Edit JSON
-                    </Button>
-                    <Button
-                      onClick={() =>
-                        dispatch({ type: "set-view-mode", value: "ai-prompt" })
-                      }
-                      variant="ghost"
-                      size="xs"
-                      className={`flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded-sm transition-colors ${
-                        viewMode === "ai-prompt"
-                          ? "bg-surface dark:bg-surface-dark text-primary border border-border dark:border-border-dark"
-                          : "text-text-secondary dark:text-text-secondary-dark hover:text-primary"
-                      }`}
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      AI Prompt
-                    </Button>
-                  </div>
+                  {/* View mode */}
+                  <Segmented
+                    ariaLabel="Editor view"
+                    size="sm"
+                    value={viewMode}
+                    onChange={(next) =>
+                      dispatch({ type: "set-view-mode", value: next })
+                    }
+                    options={[
+                      {
+                        value: "json",
+                        label: "Edit JSON",
+                        icon: <Pencil className="w-3.5 h-3.5" />,
+                      },
+                      {
+                        value: "ai-prompt",
+                        label: "AI prompt",
+                        icon: <Sparkles className="w-3.5 h-3.5" />,
+                      },
+                    ]}
+                  />
 
                   <Button
                     onClick={handleCopy}
@@ -880,15 +871,13 @@ export function WorkflowJsonEditor({
                       Apply
                     </Button>
                   )}
-                  <Button
+                  <IconButton
                     onClick={requestClose}
-                    variant="ghost"
+                    tooltip="Close (Esc)"
                     size="sm"
-                    className="p-2! min-w-0!"
-                    title="Close (Esc)"
                   >
                     <X className="w-5 h-5" />
-                  </Button>
+                  </IconButton>
                 </div>
               </div>
 
@@ -905,24 +894,16 @@ export function WorkflowJsonEditor({
                 Boolean(
                   (workflowJson as Record<string, unknown[]>)?.nodes?.length,
                 ) && (
-                  <div className="flex items-center gap-3 px-5 py-2 border-b border-border dark:border-border-dark bg-primary/5 dark:bg-primary/10">
-                    <label className="flex items-center gap-2 cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={includeWorkflow}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                          dispatch({
-                            type: "set-include-workflow",
-                            value: e.target.checked,
-                          })
-                        }
-                        className="checkbox checkbox-sm checkbox-primary"
-                      />
-                      <span className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
-                        Include current workflow JSON (for updating)
-                      </span>
-                    </label>
-                    <span className="text-2xs text-text-secondary dark:text-text-secondary-dark">
+                  <div className="flex items-center gap-3 px-5 py-2 border-b border-border bg-surface-raised">
+                    <CheckboxOption
+                      label="Include current workflow JSON (for updating)"
+                      checked={includeWorkflow}
+                      onChange={(value) =>
+                        dispatch({ type: "set-include-workflow", value })
+                      }
+                      variant="plain"
+                    />
+                    <span className="text-2xs text-text-secondary">
                       {includeWorkflow
                         ? "AI will see and modify existing nodes"
                         : "AI will create from scratch"}
@@ -936,13 +917,13 @@ export function WorkflowJsonEditor({
                   <div className="absolute inset-0 flex overflow-auto">
                     {/* Line numbers */}
                     <div
-                      className="shrink-0 py-3 px-2 bg-surface-raised dark:bg-surface-dark-raised text-right select-none border-r border-border dark:border-border-dark overflow-hidden"
+                      className="shrink-0 py-3 px-2 bg-surface-raised text-right select-none border-r border-border overflow-hidden"
                       style={{ minWidth: 48 }}
                     >
                       {Array.from({ length: lineCount }, (_, i) => (
                         <div
                           key={i}
-                          className="text-2xs leading-[1.6] text-text-secondary dark:text-text-secondary-dark font-mono pr-1"
+                          className="text-2xs leading-[1.6] text-text-secondary font-mono pr-1"
                         >
                           {i + 1}
                         </div>
@@ -955,21 +936,21 @@ export function WorkflowJsonEditor({
                       onChange={handleWorkflowJsonChange}
                       spellCheck={false}
                       aria-label="Workflow JSON editor"
-                      className="flex-1 p-3 bg-surface dark:bg-surface-dark text-text-primary dark:text-text-primary-dark font-mono text-xs leading-[1.6] resize-none border-none focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2"
+                      className="flex-1 p-3 bg-well text-text-primary font-mono text-xs leading-[1.6] resize-none border-none focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2"
                       style={{ tabSize: 2 }}
                     />
                   </div>
                 </div>
               ) : (
                 <div className="flex-1 overflow-auto" ref={promptRef}>
-                  <pre className="p-5 text-xs leading-relaxed font-mono text-text-primary dark:text-text-primary-dark whitespace-pre-wrap wrap-break-word">
+                  <pre className="p-5 text-xs leading-relaxed font-mono text-text-primary whitespace-pre-wrap wrap-break-word">
                     {buildAIPrompt(workflowJson, includeWorkflow)}
                   </pre>
                 </div>
               )}
 
               {/* Footer / hint */}
-              <div className="flex items-center justify-between px-5 py-2 border-t border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised text-2xs text-text-secondary dark:text-text-secondary-dark">
+              <div className="flex items-center justify-between px-5 py-2 border-t border-border bg-surface-raised text-2xs text-text-secondary">
                 {viewMode === "json" ? (
                   <div className="flex items-center gap-3 w-full">
                     <span>{lineCount} lines</span>

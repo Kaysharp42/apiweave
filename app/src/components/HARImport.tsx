@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { Upload, FileText, AlertCircle } from "lucide-react";
+import { Upload, FileText } from "lucide-react";
 import { usePalette } from "../contexts/PaletteContext";
 import { Button } from "./atoms/Button";
+import { Card } from "./molecules/Card";
 import { Modal } from "./molecules/Modal";
 import { CheckboxOption } from "./molecules/CheckboxOption";
 import { ImportFilePicker } from "./molecules/ImportFilePicker";
 import { Input } from "./atoms/Input";
+import { Notice } from "./molecules/Notice";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { apiweave } from "../utils/apiweaveClient";
 import { getLogger } from "../utils/logger";
@@ -40,15 +42,15 @@ interface HARImportProps {
 function getMethodBadgeClasses(method: string): string {
   switch (method) {
     case "GET":
-      return "bg-(--aw-status-info)/10 dark:bg-(--aw-status-info)/20 text-(--aw-status-info) dark:text-(--aw-status-info)";
+      return "bg-status-info/10 text-status-info";
     case "POST":
-      return "bg-(--aw-status-success)/10 dark:bg-(--aw-status-success)/20 text-(--aw-status-success) dark:text-(--aw-status-success)";
+      return "bg-status-success/10 text-status-success";
     case "PUT":
-      return "bg-(--aw-status-warning)/10 dark:bg-(--aw-status-warning)/20 text-(--aw-status-warning) dark:text-(--aw-status-warning)";
+      return "bg-status-warning/10 text-status-warning";
     case "DELETE":
-      return "bg-(--aw-status-error)/10 dark:bg-(--aw-status-error)/20 text-(--aw-status-error) dark:text-(--aw-status-error)";
+      return "bg-status-error/10 text-status-error";
     default:
-      return "bg-surface dark:bg-surface-dark text-text-primary dark:text-text-primary-dark";
+      return "bg-well text-text-primary shadow-inset";
   }
 }
 
@@ -153,7 +155,7 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
         <div className="space-y-6">
           {/* Info */}
           <div>
-            <p className="text-body text-text-secondary dark:text-text-secondary-dark">
+            <p className="text-body text-text-secondary">
               Import HTTP Archive (HAR) files to automatically create API test
               workflows from recorded browser sessions or API calls.
             </p>
@@ -182,36 +184,31 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
 
           {/* Preview Result */}
           {dryRunResult && (
-            <div className="border border-border dark:border-border-dark rounded-sm overflow-hidden">
-              <div className="bg-surface dark:bg-surface-dark px-4 py-3 border-b border-border dark:border-border-dark">
-                <h3 className="text-body font-medium text-text-primary dark:text-text-primary-dark">
-                  Preview
-                </h3>
-              </div>
-              <div className="p-4 space-y-4">
+            <Card title="Preview" headingLevel={3}>
+              <div className="space-y-4">
                 {/* Stats */}
                 <div className="grid grid-cols-3 gap-4 text-center">
                   <div>
-                    <p className="text-figure font-bold text-(--aw-status-info) dark:text-(--aw-status-info)">
+                    <p className="text-figure font-semibold text-text-primary">
                       {dryRunResult.stats?.totalEntries || 0}
                     </p>
-                    <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+                    <p className="text-xs text-text-secondary">
                       Total requests
                     </p>
                   </div>
                   <div>
-                    <p className="text-figure font-bold text-status-success">
+                    <p className="text-figure font-semibold text-text-primary">
                       {dryRunResult.stats?.nodes || 0}
                     </p>
-                    <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+                    <p className="text-xs text-text-secondary">
                       Nodes
                     </p>
                   </div>
                   <div>
-                    <p className="text-figure font-bold text-(--aw-branch-edge) dark:text-(--aw-branch-edge)">
+                    <p className="text-figure font-semibold text-text-primary">
                       {dryRunResult.stats?.edges || 0}
                     </p>
-                    <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+                    <p className="text-xs text-text-secondary">
                       Edges
                     </p>
                   </div>
@@ -220,24 +217,24 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
                 {/* Entry Preview */}
                 {dryRunResult.preview && dryRunResult.preview.length > 0 && (
                   <div>
-                    <p className="text-xs font-medium text-text-primary dark:text-text-primary-dark mb-2">
+                    <p className="text-xs font-medium text-text-primary mb-2">
                       First {dryRunResult.preview.length} requests:
                     </p>
                     <div className="space-y-2 max-h-48 overflow-y-auto">
                       {dryRunResult.preview.map((entry) => (
                         <div
                           key={`${entry.method}-${entry.url}-${entry.time ?? ""}`}
-                          className="flex items-center gap-3 text-xs bg-surface dark:bg-surface-dark p-2 rounded-sm border border-border dark:border-border-dark"
+                          className="flex items-center gap-3 rounded-(--aw-radius-md) bg-well p-2 text-xs shadow-inset"
                         >
                           <span
-                            className={`font-medium px-2 py-0.5 rounded-sm ${getMethodBadgeClasses(entry.method)}`}
+                            className={`rounded-(--aw-radius-sm) px-2 py-0.5 font-medium ${getMethodBadgeClasses(entry.method)}`}
                           >
                             {entry.method}
                           </span>
-                          <span className="flex-1 text-text-secondary dark:text-text-secondary-dark truncate">
+                          <span className="flex-1 truncate text-text-secondary">
                             {entry.url}
                           </span>
-                          <span className="text-text-secondary dark:text-text-secondary-dark">
+                          <span className="text-text-secondary">
                             {entry.time}ms
                           </span>
                         </div>
@@ -246,7 +243,7 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
                   </div>
                 )}
               </div>
-            </div>
+            </Card>
           )}
 
           {/* Group Title */}
@@ -263,19 +260,10 @@ export function HARImport({ onClose, onImportSuccess }: HARImportProps) {
           )}
 
           {/* Error */}
-          {error && (
-            <div className="bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm p-4">
-              <div className="flex items-start">
-                <AlertCircle className="w-5 h-5 text-status-error mr-2" />
-                <p className="text-body text-(--aw-status-error) dark:text-(--aw-status-error)">
-                  {error}
-                </p>
-              </div>
-            </div>
-          )}
+          {error && <Notice tone="error">{error}</Notice>}
 
           {/* Action Buttons */}
-          <div className="flex gap-3 pt-4 border-t border-border dark:border-border-dark">
+          <div className="grid grid-cols-2 gap-3 pt-4 border-t border-border">
             <Button
               onClick={handlePreview}
               disabled={!harJson}

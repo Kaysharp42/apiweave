@@ -36,7 +36,7 @@ export function ProjectList({
         icon={FolderKanban}
         items="projects"
         emptyDescription="Create projects to organize your workflows"
-        createLabel="Create Project"
+        createLabel="Create project"
         searchQuery={searchQuery}
         onCreate={onCreateProject}
       />

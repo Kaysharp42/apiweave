@@ -4,7 +4,11 @@ import { toast } from "sonner";
 import { Modal } from "./molecules/Modal";
 import { Button } from "./atoms/Button";
 import { IconButton } from "./atoms/IconButton";
+import { Card } from "./molecules/Card";
 import { EmptyState } from "./molecules/EmptyState";
+import { ListRow } from "./molecules/ListRow";
+import { Notice } from "./molecules/Notice";
+import { RowList } from "./molecules/RowList";
 import SecretValueEditor from "./SecretValueEditor";
 import { deleteScopedSecret, listScopedSecrets } from "../hooks/useSecretValues";
 import type { SecretsPanelProps, SecretScopeType } from "../types";
@@ -72,19 +76,17 @@ export default function SecretsPanel({
         )}
       >
         <div className="p-5 space-y-4">
-          <div className="p-4 bg-surface-overlay dark:bg-surface-dark-overlay rounded-sm border border-border dark:border-border-dark">
-            <p className="text-body text-text-secondary dark:text-text-secondary-dark">
-              Secrets are encrypted in your browser before being sent to the
-              server. Values are never displayed after saving — only their
-              set/unset state is shown.
-            </p>
-          </div>
+          <Notice tone="info">
+            Secrets are encrypted in your browser before being sent to the
+            server. Values are never displayed after saving — only their
+            set/unset state is shown.
+          </Notice>
 
           {!hasKeys ? (
             <EmptyState
               icon={
                 <KeyRound
-                  className="w-12 h-12 text-text-muted dark:text-text-muted-dark"
+                  className="w-12 h-12 text-text-muted"
                   strokeWidth={1.5}
                 />
               }
@@ -92,52 +94,53 @@ export default function SecretsPanel({
               description="Import variables from a .env, JSON or Postman file to add some."
             />
           ) : (
-            <div className="space-y-2">
-              {secretKeys.map((key) => (
-                <div
-                  key={key}
-                  className="flex items-center gap-3 p-3 bg-surface-raised dark:bg-surface-dark-raised rounded-sm border border-border dark:border-border-dark"
-                >
-                  <Lock className="w-4 h-4 text-text-muted dark:text-text-muted-dark shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <p className="font-mono text-body text-text-primary dark:text-text-primary-dark break-all">
-                      {key}
-                    </p>
-                    <p className="text-xs text-text-secondary dark:text-text-secondary-dark mt-0.5">
-                      Value is encrypted
-                    </p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    onClick={() => handleSetValue(key)}
-                  >
-                    Set value
-                  </Button>
-                  <IconButton
-                    onClick={() => handleUnset(key)}
-                    tooltip={`Remove secret ${key}`}
-                    variant="error"
-                    size="sm"
-                    disabled={unsetting === key}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </IconButton>
-                </div>
-              ))}
-            </div>
+            <Card flush headingLevel={3}>
+              <RowList ariaLabel="Secrets in this environment">
+                {secretKeys.map((key) => (
+                  <ListRow
+                    key={key}
+                    mono
+                    leading={
+                      <Lock
+                        className="h-4 w-4 text-text-muted"
+                        aria-hidden="true"
+                      />
+                    }
+                    title={key}
+                    meta="Value is encrypted"
+                    actions={
+                      <>
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          onClick={() => handleSetValue(key)}
+                        >
+                          Set value
+                        </Button>
+                        <IconButton
+                          onClick={() => handleUnset(key)}
+                          tooltip={`Remove secret ${key}`}
+                          variant="error"
+                          size="sm"
+                          disabled={unsetting === key}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </IconButton>
+                      </>
+                    }
+                  />
+                ))}
+              </RowList>
+            </Card>
           )}
 
-          <div className="p-4 bg-(--aw-status-info)/5 rounded-sm border border-(--aw-status-info)/20">
-            <p className="text-body font-semibold text-text-primary dark:text-text-primary-dark mb-2">
-              Usage in HTTP Requests:
-            </p>
-            <p className="text-xs font-mono text-text-secondary dark:text-text-secondary-dark bg-surface-raised dark:bg-surface-dark-raised p-2 rounded-sm break-all">
+          <Notice tone="info" title="Usage in HTTP requests">
+            <p className="mt-1 break-all rounded-(--aw-radius-md) bg-well p-2 font-mono text-xs text-text-secondary shadow-inset">
               {"{{"}
               {hasKeys ? secretKeys[0] : "secretName"}
               {"}}"}
             </p>
-          </div>
+          </Notice>
         </div>
       </Modal>
 

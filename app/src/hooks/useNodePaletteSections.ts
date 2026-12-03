@@ -25,36 +25,36 @@ import type {
 export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
   {
     key: "http-requests",
-    title: "HTTP Requests",
+    title: "HTTP requests",
     icon: Globe,
     nodes: [
       {
         type: "http-request",
-        label: "GET Request",
+        label: "GET request",
         description: "Make a GET request",
         method: "GET",
       },
       {
         type: "http-request",
-        label: "POST Request",
+        label: "POST request",
         description: "Make a POST request",
         method: "POST",
       },
       {
         type: "http-request",
-        label: "PUT Request",
+        label: "PUT request",
         description: "Make a PUT request",
         method: "PUT",
       },
       {
         type: "http-request",
-        label: "DELETE Request",
+        label: "DELETE request",
         description: "Make a DELETE request",
         method: "DELETE",
       },
       {
         type: "http-request",
-        label: "PATCH Request",
+        label: "PATCH request",
         description: "Make a PATCH request",
         method: "PATCH",
       },
@@ -128,7 +128,7 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
   },
   {
     key: "control-flow",
-    title: "Control Flow",
+    title: "Control flow",
     icon: GitBranch,
     nodes: [
       {
@@ -204,7 +204,7 @@ export function useNodePaletteSections(
     if (workspaceId && loadedWorkspaceId === workspaceId && presets.length > 0) {
       sections.push({
         key: "saved-presets",
-        title: "Saved Presets",
+        title: "Saved presets",
         icon: Bookmark,
         nodes: presets.map((preset): NodePaletteItem => {
           const template = presetDragTemplate(preset);

@@ -1,13 +1,16 @@
 import { useState } from "react";
-import { CheckCircle, AlertCircle } from "lucide-react";
+import { CheckCircle } from "lucide-react";
 import { usePalette } from "../contexts/PaletteContext";
 import { Button } from "./atoms/Button";
 import { Modal } from "./molecules/Modal";
 import { Input } from "./atoms/Input";
 import { Select } from "./atoms/Select";
 import { Toggle } from "./atoms/Toggle";
+import { Card } from "./molecules/Card";
 import { CheckboxOption } from "./molecules/CheckboxOption";
 import { ImportFilePicker } from "./molecules/ImportFilePicker";
+import { KeyValueList } from "./molecules/KeyValueList";
+import { Notice } from "./molecules/Notice";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { apiweave } from "../utils/apiweaveClient";
 import type { OpenAPIImportProps } from "../types/OpenAPIImportProps";
@@ -243,7 +246,7 @@ export function OpenAPIImport({
                 <div>
                   <label
                     htmlFor="openapi-base-url"
-                    className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                    className="block text-body font-medium text-text-primary mb-2"
                   >
                     Base URL (server)
                   </label>
@@ -268,7 +271,7 @@ export function OpenAPIImport({
             <div>
               <label
                 htmlFor="openapi-custom-base-url"
-                className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                className="block text-body font-medium text-text-primary mb-2"
               >
                 Custom base URL (optional)
               </label>
@@ -284,7 +287,7 @@ export function OpenAPIImport({
             {/* Tag Filter */}
             {preview?.availableTags && preview.availableTags.length > 0 && (
               <div>
-                <div className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2">
+                <div className="block text-body font-medium text-text-primary mb-2">
                   Filter by tags (select to import only specific tags)
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -296,7 +299,7 @@ export function OpenAPIImport({
                         selectedTags.includes(tag.name) ? "primary" : "secondary"
                       }
                       size="xs"
-                      className="rounded-sm font-mono"
+                      className="rounded-(--aw-radius-sm) font-mono"
                       title={tag.description}
                     >
                       {tag.name}
@@ -304,7 +307,7 @@ export function OpenAPIImport({
                   ))}
                 </div>
                 {selectedTags.length === 0 && (
-                  <p className="text-xs text-text-secondary dark:text-text-secondary-dark mt-1">
+                  <p className="text-xs text-text-secondary mt-1">
                     No tags selected — all endpoints will be imported
                   </p>
                 )}
@@ -328,7 +331,7 @@ export function OpenAPIImport({
             <div>
               <label
                 htmlFor="openapi-palette-group-title"
-                className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                className="block text-body font-medium text-text-primary mb-2"
               >
                 Palette group title (optional)
               </label>
@@ -344,66 +347,35 @@ export function OpenAPIImport({
         )}
 
         {/* Error Display */}
-        {error && (
-          <div className="flex items-start gap-2 p-3 bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm">
-            <AlertCircle className="w-5 h-5 text-status-error shrink-0 mt-0.5" />
-            <p className="text-body text-(--aw-status-error) dark:text-(--aw-status-error)">
-              {error}
-            </p>
-          </div>
-        )}
+        {error && <Notice tone="error">{error}</Notice>}
 
         {/* Preview Display */}
         {preview && (
-          <div className="border border-border dark:border-border-dark rounded-sm p-4 bg-surface dark:bg-surface-dark">
-            <div className="flex items-center gap-2 mb-3">
-              <CheckCircle className="w-5 h-5 text-status-success" />
-              <h3 className="font-semibold text-text-primary dark:text-text-primary-dark">
-                Preview
-              </h3>
-            </div>
-
-            <div className="space-y-2 text-body">
-              <div className="flex justify-between">
-                <span className="text-text-secondary dark:text-text-secondary-dark">
-                  API:
-                </span>
-                <span className="font-medium text-text-primary dark:text-text-primary-dark">
-                  {preview.stats?.apiTitle} (v{preview.stats?.apiVersion})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-text-secondary dark:text-text-secondary-dark">
-                  Endpoints:
-                </span>
-                <span className="font-medium text-text-primary dark:text-text-primary-dark">
-                  {preview.stats?.totalEndpoints}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-text-secondary dark:text-text-secondary-dark">
-                  Total nodes:
-                </span>
-                <span className="font-medium text-text-primary dark:text-text-primary-dark">
-                  {preview.workflow?.nodeCount}
-                </span>
-              </div>
-              {selectedTags.length > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-text-secondary dark:text-text-secondary-dark">
-                    Selected tags:
-                  </span>
-                  <span className="font-medium text-text-primary dark:text-text-primary-dark">
-                    {selectedTags.join(", ")}
-                  </span>
-                </div>
-              )}
-            </div>
+          <Card title="Preview" icon={CheckCircle} headingLevel={3}>
+            <KeyValueList
+              items={[
+                {
+                  label: "API",
+                  value: `${preview.stats?.apiTitle} (v${preview.stats?.apiVersion})`,
+                },
+                {
+                  label: "Endpoints",
+                  value: String(preview.stats?.totalEndpoints ?? ""),
+                },
+                {
+                  label: "Total nodes",
+                  value: String(preview.workflow?.nodeCount ?? ""),
+                },
+                ...(selectedTags.length > 0
+                  ? [{ label: "Selected tags", value: selectedTags.join(", ") }]
+                  : []),
+              ]}
+            />
 
             {/* Node Preview */}
             {preview.nodes && preview.nodes.length > 2 && (
               <div className="mt-4">
-                <h4 className="text-xs font-semibold text-text-primary dark:text-text-primary-dark mb-2">
+                <h4 className="text-xs font-semibold text-text-primary mb-2">
                   Sample endpoints (first 5):
                 </h4>
                 <div className="space-y-1">
@@ -415,12 +387,12 @@ export function OpenAPIImport({
                         node.type ??
                         "endpoint"
                       }
-                      className="text-xs px-2 py-1 bg-surface-raised dark:bg-surface-dark-raised rounded-sm border border-border dark:border-border-dark"
+                      className="rounded-(--aw-radius-sm) bg-well px-2 py-1 text-xs shadow-inset"
                     >
-                      <span className="font-mono text-primary dark:text-primary-light">
+                      <span className="font-mono text-primary">
                         {node.config?.method}
                       </span>{" "}
-                      <span className="text-text-primary dark:text-text-primary-dark">
+                      <span className="text-text-primary">
                         {node.label}
                       </span>
                     </div>
@@ -428,7 +400,7 @@ export function OpenAPIImport({
                 </div>
               </div>
             )}
-          </div>
+          </Card>
         )}
       </div>
     </Modal>

@@ -44,6 +44,11 @@ describe("Phase 4 shell labels in the tutorials", () => {
     "Keyboard Shortcuts",
     "Save Order",
     "HAR File",
+    "Add to Nodes",
+    "Create Project",
+    "Saved Presets",
+    "HTTP Requests",
+    "Control Flow",
   ])("no lesson says %s", (label) => {
     expect(allCopy).not.toContain(label);
   });

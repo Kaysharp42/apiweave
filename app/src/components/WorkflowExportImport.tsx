@@ -3,8 +3,6 @@ import {
   Download,
   Upload,
   FileText,
-  AlertCircle,
-  CheckCircle,
   AlertTriangle,
 } from "lucide-react";
 import {
@@ -15,6 +13,7 @@ import { Button } from "./atoms/Button";
 import { Input } from "./atoms/Input";
 import { CheckboxOption } from "./molecules/CheckboxOption";
 import { Modal } from "./molecules/Modal";
+import { Notice } from "./molecules/Notice";
 import { PanelTabs } from "./molecules/PanelTabs";
 import { PasteJsonField } from "./molecules/PasteJsonField";
 import { useScopeContext } from "../hooks/useScopeContext";
@@ -236,34 +235,26 @@ function WorkflowExportImport({
         {visibleTab === "export" ? (
           <div className="space-y-4">
             <div>
-              <h3 className="text-heading font-medium text-text-primary dark:text-text-primary-dark mb-2">
+              <h3 className="text-heading font-medium text-text-primary mb-2">
                 Export workflow bundle
               </h3>
-              <p className="text-body text-text-secondary dark:text-text-secondary-dark mb-4">
+              <p className="text-body text-text-secondary mb-4">
                 Download a complete workflow bundle including nodes, edges,
                 variables, and optional environment configuration.
               </p>
             </div>
 
-            <div className="bg-surface-overlay dark:bg-surface-dark-overlay border border-border dark:border-border-dark rounded-sm p-4">
-              <div className="flex items-start gap-3">
-                <AlertCircle className="w-5 h-5 text-(--aw-primary) shrink-0 mt-0.5" />
-                <div className="text-body text-text-primary dark:text-text-primary-dark">
-                  <p className="font-medium mb-1">
-                    Secret values are never exported
-                  </p>
-                  <p>
-                    Any detected secrets (API keys, tokens, passwords) will be
-                    replaced with{" "}
-                    <code className="bg-surface-raised dark:bg-surface-dark-raised border border-border dark:border-border-dark px-1 rounded-sm font-mono">
-                      &lt;SECRET&gt;
-                    </code>{" "}
-                    placeholders. You&apos;ll need to re-enter these values
-                    after importing.
-                  </p>
-                </div>
-              </div>
-            </div>
+            <Notice tone="info" title="Secret values are never exported">
+              <p>
+                Any detected secrets (API keys, tokens, passwords) will be
+                replaced with{" "}
+                <code className="rounded-(--aw-radius-sm) bg-well px-1 font-mono shadow-inset">
+                  &lt;SECRET&gt;
+                </code>{" "}
+                placeholders. You&apos;ll need to re-enter these values
+                after importing.
+              </p>
+            </Notice>
 
             <div className="space-y-3">
               <CheckboxOption
@@ -273,11 +264,7 @@ function WorkflowExportImport({
               />
             </div>
 
-            {error && (
-              <div className="bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm p-4 text-body text-status-error">
-                {error}
-              </div>
-            )}
+            {error && <Notice tone="error">{error}</Notice>}
 
             <Button
               onClick={handleExport}
@@ -292,10 +279,10 @@ function WorkflowExportImport({
         ) : (
           <div className="space-y-4">
             <div>
-              <h3 className="text-heading font-medium text-text-primary dark:text-text-primary-dark mb-2">
+              <h3 className="text-heading font-medium text-text-primary mb-2">
                 Import workflow bundle
               </h3>
-              <p className="text-body text-text-secondary dark:text-text-secondary-dark mb-4">
+              <p className="text-body text-text-secondary mb-4">
                 Upload a workflow bundle JSON file or paste the JSON content
                 directly.
               </p>
@@ -305,7 +292,7 @@ function WorkflowExportImport({
             <div>
               <label
                 htmlFor="workflow-bundle-file"
-                className="block text-body font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                className="block text-body font-medium text-text-primary mb-2"
               >
                 Upload file
               </label>
@@ -315,14 +302,12 @@ function WorkflowExportImport({
                   type="file"
                   accept=".json"
                   onChange={handleFileSelect}
-                  className="block w-full text-body text-text-secondary dark:text-text-secondary-dark
+                  className="block w-full text-body text-text-secondary
                     file:mr-4 file:py-2 file:px-4
-                    file:rounded-sm file:border-0
+                    file:rounded-(--aw-radius-md) file:border-0
                     file:text-body file:font-medium
                     file:bg-(--aw-primary)/5 file:text-(--aw-primary)
-                    hover:file:bg-(--aw-primary)/10
-                    dark:file:bg-(--aw-primary)/10 dark:file:text-(--aw-primary)
-                    dark:hover:file:bg-(--aw-primary)/20"
+                    hover:file:bg-(--aw-primary)/10"
                 />
               </div>
             </div>
@@ -351,106 +336,71 @@ function WorkflowExportImport({
 
             {/* Dry run result */}
             {dryRunResult && (
-              <div
-                className={`border rounded-sm p-4 ${
-                  dryRunResult.valid
-                    ? "bg-(--aw-status-success)/5 dark:bg-(--aw-status-success)/10 border-(--aw-status-success)/20 dark:border-(--aw-status-success)/30"
-                    : "bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30"
-                }`}
+              <Notice
+                tone={dryRunResult.valid ? "success" : "error"}
+                live
+                title={dryRunResult.valid ? "Bundle is valid" : "Validation failed"}
               >
-                <div className="flex items-start gap-2">
-                  {dryRunResult.valid ? (
-                    <CheckCircle className="w-5 h-5 text-(--aw-status-success) shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-5 h-5 text-(--aw-status-error) shrink-0" />
-                  )}
-                  <div className="flex-1 min-w-0">
-                    <p
-                      className={`font-medium ${
-                        dryRunResult.valid
-                          ? "text-status-success"
-                          : "text-status-error"
-                      }`}
-                    >
-                      {dryRunResult.valid
-                        ? "Bundle is valid!"
-                        : "Validation failed"}
-                    </p>
-
-                    {dryRunResult.stats && (
-                      <div className="mt-2 text-body text-text-primary dark:text-text-primary-dark">
-                        <p>Nodes: {dryRunResult.stats.nodes}</p>
-                        <p>Edges: {dryRunResult.stats.edges}</p>
-                        <p>Variables: {dryRunResult.stats.variables}</p>
-                        {dryRunResult.stats.secretReferences > 0 && (
-                          <p className="text-(--aw-status-warning) flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 shrink-0" />
-                            <span>
-                              {dryRunResult.stats.secretReferences} secret(s)
-                              need to be re-entered
-                            </span>
-                          </p>
-                        )}
-                      </div>
+                {dryRunResult.stats && (
+                  <div className="mt-2 text-body text-text-primary">
+                    <p>Nodes: {dryRunResult.stats.nodes}</p>
+                    <p>Edges: {dryRunResult.stats.edges}</p>
+                    <p>Variables: {dryRunResult.stats.variables}</p>
+                    {dryRunResult.stats.secretReferences > 0 && (
+                      <p className="text-status-warning flex items-center gap-2">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>
+                          {dryRunResult.stats.secretReferences} secret(s)
+                          need to be re-entered
+                        </span>
+                      </p>
                     )}
-
-                    {dryRunResult.errors && dryRunResult.errors.length > 0 && (
-                      <ul className="mt-2 text-body text-status-error list-disc list-inside">
-                        {dryRunResult.errors.map((err: string) => (
-                          <li key={err}>{err}</li>
-                        ))}
-                      </ul>
-                    )}
-
-                    {dryRunResult.warnings &&
-                      dryRunResult.warnings.length > 0 && (
-                        <ul className="mt-2 text-body text-(--aw-status-warning) list-disc list-inside">
-                          {dryRunResult.warnings.map((warn: string) => (
-                            <li key={warn}>{warn}</li>
-                          ))}
-                        </ul>
-                      )}
                   </div>
-                </div>
-              </div>
+                )}
+
+                {dryRunResult.errors && dryRunResult.errors.length > 0 && (
+                  <ul className="mt-2 text-body text-status-error list-disc list-inside">
+                    {dryRunResult.errors.map((err: string) => (
+                      <li key={err}>{err}</li>
+                    ))}
+                  </ul>
+                )}
+
+                {dryRunResult.warnings &&
+                  dryRunResult.warnings.length > 0 && (
+                    <ul className="mt-2 text-body text-status-warning list-disc list-inside">
+                      {dryRunResult.warnings.map((warn: string) => (
+                        <li key={warn}>{warn}</li>
+                      ))}
+                    </ul>
+                  )}
+              </Notice>
             )}
 
             {/* Import result */}
             {importResult && (
-              <div className="bg-(--aw-status-success)/5 dark:bg-(--aw-status-success)/10 border border-(--aw-status-success)/20 dark:border-(--aw-status-success)/30 rounded-sm p-4">
-                <div className="flex items-start gap-2">
-                  <CheckCircle className="w-5 h-5 text-(--aw-status-success) shrink-0" />
-                  <div className="min-w-0">
-                    <p className="font-medium text-status-success">
-                      Import successful!
+              <Notice tone="success" title="Import successful" live>
+                <p className="text-body text-text-primary">
+                  Workflow ID: {importResult.workflowId}
+                </p>
+                {importResult.secretReferences &&
+                  importResult.secretReferences.length > 0 && (
+                    <p className="text-body text-status-warning mt-2 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>
+                        Remember to re-enter{" "}
+                        {importResult.secretReferences.length} secret
+                        value(s)
+                      </span>
                     </p>
-                    <p className="text-body text-status-success mt-1">
-                      Workflow ID: {importResult.workflowId}
-                    </p>
-                    {importResult.secretReferences &&
-                      importResult.secretReferences.length > 0 && (
-                        <p className="text-body text-(--aw-status-warning) mt-2 flex items-center gap-2">
-                          <AlertTriangle className="w-4 h-4 shrink-0" />
-                          <span>
-                            Remember to re-enter{" "}
-                            {importResult.secretReferences.length} secret
-                            value(s)
-                          </span>
-                        </p>
-                      )}
-                  </div>
-                </div>
-              </div>
+                  )}
+              </Notice>
             )}
 
-            {error && (
-              <div className="bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm p-4 text-body text-status-error">
-                {error}
-              </div>
-            )}
+            {error && <Notice tone="error">{error}</Notice>}
 
             {/* Action buttons */}
-            <div className="flex gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <Button
                 onClick={handleDryRun}
                 disabled={!importJson}

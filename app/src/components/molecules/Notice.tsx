@@ -1,4 +1,11 @@
-import { AlertTriangle, Info, XCircle, X, type LucideIcon } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  XCircle,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { IconButton } from "../atoms/IconButton";
 import type { NoticeProps, NoticeTone } from "../../types";
 
@@ -16,12 +23,19 @@ const TONE: Record<NoticeTone, ToneStyle> = {
     ink: "text-status-warning",
   },
   info: { icon: Info, wash: "bg-status-info/10", ink: "text-status-info" },
+  success: {
+    icon: CheckCircle2,
+    wash: "bg-status-success/10",
+    ink: "text-status-success",
+  },
 };
 
 /**
  * An inline message: a tone-washed block with its glyph, an ink body and an
- * optional title in the tone. An error is always an alert; warning and info
- * carry no live role unless `live` says the text answers a user action.
+ * optional title in the tone. An error is always an alert; warning, info and
+ * success carry no live role unless `live` says the text answers a user
+ * action. Success is an outcome the user caused (an import that landed), never
+ * decoration.
  */
 export function Notice({
   tone,

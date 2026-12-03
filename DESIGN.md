@@ -404,7 +404,7 @@ own names: slab 14, icon tile and control 6, chip 3, rail round.
 
 - **Settings rows:** a labelled control is a `SettingRow` (title, 12px description, control right-aligned); a boolean is a `SwitchRow` whose whole row is the hit target and whose switch is named by the title. Rows run edge to edge inside a `Card flush`, separated by hairlines.
 - **Lists:** a list inside a card is `RowList` of `ListRow`s — 44px rows with a leading glyph, title, badges, a truncated (or wrapping) meta line, an always-visible trailing value and actions that appear on hover or focus. A selectable row is a real `<button>`, never a clickable div.
-- **Notices:** `Notice` is the one inline message: a tone-washed block with a 16px glyph, ink body and a 13px title in the tone. An error is always an alert; warnings and info are silent unless the text answers an action (`live`).
+- **Notices:** `Notice` is the one inline message: a tone-washed block with a 16px glyph, ink body and a 13px title in the tone. An error is always an alert; warnings, info and success are silent unless the text answers an action (`live`). Success is only for an outcome the user just caused, such as an import that landed.
 
 ### Shell and navigation
 
