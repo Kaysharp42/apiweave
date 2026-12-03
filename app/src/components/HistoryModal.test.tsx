@@ -15,6 +15,7 @@ vi.mock("../utils/apiweaveClient", () => ({
       report: vi.fn(),
     },
   },
+  onRunStarted: vi.fn(() => () => {}),
 }));
 vi.mock("../utils/downloadFile", () => ({ downloadReport: vi.fn() }));
 

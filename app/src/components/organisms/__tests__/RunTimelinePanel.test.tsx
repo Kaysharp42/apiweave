@@ -6,6 +6,7 @@ import { apiweave } from "../../../utils/apiweaveClient";
 
 vi.mock("../../../utils/apiweaveClient", () => ({
   apiweave: { runs: { get: vi.fn() } },
+  onRunProgress: vi.fn(() => () => {}),
   IpcError: class IpcError extends Error {},
 }));
 

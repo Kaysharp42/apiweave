@@ -48,6 +48,8 @@ export function RunHistoryList({
   onSelectRun,
   onShowTimeline,
   onRerunFailed,
+  headerExtra,
+  padded = true,
 }: RunHistoryListProps) {
   const { runs, isLoading, error, pendingDelete, nextCursor } = history;
 
@@ -58,25 +60,33 @@ export function RunHistoryList({
   }, []);
 
   const pendingIsClear = pendingDelete?.kind === "clear";
+  // The modal body is edge to edge, so the list pads its own text rows. The
+  // side panel's body already has padding, and passes `padded={false}`.
+  const gutter = padded ? "px-5" : "";
 
   return (
     <>
       {runs.length > 0 && (
-        <p className="px-5 pt-4 pb-2 text-xs text-text-secondary tabular-nums">
-          {runs.length}
-          {nextCursor !== null ? "+" : ""} run
-          {runs.length !== 1 || nextCursor !== null ? "s" : ""}, newest first
-        </p>
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 pt-4 pb-2 ${gutter}`}
+        >
+          <p className="text-xs text-text-secondary tabular-nums">
+            {runs.length}
+            {nextCursor !== null ? "+" : ""} run
+            {runs.length !== 1 || nextCursor !== null ? "s" : ""}, newest first
+          </p>
+          {headerExtra}
+        </div>
       )}
       {error !== null && (
-        <div className={`px-5 ${runs.length > 0 ? "pb-2" : "py-4"}`}>
+        <div className={`${gutter} ${runs.length > 0 ? "pb-2" : "py-4"}`}>
           <Notice tone="error">{error}</Notice>
         </div>
       )}
       {isLoading && runs.length === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 py-12">
           <Spinner size="lg" />
-          <p className="text-body text-text-secondary">Loading history…</p>
+          <p className="text-body text-text-secondary">Loading runs…</p>
         </div>
       ) : runs.length === 0 ? (
         // A failed load is not an empty history; the notice above says so.
@@ -107,17 +117,15 @@ export function RunHistoryList({
                   selected={isMarked}
                   onSelect={() => onSelectRun(run)}
                   leading={
-                    // A fixed column, so the dates line up whatever the badge.
-                    <span className="flex w-24">
-                      <StatusBadge
-                        {...RUN_STATUS_BADGE[run.status]}
-                        size="xs"
-                      />
-                    </span>
+                    <StatusBadge
+                      {...RUN_STATUS_BADGE[run.status]}
+                      size="xs"
+                    />
                   }
                   title={
                     <span
                       ref={isMarked ? scrollIntoView : undefined}
+                      data-run-id={run.runId}
                       title={new Date(run.createdAt).toLocaleString()}
                     >
                       {formatRunRelativeTime(run.createdAt)}
@@ -243,7 +251,7 @@ export function RunHistoryList({
       )}
 
       {nextCursor !== null && (
-        <div className="px-5 py-3">
+        <div className={`${gutter} py-3`}>
           <Button
             variant="secondary"
             size="sm"

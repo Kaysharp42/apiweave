@@ -1,0 +1,374 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  CornerDownRight,
+  FileCode,
+  FileSpreadsheet,
+  FileText,
+  RotateCcw,
+  Timer,
+  Trash2,
+  Zap,
+} from "lucide-react";
+import type { RunSummary } from "@shared/types/RunSummary";
+import { RUN_STATUS_BADGE } from "../constants/runStatus";
+import { useWorkflow } from "../contexts/WorkflowContext";
+import { useRunHistory } from "../hooks/useRunHistory";
+import { useRunRecord } from "../hooks/useRunRecord";
+import { useScopeContext } from "../hooks/useScopeContext";
+import useCanvasStore from "../stores/CanvasStore";
+import useRunStatusStore from "../stores/RunStatusStore";
+import useTabStore from "../stores/TabStore";
+import { formatRunDuration, formatRunRelativeTime } from "../utils/formatRunTime";
+import { Button } from "./atoms/Button";
+import { IconButton } from "./atoms/IconButton";
+import { ActionMenu } from "./molecules/ActionMenu";
+import { ConfirmDialog } from "./molecules/ConfirmDialog";
+import { Notice } from "./molecules/Notice";
+import { StatusBadge } from "./molecules/StatusBadge";
+import { RunHistoryList } from "./organisms/RunHistoryList";
+import { RunTimeline } from "./organisms/RunTimeline";
+
+/** The statuses a row's menu and its figures read differently while live. */
+const LIVE_STATUSES: ReadonlySet<string> = new Set(["pending", "running"]);
+
+/**
+ * The Runs tab: the run list and, on a row, one run's timeline beside the
+ * canvas.
+ *
+ * Selecting a run hands it to the canvas through `openWorkflowRun` — the same
+ * request the Call workflow and project-page jumps use — so the tab and the
+ * canvas agree on what is shown. A live run takes the run view over as it
+ * changes; the list view never changes itself. A node row frames its node on
+ * the canvas.
+ *
+ * It is chrome, not canvas: one scroll region, the shared `ListRow`, status map
+ * and `RunTimeline`, and no accent wash (One Voice).
+ */
+export default function RunsPanel() {
+  const { workflowId } = useWorkflow();
+  const { workspaceId } = useScopeContext();
+  const history = useRunHistory(workspaceId, workflowId ?? null);
+
+  const [viewRunId, setViewRunId] = useState<string | null>(null);
+  const record = useRunRecord(workspaceId, viewRunId);
+
+  const rootRef = useRef<HTMLElement | null>(null);
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const shouldFocusViewRef = useRef(false);
+  const returnFocusRunIdRef = useRef<string | null>(null);
+
+  const tab = useTabStore((state) =>
+    state.tabs.find((candidate) => candidate.id === workflowId),
+  );
+  const nodeLabels = useMemo(() => {
+    const labels: Record<string, string> = {};
+    for (const node of (tab?.draft ?? tab?.workflow)?.nodes ?? []) {
+      if (node.label) labels[node.nodeId] = node.label;
+    }
+    return labels;
+  }, [tab]);
+
+  const shownRunId = useCanvasStore((state) =>
+    workflowId ? (state.shownRuns[workflowId] ?? null) : null,
+  );
+  const pendingRun = useCanvasStore((state) => state.pendingRun);
+  const pendingRunsFocus = useCanvasStore((state) => state.pendingRunsFocus);
+  const isLiveCanvas = useRunStatusStore((state) =>
+    workflowId ? state.byWorkflow[workflowId]?.phase === "running" : false,
+  );
+
+  // A jump or a row select asked for this run; show its view. The canvas that
+  // loads it clears the request after the load, not before.
+  useEffect(() => {
+    if (!workflowId || pendingRun?.workflowId !== workflowId) return;
+    shouldFocusViewRef.current = true;
+    setViewRunId(pendingRun.runId);
+  }, [pendingRun, workflowId]);
+
+  // The canvas's run is the truth. While the run view is open, a new live run
+  // (or the next data-driven iteration) takes it over. The list is untouched.
+  const previousShownRunRef = useRef(shownRunId);
+  useEffect(() => {
+    const previous = previousShownRunRef.current;
+    previousShownRunRef.current = shownRunId;
+    if (shownRunId === null || shownRunId === previous) return;
+    setViewRunId((current) => (current === null ? current : shownRunId));
+  }, [shownRunId]);
+
+  useEffect(() => {
+    if (viewRunId === null || !shouldFocusViewRef.current) return;
+    shouldFocusViewRef.current = false;
+    headingRef.current?.focus();
+  }, [viewRunId]);
+
+  // A toolbar or command request opens the panel with focus in it. It is read
+  // once, like the canvas's `pendingFocus`.
+  useEffect(() => {
+    if (!pendingRunsFocus) return;
+    rootRef.current?.focus();
+    useCanvasStore.getState().clearPendingRunsFocus();
+  }, [pendingRunsFocus]);
+
+  // Deleting the run the view is showing returns to the list. Only a delete
+  // that succeeded counts: a live refresh resets the list to page 1, so a run
+  // that merely fell off that page must not close the view.
+  const handleConfirmDelete = useCallback(async () => {
+    const target = history.pendingDelete;
+    const deleted = await history.confirmDelete();
+    if (!deleted || target?.kind !== "run") return;
+    // The row is gone, so focus falls back to the panel.
+    returnFocusRunIdRef.current = target.runId;
+    setViewRunId((current) => (current === target.runId ? null : current));
+  }, [history]);
+
+  const handleSelectRun = useCallback(
+    (run: RunSummary) => {
+      shouldFocusViewRef.current = true;
+      setViewRunId(run.runId);
+      if (workflowId) {
+        useCanvasStore.getState().openWorkflowRun(workflowId, run.runId);
+      }
+    },
+    [workflowId],
+  );
+
+  const handleBack = useCallback(() => {
+    returnFocusRunIdRef.current = viewRunId;
+    setViewRunId(null);
+  }, [viewRunId]);
+
+  // "All runs" returns to the list with focus on the row it came from, or on
+  // the panel when that row is not on the page.
+  useEffect(() => {
+    if (viewRunId !== null) return;
+    const target = returnFocusRunIdRef.current;
+    if (target === null) return;
+    returnFocusRunIdRef.current = null;
+    const row = Array.from(
+      rootRef.current?.querySelectorAll<HTMLElement>("[data-run-id]") ?? [],
+    ).find((element) => element.dataset.runId === target);
+    (row?.closest("button") ?? rootRef.current)?.focus();
+  }, [viewRunId, history.runs]);
+
+  const handleRerunFailed = useCallback(
+    (runId: string) => {
+      if (workflowId) {
+        useCanvasStore.getState().requestRerunFailed(workflowId, runId);
+      }
+    },
+    [workflowId],
+  );
+
+  const summary =
+    viewRunId !== null
+      ? (history.runs.find((run) => run.runId === viewRunId) ?? null)
+      : null;
+  const fullRun = record.run;
+
+  const status = summary?.status ?? fullRun?.status ?? "pending";
+  const isLiveRun = LIVE_STATUSES.has(status);
+  const createdAt = summary?.createdAt ?? fullRun?.createdAt ?? null;
+  const duration = summary ? summary.duration : fullRun?.duration;
+  const trigger = summary?.trigger ?? fullRun?.trigger;
+  const resumeFromRunId =
+    summary?.resumeFromRunId ?? fullRun?.resumeFromRunId ?? null;
+  const iteration = summary?.iteration ?? fullRun?.iteration ?? null;
+  const failedCount = summary
+    ? summary.failedNodeCount
+    : (fullRun?.failedNodes?.length ?? 0);
+
+  const clearHistory =
+    history.runs.length > 0 ? (
+      <Button
+        variant="ghost"
+        intent="error"
+        size="xs"
+        icon={<Trash2 className="h-3.5 w-3.5" />}
+        onClick={() => history.requestDelete({ kind: "clear" })}
+      >
+        Clear history
+      </Button>
+    ) : undefined;
+
+  return (
+    <section
+      ref={rootRef}
+      aria-label="Runs"
+      tabIndex={-1}
+      className="h-full overflow-y-auto p-3 focus-visible:outline-none"
+    >
+      {viewRunId === null ? (
+        <RunHistoryList
+          history={history}
+          markedLabel="On canvas"
+          {...(shownRunId !== null ? { markedRunId: shownRunId } : {})}
+          onSelectRun={handleSelectRun}
+          onRerunFailed={handleRerunFailed}
+          padded={false}
+          {...(clearHistory !== undefined ? { headerExtra: clearHistory } : {})}
+        />
+      ) : (
+        <div className="space-y-3">
+          <Button
+            variant="ghost"
+            size="xs"
+            icon={<ArrowLeft className="h-3.5 w-3.5" />}
+            onClick={handleBack}
+          >
+            All runs
+          </Button>
+
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="flex min-w-0 items-center gap-2">
+                <StatusBadge {...RUN_STATUS_BADGE[status]} size="xs" />
+                <h2
+                  ref={headingRef}
+                  tabIndex={-1}
+                  title={
+                    createdAt !== null
+                      ? new Date(createdAt).toLocaleString()
+                      : undefined
+                  }
+                  className="truncate text-heading font-semibold text-text-primary"
+                >
+                  {createdAt !== null
+                    ? formatRunRelativeTime(createdAt)
+                    : "Run"}
+                </h2>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
+                <span className="flex items-center gap-1">
+                  <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{formatRunDuration(duration)}</span>
+                </span>
+                {trigger !== undefined && (
+                  <span className="flex items-center gap-1">
+                    <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="capitalize">{trigger}</span>
+                  </span>
+                )}
+                {resumeFromRunId !== null && (
+                  <span
+                    className="flex items-center gap-1"
+                    title={`Reused results from run ${resumeFromRunId}`}
+                  >
+                    <CornerDownRight
+                      className="h-3.5 w-3.5"
+                      aria-hidden="true"
+                    />
+                    <span>Rerun of {resumeFromRunId.slice(0, 8)}</span>
+                  </span>
+                )}
+                {iteration !== null && (
+                  <span className="flex items-center gap-1">
+                    <FileSpreadsheet
+                      className="h-3.5 w-3.5"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      Iteration {iteration.index}/{iteration.count}
+                    </span>
+                  </span>
+                )}
+                {status === "failed" && failedCount > 0 && (
+                  <span className="text-status-error">
+                    {failedCount} node{failedCount > 1 ? "s" : ""} failed
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              {status === "failed" && failedCount > 0 && (
+                <IconButton
+                  onClick={() => handleRerunFailed(viewRunId)}
+                  variant="ghost"
+                  size="xs"
+                  tooltip="Rerun failed branches"
+                  aria-label={`Rerun the failed branches of run ${viewRunId}`}
+                >
+                  <RotateCcw className="h-4 w-4" />
+                </IconButton>
+              )}
+              {!isLiveRun && (
+                <ActionMenu
+                  label={`More actions for run ${viewRunId.slice(0, 8)}`}
+                  items={[
+                    {
+                      label: "Export JUnit XML",
+                      icon: FileCode,
+                      onSelect: () =>
+                        void history.exportReport(viewRunId, "junit"),
+                    },
+                    {
+                      label: "Export HTML report",
+                      icon: FileText,
+                      onSelect: () =>
+                        void history.exportReport(viewRunId, "html"),
+                    },
+                    {
+                      label: "Delete run…",
+                      icon: Trash2,
+                      intent: "error",
+                      separatorBefore: true,
+                      onSelect: () =>
+                        history.requestDelete({
+                          kind: "run",
+                          runId: viewRunId,
+                        }),
+                    },
+                  ]}
+                />
+              )}
+            </div>
+          </div>
+
+          {/* A failed export or delete from the header above; the list's
+              notice is unmounted while this view is open. */}
+          {history.error !== null && (
+            <Notice tone="error">{history.error}</Notice>
+          )}
+
+          {isLiveCanvas && viewRunId !== shownRunId && (
+            <Notice tone="info">
+              The canvas is showing the live run. This run is shown here only.
+            </Notice>
+          )}
+
+          <RunTimeline
+            run={fullRun}
+            // The first frame of a new run has no record yet and the effect
+            // that starts its fetch has not run; show the spinner, not an
+            // empty timeline.
+            loading={
+              record.loading || (fullRun === null && record.error === null)
+            }
+            error={record.error}
+            onRetry={record.retry}
+            nodeLabels={nodeLabels}
+            onRowSelect={(nodeId) => {
+              if (workflowId) {
+                useCanvasStore.getState().focusNode(workflowId, nodeId);
+              }
+            }}
+            className=""
+          />
+
+          {/* The list's dialog lives in `RunHistoryList`, which is unmounted
+              here; the run view's own Delete run… still needs one. */}
+          <ConfirmDialog
+            open={history.pendingDelete?.kind === "run"}
+            onClose={history.cancelDelete}
+            onConfirm={() => void handleConfirmDelete()}
+            title="Delete run"
+            message="Delete this run and its results? This cannot be undone."
+            confirmLabel="Delete"
+            intent="error"
+          />
+        </div>
+      )}
+    </section>
+  );
+}

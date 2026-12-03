@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReportFormat } from "@shared/types/ReportFormat";
 import type { RunSummary } from "@shared/types/RunSummary";
-import { apiweave } from "../utils/apiweaveClient";
+import { apiweave, onRunStarted } from "../utils/apiweaveClient";
 import { downloadReport } from "../utils/downloadFile";
+import useRunStatusStore from "../stores/RunStatusStore";
 import type { RunDeleteTarget, UseRunHistoryResult } from "../types";
 
 const PAGE_SIZE = 20;
@@ -12,8 +13,9 @@ const PAGE_SIZE = 20;
  *
  * Page 1 loads when the hook mounts or its ids change; `loadMore` appends the
  * next cursor's page and `refresh` starts again from page 1 (after a delete, a
- * clear, or — once live updates land — a new run). A late answer from a
- * previous workflow is dropped rather than landing on the new list.
+ * clear, a run of this workflow starting, or the canvas's run changing phase).
+ * A late answer from a previous workflow is dropped rather than landing on the
+ * new list.
  *
  * The delete confirmation lives here too: the caller asks for one target and
  * `confirmDelete` performs it, so the same dialog serves the header's "Clear
@@ -99,30 +101,59 @@ export function useRunHistory(
     void fetchPage();
   }, [fetchPage]);
 
+  // Live updates. The modal used to fetch once and go stale while it stayed
+  // open; a run of this workflow starting anywhere (the Run button, an agent,
+  // the next data-driven iteration) or the canvas's own run changing phase is
+  // news for page 1, so it is fetched again with the cursor reset.
+  useEffect(() => {
+    if (workspaceId === null || workflowId === null) return;
+    return onRunStarted((event) => {
+      if (event.workspaceId !== workspaceId) return;
+      if (event.workflowId !== workflowId) return;
+      refresh();
+    });
+  }, [workspaceId, workflowId, refresh]);
+
+  const statusEntry = useRunStatusStore((state) =>
+    workflowId !== null ? state.byWorkflow[workflowId] : undefined,
+  );
+  const statusKey =
+    statusEntry !== undefined
+      ? `${statusEntry.runId}:${statusEntry.phase}`
+      : null;
+  const lastStatusKey = useRef<string | null>(null);
+  useEffect(() => {
+    if (statusKey === null || statusKey === lastStatusKey.current) return;
+    lastStatusKey.current = statusKey;
+    refresh();
+  }, [statusKey, refresh]);
+
   const deleteRun = useCallback(
-    async (runId: string) => {
-      if (workspaceId === null || workflowId === null) return;
+    async (runId: string): Promise<boolean> => {
+      if (workspaceId === null || workflowId === null) return false;
       try {
         await apiweave.runs.delete(workspaceId, runId);
       } catch {
         if (isShown()) setError("Could not delete run history.");
-        return;
+        return false;
       }
       // Deleting changes the history, so any cursor already issued is stale.
       await fetchPage();
+      return true;
     },
     [workspaceId, workflowId, fetchPage, isShown],
   );
 
-  const clearHistory = useCallback(async () => {
-    if (workspaceId === null || workflowId === null) return;
+  const clearHistory = useCallback(async (): Promise<boolean> => {
+    if (workspaceId === null || workflowId === null) return false;
     try {
       await apiweave.runs.clearHistory(workspaceId, workflowId);
     } catch {
       if (isShown()) setError("Could not delete run history.");
-      return;
+      return false;
     }
     await fetchPage();
+    return true;
   }, [workspaceId, workflowId, fetchPage, isShown]);
 
   const requestDelete = useCallback((target: RunDeleteTarget) => {
@@ -136,9 +167,10 @@ export function useRunHistory(
   const confirmDelete = useCallback(async () => {
     const target = pendingDelete;
     setPendingDelete(null);
-    if (target === null) return;
-    if (target.kind === "run") await deleteRun(target.runId);
-    else await clearHistory();
+    if (target === null) return false;
+    return target.kind === "run"
+      ? deleteRun(target.runId)
+      : clearHistory();
   }, [pendingDelete, deleteRun, clearHistory]);
 
   // Built from the stored, masked run on demand; nothing is kept on disk.
@@ -166,8 +198,6 @@ export function useRunHistory(
     requestDelete,
     cancelDelete,
     confirmDelete,
-    deleteRun,
-    clearHistory,
     exportReport,
   };
 }

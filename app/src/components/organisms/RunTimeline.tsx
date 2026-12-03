@@ -60,6 +60,7 @@ export function RunTimeline({
   onRetry,
   nodeLabels,
   onRowSelect,
+  className,
 }: RunTimelineViewProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const runId = run?.runId ?? null;
@@ -142,23 +143,28 @@ export function RunTimeline({
         ];
 
   return (
-    <div className="space-y-4 p-5">
+    <div
+      className={["space-y-4", className ?? "p-5"].filter(Boolean).join(" ")}
+    >
       {loading ? (
         <div className="flex flex-col items-center justify-center gap-3 py-16">
           <Spinner size="lg" />
           <span className="text-body text-text-secondary">Loading run…</span>
         </div>
       ) : error ? (
-        <div className="space-y-3">
-          <EmptyState title="Could not load run" description={error} />
-          {onRetry !== undefined && (
-            <div className="flex justify-center">
+        <Notice
+          tone="error"
+          title="Could not load this run."
+          action={
+            onRetry !== undefined ? (
               <Button variant="secondary" size="xs" onClick={onRetry}>
                 Retry
               </Button>
-            </div>
-          )}
-        </div>
+            ) : undefined
+          }
+        >
+          <p className="text-xs text-text-secondary">{error}</p>
+        </Notice>
       ) : !timeline || timeline.rows.length === 0 ? (
         <EmptyState
           icon={
@@ -169,7 +175,7 @@ export function RunTimeline({
             />
           }
           title="No execution data"
-          description="Run the workflow to populate the timeline."
+          description="This run recorded no node results."
         />
       ) : (
         <>

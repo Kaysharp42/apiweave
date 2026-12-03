@@ -78,7 +78,7 @@ describe("AddNodesPanel — canvas actions", () => {
     fireEvent.focus(screen.getByLabelText("Show panel"));
 
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Show side panel (Variables, Functions)",
+      "Show side panel (Variables, Functions, Runs)",
     );
   });
 });

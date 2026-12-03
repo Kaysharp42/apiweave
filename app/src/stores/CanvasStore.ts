@@ -28,6 +28,10 @@ const useCanvasStore = create<CanvasState>()((set) => ({
   reloadWorkflowId: null,
   reloadVersion: 0,
   pendingHistory: null,
+  pendingRun: null,
+  pendingRerunFailed: null,
+  shownRuns: {},
+  pendingRunsFocus: false,
   pendingFocus: null,
   nodeMenu: null,
   expandedNodeIds: new Set<string>(),
@@ -121,6 +125,33 @@ const useCanvasStore = create<CanvasState>()((set) => ({
     set({ pendingHistory: { workflowId, runId } }),
 
   clearPendingHistory: () => set({ pendingHistory: null }),
+
+  openWorkflowRun: (workflowId: string, runId: string) =>
+    set({ pendingRun: { workflowId, runId } }),
+
+  clearPendingRun: () => set({ pendingRun: null }),
+
+  requestRerunFailed: (workflowId: string, runId: string) =>
+    set({ pendingRerunFailed: { workflowId, runId } }),
+
+  clearPendingRerunFailed: () => set({ pendingRerunFailed: null }),
+
+  setShownRun: (workflowId: string, runId: string | null) =>
+    set((state) => {
+      const current = state.shownRuns[workflowId];
+      if (runId === null) {
+        if (current === undefined) return state;
+        const shownRuns = { ...state.shownRuns };
+        delete shownRuns[workflowId];
+        return { shownRuns };
+      }
+      if (current === runId) return state;
+      return { shownRuns: { ...state.shownRuns, [workflowId]: runId } };
+    }),
+
+  requestRunsFocus: () => set({ pendingRunsFocus: true }),
+
+  clearPendingRunsFocus: () => set({ pendingRunsFocus: false }),
 
   focusNode: (workflowId: string, nodeId: string) =>
     set({ pendingFocus: { workflowId, nodeId } }),

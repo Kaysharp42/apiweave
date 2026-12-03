@@ -35,7 +35,7 @@ export default function AddNodesPanel({
       } transition-opacity duration-200 motion-reduce:transition-none`}
     >
       {!showVariablesPanel && (
-        <Tooltip content="Show side panel (Variables, Functions)">
+        <Tooltip content="Show side panel (Variables, Functions, Runs)">
           <button
             type="button"
             onClick={() => onShowVariablesPanel(true)}

@@ -15,4 +15,9 @@ export interface RunTimelineViewProps {
   readonly nodeLabels?: Readonly<Record<string, string>>;
   /** Called with the node id when a row becomes selected, never when it clears. */
   readonly onRowSelect?: (nodeId: string) => void;
+  /**
+   * Extra classes on the body's root. The modal leaves it unset and keeps the
+   * body's `p-5`; the side panel passes `""`, because its scroll region pads.
+   */
+  readonly className?: string;
 }

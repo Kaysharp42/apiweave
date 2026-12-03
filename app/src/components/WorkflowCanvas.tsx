@@ -71,6 +71,7 @@ import { computeProvenance } from "../utils/variableProvenance";
 import useCanvasStore from "../stores/CanvasStore";
 import useCanvasPrefsStore from "../stores/CanvasPrefsStore";
 import useNodePresetStore from "../stores/NodePresetStore";
+import useRunStatusStore from "../stores/RunStatusStore";
 import useAutoSave from "../hooks/useAutoSave";
 import useCanvasHistory from "../hooks/useCanvasHistory";
 import { useBrowserRecording } from "../hooks/useBrowserRecording";
@@ -298,6 +299,7 @@ function WorkflowCanvas({
   draft,
   showVariablesPanel = false,
   onShowVariablesPanel = () => {},
+  onOpenRunsPanel = () => {},
 }: WorkflowCanvasProps) {
   const context = useContext(AppContext);
   const { autoSaveEnabled } = context || {
@@ -604,6 +606,7 @@ function WorkflowCanvas({
 
   const {
     isRunning,
+    currentRunId,
     currentIteration,
     runWorkflow,
     runWorkflowWithData,
@@ -784,6 +787,67 @@ function WorkflowCanvas({
     setShowHistory(true);
     useCanvasStore.getState().clearPendingHistory();
   }, [pendingHistory, workflowId]);
+
+  // The Runs tab reads this to know which run this canvas is showing, and the
+  // panel follows it to a new live run or the next data-driven iteration.
+  useEffect(() => {
+    if (!workflowId) return;
+    useCanvasStore.getState().setShownRun(workflowId, currentRunId);
+  }, [workflowId, currentRunId]);
+
+  // A tab that unmounts is showing no run; leaving its id behind would badge a
+  // row "On canvas" on the next mount before anything was loaded.
+  useEffect(() => {
+    if (!workflowId) return;
+    return () => {
+      useCanvasStore.getState().setShownRun(workflowId, null);
+    };
+  }, [workflowId]);
+
+  // A Runs-tab row asked to see a run. The request usually predates this
+  // canvas's mount, so it is read from the store. Loading waits for hydration:
+  // doing it first would let hydration paint the saved graph over the run.
+  const pendingRun = useCanvasStore((state) => state.pendingRun);
+  useEffect(() => {
+    if (!workflowId || pendingRun?.workflowId !== workflowId) return;
+    onOpenRunsPanel();
+    if (!isHydrated) return;
+    const request = pendingRun;
+    const clearRequest = () => {
+      const current = useCanvasStore.getState().pendingRun;
+      if (
+        current?.workflowId === request.workflowId &&
+        current.runId === request.runId
+      ) {
+        useCanvasStore.getState().clearPendingRun();
+      }
+    };
+    // Q3: a live run owns the canvas. The panel still shows the run it asked
+    // for, with an info notice saying so.
+    if (
+      useRunStatusStore.getState().byWorkflow[workflowId]?.phase === "running"
+    ) {
+      clearRequest();
+      return;
+    }
+    // Cleared after the fetch rather than before: the panel reads the same
+    // request to open the run view, and a request that vanished mid-load
+    // would leave a jump showing the list.
+    void loadHistoricalRun({ runId: request.runId }).finally(clearRequest);
+  }, [isHydrated, loadHistoricalRun, onOpenRunsPanel, pendingRun, workflowId]);
+
+  // "Rerun failed branches" in the Runs tab goes through the canvas's own
+  // rerun path (save, input check, clear, adopt), which only the canvas owns.
+  const pendingRerunFailed = useCanvasStore(
+    (state) => state.pendingRerunFailed,
+  );
+  useEffect(() => {
+    if (!workflowId || pendingRerunFailed?.workflowId !== workflowId) return;
+    // The rerun saves first; before hydration that would save the empty graph.
+    if (!isHydrated) return;
+    useCanvasStore.getState().clearPendingRerunFailed();
+    rerunFailed(pendingRerunFailed.runId);
+  }, [isHydrated, pendingRerunFailed, rerunFailed, workflowId]);
 
   const handleWorkflowDetached = useCallback(() => {
     if (!workflowId) return;

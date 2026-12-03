@@ -20,6 +20,7 @@ vi.mock("../../utils/apiweaveClient", () => ({
     workflows: { list: vi.fn().mockResolvedValue({ items: [] }) },
     runs: { history: vi.fn().mockResolvedValue({ items: [], nextCursor: null }) },
   },
+  onRunStarted: vi.fn(() => () => {}),
 }));
 
 const { CurlImport } = await import("../CurlImport");

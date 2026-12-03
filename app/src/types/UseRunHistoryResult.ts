@@ -18,12 +18,8 @@ export interface UseRunHistoryResult {
   readonly requestDelete: (target: RunDeleteTarget) => void;
   /** Dismiss the pending delete without doing it. */
   readonly cancelDelete: () => void;
-  /** Delete or clear the pending target, then refresh. */
-  readonly confirmDelete: () => Promise<void>;
-  /** Delete one run and its results, then refresh. */
-  readonly deleteRun: (runId: string) => Promise<void>;
-  /** Delete every finished run of the workflow, then refresh. */
-  readonly clearHistory: () => Promise<void>;
+  /** Delete or clear the pending target, then refresh. Resolves true when it was deleted. */
+  readonly confirmDelete: () => Promise<boolean>;
   /** Download a finished run's report; nothing is kept on disk. */
   readonly exportReport: (runId: string, format: ReportFormat) => Promise<void>;
 }

@@ -18,6 +18,21 @@ export interface CanvasState {
    * reads this on mount and clears it.
    */
   pendingHistory: { workflowId: string; runId: string } | null;
+  /**
+   * A run the Runs tab (or, from R3, a Call workflow / project-page jump)
+   * asked this workflow's canvas to load. Like `pendingHistory`, it is read by
+   * the canvas that mounts after the request, which loads it once hydrated.
+   */
+  pendingRun: { workflowId: string; runId: string } | null;
+  /** A Runs-tab row asking this workflow's canvas to rerun a failed run's branches. */
+  pendingRerunFailed: { workflowId: string; runId: string } | null;
+  /** The run each workflow's canvas is currently showing, by workflow id. */
+  shownRuns: Readonly<Record<string, string>>;
+  /**
+   * A toolbar/command request to move focus into the Runs tab. Read once by
+   * the panel and cleared, like `pendingFocus`.
+   */
+  pendingRunsFocus: boolean;
   /** A search result asking its workflow's canvas to select and frame a node; read on mount like `pendingHistory`. */
   pendingFocus: { workflowId: string; nodeId: string } | null;
   /** The node action menu currently open, or null. One at a time. */
@@ -40,6 +55,13 @@ export interface CanvasState {
   hydrateClipboard: () => void;
   openWorkflowHistory: (workflowId: string, runId: string) => void;
   clearPendingHistory: () => void;
+  openWorkflowRun: (workflowId: string, runId: string) => void;
+  clearPendingRun: () => void;
+  requestRerunFailed: (workflowId: string, runId: string) => void;
+  clearPendingRerunFailed: () => void;
+  setShownRun: (workflowId: string, runId: string | null) => void;
+  requestRunsFocus: () => void;
+  clearPendingRunsFocus: () => void;
   focusNode: (workflowId: string, nodeId: string) => void;
   clearPendingFocus: () => void;
   signalWorkflowReload: (workflowId: string) => void;

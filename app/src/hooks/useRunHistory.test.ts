@@ -11,11 +11,13 @@ vi.mock("../utils/apiweaveClient", () => ({
       report: vi.fn(),
     },
   },
+  onRunStarted: vi.fn(() => () => {}),
 }));
 vi.mock("../utils/downloadFile", () => ({ downloadReport: vi.fn() }));
 
-import { apiweave } from "../utils/apiweaveClient";
+import { apiweave, onRunStarted } from "../utils/apiweaveClient";
 import { downloadReport } from "../utils/downloadFile";
+import useRunStatusStore from "../stores/RunStatusStore";
 import { useRunHistory } from "./useRunHistory";
 
 function summary(runId: string): RunSummary {
@@ -46,6 +48,8 @@ describe("useRunHistory", () => {
     vi.mocked(apiweave.runs.clearHistory).mockReset();
     vi.mocked(apiweave.runs.report).mockReset();
     vi.mocked(downloadReport).mockReset();
+    vi.mocked(onRunStarted).mockClear();
+    useRunStatusStore.setState({ byWorkflow: {} });
     vi.mocked(apiweave.runs.history).mockResolvedValue({
       items: [summary("run-1")],
       nextCursor: "cursor-2",
@@ -157,9 +161,12 @@ describe("useRunHistory", () => {
     );
     await waitFor(() => expect(result.current.runs).toHaveLength(1));
 
-    let pending: Promise<void> = Promise.resolve();
+    act(() =>
+      result.current.requestDelete({ kind: "run", runId: "run-wf-1" }),
+    );
+    let pending: Promise<boolean> = Promise.resolve(false);
     act(() => {
-      pending = result.current.deleteRun("run-wf-1");
+      pending = result.current.confirmDelete();
     });
     rerender({ workflowId: "wf-2" });
     await waitFor(() =>
@@ -190,8 +197,8 @@ describe("useRunHistory", () => {
     expect(result.current.runs).toHaveLength(0);
 
     act(() => result.current.refresh());
-    await waitFor(() => expect(result.current.error).toBeNull());
-    expect(result.current.runs).toHaveLength(1);
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+    expect(result.current.error).toBeNull();
   });
 
   it("confirms a delete, then refetches page 1", async () => {
@@ -237,7 +244,8 @@ describe("useRunHistory", () => {
     await waitFor(() => expect(result.current.runs).toHaveLength(1));
     vi.mocked(apiweave.runs.history).mockClear();
 
-    await act(() => result.current.deleteRun("run-1"));
+    act(() => result.current.requestDelete({ kind: "run", runId: "run-1" }));
+    await act(() => result.current.confirmDelete());
 
     expect(result.current.error).toBe("Could not delete run history.");
     expect(apiweave.runs.history).not.toHaveBeenCalled();
@@ -257,5 +265,46 @@ describe("useRunHistory", () => {
       "junit",
       "<junit />",
     );
+  });
+
+  it("refetches page 1 for this workflow's run, and ignores another workflow's", async () => {
+    renderHook(() => useRunHistory("ws-1", "wf-1"));
+    await waitFor(() => expect(apiweave.runs.history).toHaveBeenCalledTimes(1));
+
+    const listener = vi.mocked(onRunStarted).mock.calls[0]?.[0];
+    expect(listener).toBeDefined();
+
+    act(() =>
+      listener?.({
+        runId: "run-other",
+        workspaceId: "ws-1",
+        workflowId: "wf-2",
+        iteration: null,
+      }),
+    );
+    expect(apiweave.runs.history).toHaveBeenCalledTimes(1);
+
+    act(() =>
+      listener?.({
+        runId: "run-live",
+        workspaceId: "ws-1",
+        workflowId: "wf-1",
+        iteration: null,
+      }),
+    );
+    await waitFor(() => expect(apiweave.runs.history).toHaveBeenCalledTimes(2));
+  });
+
+  it("refetches when the canvas's run changes phase", async () => {
+    renderHook(() => useRunHistory("ws-1", "wf-1"));
+    await waitFor(() => expect(apiweave.runs.history).toHaveBeenCalledTimes(1));
+
+    act(() => useRunStatusStore.getState().begin("wf-1", "run-live"));
+    await waitFor(() => expect(apiweave.runs.history).toHaveBeenCalledTimes(2));
+
+    act(() =>
+      useRunStatusStore.getState().finish("wf-1", "run-live", "failed"),
+    );
+    await waitFor(() => expect(apiweave.runs.history).toHaveBeenCalledTimes(3));
   });
 });

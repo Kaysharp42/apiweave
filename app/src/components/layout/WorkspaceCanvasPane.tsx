@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense, useCallback, type ComponentType } from "react";
 import { Allotment } from "allotment";
 import "allotment/dist/style.css";
 import { PanelRightClose } from "lucide-react";
@@ -20,12 +20,14 @@ const WorkflowCanvas = lazy(() => import("../WorkflowCanvas"));
 const panelTabs: TabItem[] = [
   { key: "variables", label: "Variables" },
   { key: "dynamic", label: "Functions" },
+  { key: "runs", label: "Runs" },
 ];
 
 // One body per panel tab, keyed like `panelTabs`.
 const PANEL_BODIES: Readonly<Record<string, ComponentType>> = {
   variables: lazy(() => import("../VariablesPanel")),
   dynamic: lazy(() => import("../DynamicFunctionsHelper")),
+  runs: lazy(() => import("../RunsPanel")),
 };
 
 /**
@@ -42,6 +44,13 @@ export function WorkspaceCanvasPane({
   onActivePanelTabChange,
 }: WorkspaceCanvasPaneProps) {
   const PanelBody = PANEL_BODIES[activePanelTab];
+
+  // The canvas asks for the Runs tab when a run is selected or a jump lands;
+  // opening the panel and choosing the tab are one act for that request.
+  const openRunsPanel = useCallback(() => {
+    onActivePanelTabChange("runs");
+    onShowVariablesPanel(true);
+  }, [onActivePanelTabChange, onShowVariablesPanel]);
 
   return (
     <WorkflowProvider
@@ -67,6 +76,7 @@ export function WorkspaceCanvasPane({
                   isPanelOpen={showVariablesPanel}
                   showVariablesPanel={showVariablesPanel}
                   onShowVariablesPanel={onShowVariablesPanel}
+                  onOpenRunsPanel={openRunsPanel}
                 />
               </Suspense>
             </div>
