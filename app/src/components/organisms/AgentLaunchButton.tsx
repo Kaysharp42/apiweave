@@ -260,7 +260,7 @@ export function AgentLaunchButton({
   const errorPopover =
     error === null ? null : (
       <div
-        className="absolute top-9 right-0 z-50 flex max-w-80 items-start gap-1 rounded-xs border border-status-error/40 bg-surface-raised px-3 py-2 dark:bg-surface-dark-raised"
+        className="absolute top-9 right-0 z-50 flex max-w-80 items-start gap-1 rounded-(--aw-radius-lg) bg-surface-float px-3 py-2 shadow-float"
         role="alert"
       >
         <p className="min-w-0 flex-1 text-xs text-status-error">{error}</p>
@@ -397,7 +397,7 @@ export function AgentLaunchButton({
             aria-controls={menuId}
             variant="ghost"
             size="md"
-            className="rounded-l-none border-l border-border dark:border-border-dark"
+            className="rounded-l-none border-l border-border"
           >
             <ChevronDown
               className={`h-4 w-4 transition-transform ${menuOpen ? "rotate-180" : ""}`}

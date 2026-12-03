@@ -10,12 +10,12 @@ export function GitAccountsNotice({ loaded, empty, emptyText, problems }: GitAcc
   return (
     <div aria-live="polite" className="space-y-1">
       {!loaded && (
-        <div className="flex items-center gap-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+        <div className="flex items-center gap-2 text-xs text-text-secondary">
           <Spinner size="sm" />
           Checking your GitHub and GitLab sign-ins…
         </div>
       )}
-      {loaded && empty && emptyText !== null && <p className="text-body text-text-secondary dark:text-text-secondary-dark">{emptyText}</p>}
+      {loaded && empty && emptyText !== null && <p className="text-body text-text-secondary">{emptyText}</p>}
       {problems.map((problem) => (
         <p key={problem} className="text-xs text-status-warning">
           {problem}

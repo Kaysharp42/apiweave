@@ -102,7 +102,7 @@ export function GitRepositoryField({
         />
       )}
       {account.gitProtocol === "ssh" && (
-        <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-xs text-text-secondary">
           {account.login} uses SSH: the repository is reached by its SSH URL,
           signed in with your SSH key.
         </p>

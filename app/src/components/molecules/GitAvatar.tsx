@@ -18,7 +18,7 @@ export function GitAvatar({ account, className = "h-8 w-8 rounded-full text-xs" 
   return (
     <span
       aria-hidden="true"
-      className={`relative flex shrink-0 select-none items-center justify-center overflow-hidden bg-primary/10 font-semibold text-primary dark:bg-primary-light/10 dark:text-primary-light ${className}`}
+      className={`relative flex shrink-0 select-none items-center justify-center overflow-hidden bg-surface-overlay font-semibold text-text-secondary ${className}`}
     >
       {!imageLoaded && gitAccountInitials(account.login)}
       {showImage && (

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { GitBranchPlus } from "lucide-react";
 import { Modal } from "../molecules/Modal";
 import { ModalFormFooter } from "../molecules/ModalFormFooter";
+import { Notice } from "../molecules/Notice";
 import { isRepositoryDraftReady } from "./CreateRepositoryFields";
 import { CreateRepositorySection } from "./CreateRepositorySection";
 import { git } from "../../utils/apiweaveClient";
@@ -45,7 +46,7 @@ export function CreateRepositoryDialog({ onClose, defaultName, defaultAccount, a
       onClose={busy ? () => undefined : onClose}
       title="Create repository"
       size="md"
-      headerExtra={<GitBranchPlus className="h-4 w-4 text-text-secondary dark:text-text-secondary-dark" aria-hidden="true" />}
+      headerExtra={<GitBranchPlus className="h-4 w-4 text-text-secondary" aria-hidden="true" />}
       footer={() => (
         <ModalFormFooter
           formId="create-repository-form"
@@ -57,18 +58,11 @@ export function CreateRepositoryDialog({ onClose, defaultName, defaultAccount, a
       )}
     >
       <form id="create-repository-form" onSubmit={(event) => void submit(event)} className="space-y-4 p-5">
-        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary">
           APIWeave creates an empty repository and connects this workspace to it. APIWeave marks it with the topic
           apiweave-workspace so it can find it later. A name that is already taken is refused, never reused.
         </p>
-        {error !== null && (
-          <div
-            role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-body text-status-error dark:bg-status-error/20"
-          >
-            {error}
-          </div>
-        )}
+        {error !== null && <Notice tone="error">{error}</Notice>}
         <CreateRepositorySection value={draft} onChange={setDraft} defaultAccount={defaultAccount} accounts={accounts} disabled={busy} />
       </form>
     </Modal>

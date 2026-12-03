@@ -6,8 +6,10 @@ import type { WorkflowRevisionSummary } from "@shared/types/WorkflowRevisionSumm
 import { apiweave } from "../../utils/apiweaveClient";
 import { revisionDiff, revisionSourceLabel } from "../../utils/revisionDiff";
 import { Button } from "../atoms/Button";
+import { Spinner } from "../atoms/Spinner";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
 import { Modal } from "../molecules/Modal";
+import { Notice } from "../molecules/Notice";
 import type { VersionHistoryDialogProps } from "../../types/VersionHistoryDialogProps";
 
 /**
@@ -79,7 +81,7 @@ export function VersionHistoryDialog({
       title="Version history"
       footer={
         <div className="flex items-center justify-between gap-3">
-          <p className="text-xs text-text-secondary dark:text-text-secondary-dark" aria-live="polite">
+          <p className="text-xs text-text-secondary" aria-live="polite">
             {diff === null
               ? "Pick a version to see what restoring it changes."
               : `Restoring it: ${diff.added} node${diff.added === 1 ? "" : "s"} added, ${diff.removed} removed, ${diff.changed} changed.`}
@@ -97,24 +99,25 @@ export function VersionHistoryDialog({
         </div>
       }
     >
-      <p className="px-5 pt-3 text-xs text-text-secondary dark:text-text-secondary-dark">
+      <p className="px-5 pt-3 text-xs text-text-secondary">
         Each version is this workflow as it was just before a change replaced it. Versions stay on
         this computer and are never synced.
       </p>
       {error !== null && (
-        <p role="alert" className="px-5 py-2 text-xs text-status-error dark:text-status-error">
-          {error}
-        </p>
+        <div className="px-5 py-2">
+          <Notice tone="error">{error}</Notice>
+        </div>
       )}
       {revisions === null ? (
-        <p className="px-5 py-8 text-center text-body text-text-secondary dark:text-text-secondary-dark">
+        <p className="flex items-center justify-center gap-2 px-5 py-8 text-center text-body text-text-secondary">
+          <Spinner size="sm" />
           Loading versions…
         </p>
       ) : revisions.length === 0 ? (
         <div className="flex flex-col items-center px-6 py-10 text-center">
-          <FileClock className="mb-3 h-10 w-10 text-text-muted dark:text-text-muted-dark" aria-hidden="true" />
-          <p className="text-body text-text-secondary dark:text-text-secondary-dark">No earlier versions yet</p>
-          <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+          <FileClock className="mb-3 h-10 w-10 text-text-muted" aria-hidden="true" />
+          <p className="text-body text-text-secondary">No earlier versions yet</p>
+          <p className="text-xs text-text-secondary">
             A version is kept every few minutes while you edit, and before any agent, import or sync change.
           </p>
         </div>
@@ -128,19 +131,21 @@ export function VersionHistoryDialog({
               role="option"
               aria-selected={selected?.revisionId === revision.revisionId}
               onClick={() => void select(revision.revisionId)}
-              className={`justify-between px-3 py-2 text-left ${
+              // `!`: the ghost variant's own `bg-transparent`, ink and
+              // `justify-center` otherwise win, hiding the selection.
+              className={`justify-between! px-3 py-2 text-left ${
                 selected?.revisionId === revision.revisionId
-                  ? "bg-primary/10 dark:bg-primary-light/10"
+                  ? "bg-surface-hover! text-text-primary!"
                   : ""
               }`}
             >
               <span className="min-w-0 truncate text-body">
                 Before {revisionSourceLabel(revision.source)}
-                <span className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+                <span className="ml-2 text-xs text-text-secondary">
                   {new Date(revision.createdAt).toLocaleString()}
                 </span>
               </span>
-              <span className="shrink-0 text-xs text-text-secondary dark:text-text-secondary-dark">
+              <span className="shrink-0 text-xs text-text-secondary">
                 {revision.nodeCount} nodes · {revision.edgeCount} edges
               </span>
             </Button>

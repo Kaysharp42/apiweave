@@ -1,3 +1,4 @@
+import { Notice } from "../molecules/Notice";
 import { GitAuthorForm } from "./GitAuthorForm";
 import type { WorkspaceSyncStopsProps } from "../../types";
 
@@ -10,8 +11,8 @@ export function WorkspaceSyncStops({ sync, busy, onCommitAuthor }: WorkspaceSync
   return (
     <>
       {sync.awaitingAuthor !== null && (
-        <div className="space-y-2 rounded-sm border border-border px-3 py-2 dark:border-border-dark">
-          <p className="text-body text-text-secondary dark:text-text-secondary-dark">
+        <div className="space-y-2 rounded-(--aw-radius-md) border border-border px-3 py-2">
+          <p className="text-body text-text-secondary">
             The workspace is created and tracked. Tell git who is making its
             commits, and APIWeave creates the repository and connects it
             straight away.
@@ -26,11 +27,8 @@ export function WorkspaceSyncStops({ sync, busy, onCommitAuthor }: WorkspaceSync
       )}
 
       {sync.unfinished !== null && (
-        <div
-          role="alert"
-          className="rounded-sm border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-body text-text-primary dark:bg-status-warning/20 dark:text-text-primary-dark"
-        >
-          {sync.unfinished.message}
+        <div role="alert">
+          <Notice tone="warning">{sync.unfinished.message}</Notice>
         </div>
       )}
     </>

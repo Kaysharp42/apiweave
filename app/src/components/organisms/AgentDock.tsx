@@ -4,6 +4,7 @@ import type { AgentSession } from "@shared/types/AgentSession";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { AgentSessionStatusBadge } from "../molecules/AgentSessionStatusBadge";
+import { Notice } from "../molecules/Notice";
 import { useAgentSessions } from "../../contexts/AgentSessionsContext";
 import { describeError } from "../../utils/describeError";
 import { useAgentDockControls } from "../../hooks/useAgentDockControls";
@@ -100,7 +101,7 @@ export function AgentDock() {
 
   return (
     <section
-      className="flex h-full min-h-0 flex-col border-x border-border bg-surface-raised dark:border-border-dark dark:bg-surface-dark-raised"
+      className="flex h-full min-h-0 flex-col border-x border-border bg-surface-raised"
       aria-label="Agent terminal"
     >
       <DockHeader
@@ -112,17 +113,14 @@ export function AgentDock() {
         onClose={closeDock}
       />
       {stopError !== null && (
-        <p
-          className="shrink-0 border-b border-status-error/40 px-3 py-2 text-xs text-status-error"
-          role="alert"
-        >
-          {stopError}
-        </p>
+        <div className="shrink-0 px-3 py-2">
+          <Notice tone="error">{stopError}</Notice>
+        </div>
       )}
 
       <div className="min-h-0 flex-1">
         {session === undefined ? (
-          <p className="px-3 py-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+          <p className="px-3 py-2 text-xs text-text-secondary">
             This session is no longer listed.
           </p>
         ) : (
@@ -142,7 +140,7 @@ export function AgentDock() {
           <Suspense
             fallback={
               <p
-                className="px-3 py-2 text-xs text-text-secondary dark:text-text-secondary-dark"
+                className="px-3 py-2 text-xs text-text-secondary"
                 role="status"
               >
                 Loading terminal…
@@ -208,13 +206,13 @@ function DockHeader({
   readonly onClose: () => void;
 }) {
   return (
-    <header className="flex shrink-0 flex-col gap-0.5 border-b border-border px-3 py-1.5 dark:border-border-dark">
+    <header className="flex shrink-0 flex-col gap-0.5 border-b border-border px-3 py-1.5">
       <div className="flex items-center gap-2">
         <Terminal
-          className="h-3.5 w-3.5 shrink-0 text-text-muted dark:text-text-muted-dark"
+          className="h-3.5 w-3.5 shrink-0 text-text-muted"
           aria-hidden="true"
         />
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-text-primary dark:text-text-primary-dark">
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-text-primary">
           {session?.agentKey ?? "agent"}
         </span>
         {session !== undefined && (
@@ -266,7 +264,7 @@ function DockMeta({ session }: { readonly session: AgentSession | undefined }) {
           which is the case the header was previously unable to tell apart. */}
       {title !== null && (
         <span
-          className="min-w-0 truncate text-xs text-text-secondary dark:text-text-secondary-dark"
+          className="min-w-0 truncate text-xs text-text-secondary"
           title={title}
         >
           {title}
@@ -278,7 +276,7 @@ function DockMeta({ session }: { readonly session: AgentSession | undefined }) {
         // ellipsing it away behind a drive letter every path here shares.
         <span
           dir="rtl"
-          className="min-w-0 truncate text-left font-mono text-2xs text-text-secondary dark:text-text-secondary-dark"
+          className="min-w-0 truncate text-left font-mono text-2xs text-text-secondary"
           title={cwd}
         >
           {cwd}
@@ -296,7 +294,7 @@ interface DockFooterProps {
 
 function DockFooter({ resuming, agentKey, onResume }: DockFooterProps) {
   return (
-    <footer className="shrink-0 border-t border-border px-3 py-2 dark:border-border-dark">
+    <footer className="shrink-0 border-t border-border px-3 py-2">
       <Button
         variant="secondary"
         size="sm"
@@ -308,7 +306,7 @@ function DockFooter({ resuming, agentKey, onResume }: DockFooterProps) {
       >
         {resuming ? "Resuming…" : "Resume this session"}
       </Button>
-      <p className="mt-1.5 text-center text-2xs text-text-secondary dark:text-text-secondary-dark">
+      <p className="mt-1.5 text-center text-2xs text-text-secondary">
         Reopens the conversation in {agentKey ?? "the agent"} — starts a new run.
       </p>
     </footer>

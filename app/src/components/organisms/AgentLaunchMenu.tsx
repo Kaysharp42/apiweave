@@ -73,14 +73,14 @@ export function AgentLaunchMenu({
       id={id}
       role="menu"
       aria-label="Agent options"
-      className="absolute top-9 right-0 z-50 min-w-[260px] max-w-[360px] overflow-hidden rounded-xs border border-border bg-surface-raised shadow-node dark:border-border-dark dark:bg-surface-dark-raised"
+      className="absolute top-9 right-0 z-50 min-w-[260px] max-w-[360px] overflow-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
     >
-      <div className="border-b border-border px-3 py-2 dark:border-border-dark">
-        <p className="text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
+      <div className="border-b border-border px-3 py-2">
+        <p className="text-2xs font-semibold text-text-secondary">
           {headerLabel}
         </p>
         <p
-          className="truncate text-xs text-text-secondary dark:text-text-secondary-dark"
+          className="truncate text-xs text-text-secondary"
           title={folderPath}
         >
           {folderPath}
@@ -113,7 +113,7 @@ export function AgentLaunchMenu({
         />
       </div>
       {empty && (
-        <p className="px-3 py-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="px-3 py-2 text-xs text-text-secondary">
           No working agent CLI found. Check Settings → Agents.
         </p>
       )}
@@ -128,15 +128,15 @@ export function AgentLaunchMenu({
           onClick={item.onSelect}
           onKeyDown={(event) => handleItemKeyDown(event, index)}
           className={[
-            "flex w-full items-center gap-2 px-3 py-2 text-left text-body transition-colors hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay",
+            "flex w-full items-center gap-2 px-3 py-2 text-left text-body transition-colors hover:bg-surface-hover",
             item.separated === true
-              ? "border-t border-border text-text-secondary dark:border-border-dark dark:text-text-secondary-dark"
-              : "text-text-primary dark:text-text-primary-dark",
+              ? "border-t border-border text-text-secondary"
+              : "text-text-primary",
           ]
             .filter(Boolean)
             .join(" ")}
         >
-          <item.icon className="h-3.5 w-3.5 shrink-0 text-text-muted dark:text-text-muted-dark" />
+          <item.icon className="h-3.5 w-3.5 shrink-0 text-text-muted" />
           {item.label}
         </button>
       ))}

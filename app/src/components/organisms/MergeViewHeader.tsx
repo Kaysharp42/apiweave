@@ -1,5 +1,6 @@
 import { Button } from "../atoms/Button";
 import { MergeNotes } from "../molecules/MergeNotes";
+import { Notice } from "../molecules/Notice";
 import { remoteHost } from "../../utils/gitErrorMessages";
 import type { MergeViewHeaderProps } from "../../types";
 
@@ -19,9 +20,9 @@ export function MergeViewHeader({
   onAcceptAll,
 }: MergeViewHeaderProps) {
   return (
-    <header className="space-y-2 border-b border-border px-5 py-3 dark:border-border-dark">
+    <header className="space-y-2 border-b border-border px-5 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-body text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary">
           This device <span aria-hidden="true">↔</span>{" "}
           {remoteHost(status.remoteUrl) ?? "the remote"}
           <span className="sr-only"> are being merged</span>
@@ -29,13 +30,13 @@ export function MergeViewHeader({
         <p
           role="status"
           aria-live="polite"
-          className="text-xs font-medium text-text-primary dark:text-text-primary-dark"
+          className="text-xs font-medium text-text-primary"
         >
           {resolved} of {total} conflicts resolved
         </p>
       </div>
       {status.unrelatedHistory && (
-        <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-xs text-text-secondary">
           This device and the remote have no history in common, so every
           difference is listed. Nothing is pushed until every conflict is
           settled.
@@ -60,14 +61,7 @@ export function MergeViewHeader({
         </Button>
       </div>
       <MergeNotes notes={notes} />
-      {error !== null && (
-        <p
-          role="alert"
-          className="wrap-break-word text-xs text-status-error dark:text-(--aw-status-error)"
-        >
-          {error}
-        </p>
-      )}
+      {error !== null && <Notice tone="error">{error}</Notice>}
     </header>
   );
 }

@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { GitMergeValue } from "./GitMergeValue";
 import { Button } from "../atoms/Button";
 import type { MergeChoiceProps, MergeSideColumnProps } from "../../types";
@@ -5,7 +6,9 @@ import type { MergeChoiceProps, MergeSideColumnProps } from "../../types";
 /**
  * One side's choice for one field, as an arrow between the columns or a
  * labelled button under the copy. Both carry the same accessible name, so a
- * test or a reader finds the same control at either width.
+ * test or a reader finds the same control at either width. The chosen side is
+ * a raised key (with a check when labelled) and the other is flat, as in a
+ * segmented control: shape, not a status hue, carries the decision.
  */
 export function MergeChoice({
   side,
@@ -16,13 +19,13 @@ export function MergeChoice({
 }: MergeChoiceProps) {
   return (
     <Button
-      variant="secondary"
-      intent={chosen ? "success" : "default"}
+      variant={chosen ? "secondary" : "ghost"}
       size="xs"
       disabled={disabled}
       aria-pressed={chosen}
       aria-label={`Take ${side === "ours" ? "your" : "the remote"} copy of ${label}`}
       onClick={onChoose}
+      icon={chosen ? <Check className="h-3 w-3" aria-hidden="true" /> : undefined}
     >
       {side === "ours" ? "Use yours" : "Use remote"}
     </Button>
@@ -41,7 +44,7 @@ export function MergeSideColumn({
 }: MergeSideColumnProps) {
   return (
     <section className="min-w-0">
-      <p className="text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-2xs font-semibold text-text-secondary">
         {side === "ours" ? "Yours" : "Remote"}
       </p>
       <div className="mt-1">
@@ -72,8 +75,7 @@ export function MergeArrow({
 }: MergeChoiceProps) {
   return (
     <Button
-      variant="secondary"
-      intent={chosen ? "success" : "default"}
+      variant={chosen ? "secondary" : "ghost"}
       size="xs"
       disabled={disabled}
       aria-pressed={chosen}

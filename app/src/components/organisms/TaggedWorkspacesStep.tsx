@@ -6,7 +6,7 @@ import type {
   TaggedWorkspacesStepProps,
 } from "../../types";
 
-const SECONDARY = "text-text-secondary dark:text-text-secondary-dark";
+const SECONDARY = "text-text-secondary";
 
 /** One repository's result, after the open was tried. */
 function OutcomeRow({
@@ -20,7 +20,7 @@ function OutcomeRow({
     return (
       <li className="flex items-start gap-2 text-body">
         <CircleAlert className="mt-0.5 h-4 w-4 shrink-0 text-status-error" aria-hidden="true" />
-        <span className="min-w-0 text-text-primary dark:text-text-primary-dark">
+        <span className="min-w-0 text-text-primary">
           <span className="font-mono">{fullName}</span>
           <span className="block text-status-error">Not opened: {outcome.message}</span>
         </span>
@@ -30,7 +30,7 @@ function OutcomeRow({
   return (
     <li className="flex items-start gap-2 text-body">
       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-status-success" aria-hidden="true" />
-      <span className="min-w-0 text-text-primary dark:text-text-primary-dark">
+      <span className="min-w-0 text-text-primary">
         <span className="font-mono">{fullName}</span>
         <span className={`block ${SECONDARY}`}>
           {outcome.kind === "opened"
@@ -103,7 +103,7 @@ export function TaggedWorkspacesStep({ account, feed }: TaggedWorkspacesStepProp
               return (
                 <li key={repository.fullName} className="flex items-center gap-2 text-body">
                   <Spinner size="sm" />
-                  <span className="font-mono text-text-primary dark:text-text-primary-dark">
+                  <span className="font-mono text-text-primary">
                     Opening {repository.fullName}…
                   </span>
                 </li>
@@ -135,7 +135,7 @@ export function TaggedWorkspacesStep({ account, feed }: TaggedWorkspacesStepProp
 
   return (
     <div className="space-y-3">
-      <p className="text-body text-text-primary dark:text-text-primary-dark">
+      <p className="text-body text-text-primary">
         Signed in to {account.host} as{" "}
         <strong className="font-semibold">{account.login}</strong>.
       </p>

@@ -15,11 +15,11 @@ import type {
 
 /** The dot is the only saturated thing on the control; it carries the state. */
 const INTENT_DOT: Readonly<Record<GitSyncIntent, string>> = {
-  muted: "bg-text-muted dark:bg-text-muted-dark",
-  success: "bg-status-success dark:bg-(--aw-status-success)",
-  info: "bg-status-info dark:bg-(--aw-status-info)",
-  warning: "bg-status-warning dark:bg-(--aw-status-warning)",
-  error: "bg-status-error dark:bg-(--aw-status-error)",
+  muted: "bg-text-muted",
+  success: "bg-status-success",
+  info: "bg-status-info",
+  warning: "bg-status-warning",
+  error: "bg-status-error",
 };
 
 function TrackedGitSyncControl({
