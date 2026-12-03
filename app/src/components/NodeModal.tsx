@@ -15,6 +15,7 @@ import {
   SlidersHorizontal,
   SquareCode,
   Timer,
+  Workflow,
 } from "lucide-react";
 import { Badge } from "./atoms/Badge";
 import { Card } from "./molecules/Card";
@@ -41,6 +42,7 @@ import {
 } from "./node-modal";
 import { normalizeHttpRequestConfig } from "./node-modal/httpRequestConfigCompat";
 import { readSnapshotActual } from "../utils/snapshotActual";
+import { useCallWorkflowTargetName } from "../hooks/useCallWorkflowTargetName";
 import { assertionEvaluations } from "../utils/assertionEvaluations";
 import type { HttpMethod } from "@shared/types/HttpMethod";
 import { HttpMethodSchema } from "@shared/zod-schemas/HttpMethodSchema";
@@ -204,6 +206,22 @@ function NodeEditor({
     setHttpConfig(httpConfigFor(node));
   }
   const workingDataRef = draft.working;
+  // Panels write to `workingDataRef.current` and repaint themselves; the type
+  // bar above them reads that same object, so it needs a reason to repaint.
+  // This counter is that reason. The save model is untouched: the draft is
+  // still applied by `applyDraft`.
+  const [, setDraftRevision] = useState(0);
+  const notifyDraftChange = () => setDraftRevision((revision) => revision + 1);
+  // The draft's call target, named the way the canvas card names it.
+  const draftTargetConfig = (workingDataRef.current.config ??
+    {}) as Partial<NodeModalWorkflowCallConfig>;
+  const targetWorkflowId =
+    node.type === "workflow" ? (draftTargetConfig.targetWorkflowId ?? null) : null;
+  const targetName = useCallWorkflowTargetName(
+    workspaceId,
+    targetWorkflowId,
+    node.type === "workflow" ? draftTargetConfig.targetWorkflowName : null,
+  );
   // Each node type keeps its own tab across steps, so walking a run on
   // Settings stays on Settings.
   const [activeTab, setActiveTab] = useState<NodeModalHttpTabKey>("params");
@@ -321,11 +339,15 @@ function NodeEditor({
   );
 
   const renderTypeBar = () => {
-    const config = node.data.config || {};
+    // The draft, not the saved node: a panel writes here and its facts must
+    // follow without a save.
+    const config = (workingDataRef.current.config ?? {}) as Record<
+      string,
+      unknown
+    >;
     const assertionConfig = config as Partial<NodeModalAssertionConfig>;
     const delayConfig = config as Partial<NodeModalDelayConfig>;
     const mergeConfig = config as Partial<NodeModalMergeConfig>;
-    const workflowCallConfig = config as Partial<NodeModalWorkflowCallConfig>;
 
     if (node.type === "assertion") {
       return (
@@ -364,12 +386,20 @@ function NodeEditor({
     }
 
     if (node.type === "workflow") {
+      // Same states, and copy, as the card's rest line.
+      const targetLabel = targetName
+        ? targetName
+        : targetWorkflowId === null
+          ? "No target"
+          : targetName === undefined
+            ? "loading target workflow"
+            : "target workflow unavailable";
+
       return (
         <Tooltip content="The workflow this node runs as a single step.">
           <Badge variant="secondary" size="sm">
-            {workflowCallConfig.targetWorkflowName ??
-              workflowCallConfig.targetWorkflowId ??
-              "No target"}
+            <Workflow className="h-3 w-3" />
+            {targetLabel}
           </Badge>
         </Tooltip>
       );
@@ -453,6 +483,7 @@ function NodeEditor({
           }
           workingDataRef={workingDataRef}
           activeTab={assertionActiveTab}
+          onDraftChange={notifyDraftChange}
         />
       );
     }
@@ -465,6 +496,7 @@ function NodeEditor({
           }
           workingDataRef={workingDataRef}
           activeTab={delayActiveTab}
+          onDraftChange={notifyDraftChange}
         />
       );
     }
@@ -477,6 +509,7 @@ function NodeEditor({
           }
           workingDataRef={workingDataRef}
           activeTab={mergeActiveTab}
+          onDraftChange={notifyDraftChange}
         />
       );
     }
@@ -490,6 +523,7 @@ function NodeEditor({
           workingDataRef={workingDataRef}
           workspaceId={workspaceId}
           currentWorkflowId={currentWorkflowId}
+          onDraftChange={notifyDraftChange}
         />
       );
     }

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useMemo } from "react";
 import {
   Workflow,
   CheckCircle,
@@ -16,6 +16,7 @@ import useSidebarStore from "../../stores/SidebarStore";
 import useCanvasStore from "../../stores/CanvasStore";
 import useTabStore from "../../stores/TabStore";
 import { apiweave } from "../../utils/apiweaveClient";
+import { useCallWorkflowTargetName } from "../../hooks/useCallWorkflowTargetName";
 import type { WorkflowCallNodeProps } from "../../types/WorkflowCallNodeProps";
 import type { NodeRunLine } from "../../types/NodeRunLine";
 
@@ -342,48 +343,20 @@ const CallWorkflowNode = ({ id, data, selected = false }: WorkflowCallNodeProps)
   const { status, result } = resolveRun(data);
   const workspaceId = useSidebarStore((state) => state.activeWorkspaceId);
   const targetWorkflowId = config.targetWorkflowId;
-  const [resolvedTargetName, setResolvedTargetName] = useState<
-    string | null | undefined
-  >(undefined);
-
-  useEffect(() => {
-    if (
-      !workspaceId ||
-      !targetWorkflowId ||
-      typeof config.targetWorkflowName === "string"
-    ) {
-      setResolvedTargetName(undefined);
-      return;
-    }
-
-    let cancelled = false;
-    setResolvedTargetName(undefined);
-    void apiweave.workflows
-      .get(workspaceId, targetWorkflowId)
-      .then((target) => {
-        if (!cancelled) setResolvedTargetName(target.name);
-      })
-      .catch(() => {
-        if (!cancelled) setResolvedTargetName(null);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId, targetWorkflowId, config.targetWorkflowName]);
+  const targetName = useCallWorkflowTargetName(
+    workspaceId,
+    targetWorkflowId,
+    config.targetWorkflowName,
+  );
 
   const icon = useMemo(() => <Workflow className="w-4 h-4" />, []);
 
   const inputCount = Object.keys(config.inputMapping ?? {}).length;
   const outputCount = Object.keys(config.outputMapping ?? {}).length;
-  const targetNameResolved =
-    typeof config.targetWorkflowName === "string" ||
-    resolvedTargetName !== undefined;
-
   const { restLine, activityLine } = describeTarget(
-    config.targetWorkflowName ?? resolvedTargetName ?? null,
+    targetName ?? null,
     targetWorkflowId,
-    targetNameResolved,
+    targetName !== undefined,
   );
   const resultSummary = summaryFor(result);
 

@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NodeModal } from "../NodeModal";
+import { apiweave } from "../../utils/apiweaveClient";
 import type { NodeModalNode } from "../../types/NodeModalNode";
 import type { NodeModalNodeType } from "../../types/NodeModalNodeType";
 import type { NodeModalMergeStrategy } from "../../types/NodeModalMergeStrategy";
@@ -14,6 +15,7 @@ function renderNode(
   type: NodeModalNodeType,
   config: Record<string, unknown> = {},
   label = "Untitled node",
+  onSave: () => void = vi.fn(),
 ) {
   const node: NodeModalNode = {
     id: `${type}-1`,
@@ -27,7 +29,7 @@ function renderNode(
         open
         node={node}
         onClose={vi.fn()}
-        onSave={vi.fn()}
+        onSave={onSave}
         onSaveWorkflow={vi.fn()}
         steps={{ previous: [], next: [], arrivedBy: null, onStep: vi.fn() }}
         workspaceId="ws-1"
@@ -38,6 +40,10 @@ function renderNode(
   );
   return screen.getByRole("dialog");
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("the node editor names the kind once", () => {
   it("shows an Assertion's rule count and never says 'Type:'", () => {
@@ -166,12 +172,172 @@ describe("the kind facts", () => {
 
   it.each([
     [{ targetWorkflowId: "wf-2", targetWorkflowName: "Login" }, "Login"],
-    [{ targetWorkflowId: "wf-2", targetWorkflowName: null }, "wf-2"],
     [{ targetWorkflowId: null, targetWorkflowName: null }, "No target"],
   ])("shows a Call workflow target %o as '%s'", (config, text) => {
     const dialog = renderNode("workflow", config);
 
     expect(within(requestBar(dialog)).getByText(text)).toBeInTheDocument();
+  });
+});
+
+describe("the type bar follows the draft as it is edited", () => {
+  function assertionRule() {
+    return {
+      source: "prev",
+      path: "response.statusCode",
+      operator: "equals",
+      expectedValue: "200",
+    };
+  }
+
+  it("repaints the merge strategy before saving", () => {
+    const onSave = vi.fn();
+    const dialog = renderNode("merge", { mergeStrategy: "all" }, "Join", onSave);
+    const bar = requestBar(dialog);
+
+    expect(within(bar).getByText("Wait for all")).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Wait for any" }));
+
+    expect(within(bar).getByText("Wait for any")).toBeInTheDocument();
+    expect(within(bar).queryByText("Wait for all")).toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("repaints the assertion count as rules are added and removed", () => {
+    const onSave = vi.fn();
+    const dialog = renderNode(
+      "assertion",
+      { assertions: [assertionRule()] },
+      "Check",
+      onSave,
+    );
+    const bar = requestBar(dialog);
+
+    expect(within(bar).getByText("1 rule")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Add assertion" }),
+    );
+    expect(within(bar).getByText("2 rules")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(dialog).getAllByRole("button", { name: "Remove" })[0] as HTMLElement,
+    );
+    expect(within(bar).getByText("1 rule")).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("repaints the delay before saving", () => {
+    const onSave = vi.fn();
+    const dialog = renderNode("delay", { duration: 500 }, "Pause", onSave);
+    const bar = requestBar(dialog);
+
+    expect(within(bar).getByText("~500ms")).toBeInTheDocument();
+
+    fireEvent.change(within(dialog).getByLabelText("Delay (ms)"), {
+      target: { value: "3000" },
+    });
+
+    expect(within(bar).getByText("~3s")).toBeInTheDocument();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("shows the next node's own strategy after a step, not the edited one", () => {
+    const editor = (node: NodeModalNode) => (
+      <WorkflowContext.Provider value={{ workflowId: "wf-1" } as never}>
+        <NodeModal
+          open
+          node={node}
+          onClose={vi.fn()}
+          onSave={vi.fn()}
+          onSaveWorkflow={vi.fn()}
+          steps={{ previous: [], next: [], arrivedBy: null, onStep: vi.fn() }}
+          workspaceId="ws-1"
+          currentWorkflowId="wf-1"
+          getNodeOutput={() => undefined}
+        />
+      </WorkflowContext.Provider>
+    );
+    const mergeNode = (id: string, mergeStrategy: NodeModalMergeStrategy) => ({
+      id,
+      type: "merge" as const,
+      position: { x: 0, y: 0 },
+      data: { label: id, config: { mergeStrategy } },
+    });
+    const { rerender } = render(editor(mergeNode("merge-a", "all")));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Wait for any" }));
+
+    rerender(editor(mergeNode("merge-b", "first")));
+
+    const bar = requestBar(screen.getByRole("dialog"));
+    expect(within(bar).getByText("First completes")).toBeInTheDocument();
+    expect(within(bar).queryByText("Wait for any")).toBeNull();
+  });
+
+  it("repaints the Call workflow target when another is picked", async () => {
+    vi.spyOn(apiweave.workflows, "list").mockResolvedValue({
+      items: [
+        { workflowId: "wf-2", name: "Login" },
+        { workflowId: "wf-3", name: "Checkout" },
+      ],
+      total: 2,
+    } as unknown as Awaited<ReturnType<typeof apiweave.workflows.list>>);
+    const onSave = vi.fn();
+    const dialog = renderNode(
+      "workflow",
+      { targetWorkflowId: "wf-2", targetWorkflowName: "Login" },
+      "Call",
+      onSave,
+    );
+    const bar = requestBar(dialog);
+    const picker = within(dialog).getByRole("combobox", { name: "Workflow" });
+    await waitFor(() => expect(picker).not.toBeDisabled());
+
+    expect(within(bar).getByText("Login")).toBeInTheDocument();
+
+    fireEvent.change(picker, { target: { value: "wf-3" } });
+
+    expect(within(bar).getByText("Checkout")).toBeInTheDocument();
+    expect(within(bar).queryByText("Login")).toBeNull();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});
+
+describe("a Call workflow target's badge names what the canvas card names", () => {
+  it("resolves a target with no stored name instead of showing its id", async () => {
+    vi.spyOn(apiweave.workflows, "get").mockResolvedValue({
+      workflowId: "wf-2",
+      name: "Login",
+    } as Awaited<ReturnType<typeof apiweave.workflows.get>>);
+
+    const dialog = renderNode("workflow", {
+      targetWorkflowId: "wf-2",
+      targetWorkflowName: null,
+    });
+
+    expect(
+      await within(requestBar(dialog)).findByText("Login"),
+    ).toBeInTheDocument();
+    expect(within(requestBar(dialog)).queryByText("wf-2")).toBeNull();
+  });
+
+  it("says a deleted target is unavailable, as the canvas card does", async () => {
+    vi.spyOn(apiweave.workflows, "get").mockRejectedValue(
+      new Error("not found"),
+    );
+
+    const dialog = renderNode("workflow", {
+      targetWorkflowId: "wf-gone",
+      targetWorkflowName: null,
+    });
+
+    expect(
+      await within(requestBar(dialog)).findByText(
+        "target workflow unavailable",
+      ),
+    ).toBeInTheDocument();
   });
 });
 

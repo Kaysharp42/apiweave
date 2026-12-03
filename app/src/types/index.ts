@@ -450,6 +450,7 @@ export type { NodeEditorDraft } from "./NodeEditorDraft";
 export type { NodeEditorProps } from "./NodeEditorProps";
 export type { UseNodeEditorWalkResult } from "./UseNodeEditorWalkResult";
 export type { NodeStepPickerIntent } from "./NodeStepPickerIntent";
+export type { NodePanelDraftProps } from "./NodePanelDraftProps";
 export type { NodeStepMenuProps } from "./NodeStepMenuProps";
 export type { NodeStepMenuItemProps } from "./NodeStepMenuItemProps";
 export type { UseNodeStepPickerResult } from "./UseNodeStepPickerResult";

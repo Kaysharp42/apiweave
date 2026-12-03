@@ -10,6 +10,7 @@ import type {
   AssertionItem,
   NodeModalAssertionFailureMode,
   NodeModalAssertionTabKey,
+  NodePanelDraftProps,
 } from "../../types";
 
 function CheckCircleCardIcon({ className }: { className?: string }) {
@@ -20,7 +21,8 @@ export function AssertionConfigPanel({
   initialConfig,
   workingDataRef,
   activeTab = "rules",
-}: AssertionConfigPanelProps) {
+  onDraftChange,
+}: AssertionConfigPanelProps & NodePanelDraftProps) {
   const [assertions, setAssertions] = useState<AssertionItem[]>(
     initialConfig.assertions ?? [],
   );
@@ -44,6 +46,7 @@ export function AssertionConfigPanel({
         failureMode: nextFailureMode,
       },
     };
+    onDraftChange?.();
   };
 
   const updateRules = (nextAssertions: AssertionItem[]) => {

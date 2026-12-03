@@ -15,6 +15,7 @@ import type { Workflow } from "../../types/Workflow";
 import type { WorkflowCallForEach } from "../../types";
 import type {
   NodeModalWorkflowCallConfig,
+  NodePanelDraftProps,
   WorkflowCallConfigPanelProps,
 } from "../../types";
 
@@ -117,7 +118,8 @@ export function WorkflowCallConfigPanel({
   workingDataRef,
   workspaceId,
   currentWorkflowId,
-}: WorkflowCallConfigPanelProps) {
+  onDraftChange,
+}: WorkflowCallConfigPanelProps & NodePanelDraftProps) {
   const [targetWorkflowId, setTargetWorkflowId] = useState<string | null>(
     initialConfig.targetWorkflowId ?? null,
   );
@@ -190,6 +192,7 @@ export function WorkflowCallConfigPanel({
       ...workingDataRef.current,
       config: { ...nextConfig },
     };
+    onDraftChange?.();
   }
 
   function handleTargetChange(workflowId: string) {

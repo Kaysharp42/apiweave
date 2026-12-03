@@ -29,6 +29,7 @@ import type {
   NodeModalMergeConfig,
   NodeModalMergeStrategy,
   NodeModalMergeTabKey,
+  NodePanelDraftProps,
   SelectOption,
 } from "../../types";
 
@@ -109,7 +110,8 @@ export function MergeConfigPanel({
   initialConfig,
   workingDataRef,
   activeTab = "strategy",
-}: MergeConfigPanelProps) {
+  onDraftChange,
+}: MergeConfigPanelProps & NodePanelDraftProps) {
   const [mergeStrategy, setMergeStrategy] = useState<NodeModalMergeStrategy>(
     initialConfig.mergeStrategy ?? "all",
   );
@@ -139,6 +141,7 @@ export function MergeConfigPanel({
       ...workingDataRef.current,
       config: { ...nextConfig },
     };
+    onDraftChange?.();
   };
 
   const updateStrategy = (nextStrategy: NodeModalMergeStrategy) => {

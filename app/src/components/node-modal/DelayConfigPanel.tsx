@@ -11,6 +11,7 @@ import type {
   DelayJitterConfig,
   NodeModalDelayConfig,
   NodeModalDelayTabKey,
+  NodePanelDraftProps,
 } from "../../types";
 
 const DURATION_PRESETS = [100, 500, 1000, 5000, 10000, 30000];
@@ -46,7 +47,8 @@ export function DelayConfigPanel({
   initialConfig,
   workingDataRef,
   activeTab = "duration",
-}: DelayConfigPanelProps) {
+  onDraftChange,
+}: DelayConfigPanelProps & NodePanelDraftProps) {
   const [duration, setDuration] = useState(initialConfig.duration ?? 1000);
   const [jitterEnabled, setJitterEnabled] = useState(
     Boolean(initialConfig.jitter),
@@ -73,6 +75,7 @@ export function DelayConfigPanel({
       ...workingDataRef.current,
       config: { ...nextConfig },
     };
+    onDraftChange?.();
   };
 
   const updateDuration = (nextDuration: number) => {
