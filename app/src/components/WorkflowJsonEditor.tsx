@@ -8,7 +8,7 @@ import {
   Fragment,
 } from "react";
 import { X, Copy, Check, AlertTriangle, Sparkles, Pencil } from "lucide-react";
-import { Dialog, Transition, TransitionChild } from "@headlessui/react";
+import { Dialog, Transition } from "@headlessui/react";
 import { Backdrop } from "./atoms/Backdrop";
 import { Button } from "./atoms/Button";
 import { IconButton } from "./atoms/IconButton";
@@ -799,201 +799,195 @@ export function WorkflowJsonEditor({
       <Dialog onClose={requestClose} className="relative z-50">
         <Backdrop />
         <div className="fixed inset-0 flex items-center justify-center p-4">
-          <TransitionChild
-            enter="ease-out duration-200 motion-reduce:transition-none"
-            enterFrom="opacity-0 scale-95"
-            enterTo="opacity-100 scale-100"
-            leave="ease-in duration-150 motion-reduce:transition-none"
-            leaveFrom="opacity-100 scale-100"
-            leaveTo="opacity-0 scale-95"
+          <Dialog.Panel
+            transition
+            className="w-[90vw] max-w-5xl h-[85vh] bg-surface-float rounded-(--aw-radius-xl) shadow-float flex flex-col overflow-hidden transition duration-200 ease-out data-closed:scale-95 data-closed:opacity-0 data-leave:duration-150 data-leave:ease-in motion-reduce:transition-none"
           >
-            <Dialog.Panel className="w-[90vw] max-w-5xl h-[85vh] bg-surface-float rounded-(--aw-radius-xl) shadow-float flex flex-col overflow-hidden">
-              {/* Header */}
-              <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-surface-raised">
-                <div className="flex items-center gap-3">
-                  <h2 className="text-heading font-semibold text-text-primary">
-                    Workflow editor
-                  </h2>
-                  {isDirty && viewMode === "json" && (
-                    <span className="rounded-(--aw-radius-sm) bg-status-warning/10 px-2 py-0.5 text-xs font-medium text-status-warning">
-                      Unsaved changes
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  {/* View mode */}
-                  <Segmented
-                    ariaLabel="Editor view"
-                    size="sm"
-                    value={viewMode}
-                    onChange={(next) =>
-                      dispatch({ type: "set-view-mode", value: next })
-                    }
-                    options={[
-                      {
-                        value: "json",
-                        label: "Edit JSON",
-                        icon: <Pencil className="w-3.5 h-3.5" />,
-                      },
-                      {
-                        value: "ai-prompt",
-                        label: "AI prompt",
-                        icon: <Sparkles className="w-3.5 h-3.5" />,
-                      },
-                    ]}
-                  />
-
-                  <Button
-                    onClick={handleCopy}
-                    variant="ghost"
-                    size="sm"
-                    title={
-                      viewMode === "json"
-                        ? "Copy JSON to clipboard"
-                        : "Copy AI prompt to clipboard"
-                    }
-                  >
-                    {copied ? (
-                      <Check className="w-3.5 h-3.5 text-status-success" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5" />
-                    )}
-                    {copied ? "Copied!" : "Copy"}
-                  </Button>
-                  {viewMode === "json" && (
-                    <Button
-                      onClick={handleApply}
-                      disabled={!isDirty}
-                      variant="primary"
-                      size="sm"
-                      title={`Apply changes (${shortcutLabel("save")})`}
-                    >
-                      Apply
-                    </Button>
-                  )}
-                  <IconButton
-                    onClick={requestClose}
-                    tooltip="Close (Esc)"
-                    size="sm"
-                  >
-                    <X className="w-5 h-5" />
-                  </IconButton>
-                </div>
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-surface-raised">
+              <div className="flex items-center gap-3">
+                <h2 className="text-heading font-semibold text-text-primary">
+                  Workflow editor
+                </h2>
+                {isDirty && viewMode === "json" && (
+                  <span className="rounded-(--aw-radius-sm) bg-status-warning/10 px-2 py-0.5 text-xs font-medium text-status-warning">
+                    Unsaved changes
+                  </span>
+                )}
               </div>
+              <div className="flex items-center gap-2">
+                {/* View mode */}
+                <Segmented
+                  ariaLabel="Editor view"
+                  size="sm"
+                  value={viewMode}
+                  onChange={(next) =>
+                    dispatch({ type: "set-view-mode", value: next })
+                  }
+                  options={[
+                    {
+                      value: "json",
+                      label: "Edit JSON",
+                      icon: <Pencil className="w-3.5 h-3.5" />,
+                    },
+                    {
+                      value: "ai-prompt",
+                      label: "AI prompt",
+                      icon: <Sparkles className="w-3.5 h-3.5" />,
+                    },
+                  ]}
+                />
 
-              {/* Error bar */}
-              {error && viewMode === "json" && (
-                <div className="flex items-center gap-2 px-5 py-2 bg-status-error/10 border-b border-status-error/30 text-status-error text-xs font-medium">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  {error}
+                <Button
+                  onClick={handleCopy}
+                  variant="ghost"
+                  size="sm"
+                  title={
+                    viewMode === "json"
+                      ? "Copy JSON to clipboard"
+                      : "Copy AI prompt to clipboard"
+                  }
+                >
+                  {copied ? (
+                    <Check className="w-3.5 h-3.5 text-status-success" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  {copied ? "Copied!" : "Copy"}
+                </Button>
+                {viewMode === "json" && (
+                  <Button
+                    onClick={handleApply}
+                    disabled={!isDirty}
+                    variant="primary"
+                    size="sm"
+                    title={`Apply changes (${shortcutLabel("save")})`}
+                  >
+                    Apply
+                  </Button>
+                )}
+                <IconButton
+                  onClick={requestClose}
+                  tooltip="Close (Esc)"
+                  size="sm"
+                >
+                  <X className="w-5 h-5" />
+                </IconButton>
+              </div>
+            </div>
+
+            {/* Error bar */}
+            {error && viewMode === "json" && (
+              <div className="flex items-center gap-2 px-5 py-2 bg-status-error/10 border-b border-status-error/30 text-status-error text-xs font-medium">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                {error}
+              </div>
+            )}
+
+            {/* Include workflow toggle (only in AI prompt mode) */}
+            {viewMode === "ai-prompt" &&
+              Boolean(
+                (workflowJson as Record<string, unknown[]>)?.nodes?.length,
+              ) && (
+                <div className="flex items-center gap-3 px-5 py-2 border-b border-border bg-surface-raised">
+                  <CheckboxOption
+                    label="Include current workflow JSON (for updating)"
+                    checked={includeWorkflow}
+                    onChange={(value) =>
+                      dispatch({ type: "set-include-workflow", value })
+                    }
+                    variant="plain"
+                  />
+                  <span className="text-2xs text-text-secondary">
+                    {includeWorkflow
+                      ? "AI will see and modify existing nodes"
+                      : "AI will create from scratch"}
+                  </span>
                 </div>
               )}
 
-              {/* Include workflow toggle (only in AI prompt mode) */}
-              {viewMode === "ai-prompt" &&
-                Boolean(
-                  (workflowJson as Record<string, unknown[]>)?.nodes?.length,
-                ) && (
-                  <div className="flex items-center gap-3 px-5 py-2 border-b border-border bg-surface-raised">
-                    <CheckboxOption
-                      label="Include current workflow JSON (for updating)"
-                      checked={includeWorkflow}
-                      onChange={(value) =>
-                        dispatch({ type: "set-include-workflow", value })
-                      }
-                      variant="plain"
-                    />
-                    <span className="text-2xs text-text-secondary">
-                      {includeWorkflow
-                        ? "AI will see and modify existing nodes"
-                        : "AI will create from scratch"}
-                    </span>
+            {/* Content */}
+            {viewMode === "json" ? (
+              <div className="flex-1 relative overflow-hidden">
+                <div className="absolute inset-0 flex overflow-auto">
+                  {/* Line numbers */}
+                  <div
+                    className="shrink-0 py-3 px-2 bg-surface-raised text-right select-none border-r border-border overflow-hidden"
+                    style={{ minWidth: 48 }}
+                  >
+                    {Array.from({ length: lineCount }, (_, i) => (
+                      <div
+                        key={i}
+                        className="text-2xs leading-[1.6] text-text-secondary font-mono pr-1"
+                      >
+                        {i + 1}
+                      </div>
+                    ))}
                   </div>
-                )}
+                  {/* Textarea */}
+                  <textarea
+                    ref={textareaRef}
+                    value={value}
+                    onChange={handleWorkflowJsonChange}
+                    spellCheck={false}
+                    aria-label="Workflow JSON editor"
+                    className="flex-1 p-3 bg-well text-text-primary font-mono text-xs leading-[1.6] resize-none border-none focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2"
+                    style={{ tabSize: 2 }}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 overflow-auto" ref={promptRef}>
+                <pre className="p-5 text-xs leading-relaxed font-mono text-text-primary whitespace-pre-wrap wrap-break-word">
+                  {buildAIPrompt(workflowJson, includeWorkflow)}
+                </pre>
+              </div>
+            )}
 
-              {/* Content */}
+            {/* Footer / hint */}
+            <div className="flex items-center justify-between px-5 py-2 border-t border-border bg-surface-raised text-2xs text-text-secondary">
               {viewMode === "json" ? (
-                <div className="flex-1 relative overflow-hidden">
-                  <div className="absolute inset-0 flex overflow-auto">
-                    {/* Line numbers */}
-                    <div
-                      className="shrink-0 py-3 px-2 bg-surface-raised text-right select-none border-r border-border overflow-hidden"
-                      style={{ minWidth: 48 }}
-                    >
-                      {Array.from({ length: lineCount }, (_, i) => (
-                        <div
-                          key={i}
-                          className="text-2xs leading-[1.6] text-text-secondary font-mono pr-1"
-                        >
-                          {i + 1}
-                        </div>
-                      ))}
-                    </div>
-                    {/* Textarea */}
-                    <textarea
-                      ref={textareaRef}
-                      value={value}
-                      onChange={handleWorkflowJsonChange}
-                      spellCheck={false}
-                      aria-label="Workflow JSON editor"
-                      className="flex-1 p-3 bg-well text-text-primary font-mono text-xs leading-[1.6] resize-none border-none focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2"
-                      style={{ tabSize: 2 }}
-                    />
-                  </div>
+                <div className="flex items-center gap-3 w-full">
+                  <span>{lineCount} lines</span>
+                  <div className="flex-1" />
+                  <BeautifyButton
+                    value={value}
+                    onChange={(v: string) =>
+                      dispatch({ type: "set-value", value: v })
+                    }
+                  />
+                  <span>{shortcutLabel("save")} to apply &middot; Esc to close</span>
                 </div>
               ) : (
-                <div className="flex-1 overflow-auto" ref={promptRef}>
-                  <pre className="p-5 text-xs leading-relaxed font-mono text-text-primary whitespace-pre-wrap wrap-break-word">
-                    {buildAIPrompt(workflowJson, includeWorkflow)}
-                  </pre>
-                </div>
+                <>
+                  <span>
+                    {buildAIPrompt(
+                      workflowJson,
+                      includeWorkflow,
+                    ).length.toLocaleString()}{" "}
+                    characters
+                  </span>
+                  <span>
+                    Copy this prompt → paste into AI agent → paste output into
+                    JSON editor
+                  </span>
+                </>
               )}
+            </div>
 
-              {/* Footer / hint */}
-              <div className="flex items-center justify-between px-5 py-2 border-t border-border bg-surface-raised text-2xs text-text-secondary">
-                {viewMode === "json" ? (
-                  <div className="flex items-center gap-3 w-full">
-                    <span>{lineCount} lines</span>
-                    <div className="flex-1" />
-                    <BeautifyButton
-                      value={value}
-                      onChange={(v: string) =>
-                        dispatch({ type: "set-value", value: v })
-                      }
-                    />
-                    <span>{shortcutLabel("save")} to apply &middot; Esc to close</span>
-                  </div>
-                ) : (
-                  <>
-                    <span>
-                      {buildAIPrompt(
-                        workflowJson,
-                        includeWorkflow,
-                      ).length.toLocaleString()}{" "}
-                      characters
-                    </span>
-                    <span>
-                      Copy this prompt → paste into AI agent → paste output into
-                      JSON editor
-                    </span>
-                  </>
-                )}
-              </div>
-
-              <ConfirmDialog
-                open={confirmingClose}
-                onClose={() => setConfirmingClose(false)}
-                onConfirm={handleApply}
-                onSecondary={onClose}
-                title="Apply your JSON changes?"
-                message="The workflow JSON has changes that have not been applied. Invalid JSON stays open with the error shown."
-                confirmLabel="Apply"
-                secondaryLabel="Discard"
-                cancelLabel="Keep editing"
-                intent="warning"
-              />
-            </Dialog.Panel>
-          </TransitionChild>
+            <ConfirmDialog
+              open={confirmingClose}
+              onClose={() => setConfirmingClose(false)}
+              onConfirm={handleApply}
+              onSecondary={onClose}
+              title="Apply your JSON changes?"
+              message="The workflow JSON has changes that have not been applied. Invalid JSON stays open with the error shown."
+              confirmLabel="Apply"
+              secondaryLabel="Discard"
+              cancelLabel="Keep editing"
+              intent="warning"
+            />
+          </Dialog.Panel>
         </div>
       </Dialog>
     </Transition>
