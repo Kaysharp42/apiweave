@@ -16,7 +16,10 @@ import type {
 
 export function NodeModalRequestBar({ children }: NodeModalRequestBarProps) {
   return (
-    <div className="sticky top-0 z-20 flex min-h-14 shrink-0 items-center border-b border-border bg-surface-raised px-4 py-2">
+    <div
+      data-node-modal-request-bar=""
+      className="sticky top-0 z-20 flex min-h-14 shrink-0 items-center border-b border-border bg-surface-raised px-4 py-2"
+    >
       {children}
     </div>
   );
@@ -102,9 +105,11 @@ export function NodeModalShell({
         }}
       />
 
-      <NodeModalRequestBar>
-        <Fragment key={nodeId}>{requestBar}</Fragment>
-      </NodeModalRequestBar>
+      {requestBar != null && (
+        <NodeModalRequestBar>
+          <Fragment key={nodeId}>{requestBar}</Fragment>
+        </NodeModalRequestBar>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col">
         {/* A node type with no tabs gets no band: an empty strip is chrome

@@ -21,6 +21,7 @@ import { Notice } from "../molecules/Notice";
 import { Segmented } from "../molecules/Segmented";
 import { SettingRow } from "../molecules/SettingRow";
 import { SwitchRow } from "../molecules/SwitchRow";
+import { MERGE_STRATEGY_NAMES } from "../../constants/MergeStrategyNames";
 import type {
   MergeConditionType,
   MergeConfigPanelProps,
@@ -66,25 +67,25 @@ const STRATEGY_OPTIONS: Array<{
 }> = [
   {
     key: "all",
-    title: "Wait for all",
+    title: MERGE_STRATEGY_NAMES.all,
     description: "All branches must complete before continuing",
     icon: Clock,
   },
   {
     key: "any",
-    title: "Wait for any",
+    title: MERGE_STRATEGY_NAMES.any,
     description: "Continue after first successful branch",
     icon: Sparkles,
   },
   {
     key: "first",
-    title: "First completes",
+    title: MERGE_STRATEGY_NAMES.first,
     description: "Use the first branch result",
     icon: ArrowRight,
   },
   {
     key: "conditional",
-    title: "Conditional",
+    title: MERGE_STRATEGY_NAMES.conditional,
     description: "Continue only if conditions match",
     icon: Filter,
   },

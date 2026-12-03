@@ -50,6 +50,7 @@ import type { NodeModalHTTPRequestConfig } from "../types/NodeModalHTTPRequestCo
 import type { NodeModalMergeConfig } from "../types/NodeModalMergeConfig";
 import { matchShortcut } from "../constants/keyboardShortcuts";
 import { nodeKindName } from "../constants/NodeKinds";
+import { MERGE_STRATEGY_NAMES } from "../constants/MergeStrategyNames";
 import type { NodeModalWorkflowCallConfig } from "../types/NodeModalWorkflowCallConfig";
 import type {
   BrowserOutputPanelProps,
@@ -326,54 +327,58 @@ function NodeEditor({
     const mergeConfig = config as Partial<NodeModalMergeConfig>;
     const workflowCallConfig = config as Partial<NodeModalWorkflowCallConfig>;
 
-    return (
-      <div className="flex w-full min-w-0 items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+    if (node.type === "assertion") {
+      return (
+        <Tooltip content="Number of assertion rules configured for this node.">
           <Badge variant="secondary" size="sm">
-            Type: {nodeKindName(node.type)}
+            <CheckCircle2 className="h-3 w-3" />
+            {assertionConfig.assertions?.length ?? 0}{" "}
+            {(assertionConfig.assertions?.length ?? 0) === 1
+              ? "rule"
+              : "rules"}
           </Badge>
-          {node.type === "assertion" && (
-            <Tooltip content="Number of assertion rules configured for this node.">
-              <Badge variant="secondary" size="sm">
-                <CheckCircle2 className="h-3 w-3" />
-                {assertionConfig.assertions?.length ?? 0}{" "}
-                {(assertionConfig.assertions?.length ?? 0) === 1
-                  ? "rule"
-                  : "rules"}
-              </Badge>
-            </Tooltip>
-          )}
-          {node.type === "delay" && (
-            <Tooltip content="Configured pause duration before the workflow continues.">
-              <Badge variant="secondary" size="sm">
-                <Timer className="h-3 w-3" />
-                {formatDelayBadge(delayConfig.duration)}
-              </Badge>
-            </Tooltip>
-          )}
-          {node.type === "merge" && (
-            <Tooltip content="Merge strategy used to synchronize incoming branches.">
-              <Badge variant="secondary" size="sm">
-                <GitMerge className="h-3 w-3" />
-                Strategy: {mergeConfig.mergeStrategy ?? "all"}
-              </Badge>
-            </Tooltip>
-          )}
-          {node.type === "workflow" && (
-            <Tooltip content="The workflow this node runs as a single step.">
-              <Badge variant="secondary" size="sm">
-                {workflowCallConfig.targetWorkflowName ??
-                  workflowCallConfig.targetWorkflowId ??
-                  "No target"}
-              </Badge>
-            </Tooltip>
-          )}
-          <span className="truncate text-body font-semibold text-text-primary">
-            {node.data.label}
-          </span>
-        </div>
-      </div>
-    );
+        </Tooltip>
+      );
+    }
+
+    if (node.type === "delay") {
+      return (
+        <Tooltip content="Configured pause duration before the workflow continues.">
+          <Badge variant="secondary" size="sm">
+            <Timer className="h-3 w-3" />
+            {formatDelayBadge(delayConfig.duration)}
+          </Badge>
+        </Tooltip>
+      );
+    }
+
+    if (node.type === "merge") {
+      return (
+        <Tooltip content="Merge strategy used to synchronize incoming branches.">
+          <Badge variant="secondary" size="sm">
+            <GitMerge className="h-3 w-3" />
+            {MERGE_STRATEGY_NAMES[mergeConfig.mergeStrategy ?? "all"]}
+          </Badge>
+        </Tooltip>
+      );
+    }
+
+    if (node.type === "workflow") {
+      return (
+        <Tooltip content="The workflow this node runs as a single step.">
+          <Badge variant="secondary" size="sm">
+            {workflowCallConfig.targetWorkflowName ??
+              workflowCallConfig.targetWorkflowId ??
+              "No target"}
+          </Badge>
+        </Tooltip>
+      );
+    }
+
+    // Kinds whose header has no fact to report (SSE, WebSocket, gRPC,
+    // Browser, Start, End) get no request-bar row: the tabs sit under the
+    // title bar instead of behind an empty band.
+    return null;
   };
 
   const renderConfigPanel = () => {
