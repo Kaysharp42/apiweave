@@ -105,16 +105,6 @@ export class CollectionService {
     return this.updateWorkflow(workflowId, { collectionId })
   }
 
-  async removeWorkflow(workspaceId: string, collectionId: string, workflowId: string): Promise<Workflow> {
-    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
-    this.mustGet(workspaceId, collectionId)
-    const workflow = this.mustGetWorkflow(workspaceId, workflowId)
-    if (workflow.collectionId !== collectionId) {
-      throw new NotFoundError(`workflow ${workflowId} is not in collection ${collectionId}`)
-    }
-    return this.updateWorkflow(workflowId, { collectionId: null })
-  }
-
   async listWorkflows(workspaceId: string, collectionId: string): Promise<readonly Workflow[]> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     this.mustGet(workspaceId, collectionId)

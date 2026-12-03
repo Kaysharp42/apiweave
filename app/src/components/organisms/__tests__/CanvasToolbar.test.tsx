@@ -28,6 +28,7 @@ function renderToolbar(props: Partial<CanvasToolbarProps> = {}) {
       canGroup={false}
       canUngroup={false}
       onHistory={vi.fn()}
+      onMoveToProject={vi.fn()}
       onVersionHistory={vi.fn()}
       onJsonEditor={vi.fn()}
       onImport={vi.fn()}
@@ -164,6 +165,23 @@ describe("CanvasToolbar", () => {
     ).toBeInTheDocument();
   });
 
+  it("offers only Move to project… from the overflow menu at the labelled density", async () => {
+    const user = userEvent.setup();
+    const onMoveToProject = vi.fn();
+    renderToolbar({ onMoveToProject });
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+
+    const items = screen.getAllByRole("menuitem");
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent("Move to project…");
+    // A sole entry has nothing to be divided from.
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+
+    await user.click(items[0]!);
+    expect(onMoveToProject).toHaveBeenCalledTimes(1);
+  });
+
   it("shows toolbar tooltips on keyboard focus", async () => {
     renderToolbar();
 
@@ -294,6 +312,26 @@ describe("CanvasToolbar at the compact density", () => {
     expect(
       screen.getByRole("menuitem", { name: /^Frame selection/ }),
     ).toBeInTheDocument();
+  });
+
+  it("moves a workflow to a project from the compact menu", async () => {
+    const user = userEvent.setup();
+    const onMoveToProject = vi.fn();
+    renderToolbar({ onMoveToProject });
+
+    await waitFor(() =>
+      expect(screen.getByRole("toolbar")).toHaveAttribute(
+        "data-density",
+        "compact",
+      ),
+    );
+
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(
+      screen.getByRole("menuitem", { name: "Move to project…" }),
+    );
+
+    expect(onMoveToProject).toHaveBeenCalledTimes(1);
   });
 
   it("keeps the More actions glyph from being squeezed by Button padding", () => {

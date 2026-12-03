@@ -1,6 +1,7 @@
 import {
   Code,
   Command,
+  FolderInput,
   Frame,
   ListChecks,
   MoreHorizontal,
@@ -23,6 +24,8 @@ import type { CanvasToolbarOverflowMenuProps } from "../../types";
 /** The toolbar's `⋯` menu: whatever the current density could not keep inline. */
 export function CanvasToolbarOverflowMenu({
   showStructureInline,
+  showHistoryInline,
+  showSecondaryInline,
   canUndo,
   canRedo,
   canGroup,
@@ -32,10 +35,10 @@ export function CanvasToolbarOverflowMenu({
   onGroup,
   onUngroup,
   onCommandPalette,
-  showHistoryInline,
   onHistory,
   onJsonEditor,
   onImport,
+  onMoveToProject,
 }: CanvasToolbarOverflowMenuProps) {
   return (
     <Menu>
@@ -90,29 +93,41 @@ export function CanvasToolbarOverflowMenu({
             <MenuSeparator className="h-px bg-border" />
           </>
         )}
-        <CanvasToolbarMenuItem
-          icon={Command}
-          label="Command palette"
-          shortcut={shortcutLabel("openCommandPalette")}
-          onSelect={onCommandPalette}
-        />
-        {!showHistoryInline && (
-          <CanvasToolbarMenuItem
-            icon={ListChecks}
-            label="Run history"
-            onSelect={onHistory}
-          />
+        {!showSecondaryInline && (
+          <>
+            <CanvasToolbarMenuItem
+              icon={Command}
+              label="Command palette"
+              shortcut={shortcutLabel("openCommandPalette")}
+              onSelect={onCommandPalette}
+            />
+            {!showHistoryInline && (
+              <CanvasToolbarMenuItem
+                icon={ListChecks}
+                label="Run history"
+                onSelect={onHistory}
+              />
+            )}
+            <CanvasToolbarMenuItem
+              icon={Code}
+              label="JSON editor"
+              shortcut={shortcutLabel("toggleJsonEditor")}
+              onSelect={onJsonEditor}
+            />
+            <CanvasToolbarMenuItem
+              icon={Upload}
+              label="Import nodes"
+              onSelect={onImport}
+            />
+            {/* Only under items: at the labelled density Move to project…
+                is the menu's sole entry, and a rule above it divides nothing. */}
+            <MenuSeparator className="h-px bg-border" />
+          </>
         )}
         <CanvasToolbarMenuItem
-          icon={Code}
-          label="JSON editor"
-          shortcut={shortcutLabel("toggleJsonEditor")}
-          onSelect={onJsonEditor}
-        />
-        <CanvasToolbarMenuItem
-          icon={Upload}
-          label="Import nodes"
-          onSelect={onImport}
+          icon={FolderInput}
+          label="Move to project…"
+          onSelect={onMoveToProject}
         />
       </MenuItems>
     </Menu>

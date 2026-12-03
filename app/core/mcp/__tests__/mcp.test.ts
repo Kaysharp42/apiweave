@@ -247,11 +247,10 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       "runs.getLatestFailed",
       // Phase 6: projects.listWorkflows returned an unbounded full-workflow
       // array (workflows.search with collectionId pages summaries instead), and
-      // projects.addWorkflow/removeWorkflow duplicate
+      // projects.addWorkflow duplicates
       // workflows.attachToCollection. IPC handlers stay for the renderer.
       "projects.listWorkflows",
       "projects.addWorkflow",
-      "projects.removeWorkflow",
       // Version history: an agent sees which revisions exist, but reading one
       // is the whole unredacted graph and restoring one replaces the workflow.
       // Both are the user's, from the Version history dialog.

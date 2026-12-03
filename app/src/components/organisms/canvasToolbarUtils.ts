@@ -19,8 +19,6 @@ export function toolbarSlots(density: ToolbarDensity) {
     showStructureInline: density !== "compact",
     /** The environment picker's name fits until the last step. */
     showEnvironmentLabel: density !== "compact",
-    /** The menu only exists below the fully labelled row. */
-    showOverflow: density !== "labels",
   };
 }
 

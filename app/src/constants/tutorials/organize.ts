@@ -133,7 +133,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Attach workflows from the workflow side",
           instruction:
-            "Open a workflow, switch the right-side panel to Settings, open the Projects section and use Add to Project to pick a project. Save.",
+            "Open a workflow, open the ⋯ menu on the canvas toolbar and choose Move to project…. Pick a project, or No project to take it out of one, and click Move.",
           detail:
             "A workflow belongs to at most one project. Reassigning it to another project removes it from the first.",
         },
@@ -182,7 +182,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "A workflow row will not go away",
           instruction:
-            "Click Remove on the row, or open the workflow's Settings panel, use Remove from project, and save.",
+            "Open the workflow's ⋯ menu on the canvas toolbar (or its row menu in the sidebar), choose Move to project… and pick No project. The move is written at once; there is nothing to save.",
         },
         {
           title: "The order reverted after a drag",

@@ -30,6 +30,7 @@ export function CanvasToolbar({
   canGroup,
   canUngroup,
   onHistory,
+  onMoveToProject,
   onVersionHistory,
   onJsonEditor,
   onImport,
@@ -97,7 +98,6 @@ export function CanvasToolbar({
     showHistoryInline,
     showStructureInline,
     showEnvironmentLabel,
-    showOverflow,
   } = toolbarSlots(density);
 
   return (
@@ -155,7 +155,6 @@ export function CanvasToolbar({
           showLabels={showLabels}
           showSecondaryInline={showSecondaryInline}
           showHistoryInline={showHistoryInline}
-          showOverflow={showOverflow}
           onCommandPalette={onCommandPalette}
           onHistory={onHistory}
           onVersionHistory={onVersionHistory}
@@ -163,6 +162,7 @@ export function CanvasToolbar({
           onImport={onImport}
           overflow={{
             showStructureInline,
+            showSecondaryInline,
             canUndo,
             canRedo,
             canGroup,
@@ -176,6 +176,7 @@ export function CanvasToolbar({
             onHistory,
             onJsonEditor,
             onImport,
+            onMoveToProject,
           }}
         />
 

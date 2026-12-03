@@ -15,19 +15,17 @@ import type { TabItem, WorkspaceCanvasPaneProps } from "../../types";
 // ReactFlow and the node family are parsed.
 const WorkflowCanvas = lazy(() => import("../WorkflowCanvas"));
 
-// Labels only: the panel's 280px minimum has to fit three tabs beside the
+// Labels only: the panel's 280px minimum has to fit the tabs beside the
 // collapse control, so no icon takes the label's room (owner, 2026-12-01).
 const panelTabs: TabItem[] = [
   { key: "variables", label: "Variables" },
   { key: "dynamic", label: "Functions" },
-  { key: "settings", label: "Settings" },
 ];
 
 // One body per panel tab, keyed like `panelTabs`.
 const PANEL_BODIES: Readonly<Record<string, ComponentType>> = {
   variables: lazy(() => import("../VariablesPanel")),
   dynamic: lazy(() => import("../DynamicFunctionsHelper")),
-  settings: lazy(() => import("../WorkflowSettingsPanel")),
 };
 
 /**

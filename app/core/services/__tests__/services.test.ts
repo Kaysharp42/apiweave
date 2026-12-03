@@ -170,7 +170,7 @@ describe("CollectionService — membership + delete conflict", () => {
     expect((await collectionService.get(ws, collection.collectionId)).workflowCount).toBe(1)
     await expect(collectionService.delete(ws, collection.collectionId)).rejects.toMatchObject({ code: "conflict" })
 
-    await collectionService.removeWorkflow(ws, collection.collectionId, workflow.workflowId)
+    await workflowService.update(ws, workflow.workflowId, { collectionId: null })
     await expect(collectionService.delete(ws, collection.collectionId)).resolves.toBeUndefined()
   })
 })

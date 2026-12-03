@@ -37,7 +37,8 @@ export function useAgentDataUpdates(): void {
   useAgentWriteRefresh(["workflows", "assertions", "projects"], () =>
     useSidebarStore.getState().signalWorkflowsRefresh(),
   );
-  // `collections` is a separate fetch, owned by `WorkflowContext`.
+  // Nothing subscribes to `collectionVersion` since the workflow Settings tab
+  // went; the project lists refresh through `signalWorkflowsRefresh` above.
   useAgentWriteRefresh(["projects"], () =>
     useSidebarStore.getState().signalCollectionsRefresh(),
   );

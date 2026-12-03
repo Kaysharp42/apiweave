@@ -12,6 +12,8 @@ export interface CanvasToolbarProps {
   canGroup: boolean;
   canUngroup: boolean;
   onHistory: () => void;
+  /** Open the Move to project dialog for the canvas's workflow. */
+  onMoveToProject: () => void;
   /** Open the workflow's earlier versions. */
   onVersionHistory: () => void;
   onJsonEditor: () => void;

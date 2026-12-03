@@ -35,8 +35,8 @@ import { createMcpServer } from "../server"
  *   renderer and the debug-context service.
  * - Project membership/metadata overlap is resolved the same way:
  *   `workflows.search` (collectionId) replaces `projects.listWorkflows`, and
- *   `workflows.attachToCollection` replaces `projects.addWorkflow` /
- *   `projects.removeWorkflow` on the agent surface.
+ *   `workflows.attachToCollection` replaces `projects.addWorkflow` on the
+ *   agent surface.
  * - Catalogue ordering stays fixed and deterministic.
  * - Redaction, exclusions, strict schemas, revision safety and continuation
  *   correctness hold for every consolidated path.
@@ -162,13 +162,12 @@ describe("Phase 6 — superseded selectors are off the agent surface, on the rou
     for (const kept of ["workflows_search", "workflows_attachToCollection", "projects_list", "projects_get"]) {
       expect(names.has(kept), kept).toBe(true)
     }
-    for (const removed of ["projects_listWorkflows", "projects_addWorkflow", "projects_removeWorkflow"]) {
+    for (const removed of ["projects_listWorkflows", "projects_addWorkflow"]) {
       expect(names.has(removed), removed).toBe(false)
     }
     for (const [domain, action] of [
       ["projects", "listWorkflows"],
       ["projects", "addWorkflow"],
-      ["projects", "removeWorkflow"],
     ] as const) {
       expect(router.getRegistration(domain, action), `${domain}.${action}`).toBeDefined()
     }
@@ -271,7 +270,7 @@ describe("Phase 6 — project membership through the workflow tools", () => {
     expect(page.items[0]).toMatchObject({ name: "member", nodeCount: 1 })
   })
 
-  it("attachToCollection attaches and detaches like add/removeWorkflow", async () => {
+  it("attachToCollection attaches and detaches like addWorkflow", async () => {
     const workspaceId = await seedWorkspace()
     const project = await dispatchOk<{ collectionId: string }>("projects", "create", { workspaceId, name: "Shop" })
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", { workspaceId, name: "loose" })

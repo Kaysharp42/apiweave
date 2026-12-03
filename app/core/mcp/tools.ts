@@ -50,10 +50,10 @@ import { MCP_GUIDES } from "./guide"
  *    whole graph (no MCP read redacts it like `workflows_get` does), and a write
  *    that replaces the workflow with it. Version history is the user's: an agent
  *    lists revisions (`workflows_listRevisions`) and points the user at it.
- *  - `projects.addWorkflow`, `projects.removeWorkflow` (phase 6) — project-centric
- *    duplicates of `workflows.attachToCollection`, which attaches AND detaches
- *    (nullable `collectionId`) in one workflow-centric tool. The IPC handlers
- *    stay for the renderer's project flows.
+ *  - `projects.addWorkflow` (phase 6) — a project-centric duplicate of
+ *    `workflows.attachToCollection`, which attaches AND detaches (nullable
+ *    `collectionId`) in one workflow-centric tool. The IPC handler stays for
+ *    the renderer's project flows.
  *  - `workflows.update` — whole-graph replace, superseded for agents by
  *    `workflows_patch` (subset change by id, including name/description/tags)
  *    plus `workflows_create`; project and environment have their own write

@@ -8,8 +8,6 @@ import {
   useRef,
 } from "react";
 import { usePalette } from "./PaletteContext";
-import useSidebarStore from "../stores/SidebarStore";
-import { apiweave } from "../utils/apiweaveClient";
 import type { JsonValue } from "@shared/types/JsonValue";
 import type {
   WorkflowAction,
@@ -61,18 +59,6 @@ function workflowReducer(
         ...current,
         variables: resolveSetStateAction(current.variables, action.value),
       };
-    case "set-collections":
-      return { ...current, collections: action.value };
-    case "set-loading-collections":
-      return { ...current, isLoadingCollections: action.value };
-    case "set-current-collection-id":
-      return {
-        ...current,
-        currentCollectionId: resolveSetStateAction(
-          current.currentCollectionId,
-          action.value,
-        ),
-      };
     case "update-variable":
       return {
         ...current,
@@ -113,7 +99,6 @@ export const WorkflowProvider = ({
   const wf = initialWorkflow as
     | {
         variables?: WorkflowVariables;
-        collectionId?: string | null;
         nodeTemplates?: {
           label?: string;
           config?: {
@@ -139,29 +124,9 @@ export const WorkflowProvider = ({
   const [state, dispatch] = useReducer(workflowReducer, {
     variables: wf?.variables ?? {},
     extractorVariables: {},
-    collections: [],
-    isLoadingCollections: false,
-    currentCollectionId: wf?.collectionId ?? null,
   });
 
   const { addImportedGroup, removeImportedGroup } = usePalette();
-
-  const fetchCollections = useCallback(async () => {
-    dispatch({ type: "set-loading-collections", value: true });
-    const workspaceId = useSidebarStore.getState().activeWorkspaceId;
-    if (!workspaceId) {
-      dispatch({ type: "set-loading-collections", value: false });
-      return;
-    }
-    try {
-      const data = await apiweave.projects.list(workspaceId);
-      dispatch({ type: "set-collections", value: [...data.items] });
-    } catch {
-      // ignore
-    } finally {
-      dispatch({ type: "set-loading-collections", value: false });
-    }
-  }, []);
 
   useEffect(() => {
     const templateGroupId = `workflow-templates-${workflowId}`;
@@ -205,17 +170,6 @@ export const WorkflowProvider = ({
     });
   }, [workflowId, wf, addImportedGroup]);
 
-  useEffect(() => {
-    fetchCollections();
-  }, [fetchCollections]);
-
-  const collectionVersion = useSidebarStore((s) => s.collectionVersion);
-  useEffect(() => {
-    if (collectionVersion > 0) {
-      fetchCollections();
-    }
-  }, [collectionVersion, fetchCollections]);
-
   const updateVariable = useCallback((varName: string, varValue: JsonValue) => {
     dispatch({ type: "update-variable", varName, varValue });
   }, []);
@@ -239,30 +193,9 @@ export const WorkflowProvider = ({
     dispatch({ type: "register-extractors", value: extractors });
   }, []);
 
-  const currentCollection = useMemo(
-    () =>
-      state.currentCollectionId
-        ? (state.collections.find(
-            (c) => c.collectionId === state.currentCollectionId,
-          ) ?? null)
-        : null,
-    [state.collections, state.currentCollectionId],
-  );
-
-  const refreshCollectionsAndWorkflows = useCallback(() => {
-    fetchCollections();
-    useSidebarStore.getState().signalWorkflowsRefresh();
-  }, [fetchCollections]);
-
   const setVariables = useCallback(
     (value: React.SetStateAction<WorkflowVariables>) =>
       dispatch({ type: "set-variables", value }),
-    [],
-  );
-
-  const setCurrentCollectionId = useCallback(
-    (value: React.SetStateAction<string | null>) =>
-      dispatch({ type: "set-current-collection-id", value }),
     [],
   );
 
@@ -278,38 +211,24 @@ export const WorkflowProvider = ({
       workflowId,
       variables: state.variables,
       availableVariables,
-      collections: state.collections,
-      isLoadingCollections: state.isLoadingCollections,
-      currentCollectionId: state.currentCollectionId,
-      currentCollection,
       setVariables,
-      setCurrentCollectionId,
       updateVariable,
       deleteVariable,
       deleteVariablesWithCleanup,
       updateVariables,
       registerExtractors,
-      fetchCollections,
-      refreshCollectionsAndWorkflows,
       onVariablesDeletedRef,
     }),
     [
       workflowId,
       state.variables,
       availableVariables,
-      state.collections,
-      state.isLoadingCollections,
-      state.currentCollectionId,
-      currentCollection,
       setVariables,
-      setCurrentCollectionId,
       updateVariable,
       deleteVariable,
       deleteVariablesWithCleanup,
       updateVariables,
       registerExtractors,
-      fetchCollections,
-      refreshCollectionsAndWorkflows,
     ],
   );
 

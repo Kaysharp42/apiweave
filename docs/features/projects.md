@@ -65,12 +65,13 @@ Project: "Checkout API"
 
 Workflows are attached from the workflow side, not from the project side. Two ways to do it:
 
-**From the workflow settings panel** (recommended):
+**From the workflow** (recommended):
 
 1. Open the workflow on the canvas.
-2. Open the right-side panel and switch to **Settings**.
-3. In the **Project** field, pick a project from the dropdown. The dropdown lists the projects on your machine.
-4. Save. The workflow now appears in that project's workflow list.
+2. Open the ⋯ menu on the canvas toolbar and choose **Move to project…**.
+3. Pick a project from the dialog, then click **Move**. The workflow now appears in that project's workflow list.
+
+The sidebar's workflow row menu offers the same **Move to project…** dialog. Neither needs a save: the move is written immediately.
 
 **From the project settings**:
 
@@ -78,7 +79,7 @@ Workflows are attached from the workflow side, not from the project side. Two wa
 2. Click **Add workflow** and pick from the workflows that are not yet assigned.
 3. The workflow joins the project with `continueOnFail = true` by default. Adjust the per-row flag afterwards.
 
-To remove a workflow from a project, return to the workflow's Settings panel and set **Project** back to `None`, or use **Remove** in the project settings.
+To remove a workflow from a project, use the same **Move to project…** dialog and pick **No project**. (**Remove** in the project settings only drops the row from the run order; the workflow stays in the project.)
 
 A workflow can only belong to one project. Reassigning it to a different project removes it from the first.
 
@@ -220,7 +221,7 @@ This is intentional. Each instance has its own Libsodium keypair and its own enc
 
 ## Troubleshooting
 
-- **If a workflow row in the project will not go away**, click **Remove** on the row, or open the workflow's Settings panel and set **Project** to `None`. Save. The workflow detaches and the project row disappears.
+- **If a workflow row in the project will not go away**, open the workflow's **Move to project…** dialog (the ⋯ menu on the canvas toolbar, or the workflow's row menu in the sidebar) and pick **No project**. The move is written immediately: the workflow detaches and the project row disappears.
 - **If the project runs in the wrong order after a drag-and-drop edit**, click **Save order** in the project settings. Drag-and-drop updates the list in memory but does not persist until you save. Reload the page to confirm the new order.
 - **If secrets are missing after import**, open **Secrets** for the destination environment or workspace and add each referenced key through the Libsodium write flow. The `.aweproject` bundle references the secret names and scopes but never the values.
 - **If a Call workflow node fails with `no target workflow configured` after an import**, its target was neither in the bundle nor in the destination workspace, so the import cleared it. Import the target too, or pick another target.

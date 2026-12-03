@@ -11,7 +11,7 @@ import type { PanelProps } from "../../types";
  * `header` replaces the whole title row — the caller composes the icons,
  * tabs, actions and collapse control — for panes whose header is not a title.
  *
- * Used by: VariablesPanel, WorkflowSettingsPanel, DynamicFunctionsHelper,
+ * Used by: VariablesPanel, DynamicFunctionsHelper,
  * right workspace panel, and all panel-based layouts.
  *
  * @param title — panel title

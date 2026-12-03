@@ -837,16 +837,6 @@ export const apiweave = {
         collectionId,
         workflowId,
       }),
-    removeWorkflow: (
-      workspaceId: string,
-      collectionId: string,
-      workflowId: string,
-    ) =>
-      invoke<Workflow>("projects", "removeWorkflow", {
-        workspaceId,
-        collectionId,
-        workflowId,
-      }),
     listWorkflows: (workspaceId: string, collectionId: string) =>
       invoke<readonly Workflow[]>("projects", "listWorkflows", {
         workspaceId,

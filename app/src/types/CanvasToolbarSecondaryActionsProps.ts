@@ -5,7 +5,6 @@ export interface CanvasToolbarSecondaryActionsProps {
   readonly showLabels: boolean;
   readonly showSecondaryInline: boolean;
   readonly showHistoryInline: boolean;
-  readonly showOverflow: boolean;
   readonly onCommandPalette: () => void;
   readonly onHistory: () => void;
   readonly onVersionHistory: () => void;

@@ -62,6 +62,7 @@ import useExtractorRegistration from "../hooks/useExtractorRegistration";
 import { toast } from "sonner";
 import { CanvasToolbar } from "./organisms/CanvasToolbar";
 import { LoadRunDialog } from "./organisms/LoadRunDialog";
+import { MoveToProjectDialog } from "./organisms/MoveToProjectDialog";
 import { CanvasNodeContextMenu } from "./organisms/CanvasNodeContextMenu";
 import useTabStore from "../stores/TabStore";
 import useSidebarStore from "../stores/SidebarStore";
@@ -133,6 +134,7 @@ import {
 import { apiweave, IpcError } from "../utils/apiweaveClient";
 import { restoreAfterSave } from "../utils/restoreAfterSave";
 import { markTabCleanIfSaved } from "../utils/markTabCleanIfSaved";
+import { moveWorkflowToProject } from "../utils/moveWorkflowToProject";
 import { trackSaveState } from "../utils/trackSaveState";
 import { autoLayoutRootNodes } from "../utils/autoLayout";
 import {
@@ -457,6 +459,7 @@ function WorkflowCanvas({
   } = useNodeEditorWalk(nodes, edges);
   const [showHistory, setShowHistory] = useState(false);
   const [showLoadDialog, setShowLoadDialog] = useState(false);
+  const [showMoveToProject, setShowMoveToProject] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [historyRunId, setHistoryRunId] = useState<string | null>(null);
   const pendingHistory = useCanvasStore((state) => state.pendingHistory);
@@ -2208,6 +2211,7 @@ function WorkflowCanvas({
         canGroup={canvasTipContext.canGroup}
         canUngroup={canvasTipContext.canUngroup}
         onHistory={() => setShowHistory(true)}
+        onMoveToProject={() => setShowMoveToProject(true)}
         onVersionHistory={() => setShowVersionHistory(true)}
         onJsonEditor={() => {
           if (!isHydrated) {
@@ -2429,6 +2433,25 @@ function WorkflowCanvas({
           />
         </Suspense>
       )}
+
+      <MoveToProjectDialog
+        open={showMoveToProject}
+        workflowName={workflow?.name ?? ""}
+        workspaceId={scope.workspaceId ?? ""}
+        currentProjectId={workflow?.collectionId ?? null}
+        onClose={() => setShowMoveToProject(false)}
+        onConfirm={async (projectId) => {
+          if (!scope.workspaceId || !workflowId) return;
+          try {
+            await moveWorkflowToProject(scope.workspaceId, workflowId, projectId);
+            useSidebarStore.getState().signalWorkflowsRefresh();
+          } catch {
+            toast.error("Failed to move workflow");
+          } finally {
+            setShowMoveToProject(false);
+          }
+        }}
+      />
 
       <LoadRunDialog
         isOpen={showLoadDialog}

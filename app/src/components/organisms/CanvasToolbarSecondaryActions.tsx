@@ -11,7 +11,6 @@ export function CanvasToolbarSecondaryActions({
   showLabels,
   showSecondaryInline,
   showHistoryInline,
-  showOverflow,
   onCommandPalette,
   onHistory,
   onVersionHistory,
@@ -70,7 +69,8 @@ export function CanvasToolbarSecondaryActions({
           />
         </>
       )}
-      {showOverflow && <CanvasToolbarOverflowMenu {...overflow} />}
+      {/* At every density: Move to project… lives only here. */}
+      <CanvasToolbarOverflowMenu {...overflow} />
       <CanvasToolbarCameraLock />
     </div>
   );
