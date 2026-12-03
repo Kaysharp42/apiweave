@@ -2,7 +2,7 @@
 
 > **Branch:** `Kaysharp42/UI-rework` (app). Website work happens in the private
 > `apiweave-cloud` repo, on a fresh branch off its `origin/main`.
-> **Last updated:** 2026-12-01, end of Phase 4.
+> **Last updated:** 2026-12-03, round (d) brief written.
 > **Research reports:** [`docs/plans/ui-rework/`](ui-rework/) (index below).
 
 This is the handoff document. Everything needed to continue on another machine
@@ -74,6 +74,7 @@ Later decisions (answered by the owner on 2026-12-01):
 | 3 | Shell: 248/68 sidebar, no top bar, floating status bar, toasts, ASCII field | ✅ done (manual window testing on the three OSes outstanding) |
 | 4 | Pages + long tail (settings, run views, node inspector cards, `dark:`/`rounded*` sweep) | ✅ done (manual window testing still outstanding) |
 | 5 | Node layer materials (owner: yes) | ✅ complete — owner sign-off 2026-12-02; push pending; assertion-results wiring is a post-Phase 5 follow-up |
+| (d) | Round (d): Appearance + theme gallery, Runs tab, project move, node kind naming ([`09-round-d.md`](ui-rework/09-round-d.md)) | ☐ brief written 2026-12-03 |
 | W1–W3 | Website rework | ☐ |
 | V | Video + stills rework | ☐ (app Phases 2–3 are done, so it can start; the default theme stays `system`, so footage can pick either light or dark) |
 
@@ -547,8 +548,8 @@ Open follow-ups after Phase 4:
       workflow node"; the kind names come from `constants/NodeKinds.ts`.
       Landed in L7 (`2250ca81`); the owner kept the wording in L8, so no code
       changed for it.
-- [ ] **L8: the node editor names the kind three times** — the title badge, the
-      "Type:" badge and the header text. Design item for round (d).
+- [ ] **L8: the node editor names the kind three times** — moved to round (d),
+      slice N: [`09-round-d.md`](ui-rework/09-round-d.md) §6.4.
 - [x] **L9: sentence-case labels in the node editor.** The HTTP auth picker
       reads "Bearer token", "Basic auth" and "API key" (the stored values
       `bearer`, `basic` and `apiKey` are unchanged), and the Merge strategy control reads "Wait for
@@ -571,10 +572,10 @@ Open follow-ups after Phase 4:
       the HTTP lesson's auth types, and the Conditions card's empty state and
       tooltip; option names listed inside a sentence are quoted too. Headings
       and the options' own labels are unchanged. L10.
-- [ ] **Revisit later (owner, brief §10.3):** an "Appearance" settings
-      section (theme out of Canvas, which renames a route), a theme gallery, a
-      docked run inspector, and whether the right panel's Settings tab should
-      exist once workflow-level settings have a home.
+- [ ] **Revisit later (owner, brief §10.3)** — decided 2026-12-03 and moved to
+      round (d): [`09-round-d.md`](ui-rework/09-round-d.md) (Appearance page and
+      theme gallery, Runs tab replacing both run modals, right panel Settings
+      tab removed). See "Round (d)" below.
 - [x] **`ScrollableNodeTextArea` draws no focus ring** (unconditional
       `outline-hidden`); fixed in Phase 5 Slice 0 (`4a3d2bf5`): a
       keyboard-only ring on its well.
@@ -629,6 +630,36 @@ Open follow-ups from Phase 5 (none blocks completion):
   Phase 5.
 - ~~**Wire the run's assertion results to the Assertion node.**~~ Done: it
   reads `executionResult.assertions`; `assertionStats` is deleted.
+
+### Round (d) — Appearance, theme gallery, Runs tab, project move, node kind naming
+
+The brief is [`09-round-d.md`](ui-rework/09-round-d.md). Owner decisions of
+2026-12-03 (all as recommended), recorded there in §2. Decision 3 reverses
+Phase 4 owner decision #5 (keep the run modals); decision 1 supersedes Phase 4
+#8 (theme picker under Canvas). Both are marked in
+[`07-phase4-pages.md`](ui-rework/07-phase4-pages.md) §10.1.
+
+Order: wave 1 runs N, P, A1 and R1 in parallel; A2 after A1; R2 after P and
+R1; R3 after R2 (brief §6.2). Questions Q1–Q5 are resolved as recommended
+(brief §10).
+
+- [ ] N: the node editor names the kind once (title bar); the type bar keeps
+      only kind facts and disappears without them; merge shows its option name.
+- [ ] P: remove the right panel's Settings tab and `WorkflowSettingsPanel`
+      (with `WorkflowContext`'s collection plumbing); "Move to project…" in the
+      canvas ⋯ menu through the sidebar's `MoveToProjectDialog` and
+      `workflows.attachToCollection`; fix `tutorials/organize.ts:136` and
+      `docs/features/projects.md`.
+- [ ] A1: Settings › Appearance route; the theme picker leaves Canvas.
+- [ ] A2: theme gallery (8 self-painting tiles, `RadioGroup`, ring outside the
+      scoped preview, scope guard test).
+- [ ] R1: extract `useRunHistory`, `RunHistoryList`, `useRunRecord`,
+      `RunTimeline` (no visible change).
+- [ ] R2: Runs tab (list → run view; select = load onto the canvas; row →
+      frame node; live updates; 280px).
+- [ ] R3: re-point toolbar, ⋯, command palette, Call workflow and project page
+      to the Runs tab; delete `HistoryModal` and `RunTimelinePanel`; tutorials,
+      docs and e2e.
 
 ### Website (W1–W3)
 

@@ -45,6 +45,8 @@ Answers to §10 (the slices below already follow them):
   unified (Passed / Failed / Cancelled in neutral). The timeline shows node
   names, not ids. `FigureStrip` goes on the run timeline and the project's
   latest run only. Exports and delete move into an overflow menu.
+  *Reversed 2026-12-03 (round (d)): the modals give way to a Runs tab in the
+  right panel; see [`09-round-d.md`](09-round-d.md).*
 - Right panel Settings tab: the search box goes and a single "Project"
   dropdown takes its place.
 - Project page: Run project and the environment picker move into the title
@@ -1322,6 +1324,10 @@ Owner decision 7 keeps runs on the canvas (no Runs page). The surfaces are the
 canvas **Run history** modal, the **Run timeline** modal, the project's run
 cards (§6.4) and `LoadRunDialog`.
 
+> Round (d) replaces both modals with a Runs tab in the right panel (§10.1 #5
+> reversed, 2026-12-03). §8.1–8.2 describe the Phase 4 state; the target is in
+> [`09-round-d.md`](09-round-d.md) §4–§5.4.
+
 ### 8.1 Run history (`HistoryModal`)
 
 - `Modal` (size `md`), title "Run history", description line "N runs, newest
@@ -1718,10 +1724,10 @@ minimap now sits flush against the window. The main column gains 32px.
 | 2 | Environments/Secrets | One card per workspace, row lists, details card on the right; Secrets' Scope column dropped; other workspaces collapsed by default |
 | 3 | Confirm environment delete | Yes, `ConfirmDialog` |
 | 4 | Figures | `FigureStrip` on the run timeline and the project's latest run only |
-| 5 | Run views | Keep the modals restyled; labels Passed / Failed / Cancelled (neutral); node names instead of ids; exports and delete in an overflow menu |
+| 5 | Run views | Keep the modals restyled; labels Passed / Failed / Cancelled (neutral); node names instead of ids; exports and delete in an overflow menu. **Reversed 2026-12-03 (round (d), owner decision 3):** both modals are removed for a Runs tab in the right panel; the labels, node names and overflow menu carry over. See [`09-round-d.md`](09-round-d.md) |
 | 6 | Destructive confirmation | `ConfirmDialog`, no inline morph |
 | 7 | `StatusBadge` live region | Drop the role |
-| 8 | Theme picker | Stays a dropdown under Canvas; no gallery, no Appearance section in Phase 4 |
+| 8 | Theme picker | Stays a dropdown under Canvas; no gallery, no Appearance section in Phase 4. **Superseded 2026-12-03 (round (d), owner decision 1):** Settings › Appearance with a theme gallery; Canvas loses the picker. See [`09-round-d.md`](09-round-d.md) |
 | 9 | Update policy | `Segmented` with the selected option's description |
 | 10 | Right panel Settings tab | Replace the search box with a single "Project" dropdown |
 | 11 | Project page | Run project and the environment picker move into the title row |
@@ -1906,6 +1912,11 @@ unused (delete).
    out of Canvas, which renames a route), a theme gallery, a docked run
    inspector, and whether the right panel's Settings tab should exist once
    workflow-level settings have a home.
+   **Answered 2026-12-03 (round (d)):** a new Settings › Appearance page with a
+   theme gallery (no route renamed); a Runs tab in the right panel replaces
+   both run modals, which **reverses §10.1 #5**; the Settings tab is removed
+   and "Move to project…" joins the canvas ⋯ menu. Brief:
+   [`09-round-d.md`](09-round-d.md).
 
 ---
 
