@@ -16,7 +16,6 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
   searchQuery: "",
 
   workflowVersion: 0,
-  collectionVersion: 0,
   projectVersion: 0,
   activeWorkspaceId: null,
 
@@ -66,9 +65,6 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
           : s.allWorkflows,
       };
     }),
-
-  signalCollectionsRefresh: () =>
-    set((s) => ({ collectionVersion: s.collectionVersion + 1 })),
 
   signalProjectsRefresh: () =>
     set((s) => ({ projectVersion: s.projectVersion + 1 })),

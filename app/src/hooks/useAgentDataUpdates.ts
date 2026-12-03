@@ -37,11 +37,6 @@ export function useAgentDataUpdates(): void {
   useAgentWriteRefresh(["workflows", "assertions", "projects"], () =>
     useSidebarStore.getState().signalWorkflowsRefresh(),
   );
-  // Nothing subscribes to `collectionVersion` since the workflow Settings tab
-  // went; the project lists refresh through `signalWorkflowsRefresh` above.
-  useAgentWriteRefresh(["projects"], () =>
-    useSidebarStore.getState().signalCollectionsRefresh(),
-  );
 
   useAgentWriteRefresh(["environments"], () => {
     if (workspaceId === null) return;

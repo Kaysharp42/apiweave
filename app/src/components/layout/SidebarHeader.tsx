@@ -311,10 +311,6 @@ export function SidebarHeader({
           onClose={() => {
             dispatch({ type: "close-collection-import" });
           }}
-          onImportSuccess={() => {
-            dispatch({ type: "close-collection-import" });
-            useSidebarStore.getState().signalCollectionsRefresh();
-          }}
         />
       )}
     </>

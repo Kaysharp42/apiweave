@@ -10,7 +10,6 @@ export interface SidebarState {
   isRefreshing: boolean;
   searchQuery: string;
   workflowVersion: number;
-  collectionVersion: number;
   projectVersion: number;
   /** Currently active workspace ID for scoped fetching. */
   activeWorkspaceId: string | null;
@@ -24,7 +23,6 @@ export interface SidebarState {
    * list it is not cached in, which no in-place edit can position.
    */
   applyWorkflowChange: (workflow: Workflow) => void;
-  signalCollectionsRefresh: () => void;
   signalProjectsRefresh: () => void;
   setActiveWorkspaceId: (workspaceId: string | null) => void;
   fetchWorkflows: () => Promise<void>;

@@ -9,7 +9,6 @@ function resetStores(): void {
     isRefreshing: false,
     searchQuery: "",
     workflowVersion: 0,
-    collectionVersion: 0,
     projectVersion: 0,
     activeWorkspaceId: null,
   });
