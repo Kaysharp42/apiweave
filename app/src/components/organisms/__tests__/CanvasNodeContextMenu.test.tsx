@@ -73,6 +73,18 @@ describe("CanvasNodeContextMenu", () => {
     );
   });
 
+  it("draws the canvas focus ring on the search field", () => {
+    renderMenu();
+
+    const search = screen.getByRole("textbox", { name: "Search nodes" });
+    // The menu is portalled outside `.react-flow`, where `--aw-primary` is the
+    // chrome accent. The canvas swaps the accent for the neutral selection ink,
+    // so the ring must name that token explicitly rather than inheriting it.
+    expect(search).toHaveClass("focus-visible:outline-(--aw-select)");
+    expect(search).toHaveClass("focus-visible:outline-offset-(--aw-focus-ring-offset)");
+    expect(search.className).not.toContain("focus:outline-hidden");
+  });
+
   it("closes when Escape is pressed", async () => {
     const onClose = vi.fn();
     renderMenu({ onClose });

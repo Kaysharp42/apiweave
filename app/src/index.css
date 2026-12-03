@@ -286,8 +286,6 @@
   --radius-node-rail: var(--aw-radius-node-rail);
 
   --shadow-node: var(--aw-shadow-node);
-  --shadow-node-hover: var(--aw-shadow-node-hover);
-  --shadow-node-selected: var(--aw-shadow-node-selected);
   --shadow-raised: var(--aw-shadow-raised);
   --shadow-overlay: var(--aw-shadow-overlay);
   --shadow-modal: var(--aw-shadow-modal);

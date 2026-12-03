@@ -150,7 +150,10 @@ export function CanvasNodeContextMenu({
         placement.ready ? "scale-100 opacity-100" : "scale-95 opacity-0"
       }`}
     >
-      <div className="flex h-10 items-center gap-2 border-b border-border px-3">
+      {/* `shrink-0`: the list's `flex-1` basis resolves to its content height
+          under the menu's max-height, and without it this row was squeezed to
+          the input's own 20px, clipping the search field's focus ring. */}
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border px-3">
         <Search
           className="h-3.5 w-3.5 shrink-0 text-text-muted"
           aria-hidden="true"
@@ -162,7 +165,7 @@ export function CanvasNodeContextMenu({
           onChange={(event) => setQuery(event.target.value)}
           aria-label="Search nodes"
           placeholder="Add node…"
-          className="min-w-0 flex-1 bg-transparent text-body text-text-primary placeholder:text-text-muted focus:outline-hidden"
+          className="min-w-0 flex-1 rounded-(--aw-radius-sm) bg-transparent text-body text-text-primary placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-select) focus-visible:outline-offset-(--aw-focus-ring-offset)"
         />
         <Kbd>esc</Kbd>
       </div>
@@ -203,7 +206,7 @@ export function CanvasNodeContextMenu({
                     >
                       {node.method ? (
                         <span
-                          className={`w-11 shrink-0 rounded-(--aw-radius-sm) border px-1 py-px text-center font-mono text-2xs font-semibold ${NodePaletteMethodBadge[node.method] ?? "border-primary/30 bg-primary/10 text-primary dark:border-primary-light/30 dark:bg-primary-light/10 dark:text-primary-light"}`}
+                          className={`w-11 shrink-0 rounded-(--aw-radius-sm) border px-1 py-px text-center font-mono text-2xs font-semibold ${NodePaletteMethodBadge[node.method] ?? "border-primary/30 bg-primary/10 text-primary"}`}
                         >
                           {node.method}
                         </span>

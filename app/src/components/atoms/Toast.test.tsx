@@ -3,7 +3,7 @@ import { render } from "@testing-library/react";
 import { AppContext } from "../../contexts/AppContext";
 import useCanvasPrefsStore from "../../stores/CanvasPrefsStore";
 import useCanvasSurfaceStore from "../../stores/CanvasSurfaceStore";
-import { StatusBarClearance } from "../../constants/CanvasChrome";
+import { ToastOffsets } from "../../constants/CanvasChrome";
 import { Toast } from "./Toast";
 
 const captured = vi.hoisted(() => ({
@@ -23,18 +23,18 @@ beforeEach(() => {
 });
 
 describe("Toast", () => {
-  it("stacks bottom-right, clear of the status bar and the action stack", () => {
+  it("stacks bottom-right, clear of the status bar, the run-follow pill and the action stack", () => {
     render(<Toast />);
 
     expect(captured.props?.position).toBe("bottom-right");
-    expect(captured.props?.offset).toEqual({ bottom: StatusBarClearance, right: 56 });
+    expect(captured.props?.offset).toEqual({ bottom: ToastOffsets.bottom, right: 56 });
   });
 
   it("moves out past the minimap only while the canvas shows it", () => {
     useCanvasPrefsStore.setState({ minimapVisible: true });
     render(<Toast />);
 
-    expect(captured.props?.offset).toEqual({ bottom: StatusBarClearance, right: 180 });
+    expect(captured.props?.offset).toEqual({ bottom: ToastOffsets.bottom, right: 180 });
   });
 
   it("ignores the minimap preference while a page route covers the canvas", () => {
@@ -42,7 +42,7 @@ describe("Toast", () => {
     useCanvasSurfaceStore.setState({ isCovered: true });
     render(<Toast />);
 
-    expect(captured.props?.offset).toEqual({ bottom: StatusBarClearance, right: 56 });
+    expect(captured.props?.offset).toEqual({ bottom: ToastOffsets.bottom, right: 56 });
   });
 
   it("narrows the stack so it clears the canvas zoom controls", () => {

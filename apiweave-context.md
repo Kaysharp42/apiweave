@@ -86,7 +86,7 @@ app/src/
 - **Dark mode**: always use `dark:` prefix — never separate dark mode files or hardcoded dark colors
 - **Consistent spacing**: use Tailwind scale (1, 1.5, 2, 2.5, 3, 4, 5, 6)
 - **Focus states**: `focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)`. ESLint rejects the legacy `focus:ring-*` classes (see DESIGN.md §5)
-- **Transitions**: use `--aw-transition-fast` (150ms), `--aw-transition-normal` (300ms)
+- **Transitions**: `duration-chrome-fast|normal|slow ease-chrome` (120/180/260ms on one curve); `--aw-transition-normal` is the shorthand for a raw `transition` property
 
 ### 6. Component Props Pattern
 

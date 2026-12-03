@@ -7,6 +7,7 @@ import { findTutorialLesson } from "../constants/tutorials/curriculum";
 import {
   CanvasControlsClearance,
   CanvasFloatBottom,
+  RunFollowPillClearance,
   StatusBarClearance,
 } from "../constants/CanvasChrome";
 import type { TutorialCompanionProps } from "../types";
@@ -72,15 +73,18 @@ describe("TutorialCompanion", () => {
   it.each([
     ["panel", false],
     ["strip", true],
-  ])("keeps the %s clear of the status bar's band", (_name, isCollapsed) => {
-    renderCompanion({ isCollapsed });
-    const floating = document.querySelector<HTMLElement>(".absolute.z-30");
-    expect(floating).not.toBeNull();
-    expect(floating?.style.bottom).toBe(`${CanvasFloatBottom}px`);
-    expect(
-      Number.parseFloat(floating?.style.bottom ?? "0"),
-    ).toBeGreaterThanOrEqual(StatusBarClearance);
-  });
+  ])(
+    "keeps the %s clear of the status bar and run-follow pill",
+    (_name, isCollapsed) => {
+      renderCompanion({ isCollapsed });
+      const floating = document.querySelector<HTMLElement>(".absolute.z-30");
+      expect(floating).not.toBeNull();
+      expect(floating?.style.bottom).toBe(`${CanvasFloatBottom}px`);
+      const bottom = Number.parseFloat(floating?.style.bottom ?? "0");
+      expect(bottom).toBeGreaterThanOrEqual(StatusBarClearance);
+      expect(bottom).toBeGreaterThanOrEqual(RunFollowPillClearance);
+    },
+  );
 
   it("shows the lesson, step count and instruction", () => {
     renderCompanion();

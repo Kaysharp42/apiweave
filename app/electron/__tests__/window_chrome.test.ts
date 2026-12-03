@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { isWindowChromeState, overlayColors, windowColors } from "../window_chrome"
+import {
+  isWindowChromeRequest,
+  isWindowChromeState,
+  overlayColors,
+  windowColors,
+} from "../window_chrome"
 import { THEMES, tokenColor } from "../../src/styles/__tests__/themeTokens"
 
 describe("overlayColors", () => {
@@ -74,5 +79,30 @@ describe("isWindowChromeState", () => {
     expect(isWindowChromeState({ dark: true, dimmed: false })).toBe(false)
     expect(isWindowChromeState({ theme: "sepia", dimmed: false })).toBe(false)
     expect(isWindowChromeState({ theme: "dark", dimmed: "yes" })).toBe(false)
+  })
+})
+
+describe("isWindowChromeRequest", () => {
+  it("accepts the resolved theme, the dimmed flag and the preference", () => {
+    expect(
+      isWindowChromeRequest({ theme: "dark", dimmed: false, preference: "system" }),
+    ).toBe(true)
+    expect(
+      isWindowChromeRequest({
+        theme: "light",
+        dimmed: true,
+        preference: "catppuccin-frappe",
+      }),
+    ).toBe(true)
+  })
+
+  it("rejects a request without a usable preference", () => {
+    expect(isWindowChromeRequest({ theme: "dark", dimmed: false })).toBe(false)
+    expect(
+      isWindowChromeRequest({ theme: "dark", dimmed: false, preference: "sepia" }),
+    ).toBe(false)
+    expect(
+      isWindowChromeRequest({ theme: "dark", dimmed: "no", preference: "system" }),
+    ).toBe(false)
   })
 })

@@ -1,6 +1,9 @@
 import type { ThemeId } from "@shared/types/ThemeId"
-import type { WindowChromeState } from "@shared/types/WindowChromeState"
-import { isThemeId } from "@shared/constants/themeIds"
+import type {
+  WindowChromeRequest,
+  WindowChromeState,
+} from "@shared/types/WindowChromeState"
+import { isThemeId, isThemePreference } from "@shared/constants/themeIds"
 
 /**
  * The window's own colours, mirrored from the renderer's surface tokens per
@@ -80,9 +83,18 @@ export function overlayColors({ theme, dimmed }: WindowChromeState): {
   }
 }
 
-/** What `window:applyChrome` accepts from the renderer. */
+/** The paintable part of a `window:applyChrome` request. */
 export function isWindowChromeState(value: unknown): value is WindowChromeState {
   if (typeof value !== "object" || value === null) return false
   const { theme, dimmed } = value as Record<string, unknown>
   return isThemeId(theme) && typeof dimmed === "boolean"
+}
+
+/** What `window:applyChrome` accepts from the renderer. */
+export function isWindowChromeRequest(
+  value: unknown,
+): value is WindowChromeRequest {
+  if (!isWindowChromeState(value)) return false
+  const { preference } = value as Record<string, unknown>
+  return isThemePreference(preference)
 }

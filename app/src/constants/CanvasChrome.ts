@@ -35,26 +35,40 @@ export const StatusBarClearance =
   StatusBarGeometry.bottom + StatusBarGeometry.height + StatusBarGeometry.gap;
 
 /**
- * Bottom offset for the floats that share the canvas's lower-left corner — the
- * tutorial follow-along strip and its expanded panel.
- *
- * The status bar sits at the bottom centre of the same column. At a narrow
- * width a 20rem companion reaches under it, so the companion clears the bar's
- * whole band at every width: one number instead of a horizontal-overlap
- * measurement that would need resize observation. Above the narrower corner
- * gutter now, the bar's bottom inset plus its height plus the gap.
- */
-export const CanvasFloatBottom = Math.max(
-  CanvasCornerGutter,
-  StatusBarClearance,
-);
-
-/**
  * The run-follow pill's height: 13px text on its 19px line, 6px of vertical
  * padding and a 1px border each side. Written on the pill rather than left to
  * those three sums, so anything measuring the canvas floor reads one fact.
  */
 export const RunFollowPillHeight = 33;
+
+/**
+ * Distance from the main column's floor to the bottom edge of anything that
+ * must clear a visible run-follow pill.
+ *
+ * The pill floats above the status bar, centred in the same band. It appears
+ * only mid-run, but the companion and the toaster sit on the same floor all the
+ * time: reserving its band unconditionally keeps them clear without an observer
+ * that would relayout the chrome the moment a run started. The alternative —
+ * measuring a horizontal overlap — would need the companion's width, the
+ * column's width and the pill's width, and would still only hold at one size.
+ */
+export const RunFollowPillClearance =
+  StatusBarClearance + RunFollowPillHeight + StatusBarGeometry.gap;
+
+/**
+ * Bottom offset for the floats that share the canvas's lower-left corner — the
+ * tutorial follow-along strip and its expanded panel.
+ *
+ * The status bar sits at the bottom centre of the same column, and the
+ * run-follow pill sits directly above it. At a narrow width a 20rem companion
+ * reaches under both, so the companion clears their whole band at every width:
+ * one number instead of a horizontal-overlap measurement that would need resize
+ * observation. Above the narrower corner gutter now.
+ */
+export const CanvasFloatBottom = Math.max(
+  CanvasCornerGutter,
+  RunFollowPillClearance,
+);
 
 /** The Add-nodes action stack is one 36px control wide. */
 const ActionStackWidth = 36;
@@ -62,15 +76,16 @@ const ActionStackWidth = 36;
 /**
  * Sonner's offsets, in window coordinates.
  *
- * The default stack sits above the status bar — which now sits on the window
- * floor, since the shell's footer strip is gone — and left of the canvas
- * action stack. Only a visible minimap needs more room, so the right inset
- * moves out past the map then; the run-follow pill is deliberately not
- * cleared, because it only exists mid-run after a camera move and lifting the
- * whole stack for it would leave toasts floating in the middle of the canvas.
+ * The default stack sits above the status bar and the run-follow pill — which
+ * both sit on the window floor, since the shell's footer strip is gone — and
+ * left of the canvas action stack. Clearing the pill's band unconditionally is
+ * what stops a toast from landing on "Resume follow" at a narrow width; it is
+ * only 41px higher than the bar's clearance, so the stack still reads as docked
+ * to the floor. Only a visible minimap needs more room, so the right inset
+ * moves out past the map then.
  */
 export const ToastOffsets = {
-  bottom: StatusBarClearance,
+  bottom: RunFollowPillClearance,
   right: CanvasCornerGutter + ActionStackWidth + 8,
   minimapRight: CanvasCornerGutter + MiniMapSize.width + 8,
 } as const;

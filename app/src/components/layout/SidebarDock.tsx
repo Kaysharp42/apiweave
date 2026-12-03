@@ -2,6 +2,7 @@ import { FocusTrap, FocusTrapFeatures } from "@headlessui/react";
 import type { KeyboardEvent } from "react";
 import { SidebarWidths, SIDEBAR_LABEL_ID } from "../../constants/SidebarNav";
 import type { SidebarDockProps } from "../../types";
+import { Scrim } from "../atoms/Backdrop";
 
 /**
  * Focus moves in, Tab and Shift+Tab cycle inside, and focus returns to the
@@ -54,11 +55,7 @@ export function SidebarDock({ chrome, children }: SidebarDockProps) {
   return (
     <>
       {overlayOpen && (
-        <div
-          className="fixed inset-0 z-40 bg-text-primary/30 dark:bg-text-primary-dark/30"
-          onClick={onDismissOverlay}
-          aria-hidden="true"
-        />
+        <Scrim className="z-40" onClick={onDismissOverlay} />
       )}
       {/* Holds the rail's slot while the sidebar floats, so the main column
           (and the canvas in it) does not reflow under the overlay. */}
@@ -73,7 +70,7 @@ export function SidebarDock({ chrome, children }: SidebarDockProps) {
         as="div"
         style={{ width }}
         className={[
-          "h-full shrink-0 overflow-hidden border-r border-border bg-surface dark:border-border-dark dark:bg-surface-dark",
+          "h-full shrink-0 overflow-hidden border-r border-border bg-surface",
           "transition-[width] duration-chrome-slow ease-chrome motion-reduce:transition-none",
           overlayOpen ? "fixed bottom-0 left-0 top-0 z-50" : "relative",
         ].join(" ")}

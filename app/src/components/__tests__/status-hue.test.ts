@@ -134,7 +134,7 @@ describe("status hues", () => {
     // Tokens composed at :root cannot see that swap, so the selection shadows
     // must name the selection ink directly.
     const BASE_CSS = readFileSync(join("src", "styles", "base.css"), "utf-8");
-    for (const token of ["aw-shadow-node-selected", "aw-glow-select"]) {
+    for (const token of ["aw-glow-select"]) {
       expect(BASE_CSS, `--${token} must name var(--aw-select)`).toMatch(
         new RegExp(`--${token}:[^;]*var\\(--aw-select\\)`),
       );

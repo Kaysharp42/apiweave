@@ -51,16 +51,19 @@ function TutorialCompanionStrip({
   return (
     <div
       onKeyDown={onKeyDown}
-      style={{ ...floatStyle, maxWidth: `min(24rem, ${floatStyle.maxWidth})` }}
+      // 20rem matches the expanded panel. A wider strip reached under the
+      // toaster at the 800px window minimum, where the toast stack is 300px
+      // wide and docked to the right edge.
+      style={{ ...floatStyle, maxWidth: `min(20rem, ${floatStyle.maxWidth})` }}
       className="pointer-events-auto absolute z-30"
     >
       <div className="flex items-center gap-2 px-2 py-1.5 rounded-(--aw-radius-lg) bg-surface-float shadow-float">
         <BookOpen
-          className="h-4 w-4 shrink-0 text-primary dark:text-primary-light"
+          className="h-4 w-4 shrink-0 text-primary"
           aria-hidden="true"
         />
-        <span className="min-w-0 flex-1 truncate text-xs text-text-secondary dark:text-text-secondary-dark">
-          <span className="font-medium text-text-primary dark:text-text-primary-dark">
+        <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">
+          <span className="font-medium text-text-primary">
             {title}
           </span>{" "}
           · step {stepIndex + 1} of {stepCount}
@@ -97,13 +100,13 @@ function TutorialCompanionHeader({
   onClose: () => void;
 }) {
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-overlay px-3 py-2 dark:border-border-dark dark:bg-surface-dark-overlay">
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-overlay px-3 py-2">
       <div className="flex min-w-0 items-center gap-2">
         <BookOpen
-          className="h-4 w-4 shrink-0 text-primary dark:text-primary-light"
+          className="h-4 w-4 shrink-0 text-primary"
           aria-hidden="true"
         />
-        <h2 className="min-w-0 truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
+        <h2 className="min-w-0 truncate text-body font-semibold text-text-primary">
           Follow along
         </h2>
       </div>
@@ -157,30 +160,30 @@ function TutorialCompanionBody({
 }) {
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3">
-      <p className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-xs font-medium text-text-secondary">
         {lesson.title}
       </p>
-      <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
+      <p className="mt-1 text-xs text-text-secondary">
         Step {stepIndex + 1} of {stepCount}
       </p>
 
-      <h3 className="mt-3 text-body font-semibold text-text-primary dark:text-text-primary-dark">
+      <h3 className="mt-3 text-body font-semibold text-text-primary">
         {step.title}
       </h3>
-      <p className="mt-1 text-body leading-relaxed text-text-secondary dark:text-text-secondary-dark">
+      <p className="mt-1 text-body leading-relaxed text-text-secondary">
         {step.instruction}
       </p>
       {step.detail !== undefined && (
-        <p className="mt-1.5 text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark">
+        <p className="mt-1.5 text-xs leading-relaxed text-text-secondary">
           {step.detail}
         </p>
       )}
 
-      <div className="mt-3 rounded-xs border border-border bg-surface-overlay p-2 dark:border-border-dark dark:bg-surface-dark-overlay">
-        <p className="text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
+      <div className="mt-3 rounded-xs border border-border bg-surface-overlay p-2">
+        <p className="text-2xs font-semibold text-text-secondary">
           Lesson result
         </p>
-        <p className="mt-0.5 text-xs leading-relaxed text-text-secondary dark:text-text-secondary-dark">
+        <p className="mt-0.5 text-xs leading-relaxed text-text-secondary">
           {lesson.expectedResult}
         </p>
       </div>
@@ -189,7 +192,7 @@ function TutorialCompanionBody({
         <div className="mt-3">
           <Link
             to={destinationHref}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-primary-light"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
           >
             <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
             {lesson.destination.label}
@@ -236,7 +239,7 @@ function TutorialCompanionFooter({
   onReturnToWorkspace: () => void;
 }) {
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-t border-border bg-surface-overlay px-3 py-2.5 dark:border-border-dark dark:bg-surface-dark-overlay">
+    <div className="flex shrink-0 flex-col gap-2 border-t border-border bg-surface-overlay px-3 py-2.5">
       {isLastStep && isLessonComplete && (
         <Button
           variant="primary"
@@ -409,7 +412,7 @@ export function TutorialCompanion({
       style={isExpandedOverContent ? undefined : floatStyle}
       className={
         isExpandedOverContent
-          ? "absolute inset-0 z-30 flex flex-col bg-surface dark:bg-surface-dark"
+          ? "absolute inset-0 z-30 flex flex-col bg-surface"
           : "absolute z-30 flex w-80 flex-col overflow-hidden rounded-(--aw-radius-xl) bg-surface-float shadow-float"
       }
     >

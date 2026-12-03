@@ -162,10 +162,10 @@ test.describe("sidebar overlay", () => {
     await expect(overlay(page)).toHaveCount(1);
 
     await overlay(page).getByRole("button", { name: "New workflow" }).click();
-    const prompt = page.getByRole("dialog", { name: "New Workflow" });
+    const prompt = page.getByRole("dialog", { name: "New workflow" });
     // The dialog's own box is the positioning wrapper; its panel is the visible
     // part, so assert on the field rather than on the wrapper's visibility.
-    await expect(prompt.getByRole("textbox", { name: "New Workflow" })).toBeVisible();
+    await expect(prompt.getByRole("textbox", { name: "New workflow" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(2);
 
     await page.keyboard.press("Escape");

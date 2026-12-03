@@ -122,27 +122,22 @@
 
   /* Workflow edge colors */
   --aw-branch-edge: #6d28d9;
-  --aw-branch-label: #4c1d95;
 
   /* Transitions — chrome motion: three durations on one decelerating curve */
   --aw-ease-chrome: cubic-bezier(0.2, 0.7, 0.2, 1);
   --aw-dur-chrome-fast: 120ms;
   --aw-dur-chrome-normal: 180ms;
   --aw-dur-chrome-slow: 260ms;
-  /* `transition` shorthands (duration + curve). Never feed one to
+  /* A `transition` shorthand (duration + curve). Never feed it to
      `transition-duration` — a duration with a curve in it is invalid there and
      the transition silently drops to 0s; Tailwind's `duration-chrome-*` reads
      the plain durations above. */
-  --aw-transition-fast: var(--aw-dur-chrome-fast) var(--aw-ease-chrome);
   --aw-transition-normal: var(--aw-dur-chrome-normal) var(--aw-ease-chrome);
-  --aw-transition-slow: var(--aw-dur-chrome-slow) var(--aw-ease-chrome);
 
   /* Shadows. Panels are lit, not lifted: only floating things (menus,
      popovers, dialogs, toasts) cast a shadow, and all of them cast the same
      one. */
   --aw-shadow-node: 0 1px 2px rgb(30 30 24 / 0.05);
-  --aw-shadow-node-hover: 0 2px 4px rgb(30 30 24 / 0.07);
-  --aw-shadow-node-selected: 0 0 0 2px var(--aw-select);
   --aw-shadow-raised: none;
   --aw-shadow-float: 0 18px 44px -14px rgb(30 30 24 / 0.28), 0 2px 6px rgb(30 30 24 / 0.08);
   /* A control lifted under the pointer — not a floating surface. */
@@ -176,7 +171,6 @@
   --aw-radius-md: 6px;
   --aw-radius-lg: 10px;
   --aw-radius-xl: 14px;
-  --aw-radius-full: 9999px;
 
   /* Focus ring */
   --aw-focus-ring-width: 2px;
@@ -328,13 +322,11 @@
   --aw-method-options: #a78bfa;
 
   --aw-branch-edge: #a78bfa;
-  --aw-branch-label: #e9d5ff;
 
   /* Materials are expressed through the theme's own tint and shade, so an
      interface theme that declares those two triples re-derives every one of
      them without restating a single shadow. */
   --aw-shadow-node: 0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
-  --aw-shadow-node-hover: 0 2px 4px rgb(var(--aw-shade-rgb) / 0.5);
   --aw-shadow-overlay: 0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
   --aw-shadow-float:
     0 18px 44px -14px rgb(var(--aw-shade-rgb) / 0.7),
@@ -479,7 +471,6 @@
   --aw-method-options: #a78bfa;
 
   --aw-branch-edge: #a78bfa;
-  --aw-branch-label: #e9d5ff;
 
   /* The canvas is true black and the slab #090909: a 5% tint wash lightened
      the frame's interior past the slab. 2% keeps the tint (the border carries
@@ -530,7 +521,6 @@
   --aw-method-options: #c7b3e3;
 
   --aw-branch-edge: #c7b3e3;
-  --aw-branch-label: #e8dcf5;
 }
 
 /* Catppuccin Frappé. Accent lifted #ca9ee6 → #dfc5f0 (+9.6% HSL lightness);
@@ -581,7 +571,6 @@
   --aw-method-options: #b4befe;
 
   --aw-branch-edge: #b4befe;
-  --aw-branch-label: #e2d6fb;
 
   /* Mantle is one short step above crust, so a 5% tint over crust reached the
      slab's own value. 2% keeps the frame's tint without flattening its
@@ -636,7 +625,6 @@
   --aw-method-options: #b7bdf8;
 
   --aw-branch-edge: #b7bdf8;
-  --aw-branch-label: #d9dcfa;
 
   /* See Frappé: 5% reached the slab, 2% keeps the gap (N1); the edge carries
      the tint at 75%. */
@@ -688,7 +676,6 @@
   --aw-method-options: #b4befe;
 
   --aw-branch-edge: #b4befe;
-  --aw-branch-label: #d9d6f8;
 
   /* See Frappé: 5% reached the slab, 2% keeps the gap (N1); the edge carries
      the tint at 75%. */

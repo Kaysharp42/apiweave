@@ -161,4 +161,30 @@ describe("ContextMenu focus return", () => {
       expect(screen.queryByRole("menu", { name: "Row actions" })).toBeNull(),
     );
   });
+
+  // The pointer path closes through `useCloseOnOutsideOrEscape`'s document
+  // listener, not through an item's own key handler. It must put focus back on
+  // the row too, or a right-click followed by Escape strands a keyboard user on
+  // `<body>`.
+  it("returns focus to the row when Escape closes a pointer-opened menu", async () => {
+    render(<Harness />);
+
+    const row = screen.getByTestId("row");
+    row.focus();
+    fireEvent.contextMenu(row);
+    await screen.findByRole("menu", { name: "Row actions" });
+    // Wait for the menu to take focus, or the row never lost it and the test
+    // passes without the focus return it is here to guard.
+    const item = screen.getByRole("menuitem", { name: "Rename…" });
+    await waitFor(() => expect(document.activeElement).toBe(item));
+
+    // On the document, not the item: the item's own key handler is the other
+    // path, covered above.
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    await waitFor(() =>
+      expect(screen.queryByRole("menu", { name: "Row actions" })).toBeNull(),
+    );
+    expect(document.activeElement).toBe(row);
+  });
 });

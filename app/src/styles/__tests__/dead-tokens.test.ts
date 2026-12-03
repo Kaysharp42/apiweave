@@ -20,6 +20,19 @@ const REMOVED_TOKENS = [
   "--height-footer",
   "--width-sidebar-default",
   "--max-width-sidebar",
+  // Phase 5 left the node-hover and node-selected shadows unused; the node
+  // slab has no lifted or ringed variant.
+  "--aw-shadow-node-hover",
+  "--aw-shadow-node-selected",
+  "--shadow-node-hover",
+  "--shadow-node-selected",
+  // The accent's branch label was never read; the edge is what the canvas uses.
+  "--aw-branch-label",
+  // Tailwind's own `rounded-full` and `transition-*` utilities cover these; no
+  // stylesheet or component read the `--aw-*` copies.
+  "--aw-radius-full",
+  "--aw-transition-fast",
+  "--aw-transition-slow",
 ] as const;
 
 describe("dead design tokens", () => {

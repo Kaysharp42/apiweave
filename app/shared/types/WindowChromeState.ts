@@ -1,4 +1,5 @@
 import type { ThemeId } from "./ThemeId";
+import type { ThemePreference } from "./ThemePreference";
 
 /**
  * What main needs to paint the parts of the window the page cannot: the
@@ -13,4 +14,18 @@ export type WindowChromeState = {
    * the page, out of the backdrop's reach, so main dims them to match.
    */
   readonly dimmed: boolean;
+}
+
+/**
+ * What the renderer sends `window:applyChrome`: the state to paint now, plus
+ * the preference it was resolved from.
+ *
+ * `theme` is already resolved, which is what the current window must paint. The
+ * preference is what main remembers for the *next* launch: a `system` user who
+ * shut the app under a dark OS must open light after flipping the OS while the
+ * app was closed, and only the preference can tell `system` apart from an
+ * explicit dark choice.
+ */
+export type WindowChromeRequest = WindowChromeState & {
+  readonly preference: ThemePreference;
 }

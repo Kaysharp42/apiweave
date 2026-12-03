@@ -25,8 +25,9 @@ export function Toast() {
 
   return (
     <Toaster
-      // Bottom-right, above the status bar and left of the canvas action stack.
-      // The right inset only widens past the minimap while that map is showing.
+      // Bottom-right, above the status bar and the run-follow pill, and left of
+      // the canvas action stack. The right inset only widens past the minimap
+      // while that map is showing.
       position="bottom-right"
       offset={offset}
       closeButton

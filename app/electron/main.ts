@@ -117,16 +117,16 @@ import { registerAgentConnectionHandlers } from "./mcp_agent_connections"
 import { MCP_CATALOG_FILE, MCP_TOKEN_FILE } from "../core/mcp/launcher/contract"
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings"
 import type { WindowChromeState } from "@shared/types/WindowChromeState"
-import type { ThemeId } from "@shared/types/ThemeId"
+import type { ThemePreference } from "@shared/types/ThemePreference"
 import {
-  isWindowChromeState,
+  isWindowChromeRequest,
   NATIVE_CONTROLS_HEIGHT,
   overlayColors,
   windowColors,
 } from "./window_chrome"
 import {
   initialWindowTheme,
-  storedWindowTheme,
+  storedWindowPreference,
   WINDOW_THEME_SETTING,
 } from "./window_theme"
 import type { UpdatePolicy, UpdateStatus } from "@shared/types/UpdateStatus"
@@ -202,11 +202,15 @@ protocol.registerSchemesAsPrivileged([
 
 let mainWindow: BrowserWindow | null = null
 /**
- * The theme the window painted last run, read from `app_settings` at startup
- * and kept current from `window:applyChrome`. It is what a new window opens in,
- * so the launch does not flash the OS light/dark guess first.
+ * The appearance the window painted last run, read from `app_settings` at
+ * startup and kept current from `window:applyChrome`. It is what a new window
+ * opens in, so the launch does not flash the wrong ground first.
+ *
+ * The preference, not the resolved theme: a `system` user must follow an OS
+ * flip that happened while the app was closed, and only "system" can be told
+ * apart from an explicit dark choice.
  */
-let savedWindowTheme: ThemeId | null = null
+let savedWindowPreference: ThemePreference | null = null
 
 /**
  * The window's side of the quit handshake. A direct `webContents` channel, not
@@ -351,12 +355,12 @@ async function createWindow(show = true): Promise<boolean> {
   // Native controls are drawn over the main column's top row rather than by us: Windows and
   // Linux get titleBarOverlay, which is also what gives Windows 11 its snap
   // layouts on hover, and macOS keeps its traffic lights with hiddenInset.
-  // Before the renderer has painted, the theme the window painted last run is
-  // what it will paint again; the OS light/dark guess is only the first-run
-  // fallback. The renderer reports the resolved theme (including `system`),
-  // and corrects the window if the OS has flipped since.
+  // Before the renderer has painted, the appearance the window painted last
+  // run is what it will paint again; the OS light/dark guess is only the
+  // first-run fallback. A saved `system` preference asks the OS here, so an
+  // OS flip while the app was closed still opens in the right ground.
   const colors = windowColors(
-    initialWindowTheme(savedWindowTheme, nativeTheme.shouldUseDarkColors),
+    initialWindowTheme(savedWindowPreference, nativeTheme.shouldUseDarkColors),
   )
   const win = new BrowserWindow({
     show,
@@ -570,9 +574,12 @@ if (!hasSingleInstanceLock) {
     const agents = new AgentRepository(database.kvStore)
     const secretStore = new SecretRepository(database.kvStore)
     const appSettings = new AppSettingsRepository(database.kvStore)
-    // What the window painted last run. Read here, before `createWindow`, so
-    // the first frame opens in the user's theme rather than the OS guess.
-    savedWindowTheme = storedWindowTheme(appSettings.get(WINDOW_THEME_SETTING))
+    // The appearance the window painted last run. Read here, before
+    // `createWindow`, so the first frame opens in the user's preference rather
+    // than guessing from the OS — except for `system`, which asks the OS.
+    savedWindowPreference = storedWindowPreference(
+      appSettings.get(WINDOW_THEME_SETTING),
+    )
     const agentRunApprovals = new AgentRunApprovalRepository(database.kvStore)
     // Whether an agent-started run may use its resolved secrets without the
     // native approval prompt. The MCP settings panel owns the switch; the
@@ -853,20 +860,22 @@ if (!hasSingleInstanceLock) {
     // only the renderer knows when a dialog dims the page. It calls this on
     // either change, so the native controls repaint with the page rather than
     // at the next launch, and dim under a dialog's backdrop with everything
-    // else. The resolved theme is also remembered in `app_settings`, so the
-    // next launch paints it before the renderer has said anything. Registered
-    // once here, not per window: `ipcMain.handle` throws on a second
+    // else. The renderer also sends its preference, which main remembers so
+    // the next launch can ask the OS on a `system` preference.
+    // Registered once here, not per window: `ipcMain.handle` throws on a second
     // registration, and a window hidden to the tray can be recreated after it
     // was closed.
     ipcMain.handle(
       "window:applyChrome",
       requireTrustedSender((state: unknown): void => {
-        if (!isWindowChromeState(state)) return
-        // Only on a theme change: a dialog opening or closing calls this too,
-        // and a row written per backdrop would be one write per dialog.
-        if (state.theme !== savedWindowTheme) {
-          savedWindowTheme = state.theme
-          if (database !== null) appSettings.set(WINDOW_THEME_SETTING, state.theme)
+        if (!isWindowChromeRequest(state)) return
+        // Only on a preference change: a dialog opening or closing calls this
+        // too, and a row written per backdrop would be one write per dialog.
+        if (state.preference !== savedWindowPreference) {
+          savedWindowPreference = state.preference
+          if (database !== null) {
+            appSettings.set(WINDOW_THEME_SETTING, state.preference)
+          }
         }
         if (mainWindow === null) return
         applyWindowChrome(mainWindow, state)

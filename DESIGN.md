@@ -224,8 +224,8 @@ must mean *passed* and nothing else, so `.react-flow` redeclares
 `--aw-primary` (and `-light`, `-hover`) as `--aw-select`: the selection box,
 selected-node ring, handles on approach, the live connection line, focus
 outlines, links and primary buttons inside nodes all draw in the neutral
-selection ink. Tokens composed at `:root` (`--aw-shadow-node-selected`,
-`--aw-glow-select`) cannot see that swap and name `--aw-select` directly.
+selection ink. Tokens composed at `:root` (`--aw-glow-select`) cannot see that swap and
+name `--aw-select` directly.
 Guarded by `status-hue.test.ts`.
 
 **The One Voice Rule.** The accent marks what you can act on or what is

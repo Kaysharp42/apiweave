@@ -538,7 +538,7 @@ export function Sidebar({
         open={!!deleteWorkflowTarget}
         onClose={() => setDeleteWorkflowTarget(null)}
         onConfirm={handleDeleteWorkflow}
-        title="Delete Workflow Permanently"
+        title="Delete workflow permanently"
         message={
           <span>
             Permanently delete workflow{" "}
@@ -557,7 +557,7 @@ export function Sidebar({
         open={!!deleteProjectTarget}
         onClose={() => setDeleteProjectTarget(null)}
         onConfirm={handleDeleteProject}
-        title="Delete Project Permanently"
+        title="Delete project permanently"
         message={
           <span>
             Permanently delete project{" "}
@@ -576,7 +576,7 @@ export function Sidebar({
         open={showNewWorkflowPrompt}
         onClose={() => setShowNewWorkflowPrompt(false)}
         onSubmit={handleCreateWorkflow}
-        title="New Workflow"
+        title="New workflow"
         message="Enter a name for your workflow."
         placeholder="My Workflow"
         submitLabel="Create"

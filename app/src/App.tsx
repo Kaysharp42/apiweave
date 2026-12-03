@@ -297,12 +297,15 @@ function App() {
   // tell it, so a theme flip repaints them with the page rather than at the
   // next launch, and a dialog dims the controls with everything else. `theme`
   // is resolved, so this also fires when the OS setting flips under `system`.
+  // The preference is what main remembers for the next window: it fires on its
+  // own too, because switching between `system` and the theme the OS already
+  // resolves to changes what the next launch must do without changing `theme`.
   const windowDimmed = useWindowChromeStore((s) => s.backdrops > 0);
   useEffect(() => {
     void desktop
-      .applyChrome({ theme, dimmed: windowDimmed })
+      .applyChrome({ theme, dimmed: windowDimmed, preference: themePreference })
       .catch(() => undefined);
-  }, [theme, windowDimmed]);
+  }, [theme, windowDimmed, themePreference]);
 
   // Traffic lights sit over the top-left of the window on macOS; the stylesheet
   // keeps the shell's chrome clear of them. Set once — the platform cannot change while

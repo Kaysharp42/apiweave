@@ -262,9 +262,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `--aw-dur-settle`        | 600ms — success glow fade-out                                  |
 | `--aw-dur-edge-fill`     | 700ms — edge traversal, source→target (see note below)         |
 | `--aw-ease-chrome`       | `cubic-bezier(0.2, 0.7, 0.2, 1)` — all chrome motion           |
-| `--aw-transition-fast`   | 120ms — hover, press, colour                                   |
-| `--aw-transition-normal` | 180ms — standard transitions                                   |
-| `--aw-transition-slow`   | 260ms — collapse/expand, layout shifts                         |
+| `--aw-transition-normal` | 180ms on the chrome curve — the shorthand for a `transition` property; utilities use `duration-chrome-* ease-chrome` |
 
 `animate-pulse-border` is **retired.** It animated `border-color` in a loop, which forces a repaint per frame on every visible node. The running state is now a border color crossfade plus `animate-node-breathe` on a dedicated glow layer.
 
@@ -289,7 +287,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `Skeleton`   | `atoms/Skeleton.tsx`   | Loading placeholder with `variant` (text/circle/rect).                                                                   |
 | `Divider`    | `atoms/Divider.tsx`    | Horizontal/vertical divider line.                                                                                        |
 | `Tooltip`    | `atoms/Tooltip.tsx`    | Hover/focus tooltip on Floating UI.                                                                                      |
-| `Backdrop`   | `atoms/Backdrop.tsx`   | The veil behind every dialog, inside its `Dialog`. Fades with it and dims the native window controls while mounted.      |
+| `Backdrop`   | `atoms/Backdrop.tsx`   | The veil behind every dialog, inside its `Dialog`. Fades with it and dims the native window controls while mounted. `Scrim` is the same veil for the Ctrl+B sidebar overlay, which is not a `Dialog`. |
 | `AsciiField` | `atoms/AsciiField.tsx` | Decorative canvas of accent glyphs glowing in from the host's top-right corner (algorithm in `utils/asciiField.ts`). One 520ms sweep-in (again on a theme change), then static; painted in place under reduced motion. `aria-hidden`, no pointer events. Page routes only, through `PageRouteFrame`. Never on the ReactFlow canvas. |
 
 ### Molecules
@@ -607,7 +605,6 @@ Elevation is binary: on the page (lit edge) or floating (one shadow). Values are
 | `--aw-radius-md`  | 6px    | Buttons, inputs, menu items, segments; `.aw-focus-ring` |
 | `--aw-radius-lg`  | 10px   | Cards, menus, popovers                         |
 | `--aw-radius-xl`  | 14px   | Panels, dialogs                                |
-| `--aw-radius-full`| 9999px | Pills, dots                                    |
 
 Chrome reads this scale explicitly: `rounded-(--aw-radius-sm|md|lg|xl)`, and `rounded-full` for pills and dots. Tailwind's stock `rounded-xs`…`rounded-xl` are deliberately left at Tailwind's own values rather than retargeted, so a stock radius in chrome is a leftover, not a token. Migrate it by role: chips and keyboard hints → `-sm`, controls and rows → `-md`, cards, menus and popovers → `-lg`, panels and dialogs → `-xl`.
 
