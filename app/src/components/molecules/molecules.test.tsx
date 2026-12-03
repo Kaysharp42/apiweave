@@ -1287,6 +1287,20 @@ describe("RowList and ListRow", () => {
     ).not.toHaveAttribute("aria-current");
   });
 
+  it("keeps a static row's actions always visible", () => {
+    render(
+      <RowList>
+        <ListRow
+          title="API_KEY"
+          actions={<button type="button">Toggle</button>}
+        />
+      </RowList>,
+    );
+
+    const toggle = screen.getByRole("button", { name: "Toggle" });
+    expect(toggle.parentElement).not.toHaveClass("opacity-0");
+  });
+
   it("keeps its actions visible while a menu inside them is open", async () => {
     const user = userEvent.setup();
     render(

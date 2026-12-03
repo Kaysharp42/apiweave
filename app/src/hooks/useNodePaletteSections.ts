@@ -13,7 +13,7 @@ import {
 import { usePalette } from "../contexts/PaletteContext";
 import useNodePresetStore from "../stores/NodePresetStore";
 import { useWorkspacePresets } from "./useWorkspacePresets";
-import { NODE_MODAL_TYPE_LABELS } from "../utils/nodeModalMeta";
+import { NODE_KIND_NAMES, nodeKindName } from "../constants/NodeKinds";
 import { presetDragTemplate } from "../utils/nodePresets";
 import { configFromDraft, emptyDraft } from "../utils/browserStep";
 import type {
@@ -72,12 +72,12 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
     nodes: [
       {
         type: "sse",
-        label: "SSE Stream",
+        label: NODE_KIND_NAMES.sse,
         description: "Listen for events, then trigger and assert",
       },
       {
         type: "websocket",
-        label: "WebSocket",
+        label: NODE_KIND_NAMES.websocket,
         description: "Send messages and collect replies, then assert",
       },
     ],
@@ -89,7 +89,7 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
     nodes: [
       {
         type: "grpc",
-        label: "gRPC Call",
+        label: NODE_KIND_NAMES.grpc,
         description: "Call a unary gRPC method",
       },
     ],
@@ -138,16 +138,16 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
     nodes: [
       {
         type: "delay",
-        label: "Delay",
+        label: NODE_KIND_NAMES.delay,
         description: "Add a delay before next step",
       },
-      { type: "merge", label: "Merge", description: "Merge parallel branches" },
+      { type: "merge", label: NODE_KIND_NAMES.merge, description: "Merge parallel branches" },
       {
         type: "workflow",
-        label: "Call Workflow",
+        label: NODE_KIND_NAMES.workflow,
         description: "Run another workflow as a step",
       },
-      { type: "end", label: "End", description: "Mark the end of workflow" },
+      { type: "end", label: NODE_KIND_NAMES.end, description: "Mark the end of workflow" },
     ],
   },
   {
@@ -157,7 +157,7 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
     nodes: [
       {
         type: "assertion",
-        label: "Assertion",
+        label: NODE_KIND_NAMES.assertion,
         description: "Assert on conditional expressions",
       },
     ],
@@ -169,7 +169,7 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
     nodes: [
       {
         type: "note",
-        label: "Note",
+        label: NODE_KIND_NAMES.note,
         description: "Document a branch without running it",
       },
     ],
@@ -181,7 +181,7 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
     nodes: [
       {
         type: "group",
-        label: "Group Frame",
+        label: NODE_KIND_NAMES.group,
         description: "Organize related nodes",
       },
     ],
@@ -215,31 +215,6 @@ export function paletteDragData(
 }
 
 /**
- * The label a drop gets when its payload carries none: the catalogue's own
- * label for that kind, so the fallback can never drift from the palette or the
- * context menu. HTTP is matched by method because the palette carries five of
- * them; every other kind has one entry.
- */
-export function defaultNodeLabel(type: string, method?: string): string {
-  for (const section of builtInNodePaletteSections) {
-    for (const item of section.nodes) {
-      if (item.type !== type) continue;
-      if (
-        type === "http-request" &&
-        method !== undefined &&
-        item.method !== method
-      ) {
-        continue;
-      }
-      return item.label;
-    }
-  }
-  return type
-    .replace("-", " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-/**
  * The palette's node catalogue: built-ins, the workspace's saved presets and
  * any imported OpenAPI groups. Shared by the side panel and the canvas
  * right-click menu so both stay in step.
@@ -268,7 +243,7 @@ export function useNodePaletteSections(
           return {
             type: preset.nodeType,
             label: preset.name,
-            description: NODE_MODAL_TYPE_LABELS[preset.nodeType] ?? "Node",
+            description: nodeKindName(preset.nodeType),
             ...(preset.nodeType === "http-request" && typeof method === "string"
               ? { method }
               : {}),
@@ -287,7 +262,9 @@ export function useNodePaletteSections(
         icon: Package,
         nodes: items.map((item): NodePaletteItem => ({
           type: "http-request",
-          label: item.label ?? item.url ?? "Request",
+          // `||`, not `??`: an empty label would drag a payload the canvas
+          // drop ignores.
+          label: item.label || item.url || "Request",
           description: item.url ?? "",
           method: item.method ?? "GET",
           config: importedItemConfig(item),

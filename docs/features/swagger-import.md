@@ -6,7 +6,7 @@
 
 - [Concepts](../getting-started/concepts.md), especially the Environment, Workflow definitions.
 - [Environments and Secrets](environments-and-secrets.md), because the Swagger URL lives on an environment document.
-- [Workflows and Nodes](workflows-and-nodes.md) so the HTTP Request node and the Add Nodes panel are familiar.
+- [Workflows and Nodes](workflows-and-nodes.md) so the HTTP request node and the Add Nodes panel are familiar.
 - A working APIWeave desktop app, with at least one environment. See [Installation](../getting-started/installation.md) if you have not set it up yet.
 
 ## Table of Contents
@@ -72,17 +72,17 @@ The imported group is labeled `Swagger: <Environment Name>` so you can tell at a
 
 1. Open the **Add Nodes** panel (the plus button at the bottom-right of the canvas).
 2. Find the `Swagger: <Environment Name>` group.
-3. Drag an HTTP Request template onto the canvas. Each template comes pre-filled with the method, URL, parameters, and body shape from the operation in the spec.
+3. Drag an HTTP request template onto the canvas. Each template comes pre-filled with the method, URL, parameters, and body shape from the operation in the spec.
 4. Double-click the node to adjust headers, body, timeouts, or extractors. Placeholders like `{{env.BASE_URL}}` and `{{secrets.API_KEY}}` work in every field, so the imported request is usable against your selected environment with no further wiring. The secret placeholder resolves through the local scope chain documented in [Placeholders Reference](../reference/placeholders.md#the-scope-chain).
 
-Imported templates are a starting point, not a finished node. Treat them the same as any other HTTP Request node: configure auth, plug in extractors, and attach assertions where the contract matters.
+Imported templates are a starting point, not a finished node. Treat them the same as any other HTTP request node: configure auth, plug in extractors, and attach assertions where the contract matters.
 
 ## The `Check API` Warning Badge
 
 When you refresh, the importer does two things:
 
 - It updates the templates in the Add Nodes panel so the latest spec is one drag away.
-- It scans the canvas for HTTP Request nodes that were originally imported from the same spec and compares each one against the new operation.
+- It scans the canvas for HTTP request nodes that were originally imported from the same spec and compares each one against the new operation.
 
 If a node no longer matches the refreshed spec, APIWeave pins a `Check API` badge on the node. Open the badge to see the mismatch reason, the timestamp of the last successful refresh, and the source Swagger URL the comparison ran against.
 
@@ -170,5 +170,5 @@ The importer also handles both `.json` and `.yaml` documents and accepts URLs th
 ## Related
 
 - [Environments and Secrets](environments-and-secrets.md) for the per-environment Swagger URL field and environment management.
-- [Workflows and Nodes](workflows-and-nodes.md) for the HTTP Request node and the Add Nodes panel that imported requests land in.
+- [Workflows and Nodes](workflows-and-nodes.md) for the HTTP request node and the Add Nodes panel that imported requests land in.
 - [Concepts](../getting-started/concepts.md) for the Environment, Variable, and Workflow terms used throughout this guide.

@@ -1,4 +1,5 @@
 import { Spinner } from "../atoms/Spinner";
+import { Notice } from "./Notice";
 import type { GitAccountsNoticeProps } from "../../types";
 
 /**
@@ -17,9 +18,9 @@ export function GitAccountsNotice({ loaded, empty, emptyText, problems }: GitAcc
       )}
       {loaded && empty && emptyText !== null && <p className="text-body text-text-secondary">{emptyText}</p>}
       {problems.map((problem) => (
-        <p key={problem} className="text-xs text-status-warning">
+        <Notice key={problem} tone="warning">
           {problem}
-        </p>
+        </Notice>
       ))}
     </div>
   );

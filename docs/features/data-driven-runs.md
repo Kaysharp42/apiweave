@@ -50,7 +50,7 @@ In a JSON body, a placeholder inside quotes is JSON-escaped and a standalone one
 { "orderId": {{data.orderId}}, "shipTo": {{data.address}}, "note": "{{data.note}}" }
 ```
 
-A column the row does not have stays as literal `{{data.name}}` text and is listed in the node's unresolved placeholders, as for any other namespace. A Call Workflow node's target reads the same row.
+A column the row does not have stays as literal `{{data.name}}` text and is listed in the node's unresolved placeholders, as for any other namespace. A Call workflow node's target reads the same row.
 
 ## Run with data in the app
 

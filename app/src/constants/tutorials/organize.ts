@@ -39,7 +39,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Know which node types can be presets",
           instruction:
-            "HTTP Request, SSE Stream, Assertion, Delay, Merge and Call Workflow nodes can become presets. Start and End cannot, because they carry no configuration.",
+            "HTTP request, SSE stream, Assertion, Delay, Merge and Call workflow nodes can become presets. Start and End cannot, because they carry no configuration.",
         },
         {
           title: "Drag a preset onto a canvas",
@@ -285,7 +285,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "An imported workflow reports workflow not found",
           instruction:
-            "A Call Workflow node points at an id from the source workspace. Import does not remap those targets, so open the node in the imported workflow and pick the target again from the picker, then save.",
+            "A Call workflow node points at an id from the source workspace. Import does not remap those targets, so open the node in the imported workflow and pick the target again from the picker, then save.",
         },
       ],
       relatedLessonIds: ["projects", "openapi", "curl-har", "secrets"],
@@ -436,7 +436,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Add to nodes",
           instruction:
-            "Click Add to nodes. The parsed requests are saved into a group in the Add nodes panel; open it and drag the ones you want onto the canvas, where they behave like any other HTTP Request node.",
+            "Click Add to nodes. The parsed requests are saved into a group in the Add nodes panel; open it and drag the ones you want onto the canvas, where they behave like any other HTTP request node.",
         },
         {
           title: "Scrub captured credentials",

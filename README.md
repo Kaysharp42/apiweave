@@ -202,7 +202,7 @@ The full tool inventory, the guides served to agents and the security model are 
 - **[Variables and Extractors](docs/features/variables-and-extractors.md)**: chain requests with `{{variables.x}}`, `{{env.x}}`, `{{prev.x}}`, `{{secrets.x}}` and [dynamic functions](docs/reference/dynamic-functions.md). Paths take dot notation, RFC 9535 JSONPath (`$..id`) or XPath (`xpath:`).
 - **Snapshot and contract checks**: a [`matchesSnapshot`](docs/features/workflows-and-nodes.md#snapshots) rule records a baseline and fails when the response changes, with `ignorePaths` for timestamps and ids. OpenAPI-imported requests are [checked against their response schemas](docs/features/workflows-and-nodes.md#response-schemas) (`off`, `warn` or `fail`).
 - **[Scripting](docs/features/scripting.md)**: sandboxed pre-request and post-response JavaScript.
-- **[Data-Driven Runs](docs/features/data-driven-runs.md)**: run a workflow once per row of a CSV or JSON file, or call a workflow once per item of a list with **For each** on a Call Workflow node.
+- **[Data-Driven Runs](docs/features/data-driven-runs.md)**: run a workflow once per row of a CSV or JSON file, or call a workflow once per item of a list with **For each** on a Call workflow node.
 - **[Load Runs](docs/features/load-runs.md)**: run one workflow many times at once, with per-step latency percentiles, error rate and throughput, and thresholds such as `p95<500` that fail the build.
 - **[Visualization and Debugging](docs/features/visualization-and-debugging.md)**: run timeline, variable provenance and camera-follow during runs, plus rerun from any node.
 - **[Projects](docs/features/projects.md)**: ordered suites of workflows, with `.aweproject` export and import.

@@ -4,6 +4,7 @@ import { useReactFlow } from "@xyflow/react";
 import { Input } from "../atoms/Input";
 import { TextArea } from "../atoms/TextArea";
 import { useNodeConfigPatch } from "../../hooks/useNodeConfigPatch";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import type { CanvasNode } from "../../types/CanvasNode";
 import type { NodeProps } from "@xyflow/react";
 
@@ -20,7 +21,7 @@ function NoteNode({ id, data, selected }: NodeProps<CanvasNode>) {
   const patchConfig = useNodeConfigPatch(id);
   const content = typeof data.config?.content === "string" ? data.config.content : "";
   const title = typeof data.label === "string" ? data.label : "";
-  const label = title.trim() || "Note";
+  const label = title.trim() || NODE_KIND_NAMES.note;
 
   return (
     <article
@@ -44,7 +45,7 @@ function NoteNode({ id, data, selected }: NodeProps<CanvasNode>) {
           className="nodrag font-semibold"
           value={title}
           onChange={(event) => updateNodeData(id, { label: event.target.value })}
-          placeholder="Note"
+          placeholder={NODE_KIND_NAMES.note}
           title={label}
           aria-label="Note title"
         />

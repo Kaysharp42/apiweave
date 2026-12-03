@@ -31,7 +31,7 @@ export const debugAndObserveChapter: TutorialChapter = {
         "duration",
       ],
       durationMinutes: 6,
-      prerequisites: ["A workflow with at least one HTTP Request node."],
+      prerequisites: ["A workflow with at least one HTTP request node."],
       steps: [
         {
           title: "Run the workflow",

@@ -1,7 +1,7 @@
 import type { TutorialChapter } from "../../types";
 
 /**
- * Chapter 2 — Requests and data. The HTTP Request node, variables and
+ * Chapter 2 — Requests and data. The HTTP request node, variables and
  * extractors, placeholders, environments and the secret store.
  */
 export const requestsAndDataChapter: TutorialChapter = {
@@ -46,7 +46,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         "curl",
       ],
       durationMinutes: 9,
-      prerequisites: ["A workflow with an HTTP Request node on the canvas."],
+      prerequisites: ["A workflow with an HTTP request node on the canvas."],
       steps: [
         {
           title: "Choose the method and URL",
@@ -167,7 +167,7 @@ export const requestsAndDataChapter: TutorialChapter = {
       ],
       durationMinutes: 7,
       prerequisites: [
-        "The HTTP Request lesson, or familiarity with configuring a request.",
+        "The HTTP request lesson, or familiarity with configuring a request.",
       ],
       steps: [
         {
@@ -219,7 +219,7 @@ export const requestsAndDataChapter: TutorialChapter = {
       example: {
         caption: "Login, extract, reuse",
         language: "text",
-        code: "HTTP Request: POST /login  ->  200 { \"access_token\": \"abc123\" }\nExtractor:\n  name = token\n  path = response.body.access_token\nLater node:\n  Authorization: Bearer {{variables.token}}",
+        code: "HTTP request: POST /login  ->  200 { \"access_token\": \"abc123\" }\nExtractor:\n  name = token\n  path = response.body.access_token\nLater node:\n  Authorization: Bearer {{variables.token}}",
       },
       expectedResult:
         "The Variables panel shows the extracted value after the run, and the downstream request sends it in place of the placeholder.",

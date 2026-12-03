@@ -4,6 +4,7 @@ import { Waypoints } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
 import { STREAM_NODE_HANDLES } from "../atoms/flow/StreamOutputHandle";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import { formatDuration } from "../../utils/formatNodeMetrics";
 import type { BaseNodeProps } from "../../types/BaseNodeProps";
 import type { GrpcCallType } from "../../types/GrpcCallType";
@@ -54,7 +55,7 @@ function GrpcNode({ id, data, selected }: GrpcNodeProps) {
 
   return (
     <BaseNode
-      title={data.label ?? "gRPC Call"}
+      title={data.label ?? NODE_KIND_NAMES.grpc}
       icon={icon}
       status={status}
       selected={selected ?? false}

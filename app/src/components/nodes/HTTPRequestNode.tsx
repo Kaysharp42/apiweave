@@ -9,6 +9,7 @@ import {
 } from "@floating-ui/react";
 import { useNodeConfigPatch } from "../../hooks/useNodeConfigPatch";
 import { useWorkflow } from "../../contexts/WorkflowContext";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
 import { IconButton } from "../atoms/IconButton";
@@ -539,7 +540,7 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
 
   return (
     <BaseNode
-      title={data.label ?? "HTTP Request"}
+      title={data.label ?? NODE_KIND_NAMES["http-request"]}
       icon={icon}
       status={status}
       selected={selected ?? false}

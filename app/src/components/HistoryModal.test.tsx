@@ -189,7 +189,7 @@ describe("HistoryModal", () => {
     );
   });
 
-  it("marks and scrolls to the run a Call Workflow node jumped here for", async () => {
+  it("marks and scrolls to the run a Call workflow node jumped here for", async () => {
     render(
       <HistoryModal
         workflowId="wf-1"

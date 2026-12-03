@@ -10,7 +10,11 @@ export interface ListRowProps {
   readonly badges?: ReactNode;
   /** Always-visible value: duration, StatusBadge, count. */
   readonly trailing?: ReactNode;
-  /** IconButtons or small Buttons, kept outside the row's own button. */
+  /**
+   * IconButtons, small Buttons or a Toggle, kept outside the row's own button.
+   * They fade in on hover and focus only on a selectable row; on a static row
+   * they are always visible.
+   */
   readonly actions?: ReactNode;
   readonly selected?: boolean;
   /** Makes the row's main area a button; actions stay separate buttons. */

@@ -388,8 +388,8 @@ describe("BaseNode affordance hook", () => {
 
 describe("BaseNode accessible shell", () => {
   it("renders the title as text", () => {
-    renderNode(<BaseNode title="HTTP Request">body</BaseNode>);
-    expect(screen.getByText("HTTP Request")).toBeInTheDocument();
+    renderNode(<BaseNode title="HTTP request">body</BaseNode>);
+    expect(screen.getByText("HTTP request")).toBeInTheDocument();
   });
 
   it("does not render a collapse button without a title", () => {

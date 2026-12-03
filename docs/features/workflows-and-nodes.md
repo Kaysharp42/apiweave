@@ -15,15 +15,15 @@
 - [Node Types](#node-types)
   - [Start](#start)
   - [End](#end)
-  - [HTTP Request](#http-request)
-  - [SSE Stream](#sse-stream)
+  - [HTTP request](#http-request)
+  - [SSE stream](#sse-stream)
   - [WebSocket](#websocket)
-  - [gRPC Call](#grpc-call)
+  - [gRPC call](#grpc-call)
   - [Browser](#browser)
   - [Assertion](#assertion)
   - [Delay](#delay)
   - [Merge](#merge)
-  - [Call Workflow](#call-workflow)
+  - [Call workflow](#call-workflow)
 - [Reusing a Node Configuration](#reusing-a-node-configuration)
 - [Canvas Actions](#canvas-actions)
   - [Stepping between nodes in the editor](#stepping-between-nodes-in-the-editor)
@@ -50,9 +50,9 @@ Workflows are members of a project. A workflow can be inside one project at a ti
 A simple login flow looks like this on the canvas:
 
 ```text
-[ Start ] -> [ HTTP Request: POST /login ] -> [ Assertion ] -> [ End ]
+[ Start ] -> [ HTTP request: POST /login ] -> [ Assertion ] -> [ End ]
                                                           |
-                                                          +-> [ HTTP Request: cleanup ] (fail path)
+                                                          +-> [ HTTP request: cleanup ] (fail path)
 ```
 
 ## Node Types
@@ -81,7 +81,7 @@ APIWeave ships several node types. Each does one job. Start and End mark flow bo
 
 **Handles:** input only. When a run reaches an End node, that path is considered complete.
 
-### HTTP Request
+### HTTP request
 
 **Purpose:** Sends an HTTP call to an upstream service and optionally extracts values from the response into workflow variables.
 
@@ -116,7 +116,7 @@ A request that never gets a response fails with its network cause, such as "Netw
 
 Every run has its own cookie jar. A `Set-Cookie` on any response, including a
 redirect, is stored, and every later request in the run — the next hop of a
-redirect, the next node, an SSE Stream — sends the cookies that match its URL,
+redirect, the next node, an SSE stream — sends the cookies that match its URL,
 the way a browser does: by domain (a host-only cookie goes only to the host
 that set it, a `Domain` cookie to its subdomains too), by path, `Secure` only
 over HTTPS (or to localhost), and never after it expires or is deleted with
@@ -124,7 +124,7 @@ over HTTPS (or to localhost), and never after it expires or is deleted with
 node that receives a session cookie therefore signs in every request after it,
 without extracting and re-sending it.
 
-The jar starts empty with each run. A Call Workflow node shares its caller's
+The jar starts empty with each run. A Call workflow node shares its caller's
 jar both ways, so a login sub-workflow leaves the caller signed in. Each
 workflow of a project run and each iteration of a data-driven run is its own
 run, with its own jar. Turn **Use cookie jar** off on a node to send it
@@ -215,7 +215,7 @@ Turn **Allow error responses** on to let it pass instead, then check the error
 with ordinary rules on `response.body.error.code` and
 `response.body.error.message`. Batch requests are not supported.
 
-### SSE Stream
+### SSE stream
 
 **Purpose:** Starts a bounded Server-Sent Events listener for contract testing. It signals **Ready** only after the SSE handshake succeeds, so a downstream trigger can run without racing the subscription. It closes deliberately on an event cap, a matching finish trigger, timeout, cancellation, or workflow failure.
 
@@ -234,9 +234,9 @@ The output body has `events`, `eventCount`, and `termination`. Each event record
 
 **Handles:** one input, two outputs. **Ready** runs after the handshake; **Complete** runs only after the final bounded result exists. Use the Complete path for a regular Assertion node that checks `response.body.events`.
 
-### gRPC Call
+### gRPC call
 
-**Purpose:** Calls a gRPC method and asserts on the result, the way an HTTP Request node does for REST. `callType` is **unary** (one request, one response) or **server streaming** (one request, a stream of responses with **Ready** and **Complete** outputs, like SSE and WebSocket). Client and bidirectional streaming are not supported.
+**Purpose:** Calls a gRPC method and asserts on the result, the way an HTTP request node does for REST. `callType` is **unary** (one request, one response) or **server streaming** (one request, a stream of responses with **Ready** and **Complete** outputs, like SSE and WebSocket). Client and bidirectional streaming are not supported.
 
 | Field | What it does |
 | --- | --- |
@@ -250,7 +250,7 @@ The output body has `events`, `eventCount`, and `termination`. Each event record
 | `expected status` | A gRPC code name. The node passes on a match and fails otherwise; empty expects `OK`. Use it for negative tests, such as `NOT_FOUND`. On a server stream it is checked against the final status. |
 | `max responses` | Server streaming only: the most responses retained (default 1000, so a normal stream is captured whole). Without finish rules the call also closes when this limit is reached. |
 | `finish rules` | Server streaming only: all rules must match one received response to close the call and fire **Complete**. Paths address the decoded message (`status`, `$.items[0].done`). |
-| `continue on fail` / `extractors` | As on the HTTP Request node. |
+| `continue on fail` / `extractors` | As on the HTTP request node. |
 
 **Choosing the schema.** In the editor, enter the target and click **Discover**. With *Server reflection* that queries the server (`grpc.reflection.v1`, falling back to `v1alpha`); with *Proto files* it reads the files you chose or pasted, where imports resolve among the files and Google's well-known types are built in. Pick a service and a unary method from the lists and the message is filled with a skeleton generated from the request type. Because the `.proto` text is saved in the workflow, it travels in `.aweproject` exports and git; reflection needs the server to be reachable.
 
@@ -299,7 +299,7 @@ Choose **Digest** on the **Auth** tab for servers that use HTTP Digest authentic
 
 The request goes out without credentials first. When the server answers `401` with a `WWW-Authenticate: Digest` challenge, the node computes the answer and sends the request once more with the `Authorization` header; the second response is the node's. A wrong password therefore ends in the server's second `401`. MD5 and SHA-256 are supported, with their `-sess` variants, with `qop=auth` (or no qop, for old servers); a server that offers only `qop=auth-int` fails the node with a message saying so. Every request, and every retry attempt, is challenged afresh, so a Digest request costs two round trips and sends its body twice. Like a signed request, it does not follow redirects.
 
-Digest is not available on SSE Stream nodes.
+Digest is not available on SSE stream nodes.
 
 #### JWT Bearer
 
@@ -349,7 +349,7 @@ A polling request for `{"status": "pending"}` → `{"status": "done"}`:
 
 ### WebSocket
 
-**Purpose:** Opens a bounded WebSocket connection for contract testing, sends the messages you configure, and collects what comes back. It has the same two-phase lifecycle as the SSE Stream: **Ready** fires once the handshake succeeded and the outbound messages were sent, and the connection then closes on a message cap, a matching finish rule, a timeout, cancellation or workflow failure. It is a test probe, not a long-lived session.
+**Purpose:** Opens a bounded WebSocket connection for contract testing, sends the messages you configure, and collects what comes back. It has the same two-phase lifecycle as the SSE stream: **Ready** fires once the handshake succeeded and the outbound messages were sent, and the connection then closes on a message cap, a matching finish rule, a timeout, cancellation or workflow failure. It is a test probe, not a long-lived session.
 
 | Field | What it does |
 | --- | --- |
@@ -500,7 +500,7 @@ operators.
 
 **Handles:** many inputs (one per upstream branch), one output.
 
-### Call Workflow
+### Call workflow
 
 **Purpose:** Runs another workflow in the same workspace as a single step, so a flow you wrote once (a login, a tenant setup, a cleanup) is reused instead of duplicated.
 
@@ -534,7 +534,7 @@ How the call behaves:
 A login flow reused by a checkout flow:
 
 ```text
-[ Start ] -> [ Call Workflow: Authenticate ] -> [ HTTP Request: POST /cart ] -> [ End ]
+[ Start ] -> [ Call workflow: Authenticate ] -> [ HTTP request: POST /cart ] -> [ End ]
                        |
                        +-- input mapping:  tenant = {{variables.tenantId}}
                        +-- output mapping: authToken = accessToken
@@ -542,7 +542,7 @@ A login flow reused by a checkout flow:
 
 The checkout flow then uses `{{variables.authToken}}` in its own request headers.
 
-**Cycle guards.** Saving a node whose target is in another workspace, or whose target is the calling workflow itself, is rejected. An indirect cycle (A calls B, B calls A) is *not* rejected at save time — you can create one by editing B after saving A, which no save-time check could catch. Instead the runner caps nesting at 8 levels and fails the node with "Call Workflow recursion depth exceeded", so a cycle ends the run cleanly instead of hanging it.
+**Cycle guards.** Saving a node whose target is in another workspace, or whose target is the calling workflow itself, is rejected. An indirect cycle (A calls B, B calls A) is *not* rejected at save time — you can create one by editing B after saving A, which no save-time check could catch. Instead the runner caps nesting at 8 levels and fails the node with "Call workflow recursion depth exceeded", so a cycle ends the run cleanly instead of hanging it.
 
 ## Reusing a Node Configuration
 
@@ -676,7 +676,7 @@ The copy and paste shortcuts are context-aware. When the cursor is inside a text
 
 ## Recommended Build Pattern
 
-1. Start with the happy path: Start, HTTP Request, End.
+1. Start with the happy path: Start, HTTP request, End.
 2. Add an Assertion after each critical call to lock in the contract.
 3. Add a fail branch from each Assertion to a recovery or logging call, if you have one.
 4. Add Delay and Merge nodes only when the flow actually needs them.
@@ -689,9 +689,9 @@ The copy and paste shortcuts are context-aware. When the cursor is inside a text
 - **If a run fails with "Workflow contains a cycle: A → B → A"**, the graph loops back on itself, usually from an edit in the JSON editor or by an agent. Remove one of the edges it names.
 - **If a `{{secrets.X}}` placeholder shows up as plain text in the request**, the key is not declared in the selected environment or the workspace scope. Open **Secrets**, add the key through the Libsodium write flow, and re-run.
 - **If paste drops a node on top of the source**, copy and paste are canvas-only; click on the canvas first so the focus is not in a text field.
-- **If a Call Workflow node fails with "no target workflow configured"**, the node was dropped but never pointed at a workflow. Open it and pick a target from the picker.
-- **If a Call Workflow node fails with "Called workflow … not found"**, its target workflow was deleted. Open the node and pick another target.
-- **If a Call Workflow node fails with "recursion depth exceeded"**, the call graph loops (A calls B, B calls A) or nests deeper than 8 levels. Open the target chain and break the loop.
+- **If a Call workflow node fails with "no target workflow configured"**, the node was dropped but never pointed at a workflow. Open it and pick a target from the picker.
+- **If a Call workflow node fails with "Called workflow … not found"**, its target workflow was deleted. Open the node and pick another target.
+- **If a Call workflow node fails with "recursion depth exceeded"**, the call graph loops (A calls B, B calls A) or nests deeper than 8 levels. Open the target chain and break the loop.
 - **If a variable the sub-workflow produced is missing in the caller**, it was not in the output mapping, or the name on the right-hand side does not match the variable the sub-workflow actually ends with. Run the sub-workflow on its own and check its final variables.
 
 ## Related

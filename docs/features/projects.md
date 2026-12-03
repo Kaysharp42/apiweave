@@ -172,7 +172,7 @@ A `.aweproject` file is the way to hand someone a copy of one project. To keep a
 
 A Postman collection imports into a new project from the same menu (**Import → Postman**); see [Migrate from Postman](../guides/migrating-from-postman.md).
 
-A Call Workflow node follows its target into the import: when the target is in the same bundle, the node points at the imported copy. A target outside the bundle is kept when it exists in the destination workspace, and cleared otherwise; the import result lists every cleared target so you can pick a new one. A single workflow export carries none of its targets, so the same rule applies to each of its Call Workflow nodes.
+A Call workflow node follows its target into the import: when the target is in the same bundle, the node points at the imported copy. A target outside the bundle is kept when it exists in the destination workspace, and cleared otherwise; the import result lists every cleared target so you can pick a new one. A single workflow export carries none of its targets, so the same rule applies to each of its Call workflow nodes.
 
 ## Dry-Run Validation
 
@@ -223,7 +223,7 @@ This is intentional. Each instance has its own Libsodium keypair and its own enc
 - **If a workflow row in the project will not go away**, click **Remove** on the row, or open the workflow's Settings panel and set **Project** to `None`. Save. The workflow detaches and the project row disappears.
 - **If the project runs in the wrong order after a drag-and-drop edit**, click **Save order** in the project settings. Drag-and-drop updates the list in memory but does not persist until you save. Reload the page to confirm the new order.
 - **If secrets are missing after import**, open **Secrets** for the destination environment or workspace and add each referenced key through the Libsodium write flow. The `.aweproject` bundle references the secret names and scopes but never the values.
-- **If a Call Workflow node fails with `no target workflow configured` after an import**, its target was neither in the bundle nor in the destination workspace, so the import cleared it. Import the target too, or pick another target.
+- **If a Call workflow node fails with `no target workflow configured` after an import**, its target was neither in the bundle nor in the destination workspace, so the import cleared it. Import the target too, or pick another target.
 
 ## Related
 

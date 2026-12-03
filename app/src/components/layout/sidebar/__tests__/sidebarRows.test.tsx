@@ -168,6 +168,7 @@ describe("sidebar selected row", () => {
     expect(row).toHaveClass("bg-surface-raised");
     expect(row).toHaveClass("shadow-lit");
     expect(row).not.toHaveClass("bg-primary/10");
+    expect(row).not.toHaveClass("focus-within:bg-surface-hover");
 
     // The accent marks only the leading icon; the name stays ink.
     expect(trigger.querySelector("svg")).toHaveClass("text-primary");
@@ -186,8 +187,20 @@ describe("sidebar selected row", () => {
     // Hover is the nav's wash alone: a hairline frame would out-weigh the
     // selected plate's lit edge.
     expect(row).toHaveClass("hover:bg-surface-hover");
+    // Keyboard focus lights the row under the action strip it reveals, so the
+    // row and the strip never read as two different rows. The row is its own
+    // `group`, so this is its own `focus-within`, not the group variant.
+    expect(row).toHaveClass("focus-within:bg-surface-hover");
     expect(row).not.toHaveClass("hover:border-border");
     expect(trigger.querySelector("svg")).toHaveClass("text-text-muted");
+  });
+
+  it("does not paint the project icon with the accent", () => {
+    renderProjectItem();
+    const trigger = screen.getByRole("button", { name: /Checkout/ });
+
+    expect(trigger.querySelector("svg")).toHaveClass("text-text-muted");
+    expect(trigger.querySelector("svg")).not.toHaveClass("text-primary");
   });
 });
 

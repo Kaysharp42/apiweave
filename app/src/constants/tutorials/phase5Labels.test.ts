@@ -53,3 +53,27 @@ describe("Phase 4 shell labels in the tutorials", () => {
     expect(allCopy).not.toContain(label);
   });
 });
+
+/**
+ * L7: node kinds are named in sentence case, from `constants/NodeKinds.ts`.
+ * A lesson describes what the user reads on the canvas, so the old title-case
+ * spellings may not come back.
+ */
+describe("L7 node kind names in the tutorials", () => {
+  const allCopy = JSON.stringify(TUTORIAL_LESSONS);
+
+  it.each([
+    "HTTP Request",
+    "Http Request",
+    "SSE Stream",
+    "gRPC Call",
+    "Call Workflow",
+    "Group Frame",
+  ])("no lesson says %s", (label) => {
+    expect(allCopy).not.toContain(label);
+  });
+
+  it("names the frame kind Frame", () => {
+    expect(lessonCopy("canvas")).toContain("Layout (Frame)");
+  });
+});

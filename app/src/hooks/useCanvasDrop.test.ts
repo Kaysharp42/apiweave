@@ -8,7 +8,7 @@ import {
   paletteDragData,
 } from "./useNodePaletteSections";
 
-function drop(data: Record<string, string>): CanvasNode {
+function dropAll(data: Record<string, string>): CanvasNode[] {
   const nodes: Node[] = [];
   const setNodes = vi.fn((updater: (current: Node[]) => Node[]) => {
     nodes.splice(0, nodes.length, ...updater([]));
@@ -33,9 +33,13 @@ function drop(data: Record<string, string>): CanvasNode {
     } as unknown as React.DragEvent);
   });
 
-  const [node] = nodes;
+  return nodes as CanvasNode[];
+}
+
+function drop(data: Record<string, string>): CanvasNode {
+  const [node] = dropAll(data);
   if (node === undefined) throw new Error("drop produced no node");
-  return node as CanvasNode;
+  return node;
 }
 
 const paletteItems = builtInNodePaletteSections.flatMap(
@@ -65,13 +69,14 @@ describe("a node dropped from the palette", () => {
     },
   );
 
-  it("falls back to the catalogue label, not a title-cased type", () => {
-    // A payload with no template is the path that used to read "Http Request".
+  it("ignores a payload with no label", () => {
+    // Every palette drag carries the label its row shows, so a payload without
+    // one is not a palette drag and drops nothing.
     expect(
-      drop({
+      dropAll({
         "application/reactflow": "http-request",
         "application/reactflow-method": "GET",
-      }).data.label,
-    ).toBe("GET request");
+      }),
+    ).toEqual([]);
   });
 });

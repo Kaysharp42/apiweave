@@ -178,7 +178,7 @@ Exit point. Every workflow must have exactly one.
 }
 \`\`\`
 
-### 3. HTTP Request Node (\`type: "http-request"\`)
+### 3. HTTP request node (\`type: "http-request"\`)
 Makes an API call. The most commonly used node.
 
 \`\`\`json
@@ -223,7 +223,7 @@ Makes an API call. The most commonly used node.
 - \`response.statusCode\` — HTTP status code
 - \`response.headers.Content-Type\` — Response header
 
-### 4. SSE Stream Node (\`type: "sse"\`)
+### 4. SSE stream node (\`type: "sse"\`)
 Starts a bounded Server-Sent Events listener. Wire its \`ready\` output to the
 request that triggers an event and its \`complete\` output to an Assertion node.
 Without finish rules it closes when \`maxEvents\` matching events have arrived;
@@ -480,7 +480,7 @@ Variables are substituted in URLs, headers, body, and assertion fields using dou
 | \`{{functionName(args)}}\` | Dynamic functions | \`{{uuid()}}\`, \`{{randomString(10)}}\` |
 
 ### Extractors
-HTTP Request nodes can extract values from responses into workflow variables:
+HTTP request nodes can extract values from responses into workflow variables:
 \`\`\`json
 "extractors": {
   "token": "response.body.access_token",
@@ -515,14 +515,14 @@ Use these in any template field:
 ## Workflow Patterns
 
 ### Linear Flow
-\`Start → HTTP Request → Assertion → HTTP Request → End\`
+\`Start → HTTP request → Assertion → HTTP request → End\`
 
 ### Parallel Branches (Fan-out / Fan-in)
 \`Start → [Branch A, Branch B, Branch C] → Merge → End\`
 Create multiple edges from one node to fan out. Use a Merge node to rejoin.
 
 ### Assertion Branching (Pass/Fail)
-\`HTTP Request → Assertion → (Pass) → Continue → End\`
+\`HTTP request → Assertion → (Pass) → Continue → End\`
 \`                           → (Fail) → Error Handler → End\`
 
 ### Variable Chaining

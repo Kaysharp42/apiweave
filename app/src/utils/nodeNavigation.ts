@@ -3,7 +3,7 @@ import type { NodeModalNodeType } from "../types/NodeModalNodeType";
 import type { NodeStep } from "../types/NodeStep";
 import type { WorkflowCanvasNodeData } from "../types/WorkflowCanvasNodeData";
 import { browserStepSummary } from "./browserStep";
-import { getNodeModalTypeName } from "./nodeModalMeta";
+import { nodeKindName } from "../constants/NodeKinds";
 
 type CanvasNode = Node<WorkflowCanvasNodeData>;
 
@@ -55,7 +55,7 @@ export function toNodeStep(node: CanvasNode, handle: string | null): NodeStep {
   const label = typeof node.data.label === "string" ? node.data.label.trim() : "";
   return {
     nodeId: node.id,
-    label: label || getNodeModalTypeName(node.type ?? ""),
+    label: label || nodeKindName(node.type ?? ""),
     detail: nodeStepDetail(node),
     nodeType: node.type as NodeModalNodeType,
     handle,

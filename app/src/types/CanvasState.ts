@@ -12,7 +12,7 @@ export interface CanvasState {
   reloadWorkflowId: string | null;
   reloadVersion: number;
   /**
-   * A Call Workflow node asking for the callee's History, opened on the run
+   * A Call workflow node asking for the callee's History, opened on the run
    * that call produced. Held as state rather than fired as an event because
    * the target canvas usually isn't mounted yet when the jump starts — it
    * reads this on mount and clears it.

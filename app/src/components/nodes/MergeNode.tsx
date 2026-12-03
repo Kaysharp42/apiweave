@@ -13,6 +13,7 @@ import {
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
 import { OpenNodeEditorButton } from "../atoms/flow/OpenNodeEditorButton";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import type { MergeNodeProps, BranchInfo } from "../../types/MergeNodeProps";
 
 const BranchMapping = ({ branches }: { branches: BranchInfo[] }) => (
@@ -146,7 +147,7 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
 
   return (
     <BaseNode
-      title={label ?? "Merge"}
+      title={label ?? NODE_KIND_NAMES.merge}
       icon={icon}
       status={status}
       selected={selected}

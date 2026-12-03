@@ -16,6 +16,7 @@ import { NodeChip } from "../atoms/flow/NodeChip";
 import { BrowserNodeBody } from "./BrowserNodeBody";
 import { secretNameOf } from "../node-modal/SecretNameField";
 import { useSecretNamesInScope } from "../../hooks/useSecretNamesInScope";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import { formatDuration } from "../../utils/formatNodeMetrics";
 import { browserStepSummary, draftFromConfig } from "../../utils/browserStep";
 import type { BrowserAction } from "@shared/types/BrowserAction";
@@ -54,7 +55,7 @@ function BrowserNode({ id, data, selected }: BrowserNodeProps) {
 
   return (
     <BaseNode
-      title={data.label ?? "Browser step"}
+      title={data.label ?? NODE_KIND_NAMES.browser}
       icon={icon}
       status={status}
       selected={selected ?? false}

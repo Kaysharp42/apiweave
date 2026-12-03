@@ -7,6 +7,7 @@ import { Button } from "../atoms/Button";
 import { Input } from "../atoms/Input";
 import { Toggle } from "../atoms/Toggle";
 import { Card } from "../molecules/Card";
+import { ListRow } from "../molecules/ListRow";
 import { Modal } from "../molecules/Modal";
 import { Notice } from "../molecules/Notice";
 import { RowList } from "../molecules/RowList";
@@ -203,25 +204,33 @@ export function EnvironmentVariablesImportDialog({
                   const status = envImportStatus(row, variables, secretNames);
                   const badge = STATUS_BADGE[status];
                   return (
-                    <li key={row.key} className="flex items-center gap-3 px-4 py-2">
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-mono text-body text-text-primary">
-                          {row.key}
+                    <ListRow
+                      key={row.key}
+                      title={row.key}
+                      mono
+                      meta={
+                        <span className="font-mono">
+                          {row.asSecret
+                            ? "•••••••• (stored as a secret)"
+                            : row.value || "(empty)"}
                         </span>
-                        <span className="block truncate font-mono text-xs text-text-secondary">
-                          {row.asSecret ? "•••••••• (stored as a secret)" : row.value || "(empty)"}
-                        </span>
-                      </span>
-                      <Badge variant={badge.variant} size="sm">
-                        {badge.label}
-                      </Badge>
-                      <Toggle
-                        label="Secret"
-                        aria-label={`Store ${row.key} as a secret`}
-                        checked={row.asSecret}
-                        onChange={(event) => toggleSecret(row.key, event.target.checked)}
-                      />
-                    </li>
+                      }
+                      badges={
+                        <Badge variant={badge.variant} size="sm">
+                          {badge.label}
+                        </Badge>
+                      }
+                      actions={
+                        <Toggle
+                          label="Secret"
+                          aria-label={`Store ${row.key} as a secret`}
+                          checked={row.asSecret}
+                          onChange={(event) =>
+                            toggleSecret(row.key, event.target.checked)
+                          }
+                        />
+                      }
+                    />
                   );
                 })}
               </RowList>

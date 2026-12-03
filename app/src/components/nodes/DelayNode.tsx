@@ -4,6 +4,7 @@ import { Clock } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
 import { nodeInputClass } from "../atoms/flow/nodeControlClasses";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import type { DelayNodeProps } from "../../types/DelayNodeProps";
 
 const DelayNode = ({ id, data, selected }: DelayNodeProps) => {
@@ -24,7 +25,7 @@ const DelayNode = ({ id, data, selected }: DelayNodeProps) => {
 
   return (
     <BaseNode
-      title={data.label ?? "Delay"}
+      title={data.label ?? NODE_KIND_NAMES.delay}
       icon={icon}
       status={status}
       selected={selected ?? false}

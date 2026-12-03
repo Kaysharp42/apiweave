@@ -329,7 +329,7 @@ test.describe("sidebar row right-click actions", () => {
     await navigateDesktop(page, "/personal/workflows");
 
     // The attached workflow is the interesting one: it has a project, a selected
-    // environment and a Call Workflow target, so all three warnings are due.
+    // environment and a Call workflow target, so all three warnings are due.
     await sidebarRow(page, /Place order/).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Move to workspace…" }).click();
 
@@ -343,7 +343,7 @@ test.describe("sidebar row right-click actions", () => {
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Staging");
-    await expect(dialog).toContainText("Call Workflow node");
+    await expect(dialog).toContainText("Call workflow node");
     await expect(dialog).toContainText("leaves");
 
     await page.getByRole("button", { name: "Move" }).click();

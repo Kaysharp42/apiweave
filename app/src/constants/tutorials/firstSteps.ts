@@ -42,7 +42,7 @@ export const firstStepsChapter: TutorialChapter = {
             "The workflow opens in its own tab with Start and End already on the canvas, connected to each other. Start is the entry point every run begins from, and End marks a path complete.",
         },
         {
-          title: "Add an HTTP Request node",
+          title: "Add an HTTP request node",
           instruction:
             "Click the plus button at the bottom-right of the canvas to open the Add nodes panel, then drag GET request onto the canvas.",
           detail:
@@ -179,7 +179,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Right-click a workflow in the sidebar and choose Move to workspace, or use the workflow's row menu. Pick the destination workspace and confirm.",
           detail:
-            "Moving clears the workflow's selected environment and drops any Call Workflow target that was left behind, because a workspace is the scope those references resolve in.",
+            "Moving clears the workflow's selected environment and drops any Call workflow target that was left behind, because a workspace is the scope those references resolve in.",
         },
         {
           title: "Verify isolation",
@@ -244,7 +244,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Click the plus button at the bottom-right to open the Add nodes panel, then drag a node onto the canvas. You can also click a palette row to add it, or right-click the canvas for the node menu.",
           detail:
-            "Sections include HTTP requests, Streaming, Control flow, Validation, Annotations (Note) and Layout (Group Frame), plus Saved presets and imported groups when present.",
+            "Sections include HTTP requests, Streaming, Control flow, Validation, Annotations (Note) and Layout (Frame), plus Saved presets and imported groups when present.",
         },
         {
           title: "Connect with handles",

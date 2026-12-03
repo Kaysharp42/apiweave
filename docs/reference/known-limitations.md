@@ -123,7 +123,7 @@ platform can self-install.
   them to the request's **Scripts** tab by hand.
 - **Variables do not pass between imported workflows.** An extracted variable
   lives in the workflow that extracted it. Keep a login and its dependent
-  requests in one folder/workflow, or connect them with **Call Workflow**.
+  requests in one folder/workflow, or connect them with **Call workflow**.
 - **HAR import is linear.** The import dialog offers only the linear mode it
   performs: recorded requests become one start-to-end chain. There is no
   parallel HAR import.
@@ -162,7 +162,7 @@ which use the browser's own trust store.
 ## Browser Steps
 
 - **One browser per run, and one page for all its steps.** The first browser
-  step launches it, every browser step of the run shares that page, Call Workflow
+  step launches it, every browser step of the run shares that page, Call workflow
   children included, and the run closes it at the end. Because the steps share a
   page they must form a single ordered chain: steps on parallel branches are
   reported as `browser_parallel_branches`, and a load run refuses a workflow with
@@ -177,7 +177,7 @@ which use the browser's own trust store.
 - **Every run starts signed out.** The browser opens a fresh, empty profile, so
   the user's own browsing data, logins and extensions are never touched, and
   there is no saved login state to reuse. Sign in with steps, ideally once, in a
-  sub-workflow called through Call Workflow.
+  sub-workflow called through Call workflow.
 - **Runs are not isolated from the application's own session rules.** Each run
   has its own browser profile, but the application under test sees the same
   account. If it allows one session per account, or ends the older session on a
@@ -256,7 +256,7 @@ which use the browser's own trust store.
 - **Workflows have no loops.** A connection that leads back to an earlier node
   is refused on the canvas, and a graph that contains a cycle fails before any
   request. To poll an async API, use the HTTP node's **Retry** rules instead of
-  a loop. To repeat a step over a list, use **For each** on a Call Workflow
+  a loop. To repeat a step over a list, use **For each** on a Call workflow
   node; it runs the target once per item, at most 1000 items (further items are
   not run) and at most 16 at once, and the nesting limit of 8 still applies.
 - **A Delay runs once.** It pauses the run for a fixed time and continues; a

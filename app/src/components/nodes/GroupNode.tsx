@@ -11,6 +11,7 @@ import {
 } from "../../utils/canvasGroups";
 import type { CanvasNode } from "../../types/CanvasNode";
 import { GROUP_TINTS } from "../../constants/GroupTints";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import type { GroupTint } from "../../types/GroupTint";
 
 /**
@@ -42,7 +43,7 @@ function GroupNode({ id, data, selected }: NodeProps<CanvasNode>) {
       ? (stored as GroupTint)
       : "slate";
   const tint = GROUP_TINTS[tintName];
-  const label = typeof data.label === "string" ? data.label : "Group";
+  const label = typeof data.label === "string" ? data.label : NODE_KIND_NAMES.group;
 
   return (
     <>
@@ -71,7 +72,7 @@ function GroupNode({ id, data, selected }: NodeProps<CanvasNode>) {
                 className="nodrag aw-group__input"
                 defaultValue={label}
                 onBlur={(event) => {
-                  updateNodeData(id, { label: event.target.value.trim() || "Group" });
+                  updateNodeData(id, { label: event.target.value.trim() || NODE_KIND_NAMES.group });
                   setIsRenaming(false);
                 }}
                 onKeyDown={(event) => {

@@ -6,7 +6,7 @@ import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
 import { NodeStepButton } from "../molecules/NodeStepButton";
 import { getNodeIcon } from "./nodeModalUtils";
-import { getNodeModalTypeName } from "../../utils/nodeModalMeta";
+import { nodeKindName } from "../../constants/NodeKinds";
 import type { NodeModalTitleBarProps } from "../../types";
 
 /**
@@ -61,8 +61,8 @@ export function NodeModalTitleBar({
           placeholder="Enter node name"
         />
       </div>
-      <Badge variant="secondary" size="sm" className="capitalize">
-        {getNodeModalTypeName(nodeType)}
+      <Badge variant="secondary" size="sm">
+        {nodeKindName(nodeType)}
       </Badge>
       <NodeStepButton
         direction="next"

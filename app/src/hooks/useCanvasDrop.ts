@@ -2,7 +2,6 @@ import { useCallback } from "react";
 import type { Node, XYPosition } from "@xyflow/react";
 import type { CanvasNode, CanvasNodeTemplate } from "../types";
 import { configFromDraft, emptyDraft } from "../utils/browserStep";
-import { defaultNodeLabel } from "./useNodePaletteSections";
 import {
   adoptIntoFrame,
   FRAME_FALLBACK_HEIGHT,
@@ -146,9 +145,34 @@ export default function useCanvasDrop({
         "application/reactflow-node-template",
       );
 
-      if (!type) {
+      if (!type || !templateJson) {
         return;
       }
+
+      let config = getDefaultConfig(type);
+      let label: string | null = null;
+      try {
+        const parsed = JSON.parse(templateJson) as {
+          type?: string;
+          config?: NodeConfig;
+          label?: string;
+        };
+        if (parsed && parsed.type === type) {
+          if (parsed.config) {
+            config = { ...config, ...parsed.config };
+          }
+          if (parsed.label) label = parsed.label;
+        }
+      } catch {
+        // ignore bad template
+      }
+
+      // A palette drag always carries the label its row shows; a payload
+      // without one is not a palette drag, so it drops nothing.
+      if (label === null) {
+        return;
+      }
+
       const instance = reactFlowInstanceRef?.current;
       if (!instance) {
         return;
@@ -159,26 +183,6 @@ export default function useCanvasDrop({
         y: event.clientY,
       });
 
-      let config = getDefaultConfig(type);
-      let labelFromTemplate: string | null = null;
-      if (templateJson) {
-        try {
-          const parsed = JSON.parse(templateJson) as {
-            type?: string;
-            config?: NodeConfig;
-            label?: string;
-          };
-          if (parsed && parsed.type === type) {
-            if (parsed.config) {
-              config = { ...config, ...parsed.config };
-            }
-            if (parsed.label) labelFromTemplate = parsed.label;
-          }
-        } catch {
-          // ignore bad template
-        }
-      }
-
       if (method && type === "http-request") {
         config.method = method;
       }
@@ -186,7 +190,7 @@ export default function useCanvasDrop({
       const newNode = createCanvasNode(
         {
           type,
-          label: labelFromTemplate ?? defaultNodeLabel(type, method),
+          label,
           config,
         },
         position,

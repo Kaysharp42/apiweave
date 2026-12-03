@@ -20,7 +20,7 @@ import { SidebarRowActions } from "./SidebarRowActions";
 import { WorkflowItem } from "./WorkflowItem";
 import { useContextMenu } from "../../../hooks/useContextMenu";
 import { contextMenuKeyPoint, projectRowMenuItems } from "./rowContextMenus";
-import { rowSurface } from "./rowStyles";
+import { rowIconColor, rowSurface } from "./rowStyles";
 import { getSidebarItemLabel } from "../../../utils/sidebarItemLabel";
 import type { ProjectItemProps } from "../../../types";
 import type { Project } from "../../../types/Project";
@@ -91,7 +91,12 @@ export function ProjectItem({
           ) : (
             <ChevronRight className="w-3.5 h-3.5 text-text-muted shrink-0" />
           )}
-          <FolderKanban className="w-4 h-4 shrink-0 text-primary" />
+          <FolderKanban
+            className={[
+              "w-4 h-4 shrink-0",
+              rowIconColor(false),
+            ].join(" ")}
+          />
           <span
             className="font-medium text-text-primary truncate"
             title={projectLabel}

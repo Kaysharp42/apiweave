@@ -1,10 +1,10 @@
 # Scripting
 
-*Run your own JavaScript on an HTTP Request node: just before the request is sent, to sign or rewrite it, and just after the response arrives, to turn values into variables or check things an Assertion node cannot express. For anyone testing an API that wants a request signature, a computed payload or a custom check.*
+*Run your own JavaScript on an HTTP request node: just before the request is sent, to sign or rewrite it, and just after the response arrives, to turn values into variables or check things an Assertion node cannot express. For anyone testing an API that wants a request signature, a computed payload or a custom check.*
 
 ## Prerequisites
 
-- An HTTP Request node. See [Workflows and Nodes](workflows-and-nodes.md#http-request).
+- An HTTP request node. See [Workflows and Nodes](workflows-and-nodes.md#http-request).
 - Workflow variables and extractors. See [Variables and Extractors](variables-and-extractors.md).
 
 ## When to script
@@ -19,7 +19,7 @@ A value you can copy from a response path is an [extractor](variables-and-extrac
 
 ## Where scripts live
 
-Open an HTTP Request node and choose the **Scripts** tab. Each request has two:
+Open an HTTP request node and choose the **Scripts** tab. Each request has two:
 
 | Script | Runs | Reads | Can change |
 |---|---|---|---|
@@ -139,7 +139,7 @@ APIWeave's script API is modelled on Postman's, but it is not the same API, and 
 | `pm.environment.set`, `pm.collectionVariables.set`, `pm.variables.set` | `aw.variables.set` (environments are not written from a run) |
 | `pm.environment.get(name)` | `aw.env.get(name)`, or `aw.variables.get(name)` for a value set during the run |
 | `CryptoJS.HmacSHA256(msg, key).toString()` | `aw.crypto.hmacSha256(key, msg)` |
-| `pm.sendRequest(...)` | Not available: add another HTTP Request node. |
+| `pm.sendRequest(...)` | Not available: add another HTTP request node. |
 
 ## Related
 

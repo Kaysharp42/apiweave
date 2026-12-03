@@ -47,7 +47,7 @@ function chosenProjectId(
  * so it has no such choice to make.
  *
  * `warnings` is the honest part of this dialog. A workspace is the scope an
- * environment selection and a Call Workflow target resolve in, so those cannot
+ * environment selection and a Call workflow target resolve in, so those cannot
  * follow the item across and the server clears them — the user gets told which
  * ones before they confirm, not after.
  */

@@ -26,7 +26,7 @@ function workflow(): Workflow {
   } as unknown as Workflow;
 }
 
-/** A Call Workflow node pointing at `targetWorkflowId`. */
+/** A Call workflow node pointing at `targetWorkflowId`. */
 function callNode(nodeId: string, targetWorkflowId: string) {
   return {
     nodeId,
@@ -86,7 +86,7 @@ describe("workflowMoveWarnings", () => {
     );
 
     expect(warnings).toEqual([
-      "2 Call Workflow nodes lose their targets and need new ones picked.",
+      "2 Call workflow nodes lose their targets and need new ones picked.",
     ]);
   });
 
@@ -135,7 +135,7 @@ describe("projectMoveWarnings", () => {
     // wf-1 → wf-2 travels with the project and survives; wf-2 → wf-outside does not.
     expect(warnings).toEqual([
       "2 workflows move with the project.",
-      "1 Call Workflow node targets a workflow outside this project and loses that target.",
+      "1 Call workflow node targets a workflow outside this project and loses that target.",
     ]);
   });
 });

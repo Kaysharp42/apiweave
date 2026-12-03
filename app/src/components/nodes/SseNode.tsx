@@ -3,6 +3,7 @@ import { Radio } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
 import { STREAM_NODE_HANDLES } from "../atoms/flow/StreamOutputHandle";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import { formatCount, formatDuration, formatStreamRestLine } from "../../utils/formatNodeMetrics";
 import type { NodeMetric } from "../../types/NodeMetric";
 import type { NodeRunLine } from "../../types/NodeRunLine";
@@ -39,7 +40,7 @@ function SseNode({ id, data, selected }: SseNodeProps) {
 
   return (
     <BaseNode
-      title={data.label ?? "SSE Stream"}
+      title={data.label ?? NODE_KIND_NAMES.sse}
       icon={icon}
       status={status}
       selected={selected ?? false}

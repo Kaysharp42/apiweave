@@ -529,7 +529,7 @@ with a literal placeholder.
 
 **`workflow_diagnose` does not analyze these nodes.** It reports topology,
 reachability, cycles, assertion and extractor findings for HTTP and assertion
-nodes; a Call Workflow node with an unset or dangling `targetWorkflowId` will
+nodes; a Call workflow node with an unset or dangling `targetWorkflowId` will
 not appear in its findings. Read the node's `config` from `workflows_get` to
 check a target yourself.
 
@@ -1056,7 +1056,7 @@ sentence in the `start-here` guide telling it to query `graphify-out/` with
   from a redacted read. Send the real value, a `{{secrets.NAME}}` reference, or
   omit the field — with `workflows_patch` you can usually omit it, since a patch
   only touches the nodes it names.
-- **A Call Workflow node is missing from `workflow_diagnose`:** The analyzer
+- **A Call workflow node is missing from `workflow_diagnose`:** The analyzer
   covers HTTP and assertion nodes. Check `targetWorkflowId` on the node config
   from `workflows_get`.
 - **No resource updates:** Change notifications require a retained session

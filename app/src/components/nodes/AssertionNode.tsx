@@ -12,6 +12,7 @@ import { NodeSelectField } from "../atoms/flow/NodeSelectField";
 import { nodeInputClass } from "../atoms/flow/nodeControlClasses";
 import { useTemplateAutocomplete } from "../molecules/TemplateAutocomplete";
 import { ASSERTION_SOURCES } from "../../constants/assertionSources";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
 import {
   assertionEvaluations,
@@ -445,7 +446,7 @@ const AssertionNode = ({ id, data, selected }: AssertionNodeProps) => {
 
   return (
     <BaseNode
-      title={data.label ?? "Assertions"}
+      title={data.label ?? NODE_KIND_NAMES.assertion}
       icon={icon}
       status={status}
       selected={selected ?? false}

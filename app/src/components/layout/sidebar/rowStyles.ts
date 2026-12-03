@@ -11,7 +11,9 @@
  * edge, never an accent wash. Its leading icon is the only accent it carries.
  *
  * Hover and an open menu are the nav's hover: the wash alone, no border. A
- * hairline frame on a hovered row reads heavier than the selected plate's lit
+ * keyboard-focused row paints the same wash, because the action strip it
+ * reveals is already on it; a plain row beside a lit strip reads as two rows.
+ * A hairline frame on a hovered row reads heavier than the selected plate's lit
  * edge, so the row under the pointer would look more selected than the
  * selected one.
  */
@@ -22,7 +24,7 @@ export function rowSurface(isActive: boolean, isMenuOpen: boolean): string {
   if (isMenuOpen) {
     return "border-transparent bg-surface-hover";
   }
-  return "border-transparent hover:bg-surface-hover";
+  return "border-transparent hover:bg-surface-hover focus-within:bg-surface-hover";
 }
 
 /** The row's icon: primary on the selected row, muted on every other. */

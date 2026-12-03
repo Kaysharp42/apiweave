@@ -1071,8 +1071,8 @@ function sanitizeRequestMetadata(request: JsonValue | undefined): JsonValue {
 
 const CALL_WORKFLOW_ERRORS: readonly RegExp[] = [
   /^Called workflow [\w-]+ not found$/,
-  /^Call Workflow node has no target workflow configured$/,
-  /^Call Workflow recursion depth exceeded$/,
+  /^Call workflow node has no target workflow configured$/,
+  /^Call workflow recursion depth exceeded$/,
   // A failure verdict with no cause names only the target workflow.
   /^Sub-workflow .+ failed$/,
   /^Sub-workflow .+ failed in iteration \d+$/,

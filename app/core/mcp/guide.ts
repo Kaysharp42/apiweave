@@ -272,7 +272,7 @@ one's fields. Every step that acts on an element takes \`locator\`.
 All browser steps of a workflow share one page and must form **one ordered
 chain**: start it with a \`navigate\` and never put two steps on parallel
 branches (\`browser_parallel_branches\` is an error; the two sides of one
-assertion are fine). A Call Workflow child shares the page.
+assertion are fine). A Call workflow child shares the page.
 
 \`locator\` is structured, never a selector string:
 \`{"kind": "role", "role": "button", "name": "Sign in"}\` first, then \`label\`,
@@ -600,7 +600,7 @@ addressable.
 \`workflow_diagnose\` reports a \`{{variables.x}}\` (or \`{{variables.x.y}}\`)
 with no producer as \`variable_source_missing\`, and a producer that is not
 actually upstream of its consumer as \`variable_producer_not_upstream\`.
-Producers are extractors, browser \`extract\` steps, a Call Workflow's
+Producers are extractors, browser \`extract\` steps, a Call workflow's
 \`outputMapping\` and a script's \`aw.variables.set("x", …)\` (literal name
 only). In a workflow other workflows call, their \`inputMapping\` keys and
 \`forEach\` item and index variables count as set.
@@ -825,7 +825,7 @@ Clear every \`error\` before running.
 | \`contract_violation\` | with the \`responseSchemas\` check failing the node, the body did not match the schema for its status, or the status is not declared at all; read the violations in the node result's \`assertions\` → \`schemaErrors\`, via \`runs_getNodeResult\` with \`sections: ["assertions"]\` |
 | \`sse_stream_failed\` / \`websocket_stream_failed\` | an SSE stream or WebSocket connection failed in transport or returned an error status; \`evidence.blockedNodeIds\` lists what it stopped |
 | \`grpc_call_failed\` | a gRPC call ended with a status other than the expected one; \`evidence.statusCode\` is the gRPC code number |
-| \`workflow_call_failed\` | a Call Workflow node failed inside the workflow it calls; \`evidence.childRunIds\` names the failed child run(s) — read one with \`runs_getNodeResult\` to see which step inside the callee failed |
+| \`workflow_call_failed\` | a Call workflow node failed inside the workflow it calls; \`evidence.childRunIds\` names the failed child run(s) — read one with \`runs_getNodeResult\` to see which step inside the callee failed |
 | \`assertion_failed\` | a rule compared false |
 | \`assertion_source_mismatch\` | the run resolved a different source node than static analysis expects |
 | \`assertion_source_missing_at_run\` / \`assertion_source_ambiguous_at_run\` | in the run, the assertion's response source was unavailable, or more than one was reachable |
@@ -904,7 +904,7 @@ step in \`runs_create\`, \`runs_wait\` or \`runs_get\` carries its action, page 
 and title and the runner's own failure message, plus a \`nextRead\` pointing at
 its evidence. A second, opt-in: \`runs_get\` with \`variables: true\` also
 returns the run's stored variables — the final set once it has finished
-(\`outputMapping\`, \`aw.variables.set\` and extractor values; a Call Workflow
+(\`outputMapping\`, \`aw.variables.set\` and extractor values; a Call workflow
 child run's own variables read the same way by its runId) — held to 8 KiB,
 with entries that did not fit named in \`omittedVariableNames\`. They were
 masked before storage, so a value the run resolved from a secret reads

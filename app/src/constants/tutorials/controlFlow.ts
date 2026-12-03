@@ -36,7 +36,7 @@ export const controlFlowChapter: TutorialChapter = {
         "jsonpath",
       ],
       durationMinutes: 7,
-      prerequisites: ["A workflow with an HTTP Request node and an End node."],
+      prerequisites: ["A workflow with an HTTP request node and an End node."],
       steps: [
         {
           title: "Add an assertion",
@@ -79,7 +79,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Assert a negative test on the request itself",
           instruction:
-            "For an API that must reject input, prefer setting Expected status on the HTTP Request node over a continue-on-fail flag plus a downstream assertion on a non-2xx status.",
+            "For an API that must reject input, prefer setting Expected status on the HTTP request node over a continue-on-fail flag plus a downstream assertion on a non-2xx status.",
           detail:
             "With Expected status set, the node passes only when the actual status matches your list, even for a non-2xx such as 409.",
         },
@@ -186,7 +186,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Set a contract check",
           instruction:
-            "Open an HTTP Request node's Settings tab and find the Contract check card. Set Mode to Off, Warn or Fail, or leave Default (fail for imported endpoints).",
+            "Open an HTTP request node's Settings tab and find the Contract check card. Set Mode to Off, Warn or Fail, or leave Default (fail for imported endpoints).",
           detail:
             "The body is checked against the node's response schema for the status: the exact code, then its class such as 2XX, then default. A status the spec does not declare is itself a violation. Warn records violations without failing the node.",
         },
@@ -338,13 +338,13 @@ export const controlFlowChapter: TutorialChapter = {
       durationMinutes: 7,
       prerequisites: [
         "An endpoint that emits Server-Sent Events.",
-        "Familiarity with the HTTP Request node and assertions.",
+        "Familiarity with the HTTP request node and assertions.",
       ],
       steps: [
         {
-          title: "Add an SSE Stream node",
+          title: "Add an SSE stream node",
           instruction:
-            "Drag SSE Stream from the Streaming palette section. It has one input and two outputs: Ready and Complete.",
+            "Drag SSE stream from the Streaming palette section. It has one input and two outputs: Ready and Complete.",
         },
         {
           title: "Set the endpoint",
@@ -373,7 +373,7 @@ export const controlFlowChapter: TutorialChapter = {
           instruction:
             "On the Finish tab, add rules with Event path, Operator and Expected value. All rules must match the same event to close the stream.",
           detail:
-            "Paths support event, id, raw data, and JSON data fields. Use data.status for a JSON field, or data, event and id for the raw event fields. The WebSocket node and a server-streaming gRPC Call share the same Finish tab, Ready and Complete outputs, and finish-rule editor.",
+            "Paths support event, id, raw data, and JSON data fields. Use data.status for a JSON field, or data, event and id for the raw event fields. The WebSocket node and a server-streaming gRPC call share the same Finish tab, Ready and Complete outputs, and finish-rule editor.",
         },
         {
           title: "Set the timeout",
@@ -403,7 +403,7 @@ export const controlFlowChapter: TutorialChapter = {
       example: {
         caption: "Wait for the handshake, then assert on the final result",
         language: "text",
-        code: "[ Start ] -> [ SSE Stream ] --Ready----> [ HTTP Request: POST /trigger ]\n                              \\--Complete-> [ Assertion: response.body.eventCount gte 1 ]",
+        code: "[ Start ] -> [ SSE stream ] --Ready----> [ HTTP request: POST /trigger ]\n                              \\--Complete-> [ Assertion: response.body.eventCount gte 1 ]",
       },
       expectedResult:
         "The Ready path runs only after the SSE handshake succeeds, so the trigger is not missed. Complete fires only when the event cap or a finish rule ends the collection; a timeout, cancellation, empty stream-end or failure terminates the node without traversing Complete. On success, Complete carries the bounded event list.",
@@ -431,7 +431,7 @@ export const controlFlowChapter: TutorialChapter = {
       chapterId: "control-flow",
       title: "Call gRPC, WebSocket, SOAP and JSON-RPC",
       summary:
-        "JSON-RPC and SOAP bodies on the HTTP node, WSDL import, the WebSocket node, and the gRPC Call node with Discover, unary or server streaming.",
+        "JSON-RPC and SOAP bodies on the HTTP node, WSDL import, the WebSocket node, and the gRPC call node with Discover, unary or server streaming.",
       outcome:
         "You can test an API that does not speak plain REST, with the same extractors, assertions and Ready/Complete outputs as the rest of the canvas.",
       keywords: [
@@ -452,14 +452,14 @@ export const controlFlowChapter: TutorialChapter = {
       ],
       durationMinutes: 9,
       prerequisites: [
-        "The HTTP Request and SSE lessons, or familiarity with nodes that have Ready and Complete outputs.",
+        "The HTTP request and SSE lessons, or familiarity with nodes that have Ready and Complete outputs.",
         "A service that speaks the protocol you want to test.",
       ],
       steps: [
         {
           title: "Call a JSON-RPC 2.0 method",
           instruction:
-            "On an HTTP Request node's Body tab, choose JSON-RPC. Fill Method, and Params as a JSON object (by name) or array (by position). Turn on Send as a notification for a call with no reply.",
+            "On an HTTP request node's Body tab, choose JSON-RPC. Fill Method, and Params as a JSON object (by name) or array (by position). Turn on Send as a notification for a call with no reply.",
           detail:
             "The request is POSTed as application/json with an id that increases through the run. A response with an error member fails the node with its code and message unless Allow error responses is on; then assert on response.body.error.code.",
         },
@@ -495,9 +495,9 @@ export const controlFlowChapter: TutorialChapter = {
             "Wire a trigger to Ready and an Assertion to Complete, as with SSE. Assert on response.body.messages, messageCount, termination, closeCode or closeReason.",
         },
         {
-          title: "Add a gRPC Call and discover the schema",
+          title: "Add a gRPC call and discover the schema",
           instruction:
-            "Drag gRPC Call from the gRPC palette section. On the Endpoint tab set Target to host:port, choose Schema source (Server reflection or Proto files), and click Discover. Pick a Service and a Method; the Message tab is filled with a skeleton of the request.",
+            "Drag gRPC call from the gRPC palette section. On the Endpoint tab set Target to host:port, choose Schema source (Server reflection or Proto files), and click Discover. Pick a Service and a Method; the Message tab is filled with a skeleton of the request.",
           detail:
             "Proto files are stored inside the workflow, so they travel in exports and git; reflection needs the server to be reachable. Use TLS takes its CA and client certificate from Settings → Network.",
         },
@@ -517,7 +517,7 @@ export const controlFlowChapter: TutorialChapter = {
       example: {
         caption: "Three non-REST calls on one canvas",
         language: "text",
-        code: "HTTP Request, Body: JSON-RPC   method = subtract   params = [42, 23]\n  -> assert response.body.result equals 19\n\nWebSocket  wss://{{env.HOST}}/socket   message: {\"action\":\"subscribe\"}\n  --Complete-> assert response.body.messageCount gte 1\n\ngRPC Call  {{env.GRPC_HOST}}:443   shop.Orders / GetOrder   Expected status: OK\n  -> assert response.body.order_id exists",
+        code: "HTTP request, Body: JSON-RPC   method = subtract   params = [42, 23]\n  -> assert response.body.result equals 19\n\nWebSocket  wss://{{env.HOST}}/socket   message: {\"action\":\"subscribe\"}\n  --Complete-> assert response.body.messageCount gte 1\n\ngRPC call  {{env.GRPC_HOST}}:443   shop.Orders / GetOrder   Expected status: OK\n  -> assert response.body.order_id exists",
       },
       expectedResult:
         "Each node reports a pass or fail like an HTTP request, the streaming ones fire Ready then Complete, and their results are read with the same dot, JSONPath and XPath paths.",
@@ -573,9 +573,9 @@ export const controlFlowChapter: TutorialChapter = {
       ],
       steps: [
         {
-          title: "Add a Call Workflow node",
+          title: "Add a Call workflow node",
           instruction:
-            "Drag Call Workflow from Control flow. It has one input and one output.",
+            "Drag Call workflow from Control flow. It has one input and one output.",
         },
         {
           title: "Pick the target",
@@ -629,7 +629,7 @@ export const controlFlowChapter: TutorialChapter = {
       example: {
         caption: "Reuse an Authenticate flow from a checkout flow",
         language: "text",
-        code: "[ Start ] -> [ Call Workflow: Authenticate ] -> [ POST /cart ] -> [ End ]\n                        input mapping:  tenant = {{variables.tenantId}}\n                        output mapping: authToken = accessToken\n\nCheckout then uses {{variables.authToken}} in its own headers.",
+        code: "[ Start ] -> [ Call workflow: Authenticate ] -> [ POST /cart ] -> [ End ]\n                        input mapping:  tenant = {{variables.tenantId}}\n                        output mapping: authToken = accessToken\n\nCheckout then uses {{variables.authToken}} in its own headers.",
       },
       expectedResult:
         "The sub-workflow runs to completion as a single step, the caller continues only where mappings were declared, and the calling node's result summarises the child run.",

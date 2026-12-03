@@ -1,5 +1,6 @@
 import { Play, Square } from "lucide-react";
 import { BaseNode } from "./BaseNode";
+import { NODE_KIND_NAMES } from "../../../constants/NodeKinds";
 import type { TerminalNodeProps } from "../../../types/TerminalNodeProps";
 
 /**
@@ -11,7 +12,7 @@ import type { TerminalNodeProps } from "../../../types/TerminalNodeProps";
  */
 export const TERMINAL_NODE_PRESETS = {
   start: {
-    title: "Start",
+    title: NODE_KIND_NAMES.start,
     icon: <Play className="w-3.5 h-3.5 fill-current" />,
     restLine: "entry point",
     description:
@@ -19,7 +20,7 @@ export const TERMINAL_NODE_PRESETS = {
     handleRight: { type: "source" as const },
   },
   end: {
-    title: "End",
+    title: NODE_KIND_NAMES.end,
     icon: <Square className="w-3 h-3 fill-current" />,
     restLine: "final step",
     description:

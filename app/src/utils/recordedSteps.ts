@@ -4,6 +4,7 @@ import type { CanvasNode } from "../types/CanvasNode";
 import type { RecordingPlacement } from "../types/RecordingPlacement";
 import { browserActionLabel, browserStepLabel } from "@shared/browser/browser_action_labels";
 import { absoluteNodePosition, FRAME_NODE_TYPE, GROUP_PAD } from "./canvasGroups";
+import { NODE_KIND_NAMES } from "../constants/NodeKinds";
 
 /** Steps per row inside a recording's frame, so a long recording wraps instead of running off the canvas. */
 const COLUMNS = 5;
@@ -206,7 +207,7 @@ function withEndAfterFrame(graph: CanvasGraph, anchorId: string, frameAt: { x: n
     id: `end-${stepId}`,
     type: "end",
     position: { x: frameAt.x + frameSize(COLUMNS).width + END_GAP_X, y: frameAt.y + GROUP_PAD + FRAME_HEADER },
-    data: { label: "End", config: {} },
+    data: { label: NODE_KIND_NAMES.end, config: {} },
   };
   return {
     nodes: [...graph.nodes, end],

@@ -103,7 +103,7 @@ describe("HTTPRequestNode", () => {
     });
     // `0 && ...` renders a literal 0 in React; the branch chip needs a count
     // above one.
-    expect(container.textContent).not.toContain("HTTP Request0");
+    expect(container.textContent).not.toContain("HTTP request0");
     expect(screen.queryByTitle("0 parallel branches")).toBeNull();
   });
 

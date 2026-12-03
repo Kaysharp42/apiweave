@@ -397,7 +397,7 @@ export const apiweave = {
     /**
      * Move a workflow to another workspace. `targetCollectionId` names a project
      * in the TARGET workspace (or null for unassigned); the selected environment
-     * and any Call Workflow targets left behind are cleared server-side, so show
+     * and any Call workflow targets left behind are cleared server-side, so show
      * the user what they lose before calling this.
      */
     moveToWorkspace: (

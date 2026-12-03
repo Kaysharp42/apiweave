@@ -63,7 +63,7 @@ const _mockNode: CanvasNode = {
   type: "http-request",
   position: { x: 0, y: 0 },
   data: {
-    label: "HTTP Request",
+    label: "HTTP request",
     config: {},
   },
 };

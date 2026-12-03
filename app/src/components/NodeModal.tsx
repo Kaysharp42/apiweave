@@ -49,6 +49,7 @@ import type { NodeModalNodeType } from "../types/NodeModalNodeType";
 import type { NodeModalHTTPRequestConfig } from "../types/NodeModalHTTPRequestConfig";
 import type { NodeModalMergeConfig } from "../types/NodeModalMergeConfig";
 import { matchShortcut } from "../constants/keyboardShortcuts";
+import { nodeKindName } from "../constants/NodeKinds";
 import type { NodeModalWorkflowCallConfig } from "../types/NodeModalWorkflowCallConfig";
 import type {
   BrowserOutputPanelProps,
@@ -150,15 +151,6 @@ const MERGE_TABS: NodeModalShellTab[] = [
 
 function isHttpMethod(value: string): value is HttpMethod {
   return HttpMethodSchema.safeParse(value).success;
-}
-
-function getTypeLabel(nodeType: NodeModalNodeType): string {
-  if (nodeType === "http-request") return "HTTP Request";
-  if (nodeType === "sse") return "SSE Stream";
-  if (nodeType === "websocket") return "WebSocket";
-  if (nodeType === "grpc") return "gRPC Call";
-  if (nodeType === "browser") return "Browser step";
-  return nodeType.charAt(0).toUpperCase() + nodeType.slice(1);
 }
 
 function formatDelayBadge(duration: number | undefined): string {
@@ -338,7 +330,7 @@ function NodeEditor({
       <div className="flex w-full min-w-0 items-center justify-between gap-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Badge variant="secondary" size="sm">
-            Type: {getTypeLabel(node.type)}
+            Type: {nodeKindName(node.type)}
           </Badge>
           {node.type === "assertion" && (
             <Tooltip content="Number of assertion rules configured for this node.">
@@ -502,7 +494,7 @@ function NodeEditor({
         <Card headingLevel={3} flush>
           <EmptyState
             title="No configuration needed"
-            description={`${getTypeLabel(node.type)} nodes have nothing to configure.`}
+            description={`${nodeKindName(node.type)} nodes have nothing to configure.`}
             className="py-6"
           />
         </Card>

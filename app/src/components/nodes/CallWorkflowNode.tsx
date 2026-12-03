@@ -11,6 +11,7 @@ import { BaseNode } from "../atoms/flow/BaseNode";
 import { Button } from "../atoms/Button";
 import { NodeChip } from "../atoms/flow/NodeChip";
 import { OpenNodeEditorButton } from "../atoms/flow/OpenNodeEditorButton";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import useSidebarStore from "../../stores/SidebarStore";
 import useCanvasStore from "../../stores/CanvasStore";
 import useTabStore from "../../stores/TabStore";
@@ -328,7 +329,7 @@ const CallWorkflowBody = ({
     <OpenNodeEditorButton
       nodeId={nodeId}
       label={hasTarget ? "Change target" : "Choose target workflow"}
-      ariaLabel="Open Call Workflow editor to change the target"
+      ariaLabel="Open Call workflow editor to change the target"
     />
     {result && (
       <SubWorkflowSummary result={result} workspaceId={workspaceId} />
@@ -388,7 +389,7 @@ const CallWorkflowNode = ({ id, data, selected = false }: WorkflowCallNodeProps)
 
   return (
     <BaseNode
-      title={label ?? "Call Workflow"}
+      title={label ?? NODE_KIND_NAMES.workflow}
       icon={icon}
       status={status}
       selected={selected}

@@ -61,6 +61,22 @@ describe("createCanvasCommandRegistry", () => {
     expect(actions.openTutorials).toHaveBeenCalledOnce();
   });
 
+  it("names each add-node command after the kind, closed by 'node'", () => {
+    const titles = createCanvasCommandRegistry(createActions())
+      .filter((command) => command.group === "Add node")
+      .map((command) => command.title);
+
+    expect(titles).toEqual(
+      expect.arrayContaining([
+        "Add GET request node",
+        "Add SSE stream node",
+        "Add gRPC call node",
+        "Add Call workflow node",
+        "Add Assertion node",
+      ]),
+    );
+  });
+
   it("hides the tutorials command until the workflow is hydrated", () => {
     const commands = createCanvasCommandRegistry(
       createActions({ isHydrated: false }),

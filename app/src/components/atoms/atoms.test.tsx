@@ -619,8 +619,8 @@ describe("IconSwitch", () => {
 
 describe("BaseNode", () => {
   it("renders the title as text", () => {
-    render(<BaseNode title="HTTP Request">body</BaseNode>);
-    expect(screen.getByText("HTTP Request")).toBeInTheDocument();
+    render(<BaseNode title="HTTP request">body</BaseNode>);
+    expect(screen.getByText("HTTP request")).toBeInTheDocument();
   });
 
   it("exposes the status via an aria-label on the node container", () => {

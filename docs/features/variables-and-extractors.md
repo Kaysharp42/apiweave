@@ -5,7 +5,7 @@
 ## Prerequisites
 
 - [Concepts](../getting-started/concepts.md) for the basic variable and extractor definitions.
-- [Workflows and Nodes](workflows-and-nodes.md) for the HTTP Request node where extractors live.
+- [Workflows and Nodes](workflows-and-nodes.md) for the HTTP request node where extractors live.
 - [Placeholders Reference](../reference/placeholders.md) for the full placeholder grammar, resolution order, and edge cases.
 - [Environments and Secrets](environments-and-secrets.md) for how the local secret store is set up.
 
@@ -88,13 +88,13 @@ Secret values are write-only at every layer. The renderer encrypts the value wit
 
 There is no runtime secret prompt. The value must exist in the scope before the run starts. See [Environments and Secrets](environments-and-secrets.md) for the full write flow.
 
-## Adding Extractors in an HTTP Request
+## Adding Extractors in an HTTP request
 
 An extractor pulls a value out of an HTTP response and stores it as a workflow variable. After the node runs, the value is reachable as `{{variables.name}}` in any later node.
 
 The quickest way is to pick the value straight out of a response you already have:
 
-1. Run the workflow once, so the **Response** pane of the HTTP Request node holds a body from the last run.
+1. Run the workflow once, so the **Response** pane of the HTTP request node holds a body from the last run.
 2. Open the node and, on the **Tree** tab, hover the row you want. Two buttons appear at the end of it: **Copy** and **Save as variable**. Click **Save as variable**.
 3. Accept or edit the suggested name and press Enter.
 
@@ -110,7 +110,7 @@ To write a path by hand — for a field the current response does not contain, f
 A typical login-then-call flow looks like this:
 
 ```text
-HTTP Request: POST /login  ->  200 OK { "access_token": "abc123" }
+HTTP request: POST /login  ->  200 OK { "access_token": "abc123" }
 
 Extractor:
   name = token

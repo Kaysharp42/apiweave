@@ -1,4 +1,5 @@
 import { shortcutLabel } from "../constants/keyboardShortcuts";
+import { NODE_KIND_NAMES } from "../constants/NodeKinds";
 import { configFromDraft, emptyDraft } from "../utils/browserStep";
 import type {
   CanvasCommand,
@@ -32,23 +33,27 @@ const nodeCommands: readonly CanvasNodeTemplate[] = [
     label: "PATCH request",
     config: { method: "PATCH" },
   },
-  { type: "sse", label: "SSE Stream", config: { maxEvents: 1, timeout: 30 } },
+  {
+    type: "sse",
+    label: NODE_KIND_NAMES.sse,
+    config: { maxEvents: 1, timeout: 30 },
+  },
   {
     type: "websocket",
-    label: "WebSocket",
+    label: NODE_KIND_NAMES.websocket,
     config: { maxMessages: 1, timeout: 30 },
   },
-  { type: "grpc", label: "gRPC Call" },
+  { type: "grpc", label: NODE_KIND_NAMES.grpc },
   {
     type: "browser",
-    label: "Browser step",
+    label: NODE_KIND_NAMES.browser,
     config: configFromDraft(emptyDraft("navigate")),
   },
-  { type: "assertion", label: "Assertion" },
-  { type: "delay", label: "Delay" },
-  { type: "merge", label: "Merge" },
-  { type: "workflow", label: "Call Workflow" },
-  { type: "end", label: "End" },
+  { type: "assertion", label: NODE_KIND_NAMES.assertion },
+  { type: "delay", label: NODE_KIND_NAMES.delay },
+  { type: "merge", label: NODE_KIND_NAMES.merge },
+  { type: "workflow", label: NODE_KIND_NAMES.workflow },
+  { type: "end", label: NODE_KIND_NAMES.end },
 ];
 
 export function createCanvasCommandRegistry(
@@ -181,7 +186,10 @@ export function createCanvasCommandRegistry(
     ...nodeCommands.map(
       (template): CanvasCommand => ({
         id: `node.add.${template.label.toLowerCase().replaceAll(" ", "-")}`,
-        title: `Add ${template.label}`,
+        // The kind name keeps its own capital (it is the palette's name for the
+        // kind), so "node" closes the phrase: "Add Call workflow node", never a
+        // bare "Add Call workflow" that reads as two verbs.
+        title: `Add ${template.label} node`,
         group: "Add node",
         keywords: ["add", "node", template.type, ...Object.values(template.config ?? {})]
           .filter((value): value is string => typeof value === "string"),

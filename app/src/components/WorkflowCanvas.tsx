@@ -772,7 +772,7 @@ function WorkflowCanvas({
       });
   }, [reloadWorkflowFromServer, workflowId]);
 
-  // A Call Workflow node in another workflow jumped here to show the run its
+  // A Call workflow node in another workflow jumped here to show the run its
   // call produced. This canvas mounts after that request is made, so the
   // request is read from the store rather than received as an event.
   useEffect(() => {

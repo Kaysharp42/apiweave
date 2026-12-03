@@ -117,7 +117,7 @@ describe("AddNodesPanel — saved presets section", () => {
 
     const section = within(savedPresetsSection());
     expect(section.getByText("Standard auth headers")).toBeInTheDocument();
-    expect(section.getByText("HTTP Request")).toBeInTheDocument();
+    expect(section.getByText("HTTP request")).toBeInTheDocument();
     expect(section.getByText("POST")).toBeInTheDocument();
   });
 
@@ -231,7 +231,7 @@ describe("AddNodesPanel — streaming node", () => {
     await openPalette();
 
     expect(screen.getByText("Streaming")).toBeInTheDocument();
-    expect(screen.getByText("SSE Stream")).toBeInTheDocument();
+    expect(screen.getByText("SSE stream")).toBeInTheDocument();
     expect(screen.getByText("Listen for events, then trigger and assert")).toBeInTheDocument();
   });
 });

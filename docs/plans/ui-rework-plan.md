@@ -494,21 +494,30 @@ Open follow-ups after Phase 4:
       Built-in HTTP items now carry `config: { method }`, the drag payload
       always carries the item's own label, and a test checks that a drop and a
       click give the same label and config for every built-in item (L6).
-- [ ] **L7: rename the node types to sentence case.** Decided (owner): "SSE
-      stream", "gRPC call", "Call workflow", "Group frame" / "Frame" — SSE and
-      gRPC keep their casing. Everywhere: the palette, the context menu, the
-      command registry, `NODE_MODAL_TYPE_LABELS`, a dropped node's default
-      label, tutorials and tests.
-- [ ] **L7: `ProjectItem.tsx:94` paints every project icon `text-primary`.**
-      The accent should mark only the current project (One Voice Rule).
-- [ ] **L7: an unselected, keyboard-focused sidebar row** shows the action
-      strip's hover tint on an otherwise plain row. Fix:
-      `group-focus-within:bg-surface-hover` on the row.
-- [ ] **L7: `GitAccountsNotice.tsx:20` renders each problem as a raw warning
-      `<p>`.** Make it a `Notice`.
-- [ ] **`EnvironmentVariablesImportDialog` uses raw `<li>` rows inside
-      `RowList`** because each row needs a `Toggle`. A `ListRow` variant with a
-      switch slot would let it use the shared row.
+- [x] **L7: node types are named in sentence case from one list.** The palette
+      catalogue's wording wins: "SSE stream", "gRPC call", "Call workflow",
+      "Frame", and "HTTP request" where the kind (not an HTTP method) is named.
+      SSE and gRPC keep their casing. `constants/NodeKinds.ts` is the one source
+      for the palette, the command registry, the node editor's title, the canvas
+      node titles and the move warnings; a drop with no label is ignored
+      (`defaultNodeLabel` deleted). The command palette reads "Add <kind>
+      node" ("Add Call workflow node"). Tutorials, tests, e2e specs, the
+      engine's user-visible messages and MCP prose, and the user docs under
+      `docs/features`, `docs/reference` and `docs/guides` swept. L7.
+- [x] **L7: `ProjectItem.tsx:94` painted every project icon `text-primary`.**
+      The icon is neutral on every project row; the accent marks only the
+      current location (One Voice Rule). L7.
+- [x] **L7: an unselected, keyboard-focused sidebar row** showed the action
+      strip's hover tint on an otherwise plain row. `rowStyles.ts` gives the
+      unselected row `focus-within:bg-surface-hover` (the row is its own
+      `group`), so the row and the strip match; the selected plate is
+      unchanged. Pinned in `sidebarRows.test.tsx`. L7.
+- [x] **L7: `GitAccountsNotice.tsx:20` rendered each problem as a raw warning
+      `<p>`.** Each is a `Notice tone="warning"`; the copy is unchanged. L7.
+- [x] **L7: `EnvironmentVariablesImportDialog` used raw `<li>` rows** because
+      each row needs a `Toggle`. The dialog now uses `ListRow`, with the
+      `Toggle` in its `actions` slot, which never fades on a row without
+      `onSelect`. L7.
 - [ ] **Revisit later (owner, brief §10.3):** an "Appearance" settings
       section (theme out of Canvas, which renames a route), a theme gallery, a
       docked run inspector, and whether the right panel's Settings tab should
