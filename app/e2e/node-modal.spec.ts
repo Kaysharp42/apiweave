@@ -163,7 +163,7 @@ test.describe("NodeModal visual QA", () => {
     });
     await authSelect.click();
     await expect(dialog.getByRole("listbox")).toBeVisible();
-    await dialog.getByRole("option", { name: "Bearer Token" }).click();
+    await dialog.getByRole("option", { name: "Bearer token" }).click();
     await expect(dialog.getByPlaceholder("{{secrets.API_TOKEN}}")).toBeVisible();
     await captureEvidence(page, "node-modal-auth-1440.png", {
       fullPage: false,

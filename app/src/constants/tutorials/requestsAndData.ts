@@ -77,7 +77,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Configure authorization",
           instruction:
-            "Open the Auth tab and pick an auth type: None, Bearer Token, Basic Auth or API Key. For API Key, set the key name, its value, and where it is added.",
+            "Open the Auth tab and pick an auth type: None, Bearer token, Basic auth or API key. For API key, set the key name, its value, and where it is added.",
           detail:
             "These credentials are stored with the workflow, so use a {{secrets.NAME}} reference for anything sensitive.",
         },

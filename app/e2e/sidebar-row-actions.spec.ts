@@ -684,3 +684,152 @@ test.describe("sidebar row action visuals", () => {
     await page.screenshot({ path: ".omo/evidence/move-to-workspace-dialog.png" });
   });
 });
+
+/**
+ * The row's keyboard focus ring must stay wholly visible beside the action
+ * strip. The strip floats over the plate's right end, so a ring drawn on the
+ * row button is covered at its right, top and bottom edges; the ring is drawn
+ * on the plate instead, above the strip.
+ */
+async function ringAndStrip(row: Locator) {
+  return row.evaluate((button) => {
+    const plate = button.parentElement as HTMLElement;
+    const strip = plate.querySelector("div.absolute") as HTMLElement;
+    const plateStyle = getComputedStyle(plate);
+    const buttonStyle = getComputedStyle(button);
+    // Read whichever box actually paints the ring, so this catches a ring
+    // moved back onto the button.
+    const plateOwnsRing =
+      plate.matches(":has(> button:focus-visible)") &&
+      plateStyle.outlineStyle !== "none" &&
+      parseFloat(plateStyle.outlineWidth) > 0;
+    const style = plateOwnsRing ? plateStyle : buttonStyle;
+    const rect = (plateOwnsRing ? plate : button).getBoundingClientRect();
+    const offset = parseFloat(style.outlineOffset) || 0;
+    const stripRect = strip.getBoundingClientRect();
+    return {
+      outlineWidth: parseFloat(style.outlineWidth) || 0,
+      // A second ring on the button itself (the browser's default comes back
+      // when the button's own focus style is dropped) sits under the strip.
+      buttonOutlineStyle: plateOwnsRing ? buttonStyle.outlineStyle : "none",
+      // The ring's inner edge: everything inside this rect is clear of it.
+      ring: {
+        left: rect.left - offset,
+        right: rect.right + offset,
+        top: rect.top - offset,
+        bottom: rect.bottom + offset,
+      },
+      strip: {
+        left: stripRect.left,
+        right: stripRect.right,
+        top: stripRect.top,
+        bottom: stripRect.bottom,
+      },
+    };
+  });
+}
+
+function expectStripClearOfRing({
+  ring,
+  strip,
+  outlineWidth,
+  buttonOutlineStyle,
+}: Awaited<ReturnType<typeof ringAndStrip>>): void {
+  expect(outlineWidth).toBe(2);
+  expect(buttonOutlineStyle).toBe("none");
+  expect(strip.left).toBeGreaterThanOrEqual(ring.left);
+  expect(strip.right).toBeLessThanOrEqual(ring.right);
+  expect(strip.top).toBeGreaterThanOrEqual(ring.top);
+  expect(strip.bottom).toBeLessThanOrEqual(ring.bottom);
+}
+
+test.describe("sidebar row focus ring", () => {
+  test.beforeEach(async ({ page }) => {
+    await installBridge(page);
+  });
+
+  test("an unselected project row's ring stays clear of its action strip", async ({
+    page,
+  }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    await keyboardFocusRow(page, row);
+    await expect(rowStripOf(row)).toHaveCSS("opacity", "1");
+
+    expectStripClearOfRing(await ringAndStrip(row));
+  });
+
+  test("a selected workflow row's ring stays clear of its action strip", async ({
+    page,
+  }) => {
+    await navigateDesktop(page, "/personal/workflows");
+
+    const row = sidebarRow(page, /Log in/);
+    await row.click();
+    await expect(page.getByRole("tab", { name: /Log in/ })).toBeVisible();
+
+    await keyboardFocusRow(page, row);
+    await expect(rowStripOf(row)).toHaveCSS("opacity", "1");
+
+    expectStripClearOfRing(await ringAndStrip(row));
+  });
+
+  test("a workflow row under a project keeps its whole ring", async ({
+    page,
+  }) => {
+    await openProjectsSection(page);
+    await sidebarRow(page, /Checkout/).click();
+
+    const row = sidebarRow(page, /Place order/);
+    await keyboardFocusRow(page, row);
+
+    // The nested list clips its overflow, so a ring drawn outside the plate
+    // loses its right and top edges there.
+    const clipped = await row.evaluate((button) => {
+      const plate = button.parentElement as HTMLElement;
+      const style = getComputedStyle(plate);
+      const grow =
+        (parseFloat(style.outlineOffset) || 0) +
+        (parseFloat(style.outlineWidth) || 0);
+      const ring = plate.getBoundingClientRect();
+      const list = plate.closest("ul") as HTMLElement;
+      const box = list.getBoundingClientRect();
+      const left = box.left + list.clientLeft;
+      const top = box.top + list.clientTop;
+      return {
+        left: Math.max(0, left - (ring.left - grow)),
+        right: Math.max(0, ring.right + grow - (left + list.clientWidth)),
+        top: Math.max(0, top - (ring.top - grow)),
+        bottom: Math.max(0, ring.bottom + grow - (top + list.clientHeight)),
+      };
+    });
+    expect(clipped).toEqual({ left: 0, right: 0, top: 0, bottom: 0 });
+  });
+
+  test("an action button paints its own ring while it holds focus", async ({
+    page,
+  }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    const exportButton = rowStripOf(row).getByRole("button", {
+      name: "Export project",
+    });
+
+    await keyboardFocusRow(page, row);
+    for (let press = 0; press < 6; press += 1) {
+      if (
+        await exportButton.evaluate(
+          (element) => element === document.activeElement,
+        )
+      ) {
+        break;
+      }
+      await page.keyboard.press("Tab");
+    }
+
+    await expect(exportButton).toBeFocused();
+    await expect(exportButton).toHaveCSS("outline-width", "2px");
+  });
+});

@@ -74,8 +74,8 @@ Auth is resolved the way Postman resolves it: a request without its own auth, or
 
 | Postman auth | APIWeave auth |
 |---|---|
-| Bearer Token | Bearer. |
-| Basic Auth | Basic. The username is kept; the password is a secret. |
+| Bearer Token | Bearer token. |
+| Basic Auth | Basic auth. The username is kept; the password is a secret. |
 | API Key | API key, in the header or the query string. |
 | OAuth 2.0, Client Credentials | OAuth 2.0, client credentials: token URL, client ID, scope, audience and client authentication (header → Basic, body → Body). |
 | OAuth 2.0, Authorization Code (with or without PKCE) | OAuth 2.0, authorization code with PKCE. Sign in once with **Get token** on the node. |

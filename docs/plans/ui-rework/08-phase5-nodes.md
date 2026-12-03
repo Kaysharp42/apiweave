@@ -224,7 +224,10 @@ Each becomes a rule in §2 or a change in §5–§7.
     Count", "Add Assertion", "Swagger Warning", "Check API". Pinned by tests:
     `NoteNode.test.tsx:37` ("Annotation"); "Add Assertion" in
     `node-modal/HTTPRequestConfigPanel.test.tsx:166` is the **modal's** button,
-    not the node's — leave it.
+    not the node's — leave it. The Merge labels ("Wait for All", "Wait for
+    Any", "First Completes") are **done in L9**: the editor now reads "Wait for
+    all", "Wait for any" and "First completes", with the stored strategy values
+    (`all`, `any`, `first`) unchanged. The rest of this list remains open.
 11. **Edges at rest nearly disappear.** `CustomEdge` paints idle edges inline
     as `var(--aw-border)` (`:106`, `:255`): the tint at 11% in dark, 13% in light.
     Inline wins over `.dark .react-flow__edge-path` (`index.css:499-501`, a

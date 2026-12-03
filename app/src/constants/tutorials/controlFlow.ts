@@ -268,9 +268,9 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Bring branches together with a Merge",
           instruction:
-            "Drag a Merge node from Control flow and connect each branch's output into it. On the Strategy tab, choose one of Wait for All, Wait for Any, First Completes or Conditional.",
+            "Drag a Merge node from Control flow and connect each branch's output into it. On the Strategy tab, choose one of Wait for all, Wait for any, First completes or Conditional.",
           detail:
-            "Wait for All needs every branch; Wait for Any continues after the first successful branch; First Completes uses the first branch result.",
+            "Wait for all needs every branch; Wait for any continues after the first successful branch; First completes uses the first branch result.",
         },
         {
           title: "Configure a conditional merge",
@@ -293,7 +293,7 @@ export const controlFlowChapter: TutorialChapter = {
       example: {
         caption: "Fan out, wait for all, index the results",
         language: "text",
-        code: "[ Start ] -> +-> [ GET /users ]  -+\n              +-> [ GET /orders ] -+-> [ Merge: Wait for All ] -> [ End ]\n\nDownstream:\n  users  = {{prev[0].response.body}}\n  orders = {{prev[1].response.body}}",
+        code: "[ Start ] -> +-> [ GET /users ]  -+\n              +-> [ GET /orders ] -+-> [ Merge: Wait for all ] -> [ End ]\n\nDownstream:\n  users  = {{prev[0].response.body}}\n  orders = {{prev[1].response.body}}",
       },
       expectedResult:
         "Delay paces execution by the configured window, parallel branches overlap on the run timeline, and the merge resumes the single downstream path under the chosen strategy.",
@@ -301,7 +301,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "A merge never continues",
           instruction:
-            "Under Wait for All, one branch has not completed or has failed. Check the run timeline for the branch that stalled.",
+            "Under Wait for all, one branch has not completed or has failed. Check the run timeline for the branch that stalled.",
         },
         {
           title: "prev.* after a merge is empty",

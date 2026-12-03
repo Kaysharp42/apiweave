@@ -88,9 +88,9 @@ const MONACO_WELL_ERROR_CLASS = "ring-1 ring-status-error";
 
 const AUTH_OPTIONS: SelectOption[] = [
   { label: "None", value: "none" },
-  { label: "Bearer Token", value: "bearer" },
-  { label: "Basic Auth", value: "basic" },
-  { label: "API Key", value: "apiKey" },
+  { label: "Bearer token", value: "bearer" },
+  { label: "Basic auth", value: "basic" },
+  { label: "API key", value: "apiKey" },
   { label: "OAuth 2.0", value: "oauth2" },
   { label: "AWS Signature V4", value: "awsSigV4" },
   { label: "Digest", value: "digest" },

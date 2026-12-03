@@ -29,6 +29,32 @@ export function rowSurface(isActive: boolean, isMenuOpen: boolean): string {
   return "border-transparent hover:bg-surface-hover has-[:focus-visible]:bg-surface-hover";
 }
 
+/**
+ * The row's keyboard focus ring. It is drawn on the plate rather than on the
+ * row's button because the action strip is an absolutely positioned child of
+ * the plate, painted after the button: a ring on the button's box is covered
+ * by the strip at the right end. An outline on the plate is painted above its
+ * own children, so the full ring stays visible on all four sides, with the
+ * strip still blending into the plate underneath it. The `>` keeps a focused
+ * action button from also ringing the whole row.
+ *
+ * The ring is inset into the plate's edge, as `ListRow`'s is: rows sit 2px
+ * apart, and a project's nested list clips its overflow, so a ring outside the
+ * plate would lie over the neighbouring row and lose its right and top edges
+ * under a project.
+ */
+export const ROW_FOCUS_RING =
+  "has-[>button:focus-visible]:outline-2 has-[>button:focus-visible]:outline-(--aw-primary) has-[>button:focus-visible]:-outline-offset-2";
+
+/**
+ * The row button's own focus style: no outline, because the plate draws the
+ * ring. Without it the browser's default ring comes back on the button, under
+ * the strip. The scroll margin covers the plate's padding and border, so
+ * tabbing to a row at the list's edge scrolls the whole plate, ring included,
+ * into view rather than only the button inside it.
+ */
+export const ROW_BUTTON_FOCUS = "focus-visible:outline-none scroll-my-2.5";
+
 /** The row's icon: primary on the selected row, muted on every other. */
 export function rowIconColor(isActive: boolean): string {
   return isActive ? "text-primary" : "text-text-muted";

@@ -31,7 +31,7 @@ describe("MergeConfigPanel names its controls", () => {
     render(<Harness activeTab="strategy" />);
     const strategy = screen.getByRole("group", { name: "Strategy" });
     expect(
-      within(strategy).getByRole("button", { name: "Wait for All" }),
+      within(strategy).getByRole("button", { name: "Wait for all" }),
     ).toBeInTheDocument();
     expect(
       within(strategy).getByRole("button", { name: "Conditional" }),
@@ -41,7 +41,7 @@ describe("MergeConfigPanel names its controls", () => {
   test("the selected strategy's description shows under the control", async () => {
     render(<Harness activeTab="strategy" />);
     expect(screen.getByText("Continue only if conditions match")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "Wait for Any" }));
+    await userEvent.click(screen.getByRole("button", { name: "Wait for any" }));
     expect(
       screen.getByText("Continue after first successful branch"),
     ).toBeVisible();

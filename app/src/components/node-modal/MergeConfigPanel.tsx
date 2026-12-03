@@ -50,10 +50,10 @@ const FilterCardIcon = createCardIcon(Filter);
 const InfoCardIcon = createCardIcon(Info);
 
 const STRATEGY_TIPS: Record<NodeModalMergeStrategy, string> = {
-  all: "Tip: Use Wait for All when downstream nodes need every branch result.",
-  any: "Tip: Use Wait for Any for fastest-success fallback flows.",
+  all: "Tip: Use Wait for all when downstream nodes need every branch result.",
+  any: "Tip: Use Wait for any for fastest-success fallback flows.",
   first:
-    "Tip: First Completes is useful when branch order is less important than response speed.",
+    "Tip: First completes is useful when branch order is less important than response speed.",
   conditional:
     "Tip: Conditional merge evaluates branch fields before allowing the workflow to continue.",
 };
@@ -66,19 +66,19 @@ const STRATEGY_OPTIONS: Array<{
 }> = [
   {
     key: "all",
-    title: "Wait for All",
+    title: "Wait for all",
     description: "All branches must complete before continuing",
     icon: Clock,
   },
   {
     key: "any",
-    title: "Wait for Any",
+    title: "Wait for any",
     description: "Continue after first successful branch",
     icon: Sparkles,
   },
   {
     key: "first",
-    title: "First Completes",
+    title: "First completes",
     description: "Use the first branch result",
     icon: ArrowRight,
   },

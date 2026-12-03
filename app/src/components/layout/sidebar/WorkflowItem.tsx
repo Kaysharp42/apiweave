@@ -5,7 +5,12 @@ import { SidebarRowActions } from "./SidebarRowActions";
 import { WorkflowItemBadges } from "./WorkflowItemBadges";
 import { useContextMenu } from "../../../hooks/useContextMenu";
 import { contextMenuKeyPoint, workflowRowMenuItems } from "./rowContextMenus";
-import { rowIconColor, rowSurface } from "./rowStyles";
+import {
+  ROW_BUTTON_FOCUS,
+  ROW_FOCUS_RING,
+  rowIconColor,
+  rowSurface,
+} from "./rowStyles";
 import { workflowRowLabels } from "../../../utils/workflowRowLabels";
 import type { WorkflowItemProps } from "../../../types";
 
@@ -54,6 +59,7 @@ export function WorkflowItem({
         className={[
           "group relative flex w-full items-start gap-2 rounded-(--aw-radius-md) border px-2 py-1.5 text-xs transition-colors duration-150 motion-reduce:transition-none",
           rowSurface(isActive, contextMenu.isOpen),
+          ROW_FOCUS_RING,
         ].join(" ")}
       >
         <button
@@ -63,8 +69,8 @@ export function WorkflowItem({
           onKeyDown={handleKeyDown}
           className={[
             "flex min-w-0 flex-1 items-start gap-2 text-left",
-            "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2",
             "cursor-pointer rounded-(--aw-radius-md)",
+            ROW_BUTTON_FOCUS,
           ].join(" ")}
         >
           <FileText

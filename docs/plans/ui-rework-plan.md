@@ -549,6 +549,21 @@ Open follow-ups after Phase 4:
       changed for it.
 - [ ] **L8: the node editor names the kind three times** — the title badge, the
       "Type:" badge and the header text. Design item for round (d).
+- [x] **L9: sentence-case labels in the node editor.** The HTTP auth picker
+      reads "Bearer token", "Basic auth" and "API key" (the stored values
+      `bearer`, `basic` and `apiKey` are unchanged), and the Merge strategy control reads "Wait for
+      all", "Wait for any" and "First completes" (`all`, `any`, `first`
+      unchanged). Tutorials, e2e and the tutorials' forbidden list moved with
+      them, and the Phase 5 brief now marks its Merge copy item done. L9.
+- [x] **L9: the sidebar action strip covered the row's focus ring.** The ring
+      moved from the row button to the row's plate (`ROW_FOCUS_RING`), which
+      paints above the strip. It is inset into the plate's edge, as `ListRow`'s
+      is, so the nested list under a project does not clip it and it does not
+      lie over the next row. The button drops its own outline, or the
+      browser's default ring returns under the strip, and its scroll margin
+      brings the whole plate into view when a row at the list's edge is
+      tabbed to. All four edges show in every theme and state. Pinned in
+      `e2e/sidebar-row-actions.spec.ts`. L9.
 - [ ] **Revisit later (owner, brief §10.3):** an "Appearance" settings
       section (theme out of Canvas, which renames a route), a theme gallery, a
       docked run inspector, and whether the right panel's Settings tab should

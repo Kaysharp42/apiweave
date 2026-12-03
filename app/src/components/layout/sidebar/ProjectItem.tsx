@@ -20,7 +20,12 @@ import { SidebarRowActions } from "./SidebarRowActions";
 import { WorkflowItem } from "./WorkflowItem";
 import { useContextMenu } from "../../../hooks/useContextMenu";
 import { contextMenuKeyPoint, projectRowMenuItems } from "./rowContextMenus";
-import { rowIconColor, rowSurface } from "./rowStyles";
+import {
+  ROW_BUTTON_FOCUS,
+  ROW_FOCUS_RING,
+  rowIconColor,
+  rowSurface,
+} from "./rowStyles";
 import { getSidebarItemLabel } from "../../../utils/sidebarItemLabel";
 import type { ProjectItemProps } from "../../../types";
 import type { Project } from "../../../types/Project";
@@ -73,14 +78,15 @@ export function ProjectItem({
         className={[
           "group relative flex items-center gap-2 rounded-(--aw-radius-md) border px-2.5 py-2 transition-colors duration-150 motion-reduce:transition-none",
           rowSurface(false, contextMenu.isOpen),
+          ROW_FOCUS_RING,
         ].join(" ")}
       >
         <button
           type="button"
           className={[
             "flex min-w-0 flex-1 items-center gap-2 text-left",
-            "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2",
             "cursor-pointer rounded-(--aw-radius-md)",
+            ROW_BUTTON_FOCUS,
           ].join(" ")}
           onClick={() => onToggle(projectId)}
           onKeyDown={handleRowKeyDown}

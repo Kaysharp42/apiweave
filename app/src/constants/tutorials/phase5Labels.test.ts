@@ -79,3 +79,22 @@ describe("L7 node kind names in the tutorials", () => {
     expect(lessonCopy("canvas")).toContain("Layout (Frame)");
   });
 });
+
+/**
+ * L9: the node editor's own labels are sentence case too. A lesson that names
+ * an auth type or a merge strategy must name it as the picker shows it.
+ */
+describe("L9 sentence-case node labels in the tutorials", () => {
+  const allCopy = JSON.stringify(TUTORIAL_LESSONS);
+
+  it.each([
+    "Bearer Token",
+    "Basic Auth",
+    "API Key",
+    "Wait for All",
+    "Wait for Any",
+    "First Completes",
+  ])("no lesson says %s", (label) => {
+    expect(allCopy).not.toContain(label);
+  });
+});

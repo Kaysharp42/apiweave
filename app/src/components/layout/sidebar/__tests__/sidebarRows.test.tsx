@@ -194,6 +194,11 @@ describe("sidebar selected row", () => {
     expect(row).toHaveClass("has-[:focus-visible]:bg-surface-hover");
     expect(row).not.toHaveClass("focus-within:bg-surface-hover");
     expect(row).not.toHaveClass("hover:border-border");
+    // The ring belongs to the plate: a ring on the button would be covered by
+    // the action strip at the row's right end.
+    expect(row).toHaveClass("has-[>button:focus-visible]:outline-2");
+    expect(trigger).not.toHaveClass("focus-visible:outline-2");
+    expect(trigger).toHaveClass("focus-visible:outline-none");
     expect(trigger.querySelector("svg")).toHaveClass("text-text-muted");
   });
 
@@ -213,6 +218,10 @@ describe("sidebar selected row", () => {
     expect(row).toHaveClass("hover:bg-surface-hover");
     expect(row).toHaveClass("has-[:focus-visible]:bg-surface-hover");
     expect(row).not.toHaveClass("focus-within:bg-surface-hover");
+    // Same ring placement as a workflow row.
+    expect(row).toHaveClass("has-[>button:focus-visible]:outline-2");
+    expect(trigger).not.toHaveClass("focus-visible:outline-2");
+    expect(trigger).toHaveClass("focus-visible:outline-none");
   });
 });
 
