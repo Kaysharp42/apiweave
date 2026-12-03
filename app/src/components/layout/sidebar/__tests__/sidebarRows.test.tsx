@@ -56,7 +56,6 @@ const LOOSE_WORKFLOW: Workflow = {
 
 const LABELS: WorkflowRowLabels = {
   name: "Place order",
-  collection: "Checkout",
   environment: null,
 };
 
@@ -66,7 +65,6 @@ function renderProjectItem(workflows: Workflow[] = []): void {
       project={PROJECT}
       isExpanded
       workflows={workflows}
-      projects={[PROJECT]}
       environments={[]}
       selectedWorkflowId={null}
       onToggle={noop}
@@ -91,7 +89,6 @@ function renderWorkflowItem(isActive = false): void {
     <WorkflowItem
       workflow={WORKFLOW}
       isActive={isActive}
-      collections={[PROJECT]}
       environments={[]}
       onWorkflowClick={noop}
       onExportWorkflow={noop}
@@ -357,14 +354,6 @@ describe("project item empty state", () => {
 describe("WorkflowItemBadges", () => {
   beforeEach(() => {
     localStorage.clear();
-  });
-
-  it("renders project metadata in a neutral badge", () => {
-    render(<WorkflowItemBadges nodeCount={3} labels={LABELS} />);
-
-    const projectBadge = screen.getByTitle("Checkout");
-    expect(projectBadge).toHaveClass("text-text-secondary");
-    expect(projectBadge).not.toHaveClass("text-status-info");
   });
 
   it("keeps the metadata on one non-wrapping line", () => {

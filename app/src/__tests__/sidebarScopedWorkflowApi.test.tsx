@@ -158,7 +158,6 @@ function scopeContext(
 function resetStores(): void {
   useSidebarStore.setState({
     workflows: [],
-    collections: [],
     projects: [],
     isRefreshing: false,
     searchQuery: "",

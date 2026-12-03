@@ -28,13 +28,11 @@ import {
 } from "./rowStyles";
 import { getSidebarItemLabel } from "../../../utils/sidebarItemLabel";
 import type { ProjectItemProps } from "../../../types";
-import type { Project } from "../../../types/Project";
 
 export function ProjectItem({
   project,
   isExpanded,
   workflows,
-  projects,
   environments,
   selectedWorkflowId,
   onToggle,
@@ -168,13 +166,6 @@ export function ProjectItem({
               key={workflow.workflowId}
               workflow={workflow}
               isActive={selectedWorkflowId === workflow.workflowId}
-              hideProject
-              collections={
-                projects.map((p) => ({
-                  collectionId: p.collectionId,
-                  name: p.name,
-                })) as Project[]
-              }
               environments={environments}
               onWorkflowClick={onWorkflowClick}
               onExportWorkflow={onExportWorkflow}

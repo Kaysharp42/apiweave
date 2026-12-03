@@ -84,7 +84,6 @@ export function Sidebar({
   const workflows = useSidebarStore((s) => s.workflows);
   const allWorkflows = useSidebarStore((s) => s.allWorkflows);
   const projects = useSidebarStore((s) => s.projects);
-  const collections = useSidebarStore((s) => s.collections);
   const environments = useEnvironmentStore((s) => s.environments);
   const isRefreshing = useSidebarStore((s) => s.isRefreshing);
   const searchQuery = useSidebarStore((s) => s.searchQuery);
@@ -428,7 +427,6 @@ export function Sidebar({
             >
               <WorkflowList
                 workflows={filteredWorkflows}
-                collections={collections}
                 environments={environments}
                 selectedWorkflowId={selectedWorkflowId}
                 isRefreshing={isRefreshing}

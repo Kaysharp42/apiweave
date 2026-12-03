@@ -16,7 +16,7 @@ import type { WorkflowItemProps } from "../../../types";
 
 /**
  * Renders a single workflow item in the sidebar list.
- * Shows workflow name, node count, collection badge, environment badge, an
+ * Shows workflow name, node count, environment badge, an
  * export button visible on hover/focus, and a right-click menu carrying the
  * actions that need a name or a target picked (rename, move) plus the
  * destructive delete, which is deliberately not one click away.
@@ -24,8 +24,6 @@ import type { WorkflowItemProps } from "../../../types";
 export function WorkflowItem({
   workflow,
   isActive,
-  hideProject = false,
-  collections,
   environments,
   onWorkflowClick,
   onExportWorkflow,
@@ -35,7 +33,7 @@ export function WorkflowItem({
   onMoveWorkflowToWorkspace,
 }: WorkflowItemProps) {
   const contextMenu = useContextMenu();
-  const labels = workflowRowLabels(workflow, collections, environments);
+  const labels = workflowRowLabels(workflow, environments);
 
   const handleActivate = () => onWorkflowClick(workflow);
 
@@ -91,7 +89,6 @@ export function WorkflowItem({
             <WorkflowItemBadges
               nodeCount={workflow.nodes?.length ?? 0}
               labels={labels}
-              hideProject={hideProject}
             />
           </div>
         </button>

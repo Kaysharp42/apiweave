@@ -51,7 +51,6 @@ export function ProjectList({
           project={project}
           isExpanded={expandedProjects.has(project.collectionId)}
           workflows={workflows}
-          projects={projects}
           environments={environments}
           selectedWorkflowId={selectedWorkflowId}
           onToggle={onToggleProject}

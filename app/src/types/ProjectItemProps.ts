@@ -6,7 +6,6 @@ export interface ProjectItemProps {
   project: Project;
   isExpanded: boolean;
   workflows: Workflow[];
-  projects: Project[];
   environments: ScopedEnvironment[];
   selectedWorkflowId: string | null;
   onToggle: (projectId: string) => void;

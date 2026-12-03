@@ -4,7 +4,6 @@ import type { Project } from "./Project";
 export interface SidebarState {
   workflows: Workflow[];
   allWorkflows: Workflow[];
-  collections: Project[];
   /** Workspace-scoped projects (fetched from /api/workspaces/{id}/projects). */
   projects: Project[];
   isRefreshing: boolean;
@@ -27,7 +26,6 @@ export interface SidebarState {
   setActiveWorkspaceId: (workspaceId: string | null) => void;
   fetchWorkflows: () => Promise<void>;
   fetchAllWorkflows: () => Promise<void>;
-  fetchCollections: () => Promise<void>;
   fetchProjects: () => Promise<void>;
   refreshAll: (selectedNav: string) => Promise<void>;
   setIsRefreshing: (v: boolean) => void;
