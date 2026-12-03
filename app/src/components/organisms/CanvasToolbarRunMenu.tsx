@@ -27,7 +27,7 @@ export function CanvasToolbarRunMenu({
             intent={isRunning ? "warning" : "default"}
             size="md"
             className={[
-              "rounded-l-none px-2 border-l border-surface-raised/30 dark:border-surface-dark-raised/30",
+              "rounded-l-none px-2 border-l border-surface-raised/30",
               isRunning ? "cursor-wait!" : "hover:brightness-110",
             ].join(" ")}
           >

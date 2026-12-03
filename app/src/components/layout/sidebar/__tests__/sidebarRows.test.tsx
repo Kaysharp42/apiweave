@@ -196,7 +196,7 @@ describe("sidebar row menu highlight", () => {
     fireEvent.keyDown(trigger, { key: "ContextMenu" });
 
     expect(trigger.parentElement).toHaveClass("bg-surface-overlay");
-    expect(trigger.parentElement).toHaveClass(
+    expect(trigger.parentElement).not.toHaveClass(
       "dark:bg-surface-dark-overlay",
     );
   });
@@ -208,7 +208,7 @@ describe("sidebar row menu highlight", () => {
     fireEvent.keyDown(trigger, { key: "ContextMenu" });
 
     expect(trigger.parentElement).toHaveClass("bg-surface-overlay");
-    expect(trigger.parentElement).toHaveClass(
+    expect(trigger.parentElement).not.toHaveClass(
       "dark:bg-surface-dark-overlay",
     );
   });

@@ -5,7 +5,7 @@ export function Kbd({ children, className = "" }: KbdProps) {
   return (
     <kbd
       className={[
-        "font-mono text-2xs leading-4 text-text-muted dark:text-text-muted-dark",
+        "font-mono text-2xs leading-4 text-text-muted",
         className,
       ]
         .filter(Boolean)

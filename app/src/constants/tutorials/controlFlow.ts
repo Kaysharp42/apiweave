@@ -480,7 +480,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Import a WSDL",
           instruction:
-            "Open Import to Add Nodes, choose the WSDL tab, and paste or choose a WSDL 1.1 document. Each operation becomes a POST node addressed from its port's soap:address, with an envelope skeleton.",
+            "Open Import to add nodes, choose the WSDL tab, and paste or choose a WSDL 1.1 document. Each operation becomes a POST node addressed from its port's soap:address, with an envelope skeleton.",
         },
         {
           title: "Open a WebSocket",

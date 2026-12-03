@@ -15,7 +15,7 @@ export function CanvasToolbarRunButton({
       size="md"
       onClick={isRunning && onCancel ? onCancel : onRun}
       disabled={isRunning && !onCancel}
-      className="rounded-r-none whitespace-nowrap font-semibold border-r border-surface-raised/30 dark:border-surface-dark-raised/30"
+      className="rounded-r-none whitespace-nowrap font-semibold border-r border-surface-raised/30"
       icon={
         isRunning ? (
           onCancel ? (

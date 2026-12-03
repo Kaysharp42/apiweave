@@ -139,7 +139,7 @@ export function SaveVariablePopover({
           ? { helperText: `Replaces the existing "${trimmedName}".` }
           : {})}
       />
-      <p className="mt-2 truncate font-mono text-2xs text-text-secondary dark:text-text-secondary-dark">
+      <p className="mt-2 truncate font-mono text-2xs text-text-secondary">
         Value {valuePreview}
       </p>
       <div className="mt-3 flex justify-end gap-2">

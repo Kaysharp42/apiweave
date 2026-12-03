@@ -396,7 +396,7 @@ export function WorkspaceProjectPage() {
         onSubmit={handleCreateWorkflowInProject}
         title={`New workflow in ${project.name}`}
         message="Enter a name for the new workflow. It will be automatically assigned to this project."
-        placeholder="My Workflow"
+        placeholder="My workflow"
         submitLabel="Create"
       />
     </PageColumn>

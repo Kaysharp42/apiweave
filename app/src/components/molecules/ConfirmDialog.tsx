@@ -28,18 +28,18 @@ export function ConfirmDialog({
   const intentConfig = {
     error: {
       icon: XCircle,
-      iconBg: "bg-status-error/10 dark:bg-(--aw-status-error)/10",
-      iconText: "text-status-error dark:text-(--aw-status-error)",
+      iconBg: "bg-status-error/10",
+      iconText: "text-status-error",
     },
     warning: {
       icon: AlertTriangle,
-      iconBg: "bg-status-warning/10 dark:bg-(--aw-status-warning)/10",
-      iconText: "text-status-warning dark:text-(--aw-status-warning)",
+      iconBg: "bg-status-warning/10",
+      iconText: "text-status-warning",
     },
     info: {
       icon: Info,
-      iconBg: "bg-status-info/10 dark:bg-(--aw-status-info)/10",
-      iconText: "text-status-info dark:text-(--aw-status-info)",
+      iconBg: "bg-status-info/10",
+      iconText: "text-status-info",
     },
   };
 
@@ -67,18 +67,18 @@ export function ConfirmDialog({
             leaveTo="opacity-0 scale-95"
           >
             <Dialog.Panel className="w-full max-w-md rounded-(--aw-radius-xl) bg-surface-float shadow-float">
-              <div className="flex items-start gap-3 border-b border-border p-5 dark:border-border-dark">
+              <div className="flex items-start gap-3 border-b border-border p-5">
                 <div
                   className={`shrink-0 rounded-full p-1 ${config.iconBg}`}
                 >
                   <IntentIcon className={`w-5 h-5 ${config.iconText}`} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <Dialog.Title className="truncate text-body font-semibold text-text-primary dark:text-text-primary-dark">
+                  <Dialog.Title className="truncate text-body font-semibold text-text-primary">
                     {title}
                   </Dialog.Title>
                   {message && (
-                    <Dialog.Description className="mt-2 text-body text-text-secondary dark:text-text-secondary-dark">
+                    <Dialog.Description className="mt-2 text-body text-text-secondary">
                       {message}
                     </Dialog.Description>
                   )}
@@ -86,7 +86,7 @@ export function ConfirmDialog({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2 border-t border-border px-5 py-3 dark:border-border-dark">
+              <div className="flex justify-end gap-2 border-t border-border px-5 py-3">
                 <Button
                   ref={cancelRef}
                   variant="ghost"

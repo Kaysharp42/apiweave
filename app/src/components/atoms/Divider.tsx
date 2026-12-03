@@ -10,9 +10,9 @@ export function Divider({
     return (
       <div
         className={[
-          "inline-flex h-full min-h-4 w-px items-center justify-center bg-border dark:bg-border-dark",
+          "inline-flex h-full min-h-4 w-px items-center justify-center bg-border",
           text &&
-            "bg-transparent text-xs text-text-muted dark:text-text-muted-dark before:h-full before:w-px before:bg-border dark:before:bg-border-dark after:h-full after:w-px after:bg-border dark:after:bg-border-dark",
+            "bg-transparent text-xs text-text-muted before:h-full before:w-px before:bg-border after:h-full after:w-px after:bg-border",
           className,
         ]
           .filter(Boolean)
@@ -31,8 +31,8 @@ export function Divider({
   return (
     <div
       className={[
-        "flex w-full items-center text-xs text-text-muted dark:text-text-muted-dark",
-        text ? "gap-2" : "h-px bg-border dark:bg-border-dark",
+        "flex w-full items-center text-xs text-text-muted",
+        text ? "gap-2" : "h-px bg-border",
         className,
       ]
         .filter(Boolean)
@@ -41,11 +41,11 @@ export function Divider({
     >
       {text && (
         <>
-          <span className="h-px flex-1 bg-border dark:bg-border-dark" />
+          <span className="h-px flex-1 bg-border" />
           <span className="font-mono text-2xs">
             {text}
           </span>
-          <span className="h-px flex-1 bg-border dark:bg-border-dark" />
+          <span className="h-px flex-1 bg-border" />
         </>
       )}
     </div>

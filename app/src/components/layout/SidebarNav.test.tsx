@@ -241,14 +241,14 @@ describe("SidebarNav active item", () => {
     );
 
     await user.click(
-      screen.getByRole("button", { name: "Collapse Navigation" }),
+      screen.getByRole("button", { name: "Collapse navigation" }),
     );
     expect(onToggleCollapsed).toHaveBeenCalledTimes(1);
     unmount();
 
     renderNav({ collapsed: true, onToggleCollapsed });
     await user.click(
-      screen.getByRole("button", { name: "Expand Navigation" }),
+      screen.getByRole("button", { name: "Expand navigation" }),
     );
     expect(onToggleCollapsed).toHaveBeenCalledTimes(2);
   });

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Fragment } from "react";
 import { Button } from "../atoms/Button";
+import { Kbd } from "../atoms/Kbd";
 import { shortcutKeys } from "../../constants/keyboardShortcuts";
 import type { ShortcutAction, WorkspaceEmptyStateProps } from "../../types";
 
@@ -35,15 +36,15 @@ export function WorkspaceEmptyState({
         src="/apiweave.png"
         alt=""
         aria-hidden="true"
-        className="h-16 w-16 rounded-sm object-cover"
+        className="h-16 w-16 rounded-(--aw-radius-sm) object-cover"
       />
 
       {/* Text */}
       <div className="text-center space-y-2 max-w-sm">
-        <h2 className="font-sans text-title font-semibold text-text-primary dark:text-text-primary-dark">
+        <h2 className="font-sans text-title font-semibold text-text-primary">
           Welcome to APIWeave
         </h2>
-        <p className="text-body text-text-secondary dark:text-text-secondary-dark leading-relaxed">
+        <p className="text-body text-text-secondary leading-relaxed">
           Build visual API test flows, chain requests with variables, and run
           them against the environment you choose.
         </p>
@@ -51,21 +52,21 @@ export function WorkspaceEmptyState({
 
       {recentWorkflows.length > 0 && onOpenWorkflow && (
         <section className="w-full max-w-xs">
-          <h3 className="mb-2 text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
+          <h3 className="mb-2 text-2xs font-semibold text-text-secondary">
             Recent
           </h3>
           <ul
             aria-label="Recent workflows"
-            className="space-y-0.5 rounded-sm border border-border bg-surface-raised p-1 dark:border-border-dark dark:bg-surface-dark-raised"
+            className="space-y-0.5 rounded-(--aw-radius-lg) border border-border bg-surface-raised p-1"
           >
             {recentWorkflows.map((workflow) => (
               <li key={workflow.workflowId}>
                 <button
                   type="button"
                   onClick={() => onOpenWorkflow(workflow)}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-text-primary transition-colors hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay"
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-(--aw-radius-md) px-2 py-1.5 text-left text-xs text-text-primary transition-colors hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none"
                 >
-                  <FileText className="h-3.5 w-3.5 shrink-0 text-text-muted dark:text-text-muted-dark" />
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-text-muted" />
                   <span className="truncate">{workflow.name}</span>
                 </button>
               </li>
@@ -85,7 +86,7 @@ export function WorkspaceEmptyState({
             className="group"
           >
             <Plus className="w-4 h-4" />
-            New Workflow
+            New workflow
             <ArrowRight className="w-3.5 h-3.5 opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 motion-reduce:transition-none" />
           </Button>
         )}
@@ -110,7 +111,7 @@ export function WorkspaceEmptyState({
             onClick={onImport}
             icon={<Upload className="w-4 h-4" />}
           >
-            Import Workflow
+            Import workflow
           </Button>
         )}
 
@@ -122,7 +123,7 @@ export function WorkspaceEmptyState({
             onClick={onOpenCollection}
             icon={<FolderOpen className="w-4 h-4" />}
           >
-            Open Project
+            Open project
           </Button>
         )}
 
@@ -140,7 +141,7 @@ export function WorkspaceEmptyState({
       </div>
 
       {/* Shortcuts */}
-      <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-2xs text-text-secondary dark:text-text-secondary-dark">
+      <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-2xs text-text-secondary">
         {EMPTY_STATE_SHORTCUTS.map(([action, label]) => (
           <span
             key={action}
@@ -149,9 +150,9 @@ export function WorkspaceEmptyState({
             {shortcutKeys(action).map((key, index) => (
               <Fragment key={key}>
                 {index > 0 && <span>+</span>}
-                <kbd className="inline-flex items-center justify-center rounded-xs border border-border bg-surface-overlay px-1.5 py-0.5 font-mono text-2xs text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
+                <Kbd className="inline-flex items-center justify-center rounded-(--aw-radius-sm) border border-border bg-surface-overlay px-1.5 py-0.5 text-text-secondary">
                   {key}
-                </kbd>
+                </Kbd>
               </Fragment>
             ))}
             <span className="ml-0.5">{label}</span>

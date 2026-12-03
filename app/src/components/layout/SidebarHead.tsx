@@ -15,7 +15,7 @@ export function SidebarHead({ collapsed }: SidebarHeadProps) {
     <div
       style={dragStyle}
       className={[
-        "aw-top-row flex shrink-0 select-none items-center border-b border-border dark:border-border-dark",
+        "aw-top-row flex shrink-0 select-none items-center border-b border-border",
         collapsed
           ? "aw-sidebar-head-rail justify-center px-2"
           : "aw-sidebar-head-expanded gap-2.5 px-3",
@@ -26,12 +26,12 @@ export function SidebarHead({ collapsed }: SidebarHeadProps) {
         alt=""
         aria-hidden="true"
         className={[
-          "pointer-events-none h-6 w-6 rounded-xs object-cover",
+          "pointer-events-none h-6 w-6 rounded-(--aw-radius-sm) object-cover",
           collapsed ? "aw-rail-brand" : "",
         ].join(" ")}
       />
       {!collapsed && (
-        <span className="pointer-events-none font-sans text-heading font-extrabold tracking-tight text-text-primary dark:text-text-primary-dark">
+        <span className="pointer-events-none font-sans text-heading font-extrabold tracking-tight text-text-primary">
           APIWeave
         </span>
       )}

@@ -23,7 +23,7 @@ export function TitleBar() {
       // (`NATIVE_CONTROLS_HEIGHT`), and the same right-hand reservation
       // (`aw-drag-row`) so the bar never grows content under those controls.
       style={dragStyle}
-      className="aw-title-bar aw-top-row aw-drag-row flex shrink-0 select-none items-center gap-3 border-b border-border bg-surface-raised pl-4 dark:border-border-dark dark:bg-surface-dark-raised"
+      className="aw-title-bar aw-top-row aw-drag-row flex shrink-0 select-none items-center gap-3 border-b border-border bg-surface-raised pl-4"
     >
       {/* The brand matches the shell's sidebar head, so the error and 404
           screens wear the same chrome as the app instead of a differently
@@ -32,9 +32,9 @@ export function TitleBar() {
       <img
         src="/apiweave.png"
         alt=""
-        className="h-7 w-7 rounded-sm object-cover pointer-events-none"
+        className="h-7 w-7 rounded-(--aw-radius-sm) object-cover pointer-events-none"
       />
-      <span className="font-sans text-heading font-extrabold tracking-tight text-text-primary dark:text-text-primary-dark pointer-events-none">
+      <span className="font-sans text-heading font-extrabold tracking-tight text-text-primary pointer-events-none">
         APIWeave
       </span>
     </div>

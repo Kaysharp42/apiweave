@@ -20,7 +20,8 @@ export interface SidebarChromeState {
   onRevealSection: () => void;
   /**
    * The rail toggle's accessible name. The desktop preference uses the
-   * Collapse/Expand Navigation pair; the compact drawer says "Toggle sidebar".
+   * "Collapse navigation" / "Expand navigation" pair; the compact drawer says
+   * "Toggle sidebar".
    */
   toggleLabel?: string | undefined;
   onDismissOverlay: () => void;

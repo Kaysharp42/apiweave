@@ -44,7 +44,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Drag a preset onto a canvas",
           instruction:
-            "Open Add Nodes and expand Saved Presets. Drag a preset onto the canvas; it creates a normal node carrying the preset's configuration and name.",
+            "Open the Add nodes panel and expand Saved Presets. Drag a preset onto the canvas; it creates a normal node carrying the preset's configuration and name.",
           detail:
             "Presets are ordered by name and labelled with their node type; HTTP presets also show a method badge.",
         },
@@ -79,7 +79,7 @@ export const organizeChapter: TutorialChapter = {
         code: "Preset                SQLite, with your workflows   survives restart   whole workspace\nSwagger-imported group  React state in the window     session only       current window\nCopy/paste a node       sessionStorage                session only       current session",
       },
       expectedResult:
-        "The preset appears immediately under Saved Presets in Add Nodes and drags into any workflow in the workspace.",
+        "The preset appears immediately under Saved Presets in the Add nodes panel and drags into any workflow in the workspace.",
       troubleshooting: [
         {
           title: "The Saved Presets section is missing",
@@ -128,7 +128,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Create a project",
           instruction:
-            "Switch the sidebar to Projects, then click New Project (or Create Project in the empty state). Fill in a name, optional description and a colour tag, then save.",
+            "Switch the sidebar to Projects, then click New project (or Create Project in the empty state). Fill in a name, optional description and a colour tag, then save.",
         },
         {
           title: "Attach workflows from the workflow side",
@@ -147,7 +147,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Reorder the workflows",
           instruction:
-            "Open the Projects dialog (New Project in the Projects section; it lists existing projects too) and click the list icon on the project row to manage workflow order. Drag a row by its grip handle into the new position, then click Save Order to persist.",
+            "Open the Projects dialog (New project in the Projects section; it lists existing projects too) and click the list icon on the project row to manage workflow order. Drag a row by its grip handle into the new position, then click Save order to persist.",
           detail:
             "Order records the sequence the workflows are intended to run in.",
         },
@@ -187,7 +187,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "The order reverted after a drag",
           instruction:
-            "Drag-and-drop updates the list in memory only. Click Save Order to persist it.",
+            "Drag-and-drop updates the list in memory only. Click Save order to persist it.",
         },
         {
           title: "You expected the project to run end to end",
@@ -329,14 +329,14 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Refresh on the canvas",
           instruction:
-            "Open the workflow, select that environment in the toolbar, and click Refresh. The importer fetches the document and adds a group labelled Swagger: <Environment Name> to Add Nodes.",
+            "Open the workflow, select that environment in the toolbar, and click Refresh. The importer fetches the document and adds a group labelled Swagger: <Environment Name> to the Add nodes panel.",
           detail:
             "The group also refreshes automatically when you open a workflow against that environment.",
         },
         {
           title: "Drag a template onto the canvas",
           instruction:
-            "Open Add Nodes, find the Swagger group, and drag a template in. It arrives pre-filled with the method, URL, parameters and body shape from the operation.",
+            "Open the Add nodes panel, find the Swagger group, and drag a template in. It arrives pre-filled with the method, URL, parameters and body shape from the operation.",
           detail:
             "Placeholders like {{env.BASE_URL}} and {{secrets.API_KEY}} work in every field, so the imported request is usable against your selected environment.",
         },
@@ -366,7 +366,7 @@ export const organizeChapter: TutorialChapter = {
         code: "Direct spec URL:         https://api.example.com/v3/api-docs\nDirect spec URL:         https://api.example.com/swagger/v1/swagger.json\nSwagger UI landing URL:  https://api.example.com/swagger-ui/index.html",
       },
       expectedResult:
-        "The Add Nodes panel gains a Swagger group full of ready-to-drag request templates, and nodes that drifted from the spec are flagged with a Check the API warning sign.",
+        "The Add nodes panel gains a Swagger group full of ready-to-drag request templates, and nodes that drifted from the spec are flagged with a Check the API warning sign.",
       troubleshooting: [
         {
           title: "Refresh reports Select an environment before refreshing Swagger",
@@ -436,7 +436,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Add to nodes",
           instruction:
-            "Click Add to Nodes. The parsed requests are saved into a group in the Add Nodes palette; open Add Nodes and drag the ones you want onto the canvas, where they behave like any other HTTP Request node.",
+            "Click Add to Nodes. The parsed requests are saved into a group in the Add nodes panel; open it and drag the ones you want onto the canvas, where they behave like any other HTTP Request node.",
         },
         {
           title: "Scrub captured credentials",
@@ -452,7 +452,7 @@ export const organizeChapter: TutorialChapter = {
         code: "curl --request POST https://api.example.com/login \\\n  --header 'Content-Type: application/json' \\\n  --data '{\"user\":\"demo\",\"pass\":\"{{secrets.DEMO_PASS}}\"}'",
       },
       expectedResult:
-        "The pasted requests appear as a group in the Add Nodes palette, ready to drag onto the canvas and connect.",
+        "The pasted requests appear as a group in the Add nodes panel, ready to drag onto the canvas and connect.",
       troubleshooting: [
         {
           title: "The paste produces no requests",

@@ -2046,7 +2046,7 @@ function WorkflowCanvas({
       // an inline `visibility: visible` on every measured node, which beats an
       // inherited `hidden`. Children only, so the surface itself is painted
       // from the first frame. See `isOpeningViewApplied`.
-      className={`w-full h-full min-h-0 relative overflow-hidden bg-surface-sunken text-text-primary dark:text-text-primary-dark transition-colors duration-300 ${isOpeningViewApplied ? "" : "*:opacity-0 *:pointer-events-none"}`}
+      className={`w-full h-full min-h-0 relative overflow-hidden bg-surface-sunken text-text-primary transition-colors duration-300 ${isOpeningViewApplied ? "" : "*:opacity-0 *:pointer-events-none"}`}
       aria-label="Workflow canvas"
       aria-busy={!isOpeningViewApplied}
       onMouseDownCapture={closeNodeMenuOnCanvasPress}

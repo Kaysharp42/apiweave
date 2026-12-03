@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { IconButton } from "./IconButton";
+import { Kbd } from "./Kbd";
 import type { CanvasTipProps } from "../../types/CanvasTipProps";
 
 /** A single, non-blocking canvas hint. */
@@ -9,13 +10,13 @@ export function CanvasTip({ tip, shortcut, onDismiss }: CanvasTipProps) {
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-auto flex items-center gap-2 rounded-xs border border-border bg-surface-raised px-2 py-1.5 text-xs text-text-secondary shadow-node dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-secondary-dark"
+        className="pointer-events-auto flex items-center gap-2 rounded-(--aw-radius-lg) border border-border bg-surface-raised px-2 py-1.5 text-xs text-text-secondary shadow-node"
       >
         <span>{tip.text}</span>
         {shortcut && (
-          <kbd className="rounded-xs border border-border bg-surface px-1 py-0.5 font-mono text-2xs text-text-primary dark:border-border-dark dark:bg-surface-dark dark:text-text-primary-dark">
+          <Kbd className="rounded-(--aw-radius-sm) border border-border bg-surface px-1 py-0.5 text-text-primary">
             {shortcut}
-          </kbd>
+          </Kbd>
         )}
         <IconButton
           size="xs"

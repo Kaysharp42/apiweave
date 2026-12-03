@@ -659,27 +659,27 @@ describe("WorkspaceEmptyState", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("invokes onNewWorkflow when the New Workflow button is clicked", async () => {
+  it("invokes onNewWorkflow when the New workflow button is clicked", async () => {
     const onNewWorkflow = vi.fn();
     const user = userEvent.setup();
     render(<WorkspaceEmptyState onNewWorkflow={onNewWorkflow} />);
-    await user.click(screen.getByRole("button", { name: /New Workflow/i }));
+    await user.click(screen.getByRole("button", { name: /New workflow/i }));
     expect(onNewWorkflow).toHaveBeenCalledTimes(1);
   });
 
-  it("invokes onImport when the Import Workflow button is clicked", async () => {
+  it("invokes onImport when the Import workflow button is clicked", async () => {
     const onImport = vi.fn();
     const user = userEvent.setup();
     render(<WorkspaceEmptyState onImport={onImport} />);
-    await user.click(screen.getByRole("button", { name: /Import Workflow/i }));
+    await user.click(screen.getByRole("button", { name: /Import workflow/i }));
     expect(onImport).toHaveBeenCalledTimes(1);
   });
 
-  it("invokes onOpenCollection when the Open Project button is clicked", async () => {
+  it("invokes onOpenCollection when the Open project button is clicked", async () => {
     const onOpenCollection = vi.fn();
     const user = userEvent.setup();
     render(<WorkspaceEmptyState onOpenCollection={onOpenCollection} />);
-    await user.click(screen.getByRole("button", { name: /Open Project/i }));
+    await user.click(screen.getByRole("button", { name: /Open project/i }));
     expect(onOpenCollection).toHaveBeenCalledTimes(1);
   });
 
@@ -694,10 +694,10 @@ describe("WorkspaceEmptyState", () => {
   it("hides buttons whose handler is not provided", () => {
     render(<WorkspaceEmptyState onNewWorkflow={() => {}} />);
     expect(
-      screen.queryByRole("button", { name: /Import Workflow/i }),
+      screen.queryByRole("button", { name: /Import workflow/i }),
     ).toBeNull();
     expect(
-      screen.queryByRole("button", { name: /Open Project/i }),
+      screen.queryByRole("button", { name: /Open project/i }),
     ).toBeNull();
     expect(
       screen.queryByRole("button", { name: /Open from git/i }),

@@ -7,7 +7,7 @@ export function HorizontalDivider({
   return (
     <hr
       className={[
-        "h-px w-full border-0 bg-border dark:bg-border-dark",
+        "h-px w-full border-0 bg-border",
         className,
       ]
         .filter(Boolean)

@@ -1,5 +1,7 @@
 import { useMemo, useState, type DragEvent } from "react";
 import { Search, X } from "lucide-react";
+import { IconButton } from "../atoms/IconButton";
+import { Input } from "../atoms/Input";
 import { toast } from "sonner";
 import useNodePresetStore from "../../stores/NodePresetStore";
 import {
@@ -80,16 +82,16 @@ export function NodePalette({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-b border-border p-3 dark:border-border-dark">
-        <h3 className="mb-2 text-body font-semibold tracking-[-0.01em] text-text-primary dark:text-text-primary-dark">
-          Add Nodes
-          <span className="ml-1 text-xs font-normal text-text-secondary dark:text-text-secondary-dark">
+      <div className="border-b border-border p-3">
+        <h3 className="mb-2 text-body font-semibold tracking-[-0.01em] text-text-primary">
+          Add nodes
+          <span className="ml-1 text-xs font-normal text-text-secondary">
             — click or drag
           </span>
         </h3>
         <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted dark:text-text-muted-dark" />
-          <input
+          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-text-muted" />
+          <Input
             type="text"
             autoFocus={autoFocusFilter}
             value={searchQuery}
@@ -103,11 +105,12 @@ export function NodePalette({
               }
             }}
             placeholder="Filter nodes…"
-            className="w-full rounded-xs border border-border bg-surface py-1.5 pl-8 pr-8 text-body text-text-primary placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark dark:text-text-primary-dark dark:placeholder:text-text-muted-dark"
+            className="pl-8 pr-8"
           />
           {searchQuery && (
-            <button
-              type="button"
+            <IconButton
+              size="xs"
+              tooltip="Clear node filter"
               onClick={() =>
                 setSearchQuery((currentValue) =>
                   getNextNodeFilterValue({
@@ -116,18 +119,16 @@ export function NodePalette({
                   }),
                 )
               }
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-xs p-0.5 text-text-muted transition-colors hover:bg-surface-overlay hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) dark:text-text-muted-dark dark:hover:bg-surface-dark-overlay dark:hover:text-text-primary-dark"
-              aria-label="Clear node filter"
-              title="Clear filter"
+              className="absolute right-2 top-1/2 -translate-y-1/2"
             >
               <X className="h-3.5 w-3.5" />
-            </button>
+            </IconButton>
           )}
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {filteredSections.length === 0 ? (
-          <div className="p-4 text-center text-body text-text-secondary dark:text-text-secondary-dark">
+          <div className="p-4 text-center text-body text-text-secondary">
             No nodes match &quot;{searchQuery}&quot;
           </div>
         ) : (

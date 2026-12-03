@@ -52,7 +52,7 @@ export function WorkflowItem({
       <div
         onContextMenu={contextMenu.openAt}
         className={[
-          "group relative flex w-full items-start gap-2 rounded-sm border px-2 py-1.5 text-xs transition-colors duration-150 motion-reduce:transition-none",
+          "group relative flex w-full items-start gap-2 rounded-(--aw-radius-md) border px-2 py-1.5 text-xs transition-colors duration-150 motion-reduce:transition-none",
           rowSurface(isActive, contextMenu.isOpen),
         ].join(" ")}
       >
@@ -64,7 +64,7 @@ export function WorkflowItem({
           className={[
             "flex min-w-0 flex-1 items-start gap-2 text-left",
             "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2",
-            "cursor-pointer rounded-sm",
+            "cursor-pointer rounded-(--aw-radius-md)",
           ].join(" ")}
         >
           <FileText

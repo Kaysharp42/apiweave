@@ -18,7 +18,7 @@ export function NodeStepMenu({ id, direction, steps, activeIndex, onHover, onPic
         isNext ? "right-0" : "left-0",
       ].join(" ")}
     >
-      <p className="px-3 pb-1 pt-1.5 font-mono text-2xs font-semibold text-text-muted dark:text-text-muted-dark">
+      <p className="px-3 pb-1 pt-1.5 font-mono text-2xs font-semibold text-text-muted">
         {isNext ? "Next step" : "Previous step"}
       </p>
       {steps.map((step, index) => (

@@ -1,4 +1,4 @@
-import { Tooltip } from "../../atoms/Tooltip";
+import { IconButton } from "../../atoms/IconButton";
 import type { SidebarActionProps } from "../../../types";
 
 /**
@@ -12,28 +12,15 @@ export function SidebarAction({
   destructive = false,
   className = "",
 }: SidebarActionProps) {
-  const baseClasses = [
-    "inline-flex items-center justify-center rounded-sm p-2 transition-colors duration-150 motion-reduce:transition-none",
-    "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-    "cursor-pointer",
-  ].join(" ");
-
-  const variantClasses = destructive
-    ? "text-status-error hover:bg-status-error/10"
-    : "text-text-secondary dark:text-text-secondary-dark hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay hover:text-text-primary dark:hover:text-text-primary-dark";
-
   return (
-    <Tooltip content={label}>
-      <button
-        type="button"
-        onClick={onClick}
-        className={[baseClasses, variantClasses, className]
-          .filter(Boolean)
-          .join(" ")}
-        aria-label={label}
-      >
-        <Icon className="w-3.5 h-3.5" />
-      </button>
-    </Tooltip>
+    <IconButton
+      size="sm"
+      variant={destructive ? "error" : "ghost"}
+      tooltip={label}
+      onClick={onClick}
+      className={className}
+    >
+      <Icon className="w-3.5 h-3.5" />
+    </IconButton>
   );
 }

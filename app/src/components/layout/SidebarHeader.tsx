@@ -142,7 +142,7 @@ export function SidebarHeader({
       action: () => dispatch({ type: "open-workflow-import-export" }),
     },
     {
-      label: "HAR File",
+      label: "HAR file",
       icon: Upload,
       action: () => dispatch({ type: "open-har-import" }),
     },
@@ -166,7 +166,7 @@ export function SidebarHeader({
         dispatch({ type: "open-collection-import", mode: "import-collection" }),
     },
     {
-      label: "HAR File",
+      label: "HAR file",
       icon: Upload,
       action: () =>
         dispatch({ type: "open-collection-import", mode: "import-har" }),
@@ -198,7 +198,7 @@ export function SidebarHeader({
 
   return (
     <>
-      <div className="flex shrink-0 flex-col border-b border-border dark:border-border-dark">
+      <div className="flex shrink-0 flex-col border-b border-border">
         {/* Workspace scope sits above the section it scopes; the section name is
             the panel heading right below it. */}
         <div className="px-2.5 pb-2 pt-2.5">
@@ -206,7 +206,7 @@ export function SidebarHeader({
         </div>
 
         <div className="flex items-center gap-1.5 px-3 pb-1.5 min-w-0">
-          <h2 className="truncate text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
+          <h2 className="truncate text-2xs font-semibold text-text-secondary">
             {getNavLabel()}
           </h2>
           {isRefreshing && (
@@ -225,7 +225,7 @@ export function SidebarHeader({
               className="flex-1"
             >
               <span>
-                {selectedNav === "projects" ? "New Project" : "New Workflow"}
+                {selectedNav === "projects" ? "New project" : "New workflow"}
               </span>
             </Button>
 
@@ -252,13 +252,13 @@ export function SidebarHeader({
                       type="button"
                       onClick={action}
                       className={[
-                        "flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-left text-xs",
-                        "text-text-primary dark:text-text-primary-dark",
+                        "flex w-full items-center gap-2 rounded-(--aw-radius-md) px-2.5 py-1.5 text-left text-xs",
+                        "text-text-primary",
                         "data-focus:bg-surface-hover",
                         "cursor-pointer transition-colors motion-reduce:transition-none",
                       ].join(" ")}
                     >
-                      <Icon className="w-3.5 h-3.5 shrink-0 text-text-muted dark:text-text-muted-dark" />
+                      <Icon className="w-3.5 h-3.5 shrink-0 text-text-muted" />
                       {label}
                     </button>
                   </MenuItem>

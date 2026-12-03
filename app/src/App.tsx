@@ -10,6 +10,7 @@ import { NotFoundPage } from "./pages/NotFoundPage";
 import { PaletteProvider } from "./contexts/PaletteContext";
 import { WorkspaceProvider } from "./contexts/WorkspaceContext";
 import { Toast } from "./components/atoms/Toast";
+import { Spinner } from "./components/atoms/Spinner";
 import MainLayout from "./components/layout/MainLayout";
 import useNavigationStore from "./stores/NavigationStore";
 import useWindowChromeStore from "./stores/WindowChromeStore";
@@ -126,10 +127,10 @@ function DefaultWorkspaceRedirect() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-(--aw-surface) p-6">
         <div className="max-w-md text-center">
-          <h1 className="text-title font-semibold text-text-primary dark:text-text-primary-dark">
+          <h1 className="text-title font-semibold text-text-primary">
             Failed to load workspace
           </h1>
-          <p className="mt-2 text-body text-text-secondary dark:text-text-secondary-dark">
+          <p className="mt-2 text-body text-text-secondary">
             {error}
           </p>
         </div>
@@ -143,7 +144,7 @@ function DefaultWorkspaceRedirect() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-(--aw-surface)">
-      <div className="w-8 h-8 border-4 border-(--aw-primary) border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
+      <Spinner size="lg" />
     </div>
   );
 }
@@ -191,7 +192,7 @@ function AppShellRoutes() {
   useWindowTitle();
 
   return (
-    <div className="relative flex h-screen flex-col bg-surface font-sans text-text-primary dark:bg-surface-dark dark:text-text-primary-dark">
+    <div className="relative flex h-screen flex-col bg-surface font-sans text-text-primary">
       <MainLayout>
         <Outlet />
       </MainLayout>

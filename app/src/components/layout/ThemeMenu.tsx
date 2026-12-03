@@ -92,7 +92,7 @@ export function ThemeMenu() {
                 if (event.key === " ") close();
               }}
             >
-              <RadioGroupLabel className="px-2.5 py-1.5 text-2xs font-semibold text-text-secondary dark:text-text-secondary-dark">
+              <RadioGroupLabel className="px-2.5 py-1.5 text-2xs font-semibold text-text-secondary">
                 Theme
               </RadioGroupLabel>
               {THEME_ORDER.map((preference, index) => (

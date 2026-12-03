@@ -18,7 +18,7 @@ export function NodeStepMenuItem({ step, index, active, onHover, onPick }: NodeS
       onClick={() => onPick(step)}
       onMouseEnter={() => onHover(index)}
       className={[
-        "flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-body text-text-primary dark:text-text-primary-dark",
+        "flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-body text-text-primary",
         active ? "bg-surface-hover" : "",
       ].join(" ")}
     >
@@ -28,18 +28,18 @@ export function NodeStepMenuItem({ step, index, active, onHover, onPick }: NodeS
           {step.handle}
         </Badge>
       )}
-      <Icon className="h-3.5 w-3.5 shrink-0 text-text-muted dark:text-text-muted-dark" aria-hidden="true" />
+      <Icon className="h-3.5 w-3.5 shrink-0 text-text-muted" aria-hidden="true" />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate">{step.label}</span>
         {step.detail && (
-          <span className="truncate font-mono text-2xs text-text-muted dark:text-text-muted-dark">
+          <span className="truncate font-mono text-2xs text-text-muted">
             {step.detail}
           </span>
         )}
       </span>
       {step.ranLastRun && (
-        <span className="flex shrink-0 items-center gap-1 font-mono text-2xs text-text-muted dark:text-text-muted-dark">
-          <span className="h-1.5 w-1.5 rounded-full bg-status-success dark:bg-(--aw-status-success)" aria-hidden="true" />
+        <span className="flex shrink-0 items-center gap-1 font-mono text-2xs text-text-muted">
+          <span className="h-1.5 w-1.5 rounded-full bg-status-success" aria-hidden="true" />
           last run
         </span>
       )}

@@ -154,7 +154,7 @@ describe("TabBar", () => {
 
     fireEvent.contextMenu(screen.getByRole("tab", { name: "Beta" }));
     await user.click(
-      screen.getByRole("menuitem", { name: "Close to the Right" }),
+      screen.getByRole("menuitem", { name: "Close to the right" }),
     );
 
     expect(confirmCloseTabsMock).toHaveBeenCalledWith(["c"]);
@@ -205,15 +205,15 @@ describe("TabBar", () => {
     await screen.findByRole("menu", { name: "Tab actions" });
     const beta = screen.getByRole("tab", { name: "Beta" });
     expect(beta).toHaveClass("bg-surface-overlay");
-    expect(beta).toHaveClass("dark:bg-surface-dark-overlay");
+    expect(beta).not.toHaveClass("dark:bg-surface-dark-overlay");
   });
 
-  it("keeps Close All neutral rather than destructive", async () => {
+  it("keeps Close all neutral rather than destructive", async () => {
     render(<TabBar />);
 
     fireEvent.contextMenu(screen.getByRole("tab", { name: "Alpha" }));
 
-    const closeAll = await screen.findByRole("menuitem", { name: "Close All" });
+    const closeAll = await screen.findByRole("menuitem", { name: "Close all" });
     expect(closeAll).not.toHaveClass("text-status-error");
   });
 

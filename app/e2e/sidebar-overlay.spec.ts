@@ -67,7 +67,7 @@ test.describe("sidebar overlay", () => {
     page,
   }) => {
     await openShell(page, 1280);
-    await page.getByRole("button", { name: "Collapse Navigation" }).click();
+    await page.getByRole("button", { name: "Collapse navigation" }).click();
     await expect(sidebar(page)).toHaveAttribute("data-collapsed", "true");
     await expect(overlay(page)).toHaveCount(0);
 
@@ -154,14 +154,14 @@ test.describe("sidebar overlay", () => {
     await expect(overlay(page)).toHaveCount(1);
   });
 
-  test("a New Workflow prompt inside the overlay closes alone on Escape", async ({
+  test("a New workflow prompt inside the overlay closes alone on Escape", async ({
     page,
   }) => {
     await openShell(page, 800);
     await page.getByRole("button", { name: "Toggle sidebar" }).click();
     await expect(overlay(page)).toHaveCount(1);
 
-    await overlay(page).getByRole("button", { name: "New Workflow" }).click();
+    await overlay(page).getByRole("button", { name: "New workflow" }).click();
     const prompt = page.getByRole("dialog", { name: "New Workflow" });
     // The dialog's own box is the positioning wrapper; its panel is the visible
     // part, so assert on the field rather than on the wrapper's visibility.
@@ -175,7 +175,7 @@ test.describe("sidebar overlay", () => {
     // Focus goes back to the prompt's trigger once its leave transition ends;
     // the overlay's own Escape handler needs focus inside it to hear the key.
     await expect(
-      overlay(page).getByRole("button", { name: "New Workflow" }),
+      overlay(page).getByRole("button", { name: "New workflow" }),
     ).toBeFocused();
 
     await page.keyboard.press("Escape");

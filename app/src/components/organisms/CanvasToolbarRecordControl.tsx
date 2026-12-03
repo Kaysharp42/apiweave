@@ -4,7 +4,7 @@ import { Button } from "../atoms/Button";
 import { Tooltip } from "../atoms/Tooltip";
 import type { CanvasToolbarRecordProps } from "../../types";
 
-const QUIET = "h-8 whitespace-nowrap text-text-secondary dark:text-text-secondary-dark hover:text-text-primary dark:hover:text-text-primary-dark";
+const QUIET = "h-8 whitespace-nowrap text-text-secondary hover:text-text-primary";
 const ICON = "w-4 h-4 shrink-0";
 const SPINNER = <Loader2 className={`${ICON} animate-spin motion-reduce:animate-none`} />;
 

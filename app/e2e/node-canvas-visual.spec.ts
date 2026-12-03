@@ -452,7 +452,7 @@ async function openCanvas(page: Page, fixture: WorkflowFixture): Promise<void> {
   await page.waitForTimeout(900);
 
   // Give the canvas the whole window so the shots frame the graph, not the shell.
-  const collapse = page.getByRole("button", { name: "Collapse Navigation" }).first();
+  const collapse = page.getByRole("button", { name: "Collapse navigation" }).first();
   if (await collapse.count()) await collapse.click().catch(() => undefined);
   await fitView(page);
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findTutorialLesson } from "./curriculum";
+import { TUTORIAL_LESSONS, findTutorialLesson } from "./curriculum";
 
 /** A lesson's copy, flattened: its steps, titles, detail and troubleshooting. */
 function lessonCopy(id: string): string {
@@ -26,5 +26,25 @@ describe("Phase 5 node labels in the tutorials", () => {
     const copy = lessonCopy("http-requests");
     expect(copy).toContain("Path variables");
     expect(copy).not.toContain("Path Variables");
+  });
+});
+
+/**
+ * Phase 4 put the shell's labels in sentence case. A lesson that names a control
+ * must name it as the user reads it, so the old title-case spellings may not
+ * come back.
+ */
+describe("Phase 4 shell labels in the tutorials", () => {
+  const allCopy = JSON.stringify(TUTORIAL_LESSONS);
+
+  it.each([
+    "New Workflow",
+    "New Project",
+    "Add Nodes",
+    "Keyboard Shortcuts",
+    "Save Order",
+    "HAR File",
+  ])("no lesson says %s", (label) => {
+    expect(allCopy).not.toContain(label);
   });
 });

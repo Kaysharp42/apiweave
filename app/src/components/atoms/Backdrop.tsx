@@ -13,7 +13,7 @@ export function Backdrop() {
   return (
     <DialogBackdrop
       transition
-      className="fixed inset-0 bg-text-primary/40 transition-opacity duration-200 ease-out data-closed:opacity-0 data-leave:duration-150 data-leave:ease-in motion-reduce:transition-none dark:bg-surface-dark/80"
+      className="fixed inset-0 bg-text-primary/40 transition-opacity duration-200 ease-out data-closed:opacity-0 data-leave:duration-150 data-leave:ease-in motion-reduce:transition-none dark:bg-surface/80"
     />
   );
 }

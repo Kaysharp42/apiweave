@@ -112,7 +112,7 @@ export function Workspace({ active = true }: WorkspaceProps) {
   useWorkspaceShortcuts(active, handleNewWorkflow);
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-surface dark:bg-surface-dark">
+    <div className="flex flex-col h-full min-h-0 bg-surface">
       <TabBar />
 
       <div

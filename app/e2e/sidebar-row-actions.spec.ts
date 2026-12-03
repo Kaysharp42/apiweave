@@ -275,7 +275,7 @@ test.describe("sidebar row right-click actions", () => {
     await sidebarRow(page, /Log in/).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Rename…" }).click();
 
-    const input = page.getByRole("textbox", { name: "Rename Workflow" });
+    const input = page.getByRole("textbox", { name: "Rename workflow" });
     await expect(input).toHaveValue("Log in");
 
     await input.fill("Sign in");
@@ -385,7 +385,7 @@ test.describe("sidebar row right-click actions", () => {
     );
 
     await menu.getByRole("menuitem", { name: "Rename…" }).click();
-    const input = page.getByRole("textbox", { name: "Rename Project" });
+    const input = page.getByRole("textbox", { name: "Rename project" });
     await expect(input).toHaveValue("Checkout");
 
     await input.fill("Cart");
@@ -464,7 +464,7 @@ test.describe("sidebar rename of the open workflow", () => {
     // server still has, with that node — adopting it would throw the edit away.
     await sidebarRow(page, /Log in/).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Rename…" }).click();
-    const input = page.getByRole("textbox", { name: "Rename Workflow" });
+    const input = page.getByRole("textbox", { name: "Rename workflow" });
     await input.fill("Log in v2");
     await page.getByRole("button", { name: "Rename" }).click();
 

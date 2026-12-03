@@ -19,7 +19,7 @@ import type { PageRouteFrameProps } from "../../types";
  */
 export function PageRouteFrame({ children }: PageRouteFrameProps) {
   return (
-    <div className="absolute inset-0 z-10 overflow-hidden bg-surface dark:bg-surface-dark">
+    <div className="absolute inset-0 z-10 overflow-hidden bg-surface">
       <AsciiField />
       <div className="relative z-10 h-full">
         <Suspense

@@ -83,8 +83,8 @@ export function SidebarNav({
   const { pending: updatePending } = useUpdateStatus();
 
   const toggleAccessibleLabel = collapsed
-    ? (toggleLabel ?? "Expand Navigation")
-    : "Collapse Navigation";
+    ? (toggleLabel ?? "Expand navigation")
+    : "Collapse navigation";
 
   return (
     <nav aria-label="Main navigation" className="px-2 pt-1">
@@ -100,13 +100,13 @@ export function SidebarNav({
             <button
               type="button"
               className={[
-                "group relative flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-body font-medium",
+                "group relative flex h-9 w-full items-center gap-2.5 rounded-(--aw-radius-md) px-2.5 text-body font-medium",
                 "overflow-hidden transition-[background,box-shadow,color] duration-chrome-fast ease-chrome",
                 "focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-0",
                 collapsed ? "justify-center px-0" : "justify-start",
                 isSelected
-                  ? "bg-surface-raised text-text-primary shadow-lit dark:bg-surface-dark-raised dark:text-text-primary-dark"
-                  : "text-text-secondary hover:bg-surface-hover hover:text-text-primary dark:text-text-secondary-dark dark:hover:text-text-primary-dark",
+                  ? "bg-surface-raised text-text-primary shadow-lit"
+                  : "text-text-secondary hover:bg-surface-hover hover:text-text-primary",
               ].join(" ")}
               onClick={() => {
                 setNavState(id as NavSection);
@@ -132,8 +132,8 @@ export function SidebarNav({
                 className={[
                   "h-4 w-4 shrink-0",
                   isSelected
-                    ? "text-primary dark:text-primary-light"
-                    : "text-text-muted group-hover:text-text-secondary dark:text-text-muted-dark dark:group-hover:text-text-secondary-dark",
+                    ? "text-primary"
+                    : "text-text-muted group-hover:text-text-secondary",
                 ].join(" ")}
                 aria-hidden="true"
               />
@@ -141,7 +141,7 @@ export function SidebarNav({
               {showUpdateDot && (
                 <span
                   className={[
-                    "h-1.5 w-1.5 rounded-full bg-primary dark:bg-primary-light",
+                    "h-1.5 w-1.5 rounded-full bg-primary",
                     collapsed ? "absolute right-1 top-1" : "ml-auto",
                   ].join(" ")}
                   aria-hidden="true"
@@ -169,7 +169,7 @@ export function SidebarNav({
       {/* The collapse control lives below the items rather than in the brand
           row: on macOS the window's traffic lights occupy that row in the rail,
           so the toggle would have nowhere to sit there. */}
-      <div className="mt-1 border-t border-border pt-1 dark:border-border-dark">
+      <div className="mt-1 border-t border-border pt-1">
         <button
           type="button"
           onClick={onToggleCollapsed}
@@ -177,9 +177,9 @@ export function SidebarNav({
           aria-expanded={!collapsed}
           title={toggleAccessibleLabel}
           className={[
-            "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-xs font-medium",
+            "flex h-8 w-full items-center gap-2.5 rounded-(--aw-radius-md) px-2.5 text-xs font-medium",
             "text-text-secondary transition-colors duration-chrome-fast ease-chrome",
-            "hover:bg-surface-hover hover:text-text-primary dark:text-text-secondary-dark dark:hover:text-text-primary-dark",
+            "hover:bg-surface-hover hover:text-text-primary",
             "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-0",
             collapsed ? "justify-center px-0" : "justify-start",
           ].join(" ")}

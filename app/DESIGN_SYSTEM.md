@@ -609,7 +609,7 @@ Elevation is binary: on the page (lit edge) or floating (one shadow). Values are
 | `--aw-radius-xl`  | 14px   | Panels, dialogs                                |
 | `--aw-radius-full`| 9999px | Pills, dots                                    |
 
-Tailwind's `rounded-*` classes are not yet wired to these properties; the primitives phase moves each component onto them explicitly rather than retargeting Tailwind's stock scale under 400 call sites.
+Chrome reads this scale explicitly: `rounded-(--aw-radius-sm|md|lg|xl)`, and `rounded-full` for pills and dots. Tailwind's stock `rounded-xs`…`rounded-xl` are deliberately left at Tailwind's own values rather than retargeted, so a stock radius in chrome is a leftover, not a token. Migrate it by role: chips and keyboard hints → `-sm`, controls and rows → `-md`, cards, menus and popovers → `-lg`, panels and dialogs → `-xl`.
 
 **Node scale** — the canvas only. A separate family, wired to Tailwind, so the chrome scale above never has to move:
 

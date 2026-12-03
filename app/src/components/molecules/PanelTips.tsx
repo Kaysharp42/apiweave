@@ -28,12 +28,12 @@ export function PanelTipsButton({
       aria-label={label}
       title={label}
       className={[
-        "inline-flex shrink-0 items-center gap-1 rounded-xs border px-1.5 py-1 text-2xs font-medium cursor-pointer",
+        "inline-flex shrink-0 items-center gap-1 rounded-(--aw-radius-sm) border px-1.5 py-1 text-2xs font-medium cursor-pointer",
         "transition-colors duration-150 ease-in-out motion-reduce:transition-none",
         "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
         isOpen
-          ? "border-primary bg-primary/10 text-primary dark:border-primary-light dark:bg-primary-light/15 dark:text-primary-light"
-          : "border-border bg-surface text-text-secondary hover:border-primary/40 hover:text-primary dark:border-border-dark dark:bg-surface-dark dark:text-text-secondary-dark dark:hover:border-primary-light/40 dark:hover:text-primary-light",
+          ? "border-primary bg-primary/10 text-primary"
+          : "border-border bg-surface text-text-secondary hover:border-primary/40 hover:text-primary",
         className,
       ]
         .filter(Boolean)
@@ -43,7 +43,7 @@ export function PanelTipsButton({
       <span>Tips</span>
       {hasUnseen && (
         <span
-          className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary dark:bg-primary-light"
+          className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
           aria-hidden="true"
         />
       )}
@@ -83,19 +83,19 @@ export function PanelTipsSheet({
       role="dialog"
       aria-label={title}
       className={[
-        "absolute inset-0 z-20 flex flex-col bg-surface-raised dark:bg-surface-dark-raised",
-        "border-t border-border shadow-lg dark:border-border-dark",
+        "absolute inset-0 z-20 flex flex-col bg-surface-raised",
+        "border-t border-border shadow-lg",
         "transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
         isVisible ? "opacity-100 translate-y-0" : "opacity-0 translate-y-2",
       ].join(" ")}
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-overlay px-3 py-2 dark:border-border-dark dark:bg-surface-dark-overlay">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-surface-overlay px-3 py-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <Lightbulb
-            className="w-3.5 h-3.5 shrink-0 text-primary dark:text-primary-light"
+            className="w-3.5 h-3.5 shrink-0 text-primary"
             aria-hidden="true"
           />
-          <h3 className="min-w-0 truncate text-xs font-semibold text-text-primary dark:text-text-primary-dark">
+          <h3 className="min-w-0 truncate text-xs font-semibold text-text-primary">
             {title}
           </h3>
         </div>
@@ -104,7 +104,7 @@ export function PanelTipsSheet({
         </IconButton>
       </div>
 
-      <div className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3 text-2xs text-text-secondary dark:text-text-secondary-dark">
+      <div className="min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-3 space-y-3 text-2xs text-text-secondary">
         {children}
       </div>
     </div>
@@ -119,7 +119,7 @@ export function PanelTipsSection({
 }: PanelTipsSectionProps) {
   return (
     <section className="min-w-0 space-y-1.5">
-      <div className="flex items-center gap-1.5 text-text-primary dark:text-text-primary-dark">
+      <div className="flex items-center gap-1.5 text-text-primary">
         {Icon && (
           <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         )}
@@ -135,7 +135,7 @@ export function PanelTipsSection({
 /** PanelTipsCode — inline code chip sized for the tips sheet. */
 export function PanelTipsCode({ children }: { children: React.ReactNode }) {
   return (
-    <code className="rounded-sm border border-border bg-surface px-1 py-0.5 font-mono text-2xs break-all text-text-primary dark:border-border-dark dark:bg-surface-dark dark:text-text-primary-dark">
+    <code className="rounded-(--aw-radius-sm) border border-border bg-surface px-1 py-0.5 font-mono text-2xs break-all text-text-primary">
       {children}
     </code>
   );

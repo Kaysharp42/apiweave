@@ -37,21 +37,21 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Create a new workflow",
           instruction:
-            "In the left sidebar, click New Workflow (or press Ctrl+N). In the prompt, type a name such as First workflow and click Create.",
+            "In the left sidebar, click New workflow (or press Ctrl+N). In the prompt, type a name such as First workflow and click Create.",
           detail:
             "The workflow opens in its own tab with Start and End already on the canvas, connected to each other. Start is the entry point every run begins from, and End marks a path complete.",
         },
         {
           title: "Add an HTTP Request node",
           instruction:
-            "Click the plus button at the bottom-right of the canvas to open Add Nodes, then drag GET Request onto the canvas.",
+            "Click the plus button at the bottom-right of the canvas to open the Add nodes panel, then drag GET Request onto the canvas.",
           detail:
             "The palette groups nodes under HTTP Requests, Streaming, Control Flow, Validation, Annotations and Layout.",
         },
         {
           title: "Add an Assertion node",
           instruction:
-            "With Add Nodes still open, drag an Assertion node from Validation onto the canvas. The End node is already there, connected straight to Start.",
+            "With the Add nodes panel still open, drag an Assertion node from Validation onto the canvas. The End node is already there, connected straight to Start.",
           detail:
             "End marks a path as complete. A workflow needs at least one End node, and a new workflow already has one.",
         },
@@ -242,7 +242,7 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Add nodes from the palette",
           instruction:
-            "Click the plus button at the bottom-right to open Add Nodes, then drag a node onto the canvas. You can also click a palette row to add it, or right-click the canvas for the node menu.",
+            "Click the plus button at the bottom-right to open the Add nodes panel, then drag a node onto the canvas. You can also click a palette row to add it, or right-click the canvas for the node menu.",
           detail:
             "Sections include HTTP Requests, Streaming, Control Flow, Validation, Annotations (Note) and Layout (Group Frame), plus Saved Presets and imported groups when present.",
         },
@@ -301,7 +301,7 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Read the shortcut sheet",
           instruction:
-            "Press ? to open Keyboard Shortcuts, grouped into General, Tabs, Panels and Canvas.",
+            "Press ? to open Keyboard shortcuts, grouped into General, Tabs, Panels and Canvas.",
         },
         {
           title: "Tune canvas behaviour",

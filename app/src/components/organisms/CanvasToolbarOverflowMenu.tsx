@@ -87,7 +87,7 @@ export function CanvasToolbarOverflowMenu({
               disabled={!canUngroup}
               onSelect={onUngroup}
             />
-            <MenuSeparator className="h-px bg-border dark:bg-border-dark" />
+            <MenuSeparator className="h-px bg-border" />
           </>
         )}
         <CanvasToolbarMenuItem

@@ -71,7 +71,7 @@ export function ProjectItem({
       <div
         onContextMenu={contextMenu.openAt}
         className={[
-          "group relative flex items-center gap-2 rounded-sm border px-2.5 py-2 transition-colors duration-150 motion-reduce:transition-none",
+          "group relative flex items-center gap-2 rounded-(--aw-radius-md) border px-2.5 py-2 transition-colors duration-150 motion-reduce:transition-none",
           rowSurface(false, contextMenu.isOpen),
         ].join(" ")}
       >
@@ -80,20 +80,20 @@ export function ProjectItem({
           className={[
             "flex min-w-0 flex-1 items-center gap-2 text-left",
             "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2",
-            "cursor-pointer rounded-sm",
+            "cursor-pointer rounded-(--aw-radius-md)",
           ].join(" ")}
           onClick={() => onToggle(projectId)}
           onKeyDown={handleRowKeyDown}
           aria-expanded={isExpanded}
         >
           {isExpanded ? (
-            <ChevronDown className="w-3.5 h-3.5 text-text-muted dark:text-text-muted-dark shrink-0" />
+            <ChevronDown className="w-3.5 h-3.5 text-text-muted shrink-0" />
           ) : (
-            <ChevronRight className="w-3.5 h-3.5 text-text-muted dark:text-text-muted-dark shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-text-muted shrink-0" />
           )}
-          <FolderKanban className="w-4 h-4 shrink-0 text-primary dark:text-primary-light" />
+          <FolderKanban className="w-4 h-4 shrink-0 text-primary" />
           <span
-            className="font-medium text-text-primary dark:text-text-primary-dark truncate"
+            className="font-medium text-text-primary truncate"
             title={projectLabel}
           >
             {projectLabel}
@@ -151,7 +151,7 @@ export function ProjectItem({
       )}
 
       {isExpanded && (
-        <ul className="relative ml-3 mt-0.5 space-y-1 overflow-x-hidden pl-3 before:absolute before:bottom-0 before:left-0 before:top-0 before:w-px before:bg-border dark:before:bg-border-dark">
+        <ul className="relative ml-3 mt-0.5 space-y-1 overflow-x-hidden pl-3 before:absolute before:bottom-0 before:left-0 before:top-0 before:w-px before:bg-border">
           {projectWorkflows.map((workflow) => (
             <WorkflowItem
               key={workflow.workflowId}
@@ -179,12 +179,12 @@ export function ProjectItem({
           <li className="flex min-w-0 items-center gap-1 py-1">
             {projectWorkflows.length === 0 && (
               <>
-                <span className="min-w-0 truncate text-xs text-text-secondary dark:text-text-secondary-dark">
+                <span className="min-w-0 truncate text-xs text-text-secondary">
                   No workflows yet
                 </span>
                 <span
                   aria-hidden="true"
-                  className="shrink-0 text-xs text-text-secondary dark:text-text-secondary-dark"
+                  className="shrink-0 text-xs text-text-secondary"
                 >
                   ·
                 </span>
@@ -204,7 +204,7 @@ export function ProjectItem({
 
             <button
               type="button"
-              className="shrink-0 cursor-pointer whitespace-nowrap rounded-sm text-xs text-text-secondary transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2 dark:text-text-secondary-dark dark:hover:text-primary-light"
+              className="shrink-0 cursor-pointer whitespace-nowrap rounded-(--aw-radius-sm) text-xs text-text-secondary transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2"
               onClick={() => onAddWorkflowToProject(projectId)}
             >
               Add workflow
@@ -212,7 +212,7 @@ export function ProjectItem({
 
             {unassignedWorkflows.length > 0 && (
               <Menu as="div" className="relative ml-auto">
-                <MenuButton className="flex shrink-0 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-sm text-xs text-text-secondary transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2 dark:text-text-secondary-dark dark:hover:text-primary-light">
+                <MenuButton className="flex shrink-0 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-(--aw-radius-sm) text-xs text-text-secondary transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2">
                   <FilePlus className="w-3 h-3" />
                   Assign
                   <ChevronDown className="w-2.5 h-2.5" />
@@ -226,12 +226,12 @@ export function ProjectItem({
                     <MenuItem key={wf.workflowId}>
                       <button
                         type="button"
-                        className="flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs text-text-primary transition-colors data-focus:bg-surface-hover dark:text-text-primary-dark"
+                        className="flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs text-text-primary transition-colors data-focus:bg-surface-hover"
                         onClick={() =>
                           onAssignWorkflowToProject(projectId, wf.workflowId)
                         }
                       >
-                        <FilePlus className="w-3 h-3 shrink-0 text-text-muted dark:text-text-muted-dark" />
+                        <FilePlus className="w-3 h-3 shrink-0 text-text-muted" />
                         <span className="truncate">{wf.name}</span>
                       </button>
                     </MenuItem>

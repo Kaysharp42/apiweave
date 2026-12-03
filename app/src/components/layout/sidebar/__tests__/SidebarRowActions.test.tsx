@@ -39,8 +39,8 @@ describe("SidebarRowActions", () => {
 
     // The opaque surface fade is the row's own background, and the tint laid
     // over it is the row's `bg-primary/10`, so the two meet at the same colour.
-    expect(overlay).toHaveClass("from-surface-raised");
+    expect(overlay).toHaveClass("from-surface");
+    expect(overlay).not.toHaveClass("from-surface-raised");
     expect(tint).toHaveClass("from-primary/10");
-    expect(tint).toHaveClass("dark:from-primary-light/10");
   });
 });
