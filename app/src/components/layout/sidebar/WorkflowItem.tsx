@@ -5,7 +5,7 @@ import { SidebarRowActions } from "./SidebarRowActions";
 import { WorkflowItemBadges } from "./WorkflowItemBadges";
 import { useContextMenu } from "../../../hooks/useContextMenu";
 import { contextMenuKeyPoint, workflowRowMenuItems } from "./rowContextMenus";
-import { rowIconColor, rowNameColor, rowSurface } from "./rowStyles";
+import { rowIconColor, rowSurface } from "./rowStyles";
 import { workflowRowLabels } from "../../../utils/workflowRowLabels";
 import type { WorkflowItemProps } from "../../../types";
 
@@ -76,9 +76,7 @@ export function WorkflowItem({
 
           <div className="min-w-0 flex-1 text-left overflow-hidden">
             <div
-              className={["truncate font-medium", rowNameColor(isActive)].join(
-                " ",
-              )}
+              className="truncate font-medium text-text-primary"
               title={labels.name}
             >
               {labels.name}

@@ -86,11 +86,11 @@ function renderProjectItem(workflows: Workflow[] = []): void {
   );
 }
 
-function renderWorkflowItem(): void {
+function renderWorkflowItem(isActive = false): void {
   render(
     <WorkflowItem
       workflow={WORKFLOW}
-      isActive={false}
+      isActive={isActive}
       collections={[PROJECT]}
       environments={[]}
       onWorkflowClick={noop}
@@ -158,6 +158,39 @@ describe("sidebar row inline actions", () => {
   });
 });
 
+describe("sidebar selected row", () => {
+  it("wears the nav's current-location plate, not an accent wash", () => {
+    renderWorkflowItem(true);
+    const trigger = screen.getByRole("button", { name: /Place order/ });
+    const row = trigger.parentElement as HTMLElement;
+
+    expect(trigger).toHaveAttribute("aria-current", "page");
+    expect(row).toHaveClass("bg-surface-raised");
+    expect(row).toHaveClass("shadow-lit");
+    expect(row).not.toHaveClass("bg-primary/10");
+
+    // The accent marks only the leading icon; the name stays ink.
+    expect(trigger.querySelector("svg")).toHaveClass("text-primary");
+    expect(screen.getByText("Place order")).toHaveClass("text-text-primary");
+    expect(screen.getByText("Place order")).not.toHaveClass("text-primary");
+  });
+
+  it("keeps an unselected row quieter than the selected one", () => {
+    renderWorkflowItem();
+    const trigger = screen.getByRole("button", { name: /Place order/ });
+    const row = trigger.parentElement as HTMLElement;
+
+    expect(trigger).not.toHaveAttribute("aria-current");
+    expect(row).not.toHaveClass("bg-surface-raised");
+    expect(row).not.toHaveClass("shadow-lit");
+    // Hover is the nav's wash alone: a hairline frame would out-weigh the
+    // selected plate's lit edge.
+    expect(row).toHaveClass("hover:bg-surface-hover");
+    expect(row).not.toHaveClass("hover:border-border");
+    expect(trigger.querySelector("svg")).toHaveClass("text-text-muted");
+  });
+});
+
 describe("sidebar row keyboard menus", () => {
   it("opens a workflow's menu with Shift+F10", async () => {
     renderWorkflowItem();
@@ -195,7 +228,7 @@ describe("sidebar row menu highlight", () => {
 
     fireEvent.keyDown(trigger, { key: "ContextMenu" });
 
-    expect(trigger.parentElement).toHaveClass("bg-surface-overlay");
+    expect(trigger.parentElement).toHaveClass("bg-surface-hover");
     expect(trigger.parentElement).not.toHaveClass(
       "dark:bg-surface-dark-overlay",
     );
@@ -207,7 +240,7 @@ describe("sidebar row menu highlight", () => {
 
     fireEvent.keyDown(trigger, { key: "ContextMenu" });
 
-    expect(trigger.parentElement).toHaveClass("bg-surface-overlay");
+    expect(trigger.parentElement).toHaveClass("bg-surface-hover");
     expect(trigger.parentElement).not.toHaveClass(
       "dark:bg-surface-dark-overlay",
     );

@@ -107,10 +107,10 @@ export function UpdateBanner() {
     <div
       role="status"
       style={dragStyle}
-      className="aw-drag-row-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-primary/30 bg-primary/10 py-2 pl-4"
+      className="aw-drag-row-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-surface-raised py-2 pl-4"
     >
       <Icon
-        className={`h-4 w-4 shrink-0 text-primary ${
+        className={`h-4 w-4 shrink-0 text-text-secondary ${
           state === "downloading"
             ? "animate-spin motion-reduce:animate-none"
             : ""

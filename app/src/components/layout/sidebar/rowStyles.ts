@@ -3,23 +3,29 @@
  * project and a project itself look the same in the same state.
  */
 
-/** The row's border and fill: selected, its right-click menu open, or at rest. */
+/**
+ * The row's border and fill: selected, its right-click menu open, or at rest.
+ *
+ * A selected row wears the same "current location" plate as the sidebar nav's
+ * active item (DESIGN.md §5, One Voice): an opaque raised surface with the lit
+ * edge, never an accent wash. Its leading icon is the only accent it carries.
+ *
+ * Hover and an open menu are the nav's hover: the wash alone, no border. A
+ * hairline frame on a hovered row reads heavier than the selected plate's lit
+ * edge, so the row under the pointer would look more selected than the
+ * selected one.
+ */
 export function rowSurface(isActive: boolean, isMenuOpen: boolean): string {
   if (isActive) {
-    return "border-border bg-primary/10";
+    return "border-transparent bg-surface-raised shadow-lit";
   }
   if (isMenuOpen) {
-    return "border-border bg-surface-overlay";
+    return "border-transparent bg-surface-hover";
   }
-  return "border-transparent hover:border-border hover:bg-surface-overlay";
+  return "border-transparent hover:bg-surface-hover";
 }
 
 /** The row's icon: primary on the selected row, muted on every other. */
 export function rowIconColor(isActive: boolean): string {
   return isActive ? "text-primary" : "text-text-muted";
-}
-
-/** The row's name: primary on the selected row, primary text on every other. */
-export function rowNameColor(isActive: boolean): string {
-  return isActive ? "text-primary" : "text-text-primary";
 }

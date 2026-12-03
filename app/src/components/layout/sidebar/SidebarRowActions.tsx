@@ -2,26 +2,25 @@ import type { SidebarRowActionsProps } from "../../../types";
 
 /**
  * The gradient that fades a row's text out from under its action buttons while
- * the row is at rest.
+ * the row is at rest. It fades from the sidebar's own surface, and the row's
+ * hover wash (a translucent tint) is laid over it by `IDLE_TINT_GRADIENT`, so
+ * the two composite to exactly the row's hovered colour. Fading an opaque
+ * `surface-overlay` here instead would paint a grey plate across the wash.
  */
-const IDLE_GRADIENT =
-  "bg-linear-to-l from-surface-overlay from-70% to-transparent";
-
-/**
- * The same fade for a selected row. The selected row is tinted with
- * `bg-primary/10` over the sidebar surface, and that tint is translucent — so a
- * grey `surface-overlay` fade paints a dull block across it instead of blending.
- * Fading the sidebar's own surface (`bg-surface`, see `Sidebar`) first, then
- * laying the row's tint over it, produces the opaque colour that tint
- * composites to, which is why this reads as a continuation of the row rather
- * than a plate on top of it. Any other surface step here shows as a plate.
- */
-const ACTIVE_SURFACE_GRADIENT =
+const IDLE_SURFACE_GRADIENT =
   "bg-linear-to-l from-surface from-70% to-transparent";
 
-/** The row's own tint, laid over the surface fade so the two meet at the same colour. */
-const ACTIVE_TINT_GRADIENT =
-  "bg-linear-to-l from-primary/10 from-70% to-transparent";
+/** The row's hover wash, laid over the surface fade so the two meet. */
+const IDLE_TINT_GRADIENT =
+  "bg-linear-to-l from-surface-hover from-70% to-transparent";
+
+/**
+ * The same fade for a selected row. The selected row is an opaque lit plate
+ * (`bg-surface-raised`), so fading from that same fill continues the plate
+ * exactly and nothing needs to be layered over it.
+ */
+const ACTIVE_GRADIENT =
+  "bg-linear-to-l from-surface-raised from-70% to-transparent";
 
 /**
  * The hover/focus action strip that floats over the right end of a sidebar row.
@@ -45,17 +44,17 @@ export function SidebarRowActions({
     <div
       className={[
         "pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded-(--aw-radius-md) pl-6",
-        active ? ACTIVE_SURFACE_GRADIENT : IDLE_GRADIENT,
+        active ? ACTIVE_GRADIENT : IDLE_SURFACE_GRADIENT,
         "opacity-0 transition-opacity duration-150 motion-reduce:transition-none",
         "group-hover:opacity-100 group-focus-within:opacity-100",
       ].join(" ")}
     >
-      {active && (
+      {!active && (
         <span
           aria-hidden="true"
           className={[
             "pointer-events-none absolute inset-0 rounded-(--aw-radius-md)",
-            ACTIVE_TINT_GRADIENT,
+            IDLE_TINT_GRADIENT,
           ].join(" ")}
         />
       )}
