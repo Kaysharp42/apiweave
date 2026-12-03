@@ -208,6 +208,8 @@ export type { SidebarContextMenuProps } from "./SidebarContextMenuProps";
 export type { AppContextType } from "./AppContextType";
 export type { InterfaceTheme } from "./InterfaceTheme";
 export type { ThemePreference } from "./ThemePreference";
+export type { ThemeGalleryProps } from "./ThemeGalleryProps";
+export type { ThemePreviewProps } from "./ThemePreviewProps";
 export type { UseThemePreferenceResult } from "./UseThemePreferenceResult";
 export type { UpdateStatusContextValue } from "./UpdateStatusContextValue";
 export type { ScopedSecretListProps } from "./ScopedSecretListProps";

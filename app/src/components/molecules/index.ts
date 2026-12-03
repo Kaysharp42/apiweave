@@ -39,3 +39,4 @@ export { ActionMenu } from "./ActionMenu";
 export { TutorialCodeBlock } from "./TutorialCodeBlock";
 export { TutorialStepList } from "./TutorialStepList";
 export { WorkspaceEmptyState } from "./WorkspaceEmptyState";
+export { ThemeGallery } from "./ThemeGallery";

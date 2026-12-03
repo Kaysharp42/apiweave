@@ -1,4 +1,5 @@
 import type { ThemePreference, SelectOption, InterfaceTheme } from "../types";
+import type { ThemeId } from "@shared/types/ThemeId";
 import { THEME_IDS } from "@shared/constants/themeIds";
 export { isThemePreference } from "@shared/constants/themeIds";
 
@@ -35,4 +36,27 @@ export const THEME_OPTIONS: SelectOption[] = THEME_ORDER.map((value) => ({
  */
 export function interfaceThemeFor(theme: ThemePreference): InterfaceTheme | null {
   return theme === "system" || theme === "light" || theme === "dark" ? null : theme;
+}
+
+/**
+ * The attributes a subtree needs to paint `theme` on its own.
+ *
+ * The theme blocks in `styles/base.css` are plain attribute selectors, so an
+ * element carrying them declares the whole palette for its descendants: the
+ * preview tiles in Settings › Appearance show a theme whatever the page is
+ * set to. Light is the base block; every other theme is the dark block, with
+ * an interface theme layered over it when there is one.
+ */
+export function themeScopeAttributes(theme: ThemeId): {
+  "data-theme": "apiweave" | "apiweave-dark";
+  "data-interface-theme"?: InterfaceTheme;
+} {
+  const interfaceTheme = interfaceThemeFor(theme);
+  if (interfaceTheme === null) {
+    return { "data-theme": theme === "light" ? "apiweave" : "apiweave-dark" };
+  }
+  return {
+    "data-theme": "apiweave-dark",
+    "data-interface-theme": interfaceTheme,
+  };
 }

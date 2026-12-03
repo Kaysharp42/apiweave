@@ -196,6 +196,12 @@ menu:
 - `index.html` paints the stored theme before the first frame (inline script,
   allowed by a CSP hash), and `electron/window_chrome.ts` mirrors each theme's
   page/panel/ink onto the native window frame.
+- The Settings › Appearance gallery paints each theme in its own tile: the
+  tile's preview carries `data-theme` — plus `data-interface-theme` for the
+  five layered themes — on its own subtree, so its colour utilities resolve
+  from that theme's `--aw-*` values whatever the page is set to. Only the
+  caption and the selected ring follow the page, so the ring is the app's
+  accent, never the tile's.
 
 ### Semantic Status
 
