@@ -549,7 +549,7 @@ export function Sidebar({
             and cannot be undone.
           </span>
         }
-        confirmLabel="Delete Permanently"
+        confirmLabel="Delete permanently"
         intent="error"
       />
 
@@ -568,7 +568,7 @@ export function Sidebar({
             assignment. This cannot be undone.
           </span>
         }
-        confirmLabel="Delete Permanently"
+        confirmLabel="Delete permanently"
         intent="error"
       />
 
@@ -578,7 +578,7 @@ export function Sidebar({
         onSubmit={handleCreateWorkflow}
         title="New workflow"
         message="Enter a name for your workflow."
-        placeholder="My Workflow"
+        placeholder="My workflow"
         submitLabel="Create"
       />
 
@@ -588,7 +588,7 @@ export function Sidebar({
         onSubmit={handleCreateWorkflowInProject}
         title="New workflow in project"
         message="Enter a name for the new workflow. It will be automatically assigned to this project."
-        placeholder="My Workflow"
+        placeholder="My workflow"
         submitLabel="Create & assign"
       />
 

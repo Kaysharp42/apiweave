@@ -65,7 +65,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Add multiple rules and a failure mode",
           instruction:
-            "Use Quick Add for common rules such as Status is 200 or Response time < 1000ms. Add more rules as needed; all rules must pass for the node to pass.",
+            "Use Quick add for common rules such as Status is 200 or Response time < 1000ms. Add more rules as needed; all rules must pass for the node to pass.",
           detail:
             "The failure mode chooses whether the node reports only the first failed rule or every failed rule.",
         },

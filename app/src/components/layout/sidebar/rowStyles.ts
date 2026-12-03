@@ -13,8 +13,10 @@
  * Hover and an open menu are the nav's hover: the wash alone, no border. A
  * keyboard-focused row paints the same wash, because the action strip it
  * reveals is already on it; a plain row beside a lit strip reads as two rows.
- * A hairline frame on a hovered row reads heavier than the selected plate's lit
- * edge, so the row under the pointer would look more selected than the
+ * Only (`:focus-visible`) keyboard focus lights it: after a mouse click the row
+ * is plain again once the pointer leaves, which is the owner's decision for
+ * L8. A hairline frame on a hovered row reads heavier than the selected plate's
+ * lit edge, so the row under the pointer would look more selected than the
  * selected one.
  */
 export function rowSurface(isActive: boolean, isMenuOpen: boolean): string {
@@ -24,7 +26,7 @@ export function rowSurface(isActive: boolean, isMenuOpen: boolean): string {
   if (isMenuOpen) {
     return "border-transparent bg-surface-hover";
   }
-  return "border-transparent hover:bg-surface-hover focus-within:bg-surface-hover";
+  return "border-transparent hover:bg-surface-hover has-[:focus-visible]:bg-surface-hover";
 }
 
 /** The row's icon: primary on the selected row, muted on every other. */

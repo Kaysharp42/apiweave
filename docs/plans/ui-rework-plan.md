@@ -486,14 +486,15 @@ Open follow-ups after Phase 4:
 - [x] **The agent terminal's focus ring was the accent.** A live session
       focuses its terminal on open, so the ring was on screen almost all the
       time. It now draws `--aw-term-focus` (`#d6e4f0`, dark's `--aw-select`
-      verbatim), keeping the width and inset offset (L6). Not the theme's
-      `--aw-select`: the terminal stays dark in every theme, and light's
+      verbatim), keeping the width and inset offset (L6, `f1d7f114`). Not the
+      theme's `--aw-select`: the terminal stays dark in every theme, and light's
       `#45484e` reads at about 2:1 on its ground.
 - [x] **Clicking or right-click-adding an HTTP item made a GET node** whatever
       its method, and dragging a built-in item named the node "Http Request".
       Built-in HTTP items now carry `config: { method }`, the drag payload
       always carries the item's own label, and a test checks that a drop and a
-      click give the same label and config for every built-in item (L6).
+      click give the same label and config for every built-in item (L6,
+      `f1d7f114`).
 - [x] **L7: node types are named in sentence case from one list.** The palette
       catalogue's wording wins: "SSE stream", "gRPC call", "Call workflow",
       "Frame", and "HTTP request" where the kind (not an HTTP method) is named.
@@ -503,21 +504,51 @@ Open follow-ups after Phase 4:
       (`defaultNodeLabel` deleted). The command palette reads "Add <kind>
       node" ("Add Call workflow node"). Tutorials, tests, e2e specs, the
       engine's user-visible messages and MCP prose, and the user docs under
-      `docs/features`, `docs/reference` and `docs/guides` swept. L7.
+      `docs/features`, `docs/reference` and `docs/guides` swept. L7
+      (`2250ca81`).
 - [x] **L7: `ProjectItem.tsx:94` painted every project icon `text-primary`.**
       The icon is neutral on every project row; the accent marks only the
-      current location (One Voice Rule). L7.
+      current location (One Voice Rule). L7 (`2250ca81`).
 - [x] **L7: an unselected, keyboard-focused sidebar row** showed the action
       strip's hover tint on an otherwise plain row. `rowStyles.ts` gives the
-      unselected row `focus-within:bg-surface-hover` (the row is its own
-      `group`), so the row and the strip match; the selected plate is
-      unchanged. Pinned in `sidebarRows.test.tsx`. L7.
+      unselected row the wash on focus (the row is its own `group`), so the row
+      and the strip match; the selected plate is unchanged. Pinned in
+      `sidebarRows.test.tsx`. L7 (`2250ca81`); narrowed to `:focus-visible` in
+      L8.
 - [x] **L7: `GitAccountsNotice.tsx:20` rendered each problem as a raw warning
-      `<p>`.** Each is a `Notice tone="warning"`; the copy is unchanged. L7.
+      `<p>`.** Each is a `Notice tone="warning"`; the copy is unchanged. L7
+      (`2250ca81`).
 - [x] **L7: `EnvironmentVariablesImportDialog` used raw `<li>` rows** because
       each row needs a `Toggle`. The dialog now uses `ListRow`, with the
       `Toggle` in its `actions` slot, which never fades on a row without
-      `onSelect`. L7.
+      `onSelect`. L7 (`2250ca81`).
+- [x] **L8: the sidebar row's wash and action strip follow keyboard focus
+      only** (owner decision). `rowStyles.ts` uses
+      `has-[:focus-visible]:bg-surface-hover` on the row and
+      `group-has-[:focus-visible]` on the strip, so a mouse click leaves the row
+      plain once the pointer leaves; an open menu still pins both (the strip
+      takes the row's `menuOpen`), and hover is unchanged. Tab reveals the
+      strip and keeps it while an action button has focus. The selected row's
+      strip follows the same rule; its plate does not change. Closing a menu
+      or dialog with Escape returns focus as a keyboard focus, so the ring,
+      wash and strip show then; closing one by mouse leaves the row plain.
+      Pinned in
+      `sidebarRows.test.tsx`, `SidebarRowActions.test.tsx` and
+      `e2e/sidebar-row-actions.spec.ts`. L8.
+- [x] **L8: title-case leftovers in the assertion editor.** "Add Assertion" and
+      "Quick Add" are "Add assertion" and "Quick add"; the tutorial's "Quick
+      Add" moved with them, and both old spellings joined the tutorials'
+      forbidden list. The same sweep fixed "Create Workflow" → "Create
+      workflow", "Delete Permanently" → "Delete permanently" (both
+      confirmations), "Show Side Panel" → "Show side panel", the imported group
+      title "Workflow Templates" → "Workflow templates", and the "My Workflow"
+      placeholder → "My workflow". L8.
+- [x] **The command palette reads "Add <kind> node"**, e.g. "Add Call
+      workflow node"; the kind names come from `constants/NodeKinds.ts`.
+      Landed in L7 (`2250ca81`); the owner kept the wording in L8, so no code
+      changed for it.
+- [ ] **L8: the node editor names the kind three times** — the title badge, the
+      "Type:" badge and the header text. Design item for round (d).
 - [ ] **Revisit later (owner, brief §10.3):** an "Appearance" settings
       section (theme out of Canvas, which renames a route), a theme gallery, a
       docked run inspector, and whether the right panel's Settings tab should

@@ -148,7 +148,7 @@ function getPathHint(source: string): string {
   return "Status code assertions do not need a path.";
 }
 
-/** The assertion rule list: one card per rule, plus Add and Quick Add. Shared by the Assertion node and an HTTP request's Retry until. */
+/** The assertion rule list: one card per rule, plus Add and Quick add. Shared by the Assertion node and an HTTP request's Retry until. */
 export function AssertionRulesEditor({
   rules,
   onChange,
@@ -352,12 +352,12 @@ export function AssertionRulesEditor({
           onClick={() => onChange([...rules, createEmptyRule()])}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          Add Assertion
+          Add assertion
         </Button>
         <ButtonSelect
           options={QUICK_ADD_OPTIONS}
           value=""
-          placeholder="Quick Add"
+          placeholder="Quick add"
           onChange={(template) =>
             onChange([...rules, ...(QUICK_ADD_RULES[template] ?? [])])
           }

@@ -3,7 +3,8 @@ import type { SidebarActionProps } from "../../../types";
 
 /**
  * Reusable action button for sidebar items (export, delete, etc.).
- * The owning row hides the whole action overlay until hover/focus-within.
+ * The owning row hides the whole action overlay until hover, keyboard focus
+ * (`:focus-visible`) or an open row menu.
  */
 export function SidebarAction({
   icon: Icon,

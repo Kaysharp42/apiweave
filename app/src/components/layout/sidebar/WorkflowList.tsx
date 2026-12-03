@@ -43,7 +43,7 @@ export function WorkflowList({
         icon={FileText}
         items="workflows"
         emptyDescription="Create your first workflow to get started"
-        createLabel="Create Workflow"
+        createLabel="Create workflow"
         searchQuery={searchQuery}
         onCreate={onCreateWorkflow}
       />

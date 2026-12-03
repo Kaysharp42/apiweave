@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { navigateDesktop } from "./fixtures/desktop";
 
 /**
@@ -219,6 +219,34 @@ function sidebarRow(page: Page, name: RegExp) {
   return page
     .getByRole("complementary", { name: "Sidebar" })
     .getByRole("button", { name });
+}
+
+/** The row's own box: the button's parent, which carries the wash. */
+function rowSurfaceOf(row: Locator): Locator {
+  return row.locator("..");
+}
+
+/** The row's action strip, the absolutely positioned sibling of its button. */
+function rowStripOf(row: Locator): Locator {
+  return rowSurfaceOf(row).locator("div.absolute").first();
+}
+
+/** The row's computed background; transparent when no wash is painted. */
+function rowBackground(row: Locator): Promise<string> {
+  return rowSurfaceOf(row).evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  );
+}
+
+/**
+ * Focus the row through the keyboard rather than `focus()` alone, so Chromium
+ * treats it as keyboard focus and matches `:focus-visible` reliably.
+ */
+async function keyboardFocusRow(page: Page, row: Locator): Promise<void> {
+  await row.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(row).toBeFocused();
 }
 
 /**
@@ -540,6 +568,95 @@ test.describe("sidebar row quick actions", () => {
     await expect(menu.getByRole("menuitem").last()).toHaveText(
       "Delete project…",
     );
+  });
+});
+
+test.describe("sidebar row keyboard-only wash", () => {
+  test.beforeEach(async ({ page }) => {
+    await installBridge(page);
+  });
+
+  test("a mouse click leaves the row plain once the pointer leaves", async ({
+    page,
+  }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    const strip = rowStripOf(row);
+    await row.hover();
+    await expect(strip).toHaveCSS("opacity", "1");
+
+    // The click focuses the row, but not `:focus-visible`: neither the wash nor
+    // the strip may follow it.
+    await row.click();
+    await page.mouse.move(900, 700);
+
+    await expect.poll(() => rowBackground(row)).toBe("rgba(0, 0, 0, 0)");
+    await expect(strip).toHaveCSS("opacity", "0");
+  });
+
+  test("a mouse-opened menu keeps the wash and the strip", async ({ page }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    const strip = rowStripOf(row);
+    await row.click({ button: "right" });
+    // The menu takes focus into its portal, outside the row, and the pointer
+    // moves onto it: neither hover nor focus is left on the row, so only the
+    // open menu can be what keeps the strip.
+    const menu = page.getByRole("menu", { name: 'Project "Checkout"' });
+    await menu.getByRole("menuitem").last().hover();
+    await expect(row).not.toBeFocused();
+
+    await expect(strip).toHaveCSS("opacity", "1");
+    await expect
+      .poll(() => rowBackground(row))
+      .not.toBe("rgba(0, 0, 0, 0)");
+
+    await page.keyboard.press("Escape");
+    // Move the pointer and focus off the row before checking the plain state.
+    await page.mouse.click(900, 700);
+    await expect(strip).toHaveCSS("opacity", "0");
+  });
+
+  test("keyboard focus reveals the wash and the strip", async ({ page }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    await keyboardFocusRow(page, row);
+
+    await expect
+      .poll(() => rowBackground(row))
+      .not.toBe("rgba(0, 0, 0, 0)");
+    await expect(rowStripOf(row)).toHaveCSS("opacity", "1");
+  });
+
+  test("Tabbing onto an action button keeps the strip visible", async ({
+    page,
+  }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    const strip = rowStripOf(row);
+    const exportButton = strip.getByRole("button", { name: "Export project" });
+
+    await keyboardFocusRow(page, row);
+    for (let press = 0; press < 6; press += 1) {
+      if (
+        await exportButton.evaluate(
+          (element) => element === document.activeElement,
+        )
+      ) {
+        break;
+      }
+      await page.keyboard.press("Tab");
+    }
+
+    await expect(exportButton).toBeFocused();
+    await expect(strip).toHaveCSS("opacity", "1");
+    await expect
+      .poll(() => rowBackground(row))
+      .not.toBe("rgba(0, 0, 0, 0)");
   });
 });
 

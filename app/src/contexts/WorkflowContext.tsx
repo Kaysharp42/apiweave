@@ -199,7 +199,7 @@ export const WorkflowProvider = ({
     }));
 
     addImportedGroup({
-      title: "Workflow Templates",
+      title: "Workflow templates",
       id: `workflow-templates-${workflowId}`,
       items: templateItems,
     });

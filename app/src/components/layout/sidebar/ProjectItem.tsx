@@ -110,7 +110,7 @@ export function ProjectItem({
 
         {/* Overlaid rather than inline so the project name gets the full row
             width; the gradient keeps long names legible underneath. */}
-        <SidebarRowActions>
+        <SidebarRowActions menuOpen={contextMenu.isOpen}>
           {/*
             Where the Agents section says agents are launched from. It renders
             nothing outside the desktop app, and `collectionId` rather than the

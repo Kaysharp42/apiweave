@@ -32,21 +32,27 @@ const ACTIVE_GRADIENT =
  *   from the row button underneath;
  * - the inner group is also `pointer-events-none` while hidden, so the buttons
  *   staying in the tab order do not become invisible click targets at opacity 0;
- * - `group-hover`/`group-focus-within` make the inner group interactive at the
- *   exact moment the row reveals it. Focus is the keyboard's hover, so Tab still
- *   reveals and reaches the actions.
+ * - `group-hover`/`group-has-[:focus-visible]` make the inner group interactive
+ *   at the exact moment the row reveals it. Focus is the keyboard's hover, and
+ *   `:focus-visible` keeps a mouse-clicked row plain once the pointer leaves;
+ * - `menuOpen` pins it visible while the row's context menu is open, including
+ *   a menu opened by mouse, because the menu lives in a portal and the row no
+ *   longer contains the focused element.
  */
 export function SidebarRowActions({
   children,
   active = false,
+  menuOpen = false,
 }: SidebarRowActionsProps) {
   return (
     <div
       className={[
         "pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5 rounded-(--aw-radius-md) pl-6",
         active ? ACTIVE_GRADIENT : IDLE_SURFACE_GRADIENT,
-        "opacity-0 transition-opacity duration-150 motion-reduce:transition-none",
-        "group-hover:opacity-100 group-focus-within:opacity-100",
+        "transition-opacity duration-150 motion-reduce:transition-none",
+        menuOpen
+          ? "opacity-100"
+          : "opacity-0 group-hover:opacity-100 group-has-[:focus-visible]:opacity-100",
       ].join(" ")}
     >
       {!active && (
@@ -58,7 +64,14 @@ export function SidebarRowActions({
           ].join(" ")}
         />
       )}
-      <div className="pointer-events-none relative flex items-center gap-0.5 group-hover:pointer-events-auto group-focus-within:pointer-events-auto">
+      <div
+        className={[
+          "relative flex items-center gap-0.5",
+          menuOpen
+            ? "pointer-events-auto"
+            : "pointer-events-none group-hover:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto",
+        ].join(" ")}
+      >
         {children}
       </div>
     </div>

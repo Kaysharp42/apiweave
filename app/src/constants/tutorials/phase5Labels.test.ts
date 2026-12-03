@@ -49,6 +49,8 @@ describe("Phase 4 shell labels in the tutorials", () => {
     "Saved Presets",
     "HTTP Requests",
     "Control Flow",
+    "Add Assertion",
+    "Quick Add",
   ])("no lesson says %s", (label) => {
     expect(allCopy).not.toContain(label);
   });

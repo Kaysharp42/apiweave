@@ -92,7 +92,7 @@ export function WorkflowItem({
 
         {/* Overlaid rather than inline so the workflow name gets the full row
             width; the gradient keeps long names legible underneath. */}
-        <SidebarRowActions active={isActive}>
+        <SidebarRowActions active={isActive} menuOpen={contextMenu.isOpen}>
           <SidebarExportAction
             label="Export workflow"
             onExport={() => onExportWorkflow(workflow)}

@@ -188,9 +188,11 @@ describe("sidebar selected row", () => {
     // selected plate's lit edge.
     expect(row).toHaveClass("hover:bg-surface-hover");
     // Keyboard focus lights the row under the action strip it reveals, so the
-    // row and the strip never read as two different rows. The row is its own
-    // `group`, so this is its own `focus-within`, not the group variant.
-    expect(row).toHaveClass("focus-within:bg-surface-hover");
+    // row and the strip never read as two different rows. Only
+    // `:focus-visible` lights it: a mouse click must leave the row plain once
+    // the pointer leaves.
+    expect(row).toHaveClass("has-[:focus-visible]:bg-surface-hover");
+    expect(row).not.toHaveClass("focus-within:bg-surface-hover");
     expect(row).not.toHaveClass("hover:border-border");
     expect(trigger.querySelector("svg")).toHaveClass("text-text-muted");
   });
@@ -201,6 +203,16 @@ describe("sidebar selected row", () => {
 
     expect(trigger.querySelector("svg")).toHaveClass("text-text-muted");
     expect(trigger.querySelector("svg")).not.toHaveClass("text-primary");
+  });
+
+  it("gives the project row the same keyboard-only wash as a workflow", () => {
+    renderProjectItem();
+    const trigger = screen.getByRole("button", { name: /Checkout/ });
+    const row = trigger.parentElement as HTMLElement;
+
+    expect(row).toHaveClass("hover:bg-surface-hover");
+    expect(row).toHaveClass("has-[:focus-visible]:bg-surface-hover");
+    expect(row).not.toHaveClass("focus-within:bg-surface-hover");
   });
 });
 
@@ -245,6 +257,11 @@ describe("sidebar row menu highlight", () => {
     expect(trigger.parentElement).not.toHaveClass(
       "dark:bg-surface-dark-overlay",
     );
+    // The strip stays with the wash: the menu holds focus in its portal, which
+    // is outside the row, so hover/focus alone would hide it.
+    expect(trigger.parentElement?.querySelector("div.absolute")).toHaveClass(
+      "opacity-100",
+    );
   });
 
   it("keeps the workflow row highlighted while its menu is open", () => {
@@ -256,6 +273,9 @@ describe("sidebar row menu highlight", () => {
     expect(trigger.parentElement).toHaveClass("bg-surface-hover");
     expect(trigger.parentElement).not.toHaveClass(
       "dark:bg-surface-dark-overlay",
+    );
+    expect(trigger.parentElement?.querySelector("div.absolute")).toHaveClass(
+      "opacity-100",
     );
   });
 });

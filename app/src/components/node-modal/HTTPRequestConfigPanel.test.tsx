@@ -152,7 +152,7 @@ describe("HTTPRequestConfigPanel expected status", () => {
 });
 
 describe("HTTPRequestConfigPanel retry", () => {
-  test("turning retry on writes a default policy, and Quick Add writes an until rule", () => {
+  test("turning retry on writes a default policy, and Quick add writes an until rule", () => {
     let latest: NodeModalHTTPRequestConfig | undefined;
     render(
       <Harness
@@ -163,7 +163,7 @@ describe("HTTPRequestConfigPanel retry", () => {
     );
     fireEvent.click(screen.getByLabelText("Retry this request"));
     expect(latest?.retry).toEqual({ maxAttempts: 5, intervalMs: 2000 });
-    fireEvent.click(screen.getByRole("button", { name: "Add Assertion" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add assertion" }));
     expect(latest?.retry?.until).toEqual([
       {
         source: "prev",

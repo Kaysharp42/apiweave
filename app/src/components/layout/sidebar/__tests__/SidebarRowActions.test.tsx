@@ -15,7 +15,7 @@ describe("SidebarRowActions", () => {
     expect(buttons).toHaveClass("pointer-events-none");
   });
 
-  it("becomes interactive only when the row is hovered or focused", () => {
+  it("becomes interactive only when the row is hovered or keyboard-focused", () => {
     const { container } = render(
       <SidebarRowActions>actions</SidebarRowActions>,
     );
@@ -24,9 +24,31 @@ describe("SidebarRowActions", () => {
     const buttons = overlay.lastElementChild as HTMLElement;
 
     expect(overlay).toHaveClass("group-hover:opacity-100");
-    expect(overlay).toHaveClass("group-focus-within:opacity-100");
+    expect(overlay).toHaveClass("group-has-[:focus-visible]:opacity-100");
     expect(buttons).toHaveClass("group-hover:pointer-events-auto");
-    expect(buttons).toHaveClass("group-focus-within:pointer-events-auto");
+    expect(buttons).toHaveClass(
+      "group-has-[:focus-visible]:pointer-events-auto",
+    );
+    // A mouse click focuses the row without `:focus-visible`, so the strip must
+    // not follow plain `focus-within`.
+    expect(overlay).not.toHaveClass("group-focus-within:opacity-100");
+    expect(buttons).not.toHaveClass("group-focus-within:pointer-events-auto");
+  });
+
+  it("stays visible and interactive while the row's menu is open", () => {
+    const { container } = render(
+      <SidebarRowActions menuOpen>actions</SidebarRowActions>,
+    );
+
+    const overlay = container.firstElementChild as HTMLElement;
+    const buttons = overlay.lastElementChild as HTMLElement;
+
+    // A menu opened by mouse leaves focus in its portal, outside the row, so
+    // hover/focus cannot be what keeps the strip on screen.
+    expect(overlay).toHaveClass("opacity-100");
+    expect(overlay).not.toHaveClass("opacity-0");
+    expect(buttons).toHaveClass("pointer-events-auto");
+    expect(buttons).not.toHaveClass("pointer-events-none");
   });
 
   it("blends the idle fade with the row's own hover wash", () => {
