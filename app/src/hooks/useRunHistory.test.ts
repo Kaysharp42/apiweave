@@ -1,0 +1,261 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { RunSummary } from "@shared/types/RunSummary";
+
+vi.mock("../utils/apiweaveClient", () => ({
+  apiweave: {
+    runs: {
+      history: vi.fn(),
+      delete: vi.fn(),
+      clearHistory: vi.fn(),
+      report: vi.fn(),
+    },
+  },
+}));
+vi.mock("../utils/downloadFile", () => ({ downloadReport: vi.fn() }));
+
+import { apiweave } from "../utils/apiweaveClient";
+import { downloadReport } from "../utils/downloadFile";
+import { useRunHistory } from "./useRunHistory";
+
+function summary(runId: string): RunSummary {
+  return {
+    runId,
+    workspaceId: "ws-1",
+    workflowId: "wf-1",
+    status: "completed",
+    trigger: "manual",
+    startedAt: null,
+    completedAt: null,
+    duration: 100,
+    failedNodes: [],
+    failedNodeCount: 0,
+    nodeCount: 0,
+    iteration: null,
+    resumeFromRunId: null,
+    workflowRev: null,
+    createdAt: "2026-09-16T10:00:00.000Z",
+    updatedAt: "2026-09-16T10:00:00.000Z",
+  };
+}
+
+describe("useRunHistory", () => {
+  beforeEach(() => {
+    vi.mocked(apiweave.runs.history).mockReset();
+    vi.mocked(apiweave.runs.delete).mockReset();
+    vi.mocked(apiweave.runs.clearHistory).mockReset();
+    vi.mocked(apiweave.runs.report).mockReset();
+    vi.mocked(downloadReport).mockReset();
+    vi.mocked(apiweave.runs.history).mockResolvedValue({
+      items: [summary("run-1")],
+      nextCursor: "cursor-2",
+    });
+  });
+
+  it("loads page 1 on mount", async () => {
+    const { result } = renderHook(() => useRunHistory("ws-1", "wf-1"));
+
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+    expect(apiweave.runs.history).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws-1", workflowId: "wf-1" }),
+    );
+    expect(result.current.nextCursor).toBe("cursor-2");
+    expect(result.current.isLoading).toBe(false);
+  });
+
+  it("appends the next page, then refresh starts again from page 1", async () => {
+    vi.mocked(apiweave.runs.history)
+      .mockResolvedValueOnce({
+        items: [summary("run-1")],
+        nextCursor: "cursor-2",
+      })
+      .mockResolvedValueOnce({
+        items: [summary("run-2")],
+        nextCursor: null,
+      })
+      .mockResolvedValueOnce({
+        items: [summary("run-3")],
+        nextCursor: null,
+      });
+
+    const { result } = renderHook(() => useRunHistory("ws-1", "wf-1"));
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+
+    act(() => result.current.loadMore());
+    await waitFor(() =>
+      expect(result.current.runs.map((run) => run.runId)).toEqual([
+        "run-1",
+        "run-2",
+      ]),
+    );
+    expect(apiweave.runs.history).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cursor: "cursor-2" }),
+    );
+
+    act(() => result.current.refresh());
+    await waitFor(() =>
+      expect(result.current.runs.map((run) => run.runId)).toEqual(["run-3"]),
+    );
+    expect(apiweave.runs.history).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ cursor: expect.anything() }),
+    );
+  });
+
+  it("drops a late page from a workflow the caller has left", async () => {
+    let resolveFirst: (page: {
+      items: RunSummary[];
+      nextCursor: string | null;
+    }) => void = () => undefined;
+    vi.mocked(apiweave.runs.history)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          }),
+      )
+      .mockResolvedValue({
+        items: [summary("run-new")],
+        nextCursor: null,
+      });
+
+    const { result, rerender } = renderHook(
+      ({ workflowId }: { workflowId: string }) =>
+        useRunHistory("ws-1", workflowId),
+      { initialProps: { workflowId: "wf-1" } },
+    );
+    rerender({ workflowId: "wf-2" });
+
+    await waitFor(() =>
+      expect(result.current.runs.map((run) => run.runId)).toEqual(["run-new"]),
+    );
+    await act(async () => {
+      resolveFirst({ items: [summary("run-old")], nextCursor: null });
+      await Promise.resolve();
+    });
+    expect(result.current.runs.map((run) => run.runId)).toEqual(["run-new"]);
+  });
+
+  it("does not refetch the old workflow when a delete settles after a switch", async () => {
+    let resolveDelete: (value: null) => void = () => undefined;
+    vi.mocked(apiweave.runs.delete).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDelete = resolve;
+        }),
+    );
+    vi.mocked(apiweave.runs.history).mockImplementation(({ workflowId }) =>
+      Promise.resolve({
+        items: [summary(`run-${workflowId}`)],
+        nextCursor: null,
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ workflowId }: { workflowId: string }) =>
+        useRunHistory("ws-1", workflowId),
+      { initialProps: { workflowId: "wf-1" } },
+    );
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.deleteRun("run-wf-1");
+    });
+    rerender({ workflowId: "wf-2" });
+    await waitFor(() =>
+      expect(result.current.runs.map((run) => run.runId)).toEqual(["run-wf-2"]),
+    );
+    vi.mocked(apiweave.runs.history).mockClear();
+
+    await act(async () => {
+      resolveDelete(null);
+      await pending;
+    });
+    expect(apiweave.runs.history).not.toHaveBeenCalled();
+    expect(result.current.runs.map((run) => run.runId)).toEqual(["run-wf-2"]);
+  });
+
+  it("reports a failed load, and clears the error on a later page", async () => {
+    vi.mocked(apiweave.runs.history)
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce({
+        items: [summary("run-1")],
+        nextCursor: null,
+      });
+
+    const { result } = renderHook(() => useRunHistory("ws-1", "wf-1"));
+    await waitFor(() =>
+      expect(result.current.error).toBe("Could not load run history."),
+    );
+    expect(result.current.runs).toHaveLength(0);
+
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBeNull());
+    expect(result.current.runs).toHaveLength(1);
+  });
+
+  it("confirms a delete, then refetches page 1", async () => {
+    vi.mocked(apiweave.runs.history).mockResolvedValue({
+      items: [summary("run-2")],
+      nextCursor: null,
+    });
+    vi.mocked(apiweave.runs.delete).mockResolvedValue(null);
+
+    const { result } = renderHook(() => useRunHistory("ws-1", "wf-1"));
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+
+    act(() => result.current.requestDelete({ kind: "run", runId: "run-1" }));
+    expect(result.current.pendingDelete).toEqual({
+      kind: "run",
+      runId: "run-1",
+    });
+
+    await act(() => result.current.confirmDelete());
+    expect(apiweave.runs.delete).toHaveBeenCalledWith("ws-1", "run-1");
+    expect(result.current.pendingDelete).toBeNull();
+    await waitFor(() =>
+      expect(result.current.runs.map((run) => run.runId)).toEqual(["run-2"]),
+    );
+  });
+
+  it("clears history through the same confirmation", async () => {
+    vi.mocked(apiweave.runs.clearHistory).mockResolvedValue({ deleted: 2 });
+
+    const { result } = renderHook(() => useRunHistory("ws-1", "wf-1"));
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+
+    act(() => result.current.requestDelete({ kind: "clear" }));
+    await act(() => result.current.confirmDelete());
+
+    expect(apiweave.runs.clearHistory).toHaveBeenCalledWith("ws-1", "wf-1");
+  });
+
+  it("keeps the error from a failed delete and does not refetch", async () => {
+    vi.mocked(apiweave.runs.delete).mockRejectedValue(new Error("nope"));
+
+    const { result } = renderHook(() => useRunHistory("ws-1", "wf-1"));
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+    vi.mocked(apiweave.runs.history).mockClear();
+
+    await act(() => result.current.deleteRun("run-1"));
+
+    expect(result.current.error).toBe("Could not delete run history.");
+    expect(apiweave.runs.history).not.toHaveBeenCalled();
+  });
+
+  it("downloads a report for the current workspace", async () => {
+    vi.mocked(apiweave.runs.report).mockResolvedValue("<junit />");
+
+    const { result } = renderHook(() => useRunHistory("ws-1", "wf-1"));
+    await waitFor(() => expect(result.current.runs).toHaveLength(1));
+
+    await act(() => result.current.exportReport("run-1", "junit"));
+
+    expect(apiweave.runs.report).toHaveBeenCalledWith("ws-1", "run-1", "junit");
+    expect(downloadReport).toHaveBeenCalledWith(
+      "apiweave-run-run-1",
+      "junit",
+      "<junit />",
+    );
+  });
+});
