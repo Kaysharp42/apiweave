@@ -376,14 +376,14 @@ Open follow-ups (from the Phase 3 reviews; none blocks Phase 5):
 - [x] **No "Saving…" / "Save failed" state** in the status bar. Done in slice S: `TabStore.setSaveState` + `trackSaveState` around `saveWorkflow`, display-only; failed > saving > dirty > saved.
 - [x] **The footer is near-empty.** Done in slice K: the footer strip is gone; version/About moved into the sidebar footer and Settings › About.
 - [x] **The tutorial library's column is narrow.** Done in slice I: 320px library at ≥1024px, 72ch lesson measure.
-- [ ] **The sidebar body unmounts on collapse.** `Sidebar` itself stays mounted, but everything under `!collapsed` (`SidebarHeader`, the lists, `AgentsManager`) unmounts, so scroll position and those components' own state are lost on every collapse/expand and overlay open.
-- [ ] **The tutorial companion can cover the status bar and run-follow pill** at narrow widths.
-- [ ] **Toasts can cover the run-follow pill** (the offsets clear the bar only, by design; see `ToastOffsets`).
-- [ ] **`ContextMenu` Escape returns focus to `<body>`** instead of the row that opened it.
-- [ ] **A Ctrl+B-opened overlay has no focus-return target**: no control opened it, so closing it has nowhere deliberate to send focus.
+- [x] **The sidebar body unmounts on collapse.** Fixed in `2642cf21`. `Sidebar` itself stays mounted, but everything under `!collapsed` (`SidebarHeader`, the lists, `AgentsManager`) unmounts, so scroll position and those components' own state are lost on every collapse/expand and overlay open.
+- [x] **The tutorial companion can cover the status bar and run-follow pill** at narrow widths. Fixed in `2642cf21` and `f8a0e7b3`.
+- [x] **Toasts can cover the run-follow pill** (the offsets clear the bar only, by design; see `ToastOffsets`). Fixed in `f8a0e7b3`.
+- [x] **`ContextMenu` Escape returns focus to `<body>`** instead of the row that opened it. Fixed in `2642cf21`.
+- [x] **A Ctrl+B-opened overlay has no focus-return target**: no control opened it, so closing it has nowhere deliberate to send focus. Fixed in `2642cf21` and `d4145a50`.
 - [ ] **Manual window testing on real operating systems.** Dragging, double-click maximise and snap layouts (Windows 11 hover on maximise), the traffic lights and native-controls insets, and drag regions inside scroll containers (page rows, tutorial heads) have only run under unit and Playwright tests. Check on real Windows, macOS and Linux builds before release.
-- [ ] **ASCII field:** sweep travel/direction and sizing from the host's width are author choices; confirm with the owner. `AsciiField.tsx` hard-codes the font family string (`"JetBrains Mono", ui-monospace, monospace`) instead of reading the mono token.
-- [ ] **Dead tokens:** `--aw-header-height` (48px) in `base.css` has no reader since `MainHeader` went; `--aw-nav-collapsed` / `--aw-nav-expanded` mirror `SidebarWidths` but nothing reads them. Remove, or make the sidebar read them. The old list pane's widths are dead too: `--aw-sidebar-width` (`base.css`), `--width-sidebar-default` and `--max-width-sidebar` (`index.css`). (Slice K removed `--aw-footer-height` and `--height-footer`; the rest remain.)
+- [ ] **ASCII field:** sweep travel/direction and sizing from the host's width are author choices; confirm with the owner. (The hard-coded font family is fixed: `AsciiField` reads `--font-mono` since `2642cf21`.)
+- [x] **Dead tokens:** removed in `2642cf21` and `f8a0e7b3`, guarded by `dead-tokens.test.ts`. `--aw-header-height` (48px) in `base.css` has no reader since `MainHeader` went; `--aw-nav-collapsed` / `--aw-nav-expanded` mirror `SidebarWidths` but nothing reads them. Remove, or make the sidebar read them. The old list pane's widths are dead too: `--aw-sidebar-width` (`base.css`), `--width-sidebar-default` and `--max-width-sidebar` (`index.css`). (Slice K removed `--aw-footer-height` and `--height-footer`; the rest remain.)
 
 ### Phase 1b — themes ×7 + pre-paint ✅
 
@@ -400,9 +400,8 @@ dark-family theme (`utils/monacoTheme.ts`, applied in `config/monaco.ts`; the
 caret is the accent and the overview-ruler cursor is off). Inside a float,
 `hover:bg-surface-overlay` no longer shows, since float = overlay in every
 dark-family theme — those steps are `bg-surface-hover` now, guarded by
-`styles/__tests__/float-hover.test.tsx`. Still open: with `system`, an OS
-light/dark flip while the app is closed shows the old window colour until the
-renderer's first chrome update.
+`styles/__tests__/float-hover.test.tsx`. The last item, an OS light/dark flip
+while the app is closed under `system`, is fixed in `f8a0e7b3`.
 
 ### Phase 4 — pages + long tail ✅
 
@@ -442,7 +441,8 @@ Deliberate deviations (author decisions, to confirm with the owner):
   remains lives in files Phase 4 did not own (the node canvas, which Phase 5
   restyles; the agent dock; the legacy OpenAPI/HAR/Postman/Curl import modals;
   a few shell pieces) or is an alpha step that really differs (`bg-primary/5
-  dark:bg-primary/10`, `border-primary/20 dark:border-primary/30`). No codemod.
+  dark:bg-primary/10`, `border-primary/20 dark:border-primary/30`). No codemod. The
+  leftover slices then swept the rest to one production utility (see below).
 - **A note on `--aw-primary-light`:** it still exists and still equals
   `--aw-primary` in all seven themes; the sweep removed the duplicate
   utilities, not the token (invariant 1 forbids renaming or deleting it).
@@ -454,24 +454,61 @@ Open follow-ups after Phase 4:
       traffic-light placement and drag regions inside scroll containers have
       only run under unit/Playwright tests. Check real Windows, macOS and Linux
       builds. Carried from Phase 3.
-- [ ] **The sidebar body unmounts on collapse** (scroll position and component
-      state lost on every collapse/expand and overlay open).
-- [ ] **The tutorial companion can cover the status bar and run-follow pill**
-      at narrow widths; **toasts can cover the run-follow pill** (by design of
-      the offsets).
-- [ ] **`ContextMenu` Escape returns focus to `<body>`**, and a Ctrl+B-opened
-      overlay has no focus-return target.
-- [ ] **With `system`, an OS light/dark flip while the app is closed** shows
-      the old window colour until the renderer's first chrome update.
-- [ ] **Dead tokens and the ASCII field's hard-coded mono stack** (see the
-      Phase 3 list).
-- [ ] **The remaining 809 `dark:` utilities.** Most sit in the node canvas
-      (`nodes/*`, `atoms/flow/*` — Phase 5), the legacy import/export modals
-      (`OpenAPIImport`, `HARImport`, `PostmanImportPanel`, `CurlImport`,
-      `WorkflowExportImport`, `CollectionExportImport`), `WorkflowJsonEditor`,
-      the agent surfaces (`AgentDock`, `AgentsManager`, `AgentLaunchMenu`),
-      `TutorialCompanion`, `OrgWorkspaceSwitcher` and a few shell pieces.
-      Sweep each file when it is next touched; Phase 5 owns the node ones.
+- [x] **The sidebar body unmounted on collapse** (scroll position and component
+      state lost on every collapse/expand and overlay open). Fixed in
+      `2642cf21`: it stays mounted, railed and inert.
+- [x] **The tutorial companion could cover the status bar and run-follow pill**
+      at narrow widths, and **toasts could cover the run-follow pill**. The
+      companion floats above the status bar's band (`2642cf21`), and both
+      reserve the run-follow pill's band from the 800px minimum up
+      (`f8a0e7b3`).
+- [x] **`ContextMenu` Escape returned focus to `<body>`**, and a Ctrl+B-opened
+      overlay had no focus-return target. Both return focus to where it came
+      from (`2642cf21`); the overlay is a real modal with restore-focus
+      (`d4145a50`).
+- [x] **With `system`, an OS light/dark flip while the app was closed** showed
+      the old window colour until the renderer's first chrome update. Main
+      stores the preference and asks `nativeTheme` on window creation
+      (`f8a0e7b3`).
+- [x] **Dead tokens and the ASCII field's hard-coded mono stack.** The dead
+      `--aw-*` / `--width-*` tokens are gone (`2642cf21`, `f8a0e7b3`;
+      `dead-tokens.test.ts` guards them), and `AsciiField` reads `--font-mono`
+      (`2642cf21`).
+- [x] **The remaining `dark:` utilities.** Swept in `29f2e746` (shell, palettes,
+      atoms), `ffaf5478` (agents, git, merge), `f8a0e7b3` (tutorial companion,
+      sidebar dock, node menu) and `446bd68f` (import, export, secrets).
+      `grep -rc "dark:" app/src --include=*.ts --include=*.tsx` returns 11
+      lines: one production utility — `Backdrop`'s `dark:bg-surface/80` scrim,
+      kept because there is no scrim token yet — and ten non-utilities: test
+      assertions/regexes in `theme-contrast`, `float-hover`, `themeTokens`,
+      `sidebarRows`, `TabBar` and `Backdrop` tests, plus the `dark` theme label
+      in `constants/interfaceThemes.ts`.
+- [x] **The agent terminal's focus ring was the accent.** A live session
+      focuses its terminal on open, so the ring was on screen almost all the
+      time. It now draws `--aw-term-focus` (`#d6e4f0`, dark's `--aw-select`
+      verbatim), keeping the width and inset offset (L6). Not the theme's
+      `--aw-select`: the terminal stays dark in every theme, and light's
+      `#45484e` reads at about 2:1 on its ground.
+- [x] **Clicking or right-click-adding an HTTP item made a GET node** whatever
+      its method, and dragging a built-in item named the node "Http Request".
+      Built-in HTTP items now carry `config: { method }`, the drag payload
+      always carries the item's own label, and a test checks that a drop and a
+      click give the same label and config for every built-in item (L6).
+- [ ] **L7: rename the node types to sentence case.** Decided (owner): "SSE
+      stream", "gRPC call", "Call workflow", "Group frame" / "Frame" — SSE and
+      gRPC keep their casing. Everywhere: the palette, the context menu, the
+      command registry, `NODE_MODAL_TYPE_LABELS`, a dropped node's default
+      label, tutorials and tests.
+- [ ] **L7: `ProjectItem.tsx:94` paints every project icon `text-primary`.**
+      The accent should mark only the current project (One Voice Rule).
+- [ ] **L7: an unselected, keyboard-focused sidebar row** shows the action
+      strip's hover tint on an otherwise plain row. Fix:
+      `group-focus-within:bg-surface-hover` on the row.
+- [ ] **L7: `GitAccountsNotice.tsx:20` renders each problem as a raw warning
+      `<p>`.** Make it a `Notice`.
+- [ ] **`EnvironmentVariablesImportDialog` uses raw `<li>` rows inside
+      `RowList`** because each row needs a `Toggle`. A `ListRow` variant with a
+      switch slot would let it use the shared row.
 - [ ] **Revisit later (owner, brief §10.3):** an "Appearance" settings
       section (theme out of Canvas, which renames a route), a theme gallery, a
       docked run inspector, and whether the right panel's Settings tab should

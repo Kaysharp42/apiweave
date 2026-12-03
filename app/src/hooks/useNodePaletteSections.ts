@@ -33,30 +33,35 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
         label: "GET request",
         description: "Make a GET request",
         method: "GET",
+        config: { method: "GET" },
       },
       {
         type: "http-request",
         label: "POST request",
         description: "Make a POST request",
         method: "POST",
+        config: { method: "POST" },
       },
       {
         type: "http-request",
         label: "PUT request",
         description: "Make a PUT request",
         method: "PUT",
+        config: { method: "PUT" },
       },
       {
         type: "http-request",
         label: "DELETE request",
         description: "Make a DELETE request",
         method: "DELETE",
+        config: { method: "DELETE" },
       },
       {
         type: "http-request",
         label: "PATCH request",
         description: "Make a PATCH request",
         method: "PATCH",
+        config: { method: "PATCH" },
       },
     ],
   },
@@ -182,6 +187,57 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
     ],
   },
 ];
+
+/**
+ * The DataTransfer payload a palette item drags as.
+ *
+ * The template always carries the item's own label, whether or not it carries a
+ * config: a drop must read exactly like the click that adds the same item from
+ * the palette or the right-click menu, and the label is the one part of the
+ * payload that cannot be reconstructed from the type (`GET request` versus
+ * `POST request`, a preset's own name).
+ */
+export function paletteDragData(
+  item: NodePaletteItem,
+): Record<string, string> {
+  const data: Record<string, string> = {
+    "application/reactflow": item.type,
+  };
+  if (item.method) {
+    data["application/reactflow-method"] = item.method;
+  }
+  data["application/reactflow-node-template"] = JSON.stringify({
+    type: item.type,
+    label: item.label,
+    ...(item.config ? { config: item.config } : {}),
+  });
+  return data;
+}
+
+/**
+ * The label a drop gets when its payload carries none: the catalogue's own
+ * label for that kind, so the fallback can never drift from the palette or the
+ * context menu. HTTP is matched by method because the palette carries five of
+ * them; every other kind has one entry.
+ */
+export function defaultNodeLabel(type: string, method?: string): string {
+  for (const section of builtInNodePaletteSections) {
+    for (const item of section.nodes) {
+      if (item.type !== type) continue;
+      if (
+        type === "http-request" &&
+        method !== undefined &&
+        item.method !== method
+      ) {
+        continue;
+      }
+      return item.label;
+    }
+  }
+  return type
+    .replace("-", " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
 
 /**
  * The palette's node catalogue: built-ins, the workspace's saved presets and

@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import type { Node, XYPosition } from "@xyflow/react";
 import type { CanvasNode, CanvasNodeTemplate } from "../types";
 import { configFromDraft, emptyDraft } from "../utils/browserStep";
+import { defaultNodeLabel } from "./useNodePaletteSections";
 import {
   adoptIntoFrame,
   FRAME_FALLBACK_HEIGHT,
@@ -139,7 +140,8 @@ export default function useCanvasDrop({
       event.preventDefault();
 
       const type = event.dataTransfer.getData("application/reactflow");
-      const method = event.dataTransfer.getData("application/reactflow-method");
+      const method =
+        event.dataTransfer.getData("application/reactflow-method") || undefined;
       const templateJson = event.dataTransfer.getData(
         "application/reactflow-node-template",
       );
@@ -166,8 +168,10 @@ export default function useCanvasDrop({
             config?: NodeConfig;
             label?: string;
           };
-          if (parsed && parsed.type === type && parsed.config) {
-            config = { ...config, ...parsed.config };
+          if (parsed && parsed.type === type) {
+            if (parsed.config) {
+              config = { ...config, ...parsed.config };
+            }
             if (parsed.label) labelFromTemplate = parsed.label;
           }
         } catch {
@@ -182,9 +186,7 @@ export default function useCanvasDrop({
       const newNode = createCanvasNode(
         {
           type,
-          label:
-            labelFromTemplate ??
-            type.replace("-", " ").replace(/\b\w/g, (l) => l.toUpperCase()),
+          label: labelFromTemplate ?? defaultNodeLabel(type, method),
           config,
         },
         position,

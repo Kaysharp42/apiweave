@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import useNodePresetStore from "../../stores/NodePresetStore";
 import {
   filterNodeSections,
+  paletteDragData,
   useNodePaletteSections,
 } from "../../hooks/useNodePaletteSections";
 import {
@@ -62,19 +63,8 @@ export function NodePalette({
   );
 
   const handleDragStart = (event: DragEvent, node: NodePaletteItem): void => {
-    event.dataTransfer.setData("application/reactflow", node.type);
-    if (node.method) {
-      event.dataTransfer.setData("application/reactflow-method", node.method);
-    }
-    if (node.config) {
-      event.dataTransfer.setData(
-        "application/reactflow-node-template",
-        JSON.stringify({
-          type: node.type,
-          label: node.label,
-          config: node.config,
-        }),
-      );
+    for (const [key, value] of Object.entries(paletteDragData(node))) {
+      event.dataTransfer.setData(key, value);
     }
     event.dataTransfer.effectAllowed = "move";
     onDragStart?.();
