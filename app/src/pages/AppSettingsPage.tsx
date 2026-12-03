@@ -25,6 +25,10 @@ const APP_SETTING_PANELS: Readonly<Record<string, ComponentType>> = {
     () => import("../components/organisms/AgentsSettingsPanel"),
     "AgentsSettingsPanel",
   ),
+  appearance: lazyNamed(
+    () => import("../components/organisms/AppearanceSettingsPanel"),
+    "AppearanceSettingsPanel",
+  ),
   background: lazyNamed(
     () => import("../components/organisms/BackgroundSettingsPanel"),
     "BackgroundSettingsPanel",

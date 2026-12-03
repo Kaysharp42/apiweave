@@ -5,6 +5,7 @@ import {
   Info,
   MousePointer2,
   Network,
+  Palette,
   Plug,
   RefreshCw,
   UserRound,
@@ -29,6 +30,11 @@ export const APP_SETTINGS_SECTIONS: Readonly<
     title: "Agents",
     subtitle: "Launch a coding agent in your project folder",
   },
+  appearance: {
+    icon: Palette,
+    title: "Appearance",
+    subtitle: "Theme for the whole app",
+  },
   background: {
     icon: AppWindow,
     title: "Background",
@@ -42,7 +48,7 @@ export const APP_SETTINGS_SECTIONS: Readonly<
   canvas: {
     icon: MousePointer2,
     title: "Canvas",
-    subtitle: "Theme, auto-save, drag, zoom and snap behaviour",
+    subtitle: "Auto-save, drag, zoom and snap behaviour",
   },
   "git-accounts": {
     icon: UserRound,

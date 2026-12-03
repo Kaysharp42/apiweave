@@ -10,6 +10,9 @@ vi.mock("../../components/organisms/AboutSettingsPanel", () => ({
 vi.mock("../../components/organisms/AgentsSettingsPanel", () => ({
   AgentsSettingsPanel: () => <div>agents panel</div>,
 }));
+vi.mock("../../components/organisms/AppearanceSettingsPanel", () => ({
+  AppearanceSettingsPanel: () => <div>appearance panel</div>,
+}));
 vi.mock("../../components/organisms/BackgroundSettingsPanel", () => ({
   BackgroundSettingsPanel: () => <div>background panel</div>,
 }));
@@ -50,6 +53,7 @@ describe("AppSettingsPage", () => {
   it.each([
     ["about", "About", "about panel"],
     ["agents", "Agents", "agents panel"],
+    ["appearance", "Appearance", "appearance panel"],
     ["background", "Background", "background panel"],
     ["canvas", "Canvas", "canvas panel"],
     ["git-accounts", "Git accounts", "git accounts panel"],

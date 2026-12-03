@@ -5,12 +5,10 @@ import { Segmented } from "../molecules/Segmented";
 import { SettingRow } from "../molecules/SettingRow";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { Input } from "../atoms/Input";
-import ButtonSelect from "../ButtonSelect";
 import useCanvasPrefsStore from "../../stores/CanvasPrefsStore";
-import { THEME_OPTIONS } from "../../constants/interfaceThemes";
 import type { AppContextType } from "../../types/AppContextType";
 import type { CanvasDragMode } from "../../types/CanvasDragMode";
-import type { SegmentedOption, ThemePreference } from "../../types";
+import type { SegmentedOption } from "../../types";
 
 const DRAG_MODE_OPTIONS: readonly SegmentedOption<CanvasDragMode>[] = [
   { value: "pan", label: "Pan" },
@@ -21,19 +19,16 @@ const GRID_MIN = 8;
 const GRID_MAX = 96;
 
 /**
- * Editing and canvas interaction preferences, plus the app's appearance.
- * Auto-save belongs here because it is about the editor writing your work as
- * you go, not about the graph itself. The camera lock is deliberately not here
- * — it is a mid-work gesture and lives on the canvas toolbar, where it is
- * reachable without leaving the workflow.
+ * Editing and canvas interaction preferences. Auto-save belongs here because
+ * it is about the editor writing your work as you go, not about the graph
+ * itself. The camera lock is deliberately not here — it is a mid-work gesture
+ * and lives on the canvas toolbar, where it is reachable without leaving the
+ * workflow. The app's theme lives on Settings › Appearance.
  */
 export function CanvasSettingsPanel() {
-  const {
-    autoSaveEnabled,
-    setAutoSaveEnabled,
-    themePreference,
-    setThemePreference,
-  } = useContext(AppContext) as AppContextType;
+  const { autoSaveEnabled, setAutoSaveEnabled } = useContext(
+    AppContext,
+  ) as AppContextType;
   const {
     dragMode,
     snapToGrid,
@@ -46,28 +41,6 @@ export function CanvasSettingsPanel() {
 
   return (
     <div className="space-y-4">
-      <Card title="Appearance" flush>
-        <SettingRow
-          title="Theme"
-          description={
-            "Follow system switches with your OS light or dark setting. A named " +
-            "theme stays put; the last five restyle the dark palette. The sidebar " +
-            "footer opens the same list."
-          }
-          control={
-            <ButtonSelect
-              label="Theme"
-              options={THEME_OPTIONS}
-              value={themePreference}
-              onChange={(value: string) =>
-                setThemePreference(value as ThemePreference)
-              }
-              containerClass="w-56"
-            />
-          }
-        />
-      </Card>
-
       <Card title="Saving" flush>
         <SwitchRow
           title="Auto-save"

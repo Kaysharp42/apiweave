@@ -11,13 +11,12 @@ beforeEach(() => {
 
 function renderPanel(autoSaveEnabled: boolean) {
   const setAutoSaveEnabled = vi.fn();
-  const setThemePreference = vi.fn();
   render(
     <AppContext.Provider
       value={{
         darkMode: false,
         themePreference: "system",
-        setThemePreference,
+        setThemePreference: vi.fn(),
         autoSaveEnabled,
         setAutoSaveEnabled,
       }}
@@ -25,7 +24,7 @@ function renderPanel(autoSaveEnabled: boolean) {
       <CanvasSettingsPanel />
     </AppContext.Provider>,
   );
-  return { setAutoSaveEnabled, setThemePreference };
+  return { setAutoSaveEnabled };
 }
 
 describe("CanvasSettingsPanel auto-save", () => {
@@ -78,31 +77,12 @@ describe("CanvasSettingsPanel auto-save", () => {
     expect(useCanvasPrefsStore.getState().tipsEnabled).toBe(false);
   });
 
-  it("offers every theme and defaults to Follow system", async () => {
-    const user = userEvent.setup();
-    const { setThemePreference } = renderPanel(true);
+  it("offers no theme control — the theme lives on Settings › Appearance", () => {
+    renderPanel(true);
 
     expect(
-      screen.getByRole("button", { name: "Theme: Follow system" }),
-    ).toBeInTheDocument();
-
-    await user.click(
-      screen.getByRole("button", { name: "Theme: Follow system" }),
-    );
-
-    for (const label of [
-      "Light",
-      "Dark",
-      "OLED",
-      "Mono",
-      "Catppuccin Frappé",
-      "Catppuccin Macchiato",
-    ]) {
-      expect(screen.getByRole("option", { name: label })).toBeInTheDocument();
-    }
-
-    await user.click(screen.getByRole("option", { name: "Catppuccin Mocha" }));
-
-    expect(setThemePreference).toHaveBeenCalledWith("catppuccin-mocha");
+      screen.queryByRole("button", { name: /Theme/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Appearance")).not.toBeInTheDocument();
   });
 });

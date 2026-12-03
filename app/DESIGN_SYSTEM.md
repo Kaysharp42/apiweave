@@ -330,6 +330,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `AboutDialog`           | `organisms/AboutDialog.tsx`           | Modal shell around `AboutContent`; opened from the sidebar footer's version entry and the command palette. |
 | `AboutContent`          | `organisms/AboutContent.tsx`          | The app's self-description (versions, platform, data folder, links, credits), shared by the dialog and Settings › About. `showHeader` (default true) hides the logo and name for the settings card, which already carries the title; the version line stays. |
 | `AboutSettingsPanel`    | `organisms/AboutSettingsPanel.tsx`    | Settings › About card: `AboutContent` plus Copy diagnostics.                            |
+| `AppearanceSettingsPanel` | `organisms/AppearanceSettingsPanel.tsx` | Settings › Appearance card: the theme picker (Follow system, Light, Dark, OLED, Mono, the three Catppuccin themes), the same list the sidebar footer's theme menu offers. |
 
 ### Layout
 

@@ -166,7 +166,8 @@ the page to the panels and the floating layer.
 
 ### Themes
 
-Seven themes, chosen from Settings > Canvas or the sidebar footer's theme menu:
+Seven themes, chosen from Settings › Appearance or the sidebar footer's theme
+menu:
 **Follow system** (the default — the OS light/dark setting), **Light**,
 **Dark**, **OLED**, **Mono**, and **Catppuccin Frappé / Macchiato / Mocha**.
 

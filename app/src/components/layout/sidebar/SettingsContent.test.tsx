@@ -66,6 +66,7 @@ describe("SettingsContent workspace routes", () => {
   // "agents", so an unanchored /Agents/i matches two rows.
   it.each([
     [/^Agents/, "/personal/personal/settings/agents"],
+    [/^Appearance/, "/personal/personal/settings/appearance"],
     [/^MCP server/, "/personal/personal/settings/mcp-server"],
     [/^Updates/, "/personal/personal/settings/updates"],
     [/^About/, "/personal/personal/settings/about"],
@@ -137,6 +138,7 @@ describe("SettingsContent current page", () => {
       /^Secrets/,
       /^Version history/,
       /^About/,
+      /^Appearance/,
       /^MCP server/,
     ]) {
       expect(screen.getByRole("button", { name })).not.toHaveAttribute(
@@ -155,6 +157,16 @@ describe("SettingsContent current page", () => {
     expect(
       screen.getAllByRole("button").filter((b) => b.hasAttribute("aria-current")),
     ).toHaveLength(1);
+  });
+
+  it("lists Appearance and marks it current on its page", () => {
+    renderAt("/personal/personal/settings/appearance");
+
+    const appearance = screen.getByRole("button", { name: /^Appearance/ });
+    expect(appearance).toHaveAttribute("aria-current", "page");
+    expect(
+      screen.getByRole("button", { name: /^Canvas/ }),
+    ).not.toHaveAttribute("aria-current");
   });
 
   it("moves the marker when the settings route changes", async () => {
