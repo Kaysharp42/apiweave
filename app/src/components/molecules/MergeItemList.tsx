@@ -44,14 +44,14 @@ export function MergeItemList({
   return (
     <nav
       aria-label="Conflicted items"
-      className="min-h-0 overflow-y-auto border-r border-border bg-surface-overlay/40 p-2 dark:border-border-dark dark:bg-surface-dark-overlay/40"
+      className="min-h-0 overflow-y-auto border-r border-border bg-surface-overlay/40 p-2"
     >
       {SECTIONS.map((section) => {
         const listed = flat.filter((group) => group.kind === section.kind);
         if (listed.length === 0) return null;
         return (
           <section key={section.kind} className="mb-3">
-            <h3 className="px-2 py-1 text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+            <h3 className="px-2 py-1 text-2xs font-semibold text-text-secondary">
               {section.label}
             </h3>
             <ul className="space-y-1">
@@ -81,16 +81,16 @@ export function MergeItemList({
                         }
                       }}
                       className={[
-                        "w-full rounded-xs border px-2 py-1.5 text-left transition-colors",
+                        "w-full rounded-(--aw-radius-md) px-2 py-1.5 text-left transition-colors",
                         "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
                         key === selectedKey
-                          ? "border-primary bg-surface-raised dark:border-primary-light dark:bg-surface-dark-raised"
-                          : "border-transparent hover:border-border hover:bg-surface-raised dark:hover:border-border-dark dark:hover:bg-surface-dark-raised",
+                          ? "bg-surface-hover"
+                          : "hover:bg-surface-hover",
                         disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
                       ].join(" ")}
                     >
                       <span className="flex items-center justify-between gap-2">
-                        <span className="min-w-0 truncate text-xs font-medium text-text-primary dark:text-text-primary-dark">
+                        <span className="min-w-0 truncate text-xs font-medium text-text-primary">
                           {group.name}
                         </span>
                         <Badge variant="secondary" size="xs">
@@ -101,20 +101,20 @@ export function MergeItemList({
                         {settled ? (
                           <>
                             <Check
-                              className="h-3 w-3 text-status-success dark:text-(--aw-status-success)"
+                              className="h-3 w-3 text-status-success"
                               aria-hidden="true"
                             />
-                            <span className="text-2xs text-text-secondary dark:text-text-secondary-dark">
+                            <span className="text-2xs text-text-secondary">
                               Resolved
                             </span>
                           </>
                         ) : (
                           <>
                             <CircleAlert
-                              className="h-3 w-3 text-status-warning dark:text-(--aw-status-warning)"
+                              className="h-3 w-3 text-status-warning"
                               aria-hidden="true"
                             />
-                            <span className="text-2xs text-text-secondary dark:text-text-secondary-dark">
+                            <span className="text-2xs text-text-secondary">
                               {group.conflicts.length - resolved} left
                             </span>
                           </>

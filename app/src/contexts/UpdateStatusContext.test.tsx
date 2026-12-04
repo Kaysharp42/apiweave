@@ -34,7 +34,7 @@ function installBridge() {
   return { getStatus, subscriberCount: () => listeners.size };
 }
 
-/** Stands in for AppNavBar / SettingsContent / UpdateSettingsModal / the banner. */
+/** Stands in for SidebarNav / SettingsContent / UpdateSettingsModal / the banner. */
 function Consumer({ label }: { readonly label: string }) {
   const { status: current, pending } = useUpdateStatus();
   return (

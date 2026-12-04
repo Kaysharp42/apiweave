@@ -15,10 +15,10 @@ import { useGitAccounts } from "../../hooks/useGitAccounts";
 import { git } from "../../utils/apiweaveClient";
 import {
   GIT_PROVIDERS,
+  gitAccountInitials,
   groupGitAccountsByHost,
   sameGitAccount,
 } from "../../utils/gitAccounts";
-import { noDragStyle } from "../../utils/windowDragStyles";
 import type {
   GitAccountsMenuPanelProps,
   GitAccountsMenuProps,
@@ -41,10 +41,7 @@ function GitAccountsMenuPanel({
 
   return (
     <div className="space-y-3">
-      <h2
-        id={titleId}
-        className="text-sm font-semibold text-text-primary dark:text-text-primary-dark"
-      >
+      <h2 id={titleId} className="text-body font-semibold text-text-primary">
         Git accounts
       </h2>
       <div className="space-y-3">
@@ -53,7 +50,7 @@ function GitAccountsMenuPanel({
             key={`${group.provider}|${group.host}`}
             aria-label={`${GIT_PROVIDERS[group.provider].name} on ${group.host}`}
           >
-            <h3 className="mb-1.5 text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+            <h3 className="mb-1.5 text-2xs font-semibold text-text-secondary">
               {GIT_PROVIDERS[group.provider].name} · {group.host}
             </h3>
             <ul className="space-y-2">
@@ -80,7 +77,7 @@ function GitAccountsMenuPanel({
           problems={problems}
         />
       </div>
-      <div className="space-y-1 border-t border-border pt-3 dark:border-border-dark">
+      <div className="space-y-1 border-t border-border pt-3">
         {onSetUpSync !== null && (
           <Button
             variant="ghost"
@@ -110,7 +107,7 @@ function GitAccountsMenuPanel({
                 Add {GIT_PROVIDERS[provider].name} account
               </Button>
               {missing && (
-                <p className="px-3 text-xs text-text-secondary dark:text-text-secondary-dark">
+                <p className="px-3 text-xs text-text-secondary">
                   The {GIT_PROVIDERS[provider].cliName} is not installed;
                   Settings &gt; Git accounts says where to get it.
                 </p>
@@ -119,7 +116,7 @@ function GitAccountsMenuPanel({
           );
         })}
         {hasGitLab && (
-          <p className="px-3 text-xs text-text-secondary dark:text-text-secondary-dark">
+          <p className="px-3 text-xs text-text-secondary">
             glab keeps one account per host: signing in to the same GitLab host
             again replaces its account.
           </p>
@@ -144,9 +141,14 @@ function needsSyncSetup(status: WorkspaceGitStatus | null): boolean {
   return status !== null && (!status.tracked || status.remoteUrl === null);
 }
 
-/** The trigger's name: the menu and the workspace's account, when it has one. */
+/**
+ * The trigger's name: the initials drawn in the avatar, then the menu and the
+ * workspace's account, when it has one. The visible initials have to be in the
+ * accessible name (WCAG 2.5.3), so the name starts with them.
+ */
 function triggerLabel(account: GitAccountRef | null): string {
   return [
+    account === null ? null : gitAccountInitials(account.login),
     "Git accounts",
     account === null
       ? null
@@ -157,11 +159,11 @@ function triggerLabel(account: GitAccountRef | null): string {
 }
 
 /**
- * The header's accounts menu, where the Cloud account menu used to be: the
+ * The sidebar footer's accounts menu, where the Cloud account menu used to be: the
  * picture (GitHub) or initials (GitLab) of the account the current workspace
  * syncs as (a neutral person when it has none). The panel lists every `gh`/`glab` account by host, marks
  * the one this workspace uses, and signs in to another. Sync state is not
- * repeated here — the header's sync control is the one place that says it.
+ * repeated here — the footer's sync control is the one place that says it.
  * Absent with no bridge to ask (the browser build).
  */
 export function GitAccountsMenu({ status }: GitAccountsMenuProps) {
@@ -177,37 +179,40 @@ export function GitAccountsMenu({ status }: GitAccountsMenuProps) {
   const label = triggerLabel(account);
 
   return (
-    <div style={noDragStyle} className="flex items-center">
+    <div className="flex items-center">
       <Popover className="relative flex items-center">
         {({ close }) => (
           <>
             <PopoverButton
               as={Button}
-              variant="outline"
+              variant="secondary"
               intent="muted"
               size="md"
-              className="h-9 w-9 rounded-xs! p-0! hover:opacity-90"
+              className="w-8 overflow-hidden p-0!"
               aria-label={label}
               title={label}
             >
               {account === null ? (
                 <UserRound
-                  className="h-4 w-4 text-text-secondary dark:text-text-secondary-dark"
+                  className="h-4 w-4 text-text-secondary"
                   aria-hidden="true"
                 />
               ) : (
-                <GitAvatar account={account} className="h-full w-full rounded-xs text-xs" />
+                <GitAvatar
+                  account={account}
+                  className="h-full w-full rounded-(--aw-radius-sm) text-xs"
+                />
               )}
             </PopoverButton>
-            {/* A plain square trigger, matching the header's other 36px
+            {/* A plain square trigger, matching the footer's other 32px
                 IconButtons: sync state lives in the sync control, not as a
                 second badge on the avatar. */}
             <PopoverPanel
-              anchor={{ to: "bottom end", gap: 6, padding: 8 }}
+              anchor={{ to: "top end", gap: 6, padding: 8 }}
               // A plain div, not a dialog: a group named by its own title, which is what it is.
               role="group"
               aria-labelledby={titleId}
-              className="z-50 w-80 rounded-sm border border-border bg-surface-raised p-3 shadow-overlay focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
+              className="z-50 w-80 p-3 focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
             >
               <GitAccountsMenuPanel
                 titleId={titleId}

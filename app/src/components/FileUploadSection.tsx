@@ -11,9 +11,6 @@ import { FormField } from "./molecules/FormField";
 import type { FileUpload } from "../types/FileUpload";
 import type { FileUploadSectionProps } from "../types";
 
-// Re-export for backward compatibility
-export type { FileUpload } from "../types/FileUpload";
-
 const EMPTY_FILE_UPLOADS: FileUpload[] = [];
 const EMPTY_VARIABLES: Record<string, unknown> = {};
 
@@ -100,31 +97,30 @@ export default function FileUploadSection({
       {fileUploads.map((file, index) => (
         <div
           key={`${file.fieldName}-${file.name}`}
-          className="flex items-center gap-3 rounded-xs border border-border bg-surface-overlay p-3 dark:border-border-dark dark:bg-surface-dark-overlay"
+          className="flex items-center gap-3 rounded-(--aw-radius-md) bg-well p-3 shadow-inset"
         >
           <FilePlus2
-            className="h-5 w-5 shrink-0 text-text-muted dark:text-text-muted-dark"
+            className="h-5 w-5 shrink-0 text-text-muted"
             aria-hidden="true"
           />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-text-primary dark:text-text-primary-dark">
+            <p className="truncate text-body font-medium text-text-primary">
               {file.name}
             </p>
-            <p className="truncate font-mono text-xs text-text-secondary dark:text-text-secondary-dark">
+            <p className="truncate font-mono text-xs text-text-secondary">
               {file.type} · {file.fieldName} · {file.mimeType}
             </p>
             {file.description && (
-              <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
+              <p className="mt-1 text-xs text-text-secondary">
                 {file.description}
               </p>
             )}
-            {file.type === "base64" &&
-              file.value.startsWith("data:image") && (
-                <p className="mt-1 flex items-center gap-1 text-xs text-primary dark:text-primary-light">
-                  <Image className="h-3.5 w-3.5" aria-hidden="true" />
-                  Image preview available
-                </p>
-              )}
+            {file.type === "base64" && file.value.startsWith("data:image") && (
+              <p className="mt-1 flex items-center gap-1 text-xs text-text-secondary">
+                <Image className="h-3.5 w-3.5" aria-hidden="true" />
+                Image preview available
+              </p>
+            )}
           </div>
           <IconButton
             tooltip={`Remove ${file.name}`}
@@ -141,19 +137,23 @@ export default function FileUploadSection({
         <EmptyState
           icon={
             <FilePlus2
-              className="h-10 w-10 text-text-muted dark:text-text-muted-dark"
+              className="h-10 w-10 text-text-muted"
               strokeWidth={1.5}
             />
           }
           title="No binary file"
           description="Attach embedded content, a local path, or a workflow variable."
           action={
-            <Button size="sm" variant="secondary" onClick={() => setShowForm(true)}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setShowForm(true)}
+            >
               <FilePlus2 className="h-4 w-4" />
               Add file
             </Button>
           }
-          className="min-h-80 rounded-xs border border-dashed border-border bg-surface-overlay dark:border-border-dark dark:bg-surface-dark-overlay"
+          className="py-6"
         />
       )}
 
@@ -165,7 +165,7 @@ export default function FileUploadSection({
       )}
 
       {showForm && (
-        <div className="space-y-4 rounded-xs border border-border bg-surface-overlay p-4 dark:border-border-dark dark:bg-surface-dark-overlay">
+        <div className="space-y-4 rounded-(--aw-radius-md) bg-well p-4 shadow-inset">
           <div className="grid gap-4 md:grid-cols-2">
             <FormField label="File name" required>
               <Input
@@ -190,7 +190,7 @@ export default function FileUploadSection({
                   }));
                   setPreviewImage(null);
                 }}
-                className="h-10 cursor-pointer px-3"
+                className="cursor-pointer"
               >
                 <option value="base64">Embedded base64</option>
                 <option value="path">Local file path</option>
@@ -225,7 +225,9 @@ export default function FileUploadSection({
             </div>
           ) : (
             <FormField
-              label={formData.type === "path" ? "File path" : "Variable reference"}
+              label={
+                formData.type === "path" ? "File path" : "Variable reference"
+              }
               required
             >
               <TextArea
@@ -292,33 +294,34 @@ export default function FileUploadSection({
             <img
               src={previewImage}
               alt="Selected file preview"
-              className="max-h-32 max-w-full rounded-xs border border-border dark:border-border-dark"
+              className="max-h-32 max-w-full rounded-(--aw-radius-md)"
             />
           )}
 
-          {formData.type === "variable" && Object.keys(variables).length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {Object.keys(variables).map((variableName) => (
-                <Button
-                  key={variableName}
-                  size="xs"
-                  variant="ghost"
-                  onClick={() =>
-                    setFormData((previous) => ({
-                      ...previous,
-                      value: `{{variables.${variableName}}}`,
-                    }))
-                  }
-                >
-                  {`{{variables.${variableName}}}`}
-                </Button>
-              ))}
-            </div>
-          )}
+          {formData.type === "variable" &&
+            Object.keys(variables).length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                {Object.keys(variables).map((variableName) => (
+                  <Button
+                    key={variableName}
+                    size="xs"
+                    variant="ghost"
+                    onClick={() =>
+                      setFormData((previous) => ({
+                        ...previous,
+                        value: `{{variables.${variableName}}}`,
+                      }))
+                    }
+                  >
+                    {`{{variables.${variableName}}}`}
+                  </Button>
+                ))}
+              </div>
+            )}
 
           <div className="flex justify-end gap-2">
             <Button
-              variant="outline"
+              variant="secondary"
               size="sm"
               onClick={() => {
                 setShowForm(false);
@@ -328,7 +331,7 @@ export default function FileUploadSection({
             >
               Cancel
             </Button>
-            <Button size="sm" onClick={handleAddFile}>
+            <Button size="sm" variant="secondary" onClick={handleAddFile}>
               Add file
             </Button>
           </div>

@@ -1,8 +1,85 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "./atoms/Button";
-import { Select } from "./atoms/Select";
-import type { AssertionEditorProps } from "../types";
+import {
+  NODE_ERROR_CLASS,
+  NODE_SELECT_CLASS,
+  nodeInputClass,
+} from "./atoms/flow/nodeControlClasses";
+import { ASSERTION_SOURCES } from "../constants/assertionSources";
 import type { AssertionValue } from "../types";
+import type { AssertionEditorProps, AssertionTextFieldProps } from "../types";
+
+const OPERATOR_LABELS: Record<AssertionValue["operator"], string> = {
+  equals: "Equals (==)",
+  notEquals: "Not equals (!=)",
+  contains: "Contains",
+  notContains: "Does not contain",
+  gt: "Greater than (>)",
+  gte: "Greater than or equal (>=)",
+  lt: "Less than (<)",
+  lte: "Less than or equal (<=)",
+  count: "Count (array length)",
+  exists: "Exists",
+  notExists: "Does not exist",
+  matches: "Matches regex",
+  notMatches: "Does not match regex",
+  type: "Is of type",
+  matchesSchema: "Matches JSON schema",
+  matchesSnapshot: "Matches snapshot",
+};
+
+function validateAssertion({
+  source,
+  path,
+  operator,
+  expectedValue,
+}: AssertionValue): { path: string; expectedValue: string } {
+  const next = { path: "", expectedValue: "" };
+  if (source === "status") return next;
+  if (!path || !path.trim()) next.path = "Path is required";
+  if (
+    !["exists", "notExists"].includes(operator) &&
+    (!expectedValue || !expectedValue.toString().trim())
+  ) {
+    next.expectedValue = "Expected value is required";
+  }
+  return next;
+}
+
+/** A mono text input with its inline error, in the node-control style. */
+function AssertionTextField({
+  ref,
+  className,
+  value,
+  onChange,
+  onKeyDown,
+  placeholder,
+  ariaLabel,
+  error,
+  errorId,
+}: AssertionTextFieldProps) {
+  return (
+    <div className={className}>
+      <input
+        ref={ref}
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        className={nodeInputClass({ invalid: Boolean(error), mono: true })}
+      />
+      {error && (
+        <div id={errorId} className={NODE_ERROR_CLASS}>
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function AssertionEditor({
   value,
@@ -18,25 +95,21 @@ export default function AssertionEditor({
   };
   const { source, path, operator, expectedValue } = local;
   const inputRef = useRef<HTMLInputElement>(null);
+  const sourceRef = useRef<HTMLSelectElement>(null);
+  const pathErrorId = useId();
+  const expectedErrorId = useId();
   const [errors, setErrors] = useState<{ path: string; expectedValue: string }>(
     { path: "", expectedValue: "" },
   );
 
   useEffect(() => {
-    if (inputRef.current) inputRef.current.focus();
+    // A status row has no path field; focus the source select instead so the
+    // editor still lands on something editable.
+    (inputRef.current ?? sourceRef.current)?.focus();
   }, []);
 
   const validate = (): boolean => {
-    const next = { path: "", expectedValue: "" };
-    if (source !== "status") {
-      if (["exists", "notExists"].includes(operator)) {
-        if (!path || !path.trim()) next.path = "Path is required";
-      } else {
-        if (!path || !path.trim()) next.path = "Path is required";
-        if (!expectedValue || !expectedValue.toString().trim())
-          next.expectedValue = "Expected value is required";
-      }
-    }
+    const next = validateAssertion(local);
     setErrors(next);
     return !next.path && !next.expectedValue;
   };
@@ -55,45 +128,50 @@ export default function AssertionEditor({
   return (
     <form className="space-y-2" onSubmit={(e) => e.preventDefault()}>
       <div className="grid grid-cols-2 gap-2">
-        <Select
+        <select
+          ref={sourceRef}
           value={source}
-          onChange={(e) =>
+          onChange={(e) => {
+            const next = e.target.value as AssertionValue["source"];
+            // `status` reads the code itself, so a stored path would be dead
+            // data — clear it when the source moves there.
+            if (next === "status") {
+              setErrors((previous) => ({ ...previous, path: "" }));
+            }
             onChange({
               ...local,
-              source: e.target.value as AssertionValue["source"],
-            })
-          }
+              source: next,
+              ...(next === "status" ? { path: "" } : {}),
+            });
+          }}
           onKeyDown={handleKey}
           aria-label="Assertion source"
-          className="px-2 py-1 text-sm rounded-sm"
+          // The source names the template it reads (`Previous node result
+          // (prev.*)`), so it needs the whole row; half of a node's width cut
+          // the label to `Previous node resu…`.
+          className={`${NODE_SELECT_CLASS} col-span-2`}
         >
-          <option value="prev">prev</option>
-          <option value="variables">variables</option>
-          <option value="status">status</option>
-          <option value="cookies">cookies</option>
-          <option value="headers">headers</option>
-        </Select>
-        <div>
-          <input
+          {ASSERTION_SOURCES.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {source !== "status" && (
+          <AssertionTextField
             ref={inputRef}
-            type="text"
+            className="col-span-2"
             value={path}
-            onChange={(e) => onChange({ ...local, path: e.target.value })}
+            onChange={(next) => onChange({ ...local, path: next })}
             onKeyDown={handleKey}
             placeholder="path or name"
-            aria-label="Assertion path or name"
-            className={`w-full px-2 py-1 text-sm border rounded-sm font-mono bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${errors.path ? "border-status-error dark:border-(--aw-status-error)" : "border-border dark:border-border-dark"}`}
+            ariaLabel="Assertion path or name"
+            error={errors.path}
+            errorId={pathErrorId}
           />
-          {errors.path && (
-            <div className="text-2xs text-status-error dark:text-(--aw-status-error) mt-1">
-              {errors.path}
-            </div>
-          )}
-        </div>
-      </div>
+        )}
 
-      <div className="grid grid-cols-2 gap-2">
-        <Select
+        <select
           value={operator}
           onChange={(e) =>
             onChange({
@@ -103,56 +181,49 @@ export default function AssertionEditor({
           }
           onKeyDown={handleKey}
           aria-label="Assertion operator"
-          className="px-2 py-1 text-sm rounded-sm"
+          className={NODE_SELECT_CLASS}
         >
-          <option value="equals">Equals (==)</option>
-          <option value="notEquals">Not Equals (!=)</option>
-          <option value="contains">Contains</option>
-          <option value="notContains">Does Not Contain</option>
-          <option value="gt">Greater Than (&gt;)</option>
-          <option value="gte">Greater Than or Equal (&gt;=)</option>
-          <option value="lt">Less Than (&lt;)</option>
-          <option value="lte">Less Than or Equal (&lt;=)</option>
-          <option value="count">Count (array length)</option>
-          <option value="exists">Exists</option>
-          <option value="notExists">Does Not Exist</option>
-          <option value="matches">Matches regex</option>
-          <option value="notMatches">Does Not Match regex</option>
-          <option value="type">Is of type</option>
-          <option value="matchesSchema">Matches JSON Schema</option>
-        </Select>
+          {Object.entries(OPERATOR_LABELS).map(([operatorValue, label]) => (
+            <option key={operatorValue} value={operatorValue}>
+              {label}
+            </option>
+          ))}
+        </select>
 
         {!["exists", "notExists"].includes(operator) ? (
-          <div>
-            <input
-              type="text"
-              value={expectedValue}
-              onChange={(e) =>
-                onChange({ ...local, expectedValue: e.target.value })
-              }
-              onKeyDown={handleKey}
-              placeholder="expected value"
-              aria-label="Assertion expected value"
-              className={`w-full px-2 py-1 text-sm border rounded-sm font-mono bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${errors.expectedValue ? "border-status-error dark:border-(--aw-status-error)" : "border-border dark:border-border-dark"}`}
-            />
-            {errors.expectedValue && (
-              <div className="text-2xs text-status-error dark:text-(--aw-status-error) mt-1">
-                {errors.expectedValue}
-              </div>
-            )}
-          </div>
+          <AssertionTextField
+            value={expectedValue}
+            onChange={(next) => onChange({ ...local, expectedValue: next })}
+            onKeyDown={handleKey}
+            placeholder="expected value"
+            ariaLabel="Assertion expected value"
+            error={errors.expectedValue}
+            errorId={expectedErrorId}
+          />
         ) : (
-          <div className="text-sm text-text-secondary dark:text-text-secondary-dark flex items-center px-2">
+          <div className="flex items-center px-2 text-xs text-text-secondary">
             No value required
           </div>
         )}
       </div>
 
-      <div className="flex gap-2 justify-end">
-        <Button type="button" variant="ghost" size="xs" onClick={onCancel}>
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="nodrag"
+          onClick={onCancel}
+        >
           Cancel
         </Button>
-        <Button type="button" variant="primary" size="xs" onClick={handleSave}>
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          className="nodrag"
+          onClick={handleSave}
+        >
           Save
         </Button>
       </div>

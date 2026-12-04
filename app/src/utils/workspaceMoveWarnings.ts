@@ -7,7 +7,7 @@ import type { ScopedEnvironment } from "../types/ScopedEnvironment";
  *
  * The rules here restate the ones the server enforces in
  * `core/services/workspace_move.ts` and `WorkflowService.moveToWorkspace` — a
- * workspace is the scope an environment, a project and a Call Workflow target
+ * workspace is the scope an environment, a project and a Call workflow target
  * resolve in, so none of them can follow the item across. That duplication is
  * deliberate: this side turns the rule into a sentence the user reads *before*
  * confirming, and the server clears the references whether or not anyone looked.
@@ -15,7 +15,7 @@ import type { ScopedEnvironment } from "../types/ScopedEnvironment";
  * clears is worse than no dialog at all.
  */
 
-/** Call Workflow nodes whose target is not itself part of the move. */
+/** Call workflow nodes whose target is not itself part of the move. */
 function departingCallTargets(
   workflow: Workflow,
   movingWorkflowIds: ReadonlySet<string>,
@@ -79,11 +79,11 @@ export function workflowMoveWarnings(
   const callTargets = departingCallTargets(workflow, new Set());
   if (callTargets === 1) {
     warnings.push(
-      "1 Call Workflow node loses its target and needs a new one picked.",
+      "1 Call workflow node loses its target and needs a new one picked.",
     );
   } else if (callTargets > 1) {
     warnings.push(
-      `${callTargets} Call Workflow nodes lose their targets and need new ones picked.`,
+      `${callTargets} Call workflow nodes lose their targets and need new ones picked.`,
     );
   }
 
@@ -182,11 +182,11 @@ export function projectMoveWarnings(
   );
   if (callTargets === 1) {
     warnings.push(
-      "1 Call Workflow node targets a workflow outside this project and loses that target.",
+      "1 Call workflow node targets a workflow outside this project and loses that target.",
     );
   } else if (callTargets > 1) {
     warnings.push(
-      `${callTargets} Call Workflow nodes target a workflow outside this project and lose those targets.`,
+      `${callTargets} Call workflow nodes target a workflow outside this project and lose those targets.`,
     );
   }
 

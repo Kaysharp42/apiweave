@@ -12,10 +12,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
-import { Badge } from "../atoms/Badge";
+import { NodeChip } from "../atoms/flow/NodeChip";
 import { BrowserNodeBody } from "./BrowserNodeBody";
 import { secretNameOf } from "../node-modal/SecretNameField";
 import { useSecretNamesInScope } from "../../hooks/useSecretNamesInScope";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import { formatDuration } from "../../utils/formatNodeMetrics";
 import { browserStepSummary, draftFromConfig } from "../../utils/browserStep";
 import type { BrowserAction } from "@shared/types/BrowserAction";
@@ -37,25 +38,35 @@ const ACTION_ICONS: Readonly<Record<BrowserAction, LucideIcon>> = {
   extract: Download,
 };
 
+/**
+ * The secret a Fill step reads that no stored secret answers to, or "". A
+ * recorded password that matched none is `{{secrets.UNSET_PASSWORD_1}}` until
+ * the user sets it.
+ */
+function useMissingSecret(action: BrowserAction, value: string): string {
+  const { names } = useSecretNamesInScope();
+  const secret = action === "fill" ? secretNameOf(value) : "";
+  return secret !== "" && names !== null && !names.includes(secret)
+    ? secret
+    : "";
+}
+
 /** One browser step on the canvas: what it does at rest, and where the page was after it ran. */
 function BrowserNode({ id, data, selected }: BrowserNodeProps) {
   const draft = draftFromConfig(data.config);
   const action = draft.action;
   const summary = browserStepSummary(data.config);
-  const { names } = useSecretNamesInScope();
-  // A recorded password that matched no stored secret is `{{secrets.UNSET_PASSWORD_1}}` until the user sets it.
-  const secret = action === "fill" ? secretNameOf(draft.value) : "";
-  const needsSecret = secret !== "" && names !== null && !names.includes(secret);
+  const secret = useMissingSecret(action, draft.value);
   const status = data.executionStatus ?? "idle";
   const page = data.executionResult?.browser?.title ?? data.executionResult?.browser?.url;
+  const duration = formatDuration(data.executionResult?.duration);
   const Icon = ACTION_ICONS[action];
   const icon = useMemo(() => <Icon className="h-4 w-4" />, [Icon]);
 
   return (
     <BaseNode
-      title={data.label ?? "Browser step"}
+      title={data.label ?? NODE_KIND_NAMES.browser}
       icon={icon}
-      tileHue="var(--aw-method-head)"
       status={status}
       selected={selected ?? false}
       nodeId={id}
@@ -64,20 +75,25 @@ function BrowserNode({ id, data, selected }: BrowserNodeProps) {
       collapsible={true}
       typeChip={
         <>
-          {needsSecret && (
-            <Badge variant="warning" size="sm" className="shrink-0" title={`The secret ${secret} is not set: a run fails this step`}>
+          {secret !== "" && (
+            <NodeChip tone="warning" title={`The secret ${secret} is not set: a run fails this step`}>
               needs secret
-            </Badge>
+            </NodeChip>
           )}
-          <span className="rounded-node-chip bg-method-head/10 px-1.5 py-0.5 font-mono text-2xs text-method-head">WEB</span>
+          <NodeChip>Web</NodeChip>
         </>
       }
       restLine={summary}
       activityLine={summary}
       {...(page === undefined ? {} : { resultSummary: { operation: "on", argument: page } })}
-      metrics={[{ label: "duration", value: formatDuration(data.executionResult?.duration) }]}
+      metrics={duration ? [{ label: "duration", value: duration }] : []}
       progress={status === "running" ? "indeterminate" : null}
-      className="min-w-node-compact"
+      // The locator is arbitrary text and the widest node in the graph:
+      // `max-w-node` (320px) is wider than the 300px spacing the canvas lays
+      // steps out on, so a long locator ran under the next node. 288px keeps
+      // the column inside that spacing; the rest line then truncates with the
+      // full locator in its `title`.
+      className="min-w-node-compact max-w-72!"
     >
       {({ isExpanded }) =>
         isExpanded ? (

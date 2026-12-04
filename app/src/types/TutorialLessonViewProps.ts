@@ -14,8 +14,6 @@ export interface TutorialLessonViewProps {
    * where a raw `href` would trigger a full-document navigation.
    */
   readonly destinationHref?: string;
-  /** The library path, so the reader can always return to the workspace view. */
-  readonly libraryHref: string;
   readonly onBackToLibrary: () => void;
   readonly onToggleComplete: (lessonId: string) => void;
   readonly onSelectLesson: (lessonId: string) => void;

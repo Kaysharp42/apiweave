@@ -25,9 +25,9 @@ export function CanvasToolbarRunMenu({
             title={isRunning ? "Available when the run finishes" : undefined}
             aria-label="Run options"
             intent={isRunning ? "warning" : "default"}
-            size="sm"
+            size="md"
             className={[
-              "h-8 rounded-l-none rounded-r-xs px-2 transition-colors border-l border-surface-raised/30 dark:border-surface-dark-raised/30",
+              "rounded-l-none px-2 border-l border-surface-raised/30",
               isRunning ? "cursor-wait!" : "hover:brightness-110",
             ].join(" ")}
           >
@@ -39,7 +39,7 @@ export function CanvasToolbarRunMenu({
           <MenuItems
             anchor="bottom end"
             aria-label="Run options"
-            className="z-50 min-w-[280px] max-w-[360px] overflow-hidden rounded-sm border border-border bg-surface-raised py-1 shadow-overlay focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
+            className="z-50 min-w-[280px] max-w-[360px] overflow-hidden p-1 focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
           >
             <CanvasToolbarRunMenuItems
               isRunning={isRunning}

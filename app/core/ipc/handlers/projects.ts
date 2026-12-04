@@ -206,12 +206,6 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
     handle: (i) => collections.addWorkflow(i.workspaceId, i.collectionId, i.workflowId),
   })
 
-  router.register("projects", "removeWorkflow", {
-    input: membershipInput,
-    output: WorkflowSchema,
-    handle: (i) => collections.removeWorkflow(i.workspaceId, i.collectionId, i.workflowId),
-  })
-
   router.register("projects", "listWorkflows", {
     input: idInput,
     output: z.array(WorkflowSchema),

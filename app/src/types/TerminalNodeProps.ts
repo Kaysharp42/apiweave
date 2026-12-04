@@ -13,8 +13,6 @@ export interface TerminalNodeProps {
   status?: NodeStatus;
   title: string;
   icon: ReactNode;
-  /** Token reference for the icon tile — `var(--aw-status-success)` and such. */
-  tileHue: string;
   /** The collapsed identity line: `entry point`, `final step`. */
   restLine: string;
   /** Prose shown once the node is expanded. */

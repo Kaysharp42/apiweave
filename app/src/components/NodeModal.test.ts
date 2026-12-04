@@ -4,10 +4,17 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 import { normalizeExtractorPath } from "./molecules/ExtractorForm";
 
-const nodeModalSource = readFileSync(
-  join(process.cwd(), "src/components/NodeModal.tsx"),
-  "utf8",
-);
+// The editor is split across the files below; they read as one source.
+const nodeModalSource = [
+  "src/components/NodeModal.tsx",
+  "src/components/node-modal/NodeConfigPanel.tsx",
+  "src/components/node-modal/NodeResponsePane.tsx",
+  "src/components/node-modal/HttpRequestBar.tsx",
+  "src/components/node-modal/nodeEditorTabs.ts",
+  "src/components/node-modal/useNodeDraft.ts",
+]
+  .map((path) => readFileSync(join(process.cwd(), path), "utf8"))
+  .join("\n");
 const httpRequestConfigSource = readFileSync(
   join(process.cwd(), "src/components/node-modal/HTTPRequestConfigPanel.tsx"),
   "utf8",
@@ -16,10 +23,13 @@ const httpRequestOutputSource = readFileSync(
   join(process.cwd(), "src/components/node-modal/HttpRequestOutputPanel.tsx"),
   "utf8",
 );
-const sseConfigSource = readFileSync(
-  join(process.cwd(), "src/components/node-modal/SseConfigPanel.tsx"),
-  "utf8",
-);
+// The SSE tabs are the panel's own fields plus the stream tabs it shares with WebSocket.
+const sseConfigSource = [
+  "src/components/node-modal/SseConfigPanel.tsx",
+  "src/components/node-modal/StreamPanelCards.tsx",
+]
+  .map((path) => readFileSync(join(process.cwd(), path), "utf8"))
+  .join("\n");
 const nodeModalShellSource = readFileSync(
   join(process.cwd(), "src/components/node-modal/NodeModalShell.tsx"),
   "utf8",
@@ -44,7 +54,10 @@ test("NodeModal uses the Modal molecule for focus trapping and Escape key handli
   );
   assert.match(nodeModalSource, /<Modal/);
   assert.match(nodeModalSource, /isOpen=\{open\}/);
-  assert.match(nodeModalSource, /onClose=\{\(\) => editorRef\.current\?\.close\(\)\}/);
+  assert.match(
+    nodeModalSource,
+    /onClose=\{\(\) => editorRef\.current\?\.close\(\)\}/,
+  );
   assert.match(nodeModalSource, /<NodeModalShell/);
   assert.match(nodeModalSource, /onClose=\{handleClose\}/);
 });
@@ -100,17 +113,17 @@ test("NodeModal exposes HTTP request sections and request bar controls", () => {
     nodeModalSource,
     /\{ key: ["']settings["'], label: ["']Settings["']/,
   );
-  assert.match(httpRequestConfigSource, /<FormField[\s\S]*?label="Params"/);
+  assert.match(httpRequestConfigSource, /label: "Params"/);
   assert.match(nodeModalSource, /options=\{HTTP_METHOD_OPTIONS\}/);
   assert.match(nodeModalSource, /aria-label="Request URL"/);
 });
 
 test("HTTPRequestConfigPanel updates HTTP method selection through React state", () => {
   assert.match(nodeModalSource, /const \[httpConfig, setHttpConfig\]/);
-  assert.match(nodeModalSource, /patchHttpConfig\(\{ method \}\)/);
+  assert.match(nodeModalSource, /onPatch\(\{ method \}\)/);
   assert.match(
     nodeModalSource,
-    /value=\{httpConfig\.method \?\? ["']GET["']\}/,
+    /value=\{config\.method \?\? ["']GET["']\}/,
   );
 });
 
@@ -211,7 +224,7 @@ test("Output panels preserve empty state contract when execution output is missi
     httpRequestOutputSource,
     /if \(!output \|\| node\.type !== ["']http-request["']\) \{/,
   );
-  assert.match(nodeOutputSource, /\{isEmptyOutput\(output\) \? \(/);
+  assert.match(nodeOutputSource, /isEmptyOutput\(output\)\s*\?/);
   assert.match(httpRequestOutputSource, /Execute this node to view data/);
   assert.match(nodeOutputSource, /Run the workflow to see results here\./);
 });
@@ -249,23 +262,7 @@ test("NodeModal uses Modal molecule with focus trapping", () => {
 });
 
 test("NodeModal uses CSS variable tokens for colors", () => {
-  assert.match(httpRequestOutputSource, /statusVariant\(statusCode\)/);
-  assert.match(badgeSource, /\(--aw-status-info\)/);
-});
-
-test("NodeModal uses focus-visible outlines on interactive elements", () => {
-  const headerSource = readFileSync(
-    join(process.cwd(), "src/components/node-modal/NodeModalHeader.tsx"),
-    "utf8",
-  );
-  assert.match(headerSource, /focus-visible:outline-2/);
-  assert.match(headerSource, /focus-visible:outline-\(--aw-primary\)/);
-});
-
-test("NodeModal uses cursor-pointer on clickable elements", () => {
-  const footerSource = readFileSync(
-    join(process.cwd(), "src/components/node-modal/NodeModalFooter.tsx"),
-    "utf8",
-  );
-  assert.match(footerSource, /cursor-pointer/);
+  assert.match(httpRequestOutputSource, /httpStatusVariant\(statusCode\)/);
+  // Status hues come through the theme utilities, which read --aw-status-*.
+  assert.match(badgeSource, /text-status-info/);
 });

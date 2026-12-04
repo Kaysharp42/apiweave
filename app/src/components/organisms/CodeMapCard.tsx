@@ -73,7 +73,7 @@ export function CodeMapCard() {
       }
     >
       <div className="space-y-3">
-        <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-xs text-text-secondary">
           An agent that can query a graph of your repository reads far less than
           one that greps it, which means fewer tokens spent learning the API
           under test. APIWeave detects a{" "}
@@ -81,7 +81,7 @@ export function CodeMapCard() {
           project&apos;s folder and tells launched agents to use it.
         </p>
         <TutorialCodeBlock example={INSTALL_PROMPT} />
-        <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-xs text-text-secondary">
           The official PyPI package is{" "}
           <code className="font-mono">graphifyy</code> (double y). Other
           graphify* packages are not affiliated.

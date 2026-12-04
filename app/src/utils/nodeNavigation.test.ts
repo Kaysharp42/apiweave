@@ -91,7 +91,7 @@ describe("nextNodeSteps / previousNodeSteps", () => {
 
     const [ok, bad] = nextNodeSteps(nodes, edges, "assert");
     expect(ok?.ranLastRun).toBe(true);
-    expect(ok?.label).toBe("HTTP Request");
+    expect(ok?.label).toBe("HTTP request");
     expect(bad?.ranLastRun).toBe(false);
   });
 });

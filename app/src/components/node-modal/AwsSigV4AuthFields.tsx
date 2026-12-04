@@ -27,7 +27,7 @@ export function AwsSigV4AuthFields({
   const problems = awsSigV4Problems(config);
   return (
     <div className="space-y-4">
-      <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-xs text-text-secondary">
         Signs the request as sent, after the pre-request script, on every
         attempt. A signed request does not follow redirects.
       </p>

@@ -45,11 +45,11 @@ export function MergeItemPane({
               {KIND_LABELS[group.kind]}
             </Badge>
             {group.kind === "file" ? (
-              <code className="min-w-0 break-all text-xs text-text-primary dark:text-text-primary-dark">
+              <code className="min-w-0 break-all text-xs text-text-primary">
                 {group.name}
               </code>
             ) : (
-              <span className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+              <span className="text-body font-semibold text-text-primary">
                 {group.name}
               </span>
             )}
@@ -60,7 +60,7 @@ export function MergeItemPane({
           {(["ours", "theirs"] as const).map((side) => (
             <Button
               key={side}
-              variant="outline"
+              variant="secondary"
               size="xs"
               disabled={disabled}
               aria-label={`Accept all ${side === "ours" ? "your" : "remote"} copies in ${group.name}`}
@@ -103,7 +103,7 @@ function CommitLines({
 }) {
   if (detailsFailed) {
     return (
-      <p className="text-2xs italic text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-2xs italic text-text-secondary">
         Commit details unavailable
       </p>
     );
@@ -128,12 +128,12 @@ function CommitLine({
   const subject = mergeCommitSubject(commit);
   return (
     <div className="min-w-0 space-y-0.5">
-      <p className="truncate text-2xs text-text-secondary dark:text-text-secondary-dark">
+      <p className="truncate text-2xs text-text-secondary">
         {heading} · {describeMergeCommit(commit)}
       </p>
       {subject !== null && (
         <p
-          className="truncate text-2xs text-text-secondary dark:text-text-secondary-dark"
+          className="truncate text-2xs text-text-secondary"
           title={subject}
         >
           {subject}

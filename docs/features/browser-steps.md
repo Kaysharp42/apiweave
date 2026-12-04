@@ -272,7 +272,7 @@ Placeholders work in every text field of a step: the URL, a fill's value, expect
 - **One browser per run.** The first browser step launches it, every later browser step of the run uses its page, and the run closes it at the end, whether the run passed, failed or was cancelled. A workflow with no browser steps never starts one.
 - **One step at a time.** Steps run in graph order on one page, so each acts on what the earlier ones left behind. Two steps cannot run at the same time (see [Graph Rules](#graph-rules)).
 - **A fresh, empty profile.** The browser starts with no cookies and no signed-in account: your own profile, logins and extensions are never touched, so each run starts signed out.
-- **Call Workflow shares the page.** A sub-workflow's browser steps run on the caller's page, so a login sub-workflow leaves the caller signed in. A call therefore belongs to the browser chain: two calls with browser steps must not sit on parallel branches (see [Graph Rules](#graph-rules)). A **For each** with a `concurrency` above 1 refuses a target that has browser steps, because its iterations would fight over one page; `concurrency: 1` shares the page like any other call.
+- **Call workflow shares the page.** A sub-workflow's browser steps run on the caller's page, so a login sub-workflow leaves the caller signed in. A call therefore belongs to the browser chain: two calls with browser steps must not sit on parallel branches (see [Graph Rules](#graph-rules)). A **For each** with a `concurrency` above 1 refuses a target that has browser steps, because its iterations would fight over one page; `concurrency: 1` shares the page like any other call.
 - **The browser's cookies are its own.** The run's HTTP nodes keep using the run's cookie jar, not the browser's. Signing in on the page does not sign in an HTTP node, and signing in through an HTTP node does not sign in the page — carry a value across with `extract` when a request needs it.
 - **Each run and each data-driven iteration gets its own browser**, launched fresh, so no two of them share a signed-in state.
 - **A rerun reaches back to the first browser step.** A page cannot be restored from an earlier run, so rerunning from a node that leads to a browser step replays the chain from its first step, while everything before it keeps the earlier run's results.
@@ -280,14 +280,14 @@ Placeholders work in every text field of a step: the URL, a fill's value, expect
 
 ## Graph Rules
 
-Browser steps share one page, so they must form **one ordered chain**: any two browser steps in a workflow are connected by a path. HTTP, assertion, delay and merge nodes may branch around them freely; the browser steps themselves cannot. A **Call Workflow** node whose target has browser steps, directly or through further calls, drives the same page, so it is part of the chain too: two such calls on parallel branches, or one beside a browser step, are the same error.
+Browser steps share one page, so they must form **one ordered chain**: any two browser steps in a workflow are connected by a path. HTTP, assertion, delay and merge nodes may branch around them freely; the browser steps themselves cannot. A **Call workflow** node whose target has browser steps, directly or through further calls, drives the same page, so it is part of the chain too: two such calls on parallel branches, or one beside a browser step, are the same error.
 
 The graph check reports four things. An agent sees them from `workflow_diagnose`, and from the `diagnosis` member of every graph write.
 
 | Code | Severity | Meaning |
 | --- | --- | --- |
-| `browser_parallel_branches` | error | Two page-driving nodes are on parallel branches, so neither reaches the other. Connect them into one chain. Counts `browser` steps and Call Workflow nodes whose target has browser steps |
-| `browser_chain_starts_without_navigate` | warning | The first browser step is not **Open a page**, so it runs on a blank page. Add a navigate step, or ignore it when a Call Workflow before it opens the page |
+| `browser_parallel_branches` | error | Two page-driving nodes are on parallel branches, so neither reaches the other. Connect them into one chain. Counts `browser` steps and Call workflow nodes whose target has browser steps |
+| `browser_chain_starts_without_navigate` | warning | The first browser step is not **Open a page**, so it runs on a blank page. Add a navigate step, or ignore it when a Call workflow before it opens the page |
 | `browser_selector_fallback` | notice | A step finds its element with a raw recorder `selector`, which breaks easily. Replace it with a role, label or test id locator |
 | `browser_chain_without_check` | notice | The last browser step is an action rather than a check (`expect-*` or `extract`), and no assertion follows it, so the run passes as long as that action does not error. Add an expect step that proves the outcome |
 
@@ -295,7 +295,7 @@ Steps on the **pass** and **fail** sides of one assertion are allowed. A run tak
 
 The runner refuses the same graph before any node runs, with a value-free error starting with `Browser step:`, so a run cannot interleave two calls on one page just because the graph was edited over MCP or in the JSON editor.
 
-The `diagnosis` member of every graph write can see the called workflows, so it also reports a Call Workflow node beside another page-driving node. A diagnosis run from the canvas cannot read other workflows, so it compares `browser` steps only; the runner still refuses the graph when it starts.
+The `diagnosis` member of every graph write can see the called workflows, so it also reports a Call workflow node beside another page-driving node. A diagnosis run from the canvas cannot read other workflows, so it compares `browser` steps only; the runner still refuses the graph when it starts.
 
 ## When a Step Fails
 
@@ -368,7 +368,7 @@ The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chr
 - **One page.** Popups and new tabs are not supported: a step that opens one closes it and fails with "the step opened a new tab or window".
 - **No files.** Uploading and downloading files, and drag and drop, are not supported.
 - **No visual diffs.** Steps compare text, values and visibility, not pixels.
-- **No saved login state.** Every run starts signed out, so sign in with steps, ideally once, in a sub-workflow called through **Call Workflow**.
+- **No saved login state.** Every run starts signed out, so sign in with steps, ideally once, in a sub-workflow called through **Call workflow**.
 - **Only the proxy reaches the browser.** `Settings > Network`'s proxy is used by browser steps, recording, re-pick and re-record. Its CA certificates and client certificates are not: the browser uses its own trust store, so a dev server with a private CA needs that CA installed there, or `--insecure` on the CLI.
 - **Recording covers one page.** Actions in a popup or a new tab, the toolbar's checkbox-state and ARIA snapshot checks, and file uploads are not recorded yet; each shows a warning toast once per recording.
 - **A recording always clicks OK on a dialog.** Record the flow, then set the step that opened the dialog to **Click Cancel** and re-record or edit the steps after it.

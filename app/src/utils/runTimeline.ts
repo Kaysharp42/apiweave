@@ -74,20 +74,3 @@ export function formatTimelineDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   return `${(ms / 1000).toFixed(2)}s`;
 }
-
-/** Map a runner status to a StatusBadge-compatible status. */
-export function timelineBadgeStatus(status: string): "success" | "error" | "warning" | "info" | "idle" {
-  switch (status) {
-    case "passed":
-      return "success";
-    case "failed":
-      return "error";
-    case "skipped":
-      return "idle";
-    case "running":
-    case "pending":
-      return "info";
-    default:
-      return "info";
-  }
-}

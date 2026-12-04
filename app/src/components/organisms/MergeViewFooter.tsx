@@ -3,24 +3,16 @@ import { Tooltip } from "../atoms/Tooltip";
 import type { MergeViewFooterProps } from "../../types";
 
 /** The merge view's actions: give up, move between what is left, or finish. */
-export function MergeViewFooter({
-  busy,
-  resolved,
-  total,
-  canFinish,
-  onAbandon,
-  onPrevious,
-  onNext,
-  onFinish,
-}: MergeViewFooterProps) {
+export function MergeViewFooter(props: MergeViewFooterProps) {
+  const { busy, resolved, total } = props;
   return (
     <div className="flex w-full flex-wrap items-center justify-between gap-2">
       <Button
-        variant="outline"
+        variant="secondary"
         intent="error"
         size="sm"
         disabled={busy}
-        onClick={onAbandon}
+        onClick={props.onAbandon}
       >
         Abandon merge
       </Button>
@@ -30,7 +22,7 @@ export function MergeViewFooter({
             variant="ghost"
             size="sm"
             disabled={busy || resolved === total}
-            onClick={onPrevious}
+            onClick={props.onPrevious}
           >
             Previous conflict
           </Button>
@@ -40,7 +32,7 @@ export function MergeViewFooter({
             variant="ghost"
             size="sm"
             disabled={busy || resolved === total}
-            onClick={onNext}
+            onClick={props.onNext}
           >
             Next conflict
           </Button>
@@ -48,9 +40,9 @@ export function MergeViewFooter({
         <Button
           variant="primary"
           size="sm"
-          disabled={busy || !canFinish}
+          disabled={busy || !props.canFinish}
           loading={busy}
-          onClick={onFinish}
+          onClick={props.onFinish}
         >
           Finish merge
         </Button>

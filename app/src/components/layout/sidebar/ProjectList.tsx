@@ -9,25 +9,11 @@ import type { ProjectListProps } from "../../../types";
  */
 export function ProjectList({
   projects,
-  workflows,
-  environments,
-  selectedWorkflowId,
   searchQuery,
   expandedProjects,
   onToggleProject,
-  onWorkflowClick,
-  onExportWorkflow,
-  onDeleteWorkflow,
-  onExportProject,
-  onDeleteProject,
-  onRenameProject,
-  onMoveProjectToWorkspace,
-  onRenameWorkflow,
-  onMoveWorkflowToProject,
-  onMoveWorkflowToWorkspace,
   onCreateProject,
-  onAddWorkflowToProject,
-  onAssignWorkflowToProject,
+  ...itemProps
 }: ProjectListProps) {
   // fallow-ignore-next-line code-duplication -- the empty-state-or-rows shape WorkflowList shares is the whole of a sidebar list; the empty state itself is shared as SidebarListEmptyState, and the rows differ.
   if (projects.length === 0) {
@@ -36,7 +22,7 @@ export function ProjectList({
         icon={FolderKanban}
         items="projects"
         emptyDescription="Create projects to organize your workflows"
-        createLabel="Create Project"
+        createLabel="Create project"
         searchQuery={searchQuery}
         onCreate={onCreateProject}
       />
@@ -50,23 +36,8 @@ export function ProjectList({
           key={project.collectionId}
           project={project}
           isExpanded={expandedProjects.has(project.collectionId)}
-          workflows={workflows}
-          projects={projects}
-          environments={environments}
-          selectedWorkflowId={selectedWorkflowId}
           onToggle={onToggleProject}
-          onWorkflowClick={onWorkflowClick}
-          onExportProject={onExportProject}
-          onDeleteProject={onDeleteProject}
-          onRenameProject={onRenameProject}
-          onMoveProjectToWorkspace={onMoveProjectToWorkspace}
-          onExportWorkflow={onExportWorkflow}
-          onDeleteWorkflow={onDeleteWorkflow}
-          onRenameWorkflow={onRenameWorkflow}
-          onMoveWorkflowToProject={onMoveWorkflowToProject}
-          onMoveWorkflowToWorkspace={onMoveWorkflowToWorkspace}
-          onAddWorkflowToProject={onAddWorkflowToProject}
-          onAssignWorkflowToProject={onAssignWorkflowToProject}
+          {...itemProps}
         />
       ))}
     </ul>

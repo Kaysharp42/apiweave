@@ -28,7 +28,7 @@ desktop UI — see [Runs in the Desktop UI](#runs-in-the-desktop-ui) and
   workflow from the same agent — in memory until the app restarts, and
   persisted across restarts, respectively — and both ask again the moment the
   secrets, destinations or scripts change. Remembered answers are listed, with
-  a revoke action, under Settings > MCP Server. That page also has a persistent
+  a revoke action, under Settings > MCP server. That page also has a persistent
   **Skip secret approval for agent runs** switch — off by default — which removes
   the question for every client at once; the destination and script limits
   still apply to each allowed run. **Deny**, or no answer within
@@ -65,7 +65,7 @@ agents run to reach it:
 | stdio launcher | `node <user data>/apiweave-mcp.cjs` | Reads the token from the user-data folder it sits in |
 
 The bridge prefers port `47271`. If another process owns that port, APIWeave
-selects a free loopback port and shows the live URL on the **MCP Server**
+selects a free loopback port and shows the live URL on the **MCP server**
 settings page. There is no Python server, remote endpoint, webhook, or public
 trigger.
 
@@ -108,7 +108,7 @@ temporary mount or an install folder an update replaces:
 | Linux | `~/.config/APIWeave/apiweave-mcp.cjs` (under `$XDG_CONFIG_HOME` when set) |
 
 Most clients expand neither `~` nor `%APPDATA%`, so copy the exact path from
-**Settings → MCP Server**. APIWeave must have been opened once with the MCP server
+**Settings → MCP server**. APIWeave must have been opened once with the MCP server
 on, so that the launcher, the token and the catalog exist. Turning the server off
 in Settings still wins. The launcher never turns it back on: after 30 seconds it
 tells the agent to turn it on in Settings.
@@ -131,7 +131,7 @@ SDK supports otherwise.
 ## Enable The Bridge
 
 1. Start the APIWeave desktop app.
-2. Open **Settings → MCP Server**.
+2. Open **Settings → MCP server**.
 3. Enable the local MCP server.
 4. Under **Connect your agents**, click **Connect** for each MCP client you use
    (see [Connect Your Agents](#connect-your-agents)). Alternatively, copy a
@@ -529,7 +529,7 @@ with a literal placeholder.
 
 **`workflow_diagnose` does not analyze these nodes.** It reports topology,
 reachability, cycles, assertion and extractor findings for HTTP and assertion
-nodes; a Call Workflow node with an unset or dangling `targetWorkflowId` will
+nodes; a Call workflow node with an unset or dangling `targetWorkflowId` will
 not appear in its findings. Read the node's `config` from `workflows_get` to
 check a target yourself.
 
@@ -757,7 +757,7 @@ cannot apply invalid or stale rules.
 
 ## Connect Your Agents
 
-**Settings → MCP Server → Connect your agents** adds the launcher to each MCP
+**Settings → MCP server → Connect your agents** adds the launcher to each MCP
 client's own user settings for you. Every client APIWeave knows is listed with
 the file it would edit and its state: **Connected**, **Old entry** (an
 `apiweave` entry that is not this launcher, such as a direct HTTP one),
@@ -803,11 +803,11 @@ To configure a client by hand, there are two ways to connect it:
   bearer token. No Node.js is needed, but APIWeave must already be running when
   the client starts, or the client marks the server as failed until you
   reconnect it. Replace `YOUR_MCP_TOKEN` locally, never commit the populated
-  config, and replace the example URL if the **MCP Server** settings page shows a
+  config, and replace the example URL if the **MCP server** settings page shows a
   fallback port.
 
 In the examples, replace `LAUNCHER_PATH` with the path shown in
-**Settings → MCP Server**, for example
+**Settings → MCP server**, for example
 `C:\\Users\\you\\AppData\\Roaming\\APIWeave\\apiweave-mcp.cjs` (backslashes
 doubled in JSON) or `/home/you/.config/APIWeave/apiweave-mcp.cjs`.
 
@@ -1027,15 +1027,15 @@ sentence in the `start-here` guide telling it to query `graphify-out/` with
   `/usr/local/bin/node` or `C:\\Program Files\\nodejs\\node.exe`.
 - **"APIWeave has not been opened on this computer yet":** The launcher has no
   record of where APIWeave is installed. Open APIWeave once and turn on
-  **Settings → MCP Server**.
+  **Settings → MCP server**.
 - **"APIWeave did not start its MCP server within 30 seconds":** APIWeave
   started, or was already running, but its MCP server is off. Turn on
-  **Settings → MCP Server**. The launcher never turns it on for you.
+  **Settings → MCP server**. The launcher never turns it on for you.
 - **"APIWeave closed the connection during this call":** APIWeave quit or
   restarted while a write was in flight. It may have been applied, so check
   before repeating it.
 - **Connection refused (direct HTTP):** APIWeave must be running and the MCP
-  bridge must be enabled. Copy the current URL from **Settings → MCP Server**
+  bridge must be enabled. Copy the current URL from **Settings → MCP server**
   instead of assuming `47271`.
 - **401 Unauthorized:** The bearer token is missing or does not match the token
   shown by the app. Update the client configuration and reconnect.
@@ -1056,7 +1056,7 @@ sentence in the `start-here` guide telling it to query `graphify-out/` with
   from a redacted read. Send the real value, a `{{secrets.NAME}}` reference, or
   omit the field — with `workflows_patch` you can usually omit it, since a patch
   only touches the nodes it names.
-- **A Call Workflow node is missing from `workflow_diagnose`:** The analyzer
+- **A Call workflow node is missing from `workflow_diagnose`:** The analyzer
   covers HTTP and assertion nodes. Check `targetWorkflowId` on the node config
   from `workflows_get`.
 - **No resource updates:** Change notifications require a retained session

@@ -146,7 +146,7 @@ export APIWEAVE_SECRET_API_TOKEN="$TOKEN"
 apiweave run api.aweproject --env Staging
 ```
 
-Before anything is sent, the CLI checks every secret the workflows that will run reference, Call Workflow targets included. If one is missing it exits `2` and names it:
+Before anything is sent, the CLI checks every secret the workflows that will run reference, Call workflow targets included. If one is missing it exits `2` and names it:
 
 ```text
 apiweave: missing secret API_TOKEN. Set APIWEAVE_SECRET_API_TOKEN, or pass --secret NAME=value or --secrets-file.
@@ -257,7 +257,7 @@ apiweave run api.aweproject --env Dev \
 
 For each browser step, passed or failed, the CLI writes `<dir>/<runId>/<nodeId>.jpg`, the screenshot, and `<dir>/<runId>/<nodeId>.aria.yml`, the page's ARIA (accessibility) snapshot. A character in an id that is not a letter, a digit, `.`, `_` or `-` becomes `_`. Every run has a new id and nothing in the folder is deleted. Without the flag nothing is written.
 
-A step that fails inside a workflow reached through Call Workflow is written under that call's own run id — one per iteration of a `forEach` call — and linked from the Call Workflow node's test case instead, labelled with the called workflow and step: `Screenshot (Login › Check heading)`.
+A step that fails inside a workflow reached through Call workflow is written under that call's own run id — one per iteration of a `forEach` call — and linked from the Call workflow node's test case instead, labelled with the called workflow and step: `Screenshot (Login › Check heading)`.
 
 The screenshot has every element that shows a value the run masks painted over — a secret, a typed password — and the ARIA snapshot is masked like the rest of the run. Text the page displays that is not a known secret stays visible in the screenshot.
 
@@ -419,7 +419,7 @@ The run step fails the job on exit code `1` or `2`. `if: always()` keeps the rep
 - **If a browser step fails with `no supported browser was found on this machine`**, the machine has no Chrome, Edge or Playwright Chromium the CLI can start. GitHub Actions' `ubuntu-latest` image has Chrome already; a container needs the version the CLI uses, `npx playwright@1.64.1 install --with-deps chromium`, because a different version is not found.
 - **If a browser step fails on a dev server's certificate**, the browser does not trust the server's CA. Pass `--insecure`.
 - **If pages fail to load behind a corporate proxy**, pass `--proxy`, or set `HTTPS_PROXY`, and list the hosts that bypass it in `NO_PROXY`. `--ca-cert`, `--use-system-ca` and `--client-cert` do not reach the browser: use `--insecure` for a private CA, or install the CA in the browser's or the operating system's store.
-- **If a Call Workflow node fails with `Call Workflow node has no target workflow configured`**, its target was not in the file. A workflow export carries none of its Call Workflow targets: export the project that holds both workflows instead, and run the caller with `--workflow`.
+- **If a Call workflow node fails with `Call workflow node has no target workflow configured`**, its target was not in the file. A workflow export carries none of its Call workflow targets: export the project that holds both workflows instead, and run the caller with `--workflow`.
 
 ## Related
 

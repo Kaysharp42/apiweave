@@ -7,4 +7,9 @@ export interface OpenNodeEditorButtonProps {
   label: ReactNode;
   ariaLabel: string;
   className?: string;
+  /**
+   * `"button"` is the ghost text/icon affordance; `"frame"` drops the button's
+   * fixed height so an arbitrary label — a screenshot — can fill it.
+   */
+  appearance?: "button" | "frame";
 }

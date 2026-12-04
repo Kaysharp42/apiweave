@@ -12,7 +12,7 @@ export function StepLiteralPicker({ literals, literal, onChoose }: StepLiteralPi
     if (literal === undefined) return null;
     return (
       <FormField label={literal.description}>
-        <p className="truncate font-mono text-sm text-text-primary dark:text-text-primary-dark">{previewStepLiteral(literal.value)}</p>
+        <p className="truncate font-mono text-body text-text-primary">{previewStepLiteral(literal.value)}</p>
       </FormField>
     );
   }

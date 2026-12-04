@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReactFlowProvider } from "@xyflow/react";
 import { BaseNode } from "./BaseNode";
+import { NodeChip } from "./NodeChip";
 import { NodeRunStrip } from "./NodeRunStrip";
 import useCanvasStore from "../../../stores/CanvasStore";
 import type { NodeStatus } from "../../../types/NodeStatus";
@@ -84,10 +85,44 @@ describe("BaseNode state matrix", () => {
     expect(container.querySelector("[data-node-glow]")).toBeNull();
   });
 
+  it("renders no status glyph at idle", () => {
+    // The absence of a glyph is the idle state; a hollow circle on every node
+    // repeated fifteen times and told the reader nothing.
+    const { container } = renderNode(<BaseNode title="Login">body</BaseNode>);
+    expect(container.querySelector("svg.lucide-circle")).toBeNull();
+  });
+
+  it("shows a status glyph once the node is running", () => {
+    const { container } = renderNode(
+      <BaseNode title="Login" status="running">
+        body
+      </BaseNode>,
+    );
+    expect(container.querySelector("svg.lucide-loader-circle")).not.toBeNull();
+  });
+
   it("says skipped rather than showing a success affordance", () => {
     renderNode(<BaseNode title="Login" status="skipped" />);
     expect(screen.getByText("skipped")).toBeInTheDocument();
     expect(screen.queryByLabelText("Node status: Success")).toBeNull();
+  });
+});
+
+describe("BaseNode invalid", () => {
+  it("paints the error border without a glow layer while idle", () => {
+    const { container } = renderNode(<BaseNode title="Login" invalid />);
+
+    const slab = screen.getByLabelText("Node status: Idle");
+    expect(slab.className).toContain("border-status-error");
+    expect(container.querySelector("[data-node-glow]")).toBeNull();
+  });
+
+  it("loses to a run state", () => {
+    renderNode(<BaseNode title="Login" invalid status="success" />);
+
+    const slab = screen.getByLabelText("Node status: Success");
+    expect(slab.className).toContain("--aw-status-success");
+    expect(slab.className).not.toContain("border-status-error");
   });
 });
 
@@ -101,6 +136,113 @@ describe("BaseNode rest line", () => {
     );
     expect(screen.getByText("POST")).toBeInTheDocument();
     expect(screen.getByText("api.shop.dev/auth/login")).toBeInTheDocument();
+  });
+
+  it("sets a code-like rest line's first word in mono ink weight 500", () => {
+    renderNode(
+      <BaseNode
+        title="Login"
+        restLine={{ operation: "POST", argument: "api.shop.dev/auth/login" }}
+      />,
+    );
+    const operation = screen.getByText("POST").className;
+    const argument = screen.getByText("api.shop.dev/auth/login").className;
+
+    expect(operation).toContain("font-mono");
+    expect(operation).toContain("font-medium");
+    expect(operation).toContain("text-text-primary");
+    expect(argument).toContain("font-mono");
+    expect(argument).toContain("text-(--aw-node-text-muted)");
+  });
+
+  it("sets an operation figure in DM Sans, the same face as the run strip", () => {
+    const line = { operation: "200", argument: "OK", figure: true };
+    const { unmount } = renderNode(<BaseNode title="Login" restLine={line} />);
+    const rest = {
+      operation: screen.getByText("200").className,
+      argument: screen.getByText("OK").className,
+    };
+    unmount();
+
+    // Finished with no summary, the strip paints the same line.
+    renderNode(<BaseNode title="Login" status="success" restLine={line} />);
+    const strip = {
+      operation: screen.getByText("200").className,
+      argument: screen.getByText("OK").className,
+    };
+
+    for (const { operation, argument } of [rest, strip]) {
+      expect(operation).toContain("font-sans");
+      expect(operation).toContain("font-semibold");
+      expect(operation).toContain("tabular-nums");
+      expect(operation).not.toContain("font-mono");
+      expect(argument).not.toContain("font-mono");
+    }
+    // The figure is ink in both places; the rest line's remainder stays muted.
+    expect(rest.operation).toContain("text-text-primary");
+    expect(rest.argument).toContain("text-(--aw-node-text-muted)");
+    expect(strip.operation).toContain("text-text-primary");
+    expect(strip.argument).toContain("text-text-secondary");
+  });
+
+  it("emphasises an argument figure so a verb can lead (waits 1.5s)", () => {
+    const line = {
+      operation: "waits",
+      argument: "1.5s",
+      argumentFigure: true,
+    };
+    const { unmount } = renderNode(<BaseNode title="Delay" restLine={line} />);
+    const rest = {
+      operation: screen.getByText("waits").className,
+      argument: screen.getByText("1.5s").className,
+    };
+    unmount();
+
+    renderNode(<BaseNode title="Delay" status="success" restLine={line} />);
+    const strip = {
+      operation: screen.getByText("waits").className,
+      argument: screen.getByText("1.5s").className,
+    };
+
+    for (const { operation, argument } of [rest, strip]) {
+      // The verb stays the node's mono identity word.
+      expect(operation).toContain("font-mono");
+      expect(operation).toContain("font-medium");
+      expect(operation).toContain("text-text-primary");
+      // The duration is the figure.
+      expect(argument).toContain("font-sans");
+      expect(argument).toContain("font-semibold");
+      expect(argument).toContain("tabular-nums");
+      expect(argument).toContain("text-text-primary");
+      expect(argument).not.toContain("font-mono");
+    }
+  });
+
+  it("sets prose in DM Sans rather than mono", () => {
+    renderNode(
+      <BaseNode
+        title="Merge"
+        restLine={{ operation: "Waits for all branches", prose: true }}
+      />,
+    );
+
+    const prose = screen.getByText("Waits for all branches").className;
+    expect(prose).toContain("font-sans");
+    expect(prose).toContain("text-text-secondary");
+    expect(prose).not.toContain("font-mono");
+  });
+
+  it("keeps a code-like rest line in mono", () => {
+    renderNode(
+      <BaseNode
+        title="Login"
+        restLine={{ operation: "POST", argument: "api.shop.dev/auth/login" }}
+      />,
+    );
+    expect(screen.getByText("POST").className).toContain("font-mono");
+    expect(screen.getByText("api.shop.dev/auth/login").className).toContain(
+      "font-mono",
+    );
   });
 
   it("replaces the rest line with the run strip once running", () => {
@@ -129,12 +271,125 @@ describe("BaseNode rest line", () => {
     expect(screen.getByText("OK")).toBeInTheDocument();
     expect(screen.queryByText("sending request")).toBeNull();
   });
+
+  it("falls back to the rest line, not the present-tense activity, once finished", () => {
+    // A finished node that reports no result must not read "calling
+    // OrderService/Watch": the run is over.
+    renderNode(
+      <BaseNode
+        title="Watch orders"
+        status="success"
+        restLine={{ operation: "calls", argument: "OrderService/Watch" }}
+        activityLine={{ operation: "calling", argument: "OrderService/Watch" }}
+      />,
+    );
+
+    expect(screen.getByText("calls")).toBeInTheDocument();
+    expect(screen.queryByText("calling")).toBeNull();
+  });
+});
+
+describe("BaseNode header", () => {
+  it("puts every chip in one cluster right after the title", () => {
+    const { container } = renderNode(
+      <BaseNode
+        title="Watch orders"
+        nodeId="node-1"
+        typeChip={
+          <>
+            <NodeChip>gRPC</NodeChip>
+            <NodeChip>1.5s</NodeChip>
+          </>
+        }
+      />,
+    );
+
+    const title = screen.getByText("Watch orders");
+    const cluster = container.querySelector("[data-node-chips]");
+    const actions = screen.getByRole("button", { name: "Node actions" });
+
+    expect(cluster).not.toBeNull();
+    // The cluster follows the title directly — a wide node's chip no longer
+    // floats at the header's right edge, far from the word it qualifies.
+    expect(title.nextElementSibling).toBe(cluster);
+    expect(cluster?.textContent).toContain("gRPC");
+    expect(cluster?.textContent).toContain("1.5s");
+    // The status glyph, ⋯ and chevron sit after it, at the right end.
+    const afterChips = cluster?.compareDocumentPosition(actions) ?? 0;
+    expect(afterChips & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps a readable title minimum and shows a chip whole or not at all", () => {
+    const { container } = renderNode(
+      <BaseNode title="Check the API" typeChip={<NodeChip>3x</NodeChip>} />,
+    );
+
+    const title = screen.getByText("Check the API");
+    const titleClasses = title.className.split(" ");
+    // The line break reads a 56px title, so chips that fit beside it stay;
+    // the title then grows into the rest, up to its own text, and truncates.
+    expect(titleClasses).toContain("basis-14");
+    expect(titleClasses).toContain("grow");
+    expect(titleClasses).toContain("max-w-max");
+    expect(titleClasses).toContain("truncate");
+    // …and never grows past its text to push the chips to the right edge.
+    expect(titleClasses).not.toContain("flex-1");
+
+    // Every chip is an item of the title's row (the cluster is not a box)…
+    const cluster = container.querySelector("[data-node-chips]");
+    expect(cluster?.className).toBe("contents");
+    // …which wraps, one line tall, with a row gap that hides line two: a chip
+    // that does not fit whole wraps out of view instead of showing "3…".
+    const row = title.parentElement?.className.split(" ") ?? [];
+    expect(row).toContain("flex-wrap");
+    expect(row).toContain("h-5");
+    expect(row).toContain("gap-y-2");
+    expect(row).toContain("overflow-hidden");
+  });
+
+  it("renders no chip cluster when there are no chips", () => {
+    const { container } = renderNode(<BaseNode title="Login" />);
+    expect(container.querySelector("[data-node-chips]")).toBeNull();
+  });
+});
+
+describe("BaseNode affordance hook", () => {
+  it("has no data-node-affordance while idle", () => {
+    const { container } = renderNode(<BaseNode title="Login">body</BaseNode>);
+    expect(container.querySelector("[data-node-affordance]")).toBeNull();
+  });
+
+  it("has no data-node-affordance for an idle invalid node", () => {
+    const { container } = renderNode(
+      <BaseNode title="Login" invalid>
+        body
+      </BaseNode>,
+    );
+    // The error border reports the problem; there is still no status glyph.
+    expect(container.querySelector("[data-node-affordance]")).toBeNull();
+  });
+
+  it.each<NodeStatus>(["running", "success", "error", "warning", "skipped"])(
+    "exposes %s on the status glyph for the e2e contract",
+    (status) => {
+      const { container } = renderNode(
+        <BaseNode title="Login" status={status}>
+          body
+        </BaseNode>,
+      );
+      expect(
+        container
+          .querySelector("[data-node-affordance]")
+          ?.getAttribute("data-node-affordance"),
+      ).toBe(status);
+    },
+  );
 });
 
 describe("BaseNode accessible shell", () => {
   it("renders the title as text", () => {
-    renderNode(<BaseNode title="HTTP Request">body</BaseNode>);
-    expect(screen.getByText("HTTP Request")).toBeInTheDocument();
+    renderNode(<BaseNode title="HTTP request">body</BaseNode>);
+    expect(screen.getByText("HTTP request")).toBeInTheDocument();
   });
 
   it("does not render a collapse button without a title", () => {
@@ -214,8 +469,51 @@ describe("BaseNode action menu", () => {
     });
   });
 
-  it("opens at the ⋯ button and closes again on a second click", async () => {
+  it("keeps the header ⋯ in the tab order while it is hidden at rest", () => {
     renderWithMenu();
+    const trigger = screen.getByRole("button", { name: "Node actions" });
+    // The reveal and its transition live on the wrapper, so the button keeps
+    // its own hover wash transition instead of fighting a second one.
+    const reveal = trigger.parentElement as HTMLElement;
+
+    // Hidden by opacity, never display:none/visibility:hidden: a keyboard user
+    // can still Tab to it and it reveals itself on focus.
+    expect(reveal.className).toContain("opacity-0");
+    expect(reveal.className).toContain("group-hover/node:opacity-100");
+    expect(reveal.className).toContain("has-[:focus-visible]:opacity-100");
+    expect(reveal.className).toContain("transition-opacity");
+    expect(reveal.className).toContain("duration-aw-fast");
+    expect(reveal.className).toContain("nodrag");
+    expect(trigger.className).toContain("transition-[background,box-shadow,color]");
+    expect(trigger.className).not.toContain("opacity-0");
+    expect(trigger).not.toHaveAttribute("tabindex", "-1");
+    expect(trigger).toBeEnabled();
+  });
+
+  it("opens the header ⋯ menu from the keyboard", async () => {
+    renderWithMenu();
+    const trigger = screen.getByRole("button", { name: "Node actions" });
+
+    trigger.focus();
+    await userEvent.keyboard("{Enter}");
+
+    expect(useCanvasStore.getState().nodeMenu?.nodeId).toBe("node-1");
+  });
+
+  it("shows the header ⋯ when the node is selected", () => {
+    renderNode(
+      <BaseNode title="Login" nodeId="node-1" selected>
+        body
+      </BaseNode>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Node actions" }).parentElement
+        ?.className,
+    ).toContain("opacity-100");
+  });
+
+  it("opens at the ⋯ button and closes again on a second click", async () => {    renderWithMenu();
     const trigger = screen.getByRole("button", { name: "Node actions" });
     const rect = {
       left: 40,
@@ -291,6 +589,23 @@ describe("BaseNode action menu", () => {
 
     expect(event.defaultPrevented).toBe(false);
     expect(useCanvasStore.getState().nodeMenu).toBeNull();
+  });
+});
+
+describe("BaseNode socket labels", () => {
+  it("opens a socket's label into the node on either side", () => {
+    renderNode(
+      <BaseNode
+        title="Login"
+        handleLeft={{ type: "target", label: "in" }}
+        handleRight={{ type: "source", label: "out" }}
+      />,
+    );
+
+    // A right-edge socket's name opens to its left, a left-edge socket's to
+    // its right: either way the plate sits inside the slab, never off-canvas.
+    expect(screen.getByText("out").className).toContain("right-full");
+    expect(screen.getByText("in").className).toContain("left-full");
   });
 });
 

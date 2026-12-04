@@ -412,8 +412,8 @@ export function MergeView({ status, onClose, onStatus }: GitMergeViewProps) {
             onAcceptAll={setConfirmAll}
           />
           {authorNeeded && (
-            <div className="border-b border-border px-5 py-3 dark:border-border-dark">
-              <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+            <div className="border-b border-border px-5 py-3">
+              <p className="text-xs text-text-secondary">
                 Git does not know who is making this merge&apos;s commit yet.
                 Set your name and email, and Finish merge carries on.
               </p>

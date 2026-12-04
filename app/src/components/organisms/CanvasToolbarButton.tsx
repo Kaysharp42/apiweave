@@ -14,9 +14,9 @@ export function CanvasToolbarButton({
     <Tooltip content={tooltip || label}>
       <Button
         variant="ghost"
-        size="sm"
+        size="md"
         onClick={onClick}
-        className="h-8 whitespace-nowrap text-text-secondary dark:text-text-secondary-dark hover:text-text-primary dark:hover:text-text-primary-dark"
+        className="whitespace-nowrap"
         aria-label={label}
         icon={<Icon className="w-4 h-4 shrink-0" />}
       >

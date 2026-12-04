@@ -7,6 +7,7 @@ import { Input } from "../atoms/Input";
 import { Spinner } from "../atoms/Spinner";
 import { FormField } from "../molecules/FormField";
 import { Modal } from "../molecules/Modal";
+import { Notice } from "../molecules/Notice";
 import { git } from "../../utils/apiweaveClient";
 import type { GitCommitDialogProps, PendingChangesList } from "../../types";
 
@@ -25,9 +26,9 @@ const CHANGE_ICONS = {
 function ChangeRow({ change }: { readonly change: WorkspacePendingChange }) {
   const Icon = CHANGE_ICONS[change.change];
   return (
-    <li className="flex items-center gap-2 text-sm text-text-primary dark:text-text-primary-dark">
+    <li className="flex items-center gap-2 text-body text-text-primary">
       <Icon
-        className="h-3.5 w-3.5 shrink-0 text-text-secondary dark:text-text-secondary-dark"
+        className="h-3.5 w-3.5 shrink-0 text-text-secondary"
         aria-hidden="true"
       />
       <span className="min-w-0 wrap-break-word">
@@ -41,14 +42,12 @@ function PendingChanges({ list }: { readonly list: PendingChangesList }) {
   if (list.state === "loading") return <Spinner size="sm" />;
   if (list.state === "failed") {
     return (
-      <p role="alert" className="text-xs text-status-error dark:text-(--aw-status-error)">
-        Couldn&apos;t list the changes: {list.message}
-      </p>
+      <Notice tone="error">Couldn&apos;t list the changes: {list.message}</Notice>
     );
   }
   if (list.changes.length === 0) {
     return (
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary">
         No workflow, project or environment changed since the last commit.
       </p>
     );

@@ -18,9 +18,20 @@ import { PanelTabs } from "./PanelTabs";
 import { PanelTipsButton, PanelTipsSheet } from "./PanelTips";
 import { PromptDialog } from "./PromptDialog";
 import { SearchInput } from "./SearchInput";
-import { SlidePanel } from "./SlidePanel";
 import { StatusBadge } from "./StatusBadge";
 import { WorkspaceEmptyState } from "./WorkspaceEmptyState";
+import { SettingRow } from "./SettingRow";
+import { SwitchRow } from "./SwitchRow";
+import { RowList } from "./RowList";
+import { ListRow } from "./ListRow";
+import { KeyValueList } from "./KeyValueList";
+import { Notice } from "./Notice";
+import { FigureStrip } from "./FigureStrip";
+import { ActionMenu } from "./ActionMenu";
+import { Input } from "../atoms/Input";
+import { Select } from "../atoms/Select";
+import { TextArea } from "../atoms/TextArea";
+import { Toggle } from "../atoms/Toggle";
 import type { RecentWorkflow } from "../../types/RecentWorkflow";
 
 describe("Panel", () => {
@@ -157,6 +168,27 @@ describe("PanelTabs", () => {
   it("exposes a tablist role for the container", () => {
     render(<PanelTabs tabs={tabs} activeTab="config" onTabChange={() => {}} />);
     expect(screen.getByRole("tablist")).toBeInTheDocument();
+  });
+
+  it("drops the icons in a text-only strip, and keeps them otherwise", () => {
+    const Icon = () => <svg data-testid="tab-icon" aria-hidden="true" />;
+    const withIcon = [{ key: "variables", label: "Variables", icon: Icon }];
+
+    const { rerender } = render(
+      <PanelTabs tabs={withIcon} activeTab="variables" onTabChange={() => {}} />,
+    );
+    expect(screen.getByTestId("tab-icon")).toBeInTheDocument();
+
+    rerender(
+      <PanelTabs
+        textOnly
+        tabs={withIcon}
+        activeTab="variables"
+        onTabChange={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId("tab-icon")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Variables" })).toBeInTheDocument();
   });
 });
 
@@ -424,40 +456,6 @@ describe("PromptDialog", () => {
   });
 });
 
-describe("SlidePanel", () => {
-  it("renders nothing when open=false", () => {
-    render(
-      <SlidePanel open={false} onClose={() => {}} title="P">
-        body
-      </SlidePanel>,
-    );
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("renders the title and body when open", () => {
-    render(
-      <SlidePanel open onClose={() => {}} title="Settings">
-        body content
-      </SlidePanel>,
-    );
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText("Settings")).toBeInTheDocument();
-    expect(within(dialog).getByText("body content")).toBeInTheDocument();
-  });
-
-  it("invokes onClose when the close button is clicked", async () => {
-    const onClose = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <SlidePanel open onClose={onClose} title="Settings">
-        body
-      </SlidePanel>,
-    );
-    await user.click(screen.getByRole("button", { name: "Close panel" }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe("SearchInput", () => {
   it("renders a textbox with the placeholder", () => {
     render(
@@ -626,27 +624,27 @@ describe("WorkspaceEmptyState", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("invokes onNewWorkflow when the New Workflow button is clicked", async () => {
+  it("invokes onNewWorkflow when the New workflow button is clicked", async () => {
     const onNewWorkflow = vi.fn();
     const user = userEvent.setup();
     render(<WorkspaceEmptyState onNewWorkflow={onNewWorkflow} />);
-    await user.click(screen.getByRole("button", { name: /New Workflow/i }));
+    await user.click(screen.getByRole("button", { name: /New workflow/i }));
     expect(onNewWorkflow).toHaveBeenCalledTimes(1);
   });
 
-  it("invokes onImport when the Import Workflow button is clicked", async () => {
+  it("invokes onImport when the Import workflow button is clicked", async () => {
     const onImport = vi.fn();
     const user = userEvent.setup();
     render(<WorkspaceEmptyState onImport={onImport} />);
-    await user.click(screen.getByRole("button", { name: /Import Workflow/i }));
+    await user.click(screen.getByRole("button", { name: /Import workflow/i }));
     expect(onImport).toHaveBeenCalledTimes(1);
   });
 
-  it("invokes onOpenCollection when the Open Project button is clicked", async () => {
+  it("invokes onOpenCollection when the Open project button is clicked", async () => {
     const onOpenCollection = vi.fn();
     const user = userEvent.setup();
     render(<WorkspaceEmptyState onOpenCollection={onOpenCollection} />);
-    await user.click(screen.getByRole("button", { name: /Open Project/i }));
+    await user.click(screen.getByRole("button", { name: /Open project/i }));
     expect(onOpenCollection).toHaveBeenCalledTimes(1);
   });
 
@@ -661,10 +659,10 @@ describe("WorkspaceEmptyState", () => {
   it("hides buttons whose handler is not provided", () => {
     render(<WorkspaceEmptyState onNewWorkflow={() => {}} />);
     expect(
-      screen.queryByRole("button", { name: /Import Workflow/i }),
+      screen.queryByRole("button", { name: /Import workflow/i }),
     ).toBeNull();
     expect(
-      screen.queryByRole("button", { name: /Open Project/i }),
+      screen.queryByRole("button", { name: /Open project/i }),
     ).toBeNull();
     expect(
       screen.queryByRole("button", { name: /Open from git/i }),
@@ -722,17 +720,17 @@ describe("WorkspaceEmptyState", () => {
 });
 
 describe("StatusBadge", () => {
-  it("renders a status role with the status label as accessible name", () => {
+  it("shows the status label as plain text, not a live region", () => {
     render(<StatusBadge status="success" />);
-    const badge = screen.getByRole("status");
-    expect(badge).toHaveAttribute("aria-label", "Success");
+    expect(screen.getByText("Success")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText("Success").closest("[role]")).toBeNull();
   });
 
   it("uses the explicit label prop when provided", () => {
     render(<StatusBadge status="running" label="Executing" />);
-    const badge = screen.getByRole("status");
-    expect(badge).toHaveAttribute("aria-label", "Executing");
     expect(screen.getByText("Executing")).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("uses the default label for each status", () => {
@@ -748,7 +746,8 @@ describe("StatusBadge", () => {
     ];
     for (const [status, label] of cases) {
       const { unmount } = render(<StatusBadge status={status} />);
-      expect(screen.getByRole("status")).toHaveAttribute("aria-label", label);
+      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(screen.queryByRole("status")).toBeNull();
       unmount();
     }
   });
@@ -811,5 +810,685 @@ describe("PanelTipsSheet", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Close tips" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("FormField control naming", () => {
+  it("gives the input it wraps the label's name", () => {
+    render(
+      <FormField label="Username">
+        <Input />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Username").tagName).toBe("INPUT");
+  });
+
+  it("gives the switch it wraps the label's name", () => {
+    render(
+      <FormField label="Follow redirects">
+        <Toggle checked={false} onChange={() => {}} />
+      </FormField>,
+    );
+    const control = screen.getByLabelText("Follow redirects");
+    expect(control).toHaveAttribute("role", "switch");
+  });
+
+  it("links the field's hint to the control it wraps", () => {
+    render(
+      <FormField label="Timeout" hint="In seconds">
+        <Input />
+      </FormField>,
+    );
+    const input = screen.getByLabelText("Timeout");
+    const describedBy = input.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    expect(document.getElementById(describedBy as string)).toHaveTextContent(
+      "In seconds",
+    );
+  });
+
+  it("links the field's error to the control, which it marks invalid", () => {
+    render(
+      <FormField label="Port" error="Must be a number">
+        <Input />
+      </FormField>,
+    );
+    const input = screen.getByLabelText("Port");
+    expect(
+      document.getElementById(input.getAttribute("aria-describedby") ?? ""),
+    ).toHaveTextContent("Must be a number");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("marks the textarea it names invalid when the field has an error", () => {
+    render(
+      <FormField label="Body" error="Invalid JSON">
+        <TextArea />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Body")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  it("marks the select it names invalid when the field has an error", () => {
+    render(
+      <FormField label="Mode" error="Choose one">
+        <Select>
+          <option value="a">A</option>
+        </Select>
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Mode")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+  });
+
+  it("lets an explicit aria-invalid win over the field's", () => {
+    render(
+      <FormField label="Port" error="Must be a number">
+        <Input aria-invalid={false} />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Port")).toHaveAttribute(
+      "aria-invalid",
+      "false",
+    );
+  });
+
+  it("draws the error edge exactly when the control announces invalid", () => {
+    const { rerender } = render(
+      <FormField label="Port" error="Must be a number">
+        <Input aria-invalid={false} />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Port")).not.toHaveClass(
+      "inset-ring-status-error",
+    );
+
+    rerender(
+      <FormField label="Port">
+        <Input aria-invalid />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Port")).toHaveClass("inset-ring-status-error");
+
+    rerender(
+      <FormField label="Port">
+        <Input />
+      </FormField>,
+    );
+    const cleared = screen.getByLabelText("Port");
+    expect(cleared).not.toHaveAttribute("aria-invalid");
+    expect(cleared).not.toHaveClass("inset-ring-status-error");
+  });
+
+  it("gives an errored field a visible error edge, whichever side reports it", () => {
+    const { rerender } = render(
+      <FormField label="Port" error="Must be a number">
+        <Input />
+      </FormField>,
+    );
+    // A material edge, so this is the one place a class name is the contract.
+    expect(screen.getByLabelText("Port")).toHaveClass(
+      "inset-ring-status-error",
+    );
+
+    rerender(
+      <FormField label="Port">
+        <Input error="Must be a number" />
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Port")).toHaveClass(
+      "inset-ring-status-error",
+    );
+  });
+
+  it("hands its id to the first control only, so ids stay unique", () => {
+    const { container } = render(
+      <FormField label="Headers">
+        <Input aria-label="Name 1" />
+        <Input aria-label="Value 1" />
+        <Select aria-label="Kind 1" />
+      </FormField>,
+    );
+    const ids = Array.from(container.querySelectorAll("[id]"), (el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const label = screen.getByText("Headers");
+    expect(label).toHaveAttribute("for", screen.getByLabelText("Name 1").id);
+  });
+
+  it("passes the id to the next control when the first one unmounts", () => {
+    const fields = (showFirst: boolean) => (
+      <FormField label="Token">
+        {showFirst && <Input aria-label="First" />}
+        <Input aria-label="Second" />
+      </FormField>
+    );
+    const { rerender } = render(fields(true));
+    const label = screen.getByText("Token");
+    expect(label).toHaveAttribute("for", screen.getByLabelText("First").id);
+
+    rerender(fields(false));
+    expect(label).toHaveAttribute("for", screen.getByLabelText("Second").id);
+  });
+
+  it("lets an explicit id win over the field's", () => {
+    render(
+      <FormField label="Host">
+        <Input id="explicit-host" />
+      </FormField>,
+    );
+    expect(screen.getByRole("textbox")).toHaveAttribute("id", "explicit-host");
+    expect(screen.getByText("Host")).not.toHaveAttribute(
+      "for",
+      "explicit-host",
+    );
+  });
+
+  it("drops the label's `for` when no control took the id", () => {
+    render(
+      <FormField label="Mode">
+        <button type="button">Pick</button>
+      </FormField>,
+    );
+    expect(screen.getByText("Mode")).not.toHaveAttribute("for");
+  });
+
+  it("nests: an inner field names its own control", () => {
+    render(
+      <FormField label="Outer">
+        <FormField label="Inner">
+          <Input />
+        </FormField>
+      </FormField>,
+    );
+    expect(screen.getByLabelText("Inner").tagName).toBe("INPUT");
+    expect(screen.queryByLabelText("Outer")).toBeNull();
+  });
+});
+
+describe("SettingRow", () => {
+  it("shows the title, description and the caller-named control", () => {
+    render(
+      <SettingRow
+        title="Grid size"
+        description="Spacing between grid dots."
+        control={<Input aria-label="Grid size" />}
+      />,
+    );
+
+    expect(screen.getByText("Grid size")).toBeInTheDocument();
+    expect(screen.getByText("Spacing between grid dots.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "Grid size" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps its text at full contrast when disabled", () => {
+    const { container } = render(
+      <SettingRow
+        title="Grid size"
+        description="Spacing between grid dots."
+        control={<Input aria-label="Grid size" disabled />}
+        disabled
+      />,
+    );
+
+    // Dimming the text failed axe contrast (2.5:1); only the control dims.
+    expect(screen.getByText("Grid size").closest(".opacity-50")).toBeNull();
+    expect(
+      screen.getByText("Spacing between grid dots.").closest(".opacity-50"),
+    ).toBeNull();
+    expect(container.firstElementChild).toHaveClass("cursor-not-allowed");
+    expect(
+      screen.getByRole("textbox", { name: "Grid size" }),
+    ).toBeDisabled();
+  });
+});
+
+describe("SwitchRow", () => {
+  it("names its switch after the title", () => {
+    render(
+      <SwitchRow
+        title="Wheel zooms"
+        checked={false}
+        onChange={() => {}}
+        bare
+      />,
+    );
+    expect(
+      screen.getByRole("switch", { name: "Wheel zooms" }),
+    ).toBeInTheDocument();
+  });
+
+  it("toggles when the row text is clicked", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SwitchRow
+        title="Auto-save"
+        description="Save automatically."
+        checked={false}
+        onChange={onChange}
+      />,
+    );
+
+    await user.click(screen.getByText("Auto-save"));
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("does not toggle when a control nested in the row is clicked", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SwitchRow
+        title="Auto-save"
+        description={<button type="button">Learn more</button>}
+        checked={false}
+        onChange={onChange}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Learn more" }));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("toggles once when the switch itself is clicked", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SwitchRow
+        title="Auto-save"
+        description="Save automatically."
+        checked={false}
+        onChange={onChange}
+      />,
+    );
+
+    const control = screen.getByRole("switch", { name: "Auto-save" });
+    expect(control).toHaveAccessibleDescription("Save automatically.");
+    await user.click(control);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("toggles from the keyboard through the switch, its only tab stop", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<SwitchRow title="Auto-save" checked={false} onChange={onChange} />);
+
+    await user.tab();
+    expect(screen.getByRole("switch", { name: "Auto-save" })).toHaveFocus();
+    await user.keyboard(" ");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await user.tab();
+    expect(document.body).toHaveFocus();
+  });
+
+  it("does not toggle on a row click in bare mode", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <SwitchRow
+        title="Commit automatically"
+        checked={false}
+        onChange={onChange}
+        bare
+      />,
+    );
+
+    await user.click(screen.getByText("Commit automatically"));
+    expect(onChange).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("switch"));
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("is inert when disabled", async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    const { container } = render(
+      <SwitchRow
+        title="Open at login"
+        description="Start APIWeave with your computer."
+        checked={false}
+        onChange={onChange}
+        disabled
+      />,
+    );
+
+    // The row keeps a not-allowed cursor, has no hover and no click target.
+    const row = container.firstElementChild;
+    expect(row).toHaveClass("cursor-not-allowed");
+    expect(row).not.toHaveClass("cursor-pointer");
+    await user.click(screen.getByText("Open at login"));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps its text at full contrast when disabled, bare or not", () => {
+    const { container } = render(
+      <SwitchRow
+        title="Open at login"
+        description="Start APIWeave with your computer."
+        checked={false}
+        onChange={() => {}}
+        disabled
+        bare
+      />,
+    );
+
+    expect(screen.getByText("Open at login").closest(".opacity-50")).toBeNull();
+    expect(
+      screen.getByText("Start APIWeave with your computer.").closest(
+        ".opacity-50",
+      ),
+    ).toBeNull();
+    expect(container.firstElementChild).toHaveClass("cursor-not-allowed");
+    // The switch itself is the only thing that reads as disabled.
+    expect(screen.getByRole("switch")).toBeDisabled();
+  });
+});
+
+describe("RowList and ListRow", () => {
+  it("renders rows as a named list", () => {
+    render(
+      <RowList ariaLabel="Environments">
+        <ListRow title="Staging" />
+        <ListRow title="Production" />
+      </RowList>,
+    );
+
+    const list = screen.getByRole("list", { name: "Environments" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("renders the empty slot instead of the list when it has no rows", () => {
+    render(<RowList empty={<p>No environments yet</p>} />);
+    expect(screen.getByText("No environments yet")).toBeInTheDocument();
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("makes the row's main area a button and keeps actions outside it", async () => {
+    const onSelect = vi.fn();
+    const onDelete = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <RowList>
+        <ListRow
+          title="Staging"
+          meta="3 variables"
+          onSelect={onSelect}
+          actions={<button type="button" onClick={onDelete}>Delete</button>}
+        />
+      </RowList>,
+    );
+
+    const rowButton = screen.getByRole("button", { name: /Staging/ });
+    const deleteButton = screen.getByRole("button", { name: "Delete" });
+    expect(rowButton.contains(deleteButton)).toBe(false);
+
+    await user.click(rowButton);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    await user.click(deleteButton);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks the selected row with aria-current", () => {
+    render(
+      <RowList>
+        <ListRow title="Staging" selected onSelect={() => {}} />
+        <ListRow title="Production" onSelect={() => {}} />
+      </RowList>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: /Staging/ }),
+    ).toHaveAttribute("aria-current", "true");
+    expect(
+      screen.getByRole("button", { name: /Production/ }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("keeps a static row's actions always visible", () => {
+    render(
+      <RowList>
+        <ListRow
+          title="API_KEY"
+          actions={<button type="button">Toggle</button>}
+        />
+      </RowList>,
+    );
+
+    const toggle = screen.getByRole("button", { name: "Toggle" });
+    expect(toggle.parentElement).not.toHaveClass("opacity-0");
+  });
+
+  it("keeps its actions visible while a menu inside them is open", async () => {
+    const user = userEvent.setup();
+    render(
+      <RowList>
+        <ListRow
+          title="Run 2026-12-01"
+          onSelect={() => {}}
+          actions={
+            <ActionMenu
+              label="More actions for run 4f2a1c33"
+              items={[
+                { label: "Delete run…", onSelect: () => {}, intent: "error" },
+              ]}
+            />
+          }
+        />
+      </RowList>,
+    );
+
+    const trigger = screen.getByRole("button", {
+      name: "More actions for run 4f2a1c33",
+    });
+    await user.click(trigger);
+
+    // The list is portalled to the body, so the row no longer has focus
+    // within; the open trigger is what keeps the actions drawn.
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(trigger).toHaveAttribute("data-open");
+    expect(trigger.parentElement).toHaveClass("has-[[data-open]]:opacity-100");
+  });
+});
+
+describe("KeyValueList", () => {
+  it("renders each label with its value", () => {
+    render(
+      <KeyValueList
+        items={[
+          { label: "Workspace", value: "Shop API" },
+          { label: "Branch", value: "main", mono: true },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Workspace")).toBeInTheDocument();
+    expect(screen.getByText("Shop API")).toBeInTheDocument();
+    expect(screen.getByText("Branch")).toBeInTheDocument();
+  });
+
+  it("renders an en dash for a value it does not have", () => {
+    render(<KeyValueList items={[{ label: "Base environment", value: null }]} />);
+    expect(screen.getByText("–")).toBeInTheDocument();
+  });
+});
+
+describe("Notice", () => {
+  it("is an alert for an error", () => {
+    render(
+      <Notice tone="error" title="Could not save">
+        Try again.
+      </Notice>,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("Could not save")).toBeInTheDocument();
+    expect(within(alert).getByText("Try again.")).toBeInTheDocument();
+  });
+
+  it("is silent for a warning unless it answers an action", () => {
+    const { rerender } = render(
+      <Notice tone="warning">Only in the desktop app.</Notice>,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    rerender(
+      <Notice tone="warning" live>
+        The repository was not tagged.
+      </Notice>,
+    );
+    expect(screen.getByRole("status")).toBeInTheDocument();
+  });
+
+  it("announces a success only when it answers an action", () => {
+    const { rerender } = render(
+      <Notice tone="success" title="Import successful">
+        Two workflows imported.
+      </Notice>,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    rerender(
+      <Notice tone="success" title="Import successful" live>
+        Two workflows imported.
+      </Notice>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Import successful");
+  });
+
+  it("dismisses from its close button", async () => {
+    const onDismiss = vi.fn();
+    render(
+      <Notice tone="info" onDismiss={onDismiss}>
+        Signed in.
+      </Notice>,
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("FigureStrip", () => {
+  it("renders labels, figures, units and meta", () => {
+    render(
+      <FigureStrip
+        items={[
+          { label: "Duration", value: "457", unit: "ms" },
+          { label: "Failed", value: "1", tone: "error", meta: "of 2 nodes" },
+        ]}
+      />,
+    );
+
+    expect(screen.getByText("Duration")).toBeInTheDocument();
+    expect(screen.getByText("457")).toBeInTheDocument();
+    expect(screen.getByText("ms")).toBeInTheDocument();
+    expect(screen.getByText("1")).toBeInTheDocument();
+    expect(screen.getByText("of 2 nodes")).toBeInTheDocument();
+  });
+});
+
+describe("ActionMenu", () => {
+  it("closes on Escape and returns focus to its trigger", async () => {
+    const user = userEvent.setup();
+    render(
+      <ActionMenu
+        label="Report"
+        text="Report"
+        items={[{ label: "Export JUnit XML", onSelect: () => {} }]}
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Report" });
+    await user.click(trigger);
+    expect(screen.getByRole("menu", { name: "Report" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(trigger).toHaveFocus();
+  });
+
+  it("opens on click with its actions as menu items", async () => {
+    const user = userEvent.setup();
+    render(
+      <ActionMenu
+        label="More actions for run abc123"
+        items={[
+          { label: "Export JUnit XML", onSelect: () => {} },
+          { label: "Export HTML report", onSelect: () => {} },
+        ]}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "More actions for run abc123" }),
+    );
+    expect(
+      screen.getByRole("menuitem", { name: "Export JUnit XML" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: "Export HTML report" }),
+    ).toBeInTheDocument();
+  });
+
+  it("calls onSelect, and leaves a disabled action inert", async () => {
+    const onExport = vi.fn();
+    const onDelete = vi.fn();
+    const onUnavailable = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ActionMenu
+        label="More actions for run abc123"
+        text="Report"
+        variant="ghost"
+        items={[
+          { label: "Export JUnit XML", onSelect: onExport },
+          {
+            label: "Delete run…",
+            intent: "error",
+            separatorBefore: true,
+            onSelect: onDelete,
+          },
+          { label: "Unavailable", onSelect: onUnavailable, disabled: true },
+        ]}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "More actions for run abc123" }));
+    await user.click(screen.getByRole("menuitem", { name: "Export JUnit XML" }));
+    expect(onExport).toHaveBeenCalledTimes(1);
+
+    await user.click(
+      screen.getByRole("button", { name: "More actions for run abc123" }),
+    );
+    const unavailable = screen.getByRole("menuitem", { name: "Unavailable" });
+    expect(unavailable).toHaveAttribute("aria-disabled", "true");
+    await user.click(unavailable);
+    expect(onUnavailable).not.toHaveBeenCalled();
+  });
+
+  it("marks a destructive action in the error colour", async () => {
+    const user = userEvent.setup();
+    render(
+      <ActionMenu
+        label="More actions for run abc123"
+        items={[{ label: "Delete run…", intent: "error", onSelect: () => {} }]}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: "More actions for run abc123" }),
+    );
+    expect(screen.getByRole("menuitem", { name: "Delete run…" })).toHaveClass(
+      "text-status-error",
+    );
   });
 });

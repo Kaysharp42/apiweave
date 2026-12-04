@@ -6,7 +6,7 @@ it is not running, so the client never marks the server as disconnected.
 
 **Requires Node.js 20 or newer** on the `PATH` the client runs with.
 
-1. Open APIWeave once and enable the bridge under **Settings → MCP Server**.
+1. Open APIWeave once and enable the bridge under **Settings → MCP server**.
 2. Copy the launcher path shown there and replace `LAUNCHER_PATH` with it. In
    JSON, double each backslash in a Windows path.
 

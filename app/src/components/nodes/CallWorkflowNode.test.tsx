@@ -14,7 +14,7 @@ vi.mock("../../utils/apiweaveClient", () => ({
 describe("CallWorkflowNode", () => {
   beforeEach(() => {
     useSidebarStore.setState({ activeWorkspaceId: "workspace-1" });
-    useCanvasStore.setState({ pendingHistory: null });
+    useCanvasStore.setState({ pendingRun: null });
     useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
   });
 
@@ -39,7 +39,7 @@ describe("CallWorkflowNode", () => {
     expect(screen.queryByText("01MY_TARGET_WORKFLOW")).toBeNull();
   });
 
-  it("jumps to the target workflow and asks it to open History on the call's own run", async () => {
+  it("jumps to the target workflow and asks it to open the call's run on the target canvas", async () => {
     vi.mocked(apiweave.workflows.get).mockResolvedValue({
       workflowId: "01MY_TARGET_WORKFLOW",
       workspaceId: "workspace-1",
@@ -80,7 +80,7 @@ describe("CallWorkflowNode", () => {
 
     // The request is parked before the tab opens — the target canvas reads it
     // on mount, which happens only once its tab is active.
-    expect(useCanvasStore.getState().pendingHistory).toEqual({
+    expect(useCanvasStore.getState().pendingRun).toEqual({
       workflowId: "01MY_TARGET_WORKFLOW",
       runId: "01CHILD_RUN",
     });
@@ -89,6 +89,68 @@ describe("CallWorkflowNode", () => {
         useTabStore.getState().tabs.map((tab) => tab.workflowId),
       ).toEqual(["01MY_TARGET_WORKFLOW"]),
     );
+  });
+
+  it("says a failed call once: the reason in the body, the counts in the run strip", () => {
+    render(
+      <ReactFlowProvider>
+        <CallWorkflowNode
+          id="call-1"
+          data={{
+            config: {
+              targetWorkflowId: "01MY_TARGET_WORKFLOW",
+              targetWorkflowName: "Log in",
+            },
+            executionStatus: "error",
+            executionResult: {
+              error: 'Sub-workflow Log in failed at "Fill password": Status 404',
+              subWorkflow: {
+                workflowId: "01MY_TARGET_WORKFLOW",
+                status: "failed",
+                nodeCount: 12,
+                failedNodeCount: 1,
+                outputVariableNames: [],
+              },
+            },
+          }}
+        />
+      </ReactFlowProvider>,
+    );
+
+    fireEvent.click(screen.getByTitle("Expand"));
+    expect(
+      screen.getByText('Sub-workflow Log in failed at "Fill password": Status 404'),
+    ).toBeTruthy();
+    // The strip already reports "12 nodes · 1 failed"; the body must not repeat
+    // the same count as a second sentence.
+    expect(screen.queryByText("12 nodes, 1 failed")).toBeNull();
+    // The counts are the result line; no metrics row repeats them beside a
+    // duration the runner never reports.
+    expect(screen.queryByRole("group", { name: "Node metrics" })).toBeNull();
+  });
+
+  it("gives the reason when a call fails before the child runs", () => {
+    render(
+      <ReactFlowProvider>
+        <CallWorkflowNode
+          id="call-1"
+          data={{
+            config: {
+              targetWorkflowId: "01MY_TARGET_WORKFLOW",
+              targetWorkflowName: "Log in",
+            },
+            executionStatus: "error",
+            executionResult: { error: "Input mapping: variable token not found" },
+          }}
+        />
+      </ReactFlowProvider>,
+    );
+
+    expect(screen.getByText("failed")).toBeTruthy();
+    expect(
+      screen.getByText("Input mapping: variable token not found"),
+    ).toBeTruthy();
+    expect(screen.queryByText("calls")).toBeNull();
   });
 
   it("offers no jump for a call that produced no run of its own", () => {

@@ -1,70 +1,67 @@
 import { memo } from "react";
-import { Pin, StickyNote } from "lucide-react";
+import { StickyNote } from "lucide-react";
 import { useReactFlow } from "@xyflow/react";
+import { Input } from "../atoms/Input";
 import { TextArea } from "../atoms/TextArea";
 import { useNodeConfigPatch } from "../../hooks/useNodeConfigPatch";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import type { CanvasNode } from "../../types/CanvasNode";
 import type { NodeProps } from "@xyflow/react";
 
 /**
  * A note is a canvas object, not a step: it has no details dialog, so both its
  * title and its body are edited in place here (`onNodeDoubleClick` skips it).
+ *
+ * It reads as metadata on the canvas: a flat plate with a dashed hairline
+ * edge, no tilt, tape or pin, and no warning tint. Both fields are bare wells,
+ * so they stay quiet until the pointer or focus arrives.
  */
 function NoteNode({ id, data, selected }: NodeProps<CanvasNode>) {
   const { updateNodeData } = useReactFlow<CanvasNode>();
   const patchConfig = useNodeConfigPatch(id);
   const content = typeof data.config?.content === "string" ? data.config.content : "";
   const title = typeof data.label === "string" ? data.label : "";
-  const label = title.trim() || "Note";
+  const label = title.trim() || NODE_KIND_NAMES.note;
 
   return (
     <article
       aria-label={`Canvas note: ${label}`}
       className={[
-        "relative w-[236px] overflow-visible rounded-[3px] border border-[color-mix(in_srgb,var(--aw-status-warning)_48%,var(--aw-border))] bg-[color-mix(in_srgb,var(--aw-status-warning)_13%,var(--aw-surface-raised))] shadow-node transition-[box-shadow,transform] duration-aw-fast ease-aw-standard motion-reduce:transition-none",
-        "before:pointer-events-none before:absolute before:inset-x-3 before:top-0 before:h-px before:bg-[color-mix(in_srgb,var(--aw-surface-raised)_80%,transparent)]",
-        selected ? "shadow-glow-select" : "rotate-[0.35deg]",
-      ].join(" ")}
+        "relative w-[236px] rounded-node border border-dashed border-border bg-surface-raised text-xs",
+        "transition-[box-shadow] duration-aw-fast ease-aw-standard motion-reduce:transition-none",
+        selected ? "shadow-glow-select" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
-      <span
-        aria-hidden="true"
-        className="absolute -top-2 left-8 h-4 w-16 -rotate-2 border-x border-[color-mix(in_srgb,var(--aw-status-warning)_25%,transparent)] bg-[color-mix(in_srgb,var(--aw-status-warning)_32%,transparent)]"
-      />
-      <span
-        aria-hidden="true"
-        className="absolute -top-3 right-5 z-10 flex h-7 w-7 items-center justify-center rounded-full border border-[color-mix(in_srgb,var(--aw-status-warning)_65%,var(--aw-border))] bg-surface-raised text-(--aw-status-warning) shadow-node"
-      >
-        <Pin className="h-3.5 w-3.5" />
-      </span>
-      <span
-        aria-hidden="true"
-        className="absolute right-0 top-0 h-9 w-9 border-b border-l border-[color-mix(in_srgb,var(--aw-status-warning)_38%,var(--aw-border))] bg-[color-mix(in_srgb,var(--aw-status-warning)_22%,var(--aw-surface-overlay))] [clip-path:polygon(100%_0,0_0,100%_100%)]"
-      />
-
-      <header className="flex items-center gap-2 border-b border-dashed border-[color-mix(in_srgb,var(--aw-status-warning)_42%,var(--aw-border))] px-4 py-3 pr-12">
-        <StickyNote className="h-3.5 w-3.5 text-(--aw-status-warning)" />
-        <span className="font-mono text-2xs font-bold uppercase tracking-[0.16em] text-text-secondary dark:text-text-secondary-dark">
-          Annotation
-        </span>
-      </header>
-
-      <div className="relative px-4 pb-4 pt-3">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-4 top-12 space-y-6">
-          <div className="border-b border-[color-mix(in_srgb,var(--aw-text-muted)_18%,transparent)]" />
-          <div className="border-b border-[color-mix(in_srgb,var(--aw-text-muted)_18%,transparent)]" />
-          <div className="border-b border-[color-mix(in_srgb,var(--aw-text-muted)_18%,transparent)]" />
-        </div>
-        <input
-          className="nodrag relative z-10 mb-1.5 w-full truncate border-0 bg-transparent p-0 font-display text-sm font-bold tracking-[-0.01em] text-text-primary outline-hidden placeholder:font-normal placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-primary-dark"
+      <header className="flex items-center gap-1.5 px-3 pt-3">
+        <StickyNote
+          aria-hidden="true"
+          className="h-3.5 w-3.5 shrink-0 text-text-secondary"
+        />
+        <Input
+          variant="bare"
+          size="sm"
+          className="nodrag font-semibold"
           value={title}
           onChange={(event) => updateNodeData(id, { label: event.target.value })}
-          placeholder="Note"
+          placeholder={NODE_KIND_NAMES.note}
           title={label}
           aria-label="Note title"
         />
+      </header>
+
+      {/* `pl-8` matches the title's field box: the header's px-3 (12px) plus
+          the 14px glyph and the 6px gap. The title and the body start on the
+          same vertical line (the title used to sit ~20px to the right). */}
+      <div className="pl-8 pr-3 pb-3">
         <TextArea
-          size="xs"
-          className="nodrag relative z-10 min-h-24 resize-y border-0! bg-transparent! px-0! py-0! font-mono leading-6"
+          variant="bare"
+          size="sm"
+          autoResize
+          // Grow with the content instead of offering a resize grip: the grip
+          // was the one native widget on an otherwise flat plate (N6).
+          className="nodrag min-h-24 font-sans"
           value={content}
           onChange={(event) => patchConfig("content", event.target.value)}
           placeholder="Write the context this branch needs..."

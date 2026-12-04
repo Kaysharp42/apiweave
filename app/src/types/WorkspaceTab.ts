@@ -1,5 +1,6 @@
 import type { Viewport } from "@xyflow/react";
 import type { Workflow } from "./Workflow";
+import type { TabSaveState } from "./TabSaveState";
 
 export interface WorkspaceTab {
   id: string;
@@ -22,6 +23,14 @@ export interface WorkspaceTab {
    */
   draft?: Workflow;
   isDirty: boolean;
+  /**
+   * A save's progress, for the status bar to report. Display-only, and absent
+   * when none is in flight or refused: `isDirty` still says whether anything
+   * remains unsaved. Set by `trackSaveState` around the canvas's save, and
+   * cleared by the next successful one; `markClean` also drops a "failed"
+   * one, since a tab that matches its workflow has nothing left unsaved.
+   */
+  saveState?: TabSaveState;
   /**
    * Where the canvas was left when this tab was last shown. A tab switch
    * unmounts the canvas (it is keyed by tab), so without this every tab would

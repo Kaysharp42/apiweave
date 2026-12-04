@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Viewport } from "@xyflow/react";
 import type { WorkspaceTab } from "../types/WorkspaceTab";
+import type { TabSaveState } from "../types/TabSaveState";
 import type { Workflow } from "../types/Workflow";
 
 interface TabStoreState {
@@ -22,8 +23,19 @@ interface TabStoreState {
   /** Scoped to one workspace, or every workspace when the id is omitted. */
   closeAll: (workspaceId?: string) => void;
   markDirty: (id: string) => void;
-  /** Clears the unsaved flag and any draft: the tab now matches its workflow. */
+  /**
+   * Clears the unsaved flag and any draft: the tab now matches its workflow.
+   * A refused save's "failed" report goes with them, because nothing is left
+   * unsaved for it to describe (e.g. "Load latest" after a conflict). A save in
+   * flight keeps its "saving" report; its own answer clears it.
+   */
   markClean: (id: string) => void;
+  /**
+   * Reports a save's progress for the status bar, display-only. `null` clears
+   * the field; `isDirty` is what still says whether anything remains unsaved.
+   * A no-op when the value is already the requested one.
+   */
+  setSaveState: (id: string, state: TabSaveState | null) => void;
   /**
    * Keeps (or, with null, drops) the content a canvas leaves unsaved as it
    * unmounts. A kept draft marks the tab dirty; dropping one marks it clean.
@@ -292,11 +304,30 @@ const useTabStore = create<TabStoreState>()((set, get) => {
         patchOne(
           s,
           id,
-          (t) => !t.isDirty && !t.draft,
+          (t) => !t.isDirty && !t.draft && t.saveState !== "failed",
           (t) => {
             const clean: WorkspaceTab = { ...t, isDirty: false };
             delete clean.draft;
+            if (clean.saveState === "failed") delete clean.saveState;
             return clean;
+          },
+        ),
+      ),
+
+    setSaveState: (id: string, state: TabSaveState | null) =>
+      set((s) =>
+        patchOne(
+          s,
+          id,
+          (t) => (t.saveState ?? null) === state,
+          (t) => {
+            const next: WorkspaceTab = { ...t };
+            if (state === null) {
+              delete next.saveState;
+            } else {
+              next.saveState = state;
+            }
+            return next;
           },
         ),
       ),

@@ -1,16 +1,23 @@
 import { initialWorkflowGraph } from "@shared/graph/initial_workflow_graph";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router";
-import { FolderKanban, ArrowLeft, FileText, Plus } from "lucide-react";
+import { FolderKanban, ArrowLeft, FileText, Play, Plus } from "lucide-react";
 import { Button } from "../components/atoms/Button";
+import ButtonSelect from "../components/ButtonSelect";
 import { Card } from "../components/molecules/Card";
-import { Badge } from "../components/atoms/Badge";
 import { Spinner } from "../components/atoms/Spinner";
+import { ActionMenu } from "../components/molecules/ActionMenu";
 import { EmptyState } from "../components/molecules/EmptyState";
+import { ListRow } from "../components/molecules/ListRow";
 import { PromptDialog } from "../components/molecules/PromptDialog";
-import { ProjectRunPanel } from "../components/organisms/ProjectRunPanel";
+import { RowList } from "../components/molecules/RowList";
+import { ProjectRunCards } from "../components/organisms/ProjectRunCards";
+import { PageColumn } from "../components/layout/PageColumn";
+import { PageTitle } from "../components/layout/PageTitle";
 import useCanvasStore from "../stores/CanvasStore";
 import { useWorkspace } from "../contexts/WorkspaceContext";
+import { NO_ENVIRONMENT, useProjectRun } from "../hooks/useProjectRun";
+import { noDragStyle } from "../utils/windowDragStyles";
 import { apiweave } from "../utils/apiweaveClient";
 import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
 import { toast } from "sonner";
@@ -20,6 +27,11 @@ import type { Workflow } from "../types/Workflow";
 interface ProjectWithWorkflows {
   project: Project;
   workflows: Workflow[];
+}
+
+/** `color-mix` in a style value: the project colour is user data. */
+function projectTint(color: string | undefined): string {
+  return `color-mix(in srgb, ${color ?? "var(--aw-primary)"} 14%, transparent)`;
 }
 
 /**
@@ -44,10 +56,12 @@ export function WorkspaceProjectPage() {
   const [error, setError] = useState<string | null>(null);
   const [showCreatePrompt, setShowCreatePrompt] = useState(false);
   const [allWorkflows, setAllWorkflows] = useState<Workflow[]>([]);
-  const [showAssignDropdown, setShowAssignDropdown] = useState(false);
 
   const orgSlugValue = currentOrg?.slug ?? orgSlug ?? "personal";
   const wsSlugValue = currentWorkspace?.slug ?? workspaceSlug ?? "";
+  const wsId = currentWorkspace?.workspaceId ?? "";
+
+  const projectRun = useProjectRun(wsId, projectId ?? "");
 
   const loadData = useCallback(async () => {
     if (!currentWorkspace?.workspaceId || !projectId) return;
@@ -82,71 +96,107 @@ export function WorkspaceProjectPage() {
   // workflow in or out over MCP has to re-run this load.
   useAgentWriteRefresh(["projects", "workflows"], loadData);
 
+  // Every state of the page keeps the main column's drag row: `PageColumn`
+  // supplies it, and the Back control opts out of dragging. None of these
+  // early returns may leave the window without a place to grab.
+  const backButton = (to: string) => (
+    <Button
+      variant="ghost"
+      size="sm"
+      onClick={() => navigate(to)}
+      icon={<ArrowLeft className="w-4 h-4" />}
+      style={noDragStyle}
+    >
+      Back
+    </Button>
+  );
+
   // 404 / unauthorized: workspace not found or not accessible
   if (!isWorkspaceLoading && !currentWorkspace) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-4 p-8">
-        <FolderKanban
-          className="w-16 h-16 text-text-muted dark:text-text-muted-dark"
-          strokeWidth={1.5}
-        />
-        <h2 className="text-lg font-semibold text-text-primary dark:text-text-primary-dark">
-          Workspace not found
-        </h2>
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark text-center max-w-md">
-          The workspace &quot;{workspaceSlug}&quot; does not exist.
-        </p>
-        <Button
-          variant="primary"
-          intent="default"
-          size="sm"
-          onClick={() => navigate("/")}
-        >
-          Go to Home
-        </Button>
-      </div>
+      <PageColumn head={backButton("/")} fill>
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8">
+          <FolderKanban
+            className="h-16 w-16 text-text-muted"
+            strokeWidth={1.5}
+          />
+          <h2 className="text-heading font-semibold text-text-primary">
+            Workspace not found
+          </h2>
+          <p className="text-body text-text-secondary text-center max-w-md">
+            The workspace &quot;{workspaceSlug}&quot; does not exist.
+          </p>
+          <Button
+            variant="primary"
+            intent="default"
+            size="sm"
+            onClick={() => navigate("/")}
+          >
+            Go to Home
+          </Button>
+        </div>
+      </PageColumn>
     );
   }
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <Spinner size="md" />
-      </div>
+      <PageColumn
+        head={backButton(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
+        fill
+      >
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner size="md" />
+        </div>
+      </PageColumn>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="flex flex-col items-center justify-center h-full gap-4 p-8">
-        <FolderKanban
-          className="w-16 h-16 text-text-muted dark:text-text-muted-dark"
-          strokeWidth={1.5}
-        />
-        <h2 className="text-lg font-semibold text-text-primary dark:text-text-primary-dark">
-          Project not found
-        </h2>
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark text-center max-w-md">
-          {error ??
-            "The project you are looking for does not exist or has been removed."}
-        </p>
-        <Button
-          variant="primary"
-          intent="default"
-          size="sm"
-          onClick={() => navigate(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
-        >
-          Back to Workflows
-        </Button>
-      </div>
+      <PageColumn
+        head={backButton(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
+        fill
+      >
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-8">
+          <FolderKanban
+            className="h-16 w-16 text-text-muted"
+            strokeWidth={1.5}
+          />
+          <h2 className="text-heading font-semibold text-text-primary">
+            Project not found
+          </h2>
+          <p className="text-body text-text-secondary text-center max-w-md">
+            {error ??
+              "The project you are looking for does not exist or has been removed."}
+          </p>
+          <Button
+            variant="primary"
+            intent="default"
+            size="sm"
+            onClick={() =>
+              navigate(`/${orgSlugValue}/${wsSlugValue}/workflows`)
+            }
+          >
+            Back to workflows
+          </Button>
+        </div>
+      </PageColumn>
     );
   }
 
   const { project, workflows } = data;
-  const wsId = currentWorkspace?.workspaceId ?? "";
   const unassignedWorkflows = allWorkflows.filter(
-    (wf) => !wf.collectionId || wf.collectionId !== projectId,
+    (workflow) => !workflow.collectionId || workflow.collectionId !== projectId,
   );
+
+  const environmentOptions = [
+    { value: NO_ENVIRONMENT, label: "No environment" },
+    ...projectRun.environments.map((environment) => ({
+      value: environment.environmentId,
+      label: environment.name,
+    })),
+  ];
 
   const handleCreateWorkflowInProject = async (name: string): Promise<void> => {
     if (!wsId || !projectId) return;
@@ -186,191 +236,170 @@ export function WorkspaceProjectPage() {
           ? err.message
           : "Failed to assign workflow to project",
       );
-    } finally {
-      setShowAssignDropdown(false);
     }
   };
 
-  return (
-    <div className="flex flex-col h-full overflow-auto">
-      {/* Breadcrumb */}
-      <div className="flex items-center gap-2 px-6 py-4 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => navigate(`/${orgSlugValue}/${wsSlugValue}/workflows`)}
-          icon={<ArrowLeft className="w-4 h-4" />}
-        >
-          Back
-        </Button>
-        <span className="text-text-muted dark:text-text-muted-dark">/</span>
-        <span className="text-sm text-text-secondary dark:text-text-secondary-dark">
-          {currentOrg?.name ?? "Personal"}
-        </span>
-        <span className="text-text-muted dark:text-text-muted-dark">/</span>
-        <span className="text-sm text-text-secondary dark:text-text-secondary-dark">
-          {currentWorkspace?.name ?? workspaceSlug}
-        </span>
-        <span className="text-text-muted dark:text-text-muted-dark">/</span>
-        <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
-          {project.name}
-        </span>
-      </div>
+  const assignMenu = (
+    <ActionMenu
+      label="Assign existing…"
+      text="Assign existing…"
+      variant="ghost"
+      items={unassignedWorkflows.map((workflow) => ({
+        label: workflow.name,
+        icon: FileText,
+        onSelect: () => void handleAssignWorkflow(workflow.workflowId),
+      }))}
+    />
+  );
 
-      {/* Project header */}
-      <div className="px-6 py-8 border-b border-border dark:border-border-dark">
-        <div className="flex items-center gap-3">
+  return (
+    <PageColumn
+      head={
+        <>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              navigate(`/${orgSlugValue}/${wsSlugValue}/workflows`)
+            }
+            icon={<ArrowLeft className="w-4 h-4" />}
+            style={noDragStyle}
+          >
+            Back
+          </Button>
+          <span className="text-text-muted">›</span>
+          <span className="text-xs text-text-secondary">Projects</span>
+          <span className="text-text-muted">›</span>
+          <span className="truncate text-xs font-medium text-text-primary">
+            {project.name}
+          </span>
+        </>
+      }
+    >
+      <PageTitle
+        icon={
           <div
-            className="w-10 h-10 rounded-sm flex items-center justify-center border border-border dark:border-border-dark"
-            style={{
-              backgroundColor: project.color
-                ? `${project.color}20`
-                : "var(--aw-primary)" + "20",
-            }}
+            className="flex h-10 w-10 items-center justify-center rounded-(--aw-radius-md)"
+            style={{ backgroundColor: projectTint(project.color) }}
           >
             <FolderKanban
-              className="w-5 h-5"
+              className="h-5 w-5"
               style={{ color: project.color ?? "var(--aw-primary)" }}
             />
           </div>
-          <div>
-            <h1 className="text-3xl font-display font-bold tracking-tight text-text-primary dark:text-text-primary-dark">
-              {project.name}
-            </h1>
-            {project.description && (
-              <p className="text-sm text-text-secondary dark:text-text-secondary-dark mt-0.5">
-                {project.description}
-              </p>
-            )}
+        }
+        title={project.name}
+        subtitle={project.description ?? undefined}
+        meta={`${workflows.length} workflow${workflows.length !== 1 ? "s" : ""}`}
+        actions={
+          <div className="flex items-center gap-2">
+            <ButtonSelect
+              options={environmentOptions}
+              value={projectRun.environmentId}
+              onChange={projectRun.setEnvironmentId}
+              label="Environment"
+              containerClass="w-56"
+            />
+            <Button
+              variant="primary"
+              icon={<Play className="h-4 w-4" />}
+              loading={projectRun.isStarting}
+              disabled={
+                projectRun.isStarting ||
+                projectRun.isRunning ||
+                workflows.length === 0
+              }
+              onClick={() => void projectRun.startRun()}
+            >
+              Run project
+            </Button>
           </div>
-          <Badge variant="ghost" size="sm" className="ml-auto">
-            {workflows.length} workflow{workflows.length !== 1 ? "s" : ""}
-          </Badge>
-        </div>
-      </div>
+        }
+      />
 
-      {workflows.length > 0 && projectId && (
-        <div className="px-6 pt-6">
-          <ProjectRunPanel
-            workspaceId={wsId}
-            projectId={projectId}
-            onOpenRun={(workflowId, runId) => {
-              // The workflow's canvas mounts on navigation and opens History on this run.
-              useCanvasStore.getState().openWorkflowHistory(workflowId, runId);
-              navigate(
-                `/${orgSlugValue}/${wsSlugValue}/workflows/${workflowId}`,
-              );
-            }}
-          />
-        </div>
-      )}
+      <div className="space-y-4">
+        <ProjectRunCards
+          run={projectRun}
+          onOpenRun={(workflowId, runId) => {
+            // The workflow's canvas mounts on navigation and opens Runs on this run.
+            useCanvasStore.getState().openWorkflowRun(workflowId, runId);
+            navigate(
+              `/${orgSlugValue}/${wsSlugValue}/workflows/${workflowId}`,
+            );
+          }}
+        />
 
-      {/* Workflow list */}
-      <div className="px-6 py-6">
-        {workflows.length === 0 ? (
-          <Card className="p-8">
+        <Card
+          title="Workflows"
+          flush
+          // The empty state carries the same two actions; never both at once.
+          headerActions={
+            workflows.length > 0 && (
+              <>
+                <Button
+                  variant="secondary"
+                  icon={<Plus className="h-4 w-4" />}
+                  onClick={() => setShowCreatePrompt(true)}
+                >
+                  New workflow…
+                </Button>
+                {unassignedWorkflows.length > 0 && assignMenu}
+              </>
+            )
+          }
+        >
+          {workflows.length === 0 ? (
             <EmptyState
+              className="py-6"
               icon={
-                <FileText
-                  className="w-12 h-12 text-text-muted dark:text-text-muted-dark"
-                  strokeWidth={1.5}
-                />
+                <FileText className="h-8 w-8 text-text-muted" strokeWidth={1.5} />
               }
               title="No workflows in this project"
               description="Create a workflow and assign it to this project to see it here."
               action={
-                <div className="flex flex-col gap-2 items-center">
+                <div className="flex flex-wrap items-center justify-center gap-2">
                   <Button
                     variant="primary"
-                    intent="success"
-                    size="sm"
-                    icon={<Plus className="w-4 h-4" />}
+                    icon={<Plus className="h-4 w-4" />}
                     onClick={() => setShowCreatePrompt(true)}
                   >
-                    Create Workflow in Project
+                    Create workflow
                   </Button>
-                  {unassignedWorkflows.length > 0 && (
-                    <div className="relative">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setShowAssignDropdown(!showAssignDropdown)
-                        }
-                      >
-                        Assign Existing Workflow
-                      </Button>
-                      {showAssignDropdown && (
-                        <div className="absolute top-full left-0 right-0 mt-1 rounded-sm border border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised max-h-60 overflow-y-auto z-10">
-                          {unassignedWorkflows.map((wf) => (
-                            <button
-                              key={wf.workflowId}
-                              type="button"
-                              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors"
-                              onClick={() =>
-                                void handleAssignWorkflow(wf.workflowId)
-                              }
-                            >
-                              <FileText className="w-4 h-4 shrink-0 text-text-muted dark:text-text-muted-dark" />
-                              <span className="truncate text-text-primary dark:text-text-primary-dark">
-                                {wf.name}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
+                  {unassignedWorkflows.length > 0 && assignMenu}
                 </div>
               }
             />
-          </Card>
-        ) : (
-          <div className="space-y-2">
-            {workflows.map((workflow) => (
-              <div
-                key={workflow.workflowId}
-                onClick={() =>
-                  navigate(
-                    `/${orgSlugValue}/${wsSlugValue}/workflows/${workflow.workflowId}`,
-                  )
-                }
-                className="cursor-pointer"
-              >
-                <Card className="p-4 hover:border-primary dark:hover:border-primary-light transition-colors duration-200 motion-reduce:transition-none rounded-sm">
-                  <div className="flex items-center gap-3">
-                    <FileText className="w-5 h-5 text-text-muted dark:text-text-muted-dark shrink-0" />
-                    <div className="min-w-0 flex-1">
-                      <div className="font-medium text-text-primary dark:text-text-primary-dark truncate">
-                        {workflow.name}
-                      </div>
-                      {workflow.description && (
-                        <div className="text-xs text-text-secondary dark:text-text-secondary-dark truncate mt-0.5">
-                          {workflow.description}
-                        </div>
-                      )}
-                    </div>
-                    <span className="text-xs text-text-muted dark:text-text-muted-dark">
-                      {workflow.nodes?.length ?? 0} nodes
-                    </span>
-                  </div>
-                </Card>
-              </div>
-            ))}
-          </div>
-        )}
+          ) : (
+            <RowList ariaLabel="Workflows in this project">
+              {workflows.map((workflow) => (
+                <ListRow
+                  key={workflow.workflowId}
+                  onSelect={() =>
+                    navigate(
+                      `/${orgSlugValue}/${wsSlugValue}/workflows/${workflow.workflowId}`,
+                    )
+                  }
+                  leading={<FileText className="h-4 w-4 text-text-secondary" />}
+                  title={workflow.name}
+                  meta={workflow.description ?? undefined}
+                  trailing={`${workflow.nodes?.length ?? 0} nodes`}
+                />
+              ))}
+            </RowList>
+          )}
+        </Card>
       </div>
 
       <PromptDialog
         open={showCreatePrompt}
         onClose={() => setShowCreatePrompt(false)}
         onSubmit={handleCreateWorkflowInProject}
-        title="New Workflow in Project"
+        title={`New workflow in ${project.name}`}
         message="Enter a name for the new workflow. It will be automatically assigned to this project."
-        placeholder="My Workflow"
-        submitLabel="Create & Assign"
+        placeholder="My workflow"
+        submitLabel="Create"
       />
-    </div>
+    </PageColumn>
   );
 }
 

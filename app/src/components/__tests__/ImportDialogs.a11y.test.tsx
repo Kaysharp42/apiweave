@@ -20,27 +20,21 @@ vi.mock("../../utils/apiweaveClient", () => ({
     workflows: { list: vi.fn().mockResolvedValue({ items: [] }) },
     runs: { history: vi.fn().mockResolvedValue({ items: [], nextCursor: null }) },
   },
+  onRunStarted: vi.fn(() => () => {}),
 }));
 
 const { CurlImport } = await import("../CurlImport");
 const { HARImport } = await import("../HARImport");
 const { OpenAPIImport } = await import("../OpenAPIImport");
 const { ImportToNodesPanel } = await import("../ImportToNodesPanel");
-const { default: HistoryModal } = await import("../HistoryModal");
 
 const dialogs: Array<[string, (onClose: () => void) => ReactElement]> = [
   ["Import cURL commands", (onClose) => <CurlImport onClose={onClose} />],
   ["Import HAR file", (onClose) => <HARImport onClose={onClose} />],
   ["Import OpenAPI", (onClose) => <OpenAPIImport onClose={onClose} />],
   [
-    "Import to Add Nodes",
+    "Import to add nodes",
     (onClose) => <ImportToNodesPanel isOpen onClose={onClose} workflowId="wf-1" onTemplatesSaved={() => {}} />,
-  ],
-  [
-    "Run history",
-    (onClose) => (
-      <HistoryModal workflowId="wf-1" workspaceId="ws-1" onClose={onClose} onSelectRun={vi.fn()} />
-    ),
   ],
 ];
 

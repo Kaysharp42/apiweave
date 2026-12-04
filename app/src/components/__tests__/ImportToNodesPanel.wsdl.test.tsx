@@ -21,13 +21,13 @@ vi.mock("../../utils/apiweaveClient", () => ({
 const { ImportToNodesPanel } = await import("../ImportToNodesPanel");
 
 describe("ImportToNodesPanel WSDL tab", () => {
-  it("imports a chosen file: the file fills the WSDL box and enables Add to Nodes", async () => {
+  it("imports a chosen file: the file fills the WSDL box and enables Add to nodes", async () => {
     const user = userEvent.setup();
     const { container } = render(
       <ImportToNodesPanel isOpen onClose={() => {}} workflowId="wf-1" onTemplatesSaved={() => {}} />,
     );
     await user.click(screen.getByRole("tab", { name: "WSDL" }));
-    const addButton = screen.getByRole("button", { name: "Add to Nodes" });
+    const addButton = screen.getByRole("button", { name: "Add to nodes" });
     expect(addButton).toBeDisabled();
 
     const wsdl = '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"/>';

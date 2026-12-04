@@ -185,6 +185,24 @@ describe("workflow canvas adapters", () => {
     expect(result).toEqual(workflow);
   });
 
+  it("writes the tab's metadata, never a stale copy, back on a save", () => {
+    // A rename rewrites the row without touching its graph. The save payload is
+    // built from the canvas plus the workflow the tab holds, so a save right
+    // after a rename must carry the new name, not the one the canvas opened on.
+    const edited = workflowToCanvas(workflow);
+    const request = edited.nodes[1];
+    if (!request) throw new Error("representative graph is incomplete");
+    request.position = { x: 300, y: 125 };
+
+    const renamed: Workflow = { ...workflow, name: "Checkout flow (renamed)", rev: 8 };
+    const result = canvasToWorkflow(edited, renamed);
+
+    expect(result.name).toBe("Checkout flow (renamed)");
+    expect(result.description).toBe(workflow.description);
+    expect(result.collectionId).toBe(workflow.collectionId);
+    expect(result.nodes[1]?.position).toEqual({ x: 300, y: 125 });
+  });
+
   it("keeps runtime canvas state out of persistence while applying canvas edits", () => {
     const canvas = workflowToCanvas(workflow);
     const request = canvas.nodes[1];

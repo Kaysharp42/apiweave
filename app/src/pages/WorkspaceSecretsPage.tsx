@@ -1,19 +1,19 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { KeyRound, Layers, Plus } from "lucide-react";
+import { KeyRound, Plus } from "lucide-react";
 import { Button } from "../components/atoms/Button";
-import { DetailsPanel } from "../components/molecules/DetailsPanel";
+import { Card } from "../components/molecules/Card";
 import { EmptyState } from "../components/molecules/EmptyState";
-import { ErrorBanner } from "../components/molecules/ErrorBanner";
+import { Notice } from "../components/molecules/Notice";
 import { Modal } from "../components/molecules/Modal";
 import { SecretForm } from "../components/SecretForm";
 import { SecretDetailsCard } from "../components/organisms/SecretDetailsCard";
-import { WorkspacePageHeader } from "../components/organisms/WorkspacePageHeader";
 import { WorkspaceSecretGroups } from "../components/organisms/WorkspaceSecretGroups";
-import { DuplicateItemDialog } from "../components/organisms/DuplicateItemDialog";
-import { MoveToWorkspaceDialog } from "../components/organisms/MoveToWorkspaceDialog";
+import { ItemTransferDialogs } from "../components/organisms/ItemTransferDialogs";
+import { WorkspacePageFallback } from "../components/organisms/WorkspacePageFallback";
+import { PageColumn } from "../components/layout/PageColumn";
+import { PageTitle } from "../components/layout/PageTitle";
 import { useWorkspace } from "../contexts/WorkspaceContext";
-import { Spinner } from "../components/atoms/Spinner";
 import { apiweave } from "../utils/apiweaveClient";
 import type { SecretTarget, WorkspaceOption } from "../types";
 
@@ -79,7 +79,7 @@ function useWorkspaceOptions(activeWorkspaceId: string): WorkspaceOption[] {
   return workspaces;
 }
 
-// fallow-ignore-next-line complexity -- the page is the coordinator: it wires the workspace groups, the add-secret modal, the duplicate and move dialogs and the details panel to one refresh and one error strip, and every remaining branch is one of those dialog/action states. The lists themselves live in WorkspaceSecretGroups and ScopedSecretList, the row in SecretRow, the details card in SecretDetailsCard
+// fallow-ignore-next-line complexity -- the page is the coordinator: it wires the workspace groups, the add-secret modal, the duplicate and move dialogs and the details card to one refresh and one error strip, and every remaining branch is one of those dialog/action states. The lists themselves live in WorkspaceSecretGroups and ScopedSecretList, the details card in SecretDetailsCard
 export function WorkspaceSecretsPage() {
   const { currentWorkspace, isLoading: isWorkspaceLoading } = useWorkspace();
   const [showAddForm, setShowAddForm] = useState(false);
@@ -150,50 +150,50 @@ export function WorkspaceSecretsPage() {
   }
 
   const header = (
-    <WorkspacePageHeader
+    <PageTitle
       icon={
-        <KeyRound
-          className="w-5 h-5 text-text-secondary dark:text-text-secondary-dark"
-          aria-hidden="true"
-        />
+        <KeyRound className="h-5 w-5 text-text-secondary" aria-hidden="true" />
       }
       title="Secrets"
-      fallbackSubtitle="Each secret belongs to one workspace"
+      subtitle={currentWorkspace?.name ?? "Each secret belongs to one workspace"}
+      {...(scopeId
+        ? {
+            actions: (
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setShowAddForm(true)}
+              >
+                Add secret
+              </Button>
+            ),
+          }
+        : {})}
     />
   );
 
   if (isWorkspaceLoading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <Spinner size="lg" />
-      </div>
-    );
+    return <WorkspacePageFallback header={header} state="loading" />;
   }
 
   if (!scopeId) {
-    return (
-      <div className="flex flex-col h-full">
-        {header}
-        <div className="flex-1 overflow-y-auto p-6">
-          <EmptyState
-            icon={
-              <Layers className="w-12 h-12 text-text-muted" strokeWidth={1.5} />
-            }
-            title="Workspace unavailable"
-            description="This workspace could not be resolved. It may not exist, or you may not have access to it."
-          />
-        </div>
-      </div>
-    );
+    return <WorkspacePageFallback header={header} state="unavailable" />;
   }
 
   const secret = selectedSecret?.secret ?? null;
 
   return (
-    <div className="flex flex-col h-full">
+    <PageColumn>
       {header}
 
-      {error && <ErrorBanner message={error} onDismiss={() => setError(null)} />}
+      {error && (
+        <div className="mb-4">
+          <Notice tone="error" onDismiss={() => setError(null)}>
+            {error}
+          </Notice>
+        </div>
+      )}
 
       <Modal
         isOpen={showAddForm}
@@ -210,83 +210,58 @@ export function WorkspaceSecretsPage() {
         </div>
       </Modal>
 
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 space-y-6">
-            <div className="flex justify-end gap-2">
-              <Button
-                variant="primary"
-                intent="success"
-                size="sm"
-                icon={<Plus className="w-4 h-4" aria-hidden="true" />}
-                onClick={() => setShowAddForm(true)}
-              >
-                Add secret
-              </Button>
-            </div>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <WorkspaceSecretGroups
+          workspaces={workspaces}
+          activeWorkspaceId={scopeId}
+          refreshKey={refreshKey}
+          selectedId={secret?.secretId}
+          onSelect={(picked, workspaceId) =>
+            setSelectedSecret({ secret: picked, workspaceId })
+          }
+          onChanged={handleChanged}
+          onDuplicate={setDuplicating}
+          onMove={setMoving}
+        />
 
-            <WorkspaceSecretGroups
-              workspaces={workspaces}
-              activeWorkspaceId={scopeId}
-              refreshKey={refreshKey}
-              selectedId={secret?.secretId}
-              onSelect={(picked, workspaceId) =>
-                setSelectedSecret({ secret: picked, workspaceId })
-              }
-              onChanged={handleChanged}
-              onDuplicate={setDuplicating}
-              onMove={setMoving}
-            />
-          </div>
-
-          <DetailsPanel
-            title={secret?.name ?? ""}
-            hasItem={selectedSecret !== null}
-            empty={
+        <div className="lg:sticky lg:top-6 lg:self-start">
+          {selectedSecret === null || secret === null ? (
+            <Card>
               <EmptyState
                 icon={
                   <KeyRound
-                    className="w-12 h-12 text-text-muted"
+                    className="h-8 w-8 text-text-muted"
                     strokeWidth={1.5}
                   />
                 }
                 title="Select a secret"
                 description="Choose a secret from the list to view details."
               />
-            }
-          >
-            {selectedSecret && (
-              <SecretDetailsCard
-                secret={selectedSecret.secret}
-                workspaceName={
-                  workspaces.find(
-                    (w) => w.workspaceId === selectedSecret.workspaceId,
-                  )?.name ?? "Unknown workspace"
-                }
-              />
-            )}
-          </DetailsPanel>
+            </Card>
+          ) : (
+            <SecretDetailsCard
+              secret={secret}
+              workspaceName={
+                workspaces.find(
+                  (w) => w.workspaceId === selectedSecret.workspaceId,
+                )?.name ?? "Unknown workspace"
+              }
+            />
+          )}
         </div>
       </div>
 
-      <DuplicateItemDialog
-        open={duplicating !== null}
+      <ItemTransferDialogs
         kind="secret"
-        sourceName={duplicating?.secret.name ?? ""}
-        sourceWorkspaceId={duplicating?.workspaceId ?? ""}
-        onClose={() => setDuplicating(null)}
-        onConfirm={handleDuplicate}
+        nameOf={(target) => target.secret.name}
+        duplicating={duplicating}
+        moving={moving}
+        moveWarnings={secretMoveWarnings(moving?.secret.name ?? "NAME")}
+        onDuplicate={handleDuplicate}
+        onMove={handleMove}
+        onCloseDuplicate={() => setDuplicating(null)}
+        onCloseMove={() => setMoving(null)}
       />
-
-      <MoveToWorkspaceDialog
-        open={moving !== null}
-        itemKind="secret"
-        itemName={moving?.secret.name ?? ""}
-        currentWorkspaceId={moving?.workspaceId ?? ""}
-        warnings={secretMoveWarnings(moving?.secret.name ?? "NAME")}
-        onClose={() => setMoving(null)}
-        onConfirm={handleMove}
-      />
-    </div>
+    </PageColumn>
   );
 }

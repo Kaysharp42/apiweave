@@ -1,11 +1,11 @@
 import { useState, useEffect } from "react";
-import { Check, Download, Lock, Pencil, Upload, X } from "lucide-react";
+import { Check, Download, Lock, Pencil, Plus, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
-import { Select } from "../atoms/Select";
 import { TextArea } from "../atoms/TextArea";
+import ButtonSelect from "../ButtonSelect";
 import { FormField } from "../molecules/FormField";
 import { Card } from "../molecules/Card";
 import SecretsPanel from "../SecretsPanel";
@@ -16,7 +16,11 @@ import {
   getValidBaseEnvironmentOptions,
   resolveInheritedVariables,
 } from "../../utils/environmentInheritance";
-import type { EnvironmentFormProps, EnvironmentFormData } from "../../types";
+import type {
+  EnvironmentFormProps,
+  EnvironmentFormData,
+  SelectOption,
+} from "../../types";
 
 const EMPTY_FORM: EnvironmentFormData = {
   name: "",
@@ -162,6 +166,15 @@ export function EnvironmentForm({
     form.baseEnvironmentId,
     availableEnvironments,
   );
+  const showAllowedCard =
+    showAllowedWorkspaces && availableWorkspaces.length > 0;
+  const baseSelectOptions: SelectOption[] = [
+    { value: "", label: "None" },
+    ...baseOptions.map((opt) => ({
+      value: opt.environmentId,
+      label: opt.name,
+    })),
+  ];
 
   function validate(): boolean {
     if (!form.name.trim()) {
@@ -178,11 +191,27 @@ export function EnvironmentForm({
     await onSubmit(form);
   }
 
+  const actions = (
+    <>
+      <Button variant="ghost" onClick={onCancel} disabled={submitting}>
+        Cancel
+      </Button>
+      <Button variant="primary" loading={submitting} type="submit">
+        {environment ? "Save changes" : "Create environment"}
+      </Button>
+    </>
+  );
+
   return (
     <>
       <form onSubmit={handleSubmit} className={`space-y-4 ${className}`}>
-        <Card title={environment ? "Edit Environment" : "New Environment"}>
-          <div className="space-y-4">
+        <Card
+          title="Details"
+          description={
+            environment ? `Editing ${environment.name}` : "New environment"
+          }
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
             <FormField label="Name" required error={nameError ?? ""}>
               <Input
                 value={form.name}
@@ -192,6 +221,19 @@ export function EnvironmentForm({
               />
             </FormField>
 
+            <FormField
+              label="Swagger doc URL"
+              hint="Optional OpenAPI spec URL for this environment"
+            >
+              <Input
+                value={form.swaggerDocUrl}
+                onChange={(e) => updateField("swaggerDocUrl", e.target.value)}
+                placeholder="https://api.example.com/openapi.json"
+              />
+            </FormField>
+          </div>
+
+          <div className="mt-4 space-y-4">
             <FormField
               label="Description"
               hint="Optional description of this environment"
@@ -205,256 +247,263 @@ export function EnvironmentForm({
             </FormField>
 
             <FormField
-              label="Swagger Doc URL"
-              hint="Optional OpenAPI spec URL for this environment"
-            >
-              <Input
-                value={form.swaggerDocUrl}
-                onChange={(e) => updateField("swaggerDocUrl", e.target.value)}
-                placeholder="https://api.example.com/openapi.json"
-              />
-            </FormField>
-
-            <FormField
-              label="Base Environment"
+              label="Base environment"
               hint="Inherit variables from another environment; your own variables override matching names"
             >
-              <Select
-                aria-label="Base Environment"
+              <ButtonSelect
+                label="Base environment"
                 value={form.baseEnvironmentId ?? ""}
-                onChange={(e) =>
-                  updateField("baseEnvironmentId", e.target.value || null)
+                onChange={(value) =>
+                  updateField("baseEnvironmentId", value || null)
                 }
-                className="px-3 py-2 rounded-sm"
-              >
-                <option value="">None</option>
-                {baseOptions.map((opt) => (
-                  <option key={opt.environmentId} value={opt.environmentId}>
-                    {opt.name}
-                  </option>
-                ))}
-              </Select>
+                options={baseSelectOptions}
+              />
             </FormField>
+          </div>
 
-            {inheritedGroups.length > 0 && (
-              <div className="space-y-2">
-                <div className="block text-sm font-medium text-text-secondary dark:text-text-secondary-dark">
-                  Inherited Variables
-                </div>
-                {inheritedGroups.map(({ source, variables }) => (
-                  <div key={source.environmentId} className="space-y-1">
-                    <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
-                      from {source.name}
-                    </p>
-                    {Object.entries(variables).map(([key, value]) => (
-                      <div
-                        key={key}
-                        className={`flex items-center gap-2 p-2 rounded-sm border border-dashed border-border dark:border-border-dark ${
-                          Object.prototype.hasOwnProperty.call(form.variables, key)
-                            ? "opacity-40"
-                            : ""
-                        }`}
-                      >
-                        <span className="font-mono text-sm text-text-secondary dark:text-text-secondary-dark shrink-0">
-                          {key}
-                        </span>
-                        <span className="text-text-muted dark:text-text-muted-dark">
-                          =
-                        </span>
-                        <span className="font-mono text-sm text-text-primary dark:text-text-primary-dark flex-1 truncate">
-                          {value}
-                        </span>
-                        {Object.prototype.hasOwnProperty.call(form.variables, key) && (
-                          <span className="text-xs text-text-secondary dark:text-text-secondary-dark shrink-0">
-                            overridden below
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div>
+          {environment && (
+            <div className="mt-4 border-t border-border pt-4">
               <div className="mb-2 flex items-center justify-between gap-2">
-                <span className="text-sm font-medium text-text-secondary dark:text-text-secondary-dark">
-                  Variables
+                <span className="text-body font-medium text-text-secondary">
+                  Secrets
                 </span>
-                <div className="flex gap-2">
-                  {environment && (
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      icon={<Upload className="w-3 h-3" />}
-                      onClick={() => setShowImport(true)}
-                    >
-                      Import variables…
-                    </Button>
-                  )}
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    icon={<Download className="w-3 h-3" />}
-                    disabled={Object.keys(form.variables).length === 0}
-                    onClick={() =>
-                      downloadTextFile(
-                        `${form.name.trim() || "environment"}.env`,
-                        toDotenv(form.variables),
-                        "text/plain",
-                      )
-                    }
-                  >
-                    Export .env
-                  </Button>
-                </div>
-              </div>
-
-              <div className="space-y-2 mb-3">
-                {Object.entries(form.variables).map(([key, value]) =>
-                  editingKey === key ? (
-                    <div
-                      key={key}
-                      className="flex items-center gap-2 p-2 bg-surface-overlay dark:bg-surface-dark-overlay rounded-sm ring-1 ring-primary"
-                    >
-                      <Input
-                        autoFocus
-                        value={editKey}
-                        onChange={(e) => setEditKey(e.target.value)}
-                        size="sm"
-                        className="flex-1 font-mono"
-                        placeholder="Edit variable name"
-                        onKeyDown={handleEditVariableKeyDown}
-                      />
-                      <span className="text-text-muted dark:text-text-muted-dark">
-                        =
-                      </span>
-                      <Input
-                        value={editValue}
-                        onChange={(e) => setEditValue(e.target.value)}
-                        size="sm"
-                        className="flex-1 font-mono"
-                        placeholder="Edit value"
-                        onKeyDown={handleEditVariableKeyDown}
-                      />
-                      <IconButton
-                        onClick={saveEditVariable}
-                        variant="success"
-                        size="xs"
-                        tooltip="Save"
-                      >
-                        <Check className="w-4 h-4" />
-                      </IconButton>
-                      <IconButton
-                        onClick={cancelEditVariable}
-                        variant="ghost"
-                        size="xs"
-                        tooltip="Cancel"
-                      >
-                        <X className="w-4 h-4" />
-                      </IconButton>
-                    </div>
-                  ) : (
-                    <div
-                      key={key}
-                      onDoubleClick={() => startEditVariable(key, value)}
-                      className="group flex items-center gap-2 p-2 bg-surface-overlay dark:bg-surface-dark-overlay rounded-sm cursor-text"
-                      title="Double-click to edit"
-                    >
-                      <span className="font-mono text-sm text-text-secondary dark:text-text-secondary-dark shrink-0">
-                        {key}
-                      </span>
-                      <span className="text-text-muted dark:text-text-muted-dark">
-                        =
-                      </span>
-                      <span className="font-mono text-sm text-text-primary dark:text-text-primary-dark flex-1 truncate">
-                        {value}
-                      </span>
-                      <IconButton
-                        onClick={() => startEditVariable(key, value)}
-                        variant="ghost"
-                        size="xs"
-                        tooltip="Edit variable"
-                        className="opacity-0 group-hover:opacity-100"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </IconButton>
-                      <IconButton
-                        onClick={() => handleRemoveVariable(key)}
-                        variant="error"
-                        size="xs"
-                        tooltip="Remove variable"
-                      >
-                        <X className="w-4 h-4" />
-                      </IconButton>
-                    </div>
-                  ),
-                )}
-              </div>
-
-              <div className="flex gap-2">
-                <Input
-                  type="text"
-                  value={newVarKey}
-                  onChange={(e) => setNewVarKey(e.target.value)}
-                  size="sm"
-                  className="flex-1"
-                  placeholder="Variable name"
-                />
-                <Input
-                  type="text"
-                  value={newVarValue}
-                  onChange={(e) => setNewVarValue(e.target.value)}
-                  size="sm"
-                  className="flex-1"
-                  placeholder="Value"
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddVariable();
-                    }
-                  }}
-                />
-                <Button variant="ghost" size="sm" onClick={handleAddVariable}>
-                  Add
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  onClick={() => setShowSecretsPanel(true)}
+                >
+                  <Lock className="h-3 w-3" aria-hidden="true" /> Manage
                 </Button>
               </div>
-
-              <p className="text-xs text-text-secondary dark:text-text-secondary-dark mt-2">
-                Use in workflows:{" "}
-                <code className="bg-surface-overlay dark:bg-surface-dark-overlay px-1 rounded-sm">
-                  {"{{env.variableName}}"}
-                </code>
+              <p className="text-xs text-text-secondary">
+                Secrets are sensitive values (API keys, tokens) that users
+                provide when running workflows.
               </p>
             </div>
+          )}
+        </Card>
 
-            {environment && (
-              <div className="pt-4 border-t border-border dark:border-border-dark">
-                <div className="flex items-center justify-between mb-3">
-                  <span className="text-sm font-medium text-text-secondary dark:text-text-secondary-dark">
-                    Secrets
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => setShowSecretsPanel(true)}
-                  >
-                    <Lock className="w-3 h-3 mr-1" /> Manage
-                  </Button>
-                </div>
-                <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
-                  Secrets are sensitive values (API keys, tokens) that users
-                  provide when running workflows.
-                </p>
+        <Card
+          title="Variables"
+          footer={showAllowedCard ? undefined : actions}
+        >
+          {inheritedGroups.length > 0 && (
+            <div className="mb-4 space-y-2">
+              <div className="text-body font-medium text-text-secondary">
+                Inherited variables
               </div>
+              {inheritedGroups.map(({ source, variables }) => (
+                <div key={source.environmentId} className="space-y-1">
+                  <p className="text-xs text-text-secondary">
+                    from {source.name}
+                  </p>
+                  {Object.entries(variables).map(([key, value]) => (
+                    <div
+                      key={key}
+                      className={`flex items-center gap-2 rounded-(--aw-radius-sm) bg-well px-2 py-1.5 shadow-inset ${
+                        Object.prototype.hasOwnProperty.call(form.variables, key)
+                          ? "opacity-40"
+                          : ""
+                      }`}
+                    >
+                      <span className="shrink-0 font-mono text-body text-text-secondary">
+                        {key}
+                      </span>
+                      <span className="text-text-muted" aria-hidden="true">
+                        =
+                      </span>
+                      <span className="flex-1 truncate font-mono text-body text-text-primary">
+                        {value}
+                      </span>
+                      {Object.prototype.hasOwnProperty.call(
+                        form.variables,
+                        key,
+                      ) && (
+                        <span className="shrink-0 text-xs text-text-secondary">
+                          overridden below
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-body font-medium text-text-secondary">
+              Environment variables
+            </span>
+            <div className="flex gap-2">
+              {environment && (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  icon={<Upload className="h-3 w-3" aria-hidden="true" />}
+                  onClick={() => setShowImport(true)}
+                >
+                  Import variables…
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                size="xs"
+                icon={<Download className="h-3 w-3" aria-hidden="true" />}
+                disabled={Object.keys(form.variables).length === 0}
+                onClick={() =>
+                  downloadTextFile(
+                    `${form.name.trim() || "environment"}.env`,
+                    toDotenv(form.variables),
+                    "text/plain",
+                  )
+                }
+              >
+                Export .env
+              </Button>
+            </div>
+          </div>
+
+          <div className="mb-1 grid grid-cols-[1fr_1fr_auto] gap-1">
+            <span className="truncate px-2 py-1 font-mono text-2xs font-medium text-text-secondary">
+              Name
+            </span>
+            <span className="truncate px-2 py-1 font-mono text-2xs font-medium text-text-secondary">
+              Value
+            </span>
+            <span className="w-12" />
+          </div>
+
+          <div className="space-y-1">
+            {Object.entries(form.variables).map(([key, value]) =>
+              editingKey === key ? (
+                <div
+                  key={key}
+                  className="grid grid-cols-[1fr_1fr_auto] items-center gap-1"
+                >
+                  <Input
+                    autoFocus
+                    value={editKey}
+                    onChange={(e) => setEditKey(e.target.value)}
+                    size="sm"
+                    className="font-mono"
+                    placeholder="Edit variable name"
+                    aria-label="Edit variable name"
+                    onKeyDown={handleEditVariableKeyDown}
+                  />
+                  <Input
+                    value={editValue}
+                    onChange={(e) => setEditValue(e.target.value)}
+                    size="sm"
+                    className="font-mono"
+                    placeholder="Edit value"
+                    aria-label="Edit value"
+                    onKeyDown={handleEditVariableKeyDown}
+                  />
+                  <span className="flex items-center gap-0.5">
+                    <IconButton
+                      onClick={saveEditVariable}
+                      variant="success"
+                      size="xs"
+                      tooltip="Save"
+                    >
+                      <Check className="h-4 w-4" aria-hidden="true" />
+                    </IconButton>
+                    <IconButton
+                      onClick={cancelEditVariable}
+                      variant="ghost"
+                      size="xs"
+                      tooltip="Cancel"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </IconButton>
+                  </span>
+                </div>
+              ) : (
+                <div
+                  key={key}
+                  onDoubleClick={() => startEditVariable(key, value)}
+                  className="group grid grid-cols-[1fr_1fr_auto] items-center gap-1 rounded-(--aw-radius-md) py-1 hover:bg-surface-hover"
+                  title="Double-click to edit"
+                >
+                  <span className="truncate px-2 font-mono text-body text-text-secondary">
+                    {key}
+                  </span>
+                  <span className="truncate px-2 font-mono text-body text-text-primary">
+                    {value}
+                  </span>
+                  <span className="flex items-center gap-0.5">
+                    <IconButton
+                      onClick={() => startEditVariable(key, value)}
+                      variant="ghost"
+                      size="xs"
+                      tooltip="Edit variable"
+                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+                    >
+                      <Pencil className="h-4 w-4" aria-hidden="true" />
+                    </IconButton>
+                    <IconButton
+                      onClick={() => handleRemoveVariable(key)}
+                      variant="ghost"
+                      size="xs"
+                      tooltip="Remove variable"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </IconButton>
+                  </span>
+                </div>
+              ),
             )}
           </div>
+
+          <div className="mt-2 grid grid-cols-[1fr_1fr_auto] gap-1">
+            <Input
+              type="text"
+              value={newVarKey}
+              onChange={(e) => setNewVarKey(e.target.value)}
+              size="sm"
+              className="font-mono"
+              placeholder="Variable name"
+              aria-label="Variable name"
+            />
+            <Input
+              type="text"
+              value={newVarValue}
+              onChange={(e) => setNewVarValue(e.target.value)}
+              size="sm"
+              className="font-mono"
+              placeholder="Value"
+              aria-label="Value"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  handleAddVariable();
+                }
+              }}
+            />
+            <span className="w-12" aria-hidden="true" />
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-1 gap-1"
+            onClick={handleAddVariable}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Add variable
+          </Button>
+
+          <p className="mt-2 text-xs text-text-secondary">
+            Use in workflows:{" "}
+            <code className="rounded-(--aw-radius-sm) bg-well px-1 font-mono shadow-inset">
+              {"{{env.variableName}}"}
+            </code>
+          </p>
         </Card>
 
         {/* Allowed workspaces (org env policy) */}
-        {showAllowedWorkspaces && availableWorkspaces.length > 0 && (
-          <Card title="Allowed Workspaces">
-            <p className="text-xs text-text-secondary dark:text-text-secondary-dark mb-3">
+        {showAllowedCard && (
+          <Card title="Allowed workspaces" footer={actions}>
+            <p className="mb-3 text-xs text-text-secondary">
               Select which workspaces can use this organization environment.
               Leave empty to allow all.
             </p>
@@ -462,7 +511,7 @@ export function EnvironmentForm({
               {availableWorkspaces.map((ws) => (
                 <label
                   key={ws.workspaceId}
-                  className="flex items-center gap-2 px-3 py-2 rounded-sm border border-transparent hover:border-border dark:hover:border-border-dark hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay cursor-pointer transition-colors"
+                  className="flex cursor-pointer items-center gap-2 rounded-(--aw-radius-md) px-3 py-2 transition-colors hover:bg-surface-hover"
                 >
                   <input
                     type="checkbox"
@@ -473,10 +522,10 @@ export function EnvironmentForm({
                     onChange={() => toggleWorkspace(ws.workspaceId)}
                   />
                   <div className="min-w-0">
-                    <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+                    <span className="text-body font-medium text-text-primary">
                       {ws.name}
                     </span>
-                    <span className="ml-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+                    <span className="ml-2 text-xs text-text-secondary">
                       /{ws.slug}
                     </span>
                   </div>
@@ -485,21 +534,6 @@ export function EnvironmentForm({
             </div>
           </Card>
         )}
-
-        {/* Actions */}
-        <div className="flex items-center justify-end gap-2 pt-2">
-          <Button variant="ghost" onClick={onCancel} disabled={submitting}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            intent="success"
-            loading={submitting}
-            type="submit"
-          >
-            {environment ? "Save Changes" : "Create Environment"}
-          </Button>
-        </div>
       </form>
 
       {environment && (

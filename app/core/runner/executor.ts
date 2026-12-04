@@ -2080,7 +2080,7 @@ export class WorkflowExecutor {
         // A zero SSE timeout means "no deadline" for the stream, not for the token request.
         signal, timeoutMs: timeout * 1000 || 30_000, sslVerify, forceRefresh: false,
       })
-      if (auth?.type === "digest") throw new AuthError("Digest auth: not supported on SSE Stream nodes")
+      if (auth?.type === "digest") throw new AuthError("Digest auth: not supported on SSE stream nodes")
       for (const key of Object.keys(headers)) if (key.toLowerCase() === "accept") delete headers[key]
       headers["Accept"] = "text/event-stream"
       url = appendQueryParams(url, queryParams)
@@ -2849,13 +2849,13 @@ export class WorkflowExecutor {
     const config = (node.config ?? {}) as WorkflowCallConfig
     const targetWorkflowId = config.targetWorkflowId
     if (!targetWorkflowId) {
-      return { status: "error", error: "Call Workflow node has no target workflow configured" }
+      return { status: "error", error: "Call workflow node has no target workflow configured" }
     }
     if (!this.deps.resolveWorkflow) {
       return { status: "error", error: "Sub-workflow execution is not available in this context" }
     }
     if (this.callDepth >= WorkflowExecutor.MAX_CALL_DEPTH) {
-      return { status: "error", error: "Call Workflow recursion depth exceeded" }
+      return { status: "error", error: "Call workflow recursion depth exceeded" }
     }
     const target = this.deps.resolveWorkflow(targetWorkflowId)
     if (!target) {

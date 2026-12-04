@@ -23,15 +23,19 @@
  */
 
 .aw-agent-terminal {
-  /* Surface — zinc-950 on zinc-300, the darkest step the design system has. */
-  --aw-term-bg: #09090b;
+  /* Surface — the dark theme's page ground, the darkest step the chrome has. */
+  --aw-term-bg: #0c0d0f;
   --aw-term-fg: #d4d4d8;
   /* Cursor and selection are the one place the brand accent belongs: they are
      APIWeave's own UI drawn inside the terminal, not the agent's output. */
-  --aw-term-cursor: #2dd4bf;
-  --aw-term-cursor-accent: #09090b;
-  --aw-term-selection: rgb(45 212 191 / 26%);
+  --aw-term-cursor: #5dde89;
+  --aw-term-cursor-accent: #0c0d0f;
+  --aw-term-selection: rgb(93 222 137 / 26%);
   --aw-term-selection-inactive: rgb(212 212 216 / 14%);
+  /* Keyboard focus: the dark theme's neutral selection ink (--aw-select),
+     verbatim. The theme's own --aw-select cannot be used: in light it is a dark
+     grey (#45484e) that reads at about 2:1 on this ground. */
+  --aw-term-focus: #d6e4f0;
   /* One thumb colour for rest, hover and drag, as the native thumb had. */
   --aw-term-scrollbar: #3f3f46;
 
@@ -96,8 +100,12 @@
 }
 
 /* Focus is drawn on the wrapper: xterm's textarea is a 1px offscreen element,
-   so a ring on it would be invisible. */
+   so a ring on it would be invisible. It is neutral, not the accent: a live
+   session focuses its terminal on open, so an accent ring would be on screen
+   almost all the time and stop marking anything (DESIGN.md's One Voice Rule).
+   The ring is inset, so it sits on the terminal's own ground and takes the
+   terminal's fixed ink, not the theme's. */
 .aw-agent-terminal:focus-within {
-  outline: var(--aw-focus-ring-width) solid var(--aw-primary);
+  outline: var(--aw-focus-ring-width) solid var(--aw-term-focus);
   outline-offset: calc(var(--aw-focus-ring-offset) * -1);
 }

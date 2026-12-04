@@ -53,7 +53,7 @@ app/src/
     atoms/            — Button, Input, Badge, Spinner, Toggle, etc. (no business logic)
     molecules/        — Modal, FormField, Panel, Card, EmptyState (compositions of atoms)
     organisms/        — CanvasToolbar, TabBar, KeyboardShortcutsHelp (complex UI sections)
-    layout/           — MainLayout, Sidebar, MainHeader, Workspace (page structure)
+    layout/           — MainLayout, SidebarDock/Sidebar (+ Head, Nav, Header, Footer), StatusBar, PageColumn/PageTitle/PageRouteFrame, Workspace (page structure)
     nodes/            — HTTPRequestNode, AssertionNode, etc. (ReactFlow nodes)
   hooks/              — Custom React hooks
   stores/             — Zustand stores
@@ -74,7 +74,7 @@ app/src/
 | Hooks | camelCase + `use` prefix | `useWorkflowPolling.ts` |
 | Stores | PascalCase + `Store` suffix | `SidebarStore.ts` |
 | Utils | camelCase | `sidebarItemLabel.ts` |
-| Constants | PascalCase | `AppNavBar.ts` |
+| Constants | PascalCase | `SidebarNav.ts` |
 | Type files | `index.ts` barrel exports | `types/index.ts` |
 
 ### 5. Styling Rules
@@ -86,7 +86,7 @@ app/src/
 - **Dark mode**: always use `dark:` prefix — never separate dark mode files or hardcoded dark colors
 - **Consistent spacing**: use Tailwind scale (1, 1.5, 2, 2.5, 3, 4, 5, 6)
 - **Focus states**: `focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)`. ESLint rejects the legacy `focus:ring-*` classes (see DESIGN.md §5)
-- **Transitions**: use `--aw-transition-fast` (150ms), `--aw-transition-normal` (300ms)
+- **Transitions**: `duration-chrome-fast|normal|slow ease-chrome` (120/180/260ms on one curve); `--aw-transition-normal` is the shorthand for a raw `transition` property
 
 ### 6. Component Props Pattern
 
@@ -153,13 +153,23 @@ After EVERY phase:
 
 ### Color Tokens
 
-The palette lives in **DESIGN.md** (front matter and §2): warm paper surfaces in light mode, zinc in dark mode, and one ink-teal accent. The values are the `--aw-*` custom properties in `src/styles/base.css`, mapped to Tailwind colours in the `@theme` block of `src/index.css`. Use the token classes (`bg-primary`, `bg-surface-raised`, `text-text-secondary`, `border-border`, `text-status-error`, …) and never copy hex values. For accent text that must read in both themes, use `text-primary dark:text-primary-light`; `primary-dark` is a fixed deep teal for light surfaces and is not a dark-mode text colour. `app/DESIGN_SYSTEM.md` lists the token families.
+The palette lives in **DESIGN.md** (front matter and §2): near-black cool surfaces in dark (the default), a grey ground with white panels in light, and one accent per theme — green in dark, burnt orange in light. The values are the `--aw-*` custom properties in `src/styles/base.css`, mapped to Tailwind colours in the `@theme` block of `src/index.css`. Use the token classes (`bg-primary`, `bg-surface-raised`, `text-text-secondary`, `border-border`, `text-status-error`, …) and never copy hex values. Every brand utility follows the theme. **The canvas has no accent:** `.react-flow` swaps `--aw-primary` for the neutral `--aw-select`, so green on the canvas only ever means "passed" — never style canvas selection or focus with a status colour. `app/DESIGN_SYSTEM.md` lists the token families.
 
 ### Typography
 
-- **UI**: Inter (`font-sans`) — all body text, labels, headings, inputs
+- **UI**: DM Sans Variable (`font-sans`, optical size pinned to 14) — all body text, labels, headings, inputs
 - **Code**: JetBrains Mono (`font-mono`) — code blocks, JSON, URLs
-- **Size floor**: 11px. `text-2xs` (11px) → `text-xs` (12px) → `text-sm` (14px) → `text-base` (16px). An arbitrary `text-[Npx]` fails lint. See DESIGN.md §3.
+- **Type scale**: six steps, 11px floor — `text-2xs` (11) → `text-xs` (12) → `text-body` (13) → `text-heading` (15) → `text-title` (22) → `text-figure` (30). Tailwind's own `text-sm`/`text-lg`/… are cleared, and they and any arbitrary `text-[Npx]` fail lint. See DESIGN.md §3.
+
+### App Shell
+
+There is no top bar (DESIGN.md §5 Shell and navigation; geometry in `app/DESIGN_SYSTEM.md` → Shell geometry).
+
+- **Sidebar** (`layout/Sidebar.tsx` in `layout/SidebarDock.tsx`): 248px, or a 68px icon rail (persisted, Ctrl+B). Head (drag region + brand) → nav (Workflows, Projects, Agents, Settings) → workspace switcher, search and list (expanded only) → footer (Tutorials, theme, git account, git sync). It sits *beside* the agent|canvas `Allotment`, never inside it; don't key the split on sidebar state, or the canvas remounts and unsaved edits are lost. Below 1024px it is always the rail. In the rail a section click (not Settings) opens it as a temporary modal overlay without changing the preference.
+- **Window chrome**: every top row is a drag region. A new top-row strip uses `dragStyle` with `noDragStyle` on its controls, the `aw-top-row` class (`--aw-top-row`, 36px / 40px macOS) and an `aw-drag-row*` class, so nothing sits under the native controls. `NATIVE_CONTROLS_HEIGHT` in `electron/window_chrome.ts` must equal `--aw-top-row`.
+- **Page routes** use `PageColumn` (drag row + 1160px column) with `PageTitle`; `PageRouteFrame` paints them over the kept-mounted canvas and mounts the decorative `AsciiField`. The canvas is full-bleed and never gets the field.
+- **StatusBar** floats at the bottom centre of the main column: run state, and save state on the canvas only. It is display-only. Never add a control to it: the save paths are autosave, the Save button and Ctrl+S, and nothing else.
+- **Toasts** are bottom-right, positioned from `ToastOffsets` in `constants/CanvasChrome.ts`; canvas coverage comes from `stores/CanvasSurfaceStore`.
 
 ### Button System
 

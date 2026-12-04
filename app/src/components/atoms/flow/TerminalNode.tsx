@@ -1,5 +1,6 @@
 import { Play, Square } from "lucide-react";
 import { BaseNode } from "./BaseNode";
+import { NODE_KIND_NAMES } from "../../../constants/NodeKinds";
 import type { TerminalNodeProps } from "../../../types/TerminalNodeProps";
 
 /**
@@ -11,20 +12,16 @@ import type { TerminalNodeProps } from "../../../types/TerminalNodeProps";
  */
 export const TERMINAL_NODE_PRESETS = {
   start: {
-    title: "Start",
+    title: NODE_KIND_NAMES.start,
     icon: <Play className="w-3.5 h-3.5 fill-current" />,
-    tileHue: "var(--aw-status-success)",
     restLine: "entry point",
     description:
       "Entry point for workflow execution. Connect this node to your first request or control step.",
     handleRight: { type: "source" as const },
   },
   end: {
-    title: "End",
+    title: NODE_KIND_NAMES.end,
     icon: <Square className="w-3 h-3 fill-current" />,
-    // Deliberately neutral rather than the old "End = red". A terminal node is
-    // not a failed node, and red on this canvas means failure.
-    tileHue: "var(--aw-text-secondary)",
     restLine: "final step",
     description:
       "Final step of the workflow. Use it to mark completion after all required branches and assertions finish.",
@@ -49,7 +46,6 @@ export function TerminalNode({
   status = "idle",
   title,
   icon,
-  tileHue,
   restLine,
   description,
   handleLeft = false,
@@ -59,13 +55,14 @@ export function TerminalNode({
   // result to report beyond having been reached, so it is handed over as the
   // resting identity *and* as both run-strip lines — otherwise `BaseNode` drops
   // the rest line the moment the node has a status and leaves the slab blank.
-  const line = { operation: restLine };
+  // `entry point` and `final step` are noun phrases, not code: prose sets them
+  // in DM Sans instead of mono.
+  const line = { operation: restLine, prose: true };
 
   return (
     <BaseNode
       title={title}
       icon={icon}
-      tileHue={tileHue}
       status={status}
       selected={selected}
       nodeId={nodeId}
@@ -81,7 +78,7 @@ export function TerminalNode({
       {({ isExpanded }) =>
         isExpanded ? (
           <div className="p-3">
-            <div className="text-xs leading-relaxed rounded-node-ctl border border-border dark:border-border-dark bg-surface-overlay dark:bg-surface-dark-overlay p-2 text-text-secondary dark:text-text-secondary-dark">
+            <div className="rounded-node-ctl bg-well shadow-inset px-2 py-1.5 text-xs leading-relaxed text-text-secondary">
               {description}
             </div>
           </div>

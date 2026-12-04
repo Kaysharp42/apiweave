@@ -8,4 +8,6 @@ export interface WorkflowCanvasProps {
   isPanelOpen?: boolean;
   showVariablesPanel?: boolean;
   onShowVariablesPanel?: (show: boolean) => void;
+  /** Open the right panel on its Runs tab (the run-view request follows separately). */
+  onOpenRunsPanel?: () => void;
 }

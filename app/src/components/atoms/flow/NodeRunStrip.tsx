@@ -1,6 +1,6 @@
 import { METRIC_SEPARATOR, metricText } from "../../../utils/formatNodeMetrics";
+import { NodeRunLineText } from "./NodeRunLineText";
 import type { NodeRunStripProps } from "../../../types/NodeRunStripProps";
-import type { NodeRunLine } from "../../../types/NodeRunLine";
 
 /**
  * The three-row run strip: activity line, progress rail, metrics.
@@ -8,24 +8,6 @@ import type { NodeRunLine } from "../../../types/NodeRunLine";
  * Exists only once a node has run or is running — an idle node has no strip at
  * all, which is what keeps a resting canvas quiet and cheap (DESIGN.md §7).
  */
-
-function RunLine({ line }: { line: NodeRunLine }) {
-  return (
-    <div className="flex items-baseline gap-1.5 font-mono text-xs leading-tight">
-      <span className="shrink-0 text-text-primary dark:text-text-primary-dark">
-        {line.operation}
-      </span>
-      {line.argument && (
-        <span
-          className="truncate text-text-secondary dark:text-text-secondary-dark"
-          title={line.argument}
-        >
-          {line.argument}
-        </span>
-      )}
-    </div>
-  );
-}
 
 /**
  * A 2px rail. Determinate fills to a fraction; indeterminate sweeps a partial
@@ -42,7 +24,7 @@ function ProgressRail({ progress }: { progress: number | "indeterminate" }) {
 
   return (
     <div
-      className="h-0.5 w-full overflow-hidden rounded-node-rail bg-surface-overlay dark:bg-surface-dark-overlay"
+      className="h-0.5 w-full overflow-hidden rounded-node-rail bg-well"
       role="progressbar"
       aria-label="Node progress"
       {...(indeterminate
@@ -78,11 +60,14 @@ export function NodeRunStrip({
   status,
   activityLine,
   resultSummary,
+  restLine,
   metrics,
   progress = null,
 }: NodeRunStripProps) {
   const isRunning = status === "running";
-  const line = isRunning ? activityLine : (resultSummary ?? activityLine);
+  // A finished node never falls back to the activity line: "calling
+  // OrderService/Watch" in the past tense is a lie about what just happened.
+  const line = isRunning ? activityLine : (resultSummary ?? restLine);
   const showRail = isRunning && progress !== null;
   const hasMetrics = metrics !== undefined && metrics.length > 0;
 
@@ -90,7 +75,7 @@ export function NodeRunStrip({
 
   return (
     <div className="flex flex-col gap-1.5 px-3 py-2 animate-strip-enter motion-reduce:animate-none">
-      {line && <RunLine line={line} />}
+      {line && <NodeRunLineText line={line} />}
 
       {showRail && <ProgressRail progress={progress} />}
 

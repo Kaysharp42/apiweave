@@ -9,7 +9,6 @@ import { Workspace } from "../Workspace";
 // workspace from git. Everything that would drag in the real canvas is stubbed.
 vi.mock("../../WorkflowCanvas", () => ({ default: () => null }));
 vi.mock("../../VariablesPanel", () => ({ default: () => null }));
-vi.mock("../../WorkflowSettingsPanel", () => ({ default: () => null }));
 vi.mock("../../DynamicFunctionsHelper", () => ({ default: () => null }));
 vi.mock("../../../contexts/WorkflowContext", () => ({
   WorkflowProvider: ({ children }: { children?: React.ReactNode }) => (

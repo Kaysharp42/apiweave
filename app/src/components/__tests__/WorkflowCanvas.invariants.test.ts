@@ -28,4 +28,13 @@ describe("WorkflowCanvas", () => {
     // never runs on it; a duplicate would make every save fail validation.
     expect(canvasSource).toMatch(/if \(hasDuplicateConnection\(eds, params\)\) return eds;/);
   });
+
+  it("clears a save's dirty mark only through the saved-content check", () => {
+    // A save takes a round trip; an edit made during it is not on the server.
+    // The bare clear after the write claimed "Saved" over that edit.
+    expect(canvasSource).toMatch(
+      /markTabCleanIfSaved\(workflowId \?\? "", savedWorkflow/,
+    );
+    expect(canvasSource).not.toMatch(/markClean\(workflowId \?\? ""\)/);
+  });
 });

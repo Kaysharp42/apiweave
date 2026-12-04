@@ -2,7 +2,7 @@ import type {
   ChangeEvent,
   KeyboardEvent,
   ReactNode,
-  RefObject,
+  Ref,
   SyntheticEvent,
 } from "react";
 
@@ -18,17 +18,23 @@ export interface TemplateAutocompleteHandle<
   E extends HTMLInputElement | HTMLTextAreaElement,
 > {
   readonly props: {
-    readonly ref: RefObject<E | null>;
+    readonly ref: Ref<E>;
     readonly value: string;
     readonly onChange: (event: ChangeEvent<E>) => void;
     readonly onSelect: (event: SyntheticEvent<E>) => void;
     readonly onKeyDown: (event: KeyboardEvent<E>) => void;
     readonly onBlur: () => void;
-    readonly role: "combobox";
-    readonly "aria-autocomplete": "list";
-    readonly "aria-expanded": boolean;
-    readonly "aria-controls": string | undefined;
-    readonly "aria-activedescendant": string | undefined;
+    /**
+     * The `combobox` role belongs only to a text input: a textarea cannot take
+     * an ARIA role, and a password input has none to add it to. Those fields
+     * still get `aria-autocomplete` (a plain textbox supports it) or nothing,
+     * so the presence of each attribute says what the element really is.
+     */
+    readonly role?: "combobox";
+    readonly "aria-autocomplete"?: "list";
+    readonly "aria-expanded"?: boolean | undefined;
+    readonly "aria-controls"?: string | undefined;
+    readonly "aria-activedescendant"?: string | undefined;
   };
   /** Portals itself to the body; render it anywhere inside the field's JSX. */
   readonly list: ReactNode;

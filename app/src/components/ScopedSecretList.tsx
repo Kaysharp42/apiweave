@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { ArrowLeftRight, Copy, Trash2, KeyRound } from "lucide-react";
 import { IconButton } from "./atoms/IconButton";
-import { EmptyState } from "./molecules/EmptyState";
+import { Spinner } from "./atoms/Spinner";
 import { ConfirmDialog } from "./molecules/ConfirmDialog";
-import { ScopeBadge } from "./ScopeBadge";
-import { SecretOverrideIndicator } from "./SecretOverrideIndicator";
+import { EmptyState } from "./molecules/EmptyState";
+import { ListRow } from "./molecules/ListRow";
+import { Notice } from "./molecules/Notice";
+import { RowList } from "./molecules/RowList";
 import {
   deleteScopedSecret,
   listScopedSecrets,
@@ -12,111 +14,6 @@ import {
 import { formatTimestamp } from "../utils/formatTimestamp";
 import type { Secret } from "../types";
 import type { ScopedSecretListProps } from "../types/ScopedSecretListProps";
-
-interface SecretRowProps {
-  readonly secret: Secret;
-  readonly selectedId?: string | undefined;
-  readonly onSelect?: ((secret: Secret) => void) | undefined;
-  readonly onDuplicate?: ((secret: Secret) => void) | undefined;
-  readonly onMove?: ((secret: Secret) => void) | undefined;
-  readonly readOnly: boolean;
-  /** Delete is a two-step: the row only nominates the target, the list confirms. */
-  readonly onRequestDelete: (secret: Secret) => void;
-}
-
-/** One secret's metadata row. Never shows a value or ciphertext. */
-function SecretRow({
-  secret,
-  selectedId,
-  onSelect,
-  onDuplicate,
-  onMove,
-  readOnly,
-  onRequestDelete,
-}: SecretRowProps) {
-  const isSelected = secret.secretId === selectedId;
-
-  return (
-    <tr
-      className={[
-        "border-b border-border/50 dark:border-border-dark/50 transition-colors",
-        onSelect ? "cursor-pointer" : "",
-        isSelected
-          ? "bg-(--aw-primary)/5 dark:bg-(--aw-primary)/10"
-          : "hover:bg-surface-overlay/50 dark:hover:bg-surface-dark-overlay/50",
-      ].join(" ")}
-      onClick={() => onSelect?.(secret)}
-      role={onSelect ? "button" : undefined}
-      tabIndex={onSelect ? 0 : undefined}
-      onKeyDown={(e) => {
-        if (!onSelect) return;
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect(secret);
-        }
-      }}
-      aria-selected={onSelect ? isSelected : undefined}
-    >
-      <td className="py-2.5 px-3">
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-text-primary dark:text-text-primary-dark">
-            {secret.name}
-          </span>
-        </div>
-      </td>
-      <td className="py-2.5 px-3">
-        <div className="flex items-center gap-2">
-          <ScopeBadge scopeType={secret.scopeType} />
-          <SecretOverrideIndicator isOverride={false} />
-        </div>
-      </td>
-      <td className="py-2.5 px-3 text-text-secondary dark:text-text-secondary-dark text-xs">
-        {formatTimestamp(secret.updatedAt)}
-      </td>
-      <td className="py-2.5 px-3 text-right">
-        <div className="flex items-center justify-end gap-1">
-          {onDuplicate && (
-            <IconButton
-              tooltip="Duplicate to another scope"
-              size="xs"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDuplicate(secret);
-              }}
-            >
-              <Copy className="w-4 h-4" aria-hidden="true" />
-            </IconButton>
-          )}
-          {onMove && (
-            <IconButton
-              tooltip="Move to another workspace"
-              size="xs"
-              onClick={(e) => {
-                e.stopPropagation();
-                onMove(secret);
-              }}
-            >
-              <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
-            </IconButton>
-          )}
-          {!readOnly && (
-            <IconButton
-              tooltip="Delete secret"
-              size="xs"
-              variant="error"
-              onClick={(e) => {
-                e.stopPropagation();
-                onRequestDelete(secret);
-              }}
-            >
-              <Trash2 className="w-4 h-4" aria-hidden="true" />
-            </IconButton>
-          )}
-        </div>
-      </td>
-    </tr>
-  );
-}
 
 /**
  * The data side of the list: fetch the scope's secret metadata, keep delete
@@ -185,13 +82,22 @@ function useScopedSecrets(
     }
   }, [deleteTarget, scopeType, scopeId, onChanged, fetchSecrets]);
 
-  return { secrets, loading, error, deleteTarget, setDeleteTarget, deleting, handleDelete };
+  return {
+    secrets,
+    loading,
+    error,
+    deleteTarget,
+    setDeleteTarget,
+    deleting,
+    handleDelete,
+  };
 }
 
 /**
- * ScopedSecretList — displays secrets for a scope as a metadata-only table.
+ * ScopedSecretList — one scope's secrets as a metadata-only `RowList`.
  *
- * NEVER shows secret values or ciphertext.
+ * NEVER shows secret values or ciphertext. There is no Scope column: every row
+ * here is a workspace secret, so the badge repeated the card's own heading.
  */
 export function ScopedSecretList({
   scopeType,
@@ -204,24 +110,31 @@ export function ScopedSecretList({
   selectedId,
   className = "",
 }: ScopedSecretListProps) {
-  const { secrets, loading, error, deleteTarget, setDeleteTarget, deleting, handleDelete } =
-    useScopedSecrets(scopeType, scopeId, onChanged);
+  const {
+    secrets,
+    loading,
+    error,
+    deleteTarget,
+    setDeleteTarget,
+    deleting,
+    handleDelete,
+  } = useScopedSecrets(scopeType, scopeId, onChanged);
 
   if (loading) {
     return (
       <div
-        className="flex items-center justify-center py-8"
+        className="flex items-center justify-center gap-2 py-8 text-xs text-text-secondary"
         aria-label="Loading secrets"
       >
-        <div className="w-6 h-6 border-2 border-primary border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
+        <Spinner size="sm" /> Loading secrets…
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="text-sm text-status-error py-4" role="alert">
-        {error}
+      <div className="p-3">
+        <Notice tone="error">{error}</Notice>
       </div>
     );
   }
@@ -231,55 +144,68 @@ export function ScopedSecretList({
       <EmptyState
         icon={
           <KeyRound
-            className="w-10 h-10 text-text-muted dark:text-text-muted-dark"
+            className="h-8 w-8 text-text-muted"
             strokeWidth={1.5}
+            aria-hidden="true"
           />
         }
         title="No secrets yet"
         description={
           readOnly
             ? "This workspace has no secrets of its own."
-            : "Add a secret using the form above. Values are encrypted client-side."
+            : "Add a secret above. Values are encrypted before they leave this app."
         }
-        className={className}
+        className={["py-6", className].filter(Boolean).join(" ")}
       />
     );
   }
 
   return (
     <div className={className}>
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-border dark:border-border-dark">
-            <th className="text-left py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark uppercase tracking-wider">
-              Name
-            </th>
-            <th className="text-left py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark uppercase tracking-wider">
-              Scope
-            </th>
-            <th className="text-left py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark uppercase tracking-wider">
-              Updated
-            </th>
-            <th className="text-right py-2 px-3 text-xs font-medium text-text-secondary dark:text-text-secondary-dark uppercase tracking-wider">
-              Actions
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {secrets.map((secret) => (
-            <SecretRow
-              key={secret.secretId}
-              secret={secret}
-              selectedId={selectedId}
-              onSelect={onSelect}
-              onDuplicate={onDuplicate}
-              onMove={onMove}
-              readOnly={readOnly}
-              onRequestDelete={setDeleteTarget}
-            />
-          ))}
-        </tbody>
-      </table>
+      <RowList>
+        {secrets.map((secret) => (
+          <ListRow
+            key={secret.secretId}
+            title={secret.name}
+            mono
+            meta={`Updated ${formatTimestamp(secret.updatedAt)}`}
+            selected={secret.secretId === selectedId}
+            {...(onSelect ? { onSelect: () => onSelect(secret) } : {})}
+            actions={
+              <>
+                {onDuplicate !== undefined && (
+                  <IconButton
+                    tooltip="Duplicate to another scope"
+                    size="xs"
+                    onClick={() => onDuplicate(secret)}
+                  >
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                  </IconButton>
+                )}
+                {onMove !== undefined && (
+                  <IconButton
+                    tooltip="Move to another workspace"
+                    size="xs"
+                    onClick={() => onMove(secret)}
+                  >
+                    <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
+                  </IconButton>
+                )}
+                {!readOnly && (
+                  <IconButton
+                    tooltip={`Delete ${secret.name}`}
+                    size="xs"
+                    variant="error"
+                    onClick={() => setDeleteTarget(secret)}
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </IconButton>
+                )}
+              </>
+            }
+          />
+        ))}
+      </RowList>
 
       <ConfirmDialog
         open={!!deleteTarget}

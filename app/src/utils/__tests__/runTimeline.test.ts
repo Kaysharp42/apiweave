@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "@shared/types/Run";
-import { buildTimeline, formatTimelineDuration, timelineBadgeStatus } from "../runTimeline";
+import { buildTimeline, formatTimelineDuration } from "../runTimeline";
 
 function run(overrides: Partial<Run> & { results?: Run["results"] } = {}): Run {
   return {
@@ -78,14 +78,5 @@ describe("formatTimelineDuration", () => {
     expect(formatTimelineDuration(0)).toBe("0ms");
     expect(formatTimelineDuration(450)).toBe("450ms");
     expect(formatTimelineDuration(1500)).toBe("1.50s");
-  });
-});
-
-describe("timelineBadgeStatus", () => {
-  it("maps runner statuses", () => {
-    expect(timelineBadgeStatus("passed")).toBe("success");
-    expect(timelineBadgeStatus("failed")).toBe("error");
-    expect(timelineBadgeStatus("skipped")).toBe("idle");
-    expect(timelineBadgeStatus("running")).toBe("info");
   });
 });

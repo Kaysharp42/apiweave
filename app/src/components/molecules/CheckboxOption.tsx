@@ -1,8 +1,8 @@
 import type { CheckboxOptionProps } from "../../types";
 
 const INPUT_CLASS =
-  "w-4 h-4 text-primary border-border dark:border-border-dark rounded-sm focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2 cursor-pointer";
-const PLAIN_INPUT_CLASS = "w-4 h-4 rounded-sm";
+  "w-4 h-4 text-primary border-border rounded-(--aw-radius-sm) focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2 cursor-pointer";
+const PLAIN_INPUT_CLASS = "w-4 h-4 rounded-(--aw-radius-sm)";
 
 /**
  * A checkbox with its label — the option rows shared by the import and export
@@ -27,8 +27,8 @@ export function CheckboxOption({
       <span
         className={
           plain
-            ? "text-text-primary dark:text-text-primary-dark"
-            : "text-sm text-text-primary dark:text-text-primary-dark"
+            ? "text-text-primary"
+            : "text-body text-text-primary"
         }
       >
         {label}

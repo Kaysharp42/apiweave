@@ -12,10 +12,10 @@ export function CanvasToolbarRunButton({
     <Button
       variant="primary"
       intent={isRunning ? "warning" : "default"}
-      size="sm"
+      size="md"
       onClick={isRunning && onCancel ? onCancel : onRun}
       disabled={isRunning && !onCancel}
-      className="rounded-l-xs rounded-r-none h-8 whitespace-nowrap font-semibold border-r border-surface-raised/30 dark:border-surface-dark-raised/30"
+      className="rounded-r-none whitespace-nowrap font-semibold border-r border-surface-raised/30"
       icon={
         isRunning ? (
           onCancel ? (

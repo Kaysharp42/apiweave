@@ -34,7 +34,7 @@ The finished workflow looks like this on the canvas:
 
 Once you have the happy path running, store a real API key in the local encrypted secret store and reference it in a second workflow. This is the canonical secret flow.
 
-1. Open **Settings → Secrets** from the left navigation rail.
+1. Open **Settings → Secrets** in the sidebar.
 2. Click **Add secret**, pick the **Workspace** scope, and enter a name like `HTTPBIN_AUTH`.
 3. The renderer encrypts the value against the install's public key with a Libsodium sealed box before the write request leaves.
 4. Submit. The page now shows metadata only (name, scope, key id, last update), never the value or ciphertext.
@@ -48,7 +48,7 @@ The full secret model lives in [Environments and Secrets](../features/environmen
 - **If Run does nothing**, the main process is not responsive. Quit the app and relaunch. If the issue persists, look for stack traces in the log file: **Settings → Updates → Show update log** opens the folder with today's `apiweave-main-YYYY-MM-DD.log` selected (see [Where Things Live](installation.md#where-things-live) for the path).
 - **If the HTTP node turns red with a connection error**, your local network may have blocked the outbound call, or the endpoint may be unavailable. Check the URL and your proxy, then try again.
 - **If the Assertion node turns red**, the status code did not match. Click the node to see the actual status, then update the assertion or use a different endpoint.
-- **If the environment selector shows "no environment available"**, you have not created an environment. Open **Environments**, create one, then re-run. You can also pick a default in the header so it is preselected for new workflows.
+- **If the environment selector shows "no environment available"**, you have not created an environment. Open **Environments**, create one, then re-run. The environment you pick in the canvas toolbar is remembered on this machine and preselected for new workflows.
 - **If a `{{secrets.X}}` placeholder shows up as plain text in the request**, the key is not declared in any scope visible to the selected environment. Open **Secrets** and add the key on the right scope.
 
 ## Related

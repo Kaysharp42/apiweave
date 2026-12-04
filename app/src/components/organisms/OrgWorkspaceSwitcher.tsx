@@ -42,10 +42,10 @@ function WorkspaceSwitcherLabel({
 }) {
   return (
     <span className="min-w-0 flex-1">
-      <span className="flex items-center gap-1 text-xs font-medium text-text-primary dark:text-text-primary-dark">
+      <span className="flex items-center gap-1 text-xs font-medium text-text-primary">
         <span className="truncate">{label}</span>
       </span>{" "}
-      <span className="block truncate text-2xs text-text-secondary dark:text-text-secondary-dark">
+      <span className="block truncate text-2xs text-text-secondary">
         {source}
       </span>
     </span>
@@ -118,9 +118,9 @@ export function OrgWorkspaceSwitcher() {
   return (
     <>
       {isLoading ? (
-        <div className="flex w-full items-center gap-2 rounded-sm border border-border px-2 py-1.5 dark:border-border-dark">
-          <div className="h-6 w-6 shrink-0 animate-pulse motion-reduce:animate-none rounded-sm bg-border/40 dark:bg-border-dark/40" />
-          <div className="h-3 w-24 animate-pulse motion-reduce:animate-none rounded-sm bg-border/40 dark:bg-border-dark/40" />
+        <div className="flex w-full items-center gap-2 rounded-(--aw-radius-md) border border-border px-2 py-1.5">
+          <div className="h-6 w-6 shrink-0 animate-pulse motion-reduce:animate-none rounded-(--aw-radius-md) bg-border/40" />
+          <div className="h-3 w-24 animate-pulse motion-reduce:animate-none rounded-(--aw-radius-sm) bg-border/40" />
         </div>
       ) : (
         <Popover>
@@ -128,20 +128,20 @@ export function OrgWorkspaceSwitcher() {
             <>
               <PopoverButton
                 className={[
-                  "group flex w-full items-center gap-2 rounded-sm border px-2 py-1.5 text-left",
+                  "group flex w-full items-center gap-2 rounded-(--aw-radius-md) border px-2 py-1.5 text-left",
                   "transition-colors duration-150 motion-reduce:transition-none cursor-pointer",
                   "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2",
                   open
-                    ? "border-primary/40 bg-primary/5 dark:border-primary-light/40 dark:bg-primary-light/5"
-                    : "border-border bg-surface hover:border-border hover:bg-surface-overlay dark:border-border-dark dark:bg-surface-dark dark:hover:bg-surface-dark-overlay",
+                    ? "border-border bg-surface-overlay"
+                    : "border-border bg-surface hover:border-border hover:bg-surface-overlay",
                 ].join(" ")}
                 aria-label={`Switch workspace: ${displayLabel}, ${displaySource}`}
                 aria-haspopup="listbox"
               >
                 <span
                   className={[
-                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-sm",
-                    "bg-primary/10 text-primary dark:bg-primary-light/10 dark:text-primary-light",
+                    "flex h-6 w-6 shrink-0 items-center justify-center rounded-(--aw-radius-md)",
+                    "bg-border/30 text-primary",
                   ].join(" ")}
                 >
                   {sourceIcon(displaySource, "h-3.5 w-3.5")}
@@ -154,7 +154,7 @@ export function OrgWorkspaceSwitcher() {
 
                 <ChevronDown
                   className={[
-                    "h-3.5 w-3.5 shrink-0 text-text-muted transition-transform duration-150 motion-reduce:transition-none dark:text-text-muted-dark",
+                    "h-3.5 w-3.5 shrink-0 text-text-muted transition-transform duration-150 motion-reduce:transition-none",
                     open ? "rotate-180" : "",
                   ].join(" ")}
                   aria-hidden="true"
@@ -163,10 +163,10 @@ export function OrgWorkspaceSwitcher() {
 
               <PopoverPanel
                 anchor={{ to: "bottom start", gap: 4, padding: 8 }}
-                className="z-50 w-64 min-w-(--button-width) overflow-hidden rounded-sm border border-border bg-surface-raised shadow-overlay focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
+                className="z-50 w-64 min-w-(--button-width) overflow-hidden focus:outline-hidden rounded-(--aw-radius-lg) bg-surface-float shadow-float"
               >
-                <div className="border-b border-border/80 px-3 py-2 dark:border-border-dark/80">
-                  <span className="text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+                <div className="border-b border-border/80 px-3 py-2">
+                  <span className="text-2xs font-semibold text-text-secondary">
                     Switch workspace
                   </span>
                 </div>
@@ -202,18 +202,18 @@ export function OrgWorkspaceSwitcher() {
                   })}
 
                   {flatList.length === 0 && (
-                    <div className="px-3 py-6 text-center text-xs text-text-secondary dark:text-text-secondary-dark">
+                    <div className="px-3 py-6 text-center text-xs text-text-secondary">
                       No workspaces available
                     </div>
                   )}
                 </div>
 
-                <div className="space-y-1 border-t border-border/80 p-2 dark:border-border-dark/80">
+                <div className="space-y-1 border-t border-border/80 p-2">
                   <Button
                     variant="ghost"
                     size="sm"
                     fullWidth
-                    className="justify-start text-xs"
+                    className="justify-start"
                     icon={<Plus className="h-4 w-4" aria-hidden="true" />}
                     onClick={() => {
                       close();
@@ -226,7 +226,7 @@ export function OrgWorkspaceSwitcher() {
                     variant="ghost"
                     size="sm"
                     fullWidth
-                    className="justify-start text-xs"
+                    className="justify-start"
                     icon={<GitBranch className="h-4 w-4" aria-hidden="true" />}
                     onClick={() => {
                       close();
@@ -281,26 +281,26 @@ function WorkspaceItem({
       aria-selected={isActive}
       onClick={() => onSelect(workspace)}
       onKeyDown={(e) => onKeyDown(e, index)}
-      className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-sm transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--aw-primary) ${
+      className={`flex w-full cursor-pointer items-center gap-2.5 px-3 py-2 text-left text-body transition-colors duration-200 motion-reduce:transition-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--aw-primary) ${
         isActive
-          ? "bg-primary/10 text-primary dark:bg-primary-light/10 dark:text-primary-light"
-          : "text-text-primary hover:bg-surface-overlay focus-visible:bg-surface-overlay dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay dark:focus-visible:bg-surface-dark-overlay"
+          ? "bg-surface-hover text-text-primary"
+          : "text-text-primary hover:bg-surface-hover focus-visible:bg-surface-hover"
       }`}
     >
       <span
-        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border ${
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-(--aw-radius-md) border ${
           isActive
-            ? "bg-primary/15 text-primary dark:bg-primary-light/15 dark:text-primary-light"
-            : "bg-border/30 text-text-secondary dark:bg-border-dark/30 dark:text-text-secondary-dark"
+            ? "bg-border/30 text-primary"
+            : "bg-border/30 text-text-secondary"
         }`}
       >
         {icon}
       </span>
       <span className="block min-w-0 flex-1">
-        <span className="flex items-center gap-1 text-sm font-medium">
+        <span className="flex items-center gap-1 text-body font-medium">
           <span className="truncate">{workspace.name}</span>
         </span>
-        <span className="block truncate text-xs text-text-secondary dark:text-text-secondary-dark">
+        <span className="block truncate text-xs text-text-secondary">
           {source}
         </span>
       </span>
@@ -316,7 +316,7 @@ function WorkspaceItem({
         </Tooltip>
       )}
       {isActive && (
-        <span className="flex h-2 w-2 shrink-0 rounded-full bg-primary dark:bg-primary-light" />
+        <span className="flex h-2 w-2 shrink-0 rounded-full bg-primary" />
       )}
     </button>
   );

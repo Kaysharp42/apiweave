@@ -25,7 +25,7 @@ export function CanvasToolbarRunMenuItems({
             disabled={isRunning}
             onSelect={onLoad}
           />
-          <MenuSeparator className="h-px bg-border dark:bg-border-dark" />
+          <MenuSeparator className="h-px bg-border" />
         </>
       )}
       <CanvasToolbarMenuItem
@@ -44,7 +44,7 @@ export function CanvasToolbarRunMenuItems({
 
       {!isResumeLoading && hasResumeOptions && (
         <>
-          <MenuSeparator className="h-px bg-border dark:bg-border-dark" />
+          <MenuSeparator className="h-px bg-border" />
           {resumeOptions.map((opt) => (
             <CanvasToolbarMenuItem
               key={opt.nodeId}

@@ -19,34 +19,38 @@
      flip is this line plus the surfaces; nothing else has a twin to drift.
      Channels are space-separated because every consumer is `rgb(… / a)`:
      the legacy comma form `rgba(var(--x), .1)` cannot take a channel var. */
-  --aw-tint-rgb: 58 48 38; /* warm near-black — the ink side */
+  --aw-tint-rgb: 30 30 24; /* neutral near-black — the ink side */
 
-  /* The alphas the quiet roles are drawn at. Per theme, because they are what
-     pays for the warmth: a warm ink is lighter than zinc-950, so the same
-     alpha over a warm ground reads weaker. Light needs more of the tint to
-     hold its contrast floors; dark keeps the quieter values it already had. */
-  --aw-a-border: 0.1;
-  --aw-a-secondary: 0.78;
-  --aw-a-muted: 0.6;
+  /* The alphas the quiet roles are drawn at. Per theme: a dark ink over a
+     light ground needs more of itself to hold the contrast floors than a
+     luminous tint over a dark one. */
+  --aw-a-border: 0.13;
+  --aw-a-secondary: 0.82;
+  --aw-a-muted: 0.55;
+  /* The idle edge stroke's alpha. 0.48 is the lightest value that still
+     clears 3:1 on the canvas ground; a theme that cannot may redeclare this
+     one scalar rather than growing a second stroke token. */
+  --aw-a-edge: 0.48;
 
   /* Surfaces — the one palette a theme still owns outright. Channels rather
      than hexes so Tailwind can still take an opacity modifier (bg-surface/90).
-     No light surface reaches 255: an app someone sits in front of all day
-     should not be the brightest thing the screen can do. */
-  --aw-surface-rgb: 251 248 243; /* #fbf8f3 — page   */
-  --aw-surface-raised-rgb: 253 251 247; /* #fdfbf7 — cards  */
-  --aw-surface-overlay-rgb: 243 239 231; /* #f3efe7 — hover  */
-  --aw-surface-sunken-rgb: 245 241 234; /* #f5f1ea — canvas */
+     Light: a soft grey ground with white panels on it (DESIGN.md §2). */
+  --aw-surface-rgb: 242 242 239; /* #f2f2ef — page   */
+  --aw-surface-raised-rgb: 255 255 255; /* #ffffff — panels */
+  --aw-surface-overlay-rgb: 236 236 232; /* #ecece8 — hover  */
+  --aw-surface-sunken-rgb: 242 242 239; /* #f2f2ef — canvas */
+  --aw-surface-float-rgb: 255 255 255; /* #ffffff — menus, dialogs, toasts */
 
   /* Composed, for the stylesheets that want a colour and not channels. */
   --aw-surface: rgb(var(--aw-surface-rgb));
   --aw-surface-raised: rgb(var(--aw-surface-raised-rgb));
   --aw-surface-overlay: rgb(var(--aw-surface-overlay-rgb));
   --aw-surface-sunken: rgb(var(--aw-surface-sunken-rgb));
+  --aw-surface-float: rgb(var(--aw-surface-float-rgb));
 
-  /* Text — strong ink is the tint at full strength, so it needs no per-theme
-     hex of its own; the quiet roles are alphas of the same tint. */
-  --aw-text-primary: rgb(var(--aw-tint-rgb));
+  /* Text — strong ink is its own value per theme, a touch more neutral than
+     the tint; the quiet roles are alphas of the tint. */
+  --aw-text-primary: #17181a;
   --aw-text-secondary: rgb(var(--aw-tint-rgb) / var(--aw-a-secondary));
   --aw-text-muted: rgb(var(--aw-tint-rgb) / var(--aw-a-muted));
 
@@ -54,7 +58,11 @@
      --aw-surface-overlay. Those two roles collided at #27272a in dark under
      the paired palettes, which is why a hover fill grew a visible edge. */
   --aw-border: rgb(var(--aw-tint-rgb) / var(--aw-a-border));
-  --aw-border-focus: #0d5c6e;
+  --aw-border-focus: #903e14;
+  /* The idle edge stroke. Declared once, in the base block: the tint and the
+     alpha scalar flip per theme, so the token never needs a twin
+     (`theme-contrast.test.ts` pins that pattern for --aw-border). */
+  --aw-edge-idle: rgb(var(--aw-tint-rgb) / var(--aw-a-edge));
 
   /* Scrollbars — the border tint at a weight that reads as a moving thumb.
      The 10% hairline alpha disappears here, so these are their own token
@@ -62,15 +70,24 @@
   --aw-scrollbar-thumb: rgb(var(--aw-tint-rgb) / 0.22);
   --aw-scrollbar-thumb-hover: rgb(var(--aw-tint-rgb) / 0.38);
 
-  /* Brand / Primary — single ink-teal accent */
-  --aw-primary: #0d5c6e;
-  --aw-primary-light: #0f766e;
-  --aw-primary-hover: #0b4a59;
+  /* Brand / Primary — one accent per theme: green in dark, burnt orange in
+     light (a green that reads as text on a light ground would be a different,
+     muddier green). The chrome accent only — the canvas swaps it for
+     --aw-select (index.css, `.react-flow`), so on the canvas green means
+     "passed" and nothing else. */
+  --aw-primary: #903e14;
+  --aw-primary-light: #903e14;
+  --aw-primary-hover: #7f3712;
   /* The foreground that sits on a primary fill: button labels, icon glyphs,
-     toggle thumbs. White on ink-teal reads 7.7:1; the dark theme's luminous
-     teal needs deep ink instead, so this is a per-theme value rather than a
+     toggle thumbs. White on the light accent; the dark theme's luminous green
+     needs deep ink instead, so this is a per-theme value rather than a
      `text-white` utility repeated at every call site. */
   --aw-on-primary: #ffffff;
+
+  /* Selection, focus and the live connection line on the canvas: a neutral,
+     high-contrast ink, never a hue — so a selected node can never be mistaken
+     for a passed one. Guarded by status-hue.test.ts. */
+  --aw-select: #45484e;
 
   /* Status colors — desaturated, used sparingly.
      Running is amber because it is the one state whose outcome is not known
@@ -83,53 +100,77 @@
      Amber commits to nothing, so green means passed and red means failed and
      neither has to be withdrawn.
      Distinct from `warning` by hue (yellow vs orange) and, per the no-colour-only
-     rule, by glyph: a spinner is not a warning triangle. */
-  --aw-status-success: #15803d;
-  --aw-status-error: #b91c1c;
-  --aw-status-warning: #b45309;
-  --aw-status-running: #a16207;
-  --aw-status-info: #1d4ed8;
+     rule, by glyph: a spinner is not a warning triangle.
+     These are also badge ink, drawn on a 10% wash of themselves: a chip's label
+     is text, so each value is dark enough there for 4.5:1 on every surface
+     (`theme-contrast.test.ts`, "status ink on its own tint"). On a light
+     ground that needs a step darker than the bare surfaces did. */
+  --aw-status-success: #136d33;
+  --aw-status-error: #b2272e;
+  --aw-status-warning: #835600;
+  --aw-status-running: #885306;
+  --aw-status-info: #0a6494;
 
-  /* HTTP method colors — desaturated */
-  --aw-method-get: #15803d;
-  --aw-method-post: #1d4ed8;
-  --aw-method-put: #b45309;
+  /* HTTP method colors — the status family, so GET reads as the same green */
+  --aw-method-get: #136d33;
+  --aw-method-post: #0a6494;
+  --aw-method-put: #835600;
   --aw-method-patch: #6d28d9;
-  --aw-method-delete: #b91c1c;
+  --aw-method-delete: #b2272e;
   --aw-method-head: #0f766e;
   --aw-method-options: #6d28d9;
 
   /* Workflow edge colors */
   --aw-branch-edge: #6d28d9;
-  --aw-branch-label: #4c1d95;
 
-  /* Spacing / sizing */
-  --aw-header-height: 48px;
-  --aw-footer-height: 32px;
-  --aw-nav-collapsed: 44px;
-  --aw-nav-expanded: 146px;
-  --aw-sidebar-width: 380px;
+  /* Transitions — chrome motion: three durations on one decelerating curve */
+  --aw-ease-chrome: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --aw-dur-chrome-fast: 120ms;
+  --aw-dur-chrome-normal: 180ms;
+  --aw-dur-chrome-slow: 260ms;
+  /* A `transition` shorthand (duration + curve). Never feed it to
+     `transition-duration` — a duration with a curve in it is invalid there and
+     the transition silently drops to 0s; Tailwind's `duration-chrome-*` reads
+     the plain durations above. */
+  --aw-transition-normal: var(--aw-dur-chrome-normal) var(--aw-ease-chrome);
 
-  /* Transitions */
-  --aw-transition-fast: 150ms ease-in-out;
-  --aw-transition-normal: 300ms ease-in-out;
-  --aw-transition-slow: 500ms ease-in-out;
-
-  /* Shadows — Swiss minimalism: minimal, separation via borders */
-  --aw-shadow-node: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --aw-shadow-node-hover: 0 2px 4px rgba(0, 0, 0, 0.06);
-  --aw-shadow-node-selected: 0 0 0 2px var(--aw-primary);
+  /* Shadows. Panels are lit, not lifted: only floating things (menus,
+     popovers, dialogs, toasts) cast a shadow, and all of them cast the same
+     one. */
+  --aw-shadow-node: 0 1px 2px rgb(30 30 24 / 0.05);
   --aw-shadow-raised: none;
-  --aw-shadow-overlay: 0 2px 8px rgba(0, 0, 0, 0.04);
-  --aw-shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.08);
-  --aw-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.1);
+  --aw-shadow-float: 0 18px 44px -14px rgb(30 30 24 / 0.28), 0 2px 6px rgb(30 30 24 / 0.08);
+  /* A control lifted under the pointer — not a floating surface. */
+  --aw-shadow-overlay: 0 1px 2px rgb(30 30 24 / 0.06);
+  --aw-shadow-modal: var(--aw-shadow-float);
+  --aw-shadow-popover: var(--aw-shadow-float);
 
-  /* Border radius — sharp (Swiss) */
-  --aw-radius-sm: 0;
-  --aw-radius-md: 0.125rem;
-  --aw-radius-lg: 0.25rem;
-  --aw-radius-xl: 0.5rem;
-  --aw-radius-full: 9999px;
+  /* Materials — consumed by the primitives (DESIGN.md §4).
+     --aw-lit:   a panel's edge: a hairline ring plus a soft drop in light, an
+                 inset top highlight plus an inset ring in dark.
+     --aw-well:  the recessed fill behind a segmented control or a tab strip.
+     --aw-inset: the edge of a well. */
+  --aw-lit: 0 0 0 1px rgb(30 30 24 / 0.075), 0 1px 2px rgb(30 30 24 / 0.05);
+  --aw-well: rgb(30 30 24 / 0.045);
+  --aw-inset: inset 0 1px 2px rgb(30 30 24 / 0.1), inset 0 0 0 1px rgb(30 30 24 / 0.05);
+  /* Raised controls. `--aw-btn` is a button's plate (secondary buttons,
+     select triggers), `--aw-key` the key that sits in a well (the selected
+     segment, the active tab, a switch thumb). Both are `background`
+     shorthands: in dark they carry a faint top-lit gradient. `--aw-glint` is
+     the ghost wash under the pointer. */
+  --aw-btn: #ffffff;
+  --aw-btn-hover: #f6f6f3;
+  --aw-shadow-btn: 0 0 0 1px rgb(30 30 24 / 0.13), 0 1px 2px rgb(30 30 24 / 0.06);
+  --aw-shadow-primary: 0 1px 2px rgb(30 30 24 / 0.22);
+  --aw-key: #ffffff;
+  --aw-shadow-key: 0 0 0 1px rgb(30 30 24 / 0.1), 0 1px 2px rgb(30 30 24 / 0.14);
+  --aw-glint: rgb(30 30 24 / 0.035);
+
+  /* Border radius — the chrome scale: chips, controls, cards, panels */
+  --aw-radius-sm: 3px;
+  --aw-radius-md: 6px;
+  --aw-radius-lg: 10px;
+  --aw-radius-xl: 14px;
 
   /* Focus ring */
   --aw-focus-ring-width: 2px;
@@ -151,15 +192,40 @@
 
   /* Node radius */
   --aw-radius-node: 14px; /* the node slab                        */
-  --aw-radius-node-tile: 8px; /* 28px icon tile                       */
-  --aw-radius-node-ctl: 8px; /* method select, URL input, menu items  */
-  --aw-radius-node-chip: 6px; /* method pill, count badges, labels    */
+  --aw-radius-node-tile: 6px; /* 28px icon tile                       */
+  --aw-radius-node-ctl: 6px; /* method select, URL input, menu items  */
+  --aw-radius-node-chip: 3px; /* method pill, count badges, labels    */
   --aw-radius-node-rail: 9999px; /* progress rail, status dot, midpoints  */
 
-  /* Node elevation — inner top highlight is what makes the slab read
-     as a lit object rather than a flat rectangle. */
+  /* Node state wash: light cannot express state as luminance, so a running,
+     error or warning node takes this much of its status hue on the body.
+     Dark has the glow and stays neutral, so the wash is zero there and the
+     matrix can keep one class string for both themes. */
+  --aw-node-wash: 6%;
+
+  /* Frame border: how much of the user's tint paints the dashed edge. Light,
+     dark and mono keep the original 45%; OLED and the Catppuccin themes raise
+     it because their 2% wash leaves the tint almost entirely to this edge. */
+  --aw-group-border-mix: 45%;
+
+  /* The violet frame tint. It follows the branch edge everywhere except the
+     Catppuccin themes, where that token is a lavender that reads as the info
+     blue once it is the only tint on a dashed edge; those use their mauve. */
+  --aw-group-tint-violet: var(--aw-branch-edge);
+
+  /* Frame wash: how much of the user's frame tint tints its interior. A
+     dark-family canvas has only a step between the sunken ground and the
+     raised slab, so a 5% tint can lift the ground to the slab's own value and
+     the nodes inside read as outlines (N1). OLED and the Catppuccin themes
+     lower this; light and the neutral dark keep 5%. */
+  --aw-group-wash: 5%;
+
+  /* Node elevation — a lit edge, not a lift. The slab sits on the canvas, so by
+     the Binary Elevation Rule it casts no float shadow: a hairline ring plus a
+     1px contact shadow. The ring is an *outer* ring because the transparent
+     state border sits outside the padding box and the fill paints under it. */
   --aw-shadow-node-raised:
-    inset 0 1px 0 0 rgb(255 255 255 / 90%), 0 4px 12px -6px rgb(9 9 11 / 10%);
+    0 0 0 1px rgb(30 30 24 / 0.075), 0 1px 2px rgb(30 30 24 / 0.06);
 
   /* Node glow — a state signal, never a decoration. Every value is
      color-mixed from an existing --aw-status-* token, so the palette
@@ -177,8 +243,7 @@
   --aw-glow-success:
     0 0 0 1px color-mix(in srgb, var(--aw-status-success) 75%, transparent),
     0 0 16px -8px color-mix(in srgb, var(--aw-status-success) 55%, transparent);
-  --aw-glow-select: 0 0 0 2px
-    color-mix(in srgb, var(--aw-primary) 60%, transparent);
+  --aw-glow-select: 0 0 0 2px var(--aw-select);
 
   /* Node motion — the canvas uses this four-step set rather than the
      three ease-in-out chrome transitions above. */
@@ -204,55 +269,108 @@
    ────────────────────────────────────────────── */
 .dark,
 [data-theme="apiweave-dark"] {
-  --aw-tint-rgb: 250 250 250; /* the whole flip, one line */
+  --aw-tint-rgb: 214 228 240; /* a cool near-white — the whole flip, one line */
+  /* The shadow/well side of the same idea: materials are drawn with the tint
+     highlight over a shade. Interface themes carry their own shade, so a
+     Catppuccin shadow keeps its hue instead of going pure black. */
+  --aw-shade-rgb: 0 0 0;
 
-  /* Dark is not warmed: the warmth answers an all-day white page, and a
-     near-black surface never had that problem. */
-  --aw-surface-rgb: 9 9 11;
-  --aw-surface-raised-rgb: 24 24 27;
-  --aw-surface-overlay-rgb: 39 39 42;
-  --aw-surface-sunken-rgb: 9 9 11; /* the canvas is already the darkest thing */
+  /* Near-black with a faint cool cast: the page, the panels on it, the
+     hover/floating step, and the canvas one step below the page. A floating
+     surface is the overlay step here; in light it is white, above the grey
+     hover step. */
+  --aw-surface-rgb: 12 13 15;
+  --aw-surface-raised-rgb: 20 22 24;
+  --aw-surface-overlay-rgb: 27 30 33;
+  --aw-surface-sunken-rgb: 8 9 10;
+  --aw-surface-float-rgb: 27 30 33;
 
   /* Quieter than light: a luminous tint on near-black does not need as much
      of itself to be read. Every colour role inherits from :root. */
-  --aw-a-secondary: 0.65;
-  --aw-a-muted: 0.45;
+  --aw-a-border: 0.11;
+  --aw-a-secondary: 0.75;
+  --aw-a-muted: 0.54;
+  --aw-a-edge: 0.4;
 
-  --aw-border-focus: #2dd4bf;
+  --aw-text-primary: #eef0f2;
 
-  --aw-primary: #2dd4bf;
-  /* The dark accent is already the luminous teal, so the "light" emphasis role
-     is that same value rather than a dimmer twin: #0d5c6e read at 2.3:1 on
-     zinc-900, which is why every `dark:text-primary-light` (secondary button
-     labels, active nav items, links, focus outlines) failed AA. */
-  --aw-primary-light: #2dd4bf;
-  --aw-primary-hover: #5eead4;
-  --aw-on-primary: #0b3d49;
+  --aw-border-focus: #5dde89;
 
-  --aw-status-success: #4ade80;
-  --aw-status-error: #f87171;
-  --aw-status-warning: #fbbf24;
+  /* The dark accent is already luminous, so the "light" emphasis role is the
+     same value rather than a dimmer twin. */
+  --aw-primary: #5dde89;
+  --aw-primary-light: #5dde89;
+  --aw-primary-hover: #7de5a1;
+  --aw-on-primary: #07160e;
+
+  --aw-select: #d6e4f0;
+
+  /* Success is the accent's own green: in the chrome it is one colour; on the
+     canvas the accent is swapped out, so green is left meaning "passed". */
+  --aw-status-success: #5dde89;
+  --aw-status-error: #ff6b6b;
+  --aw-status-warning: #f2b84b;
   --aw-status-running: #facc15;
-  --aw-status-info: #3b82f6;
+  --aw-status-info: #67d8ff;
 
-  --aw-method-get: #4ade80;
-  --aw-method-post: #60a5fa;
-  --aw-method-put: #fbbf24;
+  --aw-method-get: #5dde89;
+  --aw-method-post: #67d8ff;
+  --aw-method-put: #f2b84b;
   --aw-method-patch: #a78bfa;
-  --aw-method-delete: #f87171;
+  --aw-method-delete: #ff6b6b;
   --aw-method-head: #2dd4bf;
   --aw-method-options: #a78bfa;
 
   --aw-branch-edge: #a78bfa;
-  --aw-branch-label: #e9d5ff;
 
-  --aw-shadow-node: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --aw-shadow-node-hover: 0 2px 4px rgba(0, 0, 0, 0.5);
-  --aw-shadow-node-selected: 0 0 0 2px var(--aw-primary);
-  --aw-shadow-raised: none;
-  --aw-shadow-overlay: 0 2px 8px rgba(0, 0, 0, 0.4);
-  --aw-shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.5);
-  --aw-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.6);
+  /* Materials are expressed through the theme's own tint and shade, so an
+     interface theme that declares those two triples re-derives every one of
+     them without restating a single shadow. */
+  --aw-shadow-node: 0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
+  --aw-shadow-overlay: 0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
+  --aw-shadow-float:
+    0 18px 44px -14px rgb(var(--aw-shade-rgb) / 0.7),
+    0 2px 6px rgb(var(--aw-shade-rgb) / 0.3);
+
+  --aw-lit:
+    inset 0 1px 0 rgb(255 255 255 / 0.065),
+    inset 0 0 0 1px rgb(var(--aw-tint-rgb) / 0.045);
+  --aw-well: rgb(var(--aw-shade-rgb) / 0.26);
+  --aw-inset:
+    inset 0 1px 2px rgb(var(--aw-shade-rgb) / 0.45),
+    0 1px 0 rgb(255 255 255 / 0.035);
+  /* The tint sits on an opaque layer instead of being translucent: a select
+     trigger stands on the page ground by the ASCII field, and a see-through
+     plate let the field's glyphs cross the button's label. That layer is the
+     float surface — the lightest ground in every dark theme (it doubles as
+     the hover step) — so the plate stays above whatever it sits on: the page,
+     a raised card, the sidebar or a dialog. A raised-surface base sank it in
+     Catppuccin, whose raised step (mantle) is darker than the page (base),
+     and below the dialog it sits in everywhere. */
+  --aw-btn:
+    linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.015)),
+    linear-gradient(
+      rgb(var(--aw-tint-rgb) / 0.06),
+      rgb(var(--aw-tint-rgb) / 0.06)
+    ),
+    rgb(var(--aw-surface-float-rgb));
+  --aw-btn-hover:
+    linear-gradient(180deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.03)),
+    linear-gradient(
+      rgb(var(--aw-tint-rgb) / 0.09),
+      rgb(var(--aw-tint-rgb) / 0.09)
+    ),
+    rgb(var(--aw-surface-float-rgb));
+  --aw-shadow-btn:
+    inset 0 1px 0 rgb(255 255 255 / 0.07), 0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
+  --aw-shadow-primary:
+    inset 0 1px 0 rgb(255 255 255 / 0.28), 0 1px 2px rgb(var(--aw-shade-rgb) / 0.45);
+  --aw-key:
+    linear-gradient(180deg, rgb(255 255 255 / 0.1), rgb(255 255 255 / 0.05)),
+    rgb(var(--aw-surface-float-rgb));
+  --aw-shadow-key:
+    inset 0 1px 0 rgb(255 255 255 / 0.09), 0 1px 3px rgb(var(--aw-shade-rgb) / 0.5);
+  --aw-glint: rgb(var(--aw-tint-rgb) / 0.03);
 
   /* ── Node layer, dark ────────────────────────
      Radius and motion tokens are theme-independent and inherit from
@@ -260,9 +378,12 @@
      ────────────────────────────────────────── */
 
   --aw-node-text-muted: var(--aw-text-muted);
+  --aw-node-wash: 0%;
 
   --aw-shadow-node-raised:
-    inset 0 1px 0 0 rgb(255 255 255 / 5%), 0 8px 24px -12px rgb(0 0 0 / 80%);
+    inset 0 1px 0 rgb(255 255 255 / 0.065),
+    0 0 0 1px rgb(var(--aw-tint-rgb) / 0.07),
+    0 1px 2px rgb(var(--aw-shade-rgb) / 0.4);
 
   /* On a near-black surface, glow can be luminance: a wider, softer halo. */
   --aw-glow-running:
@@ -280,19 +401,330 @@
 }
 
 /* ──────────────────────────────────────────────
+   Interface themes — OLED, Mono, Catppuccin
+   ────────────────────────────────────────────── */
+
+/*
+ * These five are dark-family themes: each one is layered over the `.dark`
+ * block above (every `dark:` utility, the sonner toaster and the daisyUI dark
+ * theme all key off `.dark`, which stays on), and only re-declares the palette.
+ * Materials, scrollbars and the quiet text roles are expressed through
+ * `--aw-tint-rgb`, `--aw-shade-rgb` and the alpha scalars, so they re-derive
+ * from these two triples with no restatement.
+ *
+ * Accents are the one place a spec value was moved: the badge/active-tab pair
+ * (`text-primary` on a 10–20% wash of the same accent) is the darkest pair a
+ * theme draws, and Catppuccin's lavender sits just under 4.5:1 there. Each
+ * accent below is lifted in HSL lightness only, keeping its hue and
+ * saturation, until that pair clears the floor; the amounts are noted per
+ * theme. `theme-contrast.test.ts` recomputes both pairs for every theme.
+ *
+ * Surfaces keep the catppuccin grounds: `ink-1` (base) is the page and
+ * `solid-1` (mantle) the panel. The float is the overlay step, a small tint
+ * above the page, exactly as in the dark block: the spec's `solid-2`
+ * (surface-0) is too light to sit under text here — the accent on its own
+ * wash and Frappé's error fall under 4.5:1 on it — and the overlay step is the
+ * lightest ground those pairs still clear in Frappé and Macchiato. A float
+ * must not be the mantle: catppuccin's panel is darker than its page, so a
+ * mantle menu over the sidebar is the sidebar's own colour, held apart by
+ * nothing but its shadow.
+ */
+
+/* OLED: true black ground, neutral white accent. `--accent` is #eeeeee, so
+   the canvas selection ink is a dimmer neutral (#b8b8b8), never the accent. */
+[data-interface-theme="oled"] {
+  --aw-tint-rgb: 255 255 255;
+  --aw-shade-rgb: 0 0 0;
+
+  --aw-a-border: 0.11;
+  --aw-a-secondary: 0.75;
+  --aw-a-muted: 0.54;
+
+  --aw-surface-rgb: 0 0 0;
+  --aw-surface-raised-rgb: 9 9 9;
+  --aw-surface-overlay-rgb: 20 20 20;
+  --aw-surface-sunken-rgb: 0 0 0;
+  --aw-surface-float-rgb: 20 20 20;
+
+  --aw-text-primary: #f2f2f2;
+  --aw-border-focus: #eeeeee;
+
+  --aw-primary: #eeeeee;
+  --aw-primary-light: #eeeeee;
+  --aw-primary-hover: #ffffff;
+  --aw-on-primary: #000000;
+
+  --aw-select: #b8b8b8;
+
+  --aw-status-success: #5dde89;
+  --aw-status-error: #ff6b6b;
+  --aw-status-warning: #f2b84b;
+  --aw-status-running: #facc15;
+  --aw-status-info: #67d8ff;
+
+  --aw-method-get: #5dde89;
+  --aw-method-post: #67d8ff;
+  --aw-method-put: #f2b84b;
+  --aw-method-patch: #a78bfa;
+  --aw-method-delete: #ff6b6b;
+  --aw-method-head: #2dd4bf;
+  --aw-method-options: #a78bfa;
+
+  --aw-branch-edge: #a78bfa;
+
+  /* The canvas is true black and the slab #090909: a 5% tint wash lightened
+     the frame's interior past the slab. 2% keeps the tint (the border carries
+     the colour) while leaving the slab above its own frame's ground. The edge
+     takes over the tint at a stronger mix than the default 45%. */
+  --aw-group-wash: 2%;
+  --aw-group-border-mix: 75%;
+}
+
+/* Mono: the same neutral ink throughout, accent #f1f1f3. Selection ink
+   #c9c9cf is a dimmer neutral rather than the accent itself. */
+[data-interface-theme="mono"] {
+  --aw-tint-rgb: 232 232 236;
+  --aw-shade-rgb: 0 0 0;
+
+  --aw-a-border: 0.11;
+  --aw-a-secondary: 0.75;
+  --aw-a-muted: 0.54;
+
+  --aw-surface-rgb: 13 13 14;
+  --aw-surface-raised-rgb: 22 22 23;
+  --aw-surface-overlay-rgb: 31 31 33;
+  --aw-surface-sunken-rgb: 9 9 10;
+  --aw-surface-float-rgb: 31 31 33;
+
+  --aw-text-primary: #f1f1f3;
+  --aw-border-focus: #f1f1f3;
+
+  --aw-primary: #f1f1f3;
+  --aw-primary-light: #f1f1f3;
+  --aw-primary-hover: #ffffff;
+  --aw-on-primary: #09090b;
+
+  --aw-select: #c9c9cf;
+
+  --aw-status-success: #8fd8a8;
+  --aw-status-error: #ff7a7a;
+  --aw-status-warning: #e9c46a;
+  --aw-status-running: #facc15;
+  --aw-status-info: #a9c8e8;
+
+  --aw-method-get: #8fd8a8;
+  --aw-method-post: #a9c8e8;
+  --aw-method-put: #e9c46a;
+  --aw-method-patch: #c7b3e3;
+  --aw-method-delete: #ff7a7a;
+  --aw-method-head: #8fd3c4;
+  --aw-method-options: #c7b3e3;
+
+  --aw-branch-edge: #c7b3e3;
+}
+
+/* Catppuccin Frappé. Accent lifted #ca9ee6 → #dfc5f0 (+9.6% HSL lightness);
+   error lifted #e78284 → #eea6a8 (+8.4%) and info #8caaee → #a0b9f1 (+4.5%).
+   Neither the hue nor the saturation moved: the chip pair (the hue on a 10%
+   wash of itself) is text and has to clear 4.5:1, which the spec red and
+   blue sit just under. POST and DELETE follow them, as every method follows
+   its status hue. */
+[data-interface-theme="catppuccin-frappe"] {
+  --aw-tint-rgb: 198 208 245;
+  --aw-shade-rgb: 14 15 24;
+
+  --aw-a-border: 0.12;
+  --aw-a-secondary: 0.8;
+  --aw-a-muted: 0.54;
+  /* The dark block's 0.4 lands at 2.81:1 on this theme's crust; the edge
+     paint needs its own alpha to clear 3:1 (node-layer-contrast.test.ts). */
+  --aw-a-edge: 0.45;
+
+  --aw-surface-rgb: 48 52 70; /* base     */
+  --aw-surface-raised-rgb: 41 44 60; /* mantle   */
+  --aw-surface-overlay-rgb: 54 58 77; /* hover    */
+  --aw-surface-sunken-rgb: 35 38 52; /* crust    */
+  --aw-surface-float-rgb: 54 58 77; /* hover    */
+
+  --aw-text-primary: #c6d0f5;
+  --aw-border-focus: #dfc5f0;
+
+  --aw-primary: #dfc5f0;
+  --aw-primary-light: #dfc5f0;
+  --aw-primary-hover: #e8d4f4;
+  --aw-on-primary: #303446;
+
+  --aw-select: #d4d7e6;
+
+  --aw-status-success: #a6d189;
+  --aw-status-error: #eea6a8;
+  --aw-status-warning: #e5c890;
+  --aw-status-running: #facc15;
+  --aw-status-info: #a0b9f1;
+
+  --aw-method-get: #a6d189;
+  --aw-method-post: #a0b9f1;
+  --aw-method-put: #e5c890;
+  --aw-method-patch: #b4befe;
+  --aw-method-delete: #eea6a8;
+  --aw-method-head: #81c8be;
+  --aw-method-options: #b4befe;
+
+  --aw-branch-edge: #b4befe;
+
+  /* Mantle is one short step above crust, so a 5% tint over crust reached the
+     slab's own value. 2% keeps the frame's tint without flattening its
+     members (N1); the edge carries the tint at 75%. */
+  --aw-group-wash: 2%;
+  --aw-group-border-mix: 75%;
+  --aw-group-tint-violet: #ca9ee6;
+}
+
+/* Catppuccin Macchiato. Accent lifted #c6a0f6 → #cdacf7 (+2.6%); error lifted
+   #ed8796 → #ee8b99 (+1.0%) so its chip pair clears 4.5:1, and DELETE with
+   it. Every other hue
+   keeps its spec value. */
+[data-interface-theme="catppuccin-macchiato"] {
+  --aw-tint-rgb: 202 211 245;
+  --aw-shade-rgb: 10 10 20;
+
+  --aw-a-border: 0.12;
+  --aw-a-secondary: 0.8;
+  --aw-a-muted: 0.54;
+  /* 0.4 lands at 2.96:1 on this theme's crust; the edge paints at 0.43. */
+  --aw-a-edge: 0.43;
+
+  --aw-surface-rgb: 36 39 58; /* base     */
+  --aw-surface-raised-rgb: 30 32 48; /* mantle   */
+  --aw-surface-overlay-rgb: 43 46 65; /* hover    */
+  --aw-surface-sunken-rgb: 24 25 38; /* crust    */
+  --aw-surface-float-rgb: 43 46 65; /* hover    */
+
+  --aw-text-primary: #cad3f5;
+  --aw-border-focus: #cdacf7;
+
+  --aw-primary: #cdacf7;
+  --aw-primary-light: #cdacf7;
+  --aw-primary-hover: #dabdf9;
+  --aw-on-primary: #24273a;
+
+  --aw-select: #d2d5e3;
+
+  --aw-status-success: #a6da95;
+  --aw-status-error: #ee8b99;
+  --aw-status-warning: #eed49f;
+  --aw-status-running: #facc15;
+  --aw-status-info: #8aadf4;
+
+  --aw-method-get: #a6da95;
+  --aw-method-post: #8aadf4;
+  --aw-method-put: #eed49f;
+  --aw-method-patch: #b7bdf8;
+  --aw-method-delete: #ee8b99;
+  --aw-method-head: #8bd5ca;
+  --aw-method-options: #b7bdf8;
+
+  --aw-branch-edge: #b7bdf8;
+
+  /* See Frappé: 5% reached the slab, 2% keeps the gap (N1); the edge carries
+     the tint at 75%. */
+  --aw-group-wash: 2%;
+  --aw-group-border-mix: 75%;
+  --aw-group-tint-violet: #c6a0f6;
+}
+
+/* Catppuccin Mocha. Every spec value passes as written; the accent stays
+   #cba6f7. `running` uses the chrome amber (#facc15) rather than mocha's
+   yellow, because mocha's yellow is also `--aw-status-warning` and running
+   must never be the same swatch as an outcome or a warning. */
+[data-interface-theme="catppuccin-mocha"] {
+  --aw-tint-rgb: 205 214 244;
+  --aw-shade-rgb: 8 8 16;
+
+  --aw-a-border: 0.12;
+  --aw-a-secondary: 0.8;
+  --aw-a-muted: 0.54;
+
+  --aw-surface-rgb: 30 30 46; /* base     */
+  --aw-surface-raised-rgb: 24 24 37; /* mantle   */
+  --aw-surface-overlay-rgb: 37 37 54; /* hover    */
+  --aw-surface-sunken-rgb: 17 17 27; /* crust    */
+  --aw-surface-float-rgb: 37 37 54; /* hover    */
+
+  --aw-text-primary: #cdd6f4;
+  --aw-border-focus: #cba6f7;
+
+  --aw-primary: #cba6f7;
+  --aw-primary-light: #cba6f7;
+  --aw-primary-hover: #d8b9f9;
+  --aw-on-primary: #1e1e2e;
+
+  --aw-select: #d5d8e4;
+
+  --aw-status-success: #a6e3a1;
+  --aw-status-error: #f38ba8;
+  --aw-status-warning: #f9e2af;
+  --aw-status-running: #facc15;
+  --aw-status-info: #89b4fa;
+
+  --aw-method-get: #a6e3a1;
+  --aw-method-post: #89b4fa;
+  --aw-method-put: #f9e2af;
+  --aw-method-patch: #b4befe;
+  --aw-method-delete: #f38ba8;
+  --aw-method-head: #94e2d5;
+  --aw-method-options: #b4befe;
+
+  --aw-branch-edge: #b4befe;
+
+  /* See Frappé: 5% reached the slab, 2% keeps the gap (N1); the edge carries
+     the tint at 75%. */
+  --aw-group-wash: 2%;
+  --aw-group-border-mix: 75%;
+  --aw-group-tint-violet: #cba6f7;
+}
+
+/* Every interface theme keeps `data-theme="apiweave-dark"`, so daisyUI's own
+   colour variables would still be the dark base's literals: the `:root` ground
+   (`--color-base-100`, read through `--root-bg`, which shows through during an
+   elastic overscroll), the green `--color-primary` behind `checkbox-primary`
+   (EnvironmentForm, WorkflowJsonEditor), and the status colours the JSON
+   viewer and daisyUI's `text-warning`/`bg-warning` utilities read. Point them at
+   the theme's own tokens. `:root` outranks daisyUI's `[data-theme]` theme rule, which is
+   emitted after this file in the same layer. */
+:root[data-interface-theme] {
+  --color-base-100: rgb(var(--aw-surface-rgb));
+  --color-base-200: rgb(var(--aw-surface-raised-rgb));
+  --color-base-300: rgb(var(--aw-surface-overlay-rgb));
+  --color-base-content: var(--aw-text-primary);
+  --color-primary: var(--aw-primary);
+  --color-primary-content: var(--aw-on-primary);
+  --color-success: var(--aw-status-success);
+  --color-info: var(--aw-status-info);
+  --color-warning: var(--aw-status-warning);
+  --color-error: var(--aw-status-error);
+}
+
+/* ──────────────────────────────────────────────
    Global Resets & Base Styles
    ────────────────────────────────────────────── */
 
 /* Apply design system fonts */
 body {
   font-family:
-    "Inter",
+    "DM Sans Variable",
     system-ui,
     -apple-system,
-    BlinkMacSystemFont,
     "Segoe UI",
-    Roboto,
     sans-serif;
+  /* DM Sans has an optical-size axis; pinned to the text cut so 11px meta
+     and 22px titles share one drawing (DESIGN.md §3). No faux styles. */
+  font-variation-settings: "opsz" 14;
+  font-synthesis: none;
+  /* The 13px body (DESIGN.md §3). The root stays 16px so rem spacing keeps
+     its meaning; only text that inherits starts here. */
+  font-size: 0.8125rem;
+  line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: var(--aw-surface);
@@ -319,7 +751,7 @@ button:not(:disabled),
   color: var(--aw-text-muted);
 }
 
-/* Headings use display font (Inter — single family, weight-driven hierarchy) */
+/* Headings use the same family — one family, weight-driven hierarchy */
 h1,
 h2,
 h3,
@@ -327,15 +759,16 @@ h4,
 h5,
 h6,
 .font-display {
-  font-family: "Inter", system-ui, sans-serif;
+  font-family: "DM Sans Variable", system-ui, sans-serif;
 }
 
-/* Code blocks use mono font */
+/* Code blocks use mono font. The optical-size pin is DM Sans's own axis. */
 code,
 pre,
 .font-mono,
 .monaco-editor {
-  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+  font-variation-settings: normal;
 }
 
 /* Smooth transitions for theme switching */
@@ -388,4 +821,18 @@ pre,
   outline: var(--aw-focus-ring-width) solid var(--aw-primary);
   outline-offset: var(--aw-focus-ring-offset);
   border-radius: var(--aw-radius-md);
+}
+
+/* A heading focused by code — a route moving focus to its page title with
+ * `tabindex="-1"` — is not an interactive control, so it draws no focus ring.
+ * Everything that can be operated keeps one: only these six selectors match an
+ * element that is unreachable by Tab (a roving-tabindex tab is a button, not a
+ * heading). */
+h1[tabindex="-1"]:focus,
+h2[tabindex="-1"]:focus,
+h3[tabindex="-1"]:focus,
+h4[tabindex="-1"]:focus,
+h5[tabindex="-1"]:focus,
+h6[tabindex="-1"]:focus {
+  outline: none;
 }

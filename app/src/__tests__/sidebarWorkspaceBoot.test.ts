@@ -4,12 +4,10 @@ import useSidebarStore from "../stores/SidebarStore";
 function resetStores(): void {
   useSidebarStore.setState({
     workflows: [],
-    collections: [],
     projects: [],
     isRefreshing: false,
     searchQuery: "",
     workflowVersion: 0,
-    collectionVersion: 0,
     projectVersion: 0,
     activeWorkspaceId: null,
   });

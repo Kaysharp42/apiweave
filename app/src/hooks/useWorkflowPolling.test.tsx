@@ -196,6 +196,55 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
     expect(camera.onRunStart).toHaveBeenCalledWith(["start-1"]);
   });
 
+  it("reports when the mount-time in-progress check has settled", async () => {
+    captureRunStarted();
+    let settle: (run: undefined) => void = () => {};
+    getLatestMock.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const { result } = setup();
+
+    expect(result.current.hasCheckedInProgressRun).toBe(false);
+
+    await act(async () => {
+      settle(undefined);
+    });
+    await waitFor(() =>
+      expect(result.current.hasCheckedInProgressRun).toBe(true),
+    );
+  });
+
+  it("does not paint a recorded run over a live run adopted while it loaded", async () => {
+    const listener = captureRunStarted();
+    const { apiweave } = await import("../utils/apiweaveClient");
+    type RunRecord = Awaited<ReturnType<typeof apiweave.runs.get>>;
+    let resolveRecord: (run: RunRecord) => void = () => {};
+    vi.mocked(apiweave.runs.get).mockImplementationOnce(
+      () =>
+        new Promise<RunRecord>((resolve) => {
+          resolveRecord = resolve;
+        }),
+    );
+    const { result } = setup();
+
+    let loaded: Promise<boolean> = Promise.resolve(true);
+    act(() => {
+      loaded = result.current.loadHistoricalRun({ runId: "run-old" });
+    });
+    await act(async () => {
+      listener()({ runId: "run-live", workspaceId: "ws1", workflowId: "wf1", iteration: null });
+    });
+    await act(async () => {
+      resolveRecord({ runId: "run-old", results: [] } as unknown as RunRecord);
+    });
+
+    await expect(loaded).resolves.toBe(false);
+    expect(result.current.currentRunId).toBe("run-live");
+  });
+
   it("leaves the canvas alone when the latest run has already finished", async () => {
     captureRunStarted();
     getLatestMock.mockResolvedValue({ runId: "run-done", status: "completed" });

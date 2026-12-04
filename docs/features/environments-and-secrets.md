@@ -9,7 +9,7 @@
 
 ## What Is an Environment
 
-An environment is a named bundle of variables on your local machine. Every environment lives in the SQLite database under your user data directory. A run uses the environment you select for that workflow. The header's **Default environment** selector is a per-machine convenience: the environment you pick there is preselected in the canvas toolbar for new workflows, and the preference is remembered on this machine. The effective environment is the one whose variables feed `{{env.*}}` and whose secret store wins the scope chain for `{{secrets.*}}`.
+An environment is a named bundle of variables on your local machine. Every environment lives in the SQLite database under your user data directory. A run uses the environment you select for that workflow. The canvas toolbar's environment selector doubles as a per-machine convenience: the environment you last picked there is remembered on this machine and preselected for new workflows. The effective environment is the one whose variables feed `{{env.*}}` and whose secret store wins the scope chain for `{{secrets.*}}`.
 
 Each environment holds four things:
 
@@ -20,7 +20,7 @@ Each environment holds four things:
 
 ## Creating an Environment
 
-1. Open the **Environments** page from the header.
+1. Open **Settings** in the sidebar; it opens on the **Environments** page.
 2. Click **New environment**.
 3. Fill in a name and optional description.
 4. Optionally pick a **Base Environment** to inherit plain variables from. The picker lists the other environments in the workspace; see [Environment Inheritance](#environment-inheritance).
@@ -180,7 +180,7 @@ To delete an environment:
 2. Find the environment you want to remove.
 3. Click **Delete**.
 
-Workflows that still have the deleted environment selected fall back to the header default on their next run. The environment's own secrets are deleted with it; workspace secrets are untouched.
+Workflows that still have the deleted environment selected fall back to this machine's default environment on their next run. The environment's own secrets are deleted with it; workspace secrets are untouched.
 
 ## OpenAPI/Swagger URL
 

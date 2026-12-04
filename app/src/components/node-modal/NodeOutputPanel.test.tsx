@@ -14,7 +14,8 @@ describe("NodeOutputPanel", () => {
 
     const panel = screen.getByText("Rule review");
     expect(panel).toBeInTheDocument();
-    expect(screen.getByText("Output tree")).toBeInTheDocument();
+    expect(screen.getByText("statusCode")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Output view" })).toBeInTheDocument();
   });
 
   it("shows no review when the node type offers none", () => {

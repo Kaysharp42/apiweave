@@ -12,4 +12,23 @@ export interface NodeRunLine {
   operation: string;
   /** Muted remainder, in `--aw-text-secondary`. Omit for a single-part line. */
   argument?: string;
+  /**
+   * The operation is a figure — a status code, count or duration — and is set
+   * in DM Sans 600 with tabular figures instead of mono. The argument then
+   * reads as prose; a non-figure line keeps both parts in mono.
+   */
+  figure?: boolean;
+  /**
+   * The *argument* is the figure and the operation is the verb, so the line
+   * reads "waits 1.5s": the verb stays the emphasised mono word and the
+   * duration carries the DM Sans 600 tabular figure treatment. Ignored when
+   * `figure` is set.
+   */
+  argumentFigure?: boolean;
+  /**
+   * The line is a sentence or noun phrase rather than code, so it is set in
+   * DM Sans instead of mono ("Waits for all branches", "final step"). Prose
+   * is explanatory copy, so it takes secondary ink.
+   */
+  prose?: boolean;
 }

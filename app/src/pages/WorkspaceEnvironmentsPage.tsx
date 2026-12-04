@@ -1,17 +1,19 @@
 import { useState, useEffect, useCallback } from "react";
 import { useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { Settings, Plus, Layers } from "lucide-react";
+import { Globe, Plus, Layers } from "lucide-react";
+import { Badge } from "../components/atoms/Badge";
 import { Button } from "../components/atoms/Button";
-import { Spinner } from "../components/atoms/Spinner";
-import { DetailField } from "../components/molecules/DetailField";
-import { DetailsPanel } from "../components/molecules/DetailsPanel";
+import { Card } from "../components/molecules/Card";
+import { ConfirmDialog } from "../components/molecules/ConfirmDialog";
 import { EmptyState } from "../components/molecules/EmptyState";
-import { ErrorBanner } from "../components/molecules/ErrorBanner";
+import { KeyValueList } from "../components/molecules/KeyValueList";
+import { Notice } from "../components/molecules/Notice";
 import { WorkspaceEnvironmentGroups } from "../components/organisms/WorkspaceEnvironmentGroups";
-import { DuplicateItemDialog } from "../components/organisms/DuplicateItemDialog";
-import { MoveToWorkspaceDialog } from "../components/organisms/MoveToWorkspaceDialog";
-import { WorkspacePageHeader } from "../components/organisms/WorkspacePageHeader";
+import { ItemTransferDialogs } from "../components/organisms/ItemTransferDialogs";
+import { WorkspacePageFallback } from "../components/organisms/WorkspacePageFallback";
+import { PageColumn } from "../components/layout/PageColumn";
+import { PageTitle } from "../components/layout/PageTitle";
 import { EnvironmentForm } from "../components/organisms/EnvironmentForm";
 import { apiweave } from "../utils/apiweaveClient";
 import { environmentMoveWarnings } from "../utils/workspaceMoveWarnings";
@@ -19,6 +21,7 @@ import { useWorkspace } from "../contexts/WorkspaceContext";
 import useEnvironmentStore from "../stores/EnvironmentStore";
 import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
 import type {
+  KeyValueItem,
   ScopedEnvironment,
   EnvironmentFormData,
   WorkspaceEnvironmentGroup,
@@ -74,6 +77,9 @@ export default function WorkspaceEnvironmentsPage() {
   );
   const [moving, setMoving] = useState<EnvironmentTarget | null>(null);
   const [moveWarnings, setMoveWarnings] = useState<string[]>([]);
+  const [deleteTarget, setDeleteTarget] = useState<ScopedEnvironment | null>(
+    null,
+  );
 
   const workspaceId = currentWorkspace?.workspaceId ?? "";
 
@@ -231,6 +237,13 @@ export default function WorkspaceEnvironmentsPage() {
     }
   }
 
+  async function handleConfirmDelete() {
+    const target = deleteTarget;
+    setDeleteTarget(null);
+    if (target === null) return;
+    await handleDeleteEnv(target);
+  }
+
   async function handleDuplicateEnv(name: string, targetWorkspaceId: string) {
     if (!duplicating) return;
     try {
@@ -299,178 +312,214 @@ export default function WorkspaceEnvironmentsPage() {
 
   // ---- Render ----
 
-  if (isWorkspaceLoading || loading || storeIsLoading) {
-    return (
-      <div className="flex items-center justify-center h-full">
-        <Spinner size="lg" />
-      </div>
-    );
-  }
-
   const header = (
-    <WorkspacePageHeader
-      icon={
-        <Settings className="w-5 h-5 text-text-secondary dark:text-text-secondary-dark" />
-      }
+    <PageTitle
+      icon={<Globe className="h-5 w-5 text-text-secondary" aria-hidden="true" />}
       title="Environments"
-      fallbackSubtitle="Each environment belongs to one workspace"
+      subtitle={
+        currentWorkspace?.name ?? "Each environment belongs to one workspace"
+      }
+      {...(viewMode === "list" && workspaceId
+        ? {
+            actions: (
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+                onClick={() => setViewMode("create")}
+              >
+                New environment
+              </Button>
+            ),
+          }
+        : {})}
     />
   );
 
-  if (!workspaceId) {
-    return (
-      <div className="flex flex-col h-full">
-        {header}
-        <div className="flex-1 overflow-y-auto p-6">
-          <EmptyState
-            icon={
-              <Layers className="w-12 h-12 text-text-muted" strokeWidth={1.5} />
-            }
-            title="Workspace unavailable"
-            description="This workspace could not be resolved. It may not exist, or you may not have access to it."
-          />
-        </div>
-      </div>
-    );
+  if (isWorkspaceLoading || loading || storeIsLoading) {
+    return <WorkspacePageFallback header={header} state="loading" />;
   }
 
+  if (!workspaceId) {
+    return <WorkspacePageFallback header={header} state="unavailable" />;
+  }
+
+  const detailItems: KeyValueItem[] =
+    selectedEnv === null
+      ? []
+      : [
+          {
+            label: "Workspace",
+            value:
+              orgWorkspaces.find(
+                (w) => w.workspaceId === selectedEnv.scopeId,
+              )?.name ?? "Unknown workspace",
+          },
+          ...(selectedEnv.description
+            ? [{ label: "Description", value: selectedEnv.description }]
+            : []),
+          {
+            label: "Variables",
+            value: <EnvironmentVariables variables={selectedEnv.variables} />,
+          },
+          ...(selectedEnv.baseEnvironmentId
+            ? [
+                {
+                  label: "Base environment",
+                  // The base lives in the selected environment's own
+                  // workspace, which need not be the active one.
+                  value:
+                    (
+                      groups.find(
+                        (group) => group.workspaceId === selectedEnv.scopeId,
+                      )?.environments ?? []
+                    ).find(
+                      (env) =>
+                        env.environmentId === selectedEnv.baseEnvironmentId,
+                    )?.name ?? selectedEnv.baseEnvironmentId,
+                },
+              ]
+            : []),
+        ];
+
   return (
-    <div className="flex flex-col h-full">
+    <PageColumn>
       {header}
 
-      {/* Error banner */}
       {error && (
-        <ErrorBanner message={error} onDismiss={() => setError(null)} />
+        <div className="mb-4">
+          <Notice tone="error" onDismiss={() => setError(null)}>
+            {error}
+          </Notice>
+        </div>
       )}
 
-      {/* Content */}
-      <div className="flex-1 overflow-y-auto p-6">
-        {/* Create mode */}
-        {viewMode === "create" && (
-          <EnvironmentForm
-            onSubmit={handleCreateEnv}
-            onCancel={() => setViewMode("list")}
-            submitting={saving}
-            availableWorkspaces={orgWorkspaces}
-            showAllowedWorkspaces={false}
-            availableEnvironments={environments}
+      {/* Create mode */}
+      {viewMode === "create" && (
+        <EnvironmentForm
+          onSubmit={handleCreateEnv}
+          onCancel={() => setViewMode("list")}
+          submitting={saving}
+          availableWorkspaces={orgWorkspaces}
+          showAllowedWorkspaces={false}
+          availableEnvironments={environments}
+        />
+      )}
+
+      {/* Edit mode */}
+      {viewMode === "edit" && selectedEnv && (
+        <EnvironmentForm
+          environment={selectedEnv}
+          onSubmit={handleUpdateEnv}
+          onCancel={() => setViewMode("list")}
+          submitting={saving}
+          availableWorkspaces={orgWorkspaces}
+          showAllowedWorkspaces={false}
+          availableEnvironments={environments}
+        />
+      )}
+
+      {/* List mode */}
+      {viewMode === "list" && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+          {/* Left: environments grouped by the workspace that owns them */}
+          <WorkspaceEnvironmentGroups
+            groups={groups}
+            activeWorkspaceId={workspaceId}
+            selectedId={selectedEnv?.environmentId}
+            onSelect={handleSelectEnv}
+            onCreate={() => setViewMode("create")}
+            onEdit={(env) => {
+              setSelectedEnv(env);
+              setViewMode("edit");
+            }}
+            onDelete={setDeleteTarget}
+            onDuplicate={(env, envWorkspaceId) =>
+              setDuplicating({
+                environment: env,
+                workspaceId: envWorkspaceId,
+              })
+            }
+            onMove={(env, envWorkspaceId) =>
+              void openMoveDialog(env, envWorkspaceId)
+            }
           />
-        )}
 
-        {/* Edit mode */}
-        {viewMode === "edit" && selectedEnv && (
-          <EnvironmentForm
-            environment={selectedEnv}
-            onSubmit={handleUpdateEnv}
-            onCancel={() => setViewMode("list")}
-            submitting={saving}
-            availableWorkspaces={orgWorkspaces}
-            showAllowedWorkspaces={false}
-            availableEnvironments={environments}
-          />
-        )}
-
-        {/* List mode */}
-        {viewMode === "list" && (
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left: environments grouped by the workspace that owns them */}
-            <div className="lg:col-span-2 space-y-6">
-              <div className="flex justify-end">
-                <Button
-                  variant="primary"
-                  intent="success"
-                  size="sm"
-                  icon={<Plus className="w-4 h-4" />}
-                  onClick={() => setViewMode("create")}
-                >
-                  New Environment
-                </Button>
-              </div>
-
-              <WorkspaceEnvironmentGroups
-                groups={groups}
-                activeWorkspaceId={workspaceId}
-                selectedId={selectedEnv?.environmentId}
-                onSelect={handleSelectEnv}
-                onCreate={() => setViewMode("create")}
-                onEdit={(env) => {
-                  setSelectedEnv(env);
-                  setViewMode("edit");
-                }}
-                onDelete={handleDeleteEnv}
-                onDuplicate={(env, envWorkspaceId) =>
-                  setDuplicating({
-                    environment: env,
-                    workspaceId: envWorkspaceId,
-                  })
-                }
-                onMove={(env, envWorkspaceId) =>
-                  void openMoveDialog(env, envWorkspaceId)
-                }
-              />
-            </div>
-
-            {/* Right: Selected env details */}
-            <DetailsPanel
-              title={selectedEnv?.name ?? ""}
-              hasItem={selectedEnv !== null}
-              empty={
+          {/* Right: the selected environment's details */}
+          <div className="lg:sticky lg:top-6 lg:self-start">
+            {selectedEnv === null ? (
+              <Card>
                 <EmptyState
                   icon={
                     <Layers
-                      className="w-12 h-12 text-text-muted"
+                      className="h-8 w-8 text-text-muted"
                       strokeWidth={1.5}
                     />
                   }
                   title="Select an environment"
                   description="Choose an environment from the list to view details."
                 />
-              }
-            >
-              {selectedEnv && (
-                <>
-                  <DetailField label="Workspace">
-                    {orgWorkspaces.find(
-                      (w) => w.workspaceId === selectedEnv.scopeId,
-                    )?.name ?? "Unknown workspace"}
-                  </DetailField>
-                  <DetailField label="Description">
-                    {selectedEnv.description || "No description"}
-                  </DetailField>
-                  <DetailField label="Variables">
-                    {Object.keys(selectedEnv.variables).length} variable
-                    {Object.keys(selectedEnv.variables).length !== 1
-                      ? "s"
-                      : ""}
-                  </DetailField>
-                </>
-              )}
-            </DetailsPanel>
+              </Card>
+            ) : (
+              <Card title={selectedEnv.name} flush>
+                <KeyValueList layout="stacked" items={detailItems} />
+              </Card>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* The duplicate and move dialog pair is wired the same way on both
-          workspace settings pages by design: the dialogs themselves are shared
-          components, and what differs is the handler behind each onConfirm. */}
-      <DuplicateItemDialog
-        open={duplicating !== null}
+      <ItemTransferDialogs
         kind="environment"
-        sourceName={duplicating?.environment.name ?? ""}
-        sourceWorkspaceId={duplicating?.workspaceId ?? ""}
-        onClose={() => setDuplicating(null)}
-        onConfirm={handleDuplicateEnv}
+        nameOf={(target) => target.environment.name}
+        duplicating={duplicating}
+        moving={moving}
+        moveWarnings={moveWarnings}
+        onDuplicate={handleDuplicateEnv}
+        onMove={handleMoveEnv}
+        onCloseDuplicate={() => setDuplicating(null)}
+        onCloseMove={() => setMoving(null)}
       />
 
-      <MoveToWorkspaceDialog
-        open={moving !== null}
-        itemKind="environment"
-        itemName={moving?.environment.name ?? ""}
-        currentWorkspaceId={moving?.workspaceId ?? ""}
-        warnings={moveWarnings}
-        onClose={() => setMoving(null)}
-        onConfirm={handleMoveEnv}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => void handleConfirmDelete()}
+        title={`Delete ${deleteTarget?.name ?? ""}?`}
+        message="Workflows that select it fall back to no environment. This cannot be undone."
+        confirmLabel="Delete"
+        intent="error"
       />
-    </div>
+    </PageColumn>
+  );
+}
+
+/** The variable count plus the first five names, as mono chips. */
+function EnvironmentVariables({
+  variables,
+}: {
+  readonly variables: Record<string, string>;
+}) {
+  const keys = Object.keys(variables);
+  return (
+    <span className="flex flex-col gap-1.5">
+      <span>
+        {keys.length} variable{keys.length === 1 ? "" : "s"}
+      </span>
+      {keys.length > 0 && (
+        <span className="flex flex-wrap gap-1">
+          {keys.slice(0, 5).map((key) => (
+            <Badge
+              key={key}
+              variant="secondary"
+              size="xs"
+              className="font-mono"
+            >
+              {key}
+            </Badge>
+          ))}
+        </span>
+      )}
+    </span>
   );
 }

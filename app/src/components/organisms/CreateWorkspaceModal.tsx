@@ -7,7 +7,8 @@ import { Input } from "../atoms/Input";
 import { Modal } from "../molecules/Modal";
 import { ModalFormFooter } from "../molecules/ModalFormFooter";
 import { FormField } from "../molecules/FormField";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { Notice } from "../molecules/Notice";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { isRepositoryDraftReady } from "./CreateRepositoryFields";
 import { CreateRepositorySection } from "./CreateRepositorySection";
 import { WorkspaceSyncStops } from "./WorkspaceSyncStops";
@@ -137,7 +138,7 @@ export function CreateWorkspaceModal({
       size="md"
       headerExtra={
         <LayoutGrid
-          className="h-4 w-4 text-text-secondary dark:text-text-secondary-dark"
+          className="h-4 w-4 text-text-secondary"
           aria-hidden="true"
         />
       }
@@ -165,19 +166,12 @@ export function CreateWorkspaceModal({
         onSubmit={handleSubmit}
         className="space-y-4 p-5"
       >
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary">
           A workspace groups its own workflows, projects, environments and
           secrets. Everything stays on this device.
         </p>
 
-        {serverError && (
-          <div
-            role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:bg-status-error/20"
-          >
-            {serverError}
-          </div>
-        )}
+        {serverError && <Notice tone="error">{serverError}</Notice>}
 
         <WorkspaceSyncStops
           sync={workspaceSync}
@@ -223,12 +217,13 @@ export function CreateWorkspaceModal({
         </FormField>
 
         {git.isAvailable() && (
-          <div className="space-y-3 border-t border-border pt-4 dark:border-border-dark">
-            <ToggleSetting
+          <div className="space-y-3 border-t border-border pt-4">
+            <SwitchRow
+              bare
               title="Sync with GitHub or GitLab"
               description="Track the workspace in git, create an empty repository for it and keep the two in step. On when you are signed in to an account; you can also do this later from Version history."
               checked={sync}
-              onToggle={() => setSyncChoice(!sync)}
+              onChange={setSyncChoice}
               disabled={isSubmitting || unfinished !== null}
             />
             {sync && (

@@ -126,7 +126,7 @@ describe("McpLauncher", () => {
     const result = await client.callTool({ name: "server_info", arguments: {} })
 
     expect(result.isError).toBe(true)
-    expect(text(result)).toMatch(/did not start its MCP server.*Settings → MCP Server is on/)
+    expect(text(result)).toMatch(/did not start its MCP server.*Settings → MCP server is on/)
   })
 
   it("says the app has to be opened once when it has never recorded how to start", async () => {

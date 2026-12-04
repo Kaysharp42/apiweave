@@ -1,4 +1,3 @@
-import { useLayoutEffect, useRef, useState } from "react";
 import { Save } from "lucide-react";
 import { CanvasToolbarButton } from "./CanvasToolbarButton";
 import { CanvasToolbarDivider } from "./CanvasToolbarDivider";
@@ -10,10 +9,10 @@ import { CanvasToolbarSecondaryActions } from "./CanvasToolbarSecondaryActions";
 import { CanvasToolbarStructureActions } from "./CanvasToolbarStructureActions";
 import { AgentLaunchButton } from "./AgentLaunchButton";
 import { useOpenAgentSession } from "../../hooks/useAgentDockControls";
-import { useElementWidth } from "../../hooks/useElementWidth";
+import { useToolbarDensity } from "../../hooks/useToolbarDensity";
 import { shortcutLabel } from "../../constants/keyboardShortcuts";
-import type { CanvasToolbarProps, ToolbarDensity } from "../../types";
-import { nextToolbarDensity, toolbarSlots } from "./canvasToolbarUtils";
+import type { CanvasToolbarProps } from "../../types";
+import { toolbarSlots } from "./canvasToolbarUtils";
 
 const EMPTY_ENVIRONMENTS: Array<{ environmentId: string; name: string }> = [];
 const EMPTY_RESUME_OPTIONS: NonNullable<CanvasToolbarProps["resumeOptions"]> =
@@ -29,7 +28,8 @@ export function CanvasToolbar({
   onUngroup,
   canGroup,
   canUngroup,
-  onHistory,
+  onRuns,
+  onMoveToProject,
   onVersionHistory,
   onJsonEditor,
   onImport,
@@ -55,49 +55,14 @@ export function CanvasToolbar({
 }: CanvasToolbarProps) {
   const openAgentSession = useOpenAgentSession();
 
-  // Measured on the track, not the bar: the bar is content-sized, so asking it
-  // how wide it is only ever answers "as wide as I want to be".
-  const [trackRef, availableWidth] = useElementWidth<HTMLDivElement>();
-  const barRef = useRef<HTMLDivElement>(null);
-  const [density, setDensity] = useState<ToolbarDensity>("labels");
+  const { trackRef, barRef, density } = useToolbarDensity();
   const safeResumeOptions = resumeOptions ?? EMPTY_RESUME_OPTIONS;
-
-  // Every width change re-opens the question at the top tier, so widening the
-  // canvas gets the labels back instead of leaving the bar stuck in whatever
-  // tier it last fell to.
-  useLayoutEffect(() => {
-    setDensity("labels");
-  }, [availableWidth]);
-
-  // ...and then step down until it actually fits. This asks the bar whether it
-  // overflowed rather than comparing the track against a hard-coded "labels
-  // need 860px", which is the bug: that constant went stale the first time a
-  // button was added here, and the bar spilled past the canvas edge at a width
-  // the threshold still called roomy. Resizing the window was the only thing
-  // that made it re-measure.
-  //
-  // No dependency array on purpose — the bar's natural width also moves with
-  // its content (an agent name, a "Running…" label), not just with the canvas.
-  // It terminates because `nextToolbarDensity("compact")` is `"compact"`, and
-  // React bails out of a re-render when the state does not change.
-  useLayoutEffect(() => {
-    const bar = barRef.current;
-    if (bar === null) return;
-    // +1: subpixel layout widths report a half-pixel overflow that is not one.
-    if (bar.scrollWidth > bar.clientWidth + 1) {
-      // A concrete next tier, not an updater: the effect already knows the tier
-      // it measured, and an updater can be handed the state from before the
-      // previous step (which left the bar stuck one tier short).
-      setDensity(nextToolbarDensity(density));
-    }
-  });
   const showLabels = density === "labels";
   const {
     showSecondaryInline,
-    showHistoryInline,
+    showRunsInline,
     showStructureInline,
     showEnvironmentLabel,
-    showOverflow,
   } = toolbarSlots(density);
 
   return (
@@ -121,7 +86,7 @@ export function CanvasToolbar({
     >
       <div
         ref={barRef}
-        className="pointer-events-auto flex max-w-full min-w-0 flex-nowrap items-center gap-1.5 px-2 py-1.5 rounded-xs bg-surface-raised dark:bg-surface-dark-raised border border-border dark:border-border-dark shadow-node"
+        className="pointer-events-auto flex max-w-full min-w-0 flex-nowrap items-center gap-1.5 bg-surface-float px-2 py-1.5 shadow-float rounded-(--aw-radius-lg)"
         role="toolbar"
         aria-label="Workflow actions"
         data-density={density}
@@ -154,15 +119,15 @@ export function CanvasToolbar({
         <CanvasToolbarSecondaryActions
           showLabels={showLabels}
           showSecondaryInline={showSecondaryInline}
-          showHistoryInline={showHistoryInline}
-          showOverflow={showOverflow}
+          showRunsInline={showRunsInline}
           onCommandPalette={onCommandPalette}
-          onHistory={onHistory}
+          onRuns={onRuns}
           onVersionHistory={onVersionHistory}
           onJsonEditor={onJsonEditor}
           onImport={onImport}
           overflow={{
             showStructureInline,
+            showSecondaryInline,
             canUndo,
             canRedo,
             canGroup,
@@ -172,10 +137,11 @@ export function CanvasToolbar({
             onGroup,
             onUngroup,
             onCommandPalette,
-            showHistoryInline,
-            onHistory,
+            showRunsInline,
+            onRuns,
             onJsonEditor,
             onImport,
+            onMoveToProject,
           }}
         />
 

@@ -2,6 +2,8 @@ import { Suspense, type ComponentType } from "react";
 import { Navigate, useParams } from "react-router";
 import { APP_SETTINGS_SECTIONS } from "../constants/appSettingsSections";
 import { Spinner } from "../components/atoms/Spinner";
+import { PageColumn } from "../components/layout/PageColumn";
+import { PageTitle } from "../components/layout/PageTitle";
 import type { AppSettingsSectionMeta } from "../types";
 import { lazyNamed } from "../utils/lazyNamed";
 
@@ -15,9 +17,17 @@ import { lazyNamed } from "../utils/lazyNamed";
  * all of them in the route chunk, which is the thing the route split is for.
  */
 const APP_SETTING_PANELS: Readonly<Record<string, ComponentType>> = {
+  about: lazyNamed(
+    () => import("../components/organisms/AboutSettingsPanel"),
+    "AboutSettingsPanel",
+  ),
   agents: lazyNamed(
     () => import("../components/organisms/AgentsSettingsPanel"),
     "AgentsSettingsPanel",
+  ),
+  appearance: lazyNamed(
+    () => import("../components/organisms/AppearanceSettingsPanel"),
+    "AppearanceSettingsPanel",
   ),
   background: lazyNamed(
     () => import("../components/organisms/BackgroundSettingsPanel"),
@@ -70,38 +80,30 @@ export function AppSettingsPage() {
     );
   }
 
-  const { icon: Icon, title, subtitle, width } = entry;
+  const { icon: Icon, title, subtitle } = entry;
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center gap-3 px-6 py-6 border-b border-border dark:border-border-dark bg-surface dark:bg-surface-dark">
-        <Icon
-          className="w-5 h-5 text-text-secondary dark:text-text-secondary-dark"
-          aria-hidden="true"
-        />
-        <div>
-          <h1 className="text-3xl font-bold font-display tracking-tight text-text-primary dark:text-text-primary-dark">
-            {title}
-          </h1>
-          <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
-            {subtitle}
-          </p>
-        </div>
-      </div>
+    <PageColumn size="narrow">
+      <PageTitle
+        icon={
+          <Icon
+            className="h-5 w-5 text-text-secondary"
+            aria-hidden="true"
+          />
+        }
+        title={title}
+        subtitle={subtitle}
+      />
 
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className={width}>
-          <Suspense
-            fallback={
-              <div className="flex justify-center p-6">
-                <Spinner size="lg" />
-              </div>
-            }
-          >
-            <Panel />
-          </Suspense>
-        </div>
-      </div>
-    </div>
+      <Suspense
+        fallback={
+          <div className="flex h-[120px] items-center justify-center">
+            <Spinner size="sm" />
+          </div>
+        }
+      >
+        <Panel />
+      </Suspense>
+    </PageColumn>
   );
 }

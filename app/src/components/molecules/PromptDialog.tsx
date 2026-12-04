@@ -3,6 +3,7 @@ import { Dialog, Transition } from "@headlessui/react";
 import { FileText } from "lucide-react";
 import { Backdrop } from "../atoms/Backdrop";
 import { Button } from "../atoms/Button";
+import { useFocusOnOpen } from "../../hooks/useFocusOnOpen";
 import type { PromptDialogProps } from "../../types";
 
 export function PromptDialog({
@@ -27,6 +28,8 @@ export function PromptDialog({
     if (open) setValue(defaultValue);
   }, [open, defaultValue]);
 
+  useFocusOnOpen(open, inputRef);
+
   const handleSubmit = (e: React.FormEvent) => {
     e?.preventDefault();
     const trimmed = value.trim();
@@ -47,64 +50,57 @@ export function PromptDialog({
         <Backdrop />
 
         <div className="fixed inset-0 flex items-center justify-center p-4">
-          <Transition.Child
-            as={Fragment}
-            enter="ease-out duration-200 motion-reduce:transition-none"
-            enterFrom="opacity-0 scale-95"
-            enterTo="opacity-100 scale-100"
-            leave="ease-in duration-150 motion-reduce:transition-none"
-            leaveFrom="opacity-100 scale-100"
-            leaveTo="opacity-0 scale-95"
+          <Dialog.Panel
+            transition
+            className="w-full max-w-md rounded-(--aw-radius-xl) bg-surface-float shadow-float transition duration-200 ease-out data-closed:scale-95 data-closed:opacity-0 data-leave:duration-150 data-leave:ease-in motion-reduce:transition-none"
           >
-            <Dialog.Panel className="w-full max-w-md rounded-xs border border-border bg-surface-raised shadow-modal dark:border-border-dark dark:bg-surface-dark-raised">
-              <div className="flex items-start gap-3 border-b border-border p-5 dark:border-border-dark">
-                <div className="shrink-0 rounded-full bg-primary/10 p-1 dark:bg-primary-light/10">
-                  <Icon className="h-5 w-5 text-primary dark:text-primary-light" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <Dialog.Title className="truncate text-sm font-semibold text-text-primary dark:text-text-primary-dark">
-                    {title}
-                  </Dialog.Title>
-                  {message && (
-                    <Dialog.Description className="mt-1 text-sm text-text-secondary dark:text-text-secondary-dark">
-                      {message}
-                    </Dialog.Description>
-                  )}
-                </div>
+            <div className="flex items-start gap-3 border-b border-border p-5">
+              <div className="shrink-0 rounded-full bg-primary/10 p-1">
+                <Icon className="h-5 w-5 text-primary" />
               </div>
+              <div className="flex-1 min-w-0">
+                <Dialog.Title className="truncate text-body font-semibold text-text-primary">
+                  {title}
+                </Dialog.Title>
+                {message && (
+                  <Dialog.Description className="mt-1 text-body text-text-secondary">
+                    {message}
+                  </Dialog.Description>
+                )}
+              </div>
+            </div>
 
-              <form onSubmit={handleSubmit} className="p-5">
-                <input
-                  ref={inputRef}
-                  type="text"
-                  value={value}
-                  onChange={(e) => setValue(e.target.value)}
-                  placeholder={placeholder}
-                  aria-label={title}
-                  className="h-8 w-full rounded-xs border border-border bg-surface-raised px-2.5 text-sm text-text-primary placeholder:text-text-muted transition-[border-color,outline] duration-(--aw-transition-fast) focus:border-primary focus:outline-hidden focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:placeholder:text-text-muted-dark dark:focus:border-primary-light"
-                />
+            <form onSubmit={handleSubmit} className="p-5">
+              <input
+                ref={inputRef}
+                type="text"
+                value={value}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder={placeholder}
+                aria-label={title}
+                className="h-8 w-full rounded-xs border border-border bg-surface-raised px-2.5 text-body text-text-primary placeholder:text-text-muted transition-[border-color,outline] duration-chrome-fast ease-chrome focus:border-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+              />
 
-                <div className="flex justify-end gap-2 mt-4">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={onClose}
-                  >
-                    {cancelLabel}
-                  </Button>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="sm"
-                    disabled={!value.trim()}
-                  >
-                    {submitLabel}
-                  </Button>
-                </div>
-              </form>
-            </Dialog.Panel>
-          </Transition.Child>
+              <div className="flex justify-end gap-2 mt-4">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onClose}
+                >
+                  {cancelLabel}
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={!value.trim()}
+                >
+                  {submitLabel}
+                </Button>
+              </div>
+            </form>
+          </Dialog.Panel>
         </div>
       </Dialog>
     </Transition>

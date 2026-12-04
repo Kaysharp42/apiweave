@@ -14,7 +14,7 @@ function createActions(overrides: Partial<Parameters<typeof createCanvasCommandR
     autoLayout: vi.fn(),
     openJsonEditor: vi.fn(),
     openImport: vi.fn(),
-    openHistory: vi.fn(),
+    openRuns: vi.fn(),
     openTutorials: vi.fn(),
     undo: vi.fn(),
     redo: vi.fn(),
@@ -47,6 +47,21 @@ describe("createCanvasCommandRegistry", () => {
     expect(actions.save).toHaveBeenCalledOnce();
   });
 
+  it("opens the Runs tab with the history and timeline keywords", () => {
+    const actions = createActions();
+    const runs = createCanvasCommandRegistry(actions).find(
+      (command) => command.id === "workflow.history",
+    );
+
+    expect(runs?.title).toBe("Show runs");
+    expect(runs?.keywords).toEqual(
+      expect.arrayContaining(["history", "runs", "previous", "timeline"]),
+    );
+    expect(runs?.when()).toBe(true);
+    runs?.run();
+    expect(actions.openRuns).toHaveBeenCalledOnce();
+  });
+
   it("exposes an available Help-group tutorials command", () => {
     const actions = createActions();
     const commands = createCanvasCommandRegistry(actions);
@@ -59,6 +74,22 @@ describe("createCanvasCommandRegistry", () => {
     expect(tutorials?.when()).toBe(true);
     tutorials?.run();
     expect(actions.openTutorials).toHaveBeenCalledOnce();
+  });
+
+  it("names each add-node command after the kind, closed by 'node'", () => {
+    const titles = createCanvasCommandRegistry(createActions())
+      .filter((command) => command.group === "Add node")
+      .map((command) => command.title);
+
+    expect(titles).toEqual(
+      expect.arrayContaining([
+        "Add GET request node",
+        "Add SSE stream node",
+        "Add gRPC call node",
+        "Add Call workflow node",
+        "Add Assertion node",
+      ]),
+    );
   });
 
   it("hides the tutorials command until the workflow is hydrated", () => {

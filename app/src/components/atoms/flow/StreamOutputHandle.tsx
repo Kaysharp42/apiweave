@@ -8,14 +8,14 @@ import type { StreamOutputHandleProps } from "../../../types";
  * A stream node without both sockets cannot be wired: ReactFlow only offers a
  * connection from a handle that exists, and an edge carrying a handle the node
  * does not draw is invisible.
+ *
+ * The socket's name is the `NodeHandle` label, so both outputs are named the
+ * same way and revealed by the same hover rule.
  */
 export function StreamOutputHandle({ id, label, offsetY }: StreamOutputHandleProps) {
   return (
-    <div className="group absolute" style={{ top: "50%", right: 0, transform: `translateY(${offsetY}px)` }}>
-      <NodeHandle type="source" position="right" id={id} style={{ position: "relative" }} />
-      <span className="pointer-events-none absolute right-3 -top-1.5 whitespace-nowrap text-2xs font-semibold uppercase tracking-wide text-text-secondary opacity-0 transition-opacity group-hover:opacity-100 dark:text-text-secondary-dark">
-        {label}
-      </span>
+    <div className="absolute" style={{ top: "50%", right: 0, transform: `translateY(${offsetY}px)` }}>
+      <NodeHandle type="source" position="right" id={id} label={label} style={{ position: "relative" }} />
     </div>
   );
 }
@@ -23,6 +23,6 @@ export function StreamOutputHandle({ id, label, offsetY }: StreamOutputHandlePro
 /** A stream node's sockets: one input, then `ready` with `complete` just below it. */
 export const STREAM_NODE_HANDLES: Pick<BaseNodeProps, "handleLeft" | "handleRight" | "extraHandles"> = {
   handleLeft: { type: "target" },
-  handleRight: { type: "source", id: "ready", style: { top: "calc(50% - 10px)" } },
+  handleRight: { type: "source", id: "ready", label: "ready", style: { top: "calc(50% - 10px)" } },
   extraHandles: <StreamOutputHandle id="complete" label="complete" offsetY={10} />,
 };

@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { ThemePreference } from "./ThemePreference";
 
 export interface AppContextType {
-  /** The theme the stored preference currently resolves to. */
+  /** Whether the resolved theme is a dark-family one (`light` is the only light). */
   readonly darkMode: boolean;
   readonly themePreference: ThemePreference;
   readonly setThemePreference: (preference: ThemePreference) => void;

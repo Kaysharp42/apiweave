@@ -46,7 +46,7 @@ A Postman environment passed to `--env-file` becomes the collection's environmen
 
 ### Requests
 
-| Postman | APIWeave HTTP Request node |
+| Postman | APIWeave HTTP request node |
 |---|---|
 | Name | Node label. |
 | Method | Method. Methods other than GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS become GET, with a warning. |
@@ -74,8 +74,8 @@ Auth is resolved the way Postman resolves it: a request without its own auth, or
 
 | Postman auth | APIWeave auth |
 |---|---|
-| Bearer Token | Bearer. |
-| Basic Auth | Basic. The username is kept; the password is a secret. |
+| Bearer Token | Bearer token. |
+| Basic Auth | Basic auth. The username is kept; the password is a secret. |
 | API Key | API key, in the header or the query string. |
 | OAuth 2.0, Client Credentials | OAuth 2.0, client credentials: token URL, client ID, scope, audience and client authentication (header → Basic, body → Body). |
 | OAuth 2.0, Authorization Code (with or without PKCE) | OAuth 2.0, authorization code with PKCE. Sign in once with **Get token** on the node. |
@@ -107,7 +107,7 @@ Postman's `{{name}}` becomes one of APIWeave's placeholder namespaces:
 
 Names are normalized to letters, digits and underscores (`base-url` becomes `base_url`), with a warning.
 
-**Variables do not pass between workflows.** In Postman, a token a login request stores in the environment is visible to every later request in the run. In APIWeave, an extracted variable lives in the workflow that extracted it. A request in another workflow that reads a variable a script in a different folder sets reads the environment or secret of that name instead, and the import warns. Either keep the login and the requests that need it in one folder, or turn on **One workflow per request** and connect them with a [Call Workflow](../features/workflows-and-nodes.md) node.
+**Variables do not pass between workflows.** In Postman, a token a login request stores in the environment is visible to every later request in the run. In APIWeave, an extracted variable lives in the workflow that extracted it. A request in another workflow that reads a variable a script in a different folder sets reads the environment or secret of that name instead, and the import warns. Either keep the login and the requests that need it in one folder, or turn on **One workflow per request** and connect them with a [Call workflow](../features/workflows-and-nodes.md) node.
 
 ### Dynamic variables
 

@@ -47,19 +47,21 @@ describe("useHydration", () => {
   it("re-hydrates on content change but not on rev-only echoes", () => {
     const setNodes = vi.fn();
     const setEdges = vi.fn();
-    const { rerender } = renderHook(
+    const { rerender, result } = renderHook(
       ({ workflow }) => useHydration({ workflow, nodes: [], edges: [], setNodes, setEdges }),
       { initialProps: { workflow: makeWorkflow() } },
     );
 
     // initial hydration
     expect(setNodes).toHaveBeenCalledTimes(1);
+    expect(result.current.hydrationVersion).toBe(1);
 
     // save echo: only rev/updatedAt bumped, new object identity -> no re-hydrate
     rerender({
       workflow: makeWorkflow({ rev: 2, updatedAt: "2026-01-02T00:00:00.000Z" }),
     });
     expect(setNodes).toHaveBeenCalledTimes(1);
+    expect(result.current.hydrationVersion).toBe(1);
 
     // genuine content change -> re-hydrate
     rerender({
@@ -71,6 +73,9 @@ describe("useHydration", () => {
       }),
     });
     expect(setNodes).toHaveBeenCalledTimes(2);
+    // The canvas got a new graph; consumers reset their baseline on this, so
+    // the replacement is never read as an edit.
+    expect(result.current.hydrationVersion).toBe(2);
   });
 
   it("keeps the displayed run on nodes that survive a re-hydration", () => {
@@ -114,12 +119,90 @@ describe("useHydration", () => {
     expect(node?.data.executionTimestamp).toBe(1234);
   });
 
+  it("keeps the graph, edits included, when only metadata changes", () => {
+    const { state, setNodes } = makeNodesState([]);
+    const setEdges = vi.fn();
+    const { rerender, result } = renderHook(
+      ({ workflow }) => useHydration({ workflow, nodes: [], edges: [], setNodes, setEdges }),
+      { initialProps: { workflow: makeWorkflow() } },
+    );
+    expect(setNodes).toHaveBeenCalledTimes(1);
+
+    // What the canvas holds that the server does not: an unsaved node.
+    const unsaved = {
+      id: "draft-1",
+      type: "delay",
+      position: { x: 40, y: 40 },
+      data: { config: { duration: 10 } },
+    } as Node<WorkflowCanvasNodeData>;
+    state.nodes = [...state.nodes, unsaved];
+
+    // A rename from the sidebar — with the rest of the row's metadata — is not
+    // a graph change: the tab owns the name, so the canvas must be left alone.
+    rerender({
+      workflow: makeWorkflow({
+        rev: 2,
+        name: "Renamed",
+        tags: ["smoke"],
+        collectionId: "collection-1",
+        selectedEnvironmentId: "environment-1",
+        nodeTemplates: [{ label: "Create order", type: "http-request" }],
+      }),
+    });
+
+    expect(setNodes).toHaveBeenCalledTimes(1);
+    expect(setEdges).toHaveBeenCalledTimes(1);
+    expect(result.current.hydrationVersion).toBe(1);
+    expect(state.nodes).toContain(unsaved);
+  });
+
+  it("treats the same graph in a different key order as unchanged", () => {
+    const setNodes = vi.fn();
+    const setEdges = vi.fn();
+    const initial = makeWorkflow();
+    const { rerender } = renderHook(
+      ({ workflow }) => useHydration({ workflow, nodes: [], edges: [], setNodes, setEdges }),
+      { initialProps: { workflow: initial } },
+    );
+    expect(setNodes).toHaveBeenCalledTimes(1);
+
+    // The tab is opened with the raw IPC copy, then the canvas's own reload
+    // parses the same graph through `WorkflowSchema`, which writes its keys in
+    // schema order. Same content, different encoding — not a new graph.
+    rerender({
+      workflow: makeWorkflow({
+        rev: 2,
+        nodes: [
+          {
+            config: {},
+            position: { x: 0, y: 0 },
+            type: "http-request",
+            nodeId: "n1",
+          },
+        ],
+      }),
+    });
+
+    expect(setNodes).toHaveBeenCalledTimes(1);
+    expect(setEdges).toHaveBeenCalledTimes(1);
+  });
+
   it("does not re-hydrate from the echo of a save it made itself", () => {
     const setNodes = vi.fn();
     const setEdges = vi.fn();
     const saved = makeWorkflow({
       rev: 2,
       updatedAt: "2026-01-02T00:00:00.000Z",
+      // A real graph change, so only the claim below keeps it off the canvas.
+      nodes: [
+        {
+          nodeId: "n1",
+          type: "http-request",
+          label: "Saved",
+          position: { x: 5, y: 5 },
+          config: {},
+        },
+      ],
       variables: { actorId: "actor-1" },
     });
 
@@ -129,7 +212,7 @@ describe("useHydration", () => {
     );
     expect(setNodes).toHaveBeenCalledTimes(1);
 
-    // The canvas saved its own edit; the echo carries a real content change.
+    // The canvas saved its own edit; the echo carries a real graph change.
     act(() => result.current.noteSavedWorkflow(saved));
     rerender({ workflow: saved });
 

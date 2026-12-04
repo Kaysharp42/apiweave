@@ -1,159 +1,96 @@
-import { useEffect, useState } from "react";
-import { Cable, Settings, SlidersHorizontal } from "lucide-react";
 import { Input } from "../atoms/Input";
-import { TemplateInput } from "../molecules/TemplateAutocomplete";
-import { Toggle } from "../atoms/Toggle";
-import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
-import { KeyValueEditor } from "../molecules/KeyValueEditor";
-import { StreamFinishConditionsEditor } from "../molecules/StreamFinishConditionsEditor";
-import type { KeyValuePair, NodeModalSseConfig, SseConfigPanelProps } from "../../types";
+import {
+  commonStreamDefaults,
+  useStreamConfig,
+} from "../../hooks/useStreamConfig";
+import { IntegerField, StreamConfigTabs } from "./StreamPanelCards";
+import type { NodeModalSseConfig, SseConfigPanelProps } from "../../types";
 
-function createCardIcon(Icon: typeof Cable) {
-  return function CardIcon({ className }: { className?: string | undefined }) {
-    return <Icon className={className} />;
-  };
-}
-
-const CableCardIcon = createCardIcon(Cable);
-const SettingsCardIcon = createCardIcon(Settings);
-const SlidersCardIcon = createCardIcon(SlidersHorizontal);
-
-// fallow-ignore-next-line complexity -- each fallback is an independent persisted SSE setting; a generic defaults layer would hide the panel's complete configuration shape.
-function defaultConfig(config: Partial<NodeModalSseConfig>): NodeModalSseConfig {
+function defaultConfig(
+  config: Partial<NodeModalSseConfig>,
+): NodeModalSseConfig {
   return {
-    url: config.url ?? "",
-    queryParams: config.queryParams ?? [],
-    headers: config.headers ?? [],
-    ...(config.auth === undefined ? {} : { auth: config.auth }),
-    timeout: config.timeout ?? 30,
+    ...commonStreamDefaults(config),
     followRedirects: config.followRedirects ?? true,
-    sslVerify: config.sslVerify ?? true,
     ...(config.eventType === undefined ? {} : { eventType: config.eventType }),
     maxEvents: config.maxEvents ?? 1,
-    finishConditions: config.finishConditions ?? [],
-    continueOnFail: config.continueOnFail ?? false,
-    extractors: config.extractors ?? {},
   };
 }
 
-function positiveInteger(value: string, fallback: number): number {
-  const parsed = Number.parseInt(value, 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-function nonNegativeInteger(value: string, fallback: number): number {
-  const parsed = Number.parseInt(value, 10);
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
-}
-
-function numberInput(min: number, max: number, value: number, onChange: (value: string) => void) {
-  return <Input type="number" min={min} max={max} value={value} onChange={(event) => onChange(event.target.value)} className="max-w-40 font-mono" />;
-}
-
-function extractorPairs(extractors: Record<string, string>): KeyValuePair[] {
-  return Object.entries(extractors).map(([key, value]) => ({ key, value }));
-}
-
-function extractorsFromPairs(pairs: KeyValuePair[]): Record<string, string> {
-  return Object.fromEntries(
-    pairs
-      .filter((pair) => pair.active !== false && pair.key.trim() !== "")
-      .map((pair) => [pair.key.trim(), pair.value]),
-  );
-}
-
-export function SseConfigPanel({ initialConfig, workingDataRef, activeTab }: SseConfigPanelProps) {
-  const [config, setConfig] = useState<NodeModalSseConfig>(() => defaultConfig(initialConfig));
-  const [extractorRows, setExtractorRows] = useState<KeyValuePair[]>(() =>
-    extractorPairs(initialConfig.extractors ?? {}),
-  );
-
-  useEffect(() => {
-    setConfig(defaultConfig(initialConfig));
-    setExtractorRows(extractorPairs(initialConfig.extractors ?? {}));
-  }, [initialConfig]);
-
-  const updateConfig = (patch: Partial<NodeModalSseConfig>) => {
-    const nextConfig = { ...config, ...patch };
-    setConfig(nextConfig);
-    workingDataRef.current = { ...workingDataRef.current, config: nextConfig };
-  };
+export function SseConfigPanel({
+  initialConfig,
+  workingDataRef,
+  activeTab,
+}: SseConfigPanelProps) {
+  const stream = useStreamConfig(initialConfig, workingDataRef, defaultConfig);
+  const { config, replaceConfig, updateConfig } = stream;
 
   const updateEventType = (value: string) => {
     const nextConfig = { ...config };
     if (value) nextConfig.eventType = value;
     else delete nextConfig.eventType;
-    setConfig(nextConfig);
-    workingDataRef.current = { ...workingDataRef.current, config: nextConfig };
+    replaceConfig(nextConfig);
   };
 
-  if (activeTab === "endpoint") {
-    return (
-      <div className="space-y-4">
-        <Card title="Stream endpoint" icon={CableCardIcon}>
-          <div className="space-y-4">
-            <FormField label="SSE URL" hint="Uses GET with Accept: text/event-stream. Supports variables and secrets.">
-              <TemplateInput value={config.url} onValueChange={(url) => updateConfig({ url })} placeholder="{{env.BASE_URL}}/events" className="font-mono" />
-            </FormField>
-            <FormField label="Event type" hint="Optional exact filter for the SSE event field. Other events are ignored.">
-              <Input value={config.eventType ?? ""} onChange={(event) => updateEventType(event.target.value)} placeholder="order.updated" className="font-mono" />
-            </FormField>
-            <FormField label="Events to collect" hint="The connection closes as soon as this many matching events arrive.">
-              {numberInput(1, 100, config.maxEvents, (value) => updateConfig({ maxEvents: positiveInteger(value, config.maxEvents) }))}
-            </FormField>
-          </div>
-        </Card>
-        <Card title="Query parameters" icon={SlidersCardIcon}>
-          <KeyValueEditor pairs={config.queryParams} onChange={(queryParams) => updateConfig({ queryParams: queryParams as KeyValuePair[] })} keyPlaceholder="topic" valuePlaceholder="orders" />
-        </Card>
-      </div>
-    );
-  }
-
-  if (activeTab === "headers") {
-    return (
-      <Card title="Request headers" icon={SlidersCardIcon}>
-        <FormField label="Headers" hint="Use Authorization and {{secrets.NAME}} references for authenticated streams.">
-          <KeyValueEditor pairs={config.headers} onChange={(headers) => updateConfig({ headers: headers as KeyValuePair[] })} keyPlaceholder="Authorization" valuePlaceholder="Bearer {{secrets.API_TOKEN}}" />
-        </FormField>
-      </Card>
-    );
-  }
-
-  if (activeTab === "finish") {
-    return (
-      <Card title="Finish trigger" icon={SettingsCardIcon}>
-        <StreamFinishConditionsEditor
-          conditions={config.finishConditions}
-          onChange={(finishConditions) => updateConfig({ finishConditions })}
-          hint={<>The listener closes when every rule matches the same event. Use <code className="font-mono">data.status</code> for JSON event data, or <code className="font-mono">data</code>, <code className="font-mono">event</code>, and <code className="font-mono">id</code> for event fields.</>}
-        />
-      </Card>
-    );
-  }
+  const finishHint = (
+    <>
+      The listener closes when every rule matches the same event. Use{" "}
+      <code className="font-mono">data.status</code> for JSON event data, or{" "}
+      <code className="font-mono">data</code>,{" "}
+      <code className="font-mono">event</code>, and{" "}
+      <code className="font-mono">id</code> for event fields.
+    </>
+  );
 
   return (
-    <Card title="Stream limits" icon={SettingsCardIcon}>
-      <div className="space-y-4">
-        <FormField label="Timeout (seconds)" hint="Set to 0 to wait until a finish trigger matches. A finish rule is required when timeout is 0.">
-          {numberInput(0, 300, config.timeout, (value) => updateConfig({ timeout: nonNegativeInteger(value, config.timeout) }))}
-        </FormField>
-        <Toggle label="Follow redirects" checked={config.followRedirects} onChange={(event) => updateConfig({ followRedirects: event.target.checked })} />
-        <Toggle label="Verify TLS certificates" checked={config.sslVerify} onChange={(event) => updateConfig({ sslVerify: event.target.checked })} />
-        <Toggle label="Continue if stream test fails" checked={config.continueOnFail} onChange={(event) => updateConfig({ continueOnFail: event.target.checked })} />
-        <FormField label="Extract variables" hint="Map a variable name to a path such as response.body.events[0].data.">
-          <KeyValueEditor
-            pairs={extractorRows}
-            onChange={(pairs) => {
-              setExtractorRows(pairs);
-              updateConfig({ extractors: extractorsFromPairs(pairs) });
-            }}
-            keyPlaceholder="eventPayload"
-            valuePlaceholder="response.body.events[0].data"
+    <StreamConfigTabs
+      activeTab={activeTab}
+      stream={stream}
+      endpointFields={
+        <>
+          <FormField
+            label="Event type"
+            hint="Optional exact filter for the SSE event field. Other events are ignored."
+          >
+            <Input
+              value={config.eventType ?? ""}
+              onChange={(event) => updateEventType(event.target.value)}
+              placeholder="order.updated"
+              className="font-mono"
+            />
+          </FormField>
+          <IntegerField
+            label="Events to collect"
+            hint="The connection closes as soon as this many matching events arrive."
+            min={1}
+            max={100}
+            value={config.maxEvents}
+            onChange={(maxEvents) => updateConfig({ maxEvents })}
           />
-        </FormField>
-      </div>
-    </Card>
+        </>
+      }
+      switches={[
+        ["followRedirects", "Follow redirects"],
+        ["sslVerify", "Verify TLS certificates"],
+        ["continueOnFail", "Continue if stream test fails"],
+      ]}
+      copy={{
+        endpointTitle: "Stream endpoint",
+        urlLabel: "SSE URL",
+        urlHint:
+          "Uses GET with Accept: text/event-stream. Supports variables and secrets.",
+        urlPlaceholder: "{{env.BASE_URL}}/events",
+        headersTitle: "Request headers",
+        headersHint:
+          "Use Authorization and {{secrets.NAME}} references for authenticated streams.",
+        finishHint,
+        extractHint:
+          "Map a variable name to a path such as response.body.events[0].data.",
+        extractKeyPlaceholder: "eventPayload",
+        extractValuePlaceholder: "response.body.events[0].data",
+        behaviorTitle: "Stream behavior",
+      }}
+    />
   );
 }

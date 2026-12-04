@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { apiweave } from "../utils/apiweaveClient";
+import { moveWorkflowToProject as moveToProject } from "../utils/moveWorkflowToProject";
 import { getLogger } from "../utils/logger";
 import { noteLocalWorkflowRemoval } from "../utils/localWorkflowRemovals";
 import useTabStore from "../stores/TabStore";
@@ -115,16 +116,7 @@ export function useSidebarRowActions(
     }
     const { workflowId } = moveWorkflowToProject;
     try {
-      await apiweave.workflows.attachToCollection(
-        scope,
-        workflowId,
-        targetProjectId,
-      );
-      toast.success(
-        targetProjectId
-          ? "Workflow moved to project"
-          : "Workflow removed from its project",
-      );
+      await moveToProject(scope, workflowId, targetProjectId);
       await refreshAll(selectedNav);
     } catch (error) {
       reportFailure(

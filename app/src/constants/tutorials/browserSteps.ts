@@ -188,7 +188,7 @@ export const browserStepsChapter: TutorialChapter = {
           instruction:
             "Click Run. The first browser step launches the browser with a fresh, empty profile, every later step uses the same page, and the run closes the browser at the end, passed, failed or cancelled.",
           detail:
-            "A Call Workflow target's browser steps run on the caller's page, so a login sub-workflow leaves the caller signed in.",
+            "A Call workflow target's browser steps run on the caller's page, so a login sub-workflow leaves the caller signed in.",
         },
         {
           title: "Read a step's evidence",

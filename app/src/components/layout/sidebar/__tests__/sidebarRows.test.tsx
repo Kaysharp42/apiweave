@@ -56,7 +56,6 @@ const LOOSE_WORKFLOW: Workflow = {
 
 const LABELS: WorkflowRowLabels = {
   name: "Place order",
-  collection: "Checkout",
   environment: null,
 };
 
@@ -66,7 +65,6 @@ function renderProjectItem(workflows: Workflow[] = []): void {
       project={PROJECT}
       isExpanded
       workflows={workflows}
-      projects={[PROJECT]}
       environments={[]}
       selectedWorkflowId={null}
       onToggle={noop}
@@ -86,12 +84,11 @@ function renderProjectItem(workflows: Workflow[] = []): void {
   );
 }
 
-function renderWorkflowItem(): void {
+function renderWorkflowItem(isActive = false): void {
   render(
     <WorkflowItem
       workflow={WORKFLOW}
-      isActive={false}
-      collections={[PROJECT]}
+      isActive={isActive}
       environments={[]}
       onWorkflowClick={noop}
       onExportWorkflow={noop}
@@ -158,6 +155,73 @@ describe("sidebar row inline actions", () => {
   });
 });
 
+describe("sidebar selected row", () => {
+  it("wears the nav's current-location plate, not an accent wash", () => {
+    renderWorkflowItem(true);
+    const trigger = screen.getByRole("button", { name: /Place order/ });
+    const row = trigger.parentElement as HTMLElement;
+
+    expect(trigger).toHaveAttribute("aria-current", "page");
+    expect(row).toHaveClass("bg-surface-raised");
+    expect(row).toHaveClass("shadow-lit");
+    expect(row).not.toHaveClass("bg-primary/10");
+    expect(row).not.toHaveClass("focus-within:bg-surface-hover");
+
+    // The accent marks only the leading icon; the name stays ink.
+    expect(trigger.querySelector("svg")).toHaveClass("text-primary");
+    expect(screen.getByText("Place order")).toHaveClass("text-text-primary");
+    expect(screen.getByText("Place order")).not.toHaveClass("text-primary");
+  });
+
+  it("keeps an unselected row quieter than the selected one", () => {
+    renderWorkflowItem();
+    const trigger = screen.getByRole("button", { name: /Place order/ });
+    const row = trigger.parentElement as HTMLElement;
+
+    expect(trigger).not.toHaveAttribute("aria-current");
+    expect(row).not.toHaveClass("bg-surface-raised");
+    expect(row).not.toHaveClass("shadow-lit");
+    // Hover is the nav's wash alone: a hairline frame would out-weigh the
+    // selected plate's lit edge.
+    expect(row).toHaveClass("hover:bg-surface-hover");
+    // Keyboard focus lights the row under the action strip it reveals, so the
+    // row and the strip never read as two different rows. Only
+    // `:focus-visible` lights it: a mouse click must leave the row plain once
+    // the pointer leaves.
+    expect(row).toHaveClass("has-[:focus-visible]:bg-surface-hover");
+    expect(row).not.toHaveClass("focus-within:bg-surface-hover");
+    expect(row).not.toHaveClass("hover:border-border");
+    // The ring belongs to the plate: a ring on the button would be covered by
+    // the action strip at the row's right end.
+    expect(row).toHaveClass("has-[>button:focus-visible]:outline-2");
+    expect(trigger).not.toHaveClass("focus-visible:outline-2");
+    expect(trigger).toHaveClass("focus-visible:outline-none");
+    expect(trigger.querySelector("svg")).toHaveClass("text-text-muted");
+  });
+
+  it("does not paint the project icon with the accent", () => {
+    renderProjectItem();
+    const trigger = screen.getByRole("button", { name: /Checkout/ });
+
+    expect(trigger.querySelector("svg")).toHaveClass("text-text-muted");
+    expect(trigger.querySelector("svg")).not.toHaveClass("text-primary");
+  });
+
+  it("gives the project row the same keyboard-only wash as a workflow", () => {
+    renderProjectItem();
+    const trigger = screen.getByRole("button", { name: /Checkout/ });
+    const row = trigger.parentElement as HTMLElement;
+
+    expect(row).toHaveClass("hover:bg-surface-hover");
+    expect(row).toHaveClass("has-[:focus-visible]:bg-surface-hover");
+    expect(row).not.toHaveClass("focus-within:bg-surface-hover");
+    // Same ring placement as a workflow row.
+    expect(row).toHaveClass("has-[>button:focus-visible]:outline-2");
+    expect(trigger).not.toHaveClass("focus-visible:outline-2");
+    expect(trigger).toHaveClass("focus-visible:outline-none");
+  });
+});
+
 describe("sidebar row keyboard menus", () => {
   it("opens a workflow's menu with Shift+F10", async () => {
     renderWorkflowItem();
@@ -195,9 +259,14 @@ describe("sidebar row menu highlight", () => {
 
     fireEvent.keyDown(trigger, { key: "ContextMenu" });
 
-    expect(trigger.parentElement).toHaveClass("bg-surface-overlay");
-    expect(trigger.parentElement).toHaveClass(
+    expect(trigger.parentElement).toHaveClass("bg-surface-hover");
+    expect(trigger.parentElement).not.toHaveClass(
       "dark:bg-surface-dark-overlay",
+    );
+    // The strip stays with the wash: the menu holds focus in its portal, which
+    // is outside the row, so hover/focus alone would hide it.
+    expect(trigger.parentElement?.querySelector("div.absolute")).toHaveClass(
+      "opacity-100",
     );
   });
 
@@ -207,9 +276,12 @@ describe("sidebar row menu highlight", () => {
 
     fireEvent.keyDown(trigger, { key: "ContextMenu" });
 
-    expect(trigger.parentElement).toHaveClass("bg-surface-overlay");
-    expect(trigger.parentElement).toHaveClass(
+    expect(trigger.parentElement).toHaveClass("bg-surface-hover");
+    expect(trigger.parentElement).not.toHaveClass(
       "dark:bg-surface-dark-overlay",
+    );
+    expect(trigger.parentElement?.querySelector("div.absolute")).toHaveClass(
+      "opacity-100",
     );
   });
 });
@@ -282,14 +354,6 @@ describe("project item empty state", () => {
 describe("WorkflowItemBadges", () => {
   beforeEach(() => {
     localStorage.clear();
-  });
-
-  it("renders project metadata in a neutral badge", () => {
-    render(<WorkflowItemBadges nodeCount={3} labels={LABELS} />);
-
-    const projectBadge = screen.getByTitle("Checkout");
-    expect(projectBadge).toHaveClass("text-text-secondary");
-    expect(projectBadge).not.toHaveClass("text-status-info");
   });
 
   it("keeps the metadata on one non-wrapping line", () => {

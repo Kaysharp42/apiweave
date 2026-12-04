@@ -94,6 +94,22 @@ describe("UpdateBanner", () => {
     });
   });
 
+  it("wears a neutral raised strip, not an accent wash", async () => {
+    installBridge(available);
+    renderBanner();
+
+    const banner = await screen.findByRole("status");
+    expect(banner).toHaveClass("bg-surface-raised");
+    expect(banner).toHaveClass("border-border");
+    expect(banner).not.toHaveClass("bg-primary/10");
+    expect(banner).not.toHaveClass("border-primary/30");
+
+    // The accent belongs to the one primary button; the leading glyph is neutral.
+    const glyph = banner.querySelector("svg");
+    expect(glyph).toHaveClass("text-text-secondary");
+    expect(glyph).not.toHaveClass("text-primary");
+  });
+
   it("does not interrupt while the download is still running", async () => {
     installBridge({
       ...baseStatus,

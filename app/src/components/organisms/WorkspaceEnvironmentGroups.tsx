@@ -48,18 +48,12 @@ export function WorkspaceEnvironmentGroups({
         return {
           workspaceId: group.workspaceId,
           name: group.name,
-          summaryEnd: `${group.environments.length} env${
+          summaryEnd: `${group.environments.length} environment${
             group.environments.length === 1 ? "" : "s"
           }`,
           content: (
             <ScopedEnvironmentList
               environments={group.environments}
-              scopeType="workspace"
-              title={
-                isActive
-                  ? "Editable here"
-                  : `In ${group.name} — copy or move only`
-              }
               readOnly={!isActive}
               onSelect={(env) => onSelect(env, group.workspaceId)}
               {...(isActive ? { onCreate } : {})}

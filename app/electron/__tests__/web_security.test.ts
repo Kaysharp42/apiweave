@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import type { Session } from "electron"
+import { THEME_IDS } from "@shared/constants/themeIds"
 import { CONTENT_SECURITY_POLICY, isAppUrl, isPermissionGranted, restrictPermissions } from "../web_security"
 
 describe("isAppUrl", () => {
@@ -69,5 +73,36 @@ describe("CONTENT_SECURITY_POLICY", () => {
     expect(CONTENT_SECURITY_POLICY).not.toContain("fonts.googleapis.com")
     expect(CONTENT_SECURITY_POLICY).not.toContain("fonts.gstatic.com")
     expect(CONTENT_SECURITY_POLICY).toContain("font-src 'self' app: data:")
+  })
+
+  // The pre-paint theme bootstrap in index.html has to run before the first
+  // frame, so it is inline; an inline script is only allowed by its exact
+  // sha256, and the renderer would silently lose the no-flash paint if the
+  // hash and the script drifted apart. Recompute both here.
+  it("allows exactly the pre-paint theme script by hash, never 'unsafe-inline'", () => {
+    const html = readFileSync(join("index.html"), "utf-8")
+    const inline = html.match(/<script>([\s\S]*?)<\/script>/)?.[1]
+    expect(inline, "index.html has one inline classic script").toBeDefined()
+    const hash = createHash("sha256").update(inline ?? "", "utf8").digest("base64")
+    expect(CONTENT_SECURITY_POLICY).toContain(`'sha256-${hash}'`)
+    const scriptSrc = CONTENT_SECURITY_POLICY.split(";")
+      .map((directive) => directive.trim())
+      .find((directive) => directive.startsWith("script-src "))
+    expect(scriptSrc).toBeDefined()
+    expect(scriptSrc).not.toContain("'unsafe-inline'")
+  })
+
+  // The script repeats the preference whitelist and storage key because it runs
+  // before any module. A theme added to the type and the picker but not to the
+  // script would only be honoured after React mounts — i.e. with a flash, which
+  // is the one thing the script exists to prevent.
+  it("keeps the script's whitelist and storage key in step with the app", () => {
+    const html = readFileSync(join("index.html"), "utf-8")
+    const inline = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? ""
+    for (const id of ["system", ...THEME_IDS]) {
+      expect(inline, `the pre-paint script must know ${id}`).toContain(`"${id}"`)
+    }
+    expect(inline).toContain("apiweave:v1:themePreference")
+    expect(inline).toContain("themePreference")
   })
 })

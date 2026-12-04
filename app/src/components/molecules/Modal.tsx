@@ -1,8 +1,64 @@
-import { Fragment } from "react";
+import { Fragment, useRef } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { X } from "lucide-react";
 import { Backdrop } from "../atoms/Backdrop";
+import { useFocusOnOpen } from "../../hooks/useFocusOnOpen";
+import { useModalFocusRestore } from "../../hooks/useModalFocusRestore";
 import type { ModalInternalProps } from "../../types";
+import { IconButton } from "../atoms/IconButton";
+
+const SIZE_CLASSES: Record<string, string> = {
+  sm: "max-w-md",
+  md: "max-w-2xl",
+  lg: "max-w-4xl",
+  xl: "max-w-6xl",
+  fullscreen: "max-w-[95vw] max-h-[95vh]",
+};
+
+function panelClassName(
+  size: NonNullable<ModalInternalProps["size"]>,
+  className: string,
+): string {
+  return [
+    // Focused by code only (see `useFocusOnOpen`); a container, not
+    // a control, so it draws no ring.
+    "w-full rounded-(--aw-radius-xl) bg-surface-float shadow-float focus:outline-none",
+    "transition duration-chrome-normal ease-chrome motion-reduce:transition-none",
+    "data-closed:scale-99 data-closed:opacity-0 data-enter:data-closed:translate-y-1.5 data-leave:duration-chrome-fast",
+    "flex flex-col",
+    size === "fullscreen" ? "h-[90vh]" : "max-h-[90vh]",
+    SIZE_CLASSES[size] ?? SIZE_CLASSES.md,
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
+/** The titled bar across the top of a modal, with the optional close button. */
+function ModalHeader({
+  title,
+  headerExtra,
+  showClose,
+  onClose,
+}: Pick<ModalInternalProps, "title" | "headerExtra" | "onClose"> & {
+  showClose: boolean;
+}) {
+  return (
+    <div className="flex min-h-13 shrink-0 items-center justify-between gap-3 border-b border-border px-5 py-2.5">
+      <Dialog.Title className="truncate text-heading font-semibold text-text-primary">
+        {title}
+      </Dialog.Title>
+      <div className="flex items-center gap-2 shrink-0">
+        {headerExtra}
+        {showClose && (
+          <IconButton onClick={onClose} aria-label="Close">
+            <X className="h-4 w-4" aria-hidden="true" />
+          </IconButton>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export function Modal({
   isOpen,
@@ -17,15 +73,19 @@ export function Modal({
   scrollable = true,
   initialFocus,
 }: ModalInternalProps) {
-  const sizeClasses: Record<string, string> = {
-    sm: "max-w-md",
-    md: "max-w-2xl",
-    lg: "max-w-4xl",
-    xl: "max-w-6xl",
-    fullscreen: "max-w-[95vw] max-h-[95vh]",
-  };
+  // The dialog with no `initialFocus` still needs somewhere to land after a
+  // reopen mid-close; its own panel takes focus.
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
-  const panelSize = sizeClasses[size] ?? sizeClasses.md;
+  /**
+   * Headless UI's own `initialFocus` runs again whenever the dialog becomes
+   * the top layer (a nested dialog closing does exactly that), which is how a
+   * nested fullscreen viewer sent focus to the editor's "Node name" field.
+   * Focusing it ourselves, once per open, keeps the first focus and leaves the
+   * later top-layer change to the restore below.
+   */
+  useFocusOnOpen(isOpen, initialFocus, panelRef);
+  useModalFocusRestore(isOpen);
 
   return (
     <Transition appear show={isOpen} as={Fragment}>
@@ -33,68 +93,39 @@ export function Modal({
         as="div"
         className="relative z-50"
         onClose={onClose}
-        {...(initialFocus && { initialFocus })}
       >
         <Backdrop />
 
         <div className="fixed inset-0 flex items-center justify-center p-4">
-          <Transition.Child
-            as={Fragment}
-            enter="ease-out duration-200 motion-reduce:transition-none"
-            enterFrom="opacity-0 scale-95"
-            enterTo="opacity-100 scale-100"
-            leave="ease-in duration-150 motion-reduce:transition-none"
-            leaveFrom="opacity-100 scale-100"
-            leaveTo="opacity-0 scale-95"
+          <Dialog.Panel
+            ref={panelRef}
+            tabIndex={-1}
+            transition
+            className={panelClassName(size, className)}
           >
-            <Dialog.Panel
-              className={[
-                "w-full rounded-xs bg-surface-raised dark:bg-surface-dark-raised",
-                "border border-border shadow-modal dark:border-border-dark",
-                "flex flex-col",
-                size === "fullscreen" ? "h-[90vh]" : "max-h-[90vh]",
-                panelSize,
-                className,
-              ]
+            {title && (
+              <ModalHeader
+                title={title}
+                headerExtra={headerExtra}
+                showClose={showClose}
+                onClose={onClose}
+              />
+            )}
+
+            <div
+              className={["flex-1 min-h-0", scrollable && "overflow-y-auto"]
                 .filter(Boolean)
                 .join(" ")}
             >
-              {title && (
-                <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-3 dark:border-border-dark">
-                  <Dialog.Title className="truncate text-sm font-semibold text-text-primary dark:text-text-primary-dark">
-                    {title}
-                  </Dialog.Title>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {headerExtra}
-                    {showClose && (
-                      <button
-                        type="button"
-                        onClick={onClose}
-                        className="cursor-pointer rounded-xs border border-transparent p-1 text-text-secondary transition-colors hover:border-border hover:bg-surface-overlay hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:text-text-secondary-dark dark:hover:border-border-dark dark:hover:bg-surface-dark-overlay dark:hover:text-text-primary-dark"
-                        aria-label="Close"
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
+              {children}
+            </div>
 
-              <div
-                className={["flex-1 min-h-0", scrollable && "overflow-y-auto"]
-                  .filter(Boolean)
-                  .join(" ")}
-              >
-                {children}
+            {footer && (
+              <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3">
+                {typeof footer === "function" ? footer() : footer}
               </div>
-
-              {footer && (
-                <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-5 py-3 dark:border-border-dark">
-                  {typeof footer === "function" ? footer() : footer}
-                </div>
-              )}
-            </Dialog.Panel>
-          </Transition.Child>
+            )}
+          </Dialog.Panel>
         </div>
       </Dialog>
     </Transition>

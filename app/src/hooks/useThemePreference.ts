@@ -1,14 +1,12 @@
 import { useCallback, useState } from "react";
+import type { ThemeId } from "@shared/types/ThemeId";
 import type { ThemePreference, UseThemePreferenceResult } from "../types";
+import { isThemePreference } from "../constants/interfaceThemes";
 import { getStoredValue, setStoredValue } from "../utils/storedValue";
 import { useMediaQuery } from "./useMediaQuery";
 
 const THEME_PREFERENCE_KEY = "themePreference";
 const DARK_SCHEME_QUERY = "(prefers-color-scheme: dark)";
-
-function isThemePreference(value: string | null): value is ThemePreference {
-  return value === "system" || value === "light" || value === "dark";
-}
 
 function readThemePreference(): ThemePreference {
   try {
@@ -19,13 +17,27 @@ function readThemePreference(): ThemePreference {
   }
 }
 
-/** The one rule that turns a preference and the OS setting into a theme. */
+/**
+ * The one rule that turns a preference and the OS setting into a theme.
+ *
+ * Only `system` asks the OS; `light` is the only light theme, so every other
+ * preference resolves dark — that is what keeps `.dark` on for the five
+ * interface themes (invariant 12). The rules are mirrored in the pre-paint
+ * script in `index.html`, which has to run before this module loads.
+ */
+export function resolveTheme(
+  preference: ThemePreference,
+  prefersDark: boolean,
+): ThemeId {
+  if (preference === "system") return prefersDark ? "dark" : "light";
+  return preference;
+}
+
 export function resolveDarkMode(
   preference: ThemePreference,
   prefersDark: boolean,
 ): boolean {
-  if (preference === "system") return prefersDark;
-  return preference === "dark";
+  return resolveTheme(preference, prefersDark) !== "light";
 }
 
 /**
@@ -34,7 +46,7 @@ export function resolveDarkMode(
  * `system` is the stored value and the default, so a fresh install follows the
  * desktop. The `matchMedia` listener stays attached for every preference
  * because switching back to `system` must take effect without a remount; the
- * resolved `darkMode` only reads it while the preference is `system`.
+ * resolved theme only reads it while the preference is `system`.
  */
 export function useThemePreference(): UseThemePreferenceResult {
   const [themePreference, setPreference] =
@@ -51,9 +63,12 @@ export function useThemePreference(): UseThemePreferenceResult {
     }
   }, []);
 
+  const theme = resolveTheme(themePreference, prefersDark);
+
   return {
     themePreference,
     setThemePreference,
-    darkMode: resolveDarkMode(themePreference, prefersDark),
+    theme,
+    darkMode: theme !== "light",
   };
 }

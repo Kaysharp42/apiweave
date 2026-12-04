@@ -43,12 +43,12 @@ async function openPalette() {
 }
 
 /**
- * Scoped to the "Saved Presets" collapse — the built-in palette already has a
- * "POST Request" item and a "Delay" item, so an unscoped getByText would match
+ * Scoped to the "Saved presets" collapse — the built-in palette already has a
+ * "POST request" item and a "Delay" item, so an unscoped getByText would match
  * those instead of the preset under test.
  */
 function savedPresetsSection(): HTMLElement {
-  const section = screen.getByText("Saved Presets").closest(".collapse");
+  const section = screen.getByText("Saved presets").closest(".collapse");
   if (!(section instanceof HTMLElement)) {
     throw new Error("Saved Presets section not rendered");
   }
@@ -78,7 +78,7 @@ describe("AddNodesPanel — canvas actions", () => {
     fireEvent.focus(screen.getByLabelText("Show panel"));
 
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "Show Side Panel (Variables, Functions, Settings)",
+      "Show side panel (Variables, Functions, Runs)",
     );
   });
 });
@@ -106,7 +106,7 @@ describe("AddNodesPanel — saved presets section", () => {
     renderPanel("");
     await openPalette();
     expect(mockList).not.toHaveBeenCalled();
-    expect(screen.queryByText("Saved Presets")).not.toBeInTheDocument();
+    expect(screen.queryByText("Saved presets")).not.toBeInTheDocument();
   });
 
   it("renders a saved preset with its node-type label and method badge", async () => {
@@ -117,7 +117,7 @@ describe("AddNodesPanel — saved presets section", () => {
 
     const section = within(savedPresetsSection());
     expect(section.getByText("Standard auth headers")).toBeInTheDocument();
-    expect(section.getByText("HTTP Request")).toBeInTheDocument();
+    expect(section.getByText("HTTP request")).toBeInTheDocument();
     expect(section.getByText("POST")).toBeInTheDocument();
   });
 
@@ -204,7 +204,7 @@ describe("AddNodesPanel — saved presets section", () => {
     renderPanel();
     await openPalette();
 
-    expect(screen.getByText("GET Request")).toBeInTheDocument();
+    expect(screen.getByText("GET request")).toBeInTheDocument();
     expect(
       screen.queryByLabelText(/^Delete preset/),
     ).not.toBeInTheDocument();
@@ -231,7 +231,7 @@ describe("AddNodesPanel — streaming node", () => {
     await openPalette();
 
     expect(screen.getByText("Streaming")).toBeInTheDocument();
-    expect(screen.getByText("SSE Stream")).toBeInTheDocument();
+    expect(screen.getByText("SSE stream")).toBeInTheDocument();
     expect(screen.getByText("Listen for events, then trigger and assert")).toBeInTheDocument();
   });
 });

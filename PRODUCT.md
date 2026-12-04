@@ -16,11 +16,12 @@ Git sync is built in — see the [guide](docs/guides/git-workflows.md).
 
 ## Brand Personality
 
-Precise, minimal, professional. A developer tool that earns trust through clarity, not decoration.
+Precise, quiet, well-made. A developer tool that feels like a good instrument: dark by default, lit from within, one luminous accent, nothing decorative. It earns trust through clarity and craft, not ornament.
 
 - **Voice**: Direct, technical, no fluff. Instructions are commands, not suggestions.
 - **Tone**: Neutral and confident. Never chatty, never opaque.
 - **Emotional goal**: The user feels in control. The tool stays out of the way and shows exactly what's happening.
+- **Look**: See [DESIGN.md](DESIGN.md) — near-black surfaces with a faint cool cast, lit panel edges, a green accent (burnt orange in the light theme), DM Sans, small precise type.
 
 ## Anti-references
 
@@ -37,7 +38,7 @@ The existing DESIGN_SYSTEM.md (app/DESIGN_SYSTEM.md) defines 10 explicit forbidd
 9. No arbitrary magic numbers — spacing/sizing/colors use design tokens
 10. No inline font-family declarations — use Tailwind classes
 
-Additionally: no gradient text, no glassmorphism as default, no SaaS hero-metric templates, no side-stripe borders, and no identical card grids.
+Additionally: no gradient text, no glassmorphism or backdrop blur, no SaaS hero-metric templates, no side-stripe borders, no identical card grids, no uppercase eyebrow labels, and no accent colour on the canvas (green there means "passed" only).
 
 ## Design Principles
 

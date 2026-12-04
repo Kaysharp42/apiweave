@@ -11,9 +11,9 @@ export interface NodeModalProps {
   onSaveWorkflow: () => void;
   /** Previous/Next. The draft is applied before `onStep` moves the editor. */
   steps: NodeEditorSteps;
-  /** Workspace scope for the Call Workflow target picker. */
+  /** Workspace scope for the Call workflow target picker. */
   workspaceId: string;
-  /** Excluded from the Call Workflow target picker — a workflow can't call itself. */
+  /** Excluded from the Call workflow target picker — a workflow can't call itself. */
   currentWorkflowId: string;
   /** Another node's result from the last run: what an Assertion node's rules inspected. */
   getNodeOutput: (nodeId: string) => unknown;

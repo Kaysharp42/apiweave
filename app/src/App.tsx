@@ -1,18 +1,16 @@
 import {
   lazy,
-  Suspense,
   useState,
   useEffect,
   useLayoutEffect,
-  useContext,
   useMemo,
 } from "react";
 import { HashRouter, Routes, Route, Navigate, Outlet } from "react-router";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { Spinner } from "./components/atoms/Spinner";
 import { PaletteProvider } from "./contexts/PaletteContext";
 import { WorkspaceProvider } from "./contexts/WorkspaceContext";
 import { Toast } from "./components/atoms/Toast";
+import { Spinner } from "./components/atoms/Spinner";
 import MainLayout from "./components/layout/MainLayout";
 import useNavigationStore from "./stores/NavigationStore";
 import useWindowChromeStore from "./stores/WindowChromeStore";
@@ -25,12 +23,14 @@ import { useWindowTitle } from "./hooks/useWindowTitle";
 import { apiweave, desktop } from "./utils/apiweaveClient";
 import { getLastWorkspaceSlug } from "./utils/workspacePreference";
 import type { Workspace } from "./types/Workspace";
-import { CanvasSurfaceContext } from "./contexts/CanvasSurfaceContext";
+import useCanvasSurfaceStore from "./stores/CanvasSurfaceStore";
 import { AppContext } from "./contexts/AppContext";
 import type { WorkspacePageRouteProps } from "./types/WorkspacePageRouteProps";
 import { useThemePreference } from "./hooks/useThemePreference";
+import { interfaceThemeFor } from "./constants/interfaceThemes";
 import { getStoredValue, setStoredValue } from "./utils/storedValue";
 import { lazyNamed } from "./utils/lazyNamed";
+import { PageRouteFrame } from "./components/layout/PageRouteFrame";
 
 // The settings and tutorial screens are their own chunks: the canvas is the
 // app's steady state, and a session that never opens Settings should not parse
@@ -127,10 +127,10 @@ function DefaultWorkspaceRedirect() {
     return (
       <div className="min-h-screen flex items-center justify-center bg-(--aw-surface) p-6">
         <div className="max-w-md text-center">
-          <h1 className="text-xl font-semibold text-text-primary dark:text-text-primary-dark">
+          <h1 className="text-title font-semibold text-text-primary">
             Failed to load workspace
           </h1>
-          <p className="mt-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="mt-2 text-body text-text-secondary">
             {error}
           </p>
         </div>
@@ -144,7 +144,7 @@ function DefaultWorkspaceRedirect() {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-(--aw-surface)">
-      <div className="w-8 h-8 border-4 border-(--aw-primary) border-t-transparent rounded-full animate-spin motion-reduce:animate-none" />
+      <Spinner size="lg" />
     </div>
   );
 }
@@ -192,7 +192,7 @@ function AppShellRoutes() {
   useWindowTitle();
 
   return (
-    <div className="relative flex h-screen flex-col bg-surface font-sans text-text-primary dark:bg-surface-dark dark:text-text-primary-dark">
+    <div className="relative flex h-screen flex-col bg-surface font-sans text-text-primary">
       <MainLayout>
         <Outlet />
       </MainLayout>
@@ -230,14 +230,15 @@ const CanvasRoute = () => null;
  *   paints this surface, with no frame showing both.
  *
  * The surface is absolute and opaque so the canvas keeps its own box underneath
- * and never sees a resize — see the note on `content` in `MainLayout`.
+ * and never sees a resize — see the note on `content` in `MainLayout` and on
+ * `PageRouteFrame`, which also mounts the ASCII field for page routes only.
  */
 function WorkspacePageRoute({
   children,
   navState = "settings",
 }: WorkspacePageRouteProps) {
   const setNavState = useNavigationStore((state) => state.setNavState);
-  const { setCovered } = useContext(CanvasSurfaceContext);
+  const setCovered = useCanvasSurfaceStore((state) => state.setCovered);
 
   useEffect(() => {
     setNavState(navState);
@@ -249,17 +250,7 @@ function WorkspacePageRoute({
   }, [setCovered]);
 
   return (
-    <div className="absolute inset-0 z-10 overflow-hidden bg-surface dark:bg-surface-dark">
-      <Suspense
-        fallback={
-          <div className="flex h-full items-center justify-center">
-            <Spinner size="lg" />
-          </div>
-        }
-      >
-        {children}
-      </Suspense>
-    </div>
+    <PageRouteFrame>{children}</PageRouteFrame>
   );
 }
 
@@ -268,7 +259,7 @@ function WorkspacePageRoute({
 // ---------------------------------------------------------------------------
 
 function App() {
-  const { darkMode, themePreference, setThemePreference } =
+  const { darkMode, theme, themePreference, setThemePreference } =
     useThemePreference();
 
   const [autoSaveEnabled, setAutoSaveEnabled] = useState(() => {
@@ -281,35 +272,43 @@ function App() {
     }
   });
 
+  // The theme is painted before first paint by the inline script in
+  // `index.html`; this keeps it current after a switch (and after the OS
+  // flips under `system`). `.dark` stays on for every theme except light, and
+  // `data-interface-theme` names the five themes layered over the dark block.
   useEffect(() => {
     try {
-      if (darkMode) {
-        document.documentElement.classList.add("dark");
-        document.documentElement.setAttribute("data-theme", "apiweave-dark");
+      const root = document.documentElement;
+      root.classList.toggle("dark", darkMode);
+      root.setAttribute("data-theme", darkMode ? "apiweave-dark" : "apiweave");
+      const interfaceTheme = interfaceThemeFor(theme);
+      if (interfaceTheme === null) {
+        root.removeAttribute("data-interface-theme");
       } else {
-        document.documentElement.classList.remove("dark");
-        document.documentElement.setAttribute("data-theme", "apiweave");
+        root.setAttribute("data-interface-theme", interfaceTheme);
       }
     } catch {
       // ignore
     }
-  }, [darkMode]);
+  }, [darkMode, theme]);
 
   // The window background and native window-control overlay are painted by
   // main, which cannot read the theme preference or see a dialog's backdrop;
   // tell it, so a theme flip repaints them with the page rather than at the
-  // next launch, and a dialog dims the controls with everything else.
-  // `darkMode` is the resolved theme, so this also fires when the OS setting
-  // flips under a `system` preference.
+  // next launch, and a dialog dims the controls with everything else. `theme`
+  // is resolved, so this also fires when the OS setting flips under `system`.
+  // The preference is what main remembers for the next window: it fires on its
+  // own too, because switching between `system` and the theme the OS already
+  // resolves to changes what the next launch must do without changing `theme`.
   const windowDimmed = useWindowChromeStore((s) => s.backdrops > 0);
   useEffect(() => {
     void desktop
-      .applyChrome({ dark: darkMode, dimmed: windowDimmed })
+      .applyChrome({ theme, dimmed: windowDimmed, preference: themePreference })
       .catch(() => undefined);
-  }, [darkMode, windowDimmed]);
+  }, [theme, windowDimmed, themePreference]);
 
-  // Traffic lights sit inside the top-left of the header on macOS; the stylesheet
-  // pads the chrome clear of them. Set once — the platform cannot change while
+  // Traffic lights sit over the top-left of the window on macOS; the stylesheet
+  // keeps the shell's chrome clear of them. Set once — the platform cannot change while
   // the window is open.
   useEffect(() => {
     const platform = desktop.platform();

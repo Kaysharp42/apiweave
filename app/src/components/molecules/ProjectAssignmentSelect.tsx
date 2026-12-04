@@ -15,7 +15,7 @@ export function ProjectAssignmentSelect({
 }: ProjectAssignmentSelectProps) {
   if (isLoading) {
     return (
-      <div className="flex items-center gap-2 py-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+      <div className="flex items-center gap-2 py-2 text-xs text-text-secondary">
         <Spinner size="xs" /> Loading projects…
       </div>
     );

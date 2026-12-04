@@ -91,7 +91,7 @@ The AppImage needs FUSE 2 (`sudo pacman -S fuse2` on Arch), or run it with `--ap
 
 To connect your agents, you turn on one setting and click **Connect**. You edit no config files.
 
-1. Open APIWeave and go to **Settings → MCP Server**.
+1. Open APIWeave and go to **Settings → MCP server**.
 2. Turn on **Enable local MCP server**.
 3. Under **Connect your agents**, click **Connect all**, or **Connect** next to each client you use.
 4. Restart the agent.
@@ -112,7 +112,7 @@ How the connection behaves:
 - **It needs Node.js 20 or newer** on your machine, because the launcher runs with your own `node`. The settings page tells you if it is missing.
 - **The status of each client is shown**: Connected, Old entry (click **Replace**), Not connected, or Not found.
 
-**Using another MCP client** (Gemini CLI, Copilot CLI, Windsurf, …)? Point it at the launcher. Copy the exact path from **Settings → MCP Server**:
+**Using another MCP client** (Gemini CLI, Copilot CLI, Windsurf, …)? Point it at the launcher. Copy the exact path from **Settings → MCP server**:
 
 ```json
 {
@@ -202,7 +202,7 @@ The full tool inventory, the guides served to agents and the security model are 
 - **[Variables and Extractors](docs/features/variables-and-extractors.md)**: chain requests with `{{variables.x}}`, `{{env.x}}`, `{{prev.x}}`, `{{secrets.x}}` and [dynamic functions](docs/reference/dynamic-functions.md). Paths take dot notation, RFC 9535 JSONPath (`$..id`) or XPath (`xpath:`).
 - **Snapshot and contract checks**: a [`matchesSnapshot`](docs/features/workflows-and-nodes.md#snapshots) rule records a baseline and fails when the response changes, with `ignorePaths` for timestamps and ids. OpenAPI-imported requests are [checked against their response schemas](docs/features/workflows-and-nodes.md#response-schemas) (`off`, `warn` or `fail`).
 - **[Scripting](docs/features/scripting.md)**: sandboxed pre-request and post-response JavaScript.
-- **[Data-Driven Runs](docs/features/data-driven-runs.md)**: run a workflow once per row of a CSV or JSON file, or call a workflow once per item of a list with **For each** on a Call Workflow node.
+- **[Data-Driven Runs](docs/features/data-driven-runs.md)**: run a workflow once per row of a CSV or JSON file, or call a workflow once per item of a list with **For each** on a Call workflow node.
 - **[Load Runs](docs/features/load-runs.md)**: run one workflow many times at once, with per-step latency percentiles, error rate and throughput, and thresholds such as `p95<500` that fail the build.
 - **[Visualization and Debugging](docs/features/visualization-and-debugging.md)**: run timeline, variable provenance and camera-follow during runs, plus rerun from any node.
 - **[Projects](docs/features/projects.md)**: ordered suites of workflows, with `.aweproject` export and import.

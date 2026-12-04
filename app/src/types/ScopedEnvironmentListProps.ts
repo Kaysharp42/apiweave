@@ -1,18 +1,11 @@
-import type {
-  ScopedEnvironment,
-  EnvironmentScopeType,
-} from "./ScopedEnvironment";
+import type { ScopedEnvironment } from "./ScopedEnvironment";
 
 export interface ScopedEnvironmentListProps {
-  /** Environments to display, already filtered by scope. */
+  /** Environments to display — one workspace's group, already fetched. */
   environments: ScopedEnvironment[];
-  /** The scope type for this section. */
-  scopeType: EnvironmentScopeType;
-  /** Section title override. */
-  title?: string;
   /** Called when the user selects an environment. */
   onSelect: (env: ScopedEnvironment) => void;
-  /** Called when the user wants to create a new environment. */
+  /** Fills the active workspace's empty state with "New environment". */
   onCreate?: () => void;
   /** Called when the user wants to edit an environment. */
   onEdit: (env: ScopedEnvironment) => void;
@@ -30,5 +23,4 @@ export interface ScopedEnvironmentListProps {
   readOnly?: boolean;
   /** The currently selected environment ID. */
   selectedId?: string | undefined;
-  className?: string;
 }

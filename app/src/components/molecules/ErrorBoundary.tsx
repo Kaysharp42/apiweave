@@ -69,7 +69,7 @@ export class ErrorBoundary extends React.Component<
                 Try again
               </Button>
               <Button
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 onClick={() => void this.reload()}
               >

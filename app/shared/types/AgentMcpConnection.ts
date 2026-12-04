@@ -1,6 +1,6 @@
 import type { AgentMcpConnectionState } from "./AgentMcpConnectionState"
 
-/** One MCP client in Settings → MCP Server → Connect your agents. */
+/** One MCP client in Settings → MCP server → Connect your agents. */
 export interface AgentMcpConnection {
   /** Stable connector id, e.g. `opencode`. */
   readonly clientId: string
