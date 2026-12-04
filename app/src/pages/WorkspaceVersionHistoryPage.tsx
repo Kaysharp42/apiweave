@@ -7,6 +7,22 @@ import { VersionHistoryPanel } from "../components/organisms/VersionHistoryPanel
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { routeRepositoryDraft } from "../types";
 
+function HistoryTitle({
+  workspaceName,
+}: {
+  workspaceName: string | undefined;
+}) {
+  return (
+    <PageTitle
+      icon={
+        <GitBranch className="h-5 w-5 text-text-secondary" aria-hidden="true" />
+      }
+      title="Version history (git)"
+      subtitle={workspaceName ?? "This workspace's history in git"}
+    />
+  );
+}
+
 /** Workspace settings > Version history: the workspace's git history. */
 export function WorkspaceVersionHistoryPage() {
   const { currentWorkspace, isLoading } = useWorkspace();
@@ -15,16 +31,7 @@ export function WorkspaceVersionHistoryPage() {
 
   return (
     <PageColumn size="narrow">
-      <PageTitle
-        icon={
-          <GitBranch
-            className="h-5 w-5 text-text-secondary"
-            aria-hidden="true"
-          />
-        }
-        title="Version history (git)"
-        subtitle={currentWorkspace?.name ?? "This workspace's history in git"}
-      />
+      <HistoryTitle workspaceName={currentWorkspace?.name} />
       {isLoading || currentWorkspace === null ? (
         <Spinner size="lg" />
       ) : (

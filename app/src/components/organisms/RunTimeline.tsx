@@ -16,10 +16,12 @@ import { KeyValueList } from "../molecules/KeyValueList";
 import { Notice } from "../molecules/Notice";
 import { SecretResolutionIndicator } from "../molecules/SecretResolutionIndicator";
 import { StatusBadge } from "../molecules/StatusBadge";
+import type { Run } from "@shared/types/Run";
 import type {
   FigureItem,
   KeyValueItem,
   RunTimelineViewProps,
+  TimelineData,
   TimelineRow,
 } from "../../types";
 
@@ -53,6 +55,397 @@ function durationFigure(
   return { value: text.slice(0, text.length - unit.length), unit };
 }
 
+type ResolvedSecrets = NonNullable<Run["resolvedSecrets"]>;
+
+/** The strip above the waterfall; a run still in flight has no duration yet, and "0ms" would read as done. */
+function timelineFigures(
+  timeline: TimelineData,
+  duration: Run["duration"],
+  secretCount: number,
+): FigureItem[] {
+  const failedCount = timeline.rows.filter(
+    (row) => row.status === "failed",
+  ).length;
+  return [
+    { label: "Duration", ...durationFigure(duration) },
+    { label: "Nodes", value: String(timeline.rows.length) },
+    {
+      label: "Failed",
+      value: String(failedCount),
+      ...(failedCount > 0 ? { tone: "error" as const } : {}),
+    },
+    { label: "Secrets", value: String(secretCount) },
+  ];
+}
+
+/** The selected node's own figures; absent timestamps and status code are left out. */
+function selectedNodeItems(selected: TimelineRow): KeyValueItem[] {
+  return [
+    {
+      label: "Duration",
+      value: formatTimelineDuration(selected.duration),
+      mono: true,
+    },
+    ...(selected.startedAt
+      ? [
+          {
+            label: "Started",
+            value: new Date(selected.startedAt).toLocaleTimeString(),
+            mono: true,
+          },
+        ]
+      : []),
+    ...(selected.completedAt
+      ? [
+          {
+            label: "Finished",
+            value: new Date(selected.completedAt).toLocaleTimeString(),
+            mono: true,
+          },
+        ]
+      : []),
+    ...(selected.statusCode !== undefined
+      ? [
+          {
+            label: "Status code",
+            value: (
+              <Badge variant="info" size="sm">
+                {selected.statusCode}
+              </Badge>
+            ),
+          },
+        ]
+      : []),
+  ];
+}
+
+function TimelineLoading() {
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 py-16">
+      <Spinner size="lg" />
+      <span className="text-body text-text-secondary">Loading run…</span>
+    </div>
+  );
+}
+
+function TimelineError({
+  error,
+  onRetry,
+}: {
+  readonly error: string;
+  readonly onRetry: (() => void) | undefined;
+}) {
+  return (
+    <Notice
+      tone="error"
+      title="Could not load this run."
+      action={
+        onRetry !== undefined ? (
+          <Button variant="secondary" size="xs" onClick={onRetry}>
+            Retry
+          </Button>
+        ) : undefined
+      }
+    >
+      <p className="text-xs text-text-secondary">{error}</p>
+    </Notice>
+  );
+}
+
+function TimelineEmpty({ run }: { readonly run: Run | null }) {
+  if (run !== null && (run.status === "running" || run.status === "pending")) {
+    // A live run has no results to show until its first node settles.
+    // Neutral copy, no spinner: the run is real, just not reportable yet.
+    return (
+      <p className="py-8 text-center text-body text-text-secondary">
+        Waiting for the first node to finish…
+      </p>
+    );
+  }
+  return (
+    <EmptyState
+      icon={
+        <Activity
+          className="h-12 w-12 text-text-muted"
+          strokeWidth={1.5}
+          aria-hidden="true"
+        />
+      }
+      title="No execution data"
+      description="This run recorded no node results."
+    />
+  );
+}
+
+function SecretsUsedCard({ secrets }: { readonly secrets: ResolvedSecrets }) {
+  return (
+    <Card
+      title="Secrets used"
+      description="Values are never shown."
+      headingLevel={3}
+    >
+      <div className="flex flex-wrap gap-1.5">
+        {secrets.map((secret) => (
+          <Badge
+            key={secret.name}
+            variant={secret.resolved ? "success" : "error"}
+            size="sm"
+            title={
+              secret.resolved
+                ? `Resolved from ${secret.scopeType ?? "unknown"} scope`
+                : "Not found in any scope"
+            }
+          >
+            <Lock className="h-3 w-3" aria-hidden="true" />
+            {secret.name}
+            {/* Weight, not opacity: a faded scope fails contrast on the wash. */}
+            <span className="font-normal">
+              {secret.resolved ? ` · ${secret.scopeType}` : " · missing"}
+            </span>
+          </Badge>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function WaterfallRow({
+  row,
+  totalMs,
+  label,
+  selected,
+  onClick,
+}: {
+  readonly row: TimelineRow;
+  readonly totalMs: number;
+  readonly label: string | undefined;
+  readonly selected: boolean;
+  readonly onClick: () => void;
+}) {
+  const leftPct = row.offsetMs !== null ? (row.offsetMs / totalMs) * 100 : 0;
+  const widthPct = Math.max(2, (row.widthMs / totalMs) * 100);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={[
+        "flex w-full flex-col gap-1 px-4 py-1.5 text-left transition-colors",
+        "@[480px]:flex-row @[480px]:items-center @[480px]:gap-3",
+        "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2",
+        selected ? "bg-surface-hover" : "hover:bg-surface-hover",
+      ].join(" ")}
+    >
+      {/* Narrow: name, duration and status on one line above the
+          track. Wide: this wrapper dissolves and the four items
+          line up as the modal's row did. */}
+      <span className="flex w-full min-w-0 items-center gap-3 @[480px]:contents">
+        <span
+          title={row.nodeId}
+          className={[
+            "min-w-0 flex-1 truncate text-body @[480px]:w-36 @[480px]:flex-none",
+            label === undefined
+              ? "font-mono text-text-secondary"
+              : "font-medium text-text-primary",
+          ].join(" ")}
+        >
+          {label ?? row.nodeId}
+        </span>
+        <span className="shrink-0 font-mono text-2xs text-text-secondary tabular-nums @[480px]:order-last @[480px]:w-16 @[480px]:text-right">
+          {formatTimelineDuration(row.duration)}
+        </span>
+        {/* A fixed column at wide widths, so every row's track has
+            the same width and bars line up on one time axis. */}
+        <span className="flex shrink-0 justify-end overflow-hidden @[480px]:order-last @[480px]:w-24">
+          <StatusBadge {...nodeResultBadge(row.status)} size="xs" />
+        </span>
+      </span>
+      <div className="relative h-2 w-full rounded-(--aw-radius-sm) bg-well shadow-inset @[480px]:order-3 @[480px]:h-3 @[480px]:min-w-0 @[480px]:flex-1">
+        <div
+          className={`absolute inset-y-0 rounded-(--aw-radius-sm) ${rowColor(row.status)}`}
+          style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+        />
+      </div>
+    </button>
+  );
+}
+
+function WaterfallCard({
+  timeline,
+  selectedNodeId,
+  labelFor,
+  onRowClick,
+}: {
+  readonly timeline: TimelineData;
+  readonly selectedNodeId: string | null;
+  readonly labelFor: (nodeId: string) => string | undefined;
+  readonly onRowClick: (nodeId: string) => void;
+}) {
+  return (
+    <Card title="Waterfall" flush headingLevel={3} className="@container">
+      {/* The axis uses the rows' columns, so its ends sit on the track's. */}
+      <div
+        aria-hidden="true"
+        className="flex items-center gap-3 px-4 pt-2 pb-1 font-mono text-2xs text-text-secondary tabular-nums"
+      >
+        <span className="hidden w-36 shrink-0 @[480px]:block" />
+        <span className="flex min-w-0 flex-1 justify-between">
+          <span>0ms</span>
+          <span>{formatTimelineDuration(timeline.totalMs)}</span>
+        </span>
+        <span className="hidden w-16 shrink-0 @[480px]:block" />
+        <span className="hidden w-24 shrink-0 @[480px]:block" />
+      </div>
+      {timeline.rows.map((row: TimelineRow) => (
+        <WaterfallRow
+          key={row.nodeId}
+          row={row}
+          totalMs={timeline.totalMs}
+          label={labelFor(row.nodeId)}
+          selected={row.nodeId === selectedNodeId}
+          onClick={() => onRowClick(row.nodeId)}
+        />
+      ))}
+    </Card>
+  );
+}
+
+function SelectedNodeCard({
+  selected,
+  label,
+  resolvedSecrets,
+}: {
+  readonly selected: TimelineRow;
+  readonly label: string | undefined;
+  readonly resolvedSecrets: ResolvedSecrets;
+}) {
+  return (
+    <Card
+      title={label ?? selected.nodeId}
+      description={
+        label !== undefined ? (
+          <span className="font-mono">{selected.nodeId}</span>
+        ) : undefined
+      }
+      flush
+      headingLevel={3}
+    >
+      <KeyValueList items={selectedNodeItems(selected)} />
+      {selected.error && (
+        <div className="px-4 pt-3">
+          <Notice tone="error">
+            <span className="block break-all font-mono text-xs">
+              {selected.error}
+            </span>
+          </Notice>
+        </div>
+      )}
+      {selected.secretRefs.length > 0 && (
+        <div className="space-y-1.5 px-4 pt-3 pb-1">
+          <div className="text-2xs font-semibold text-text-secondary">
+            Secrets referenced
+          </div>
+          <SecretResolutionIndicator
+            secretRefs={selected.secretRefs}
+            resolvedSecrets={resolvedSecrets}
+          />
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** The selected row, cleared with the run; `onRowSelect` hears a selection, never a clear. */
+function useRowSelection(
+  runId: string | null,
+  onRowSelect: ((nodeId: string) => void) | undefined,
+) {
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+
+  // A new run starts with nothing selected; a row from the old one is not it.
+  useEffect(() => {
+    setSelectedNodeId(null);
+  }, [runId]);
+
+  const handleRowClick = (nodeId: string) => {
+    const next = selectedNodeId === nodeId ? null : nodeId;
+    setSelectedNodeId(next);
+    if (next !== null) onRowSelect?.(nodeId);
+  };
+
+  return { selectedNodeId, handleRowClick };
+}
+
+/** The figures, secrets, waterfall and selected node of a run with results. */
+function TimelineReport({
+  run,
+  timeline,
+  nodeLabels,
+  selectedNodeId,
+  onRowClick,
+}: {
+  readonly run: Run | null;
+  readonly timeline: TimelineData;
+  readonly nodeLabels: RunTimelineViewProps["nodeLabels"];
+  readonly selectedNodeId: string | null;
+  readonly onRowClick: (nodeId: string) => void;
+}) {
+  const resolvedSecrets = run?.resolvedSecrets ?? [];
+  const selected = timeline.rows.find((r) => r.nodeId === selectedNodeId) ?? null;
+  const labelFor = (nodeId: string): string | undefined => nodeLabels?.[nodeId];
+
+  return (
+    <>
+      <FigureStrip
+        items={timelineFigures(timeline, run?.duration, resolvedSecrets.length)}
+      />
+      {resolvedSecrets.length > 0 && <SecretsUsedCard secrets={resolvedSecrets} />}
+      <WaterfallCard
+        timeline={timeline}
+        selectedNodeId={selectedNodeId}
+        labelFor={labelFor}
+        onRowClick={onRowClick}
+      />
+      {selected && (
+        <SelectedNodeCard
+          selected={selected}
+          label={labelFor(selected.nodeId)}
+          resolvedSecrets={resolvedSecrets}
+        />
+      )}
+    </>
+  );
+}
+
+/** What fills the timeline's root: the loading, error and empty states, or the report. */
+function TimelineBody({
+  run,
+  timeline,
+  loading,
+  error,
+  onRetry,
+  nodeLabels,
+  onRowSelect,
+}: RunTimelineViewProps & { readonly timeline: TimelineData | null }) {
+  const { selectedNodeId, handleRowClick } = useRowSelection(
+    run?.runId ?? null,
+    onRowSelect,
+  );
+
+  if (loading) return <TimelineLoading />;
+  if (error) return <TimelineError error={error} onRetry={onRetry} />;
+  if (!timeline || timeline.rows.length === 0) return <TimelineEmpty run={run} />;
+  return (
+    <TimelineReport
+      run={run}
+      timeline={timeline}
+      nodeLabels={nodeLabels}
+      selectedNodeId={selectedNodeId}
+      onRowClick={handleRowClick}
+    />
+  );
+}
+
 /**
  * One run's timeline: the figures, the secrets it used, the waterfall and the
  * selected node's card — everything the old timeline panel showed, minus its
@@ -63,281 +456,13 @@ function durationFigure(
  * `onRowSelect` fires when a row becomes selected and never when it is cleared,
  * so a caller can frame the node without also doing so on collapse.
  */
-export function RunTimeline({
-  run,
-  loading,
-  error,
-  onRetry,
-  nodeLabels,
-  onRowSelect,
-  className,
-}: RunTimelineViewProps) {
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const runId = run?.runId ?? null;
-
-  // A new run starts with nothing selected; a row from the old one is not it.
-  useEffect(() => {
-    setSelectedNodeId(null);
-  }, [runId]);
-
-  const timeline = run ? buildTimeline(run) : null;
-  const resolvedSecrets = run?.resolvedSecrets ?? [];
-  const selected = timeline?.rows.find((r) => r.nodeId === selectedNodeId) ?? null;
-
-  const labelFor = (nodeId: string): string | undefined => nodeLabels?.[nodeId];
-
-  const handleRowClick = (nodeId: string) => {
-    const next = selectedNodeId === nodeId ? null : nodeId;
-    setSelectedNodeId(next);
-    if (next !== null) onRowSelect?.(nodeId);
-  };
-
-  const failedCount =
-    timeline?.rows.filter((row) => row.status === "failed").length ?? 0;
-  const figures: FigureItem[] = timeline
-    ? [
-        // A run still in flight has no duration yet; "0ms" would read as done.
-        { label: "Duration", ...durationFigure(run?.duration) },
-        { label: "Nodes", value: String(timeline.rows.length) },
-        {
-          label: "Failed",
-          value: String(failedCount),
-          ...(failedCount > 0 ? { tone: "error" as const } : {}),
-        },
-        { label: "Secrets", value: String(resolvedSecrets.length) },
-      ]
-    : [];
-
-  const selectedLabel = selected ? labelFor(selected.nodeId) : undefined;
-  const selectedItems: KeyValueItem[] =
-    selected === null
-      ? []
-      : [
-          {
-            label: "Duration",
-            value: formatTimelineDuration(selected.duration),
-            mono: true,
-          },
-          ...(selected.startedAt
-            ? [
-                {
-                  label: "Started",
-                  value: new Date(selected.startedAt).toLocaleTimeString(),
-                  mono: true,
-                },
-              ]
-            : []),
-          ...(selected.completedAt
-            ? [
-                {
-                  label: "Finished",
-                  value: new Date(selected.completedAt).toLocaleTimeString(),
-                  mono: true,
-                },
-              ]
-            : []),
-          ...(selected.statusCode !== undefined
-            ? [
-                {
-                  label: "Status code",
-                  value: (
-                    <Badge variant="info" size="sm">
-                      {selected.statusCode}
-                    </Badge>
-                  ),
-                },
-              ]
-            : []),
-        ];
-
+export function RunTimeline(props: RunTimelineViewProps) {
+  const { run, className } = props;
   return (
     <div
       className={["space-y-4", className ?? "p-5"].filter(Boolean).join(" ")}
     >
-      {loading ? (
-        <div className="flex flex-col items-center justify-center gap-3 py-16">
-          <Spinner size="lg" />
-          <span className="text-body text-text-secondary">Loading run…</span>
-        </div>
-      ) : error ? (
-        <Notice
-          tone="error"
-          title="Could not load this run."
-          action={
-            onRetry !== undefined ? (
-              <Button variant="secondary" size="xs" onClick={onRetry}>
-                Retry
-              </Button>
-            ) : undefined
-          }
-        >
-          <p className="text-xs text-text-secondary">{error}</p>
-        </Notice>
-      ) : !timeline || timeline.rows.length === 0 ? (
-        run !== null &&
-        (run.status === "running" || run.status === "pending") ? (
-          // A live run has no results to show until its first node settles.
-          // Neutral copy, no spinner: the run is real, just not reportable yet.
-          <p className="py-8 text-center text-body text-text-secondary">
-            Waiting for the first node to finish…
-          </p>
-        ) : (
-          <EmptyState
-            icon={
-              <Activity
-                className="h-12 w-12 text-text-muted"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
-            }
-            title="No execution data"
-            description="This run recorded no node results."
-          />
-        )
-      ) : (
-        <>
-          <FigureStrip items={figures} />
-
-          {resolvedSecrets.length > 0 && (
-            <Card
-              title="Secrets used"
-              description="Values are never shown."
-              headingLevel={3}
-            >
-              <div className="flex flex-wrap gap-1.5">
-                {resolvedSecrets.map((secret) => (
-                  <Badge
-                    key={secret.name}
-                    variant={secret.resolved ? "success" : "error"}
-                    size="sm"
-                    title={
-                      secret.resolved
-                        ? `Resolved from ${secret.scopeType ?? "unknown"} scope`
-                        : "Not found in any scope"
-                    }
-                  >
-                    <Lock className="h-3 w-3" aria-hidden="true" />
-                    {secret.name}
-                    {/* Weight, not opacity: a faded scope fails contrast on the wash. */}
-                    <span className="font-normal">
-                      {secret.resolved
-                        ? ` · ${secret.scopeType}`
-                        : " · missing"}
-                    </span>
-                  </Badge>
-                ))}
-              </div>
-            </Card>
-          )}
-
-          <Card title="Waterfall" flush headingLevel={3} className="@container">
-            {/* The axis uses the rows' columns, so its ends sit on the track's. */}
-            <div
-              aria-hidden="true"
-              className="flex items-center gap-3 px-4 pt-2 pb-1 font-mono text-2xs text-text-secondary tabular-nums"
-            >
-              <span className="hidden w-36 shrink-0 @[480px]:block" />
-              <span className="flex min-w-0 flex-1 justify-between">
-                <span>0ms</span>
-                <span>{formatTimelineDuration(timeline.totalMs)}</span>
-              </span>
-              <span className="hidden w-16 shrink-0 @[480px]:block" />
-              <span className="hidden w-24 shrink-0 @[480px]:block" />
-            </div>
-            {timeline.rows.map((row: TimelineRow) => {
-              const leftPct =
-                row.offsetMs !== null
-                  ? (row.offsetMs / timeline.totalMs) * 100
-                  : 0;
-              const widthPct = Math.max(2, (row.widthMs / timeline.totalMs) * 100);
-              const selectedRow = row.nodeId === selectedNodeId;
-              const label = labelFor(row.nodeId);
-              return (
-                <button
-                  type="button"
-                  key={row.nodeId}
-                  onClick={() => handleRowClick(row.nodeId)}
-                  aria-pressed={selectedRow}
-                  className={[
-                    "flex w-full flex-col gap-1 px-4 py-1.5 text-left transition-colors",
-                    "@[480px]:flex-row @[480px]:items-center @[480px]:gap-3",
-                    "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2",
-                    selectedRow
-                      ? "bg-surface-hover"
-                      : "hover:bg-surface-hover",
-                  ].join(" ")}
-                >
-                  {/* Narrow: name, duration and status on one line above the
-                      track. Wide: this wrapper dissolves and the four items
-                      line up as the modal's row did. */}
-                  <span className="flex w-full min-w-0 items-center gap-3 @[480px]:contents">
-                    <span
-                      title={row.nodeId}
-                      className={[
-                        "min-w-0 flex-1 truncate text-body @[480px]:w-36 @[480px]:flex-none",
-                        label === undefined
-                          ? "font-mono text-text-secondary"
-                          : "font-medium text-text-primary",
-                      ].join(" ")}
-                    >
-                      {label ?? row.nodeId}
-                    </span>
-                    <span className="shrink-0 font-mono text-2xs text-text-secondary tabular-nums @[480px]:order-last @[480px]:w-16 @[480px]:text-right">
-                      {formatTimelineDuration(row.duration)}
-                    </span>
-                    {/* A fixed column at wide widths, so every row's track has
-                        the same width and bars line up on one time axis. */}
-                    <span className="flex shrink-0 justify-end overflow-hidden @[480px]:order-last @[480px]:w-24">
-                      <StatusBadge {...nodeResultBadge(row.status)} size="xs" />
-                    </span>
-                  </span>
-                  <div className="relative h-2 w-full rounded-(--aw-radius-sm) bg-well shadow-inset @[480px]:order-3 @[480px]:h-3 @[480px]:min-w-0 @[480px]:flex-1">
-                    <div
-                      className={`absolute inset-y-0 rounded-(--aw-radius-sm) ${rowColor(row.status)}`}
-                      style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                    />
-                  </div>
-                </button>
-              );
-            })}
-          </Card>
-
-          {selected && (
-            <Card
-              title={selectedLabel ?? selected.nodeId}
-              description={
-                selectedLabel !== undefined ? (
-                  <span className="font-mono">{selected.nodeId}</span>
-                ) : undefined
-              }
-              flush
-              headingLevel={3}
-            >
-              <KeyValueList items={selectedItems} />
-              {selected.error && (
-                <div className="px-4 pt-3">
-                  <Notice tone="error">
-                    <span className="block break-all font-mono text-xs">
-                      {selected.error}
-                    </span>
-                  </Notice>
-                </div>
-              )}
-              {selected.secretRefs.length > 0 && (
-                <div className="space-y-1.5 px-4 pt-3 pb-1">
-                  <div className="text-2xs font-semibold text-text-secondary">
-                    Secrets referenced
-                  </div>
-                  <SecretResolutionIndicator
-                    secretRefs={selected.secretRefs}
-                    resolvedSecrets={resolvedSecrets}
-                  />
-                </div>
-              )}
-            </Card>
-          )}
-        </>
-      )}
+      <TimelineBody {...props} timeline={run ? buildTimeline(run) : null} />
     </div>
   );
 }

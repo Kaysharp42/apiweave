@@ -6,6 +6,7 @@ import {
   Home,
   LayoutGrid,
   Settings,
+  type LucideIcon,
 } from "lucide-react";
 import { Tooltip } from "../atoms/Tooltip";
 import { useNavigationSelection } from "../../hooks/useNavigationControls";
@@ -44,6 +45,114 @@ const navItems = [
 ] as const;
 
 /**
+ * What choosing a section does: select it, go where it lives, and in the rail
+ * reveal its panel.
+ */
+function useSectionSelect(
+  collapsed: boolean,
+  onRevealSection: () => void,
+): (id: string) => void {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { orgSlug, workspaceSlug } = useParams<{
+    orgSlug?: string;
+    workspaceSlug?: string;
+  }>();
+  const { setNavState } = useNavigationSelection();
+  const { currentOrg, currentWorkspace } = useWorkspace();
+  const isOnSettingsRoute = isSettingsRoute(location.pathname);
+  const resolvedOrgSlug = currentOrg?.slug ?? orgSlug ?? "personal";
+  const resolvedWorkspaceSlug =
+    currentWorkspace?.slug ?? workspaceSlug ?? "personal";
+  const settingsPath = `/${resolvedOrgSlug}/${resolvedWorkspaceSlug}/settings/environments`;
+  // A page route (settings, project, tutorial) covers the persistent canvas, so
+  // any nav section has to navigate back to the shell's own path to reveal it
+  // again — not only Settings.
+  const shellPath = `/${resolvedOrgSlug}/${resolvedWorkspaceSlug}/workflows`;
+  const isOnPageRoute = isOnSettingsRoute || isTutorialRoute(location.pathname);
+
+  return (id) => {
+    setNavState(id as NavSection);
+    if (id === "settings") {
+      if (!isOnSettingsRoute) navigate(settingsPath);
+    } else if (isOnPageRoute) {
+      navigate(shellPath);
+    }
+    // In the rail the section's own panel (the workflow or project
+    // list, the agents roster) is the sidebar itself, so choosing a
+    // section reveals it as the temporary overlay. That is not the
+    // user's collapse preference: only the explicit control (or
+    // Ctrl+B) changes it, so clicking Projects never costs a user
+    // the rail they chose. Settings is the exception: it is a page
+    // in the main column, and covering it with the sidebar would
+    // hide the thing it opened.
+    if (collapsed && id !== "settings") onRevealSection();
+  };
+}
+
+function NavRow(props: {
+  readonly label: string;
+  readonly icon: LucideIcon;
+  readonly collapsed: boolean;
+  readonly isSelected: boolean;
+  readonly showUpdateDot: boolean;
+  readonly onSelect: () => void;
+}) {
+  const { label, icon: Icon, collapsed, isSelected, showUpdateDot } = props;
+  const accessibleLabel = showUpdateDot ? `${label} (update available)` : label;
+  const row = (
+    <button
+      type="button"
+      className={[
+        "group relative flex h-9 w-full items-center gap-2.5 rounded-(--aw-radius-md) px-2.5 text-body font-medium",
+        "overflow-hidden transition-[background,box-shadow,color] duration-chrome-fast ease-chrome",
+        "focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-0",
+        collapsed ? "justify-center px-0" : "justify-start",
+        isSelected
+          ? "bg-surface-raised text-text-primary shadow-lit"
+          : "text-text-secondary hover:bg-surface-hover hover:text-text-primary",
+      ].join(" ")}
+      onClick={props.onSelect}
+      aria-current={isSelected ? "page" : undefined}
+      aria-label={accessibleLabel}
+    >
+      <Icon
+        className={[
+          "h-4 w-4 shrink-0",
+          isSelected
+            ? "text-primary"
+            : "text-text-muted group-hover:text-text-secondary",
+        ].join(" ")}
+        aria-hidden="true"
+      />
+      {!collapsed && <span className="truncate">{label}</span>}
+      {showUpdateDot && (
+        <span
+          className={[
+            "h-1.5 w-1.5 rounded-full bg-primary",
+            collapsed ? "absolute right-1 top-1" : "ml-auto",
+          ].join(" ")}
+          aria-hidden="true"
+        />
+      )}
+    </button>
+  );
+
+  // One element in both widths: swapping the wrapper's type would
+  // remount the row, and with it the focus the overlay returns to.
+  return (
+    <Tooltip
+      content={accessibleLabel}
+      placement="right"
+      delay={0}
+      disabled={!collapsed}
+    >
+      {row}
+    </Tooltip>
+  );
+}
+
+/**
  * The sidebar's global navigation: one full-width row per section, or an icon
  * rail when the sidebar is collapsed.
  *
@@ -58,25 +167,8 @@ export function SidebarNav({
   onRevealSection,
   toggleLabel,
 }: SidebarNavProps) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { orgSlug, workspaceSlug } = useParams<{
-    orgSlug?: string;
-    workspaceSlug?: string;
-  }>();
-  const { navigationSelectedValue, setNavState } = useNavigationSelection();
-  const { currentOrg, currentWorkspace } = useWorkspace();
-  const isOnSettingsRoute = isSettingsRoute(location.pathname);
-  const isOnTutorialRoute = isTutorialRoute(location.pathname);
-  const resolvedOrgSlug = currentOrg?.slug ?? orgSlug ?? "personal";
-  const resolvedWorkspaceSlug =
-    currentWorkspace?.slug ?? workspaceSlug ?? "personal";
-  const settingsPath = `/${resolvedOrgSlug}/${resolvedWorkspaceSlug}/settings/environments`;
-  // A page route (settings, project, tutorial) covers the persistent canvas, so
-  // any nav section has to navigate back to the shell's own path to reveal it
-  // again — not only Settings.
-  const shellPath = `/${resolvedOrgSlug}/${resolvedWorkspaceSlug}/workflows`;
-  const isOnPageRoute = isOnSettingsRoute || isOnTutorialRoute;
+  const { navigationSelectedValue } = useNavigationSelection();
+  const selectSection = useSectionSelect(collapsed, onRevealSection);
   // Settings > Updates is the only place the update flow lives, so without a
   // marker here nobody on the platforms that can't self-install would ever
   // learn a release exists.
@@ -89,81 +181,17 @@ export function SidebarNav({
   return (
     <nav aria-label="Main navigation" className="px-2 pt-1">
       <div className="space-y-0.5">
-        {navItems.map(({ id, label, icon: Icon }) => {
-          const isSelected = navigationSelectedValue === id;
-          const showUpdateDot = id === "settings" && updatePending;
-          const accessibleLabel = showUpdateDot
-            ? `${label} (update available)`
-            : label;
-
-          const row = (
-            <button
-              type="button"
-              className={[
-                "group relative flex h-9 w-full items-center gap-2.5 rounded-(--aw-radius-md) px-2.5 text-body font-medium",
-                "overflow-hidden transition-[background,box-shadow,color] duration-chrome-fast ease-chrome",
-                "focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-0",
-                collapsed ? "justify-center px-0" : "justify-start",
-                isSelected
-                  ? "bg-surface-raised text-text-primary shadow-lit"
-                  : "text-text-secondary hover:bg-surface-hover hover:text-text-primary",
-              ].join(" ")}
-              onClick={() => {
-                setNavState(id as NavSection);
-                if (id === "settings") {
-                  if (!isOnSettingsRoute) navigate(settingsPath);
-                } else if (isOnPageRoute) {
-                  navigate(shellPath);
-                }
-                // In the rail the section's own panel (the workflow or project
-                // list, the agents roster) is the sidebar itself, so choosing a
-                // section reveals it as the temporary overlay. That is not the
-                // user's collapse preference: only the explicit control (or
-                // Ctrl+B) changes it, so clicking Projects never costs a user
-                // the rail they chose. Settings is the exception: it is a page
-                // in the main column, and covering it with the sidebar would
-                // hide the thing it opened.
-                if (collapsed && id !== "settings") onRevealSection();
-              }}
-              aria-current={isSelected ? "page" : undefined}
-              aria-label={accessibleLabel}
-            >
-              <Icon
-                className={[
-                  "h-4 w-4 shrink-0",
-                  isSelected
-                    ? "text-primary"
-                    : "text-text-muted group-hover:text-text-secondary",
-                ].join(" ")}
-                aria-hidden="true"
-              />
-              {!collapsed && <span className="truncate">{label}</span>}
-              {showUpdateDot && (
-                <span
-                  className={[
-                    "h-1.5 w-1.5 rounded-full bg-primary",
-                    collapsed ? "absolute right-1 top-1" : "ml-auto",
-                  ].join(" ")}
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-          );
-
-          // One element in both widths: swapping the wrapper's type would
-          // remount the row, and with it the focus the overlay returns to.
-          return (
-            <Tooltip
-              key={id}
-              content={accessibleLabel}
-              placement="right"
-              delay={0}
-              disabled={!collapsed}
-            >
-              {row}
-            </Tooltip>
-          );
-        })}
+        {navItems.map(({ id, label, icon }) => (
+          <NavRow
+            key={id}
+            label={label}
+            icon={icon}
+            collapsed={collapsed}
+            isSelected={navigationSelectedValue === id}
+            showUpdateDot={id === "settings" && updatePending}
+            onSelect={() => selectSection(id)}
+          />
+        ))}
       </div>
 
       {/* The collapse control lives below the items rather than in the brand

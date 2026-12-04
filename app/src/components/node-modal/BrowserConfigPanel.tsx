@@ -8,6 +8,7 @@ import { TemplateInput } from "../molecules/TemplateAutocomplete";
 import { BrowserLocatorEditor } from "../molecules/BrowserLocatorEditor";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { MissingSecretNotice } from "../molecules/MissingSecretNotice";
+import { createCardIcon } from "./createCardIcon";
 import { secretNameOf } from "./SecretNameField";
 import { BROWSER_ACTIONS } from "@shared/browser/browser_action_labels";
 import {
@@ -17,37 +18,26 @@ import {
   draftFromConfig,
   extractNeedsLocator,
 } from "../../utils/browserStep";
+import { labelledOptions } from "../../utils/labelledOptions";
 import type { BrowserConfigPanelProps, BrowserStepDraft } from "../../types";
-
-function createCardIcon(Icon: typeof Globe) {
-  return function CardIcon({ className }: { className?: string | undefined }) {
-    return <Icon className={className} />;
-  };
-}
 
 const GlobeCardIcon = createCardIcon(Globe);
 const CrosshairCardIcon = createCardIcon(Crosshair);
 const SettingsCardIcon = createCardIcon(Settings);
 
-const MATCH_OPTIONS: readonly {
-  readonly value: BrowserStepDraft["match"];
-  readonly label: string;
-}[] = [
-  { value: "contains", label: "contains" },
-  { value: "equals", label: "is exactly" },
-  { value: "matches", label: "matches the regular expression" },
-];
+const MATCH_OPTIONS = labelledOptions<BrowserStepDraft["match"]>({
+  contains: "contains",
+  equals: "is exactly",
+  matches: "matches the regular expression",
+});
 
-const EXTRACT_SOURCES: readonly {
-  readonly value: BrowserStepDraft["from"];
-  readonly label: string;
-}[] = [
-  { value: "text", label: "the element's text" },
-  { value: "value", label: "a field's value" },
-  { value: "attribute", label: "an attribute of the element" },
-  { value: "url", label: "the page address" },
-  { value: "title", label: "the page title" },
-];
+const EXTRACT_SOURCES = labelledOptions<BrowserStepDraft["from"]>({
+  text: "the element's text",
+  value: "a field's value",
+  attribute: "an attribute of the element",
+  url: "the page address",
+  title: "the page title",
+});
 
 /** A select over a fixed table of options; `onChange` only ever receives one of their values. */
 function OptionSelect<T extends string>({

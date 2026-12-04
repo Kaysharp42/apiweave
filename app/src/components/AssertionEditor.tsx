@@ -7,7 +7,79 @@ import {
 } from "./atoms/flow/nodeControlClasses";
 import { ASSERTION_SOURCES } from "../constants/assertionSources";
 import type { AssertionValue } from "../types";
-import type { AssertionEditorProps } from "../types";
+import type { AssertionEditorProps, AssertionTextFieldProps } from "../types";
+
+const OPERATOR_LABELS: Record<AssertionValue["operator"], string> = {
+  equals: "Equals (==)",
+  notEquals: "Not equals (!=)",
+  contains: "Contains",
+  notContains: "Does not contain",
+  gt: "Greater than (>)",
+  gte: "Greater than or equal (>=)",
+  lt: "Less than (<)",
+  lte: "Less than or equal (<=)",
+  count: "Count (array length)",
+  exists: "Exists",
+  notExists: "Does not exist",
+  matches: "Matches regex",
+  notMatches: "Does not match regex",
+  type: "Is of type",
+  matchesSchema: "Matches JSON schema",
+  matchesSnapshot: "Matches snapshot",
+};
+
+function validateAssertion({
+  source,
+  path,
+  operator,
+  expectedValue,
+}: AssertionValue): { path: string; expectedValue: string } {
+  const next = { path: "", expectedValue: "" };
+  if (source === "status") return next;
+  if (!path || !path.trim()) next.path = "Path is required";
+  if (
+    !["exists", "notExists"].includes(operator) &&
+    (!expectedValue || !expectedValue.toString().trim())
+  ) {
+    next.expectedValue = "Expected value is required";
+  }
+  return next;
+}
+
+/** A mono text input with its inline error, in the node-control style. */
+function AssertionTextField({
+  ref,
+  className,
+  value,
+  onChange,
+  onKeyDown,
+  placeholder,
+  ariaLabel,
+  error,
+  errorId,
+}: AssertionTextFieldProps) {
+  return (
+    <div className={className}>
+      <input
+        ref={ref}
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={onKeyDown}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errorId : undefined}
+        className={nodeInputClass({ invalid: Boolean(error), mono: true })}
+      />
+      {error && (
+        <div id={errorId} className={NODE_ERROR_CLASS}>
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function AssertionEditor({
   value,
@@ -37,16 +109,7 @@ export default function AssertionEditor({
   }, []);
 
   const validate = (): boolean => {
-    const next = { path: "", expectedValue: "" };
-    if (source !== "status") {
-      if (["exists", "notExists"].includes(operator)) {
-        if (!path || !path.trim()) next.path = "Path is required";
-      } else {
-        if (!path || !path.trim()) next.path = "Path is required";
-        if (!expectedValue || !expectedValue.toString().trim())
-          next.expectedValue = "Expected value is required";
-      }
-    }
+    const next = validateAssertion(local);
     setErrors(next);
     return !next.path && !next.expectedValue;
   };
@@ -95,28 +158,17 @@ export default function AssertionEditor({
           ))}
         </select>
         {source !== "status" && (
-          <div className="col-span-2">
-            <input
-              ref={inputRef}
-              type="text"
-              value={path}
-              onChange={(e) => onChange({ ...local, path: e.target.value })}
-              onKeyDown={handleKey}
-              placeholder="path or name"
-              aria-label="Assertion path or name"
-              aria-invalid={errors.path ? true : undefined}
-              aria-describedby={errors.path ? pathErrorId : undefined}
-              className={nodeInputClass({
-                invalid: Boolean(errors.path),
-                mono: true,
-              })}
-            />
-            {errors.path && (
-              <div id={pathErrorId} className={NODE_ERROR_CLASS}>
-                {errors.path}
-              </div>
-            )}
-          </div>
+          <AssertionTextField
+            ref={inputRef}
+            className="col-span-2"
+            value={path}
+            onChange={(next) => onChange({ ...local, path: next })}
+            onKeyDown={handleKey}
+            placeholder="path or name"
+            ariaLabel="Assertion path or name"
+            error={errors.path}
+            errorId={pathErrorId}
+          />
         )}
 
         <select
@@ -131,50 +183,23 @@ export default function AssertionEditor({
           aria-label="Assertion operator"
           className={NODE_SELECT_CLASS}
         >
-          <option value="equals">Equals (==)</option>
-          <option value="notEquals">Not equals (!=)</option>
-          <option value="contains">Contains</option>
-          <option value="notContains">Does not contain</option>
-          <option value="gt">Greater than (&gt;)</option>
-          <option value="gte">Greater than or equal (&gt;=)</option>
-          <option value="lt">Less than (&lt;)</option>
-          <option value="lte">Less than or equal (&lt;=)</option>
-          <option value="count">Count (array length)</option>
-          <option value="exists">Exists</option>
-          <option value="notExists">Does not exist</option>
-          <option value="matches">Matches regex</option>
-          <option value="notMatches">Does not match regex</option>
-          <option value="type">Is of type</option>
-          <option value="matchesSchema">Matches JSON schema</option>
-          <option value="matchesSnapshot">Matches snapshot</option>
+          {Object.entries(OPERATOR_LABELS).map(([operatorValue, label]) => (
+            <option key={operatorValue} value={operatorValue}>
+              {label}
+            </option>
+          ))}
         </select>
 
         {!["exists", "notExists"].includes(operator) ? (
-          <div>
-            <input
-              type="text"
-              value={expectedValue}
-              onChange={(e) =>
-                onChange({ ...local, expectedValue: e.target.value })
-              }
-              onKeyDown={handleKey}
-              placeholder="expected value"
-              aria-label="Assertion expected value"
-              aria-invalid={errors.expectedValue ? true : undefined}
-              aria-describedby={
-                errors.expectedValue ? expectedErrorId : undefined
-              }
-              className={nodeInputClass({
-                invalid: Boolean(errors.expectedValue),
-                mono: true,
-              })}
-            />
-            {errors.expectedValue && (
-              <div id={expectedErrorId} className={NODE_ERROR_CLASS}>
-                {errors.expectedValue}
-              </div>
-            )}
-          </div>
+          <AssertionTextField
+            value={expectedValue}
+            onChange={(next) => onChange({ ...local, expectedValue: next })}
+            onKeyDown={handleKey}
+            placeholder="expected value"
+            ariaLabel="Assertion expected value"
+            error={errors.expectedValue}
+            errorId={expectedErrorId}
+          />
         ) : (
           <div className="flex items-center px-2 text-xs text-text-secondary">
             No value required

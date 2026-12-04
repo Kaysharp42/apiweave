@@ -1,9 +1,7 @@
-import { Suspense } from "react";
-import { Input } from "../atoms/Input";
 import { FormField } from "../molecules/FormField";
-import { registerTemplateCompletion } from "../../utils/monacoTemplateCompletion";
-import { MONACO_THEME } from "../../utils/monacoTheme";
-import { MonacoEditor } from "./lazyMonaco";
+import { CodeField } from "./CodeField";
+import { MonoInputField } from "./MonoInputField";
+import { bodyPatcher } from "./bodyPatcher";
 import ButtonSelect from "../ButtonSelect";
 import type { SoapBody, SoapBodyEditorProps, SelectOption } from "../../types";
 
@@ -18,7 +16,7 @@ const VERSION_OPTIONS: SelectOption[] = [
  */
 export function SoapBodyEditor({ soap, onChange }: SoapBodyEditorProps) {
   const current: SoapBody = soap ?? { envelope: "" };
-  const update = (patch: Partial<SoapBody>) => onChange({ ...current, ...patch });
+  const update = bodyPatcher(current, onChange);
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
@@ -33,49 +31,22 @@ export function SoapBodyEditor({ soap, onChange }: SoapBodyEditorProps) {
             onChange={(version) => update({ version: version as "1.1" | "1.2" })}
           />
         </FormField>
-        <FormField label="Action" hint="The operation's SOAP action. A SOAP 1.2 envelope usually needs one.">
-          <Input
-            value={current.action ?? ""}
-            onChange={(event) => update({ action: event.target.value })}
-            placeholder="urn:example:GetOrder"
-            className="font-mono"
-          />
-        </FormField>
+        <MonoInputField
+          label="Action"
+          hint="The operation's SOAP action. A SOAP 1.2 envelope usually needs one."
+          value={current.action ?? ""}
+          onChange={(action) => update({ action })}
+          placeholder="urn:example:GetOrder"
+        />
       </div>
-      <FormField
+      <CodeField
         label="Envelope"
         hint="The complete SOAP envelope, sent as-is. Placeholders are substituted. A SOAP Fault fails the node unless the expected status allows it."
-      >
-        <div className="overflow-hidden rounded-(--aw-radius-md) bg-well shadow-inset">
-          <Suspense
-            fallback={
-              <div style={{ height: 320 }} className="flex items-center justify-center text-body text-text-secondary">
-                Loading editor…
-              </div>
-            }
-          >
-            <MonacoEditor
-              height="320px"
-              language="xml"
-              theme={MONACO_THEME}
-              value={current.envelope}
-              onChange={(next) => update({ envelope: next ?? "" })}
-              beforeMount={registerTemplateCompletion}
-              options={{
-                minimap: { enabled: false },
-                fontFamily: "JetBrains Mono",
-                scrollBeyondLastLine: false,
-                tabSize: 2,
-                quickSuggestions: { other: true, comments: false, strings: true },
-                fixedOverflowWidgets: true,
-                // See JsonBodyEditor: the EditContext input path drops keystrokes in this Electron build.
-                editContext: false,
-                ariaLabel: "Envelope",
-              }}
-            />
-          </Suspense>
-        </div>
-      </FormField>
+        language="xml"
+        height={320}
+        value={current.envelope}
+        onChange={(envelope) => update({ envelope })}
+      />
     </div>
   );
 }

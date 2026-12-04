@@ -8,7 +8,11 @@ import {
   filterNodeSections,
   useNodePaletteSections,
 } from "../../hooks/useNodePaletteSections";
-import type { CanvasNodeContextMenuProps, NodePaletteItem } from "../../types";
+import type {
+  CanvasNodeContextMenuProps,
+  CanvasNodeMenuListProps,
+  NodePaletteItem,
+} from "../../types";
 
 const VIEWPORT_MARGIN = 8;
 const MENU_WIDTH = 236;
@@ -29,6 +33,90 @@ function fitAxis(
   };
 }
 
+/** The quick-add menu's scrolling list: the sections that match, or a note that none do. */
+function CanvasNodeMenuList({
+  sections,
+  query,
+  activeIndex,
+  onHover,
+  onChoose,
+}: CanvasNodeMenuListProps) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const isEmpty = sections.every((section) => section.nodes.length === 0);
+  let rowIndex = -1;
+
+  useEffect(() => {
+    const active = listRef.current?.querySelector('[data-active="true"]');
+    // jsdom has no scrollIntoView; the optional call keeps tests off the floor.
+    active?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex]);
+
+  return (
+    <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1">
+      {isEmpty ? (
+        <p className="px-3 py-4 text-center text-xs text-text-secondary">
+          No nodes match &ldquo;{query}&rdquo;
+        </p>
+      ) : (
+        sections.map((section) => {
+          const Icon = section.icon;
+          return (
+            <section key={section.key}>
+              <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-surface-float px-2 pt-2 pb-1 text-xs font-medium text-text-secondary">
+                <Icon className="h-3 w-3" aria-hidden="true" />
+                {section.title}
+              </div>
+              {section.nodes.map((node) => {
+                rowIndex += 1;
+                const index = rowIndex;
+                const isActive = index === activeIndex;
+                return (
+                  <button
+                    key={node.presetId ?? `${section.key}-${node.label}`}
+                    type="button"
+                    role="menuitem"
+                    tabIndex={-1}
+                    data-active={isActive}
+                    onMouseMove={() => onHover(index)}
+                    onClick={() => onChoose(node)}
+                    title={node.description}
+                    className={`flex h-8 w-full items-center gap-2 rounded-(--aw-radius-md) px-2 text-left text-body ${
+                      isActive
+                        ? "bg-surface-hover text-text-primary"
+                        : "text-text-secondary"
+                    }`}
+                  >
+                    {node.method ? (
+                      <span
+                        className={`w-11 shrink-0 rounded-(--aw-radius-sm) border px-1 py-px text-center font-mono text-2xs font-semibold ${NodePaletteMethodBadge[node.method] ?? "border-primary/30 bg-primary/10 text-primary"}`}
+                      >
+                        {node.method}
+                      </span>
+                    ) : (
+                      <span className="flex w-11 shrink-0 justify-center text-text-muted">
+                        <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1 truncate">
+                      {node.label}
+                    </span>
+                    {isActive && (
+                      <CornerDownLeft
+                        className="h-3 w-3 shrink-0 text-text-muted"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </section>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
 /**
  * Cursor-anchored quick-add menu: one dense list, type to filter, arrows to
  * move, Enter to drop the node where the pointer was. Same catalogue as the
@@ -42,7 +130,6 @@ export function CanvasNodeContextMenu({
   onClose,
 }: CanvasNodeContextMenuProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const listRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const [placement, setPlacement] = useState({
@@ -108,12 +195,6 @@ export function CanvasNodeContextMenu({
 
   useEffect(() => setActiveIndex(0), [query]);
 
-  useEffect(() => {
-    const active = listRef.current?.querySelector('[data-active="true"]');
-    // jsdom has no scrollIntoView; the optional call keeps tests off the floor.
-    active?.scrollIntoView?.({ block: "nearest" });
-  }, [activeIndex]);
-
   const choose = (node: NodePaletteItem): void => {
     onSelect(node);
     restoreTriggerFocus();
@@ -131,8 +212,6 @@ export function CanvasNodeContextMenu({
       choose(rows[activeIndex]!);
     }
   };
-
-  let rowIndex = -1;
 
   return createPortal(
     <div
@@ -170,68 +249,13 @@ export function CanvasNodeContextMenu({
         <Kbd>esc</Kbd>
       </div>
 
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1">
-        {rows.length === 0 ? (
-          <p className="px-3 py-4 text-center text-xs text-text-secondary">
-            No nodes match &ldquo;{query}&rdquo;
-          </p>
-        ) : (
-          visibleSections.map((section) => {
-            const Icon = section.icon;
-            return (
-              <section key={section.key}>
-                <div className="sticky top-0 z-10 flex items-center gap-1.5 bg-surface-float px-2 pt-2 pb-1 text-xs font-medium text-text-secondary">
-                  <Icon className="h-3 w-3" aria-hidden="true" />
-                  {section.title}
-                </div>
-                {section.nodes.map((node) => {
-                  rowIndex += 1;
-                  const index = rowIndex;
-                  const isActive = index === activeIndex;
-                  return (
-                    <button
-                      key={node.presetId ?? `${section.key}-${node.label}`}
-                      type="button"
-                      role="menuitem"
-                      tabIndex={-1}
-                      data-active={isActive}
-                      onMouseMove={() => setActiveIndex(index)}
-                      onClick={() => choose(node)}
-                      title={node.description}
-                      className={`flex h-8 w-full items-center gap-2 rounded-(--aw-radius-md) px-2 text-left text-body ${
-                        isActive
-                          ? "bg-surface-hover text-text-primary"
-                          : "text-text-secondary"
-                      }`}
-                    >
-                      {node.method ? (
-                        <span
-                          className={`w-11 shrink-0 rounded-(--aw-radius-sm) border px-1 py-px text-center font-mono text-2xs font-semibold ${NodePaletteMethodBadge[node.method] ?? "border-primary/30 bg-primary/10 text-primary"}`}
-                        >
-                          {node.method}
-                        </span>
-                      ) : (
-                        <span className="flex w-11 shrink-0 justify-center text-text-muted">
-                          <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                        </span>
-                      )}
-                      <span className="min-w-0 flex-1 truncate">
-                        {node.label}
-                      </span>
-                      {isActive && (
-                        <CornerDownLeft
-                          className="h-3 w-3 shrink-0 text-text-muted"
-                          aria-hidden="true"
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </section>
-            );
-          })
-        )}
-      </div>
+      <CanvasNodeMenuList
+        sections={visibleSections}
+        query={query}
+        activeIndex={activeIndex}
+        onHover={setActiveIndex}
+        onChoose={choose}
+      />
     </div>,
     document.body,
   );

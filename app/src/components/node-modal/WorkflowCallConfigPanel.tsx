@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Info, X } from "lucide-react";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
@@ -8,10 +8,10 @@ import { TemplateInput } from "../molecules/TemplateAutocomplete";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
 import { Notice } from "../molecules/Notice";
-import { SwitchRow } from "../molecules/SwitchRow";
-import { apiweave } from "../../utils/apiweaveClient";
-import { WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY } from "@shared/zod-schemas/WorkflowCallForEachSchema";
-import type { Workflow } from "../../types/Workflow";
+import { createCardIcon } from "./createCardIcon";
+import { useCallableWorkflows } from "./useCallableWorkflows";
+import { WorkflowCallForEachCard } from "./WorkflowCallForEachCard";
+import { writeDraftConfig } from "./writeDraftConfig";
 import type { WorkflowCallForEach } from "../../types";
 import type {
   NodeModalWorkflowCallConfig,
@@ -19,9 +19,7 @@ import type {
   WorkflowCallConfigPanelProps,
 } from "../../types";
 
-function InfoCardIcon({ className }: { className?: string }) {
-  return <Info className={className} />;
-}
+const InfoCardIcon = createCardIcon(Info);
 
 function MappingCard({
   title,
@@ -135,44 +133,15 @@ export function WorkflowCallConfigPanel({
   const [forEach, setForEach] = useState<WorkflowCallForEach | undefined>(
     initialConfig.forEach,
   );
-  const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { workflows, loading, loadError } = useCallableWorkflows(
+    workspaceId,
+    currentWorkflowId,
+  );
 
   const [newInputKey, setNewInputKey] = useState("");
   const [newInputExpr, setNewInputExpr] = useState("");
   const [newOutputKey, setNewOutputKey] = useState("");
   const [newOutputExpr, setNewOutputExpr] = useState("");
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!workspaceId) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    apiweave.workflows
-      .list(workspaceId, true)
-      .then((result) => {
-        if (cancelled) return;
-        setWorkflows(
-          result.items.filter((w) => w.workflowId !== currentWorkflowId),
-        );
-        setLoadError(null);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        setLoadError(
-          err instanceof Error ? err.message : "Failed to load workflows",
-        );
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [workspaceId, currentWorkflowId]);
 
   function writeConfig(
     nextTargetId: string | null = targetWorkflowId,
@@ -188,11 +157,7 @@ export function WorkflowCallConfigPanel({
       outputMapping: nextOutputMapping,
       ...(nextForEach ? { forEach: nextForEach } : {}),
     };
-    workingDataRef.current = {
-      ...workingDataRef.current,
-      config: { ...nextConfig },
-    };
-    onDraftChange?.();
+    writeDraftConfig(workingDataRef, nextConfig, onDraftChange);
   }
 
   function handleTargetChange(workflowId: string) {
@@ -238,14 +203,7 @@ export function WorkflowCallConfigPanel({
     writeConfig(undefined, undefined, undefined, next);
   }
 
-  function setForEachEnabled(enabled: boolean) {
-    const next = enabled ? { items: "", itemVariable: "" } : undefined;
-    setForEach(next);
-    writeConfig(undefined, undefined, undefined, undefined, next);
-  }
-
-  function patchForEach(patch: Partial<WorkflowCallForEach>) {
-    const next = { ...(forEach ?? { items: "", itemVariable: "" }), ...patch };
+  function updateForEach(next: WorkflowCallForEach | undefined) {
     setForEach(next);
     writeConfig(undefined, undefined, undefined, undefined, next);
   }
@@ -275,99 +233,7 @@ export function WorkflowCallConfigPanel({
         </FormField>
       </Card>
 
-      <Card title="For each" icon={InfoCardIcon} flush headingLevel={3}>
-        <SwitchRow
-          title="Run once per item"
-          description="Call the target workflow once for every item in a list."
-          checked={forEach !== undefined}
-          onChange={setForEachEnabled}
-        />
-        {forEach && (
-          <>
-            <div className="space-y-3 px-4 pt-1 pb-3">
-              <FormField
-                label="Items"
-                hint="A placeholder or JSON array literal that resolves to the items to iterate."
-              >
-                <TemplateInput
-                  value={forEach.items}
-                  onValueChange={(value) => patchForEach({ items: value })}
-                  size="sm"
-                  className="font-mono"
-                  placeholder="{{variables.userIds}}"
-                />
-              </FormField>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField
-                  label="Item variable"
-                  hint="The child variable receiving the current item."
-                >
-                  <Input
-                    value={forEach.itemVariable}
-                    onChange={(event) =>
-                      patchForEach({ itemVariable: event.target.value })
-                    }
-                    size="sm"
-                    className="font-mono"
-                    placeholder="userId"
-                  />
-                </FormField>
-                <FormField
-                  label="Index variable"
-                  hint="Optional; the item's zero-based index."
-                >
-                  <Input
-                    value={forEach.indexVariable ?? ""}
-                    onChange={(event) => {
-                      const { indexVariable: _drop, ...rest } = forEach;
-                      void _drop;
-                      const next: WorkflowCallForEach = event.target.value
-                        ? { ...rest, indexVariable: event.target.value }
-                        : rest;
-                      setForEach(next);
-                      writeConfig(
-                        undefined,
-                        undefined,
-                        undefined,
-                        undefined,
-                        next,
-                      );
-                    }}
-                    size="sm"
-                    className="font-mono"
-                    placeholder="index"
-                  />
-                </FormField>
-              </div>
-              <FormField
-                label="Concurrency"
-                hint="How many iterations run at once, from 1 to 16."
-              >
-                <Input
-                  type="number"
-                  min={1}
-                  max={WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY}
-                  value={forEach.concurrency ?? 1}
-                  onChange={(event) =>
-                    patchForEach({
-                      concurrency: Math.min(
-                        Math.max(Number(event.target.value) || 1, 1),
-                        WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY,
-                      ),
-                    })
-                  }
-                />
-              </FormField>
-            </div>
-            <SwitchRow
-              title="Stop on failure"
-              description="Stop the remaining iterations when one item fails."
-              checked={forEach.stopOnFailure ?? true}
-              onChange={(next) => patchForEach({ stopOnFailure: next })}
-            />
-          </>
-        )}
-      </Card>
+      <WorkflowCallForEachCard forEach={forEach} onChange={updateForEach} />
 
       <MappingCard
         title="Input mapping"

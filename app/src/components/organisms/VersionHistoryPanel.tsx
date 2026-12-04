@@ -120,14 +120,19 @@ function RemoteAccount({
   );
 }
 
-/**
- * The remote and its branch; for a workspace with none, the connect form —
- * Account, then Repository (its `apiweave-workspace` repositories, Create
- * repository… first), or Use a URL instead — and for a connected one, its
- * account and Disconnect.
- */
-function RemoteSection(props: RemoteSectionProps) {
-  const { remoteUrl, branch, account, busy, prefill } = props;
+type ConnectRemoteFormProps = Pick<
+  RemoteSectionProps,
+  "busy" | "prefill" | "accounts" | "onConnect" | "onCreateRepository"
+>;
+
+/** The connect form of a workspace with no remote: pick a repository, then a branch. */
+function ConnectRemoteForm({
+  busy,
+  prefill,
+  accounts,
+  onConnect,
+  onCreateRepository,
+}: ConnectRemoteFormProps) {
   const [selection, setSelection] = useState<GitRemoteSelection | null>(
     prefill,
   );
@@ -138,80 +143,118 @@ function RemoteSection(props: RemoteSectionProps) {
     setConnectBranch("");
   };
 
+  return (
+    <form
+      className="space-y-3 border-t border-border px-4 py-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (selection !== null)
+          onConnect(
+            selection.url,
+            selection.account,
+            connectBranch === "" ? undefined : connectBranch,
+          );
+      }}
+    >
+      <GitRemotePicker
+        mode="connect"
+        initial={prefill}
+        accounts={accounts}
+        onChange={chooseRemote}
+        onCreateRepository={onCreateRepository}
+        disabled={busy}
+      />
+      {selection !== null && (
+        <RemoteBranchChooser
+          selection={selection}
+          branch={connectBranch}
+          hint="The branch this workspace tracks; leave it on the default unless the workspace lives on another one."
+          disabled={busy}
+          onBranchChange={setConnectBranch}
+        />
+      )}
+      <Button
+        type="submit"
+        variant="primary"
+        loading={busy}
+        disabled={selection === null}
+      >
+        Connect to remote
+      </Button>
+    </form>
+  );
+}
+
+type RemoteFooterProps = Pick<
+  RemoteSectionProps,
+  "busy" | "onSwitchBranch" | "onDisconnect"
+>;
+
+function RemoteFooter({
+  busy,
+  onSwitchBranch,
+  onDisconnect,
+}: RemoteFooterProps) {
+  return (
+    <>
+      {onSwitchBranch !== undefined && (
+        <Button variant="ghost" disabled={busy} onClick={onSwitchBranch}>
+          Switch branch…
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        intent="error"
+        disabled={busy}
+        onClick={onDisconnect}
+      >
+        Disconnect
+      </Button>
+    </>
+  );
+}
+
+/**
+ * The remote and its branch; for a workspace with none, the connect form —
+ * Account, then Repository (its `apiweave-workspace` repositories, Create
+ * repository… first), or Use a URL instead — and for a connected one, its
+ * account and Disconnect.
+ */
+function RemoteSection(props: RemoteSectionProps) {
+  const { remoteUrl, branch, account, busy } = props;
+
   const items: KeyValueItem[] = [
     ...(remoteUrl === null
       ? []
       : [{ label: "Remote", value: remoteUrl, mono: true, breakAll: true }]),
     { label: "Branch", value: branch, mono: true },
   ];
-  const connected = remoteUrl !== null;
-  const accountFor = connected && HTTPS_REMOTE.test(remoteUrl) ? remoteUrl : null;
-  const footer = (
-    <>
-      {connected && props.onSwitchBranch !== undefined && (
-        <Button
-          variant="ghost"
-          disabled={busy}
-          onClick={props.onSwitchBranch}
-        >
-          Switch branch…
-        </Button>
-      )}
-      {connected && (
-        <Button
-          variant="ghost"
-          intent="error"
-          disabled={busy}
-          onClick={props.onDisconnect}
-        >
-          Disconnect
-        </Button>
-      )}
-    </>
-  );
+  const accountFor =
+    remoteUrl !== null && HTTPS_REMOTE.test(remoteUrl) ? remoteUrl : null;
 
   return (
-    <Card title="Remote" flush footer={connected ? footer : undefined}>
+    <Card
+      title="Remote"
+      flush
+      footer={
+        remoteUrl === null ? undefined : (
+          <RemoteFooter
+            busy={busy}
+            onSwitchBranch={props.onSwitchBranch}
+            onDisconnect={props.onDisconnect}
+          />
+        )
+      }
+    >
       <KeyValueList items={items} />
       {remoteUrl === null ? (
-        <form
-          className="space-y-3 border-t border-border px-4 py-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (selection !== null)
-              props.onConnect(
-                selection.url,
-                selection.account,
-                connectBranch === "" ? undefined : connectBranch,
-              );
-          }}
-        >
-          <GitRemotePicker
-            mode="connect"
-            initial={prefill}
-            accounts={props.accounts}
-            onChange={chooseRemote}
-            onCreateRepository={props.onCreateRepository}
-            disabled={busy}
-          />
-          {selection !== null && (
-            <RemoteBranchChooser
-              selection={selection}
-              branch={connectBranch}
-              hint="The branch this workspace tracks; leave it on the default unless the workspace lives on another one."
-              disabled={busy}
-              onBranchChange={setConnectBranch}
-            />
-          )}
-          <Button
-            type="submit"
-            variant="primary"
-            loading={busy}
-            disabled={selection === null}
-          >
-            Connect to remote
-          </Button>
-        </form>
+        <ConnectRemoteForm
+          busy={busy}
+          prefill={props.prefill}
+          accounts={props.accounts}
+          onConnect={props.onConnect}
+          onCreateRepository={props.onCreateRepository}
+        />
       ) : (
         accountFor !== null && (
           <div className="space-y-3 border-t border-border px-4 py-3">
@@ -530,9 +573,7 @@ export function VersionHistoryPanel({
   return (
     <>
       <div className="space-y-4">
-        {shownError !== null && (
-          <Notice tone="error">{shownError}</Notice>
-        )}
+        {shownError !== null && <Notice tone="error">{shownError}</Notice>}
         {message?.tone === "notice" && (
           <Notice tone="warning" live>
             {message.text}

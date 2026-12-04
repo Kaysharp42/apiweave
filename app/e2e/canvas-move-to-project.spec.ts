@@ -94,51 +94,45 @@ async function installBridge(
       let current: { readonly [key: string]: unknown } = { ...seed.workflow };
       const list = { items: [] as unknown[], total: 0 };
 
+      // Answers by `domain.action`; the move is written back into `current`.
+      const answers: Record<string, (payload: unknown) => unknown> = {
+        "workspaces.list": () => [seed.workspace],
+        "workflows.list": () => ({ items: [current], total: 1 }),
+        "workflows.get": () => current,
+        "workflows.update": () => current,
+        "workflows.attachToCollection": (payload) => {
+          const { collectionId } = payload as {
+            collectionId: string | null;
+          };
+          current = {
+            ...current,
+            collectionId,
+            rev: (current.rev as number) + 1,
+          };
+          return current;
+        },
+        "projects.list": () => ({
+          items: [seed.projectA, seed.projectB],
+          total: 2,
+        }),
+        "runs.getLatest": () => null,
+        "runs.getLatestFailed": () => null,
+      };
+      const answerFor = (
+        domain: string,
+        action: string,
+      ): ((payload: unknown) => unknown) | undefined => {
+        const listed =
+          ["environments", "runs", "secrets"].includes(domain) &&
+          action.startsWith("list");
+        return answers[`${domain}.${action}`] ?? (listed ? () => list : undefined);
+      };
+
       window.__APIWEAVE_IPC__ = {
         invoke: async (domain, action, payload) => {
           window.__E2E_CALLS__?.push({ domain, action, payload });
-          let data: unknown = null;
-          let handled = true;
-
-          if (domain === "workspaces" && action === "list") {
-            data = [seed.workspace];
-          } else if (domain === "workflows" && action === "list") {
-            data = { items: [current], total: 1 };
-          } else if (
-            domain === "workflows" &&
-            (action === "get" || action === "update")
-          ) {
-            data = current;
-          } else if (domain === "workflows" && action === "attachToCollection") {
-            const { collectionId } = payload as {
-              collectionId: string | null;
-            };
-            current = {
-              ...current,
-              collectionId,
-              rev: (current.rev as number) + 1,
-            };
-            data = current;
-          } else if (
-            domain === "projects" &&
-            action === "list"
-          ) {
-            data = { items: [seed.projectA, seed.projectB], total: 2 };
-          } else if (
-            ["environments", "runs", "secrets"].includes(domain) &&
-            action.startsWith("list")
-          ) {
-            data = list;
-          } else if (
-            domain === "runs" &&
-            (action === "getLatest" || action === "getLatestFailed")
-          ) {
-            data = null;
-          } else {
-            handled = false;
-          }
-
-          if (!handled) {
+          const answer = answerFor(domain, action);
+          if (answer === undefined) {
             return {
               ok: false as const,
               error: {
@@ -147,7 +141,7 @@ async function installBridge(
               },
             };
           }
-          return { ok: true as const, data };
+          return { ok: true as const, data: answer(payload) };
         },
         onRunProgress: () => () => undefined,
         onWorkflowChanged: () => () => undefined,

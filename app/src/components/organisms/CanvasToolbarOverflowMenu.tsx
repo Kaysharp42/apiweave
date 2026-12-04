@@ -22,24 +22,10 @@ import { CanvasToolbarMenuItem } from "./CanvasToolbarMenuItem";
 import type { CanvasToolbarOverflowMenuProps } from "../../types";
 
 /** The toolbar's `⋯` menu: whatever the current density could not keep inline. */
-export function CanvasToolbarOverflowMenu({
-  showStructureInline,
-  showRunsInline,
-  showSecondaryInline,
-  canUndo,
-  canRedo,
-  canGroup,
-  canUngroup,
-  onUndo,
-  onRedo,
-  onGroup,
-  onUngroup,
-  onCommandPalette,
-  onRuns,
-  onJsonEditor,
-  onImport,
-  onMoveToProject,
-}: CanvasToolbarOverflowMenuProps) {
+export function CanvasToolbarOverflowMenu(
+  props: CanvasToolbarOverflowMenuProps,
+) {
+  const { showStructureInline, showRunsInline, showSecondaryInline } = props;
   return (
     <Menu>
       {/* `p-0!` rather than `p-0`: Button's size class sets
@@ -66,29 +52,29 @@ export function CanvasToolbarOverflowMenu({
               icon={Undo2}
               label="Undo"
               shortcut={shortcutLabel("undo")}
-              disabled={!canUndo}
-              onSelect={onUndo}
+              disabled={!props.canUndo}
+              onSelect={props.onUndo}
             />
             <CanvasToolbarMenuItem
               icon={Redo2}
               label="Redo"
               shortcut={shortcutLabel("redo")}
-              disabled={!canRedo}
-              onSelect={onRedo}
+              disabled={!props.canRedo}
+              onSelect={props.onRedo}
             />
             <CanvasToolbarMenuItem
               icon={Frame}
               label="Frame selection"
               shortcut={shortcutLabel("group")}
-              disabled={!canGroup}
-              onSelect={onGroup}
+              disabled={!props.canGroup}
+              onSelect={props.onGroup}
             />
             <CanvasToolbarMenuItem
               icon={Ungroup}
               label="Ungroup selection"
               shortcut={shortcutLabel("ungroup")}
-              disabled={!canUngroup}
-              onSelect={onUngroup}
+              disabled={!props.canUngroup}
+              onSelect={props.onUngroup}
             />
             <MenuSeparator className="h-px bg-border" />
           </>
@@ -99,25 +85,25 @@ export function CanvasToolbarOverflowMenu({
               icon={Command}
               label="Command palette"
               shortcut={shortcutLabel("openCommandPalette")}
-              onSelect={onCommandPalette}
+              onSelect={props.onCommandPalette}
             />
             {!showRunsInline && (
               <CanvasToolbarMenuItem
                 icon={ListChecks}
                 label="Runs"
-                onSelect={onRuns}
+                onSelect={props.onRuns}
               />
             )}
             <CanvasToolbarMenuItem
               icon={Code}
               label="JSON editor"
               shortcut={shortcutLabel("toggleJsonEditor")}
-              onSelect={onJsonEditor}
+              onSelect={props.onJsonEditor}
             />
             <CanvasToolbarMenuItem
               icon={Upload}
               label="Import nodes"
-              onSelect={onImport}
+              onSelect={props.onImport}
             />
             {/* Only under items: at the labelled density Move to project…
                 is the menu's sole entry, and a rule above it divides nothing. */}
@@ -127,7 +113,7 @@ export function CanvasToolbarOverflowMenu({
         <CanvasToolbarMenuItem
           icon={FolderInput}
           label="Move to project…"
-          onSelect={onMoveToProject}
+          onSelect={props.onMoveToProject}
         />
       </MenuItems>
     </Menu>

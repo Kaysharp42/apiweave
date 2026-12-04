@@ -66,26 +66,28 @@ async function installShellIpc(
       const ok = (data: unknown) => ({ ok: true as const, data });
       let listener: ((event: unknown) => void) | null = null;
 
-      bridge.invoke = async (domain, action, payload) => {
-        if (domain === "workflows" && action === "list" && workflows !== null) {
-          return ok({ items: workflows, total: workflows.length });
-        }
-        if (runningRun && domain === "runs" && action === "checkInputs") {
-          return ok({
+      // Answered here, keyed `domain.action`; everything else reaches the real bridge.
+      const answers: Record<string, () => { ok: true; data: unknown }> = {};
+      if (workflows !== null) {
+        answers["workflows.list"] = () =>
+          ok({ items: workflows, total: workflows.length });
+      }
+      if (runningRun) {
+        answers["runs.checkInputs"] = () =>
+          ok({
             workspaceId: workspace.workspaceId,
             workflowId: workflow.workflowId,
             workflowName: workflow.name,
             environment: null,
             missing: [],
           });
-        }
-        if (runningRun && domain === "runs" && action === "create") {
-          return ok({ runId: "run-l4", iteration: null });
-        }
-        if (runningRun && domain === "runs" && action === "cancel") {
-          return ok(null);
-        }
-        return baseInvoke(domain, action, payload);
+        answers["runs.create"] = () => ok({ runId: "run-l4", iteration: null });
+        answers["runs.cancel"] = () => ok(null);
+      }
+
+      bridge.invoke = async (domain, action, payload) => {
+        const answer = answers[`${domain}.${action}`];
+        return answer ? answer() : baseInvoke(domain, action, payload);
       };
 
       bridge.onRunProgress = (_runId, callback) => {

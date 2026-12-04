@@ -1,4 +1,4 @@
-import type { ThemePreference, SelectOption, InterfaceTheme } from "../types";
+import type { ThemePreference, InterfaceTheme } from "../types";
 import type { ThemeId } from "@shared/types/ThemeId";
 import { THEME_IDS } from "@shared/constants/themeIds";
 export { isThemePreference } from "@shared/constants/themeIds";
@@ -23,11 +23,6 @@ export const THEME_LABELS: Record<ThemePreference, string> = {
   "catppuccin-macchiato": "Catppuccin Macchiato",
   "catppuccin-mocha": "Catppuccin Mocha",
 };
-
-export const THEME_OPTIONS: SelectOption[] = THEME_ORDER.map((value) => ({
-  value,
-  label: THEME_LABELS[value],
-}));
 
 /**
  * The five themes layered over the dark base, or null for the two bases.

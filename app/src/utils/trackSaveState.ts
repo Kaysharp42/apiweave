@@ -31,5 +31,3 @@ export async function trackSaveState(
     throw error;
   }
 }
-
-export default trackSaveState;

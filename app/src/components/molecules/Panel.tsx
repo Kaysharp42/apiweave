@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { IconButton } from "../atoms/IconButton";
+import { CollapseHeaderActions } from "./CollapseHeaderActions";
 import type { PanelProps } from "../../types";
 
 /**
@@ -72,25 +71,13 @@ export function Panel({
                 )}
               </div>
 
-              <div className="flex shrink-0 items-center gap-1.5">
-                {headerActions}
-
-                {collapsible && (
-                  <IconButton
-                    size="xs"
-                    aria-expanded={isExpanded}
-                    aria-label={
-                      isExpanded ? "Collapse panel" : "Expand panel"
-                    }
-                    onClick={() => setIsExpanded(!isExpanded)}
-                  >
-                    <ChevronDown
-                      className={`h-4 w-4 transition-transform duration-chrome-normal ease-chrome motion-reduce:transition-none ${isExpanded ? "rotate-180" : ""}`}
-                      aria-hidden="true"
-                    />
-                  </IconButton>
-                )}
-              </div>
+              <CollapseHeaderActions
+                actions={headerActions}
+                collapsible={collapsible}
+                expanded={isExpanded}
+                onToggle={() => setIsExpanded(!isExpanded)}
+                noun="panel"
+              />
             </>
           )}
         </div>

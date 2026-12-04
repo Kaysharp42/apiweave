@@ -1,7 +1,12 @@
 import { useFooterStatus } from "../../hooks/useFooterStatus";
 import { useWorkspaceTabs } from "../../hooks/useWorkspaceTabs";
 import { StatusBarGeometry } from "../../constants/CanvasChrome";
-import type { FooterRunPhase, StatusBarProps } from "../../types";
+import type {
+  FooterRunPhase,
+  FooterStatus,
+  StatusBarProps,
+  TabSaveState,
+} from "../../types";
 
 /** The status token each run phase paints; the dot follows it. */
 const RUN_COLOR: Readonly<Record<FooterRunPhase, string>> = {
@@ -11,6 +16,76 @@ const RUN_COLOR: Readonly<Record<FooterRunPhase, string>> = {
   cancelled: "text-status-warning",
   interrupted: "text-status-warning",
 };
+
+/**
+ * Precedence: a refusal outranks a save in flight, which outranks the dirty
+ * flag it would otherwise read. "Saving…" and "Save failed" are both about a
+ * save that is already happening or has already been refused.
+ */
+function saveIndicator(
+  saveState: TabSaveState | undefined,
+  dirty: boolean,
+): { readonly dot: string; readonly text: string } {
+  if (saveState === "failed") {
+    return { dot: "bg-status-error", text: "Save failed" };
+  }
+  if (saveState === "saving") {
+    return {
+      dot: "bg-text-muted animate-pulse motion-reduce:animate-none",
+      text: "Saving…",
+    };
+  }
+  return dirty
+    ? { dot: "bg-status-warning", text: "Unsaved changes" }
+    : { dot: "bg-status-success", text: "Saved" };
+}
+
+function RunSegment({
+  run,
+  showSave,
+}: {
+  readonly run: FooterStatus;
+  readonly showSave: boolean;
+}) {
+  return (
+    <>
+      <span className={`flex items-center gap-1.5 ${RUN_COLOR[run.phase]}`}>
+        <span
+          aria-hidden="true"
+          className={[
+            "h-1.5 w-1.5 rounded-full bg-current",
+            run.phase === "running"
+              ? "animate-pulse motion-reduce:animate-none"
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        />
+        <span className="tabular-nums">{run.label}</span>
+      </span>
+      {showSave && <span aria-hidden="true" className="h-3 w-px bg-border" />}
+    </>
+  );
+}
+
+function SaveSegment({
+  saveState,
+  dirty,
+}: {
+  readonly saveState: TabSaveState | undefined;
+  readonly dirty: boolean;
+}) {
+  const save = saveIndicator(saveState, dirty);
+  return (
+    <span className="flex items-center gap-1.5">
+      <span
+        aria-hidden="true"
+        className={["h-1.5 w-1.5 rounded-full", save.dot].join(" ")}
+      />
+      <span>{save.text}</span>
+    </span>
+  );
+}
 
 /**
  * The floating status bar: the active tab's run state and, while the canvas is
@@ -39,23 +114,6 @@ export function StatusBar({ canvasVisible }: StatusBarProps) {
   const showSave = canvasVisible && activeTab !== undefined;
   if (run === null && !showSave) return null;
 
-  const dirty = activeTab?.isDirty ?? false;
-  const saveState = activeTab?.saveState;
-  // Precedence: a refusal outranks a save in flight, which outranks the dirty
-  // flag it would otherwise read. "Saving…" and "Save failed" are both about a
-  // save that is already happening or has already been refused.
-  const save =
-    saveState === "failed"
-      ? { dot: "bg-status-error", text: "Save failed" }
-      : saveState === "saving"
-        ? {
-            dot: "bg-text-muted animate-pulse motion-reduce:animate-none",
-            text: "Saving…",
-          }
-        : dirty
-          ? { dot: "bg-status-warning", text: "Unsaved changes" }
-          : { dot: "bg-status-success", text: "Saved" };
-
   return (
     <div
       style={{
@@ -79,39 +137,14 @@ export function StatusBar({ canvasVisible }: StatusBarProps) {
             : `flex items-center gap-2.5${showSave ? " mr-2.5" : ""}`
         }
       >
-        {run !== null && (
-          <>
-            <span
-              className={`flex items-center gap-1.5 ${RUN_COLOR[run.phase]}`}
-            >
-              <span
-                aria-hidden="true"
-                className={[
-                  "h-1.5 w-1.5 rounded-full bg-current",
-                  run.phase === "running"
-                    ? "animate-pulse motion-reduce:animate-none"
-                    : "",
-                ]
-                  .filter(Boolean)
-                  .join(" ")}
-              />
-              <span className="tabular-nums">{run.label}</span>
-            </span>
-            {showSave && (
-              <span aria-hidden="true" className="h-3 w-px bg-border" />
-            )}
-          </>
-        )}
+        {run !== null && <RunSegment run={run} showSave={showSave} />}
       </span>
 
       {showSave && (
-        <span className="flex items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            className={["h-1.5 w-1.5 rounded-full", save.dot].join(" ")}
-          />
-          <span>{save.text}</span>
-        </span>
+        <SaveSegment
+          saveState={activeTab?.saveState}
+          dirty={activeTab?.isDirty ?? false}
+        />
       )}
     </div>
   );

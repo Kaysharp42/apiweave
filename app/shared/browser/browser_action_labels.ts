@@ -6,21 +6,23 @@ import type { BrowserAction } from "../types/BrowserAction"
  * names a placed step with `browserStepLabel`, and the write path gives an
  * agent-authored browser node without a label the same name.
  */
-export const BROWSER_ACTIONS: readonly { readonly value: BrowserAction; readonly label: string }[] = [
-  { value: "navigate", label: "Open a page" },
-  { value: "click", label: "Click" },
-  { value: "fill", label: "Type into a field" },
-  { value: "press", label: "Press a key" },
-  { value: "select", label: "Choose an option" },
-  { value: "check", label: "Tick a checkbox" },
-  { value: "uncheck", label: "Untick a checkbox" },
-  { value: "hover", label: "Hover" },
-  { value: "expect-visible", label: "Check it is visible" },
-  { value: "expect-text", label: "Check text" },
-  { value: "expect-value", label: "Check a field's value" },
-  { value: "expect-url", label: "Check the page address" },
-  { value: "extract", label: "Save a value" },
-]
+export const BROWSER_ACTIONS: readonly { readonly value: BrowserAction; readonly label: string }[] = (
+  Object.entries({
+    navigate: "Open a page",
+    click: "Click",
+    fill: "Type into a field",
+    press: "Press a key",
+    select: "Choose an option",
+    check: "Tick a checkbox",
+    uncheck: "Untick a checkbox",
+    hover: "Hover",
+    "expect-visible": "Check it is visible",
+    "expect-text": "Check text",
+    "expect-value": "Check a field's value",
+    "expect-url": "Check the page address",
+    extract: "Save a value",
+  } satisfies Record<BrowserAction, string>) as [BrowserAction, string][]
+).map(([value, label]) => ({ value, label }))
 
 /**
  * The action's own words ("Open a page", "Click", …), or "Browser step" for a

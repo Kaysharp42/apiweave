@@ -7,7 +7,11 @@ import { Segmented } from "../molecules/Segmented";
 import { SettingRow } from "../molecules/SettingRow";
 import { useUpdateStatus } from "../../contexts/UpdateStatusContext";
 import type { KeyValueItem } from "../../types";
-import type { UpdatePolicy, UpdateState } from "@shared/types/UpdateStatus";
+import type {
+  UpdatePolicy,
+  UpdateState,
+  UpdateStatus,
+} from "@shared/types/UpdateStatus";
 
 function statusLine(
   state: UpdateState,
@@ -166,38 +170,25 @@ function ActionRow({
   );
 }
 
-export function UpdateSettingsPanel() {
-  const {
-    status,
-    checking,
-    checkNow,
-    download,
-    setPolicy,
-    restartAndInstall,
-    openReleasePage,
-    openLogFile,
-    isAvailable,
-  } = useUpdateStatus();
+/** What the panel reads while no status has arrived. */
+const IDLE_STATUS: UpdateStatus = {
+  state: "idle",
+  currentVersion: "0.0.0",
+  latestVersion: null,
+  releaseUrl: null,
+  downloadProgressPercent: null,
+  supportsAutoInstall: false,
+  policy: "notify",
+  lastCheckedAt: null,
+  error: null,
+};
 
-  const state = status?.state ?? "idle";
-  const currentVersion = status?.currentVersion ?? "0.0.0";
-  const latestVersion = status?.latestVersion ?? null;
-  const supportsAutoInstall = status?.supportsAutoInstall ?? false;
-  const policy = status?.policy ?? "notify";
-  const lastChecked = lastCheckedValue(status?.lastCheckedAt ?? null);
-  const error =
-    status?.error !== null && status?.error !== undefined && status.error !== ""
-      ? status.error
-      : null;
-
-  // "Automatic" has nothing to automate where the app can't install its own
-  // update — on those platforms the real choice is only whether it checks.
-  const policyOptions = POLICY_OPTIONS.filter(
-    (option) => supportsAutoInstall || !option.needsAutoInstall,
-  );
-  const selectedOption = policyOptions.find((option) => option.value === policy);
-
-  const versionItems: KeyValueItem[] = [
+function versionItemsOf(
+  currentVersion: string,
+  latestVersion: string | null,
+  lastChecked: string | null,
+): KeyValueItem[] {
+  return [
     { label: "Installed", value: `v${currentVersion}` },
     ...(latestVersion !== null
       ? [{ label: "Latest", value: `v${latestVersion}` }]
@@ -206,6 +197,145 @@ export function UpdateSettingsPanel() {
       ? [{ label: "Last checked", value: lastChecked }]
       : []),
   ];
+}
+
+/** What the panel shows, with the idle status standing in for a missing one. */
+function describeUpdate(status: UpdateStatus | null) {
+  const current = { ...IDLE_STATUS, ...status };
+  return {
+    state: current.state,
+    currentVersion: current.currentVersion,
+    latestVersion: current.latestVersion,
+    versionItems: versionItemsOf(
+      current.currentVersion,
+      current.latestVersion,
+      lastCheckedValue(current.lastCheckedAt),
+    ),
+    supportsAutoInstall: current.supportsAutoInstall,
+    policy: current.policy,
+    progress: current.downloadProgressPercent ?? 0,
+    error: current.error ? current.error : null,
+  };
+}
+
+type UpdateView = ReturnType<typeof describeUpdate>;
+
+function DownloadProgress({ percent }: { percent: number }) {
+  return (
+    <div className="px-4 pt-2 pb-3">
+      <div
+        role="progressbar"
+        aria-label="Download progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="h-1.5 w-full overflow-hidden rounded-full bg-well shadow-inset"
+      >
+        <div
+          className="h-full rounded-full bg-(--aw-primary) transition-[width]"
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function VersionCard({ view }: { view: UpdateView }) {
+  const {
+    checking,
+    checkNow,
+    download,
+    restartAndInstall,
+    openReleasePage,
+    openLogFile,
+    isAvailable,
+  } = useUpdateStatus();
+  const { state, latestVersion, supportsAutoInstall } = view;
+
+  return (
+    <Card
+      title="This version"
+      description={statusLine(state, view.currentVersion, latestVersion)}
+      flush
+      footer={
+        <>
+          <ActionRow
+            state={state}
+            latestVersion={latestVersion}
+            supportsAutoInstall={supportsAutoInstall}
+            checking={checking}
+            isAvailable={isAvailable}
+            onRestart={restartAndInstall}
+            onDownload={() => void download()}
+            onCheck={() => void checkNow()}
+            onOpenRelease={() => void openReleasePage()}
+          />
+          {isAvailable && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void openLogFile()}
+            >
+              Show update log
+            </Button>
+          )}
+        </>
+      }
+    >
+      <KeyValueList items={view.versionItems} />
+      {state === "downloading" && <DownloadProgress percent={view.progress} />}
+      {view.error !== null && (
+        <div className="px-4 pt-2 pb-3">
+          <Notice tone="error">{view.error}</Notice>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function BehaviourCard({ view }: { view: UpdateView }) {
+  const { setPolicy, isAvailable } = useUpdateStatus();
+  const { supportsAutoInstall, policy } = view;
+
+  // "Automatic" has nothing to automate where the app can't install its own
+  // update — on those platforms the real choice is only whether it checks.
+  const policyOptions = POLICY_OPTIONS.filter(
+    (option) => supportsAutoInstall || !option.needsAutoInstall,
+  );
+  const selectedOption = policyOptions.find(
+    (option) => option.value === policy,
+  );
+
+  return (
+    <Card title="Update behaviour" flush>
+      <SettingRow
+        block
+        title="When a new version exists"
+        description={
+          selectedOption?.description !== undefined
+            ? selectedOption.description
+            : "Choose how the app handles a new version."
+        }
+        control={
+          <Segmented
+            options={policyOptions}
+            value={policy}
+            onChange={(next) => void setPolicy(next)}
+            ariaLabel="When a new version exists"
+            disabled={!isAvailable}
+          />
+        }
+      />
+      <p className="px-4 pb-3 text-xs text-text-secondary">
+        {supportsAutoInstall ? VERIFICATION_NOTE : PLATFORM_NOTE}
+      </p>
+    </Card>
+  );
+}
+
+export function UpdateSettingsPanel() {
+  const { status, isAvailable } = useUpdateStatus();
+  const view = describeUpdate(status);
 
   return (
     <div className="space-y-4">
@@ -214,86 +344,8 @@ export function UpdateSettingsPanel() {
           Update checks are only available in the desktop app.
         </Notice>
       )}
-
-      <Card
-        title="This version"
-        description={statusLine(state, currentVersion, latestVersion)}
-        flush
-        footer={
-          <>
-            <ActionRow
-              state={state}
-              latestVersion={latestVersion}
-              supportsAutoInstall={supportsAutoInstall}
-              checking={checking}
-              isAvailable={isAvailable}
-              onRestart={restartAndInstall}
-              onDownload={() => void download()}
-              onCheck={() => void checkNow()}
-              onOpenRelease={() => void openReleasePage()}
-            />
-            {isAvailable && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => void openLogFile()}
-              >
-                Show update log
-              </Button>
-            )}
-          </>
-        }
-      >
-        <KeyValueList items={versionItems} />
-        {state === "downloading" && (
-          <div className="px-4 pt-2 pb-3">
-            <div
-              role="progressbar"
-              aria-label="Download progress"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={status?.downloadProgressPercent ?? 0}
-              className="h-1.5 w-full overflow-hidden rounded-full bg-well shadow-inset"
-            >
-              <div
-                className="h-full rounded-full bg-(--aw-primary) transition-[width]"
-                style={{
-                  width: `${status?.downloadProgressPercent ?? 0}%`,
-                }}
-              />
-            </div>
-          </div>
-        )}
-        {error !== null && (
-          <div className="px-4 pt-2 pb-3">
-            <Notice tone="error">{error}</Notice>
-          </div>
-        )}
-      </Card>
-
-      <Card title="Update behaviour" flush>
-        <SettingRow
-          block
-          title="When a new version exists"
-          description={
-            selectedOption?.description !== undefined
-              ? selectedOption.description
-              : "Choose how the app handles a new version."
-          }
-          control={
-            <Segmented
-              options={policyOptions}
-              value={policy}
-              onChange={(next) => void setPolicy(next)}
-              ariaLabel="When a new version exists"
-              disabled={!isAvailable}
-            />
-          }
-        />
-        <p className="px-4 pb-3 text-xs text-text-secondary">
-          {supportsAutoInstall ? VERIFICATION_NOTE : PLATFORM_NOTE}
-        </p>
-      </Card>
+      <VersionCard view={view} />
+      <BehaviourCard view={view} />
     </div>
   );
 }

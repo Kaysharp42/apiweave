@@ -1,5 +1,6 @@
 import { useId, type MouseEvent } from "react";
 import { Toggle } from "../atoms/Toggle";
+import { SettingRowText } from "./SettingRowText";
 import type { SwitchRowProps } from "../../types";
 
 /** Clicks landing on one of these belong to the control, not the row. */
@@ -52,31 +53,17 @@ export function SwitchRow({
         .filter(Boolean)
         .join(" ")}
     >
-      <div className="flex min-w-0 items-start gap-2">
-        {Icon !== undefined && (
-          <Icon
-            className="mt-0.5 h-4 w-4 shrink-0 text-text-secondary"
-            aria-hidden="true"
-          />
-        )}
-        <div className="min-w-0">
-          <span className="block text-body font-medium text-text-primary">
-            {title}
-          </span>
-          {description !== undefined && (
-            <p
-              id={descriptionId}
-              className={[
-                "text-xs text-text-secondary",
-                // bare keeps ToggleSetting's spacing and full-width text.
-                bare ? "mt-1" : "mt-0.5 max-w-[64ch]",
-              ].join(" ")}
-            >
-              {description}
-            </p>
-          )}
-        </div>
-      </div>
+      <SettingRowText
+        title={title}
+        description={description}
+        icon={Icon}
+        descriptionId={descriptionId}
+        descriptionClassName={[
+          "text-xs text-text-secondary",
+          // bare keeps ToggleSetting's spacing and full-width text.
+          bare ? "mt-1" : "mt-0.5 max-w-[64ch]",
+        ].join(" ")}
+      />
 
       <Toggle
         checked={checked}

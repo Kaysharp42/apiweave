@@ -7,19 +7,16 @@ import {
 } from "react";
 import { Allotment, LayoutPriority } from "allotment";
 import "allotment/dist/style.css";
-import { useLocation } from "react-router";
 import { SidebarDock } from "./SidebarDock";
 import { Workspace } from "./Workspace";
 import { StatusBar } from "./StatusBar";
-import { useShallow } from "zustand/react/shallow";
 import { AgentSessionsProvider } from "../../contexts/AgentSessionsContext";
 import useCanvasSurfaceStore from "../../stores/CanvasSurfaceStore";
 import { useOpenAgentSessionId } from "../../hooks/useAgentDockControls";
-import { useNavigationSelection, useSidebarOverlayControls } from "../../hooks/useNavigationControls";
+import { useSidebarOverlayControls } from "../../hooks/useNavigationControls";
+import { useShellNavSync } from "../../hooks/useShellNavSync";
 import { useSidebarChrome } from "../../hooks/useSidebarChrome";
 import { Sidebar } from "./Sidebar";
-import useSidebarStore from "../../stores/SidebarStore";
-import useEnvironmentStore from "../../stores/EnvironmentStore";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { AgentDock } from "../organisms/AgentDock";
 import { UpdateBanner } from "../organisms/UpdateBanner";
@@ -28,7 +25,6 @@ import { ErrorBoundary } from "../molecules/ErrorBoundary";
 import { useOwnWindowChrome } from "../../stores/WindowChromeStore";
 import { useSidebarShortcut } from "../../hooks/useSidebarShortcut";
 import type { MainLayoutProps } from "../../types/MainLayoutProps";
-import { isSettingsRoute } from "../../utils/isSettingsRoute";
 
 // The tutorial companion carries the whole lesson curriculum. It is mounted for
 // every session but paints only during a lesson, so the curriculum belongs in
@@ -64,49 +60,7 @@ export function MainLayout({ children }: MainLayoutProps) {
   // Ctrl+B belongs to the shell, not the canvas: it keeps working while a page
   // route covers the canvas and stands its own shortcuts down.
   useSidebarShortcut();
-  const { navigationSelectedValue, setNavState } = useNavigationSelection();
-  const location = useLocation();
-  // One selector rather than three. The claim `useShallow` supports here is
-  // narrow: the two actions in this object are stable references, so the
-  // object identity changes exactly when `activeWorkspaceId` does — which is
-  // the same re-render the three separate subscriptions produced. The other
-  // stores above and below use separate selectors per consumer for exactly
-  // this reason; do not merge them into one.
-  const { refreshAll, activeWorkspaceId } = useSidebarStore(
-    useShallow((state) => ({
-      refreshAll: state.refreshAll,
-      activeWorkspaceId: state.activeWorkspaceId,
-    })),
-  );
-
-  useEffect(() => {
-    const workspaceId = useSidebarStore.getState().activeWorkspaceId;
-    if (workspaceId) {
-      void useEnvironmentStore.getState().fetchEnvironments(workspaceId);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (
-      !isSettingsRoute(location.pathname) &&
-      navigationSelectedValue === "settings"
-    ) {
-      setNavState("workflows");
-    }
-  }, [location.pathname, navigationSelectedValue, setNavState]);
-
-  useEffect(() => {
-    const { workflows, allWorkflows } = useSidebarStore.getState();
-    if (navigationSelectedValue === "workflows") {
-      if (workflows.length === 0) {
-        void refreshAll("workflows");
-      }
-    } else if (navigationSelectedValue === "projects") {
-      if (allWorkflows.length === 0) {
-        void refreshAll("projects");
-      }
-    }
-  }, [navigationSelectedValue, activeWorkspaceId, refreshAll]);
+  useShellNavSync();
 
   // Which shell to build. Exactly one of the two is mounted, so nothing inside
   // `<main>`, and nothing either branch owns, exists twice.
@@ -120,6 +74,41 @@ export function MainLayout({ children }: MainLayoutProps) {
     setSidebarOverlayOpen(false);
   }, [isCompact, setSidebarOverlayOpen]);
 
+  return (
+    // The agent-sessions subscription is mounted here rather than in `App`'s
+    // shell route, so it covers every consumer of the nav section and the agent
+    // panel by construction. It also survives navigation: the shell above is a
+    // layout route, so this provider and the terminal's MessagePort under it are
+    // created once per session rather than once per route.
+    <AgentSessionsProvider>
+      {/* Skip to main content link */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-(--aw-radius-md) focus:border focus:border-border focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-text-primary focus:outline-2 focus:outline-(--aw-primary) focus:outline-offset-2"
+      >
+        Skip to main content
+      </a>
+
+      <div className="flex flex-1 min-h-0 overflow-hidden bg-surface">
+        {isCompact ? (
+          <CompactShell>
+            <ShellContent>{children}</ShellContent>
+          </CompactShell>
+        ) : (
+          <DesktopSplit>
+            <ShellContent>{children}</ShellContent>
+          </DesktopSplit>
+        )}
+      </div>
+
+      {/* App-wide, opened from the sidebar footer's version entry or the
+          command palette; renders nothing while closed. */}
+      <AboutDialog />
+    </AgentSessionsProvider>
+  );
+}
+
+function ShellContent({ children }: { readonly children: ReactNode }) {
   // Set by whichever page route currently covers the canvas; see
   // `CanvasSurfaceStore` for why the surface reports this instead of the
   // layout matching the path.
@@ -134,7 +123,7 @@ export function MainLayout({ children }: MainLayoutProps) {
   // There is no shell strip above it: the top row is the route's own — the tab
   // bar, the canvas welcome screen, the page head, or the update banner when it
   // shows — and each of those is the drag surface (see Workspace and TabBar).
-  const content = (
+  return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       {/* Renders nothing unless there is an update to act on. It is a strip of
           the main column, not of the whole window: the sidebar owns the
@@ -189,35 +178,6 @@ export function MainLayout({ children }: MainLayoutProps) {
         <StatusBar canvasVisible={!isCanvasCovered} />
       </main>
     </div>
-  );
-
-  return (
-    // The agent-sessions subscription is mounted here rather than in `App`'s
-    // shell route, so it covers every consumer of the nav section and the agent
-    // panel by construction. It also survives navigation: the shell above is a
-    // layout route, so this provider and the terminal's MessagePort under it are
-    // created once per session rather than once per route.
-    <AgentSessionsProvider>
-      {/* Skip to main content link */}
-      <a
-        href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-(--aw-radius-md) focus:border focus:border-border focus:bg-surface-raised focus:px-4 focus:py-2 focus:text-text-primary focus:outline-2 focus:outline-(--aw-primary) focus:outline-offset-2"
-      >
-        Skip to main content
-      </a>
-
-      <div className="flex flex-1 min-h-0 overflow-hidden bg-surface">
-        {isCompact ? (
-          <CompactShell>{content}</CompactShell>
-        ) : (
-          <DesktopSplit>{content}</DesktopSplit>
-        )}
-      </div>
-
-      {/* App-wide, opened from the sidebar footer's version entry or the
-          command palette; renders nothing while closed. */}
-      <AboutDialog />
-    </AgentSessionsProvider>
   );
 }
 

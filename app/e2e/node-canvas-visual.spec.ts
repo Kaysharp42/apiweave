@@ -600,6 +600,8 @@ async function canvasComputed(page: Page): Promise<{
   error: string;
 }> {
   return page.evaluate(() => {
+    // Everything below runs in the page, so its helpers live inside this
+    // callback: nothing from the module reaches it.
     const resolveToken = (token: string): string => {
       const probe = document.createElement("span");
       probe.style.color = `var(${token})`;
@@ -609,41 +611,62 @@ async function canvasComputed(page: Page): Promise<{
       return value;
     };
 
-    const flow = document.querySelector<HTMLElement>(".react-flow");
-    const ground =
-      flow?.closest<HTMLElement>(".bg-surface-sunken") ??
-      flow?.parentElement ??
-      null;
-    const sunken = resolveToken("--aw-surface-sunken");
-    const error = resolveToken("--aw-status-error");
-    const idleEdge = resolveToken("--aw-edge-idle");
+    const backgroundOf = (element: Element | null): string =>
+      element ? getComputedStyle(element).backgroundColor : "";
 
-    const nodeBackgrounds = [
-      ...document.querySelectorAll<HTMLElement>(".react-flow__node"),
-    ].map((node) => getComputedStyle(node).backgroundColor);
-
-    const edge = document.querySelector<SVGPathElement>(
-      '.react-flow__edge[data-id="e5"] .react-flow__edge-path',
-    );
-
-    const runningAnimations = document
-      .getAnimations()
-      .filter(
-        (animation) =>
-          animation.playState === "running" &&
-          animation.effect instanceof KeyframeEffect &&
-          animation.effect.target instanceof Element &&
-          flow?.contains(animation.effect.target),
-      )
-      .map((animation) => {
-        const effect = animation.effect as KeyframeEffect | null;
-        return effect?.target?.className?.toString?.() ?? "unknown";
-      });
+    const runningAnimationsIn = (flow: Element | null): string[] =>
+      document
+        .getAnimations()
+        .filter(
+          (animation) =>
+            animation.playState === "running" &&
+            animation.effect instanceof KeyframeEffect &&
+            animation.effect.target instanceof Element &&
+            flow?.contains(animation.effect.target),
+        )
+        .map((animation) => {
+          const effect = animation.effect as KeyframeEffect | null;
+          return effect?.target?.className?.toString?.() ?? "unknown";
+        });
 
     // No method hue at rest (brief §1.3 finding 1, owner Q1 option A). Resolve
     // every method token, then look for it in the painted properties of each
     // HTTP node. A class-name check is added too: it names the utility that
     // caused a regression instead of only its colour.
+    const methodHueUsesOf = (id: string, methodColours: Set<string>): string[] => {
+      const uses: string[] = [];
+      const paintedProperties = [
+        "color",
+        "backgroundColor",
+        "borderTopColor",
+        "borderRightColor",
+        "borderBottomColor",
+        "borderLeftColor",
+        "outlineColor",
+        "fill",
+        "stroke",
+        "textDecorationColor",
+        "caretColor",
+      ] as const;
+      const node = document.querySelector<HTMLElement>(
+        `.react-flow__node[data-id="${id}"]`,
+      );
+      if (!node) return [`${id}: missing`];
+      for (const element of [node, ...node.querySelectorAll<HTMLElement>("*")]) {
+        const className = element.getAttribute("class") ?? "";
+        if (/(?:^|\s)(?:text|bg|border|ring|fill|stroke|outline)-method-/.test(className)) {
+          uses.push(`${id}: ${className}`);
+        }
+        const style = getComputedStyle(element);
+        for (const property of paintedProperties) {
+          if (methodColours.has(style[property])) {
+            uses.push(`${id}: ${property} ${style[property]}`);
+          }
+        }
+      }
+      return uses;
+    };
+
     const methodTokens = [
       "--aw-method-get",
       "--aw-method-post",
@@ -654,64 +677,41 @@ async function canvasComputed(page: Page): Promise<{
       "--aw-method-head",
     ];
     const methodColours = new Set(methodTokens.map(resolveToken));
-    const methodHueUses: string[] = [];
-    const paintedProperties = [
-      "color",
-      "backgroundColor",
-      "borderTopColor",
-      "borderRightColor",
-      "borderBottomColor",
-      "borderLeftColor",
-      "outlineColor",
-      "fill",
-      "stroke",
-      "textDecorationColor",
-      "caretColor",
-    ] as const;
-
-    for (const id of ["login", "cart", "retry-cart"]) {
-      const node = document.querySelector<HTMLElement>(
-        `.react-flow__node[data-id="${id}"]`,
-      );
-      if (!node) {
-        methodHueUses.push(`${id}: missing`);
-        continue;
-      }
-      for (const element of [node, ...node.querySelectorAll<HTMLElement>("*")]) {
-        const className = element.getAttribute("class") ?? "";
-        if (/(?:^|\s)(?:text|bg|border|ring|fill|stroke|outline)-method-/.test(className)) {
-          methodHueUses.push(`${id}: ${className}`);
-        }
-        const style = getComputedStyle(element);
-        for (const property of paintedProperties) {
-          if (methodColours.has(style[property])) {
-            methodHueUses.push(`${id}: ${property} ${style[property]}`);
-          }
-        }
-      }
-    }
 
     const minimapRects = [
       ...document.querySelectorAll<SVGRectElement>(".react-flow__minimap-node"),
     ];
     const fills = minimapRects.map((rect) => getComputedStyle(rect).fill);
 
+    const flow = document.querySelector<HTMLElement>(".react-flow");
+    const ground =
+      flow?.closest<HTMLElement>(".bg-surface-sunken") ??
+      flow?.parentElement ??
+      null;
+    const edge = document.querySelector<SVGPathElement>(
+      '.react-flow__edge[data-id="e5"] .react-flow__edge-path',
+    );
+
     return {
-      nodeBackgrounds,
+      nodeBackgrounds: [
+        ...document.querySelectorAll<HTMLElement>(".react-flow__node"),
+      ].map(backgroundOf),
       edgeStroke: edge ? getComputedStyle(edge).stroke : "",
-      idleEdge,
-      flowBackground: flow ? getComputedStyle(flow).backgroundColor : "",
-      groundBackground: ground ? getComputedStyle(ground).backgroundColor : "",
-      sunken,
-      runningAnimations,
-      methodHueUses,
+      idleEdge: resolveToken("--aw-edge-idle"),
+      flowBackground: backgroundOf(flow),
+      groundBackground: backgroundOf(ground),
+      sunken: resolveToken("--aw-surface-sunken"),
+      runningAnimations: runningAnimationsIn(flow),
+      methodHueUses: ["login", "cart", "retry-cart"].flatMap((id) =>
+        methodHueUsesOf(id, methodColours),
+      ),
       minimap: {
         count: minimapRects.length,
         inlineStyles: minimapRects.filter((rect) => rect.style.fill !== "").length,
         greyFill: fills.filter((fill) => fill === "rgb(226, 226, 226)").length,
         fills,
       },
-      error,
+      error: resolveToken("--aw-status-error"),
     };
   });
 }

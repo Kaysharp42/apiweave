@@ -16,7 +16,9 @@ const source = readFileSync(
 
 describe("WorkspaceEnvironmentsPage", () => {
   it("shows loading spinner initially", () => {
-    expect(source).toContain('<Spinner size="lg" />');
+    expect(source).toContain(
+      '<WorkspacePageFallback header={header} state="loading" />',
+    );
   });
 
   it("renders page header with title", () => {
@@ -33,10 +35,8 @@ describe("WorkspaceEnvironmentsPage", () => {
   });
 
   it("offers duplicate and move-to-workspace for an environment", () => {
-    expect(source).toContain("<DuplicateItemDialog");
+    expect(source).toContain("<ItemTransferDialogs");
     expect(source).toContain('kind="environment"');
-    expect(source).toContain("<MoveToWorkspaceDialog");
-    expect(source).toContain('itemKind="environment"');
     expect(source).toContain(".list(workspace.workspaceId)");
     expect(source).toContain("apiweave.environments.moveToWorkspace(");
   });
@@ -145,12 +145,12 @@ describe("WorkspaceEnvironmentsPage — deleting an environment", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Delete Staging" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Delete Staging" }),
+    );
 
     const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).getByText("Delete Staging?"),
-    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Delete Staging?")).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
 
@@ -162,7 +162,9 @@ describe("WorkspaceEnvironmentsPage — deleting an environment", () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Delete Staging" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Delete Staging" }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
 

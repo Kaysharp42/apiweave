@@ -1,13 +1,12 @@
 import React from "react";
 import type { InputProps } from "../../types";
 import { resolveInvalid, useFieldControlBinding } from "./fieldControlContext";
+import { FieldFrame } from "./FieldFrame";
+import { fieldDescriptionIds } from "./fieldDescription";
 import {
   FIELD_BARE_CLASS,
   FIELD_CLASS,
   FIELD_ERROR_CLASS,
-  FIELD_ERROR_TEXT_CLASS,
-  FIELD_HINT_CLASS,
-  FIELD_LABEL_CLASS,
 } from "./fieldClasses";
 
 /** 24 / 28 / 32 / 38px; 32px is the control height (DESIGN.md §5). */
@@ -37,23 +36,10 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
       rest["aria-invalid"],
       invalid || Boolean(error),
     );
-    // The field's own message and the FormField hint are both part of the
-    // control's description: an `error` used to replace the hint instead of
-    // joining it, so the hint went unannounced.
-    const descriptionIds = [
-      error ? `${id}-error` : helperText ? `${id}-helper` : null,
-      describedBy ?? null,
-    ]
-      .filter(Boolean)
-      .join(" ");
+    const descriptionIds = fieldDescriptionIds(id, error, helperText, describedBy);
 
     return (
-      <div className="flex flex-col w-full">
-        {label && (
-          <label htmlFor={id} className={FIELD_LABEL_CLASS}>
-            {label}
-          </label>
-        )}
+      <FieldFrame id={id} label={label} error={error} helperText={helperText}>
         <input
           ref={ref}
           id={id}
@@ -66,20 +52,10 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             .filter(Boolean)
             .join(" ")}
           aria-invalid={showsInvalid ? true : undefined}
-          aria-describedby={descriptionIds || undefined}
+          aria-describedby={descriptionIds}
           {...rest}
         />
-        {error && (
-          <span className={FIELD_ERROR_TEXT_CLASS} id={`${id}-error`}>
-            {error}
-          </span>
-        )}
-        {!error && helperText && (
-          <span className={FIELD_HINT_CLASS} id={`${id}-helper`}>
-            {helperText}
-          </span>
-        )}
-      </div>
+      </FieldFrame>
     );
   },
 );

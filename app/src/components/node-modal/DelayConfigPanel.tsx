@@ -1,11 +1,14 @@
 import { useState, type JSX } from "react";
-import { Info, Shuffle, Timer, type LucideIcon } from "lucide-react";
+import { Info, Shuffle, Timer } from "lucide-react";
 import { Input } from "../atoms/Input";
 import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
 import { Notice } from "../molecules/Notice";
 import { Segmented } from "../molecules/Segmented";
 import { SwitchRow } from "../molecules/SwitchRow";
+import { createCardIcon } from "./createCardIcon";
+import { MonoInputField } from "./MonoInputField";
+import { writeDraftConfig } from "./writeDraftConfig";
 import type {
   DelayConfigPanelProps,
   DelayJitterConfig,
@@ -15,12 +18,6 @@ import type {
 } from "../../types";
 
 const DURATION_PRESETS = [100, 500, 1000, 5000, 10000, 30000];
-
-function createCardIcon(Icon: LucideIcon) {
-  return function CardIcon({ className }: { className?: string }) {
-    return <Icon className={className} />;
-  };
-}
 
 const InfoCardIcon = createCardIcon(Info);
 const ShuffleCardIcon = createCardIcon(Shuffle);
@@ -71,11 +68,7 @@ export function DelayConfigPanel({
       continueOnFail: nextContinueOnFail,
       ...(nextJitterEnabled ? { jitter: nextJitter } : {}),
     };
-    workingDataRef.current = {
-      ...workingDataRef.current,
-      config: { ...nextConfig },
-    };
-    onDraftChange?.();
+    writeDraftConfig(workingDataRef, nextConfig, onDraftChange);
   };
 
   const updateDuration = (nextDuration: number) => {
@@ -143,40 +136,28 @@ export function DelayConfigPanel({
         />
         {jitterEnabled && (
           <div className="grid gap-4 px-4 pt-1 pb-3 md:grid-cols-2">
-            <FormField
+            <MonoInputField
               label="Min (ms)"
               hint="Smallest possible randomized delay."
-            >
-              <Input
-                type="number"
-                value={jitter.minMs}
-                onChange={(event) =>
-                  updateJitter({
-                    minMs: normalizeNumber(event.target.value, jitter.minMs),
-                  })
-                }
-                min="0"
-                step="100"
-                className="font-mono"
-              />
-            </FormField>
-            <FormField
+              type="number"
+              min="0"
+              step="100"
+              value={jitter.minMs}
+              onChange={(value) =>
+                updateJitter({ minMs: normalizeNumber(value, jitter.minMs) })
+              }
+            />
+            <MonoInputField
               label="Max (ms)"
               hint="Largest possible randomized delay."
-            >
-              <Input
-                type="number"
-                value={jitter.maxMs}
-                onChange={(event) =>
-                  updateJitter({
-                    maxMs: normalizeNumber(event.target.value, jitter.maxMs),
-                  })
-                }
-                min="0"
-                step="100"
-                className="font-mono"
-              />
-            </FormField>
+              type="number"
+              min="0"
+              step="100"
+              value={jitter.maxMs}
+              onChange={(value) =>
+                updateJitter({ maxMs: normalizeNumber(value, jitter.maxMs) })
+              }
+            />
           </div>
         )}
       </Card>

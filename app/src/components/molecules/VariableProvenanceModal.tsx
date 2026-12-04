@@ -2,7 +2,29 @@ import { ArrowDownToLine, ArrowUpFromLine, GitBranch } from "lucide-react";
 import { Modal } from "./Modal";
 import { EmptyState } from "./EmptyState";
 import { Badge } from "../atoms/Badge";
-import type { VariableProvenanceModalProps } from "../../types";
+import type { ProvenanceSectionProps, VariableProvenanceModalProps } from "../../types";
+
+function ProvenanceSection({
+  icon: Icon,
+  heading,
+  emptyText,
+  isEmpty,
+  children,
+}: ProvenanceSectionProps) {
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center gap-1.5 text-xs font-semibold text-text-secondary">
+        <Icon className="w-3.5 h-3.5" />
+        {heading}
+      </div>
+      {isEmpty ? (
+        <p className="text-xs text-text-secondary">{emptyText}</p>
+      ) : (
+        <ul className="space-y-1.5">{children}</ul>
+      )}
+    </section>
+  );
+}
 
 export function VariableProvenanceModal({
   isOpen,
@@ -30,64 +52,50 @@ export function VariableProvenanceModal({
           />
         ) : (
           <>
-            <section className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-text-secondary">
-                <ArrowUpFromLine className="w-3.5 h-3.5" />
-                Produced by
-              </div>
-              {producers.length === 0 ? (
-                <p className="text-xs text-text-secondary">
-                  No extractor on the canvas defines this variable (manual variable).
-                </p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {producers.map((p) => (
-                    <li
-                      key={`${p.nodeId}:${p.path}`}
-                      className="flex flex-col gap-1 rounded-(--aw-radius-md) border border-border bg-surface p-2"
-                    >
-                      <Badge variant="primary" size="sm" className="self-start" title={p.nodeId}>
-                        {p.nodeLabel}
-                      </Badge>
-                      <code className="font-mono text-xs text-text-secondary break-all">
-                        {p.path}
-                      </code>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            <ProvenanceSection
+              icon={ArrowUpFromLine}
+              heading="Produced by"
+              emptyText="No extractor on the canvas defines this variable (manual variable)."
+              isEmpty={producers.length === 0}
+            >
+              {producers.map((p) => (
+                <li
+                  key={`${p.nodeId}:${p.path}`}
+                  className="flex flex-col gap-1 rounded-(--aw-radius-md) border border-border bg-surface p-2"
+                >
+                  <Badge variant="primary" size="sm" className="self-start" title={p.nodeId}>
+                    {p.nodeLabel}
+                  </Badge>
+                  <code className="font-mono text-xs text-text-secondary break-all">
+                    {p.path}
+                  </code>
+                </li>
+              ))}
+            </ProvenanceSection>
 
-            <section className="space-y-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-text-secondary">
-                <ArrowDownToLine className="w-3.5 h-3.5" />
-                Consumed by
-              </div>
-              {consumers.length === 0 ? (
-                <p className="text-xs text-text-secondary">
-                  No node on the canvas references this variable yet.
-                </p>
-              ) : (
-                <ul className="space-y-1.5">
-                  {consumers.map((c) => (
-                    <li
-                      key={c.nodeId}
-                      className="flex flex-wrap items-center gap-1.5 rounded-(--aw-radius-md) border border-border bg-surface p-2"
-                    >
-                      <Badge variant="secondary" size="sm" title={c.nodeId}>
-                        {c.nodeLabel}
-                      </Badge>
-                      <span className="text-2xs text-text-muted">in</span>
-                      {c.fields.map((f) => (
-                        <Badge key={f} variant="outline" size="xs">
-                          <code className="font-mono">{f}</code>
-                        </Badge>
-                      ))}
-                    </li>
+            <ProvenanceSection
+              icon={ArrowDownToLine}
+              heading="Consumed by"
+              emptyText="No node on the canvas references this variable yet."
+              isEmpty={consumers.length === 0}
+            >
+              {consumers.map((c) => (
+                <li
+                  key={c.nodeId}
+                  className="flex flex-wrap items-center gap-1.5 rounded-(--aw-radius-md) border border-border bg-surface p-2"
+                >
+                  <Badge variant="secondary" size="sm" title={c.nodeId}>
+                    {c.nodeLabel}
+                  </Badge>
+                  <span className="text-2xs text-text-muted">in</span>
+                  {c.fields.map((f) => (
+                    <Badge key={f} variant="outline" size="xs">
+                      <code className="font-mono">{f}</code>
+                    </Badge>
                   ))}
-                </ul>
-              )}
-            </section>
+                </li>
+              ))}
+            </ProvenanceSection>
           </>
         )}
       </div>

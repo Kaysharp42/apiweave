@@ -4,15 +4,14 @@ import { toast } from "sonner";
 import { Globe, Plus, Layers } from "lucide-react";
 import { Badge } from "../components/atoms/Badge";
 import { Button } from "../components/atoms/Button";
-import { Spinner } from "../components/atoms/Spinner";
 import { Card } from "../components/molecules/Card";
 import { ConfirmDialog } from "../components/molecules/ConfirmDialog";
 import { EmptyState } from "../components/molecules/EmptyState";
 import { KeyValueList } from "../components/molecules/KeyValueList";
 import { Notice } from "../components/molecules/Notice";
 import { WorkspaceEnvironmentGroups } from "../components/organisms/WorkspaceEnvironmentGroups";
-import { DuplicateItemDialog } from "../components/organisms/DuplicateItemDialog";
-import { MoveToWorkspaceDialog } from "../components/organisms/MoveToWorkspaceDialog";
+import { ItemTransferDialogs } from "../components/organisms/ItemTransferDialogs";
+import { WorkspacePageFallback } from "../components/organisms/WorkspacePageFallback";
 import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
 import { EnvironmentForm } from "../components/organisms/EnvironmentForm";
@@ -338,29 +337,11 @@ export default function WorkspaceEnvironmentsPage() {
   );
 
   if (isWorkspaceLoading || loading || storeIsLoading) {
-    return (
-      <PageColumn>
-        {header}
-        <div className="flex justify-center p-6">
-          <Spinner size="lg" />
-        </div>
-      </PageColumn>
-    );
+    return <WorkspacePageFallback header={header} state="loading" />;
   }
 
   if (!workspaceId) {
-    return (
-      <PageColumn>
-        {header}
-        <EmptyState
-          icon={
-            <Layers className="h-8 w-8 text-text-muted" strokeWidth={1.5} />
-          }
-          title="Workspace unavailable"
-          description="This workspace could not be resolved. It may not exist, or you may not have access to it."
-        />
-      </PageColumn>
-    );
+    return <WorkspacePageFallback header={header} state="unavailable" />;
   }
 
   const detailItems: KeyValueItem[] =
@@ -488,26 +469,16 @@ export default function WorkspaceEnvironmentsPage() {
         </div>
       )}
 
-      {/* The duplicate and move dialog pair is wired the same way on both
-          workspace settings pages by design: the dialogs themselves are shared
-          components, and what differs is the handler behind each onConfirm. */}
-      <DuplicateItemDialog
-        open={duplicating !== null}
+      <ItemTransferDialogs
         kind="environment"
-        sourceName={duplicating?.environment.name ?? ""}
-        sourceWorkspaceId={duplicating?.workspaceId ?? ""}
-        onClose={() => setDuplicating(null)}
-        onConfirm={handleDuplicateEnv}
-      />
-
-      <MoveToWorkspaceDialog
-        open={moving !== null}
-        itemKind="environment"
-        itemName={moving?.environment.name ?? ""}
-        currentWorkspaceId={moving?.workspaceId ?? ""}
-        warnings={moveWarnings}
-        onClose={() => setMoving(null)}
-        onConfirm={handleMoveEnv}
+        nameOf={(target) => target.environment.name}
+        duplicating={duplicating}
+        moving={moving}
+        moveWarnings={moveWarnings}
+        onDuplicate={handleDuplicateEnv}
+        onMove={handleMoveEnv}
+        onCloseDuplicate={() => setDuplicating(null)}
+        onCloseMove={() => setMoving(null)}
       />
 
       <ConfirmDialog

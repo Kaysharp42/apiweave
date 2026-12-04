@@ -1,12 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  FileText,
-  KeyRound,
-  Search,
-  Settings,
-  SlidersHorizontal,
-  Waypoints,
-} from "lucide-react";
+import { FileText, KeyRound, Search, Waypoints } from "lucide-react";
 import type { GrpcDiscoveryResult } from "@shared/types/GrpcDiscoveryResult";
 import { apiweave } from "../../utils/apiweaveClient";
 import { Input } from "../atoms/Input";
@@ -16,13 +9,24 @@ import { Card } from "../molecules/Card";
 import { FormField } from "../molecules/FormField";
 import { Notice } from "../molecules/Notice";
 import { SwitchRow } from "../molecules/SwitchRow";
-import { KeyValueEditor } from "../molecules/KeyValueEditor";
 import { StreamFinishConditionsEditor } from "../molecules/StreamFinishConditionsEditor";
 import {
   TemplateInput,
   useTemplateAutocomplete,
 } from "../molecules/TemplateAutocomplete";
 import ButtonSelect from "../ButtonSelect";
+import { useStreamConfig } from "../../hooks/useStreamConfig";
+import { pairsToRecord, recordToPairs } from "../../utils/keyValueRecord";
+import { createCardIcon } from "./createCardIcon";
+import { GrpcProtoFilesEditor } from "./GrpcProtoFilesEditor";
+import { KeyValueCard } from "./KeyValueCard";
+import {
+  ConfigSwitchCard,
+  ExtractVariablesField,
+  IntegerField,
+  SettingsCardIcon,
+  SlidersCardIcon,
+} from "./StreamPanelCards";
 import type { AuthConfig } from "@shared/types/AuthConfig";
 import type {
   GrpcConfigPanelProps,
@@ -31,17 +35,9 @@ import type {
   SelectOption,
 } from "../../types";
 
-function createCardIcon(Icon: typeof Waypoints) {
-  return function CardIcon({ className }: { className?: string | undefined }) {
-    return <Icon className={className} />;
-  };
-}
-
 const WaypointsCardIcon = createCardIcon(Waypoints);
 const FileCardIcon = createCardIcon(FileText);
 const KeyCardIcon = createCardIcon(KeyRound);
-const SettingsCardIcon = createCardIcon(Settings);
-const SlidersHorizontalIcon = createCardIcon(SlidersHorizontal);
 
 const CALL_TYPE_OPTIONS: SelectOption[] = [
   { label: "Unary", value: "unary" },
@@ -87,84 +83,41 @@ function defaultConfig(
   };
 }
 
-function extractorPairs(extractors: Record<string, string>): KeyValuePair[] {
-  return Object.entries(extractors).map(([key, value]) => ({ key, value }));
-}
-
-function extractorsFromPairs(pairs: KeyValuePair[]): Record<string, string> {
-  return Object.fromEntries(
-    pairs
-      .filter((pair) => pair.active !== false && pair.key.trim() !== "")
-      .map((pair) => [pair.key.trim(), pair.value]),
-  );
-}
-
-function positiveInteger(value: string, fallback: number): number {
-  const parsed = Number.parseInt(value, 10);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
-}
-
-/** An entry of `protoFiles` as an ordered row, so its path can be edited without losing its place. */
-interface ProtoFileRow {
-  path: string;
-  content: string;
-}
-
-function toRows(files: Record<string, string>): ProtoFileRow[] {
-  return Object.entries(files).map(([path, content]) => ({ path, content }));
-}
-
-function fromRows(rows: ProtoFileRow[]): Record<string, string> {
-  return Object.fromEntries(
-    rows
-      .filter((row) => row.path.trim() !== "")
-      .map((row) => [row.path.trim(), row.content]),
-  );
-}
-
 export function GrpcConfigPanel({
   initialConfig,
   workingDataRef,
   activeTab,
 }: GrpcConfigPanelProps) {
-  const [config, setConfig] = useState<NodeModalGrpcConfig>(() =>
-    defaultConfig(initialConfig),
-  );
-  const [extractorRows, setExtractorRows] = useState<KeyValuePair[]>(() =>
-    extractorPairs(initialConfig.extractors ?? {}),
-  );
-  const [protoRows, setProtoRows] = useState<ProtoFileRow[]>(() =>
-    toRows(initialConfig.protoFiles ?? {}),
+  const {
+    config,
+    extractorRows,
+    replaceConfig,
+    updateConfig,
+    updateExtractors,
+  } = useStreamConfig(initialConfig, workingDataRef, defaultConfig);
+  const [protoRows, setProtoRows] = useState<KeyValuePair[]>(() =>
+    recordToPairs(initialConfig.protoFiles ?? {}),
   );
   const [discovery, setDiscovery] = useState<GrpcDiscoveryResult | null>(null);
   const [discovering, setDiscovering] = useState(false);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
-  const filePickerRef = useRef<HTMLInputElement>(null);
   // The skeleton the message was last filled with: a message still equal to it is safe to replace.
   const generatedSkeleton = useRef<string | null>(null);
 
   useEffect(() => {
-    setConfig(defaultConfig(initialConfig));
-    setExtractorRows(extractorPairs(initialConfig.extractors ?? {}));
-    setProtoRows(toRows(initialConfig.protoFiles ?? {}));
+    setProtoRows(recordToPairs(initialConfig.protoFiles ?? {}));
     setDiscovery(null);
     setDiscoveryError(null);
   }, [initialConfig]);
-
-  const updateConfig = (patch: Partial<NodeModalGrpcConfig>) => {
-    const nextConfig = { ...config, ...patch };
-    setConfig(nextConfig);
-    workingDataRef.current = { ...workingDataRef.current, config: nextConfig };
-  };
 
   const messageAutocomplete = useTemplateAutocomplete<HTMLTextAreaElement>(
     config.message,
     (message) => updateConfig({ message }),
   );
 
-  const updateProtoRows = (rows: ProtoFileRow[]) => {
+  const updateProtoRows = (rows: KeyValuePair[]) => {
     setProtoRows(rows);
-    updateConfig({ protoFiles: fromRows(rows) });
+    updateConfig({ protoFiles: pairsToRecord(rows) });
   };
 
   const discover = async () => {
@@ -173,7 +126,7 @@ export function GrpcConfigPanel({
     try {
       const result = await apiweave.grpc.discover(
         config.schemaSource === "proto"
-          ? { schemaSource: "proto", protoFiles: fromRows(protoRows) }
+          ? { schemaSource: "proto", protoFiles: pairsToRecord(protoRows) }
           : {
               schemaSource: "reflection",
               target: config.target,
@@ -190,20 +143,6 @@ export function GrpcConfigPanel({
     } finally {
       setDiscovering(false);
     }
-  };
-
-  const importProtoFiles = async (files: FileList | null) => {
-    if (files === null || files.length === 0) return;
-    const added = await Promise.all(
-      Array.from(files).map(async (file) => ({
-        path: file.name,
-        content: await file.text(),
-      })),
-    );
-    const kept = protoRows.filter(
-      (row) => !added.some((file) => file.path === row.path),
-    );
-    updateProtoRows([...kept, ...added]);
   };
 
   /** The methods the chosen call type can invoke: unary, or server streaming (never client streaming). */
@@ -295,90 +234,10 @@ export function GrpcConfigPanel({
               />
             </FormField>
             {config.schemaSource === "proto" && (
-              <div className="space-y-3">
-                {protoRows.map((row, index) => (
-                  <div
-                    key={index}
-                    className="space-y-2 rounded-(--aw-radius-md) bg-well p-3 shadow-inset"
-                  >
-                    <FormField
-                      label="Path"
-                      hint="What other files import it as, e.g. shop/common.proto."
-                    >
-                      <Input
-                        value={row.path}
-                        onChange={(event) =>
-                          updateProtoRows(
-                            protoRows.map((candidate, current) =>
-                              current === index
-                                ? { ...candidate, path: event.target.value }
-                                : candidate,
-                            ),
-                          )
-                        }
-                        className="font-mono"
-                      />
-                    </FormField>
-                    <TextArea
-                      aria-label={`Contents of ${row.path || "the proto file"}`}
-                      rows={8}
-                      value={row.content}
-                      onChange={(event) =>
-                        updateProtoRows(
-                          protoRows.map((candidate, current) =>
-                            current === index
-                              ? { ...candidate, content: event.target.value }
-                              : candidate,
-                          ),
-                        )
-                      }
-                      className="resize-y font-mono"
-                    />
-                    <Button
-                      variant="ghost"
-                      intent="error"
-                      size="xs"
-                      onClick={() =>
-                        updateProtoRows(
-                          protoRows.filter((_, current) => current !== index),
-                        )
-                      }
-                    >
-                      Remove file
-                    </Button>
-                  </div>
-                ))}
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => filePickerRef.current?.click()}
-                  >
-                    Choose .proto files
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                      updateProtoRows([...protoRows, { path: "", content: "" }])
-                    }
-                  >
-                    Add empty file
-                  </Button>
-                </div>
-                <input
-                  ref={filePickerRef}
-                  type="file"
-                  accept=".proto"
-                  multiple
-                  hidden
-                  aria-label="Proto files"
-                  onChange={(event) => {
-                    void importProtoFiles(event.target.files);
-                    event.target.value = "";
-                  }}
-                />
-              </div>
+              <GrpcProtoFilesEditor
+                rows={protoRows}
+                onChange={updateProtoRows}
+              />
             )}
             <Button
               variant="primary"
@@ -512,21 +371,18 @@ export function GrpcConfigPanel({
   if (activeTab === "metadata") {
     return (
       <div className="space-y-4">
-        <Card title="Metadata" icon={KeyCardIcon} headingLevel={3}>
-          <FormField
-            label="Metadata"
-            hint="gRPC's headers. Keys are sent in lowercase; a key ending in -bin takes base64."
-          >
-            <KeyValueEditor
-              pairs={config.metadata}
-              onChange={(metadata) =>
-                updateConfig({ metadata: metadata as KeyValuePair[] })
-              }
-              keyPlaceholder="x-request-id"
-              valuePlaceholder="{{uuid()}}"
-            />
-          </FormField>
-        </Card>
+        <KeyValueCard
+          title="Metadata"
+          icon={KeyCardIcon}
+          field={{
+            label: "Metadata",
+            hint: "gRPC's headers. Keys are sent in lowercase; a key ending in -bin takes base64.",
+          }}
+          pairs={config.metadata}
+          onChange={(metadata) => updateConfig({ metadata })}
+          keyPlaceholder="x-request-id"
+          valuePlaceholder="{{uuid()}}"
+        />
         <Card title="Auth" icon={KeyCardIcon} headingLevel={3}>
           <div className="space-y-4">
             <FormField label="Type">
@@ -614,11 +470,7 @@ export function GrpcConfigPanel({
 
   if (activeTab === "finish") {
     return (
-      <Card
-        title="Finish trigger"
-        icon={SlidersHorizontalIcon}
-        headingLevel={3}
-      >
+      <Card title="Finish trigger" icon={SlidersCardIcon} headingLevel={3}>
         <div className="space-y-4">
           {config.callType !== "server-streaming" && (
             <Notice tone="info">
@@ -647,51 +499,27 @@ export function GrpcConfigPanel({
     <div className="space-y-4">
       <Card title="Call settings" icon={SettingsCardIcon} headingLevel={3}>
         <div className="space-y-4">
-          <FormField
+          <IntegerField
             label="Deadline (seconds)"
-            {...(config.callType === "server-streaming"
-              ? {
-                  hint: "Bounds the whole call, so it is also the listener's timeout.",
-                }
-              : {})}
-          >
-            <Input
-              type="number"
-              min={1}
-              max={3600}
-              value={config.deadline}
-              onChange={(event) =>
-                updateConfig({
-                  deadline: positiveInteger(
-                    event.target.value,
-                    config.deadline,
-                  ),
-                })
-              }
-              className="max-w-40 font-mono"
-            />
-          </FormField>
+            hint={
+              config.callType === "server-streaming"
+                ? "Bounds the whole call, so it is also the listener's timeout."
+                : undefined
+            }
+            min={1}
+            max={3600}
+            value={config.deadline}
+            onChange={(deadline) => updateConfig({ deadline })}
+          />
           {config.callType === "server-streaming" && (
-            <FormField
+            <IntegerField
               label="Max responses"
               hint="The most responses retained. Without finish rules, reaching this limit closes the call."
-            >
-              <Input
-                type="number"
-                min={1}
-                max={1000}
-                value={config.maxMessages}
-                onChange={(event) =>
-                  updateConfig({
-                    maxMessages: positiveInteger(
-                      event.target.value,
-                      config.maxMessages,
-                    ),
-                  })
-                }
-                className="max-w-40 font-mono"
-              />
-            </FormField>
+              min={1}
+              max={1000}
+              value={config.maxMessages}
+              onChange={(maxMessages) => updateConfig({ maxMessages })}
+            />
           )}
           <FormField
             label="Expected status"
@@ -704,51 +532,30 @@ export function GrpcConfigPanel({
                 if (event.target.value)
                   nextConfig.expectedStatus = event.target.value.toUpperCase();
                 else delete nextConfig.expectedStatus;
-                setConfig(nextConfig);
-                workingDataRef.current = {
-                  ...workingDataRef.current,
-                  config: nextConfig,
-                };
+                replaceConfig(nextConfig);
               }}
               placeholder="OK"
               className="max-w-60 font-mono"
             />
           </FormField>
-          <FormField
-            label="Extract variables"
+          <ExtractVariablesField
             hint="Map a variable name to a path such as response.body.id or response.trailers.x-id."
-          >
-            <KeyValueEditor
-              pairs={extractorRows}
-              onChange={(pairs) => {
-                setExtractorRows(pairs);
-                updateConfig({ extractors: extractorsFromPairs(pairs) });
-              }}
-              keyPlaceholder="orderId"
-              valuePlaceholder="response.body.order_id"
-            />
-          </FormField>
+            rows={extractorRows}
+            onChange={updateExtractors}
+            keyPlaceholder="orderId"
+            valuePlaceholder="response.body.order_id"
+          />
         </div>
       </Card>
-      <Card
+      <ConfigSwitchCard
         title="Call behavior"
-        icon={SettingsCardIcon}
-        flush
-        headingLevel={3}
-      >
-        <div className="divide-y divide-border">
-          <SwitchRow
-            title="Verify TLS certificates"
-            checked={config.sslVerify}
-            onChange={(next) => updateConfig({ sslVerify: next })}
-          />
-          <SwitchRow
-            title="Continue if the call fails"
-            checked={config.continueOnFail}
-            onChange={(next) => updateConfig({ continueOnFail: next })}
-          />
-        </div>
-      </Card>
+        config={config}
+        updateConfig={updateConfig}
+        switches={[
+          ["sslVerify", "Verify TLS certificates"],
+          ["continueOnFail", "Continue if the call fails"],
+        ]}
+      />
     </div>
   );
 }

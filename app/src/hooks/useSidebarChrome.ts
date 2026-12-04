@@ -32,47 +32,20 @@ export function focusMainColumn(): void {
 }
 
 /**
- * The sidebar's effective state, shared by the two shell branches.
- *
- * The persisted preference (`collapseNavBar`) is only changed by the explicit
- * collapse/expand control or Ctrl+B on a wide window. Everything else that
- * needs the list — a section click in the rail, or Ctrl+B while auto-railed —
- * opens the temporary overlay, so a user who chose the rail never loses that
- * choice by clicking Projects. Crossing the breakpoint only changes what
- * renders, so widening the window restores the preference exactly.
- *
- * `forceRail` is for `CompactShell`: that branch only exists below its own
- * breakpoint, so it is always the rail regardless of what `matchMedia` says.
+ * Remember what to return focus to, and return it. The trigger is captured
+ * during the render that opens the overlay, while the DOM still has the pre-open
+ * focus: Ctrl+B opens from the window shortcut rather than through a control
+ * that could capture it, and the FocusTrap's initial focus cannot run before
+ * this render commits. Only the opening render captures — `overlayWasOpenRef`
+ * still holds "closed" until the effect below commits the open — so a later
+ * render while the overlay is up cannot take an element inside it as the
+ * trigger, and StrictMode's second pass of the opening render reads the same
+ * pre-open focus. A body focus is left as "no trigger".
  */
-export function useSidebarChrome(forceRail: boolean): SidebarChromeState {
-  const isNarrow = useMediaQuery(AUTO_RAIL_QUERY);
-  const { isNavBarCollapsed, toggleNavBarCollapse } = useNavBarCollapse();
-  const { sidebarOverlayOpen, setSidebarOverlayOpen } =
-    useSidebarOverlayControls();
+function useOverlayFocusReturn(overlayOpen: boolean, initiallyOpen: boolean) {
   const triggerRef = useRef<HTMLElement | null>(null);
-  const overlayWasOpenRef = useRef(sidebarOverlayOpen);
+  const overlayWasOpenRef = useRef(initiallyOpen);
 
-  const autoRail = forceRail || isNarrow;
-  const collapsedInFlow = autoRail ? true : isNavBarCollapsed;
-  const overlayOpen = collapsedInFlow && sidebarOverlayOpen;
-  const collapsed = collapsedInFlow && !overlayOpen;
-
-  // An overlay only exists over a rail. If the preference (or the viewport)
-  // expands the column while it is open, the flag has no meaning left — and
-  // leaving it set would make the drawer pop back the next time it railed.
-  useEffect(() => {
-    if (!collapsedInFlow && sidebarOverlayOpen) setSidebarOverlayOpen(false);
-  }, [collapsedInFlow, sidebarOverlayOpen, setSidebarOverlayOpen]);
-
-  // Remember what to return focus to. This is captured during the render that
-  // opens the overlay, while the DOM still has the pre-open focus: Ctrl+B opens
-  // from the window shortcut rather than through a control that could capture
-  // it, and the FocusTrap's initial focus cannot run before this render
-  // commits. Only the opening render captures — `overlayWasOpenRef` still holds
-  // "closed" until the effect below commits the open — so a later render while
-  // the overlay is up cannot take an element inside it as the trigger, and
-  // StrictMode's second pass of the opening render reads the same pre-open
-  // focus. A body focus is left as "no trigger".
   if (overlayOpen && !overlayWasOpenRef.current) {
     triggerRef.current =
       document.activeElement instanceof HTMLElement &&
@@ -80,10 +53,6 @@ export function useSidebarChrome(forceRail: boolean): SidebarChromeState {
         ? document.activeElement
         : null;
   }
-
-  const openOverlay = () => {
-    setSidebarOverlayOpen(true);
-  };
 
   // Return focus to whatever opened the overlay. Headless UI's FocusTrap owns
   // the trap and the initial focus; this makes the return deterministic when
@@ -106,6 +75,59 @@ export function useSidebarChrome(forceRail: boolean): SidebarChromeState {
     }
     focusMainColumn();
   }, [overlayOpen]);
+}
+
+/** What the toggle does: close an open overlay, open one over an auto rail, else flip the preference. */
+function pickToggle(
+  overlayOpen: boolean,
+  autoRail: boolean,
+  closeOverlay: () => void,
+  openOverlay: () => void,
+  toggleNavBarCollapse: () => void,
+): () => void {
+  if (overlayOpen) return closeOverlay;
+  return autoRail ? openOverlay : toggleNavBarCollapse;
+}
+
+/**
+ * The sidebar's effective state, shared by the two shell branches.
+ *
+ * The persisted preference (`collapseNavBar`) is only changed by the explicit
+ * collapse/expand control or Ctrl+B on a wide window. Everything else that
+ * needs the list — a section click in the rail, or Ctrl+B while auto-railed —
+ * opens the temporary overlay, so a user who chose the rail never loses that
+ * choice by clicking Projects. Crossing the breakpoint only changes what
+ * renders, so widening the window restores the preference exactly.
+ *
+ * `forceRail` is for `CompactShell`: that branch only exists below its own
+ * breakpoint, so it is always the rail regardless of what `matchMedia` says.
+ */
+export function useSidebarChrome(forceRail: boolean): SidebarChromeState {
+  const isNarrow = useMediaQuery(AUTO_RAIL_QUERY);
+  const { isNavBarCollapsed, toggleNavBarCollapse } = useNavBarCollapse();
+  const { sidebarOverlayOpen, setSidebarOverlayOpen } =
+    useSidebarOverlayControls();
+
+  const autoRail = forceRail || isNarrow;
+  const collapsedInFlow = autoRail ? true : isNavBarCollapsed;
+  const overlayOpen = collapsedInFlow && sidebarOverlayOpen;
+  const collapsed = collapsedInFlow && !overlayOpen;
+
+  // An overlay only exists over a rail. If the preference (or the viewport)
+  // expands the column while it is open, the flag has no meaning left — and
+  // leaving it set would make the drawer pop back the next time it railed.
+  useEffect(() => {
+    if (!collapsedInFlow && sidebarOverlayOpen) setSidebarOverlayOpen(false);
+  }, [collapsedInFlow, sidebarOverlayOpen, setSidebarOverlayOpen]);
+
+  useOverlayFocusReturn(overlayOpen, sidebarOverlayOpen);
+
+  const openOverlay = () => {
+    setSidebarOverlayOpen(true);
+  };
+  const closeOverlay = () => {
+    setSidebarOverlayOpen(false);
+  };
 
   return {
     collapsed,
@@ -114,13 +136,15 @@ export function useSidebarChrome(forceRail: boolean): SidebarChromeState {
     width: collapsed
       ? SidebarWidths.rail!.absolute
       : SidebarWidths.expanded!.absolute,
-    onToggle: overlayOpen
-      ? () => setSidebarOverlayOpen(false)
-      : autoRail
-        ? openOverlay
-        : toggleNavBarCollapse,
+    onToggle: pickToggle(
+      overlayOpen,
+      autoRail,
+      closeOverlay,
+      openOverlay,
+      toggleNavBarCollapse,
+    ),
     onRevealSection: openOverlay,
     toggleLabel: autoRail && !overlayOpen ? "Toggle sidebar" : undefined,
-    onDismissOverlay: () => setSidebarOverlayOpen(false),
+    onDismissOverlay: closeOverlay,
   };
 }

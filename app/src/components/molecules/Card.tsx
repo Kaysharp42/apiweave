@@ -1,7 +1,36 @@
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { IconButton } from "../atoms/IconButton";
-import type { CardProps } from "../../types";
+import { CollapseHeaderActions } from "./CollapseHeaderActions";
+import type { CardProps, CardTitleProps } from "../../types";
+
+function bodyClass(flush: boolean, hasHeader: boolean): string {
+  if (flush) return "pb-1";
+  return hasHeader ? "px-4 pt-2 pb-4" : "p-4";
+}
+
+/** The icon, heading and meta line on the left of the header. */
+function CardTitle({
+  title,
+  description,
+  icon: Icon,
+  headingLevel,
+}: CardTitleProps) {
+  const Heading = headingLevel === 3 ? "h3" : "h2";
+  return (
+    <div className="flex min-w-0 items-center gap-2">
+      {Icon && <Icon className="h-4 w-4 shrink-0 text-text-secondary" />}
+      <div className="min-w-0">
+        {title !== undefined && (
+          <Heading className="truncate text-heading font-semibold text-text-primary">
+            {title}
+          </Heading>
+        )}
+        {description !== undefined && (
+          <p className="text-xs text-text-secondary">{description}</p>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Card — a lit plate on the page (DESIGN.md §5): panel fill, a lit edge
@@ -44,7 +73,6 @@ export function Card({
     description !== undefined ||
     headerActions !== undefined ||
     collapsible;
-  const Heading = headingLevel === 3 ? "h3" : "h2";
 
   return (
     <div
@@ -52,48 +80,24 @@ export function Card({
     >
       {hasHeader && (
         <div className="flex min-h-11 items-center justify-between gap-3 px-4 pt-3 pb-1">
-          <div className="flex min-w-0 items-center gap-2">
-            {Icon && (
-              <Icon className="h-4 w-4 shrink-0 text-text-secondary" />
-            )}
-            <div className="min-w-0">
-              {title !== undefined && (
-                <Heading className="truncate text-heading font-semibold text-text-primary">
-                  {title}
-                </Heading>
-              )}
-              {description !== undefined && (
-                <p className="text-xs text-text-secondary">{description}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-1.5">
-            {headerActions}
-
-            {collapsible && (
-              <IconButton
-                size="xs"
-                aria-expanded={isExpanded}
-                aria-label={isExpanded ? "Collapse section" : "Expand section"}
-                onClick={() => setIsExpanded(!isExpanded)}
-              >
-                <ChevronDown
-                  className={`h-4 w-4 transition-transform duration-chrome-normal ease-chrome motion-reduce:transition-none ${isExpanded ? "rotate-180" : ""}`}
-                  aria-hidden="true"
-                />
-              </IconButton>
-            )}
-          </div>
+          <CardTitle
+            title={title}
+            description={description}
+            icon={Icon}
+            headingLevel={headingLevel}
+          />
+          <CollapseHeaderActions
+            actions={headerActions}
+            collapsible={collapsible}
+            expanded={isExpanded}
+            onToggle={() => setIsExpanded(!isExpanded)}
+            noun="section"
+          />
         </div>
       )}
 
       {isExpanded && (
-        <div
-          className={
-            flush ? "pb-1" : hasHeader ? "px-4 pt-2 pb-4" : "p-4"
-          }
-        >
+        <div className={bodyClass(flush, hasHeader)}>
           {children}
         </div>
       )}

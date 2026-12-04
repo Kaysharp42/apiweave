@@ -22,113 +22,81 @@ import type {
   NodePaletteSection as NodePaletteSectionType,
 } from "../types";
 
+const HTTP_METHODS = ["GET", "POST", "PUT", "DELETE", "PATCH"] as const;
+
+/** A node named by its kind, under the name every surface calls that kind. */
+function kindItem(
+  type: keyof typeof NODE_KIND_NAMES,
+  description: string,
+): NodePaletteItem {
+  return { type, label: NODE_KIND_NAMES[type], description };
+}
+
+function browserItem(
+  label: string,
+  description: string,
+  config: Record<string, unknown>,
+): NodePaletteItem {
+  return { type: "browser", label, description, config };
+}
+
 export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
   {
     key: "http-requests",
     title: "HTTP requests",
     icon: Globe,
-    nodes: [
-      {
-        type: "http-request",
-        label: "GET request",
-        description: "Make a GET request",
-        method: "GET",
-        config: { method: "GET" },
-      },
-      {
-        type: "http-request",
-        label: "POST request",
-        description: "Make a POST request",
-        method: "POST",
-        config: { method: "POST" },
-      },
-      {
-        type: "http-request",
-        label: "PUT request",
-        description: "Make a PUT request",
-        method: "PUT",
-        config: { method: "PUT" },
-      },
-      {
-        type: "http-request",
-        label: "DELETE request",
-        description: "Make a DELETE request",
-        method: "DELETE",
-        config: { method: "DELETE" },
-      },
-      {
-        type: "http-request",
-        label: "PATCH request",
-        description: "Make a PATCH request",
-        method: "PATCH",
-        config: { method: "PATCH" },
-      },
-    ],
+    nodes: HTTP_METHODS.map((method): NodePaletteItem => ({
+      type: "http-request",
+      label: `${method} request`,
+      description: `Make a ${method} request`,
+      method,
+      config: { method },
+    })),
   },
   {
     key: "streaming",
     title: "Streaming",
     icon: Radio,
     nodes: [
-      {
-        type: "sse",
-        label: NODE_KIND_NAMES.sse,
-        description: "Listen for events, then trigger and assert",
-      },
-      {
-        type: "websocket",
-        label: NODE_KIND_NAMES.websocket,
-        description: "Send messages and collect replies, then assert",
-      },
+      kindItem("sse", "Listen for events, then trigger and assert"),
+      kindItem("websocket", "Send messages and collect replies, then assert"),
     ],
   },
   {
     key: "grpc",
     title: "gRPC",
     icon: Waypoints,
-    nodes: [
-      {
-        type: "grpc",
-        label: NODE_KIND_NAMES.grpc,
-        description: "Call a unary gRPC method",
-      },
-    ],
+    nodes: [kindItem("grpc", "Call a unary gRPC method")],
   },
   {
     key: "browser",
     title: "Browser",
     icon: Globe,
     nodes: [
-      {
-        type: "browser",
-        label: "Open a page",
-        description: "Navigate to a URL",
-        config: { action: "navigate", url: "{{env.BASE_URL}}/" },
-      },
-      {
-        type: "browser",
-        label: "Click",
-        description: "Click a button, link or element",
-        config: configFromDraft(emptyDraft("click")),
-      },
-      {
-        type: "browser",
-        label: "Type into a field",
-        description: "Fill a text field",
-        config: configFromDraft(emptyDraft("fill")),
-      },
-      {
-        type: "browser",
-        label: "Check text",
-        description: "Wait until an element shows the expected text",
-        config: configFromDraft(emptyDraft("expect-text")),
-      },
-      {
-        type: "browser",
-        label: "Save a value",
-        description: "Read text or an attribute into a variable",
-        config: configFromDraft(emptyDraft("extract")),
-      },
+      browserItem("Open a page", "Navigate to a URL", {
+        action: "navigate",
+        url: "{{env.BASE_URL}}/",
+      }),
+      browserItem(
+        "Click",
+        "Click a button, link or element",
+        configFromDraft(emptyDraft("click")),
+      ),
+      browserItem(
+        "Type into a field",
+        "Fill a text field",
+        configFromDraft(emptyDraft("fill")),
+      ),
+      browserItem(
+        "Check text",
+        "Wait until an element shows the expected text",
+        configFromDraft(emptyDraft("expect-text")),
+      ),
+      browserItem(
+        "Save a value",
+        "Read text or an attribute into a variable",
+        configFromDraft(emptyDraft("extract")),
+      ),
     ],
   },
   {
@@ -136,55 +104,29 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
     title: "Control flow",
     icon: GitBranch,
     nodes: [
-      {
-        type: "delay",
-        label: NODE_KIND_NAMES.delay,
-        description: "Add a delay before next step",
-      },
-      { type: "merge", label: NODE_KIND_NAMES.merge, description: "Merge parallel branches" },
-      {
-        type: "workflow",
-        label: NODE_KIND_NAMES.workflow,
-        description: "Run another workflow as a step",
-      },
-      { type: "end", label: NODE_KIND_NAMES.end, description: "Mark the end of workflow" },
+      kindItem("delay", "Add a delay before next step"),
+      kindItem("merge", "Merge parallel branches"),
+      kindItem("workflow", "Run another workflow as a step"),
+      kindItem("end", "Mark the end of workflow"),
     ],
   },
   {
     key: "validation",
     title: "Validation",
     icon: CheckCircle,
-    nodes: [
-      {
-        type: "assertion",
-        label: NODE_KIND_NAMES.assertion,
-        description: "Assert on conditional expressions",
-      },
-    ],
+    nodes: [kindItem("assertion", "Assert on conditional expressions")],
   },
   {
     key: "annotations",
     title: "Annotations",
     icon: StickyNote,
-    nodes: [
-      {
-        type: "note",
-        label: NODE_KIND_NAMES.note,
-        description: "Document a branch without running it",
-      },
-    ],
+    nodes: [kindItem("note", "Document a branch without running it")],
   },
   {
     key: "layout",
     title: "Layout",
     icon: Frame,
-    nodes: [
-      {
-        type: "group",
-        label: NODE_KIND_NAMES.group,
-        description: "Organize related nodes",
-      },
-    ],
+    nodes: [kindItem("group", "Organize related nodes")],
   },
 ];
 
@@ -197,9 +139,7 @@ export const builtInNodePaletteSections: readonly NodePaletteSectionType[] = [
  * payload that cannot be reconstructed from the type (`GET request` versus
  * `POST request`, a preset's own name).
  */
-export function paletteDragData(
-  item: NodePaletteItem,
-): Record<string, string> {
+export function paletteDragData(item: NodePaletteItem): Record<string, string> {
   const data: Record<string, string> = {
     "application/reactflow": item.type,
   };
@@ -232,7 +172,11 @@ export function useNodePaletteSections(
 
   return useMemo<NodePaletteSectionType[]>(() => {
     const sections = [...builtInNodePaletteSections];
-    if (workspaceId && loadedWorkspaceId === workspaceId && presets.length > 0) {
+    if (
+      workspaceId &&
+      loadedWorkspaceId === workspaceId &&
+      presets.length > 0
+    ) {
       sections.push({
         key: "saved-presets",
         title: "Saved presets",
@@ -279,7 +223,9 @@ export function useNodePaletteSections(
  * The node config an imported request drops as. Only keys the node schema
  * accepts: a `null` openapiMeta made the dropped node fail every save.
  */
-export function importedItemConfig(item: Partial<ImportedItem>): Record<string, unknown> {
+export function importedItemConfig(
+  item: Partial<ImportedItem>,
+): Record<string, unknown> {
   return {
     method: item.method ?? "GET",
     url: item.url ?? "",

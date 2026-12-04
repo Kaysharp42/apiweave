@@ -14,6 +14,7 @@ import type {
   SelectOption,
 } from "../../types";
 import { Segmented } from "./Segmented";
+import { patchAt } from "../../utils/listEdits";
 
 const QUICK_ADD_OPTIONS: SelectOption[] = [
   { label: "Status is 200", value: "status-200" },
@@ -163,11 +164,7 @@ export function AssertionRulesEditor({
   ];
 
   const updateRule = (index: number, patch: Partial<AssertionItem>) =>
-    onChange(
-      rules.map((rule, currentIndex) =>
-        currentIndex === index ? { ...rule, ...patch } : rule,
-      ),
-    );
+    onChange(patchAt(rules, index, patch));
 
   return (
     <div className="space-y-4">

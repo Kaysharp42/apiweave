@@ -81,6 +81,39 @@ function ariaModeFor(element: HTMLInputElement | HTMLTextAreaElement): Completio
   return "none";
 }
 
+/** The keys that drive an open suggestion list. */
+const COMPLETION_KEYS = new Set(["ArrowDown", "ArrowUp", "Enter", "Tab", "Escape"]);
+
+function completionAriaProps(
+  mode: CompletionAria,
+  isOpen: boolean,
+  listId: string,
+  activeIndex: number,
+) {
+  const activeDescendant = isOpen ? `${listId}-${activeIndex}` : undefined;
+  // The suggestion list makes a text input a combobox. aria-expanded and
+  // aria-activedescendant are only valid on that role; without it the
+  // browser exposes a plain textbox and ARIA rejects the attributes.
+  if (mode === "combobox") {
+    return {
+      role: "combobox" as const,
+      "aria-autocomplete": "list" as const,
+      "aria-expanded": isOpen,
+      "aria-controls": isOpen ? listId : undefined,
+      "aria-activedescendant": activeDescendant,
+    };
+  }
+  // A textarea is a textbox: it can say which suggestion is active, but it
+  // cannot claim the combobox role or its expanded/controls attributes.
+  if (mode === "textbox") {
+    return {
+      "aria-autocomplete": "list" as const,
+      "aria-activedescendant": activeDescendant,
+    };
+  }
+  return {};
+}
+
 export function useTemplateAutocomplete<
   E extends HTMLInputElement | HTMLTextAreaElement = HTMLInputElement,
 >(
@@ -158,23 +191,22 @@ export function useTemplateAutocomplete<
       // Every handled key is also stopped: the canvas listens for its own
       // shortcuts on the document, and Enter in a textarea would otherwise
       // insert a newline behind the accepted reference.
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-        event.preventDefault();
-        event.stopPropagation();
-        const step = event.key === "ArrowDown" ? 1 : matches.length - 1;
-        setActiveIndex((current) => (current + step) % matches.length);
-        return;
-      }
-      if (event.key === "Enter" || event.key === "Tab") {
-        event.preventDefault();
-        event.stopPropagation();
-        accept(matches[activeIndex] ?? matches[0]!);
-        return;
-      }
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopPropagation();
-        setToken(null);
+      if (!COMPLETION_KEYS.has(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      switch (event.key) {
+        case "ArrowDown":
+        case "ArrowUp": {
+          const step = event.key === "ArrowDown" ? 1 : matches.length - 1;
+          setActiveIndex((current) => (current + step) % matches.length);
+          break;
+        }
+        case "Enter":
+        case "Tab":
+          accept(matches[activeIndex] ?? matches[0]!);
+          break;
+        default:
+          setToken(null);
       }
     },
     [isOpen, matches, activeIndex, accept],
@@ -191,30 +223,7 @@ export function useTemplateAutocomplete<
       onSelect: (event: SyntheticEvent<E>) => syncToken(event.currentTarget),
       onBlur: () => setToken(null),
       onKeyDown,
-      // The suggestion list makes a text input a combobox. aria-expanded and
-      // aria-activedescendant are only valid on that role; without it the
-      // browser exposes a plain textbox and ARIA rejects the attributes.
-      ...(ariaMode === "combobox"
-        ? {
-            role: "combobox" as const,
-            "aria-autocomplete": "list" as const,
-            "aria-expanded": isOpen,
-            "aria-controls": isOpen ? listId : undefined,
-            "aria-activedescendant": isOpen
-              ? `${listId}-${activeIndex}`
-              : undefined,
-          }
-        : ariaMode === "textbox"
-          ? {
-              // A textarea is a textbox: it can say which suggestion is
-              // active, but it cannot claim the combobox role or its
-              // expanded/controls attributes.
-              "aria-autocomplete": "list" as const,
-              "aria-activedescendant": isOpen
-                ? `${listId}-${activeIndex}`
-                : undefined,
-            }
-          : {}),
+      ...completionAriaProps(ariaMode, isOpen, listId, activeIndex),
     },
     list: isOpen ? (
       <SuggestionList

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { toast } from "sonner";
 import type { ProjectRun } from "@shared/types/ProjectRun";
 import type { ReportFormat } from "@shared/types/ReportFormat";
@@ -25,6 +26,108 @@ function upsert(runs: readonly ProjectRun[], run: ProjectRun): ProjectRun[] {
     : [run, ...runs];
 }
 
+/** The reply is the record as first created; a pushed change for it may already have landed and is always at least as new, so never replace one. */
+function addIfAbsent(runs: ProjectRun[], run: ProjectRun): ProjectRun[] {
+  return runs.some((existing) => existing.projectRunId === run.projectRunId)
+    ? runs
+    : [run, ...runs];
+}
+
+function canStartProjectRun(
+  busy: boolean,
+  workspaceId: string,
+  projectId: string,
+): boolean {
+  return !busy && workspaceId !== "" && projectId !== "";
+}
+
+function environmentArgument(environmentId: string): string | null {
+  return environmentId === NO_ENVIRONMENT ? null : environmentId;
+}
+
+/** Refused for values that are not set: show what each workflow lacks. Anything else is a toast. */
+function reportStartFailure(error: unknown): void {
+  const refused = refusedRunInputs(error);
+  if (refused !== null) {
+    useMissingRunInputsStore.getState().show(refused, null);
+    return;
+  }
+  toast.error(errorMessage(error, "Failed to start the project run"));
+}
+
+async function cancelProjectRun(
+  workspaceId: string,
+  projectRunId: string,
+): Promise<void> {
+  try {
+    await apiweave.projects.cancelRun(workspaceId, projectRunId);
+  } catch (error: unknown) {
+    toast.error(errorMessage(error, "Failed to cancel the project run"));
+  }
+}
+
+async function exportProjectRunReport(
+  workspaceId: string,
+  projectRunId: string,
+  format: ReportFormat,
+): Promise<void> {
+  try {
+    const report = await apiweave.projects.runReport(
+      workspaceId,
+      projectRunId,
+      format,
+    );
+    downloadReport(`apiweave-project-run-${projectRunId}`, format, report);
+  } catch (error: unknown) {
+    toast.error(errorMessage(error, "Failed to export the report"));
+  }
+}
+
+/** The workspace's environments, fetched when the store holds another workspace's. */
+function useWorkspaceEnvironments(workspaceId: string) {
+  const environments = useEnvironmentStore((state) => state.environments);
+  const loadedWorkspaceId = useEnvironmentStore(
+    (state) => state.loadedWorkspaceId,
+  );
+  useEffect(() => {
+    if (workspaceId !== "" && loadedWorkspaceId !== workspaceId) {
+      void useEnvironmentStore.getState().fetchEnvironments(workspaceId);
+    }
+  }, [loadedWorkspaceId, workspaceId]);
+  return environments;
+}
+
+/** The project's earlier runs, and every write of a project run that follows. */
+function useProjectRunFeed(
+  workspaceId: string,
+  projectId: string,
+  setRuns: Dispatch<SetStateAction<ProjectRun[]>>,
+): void {
+  useEffect(() => {
+    if (workspaceId === "" || projectId === "") return;
+    let current = true;
+    apiweave.projects.listRuns(workspaceId, projectId).then(
+      ({ items }) => {
+        if (current) setRuns([...items]);
+      },
+      () => {
+        if (current) setRuns([]);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [workspaceId, projectId, setRuns]);
+
+  useEffect(
+    () =>
+      onProjectRunChanged((run) => {
+        if (run.projectId === projectId) setRuns((prev) => upsert(prev, run));
+      }),
+    [projectId, setRuns],
+  );
+}
+
 /**
  * Run a project's enabled workflows in order against one environment, follow
  * the run live, and keep the earlier project runs for the history.
@@ -38,10 +141,7 @@ export function useProjectRun(
   workspaceId: string,
   projectId: string,
 ): ProjectRunState {
-  const environments = useEnvironmentStore((state) => state.environments);
-  const loadedWorkspaceId = useEnvironmentStore(
-    (state) => state.loadedWorkspaceId,
-  );
+  const environments = useWorkspaceEnvironments(workspaceId);
   const [environmentId, setEnvironmentId] = useState<string | null>(null);
   const [runs, setRuns] = useState<ProjectRun[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -70,48 +170,20 @@ export function useProjectRun(
     latestStart.current += 1;
   }, [projectId]);
 
-  useEffect(() => {
-    if (workspaceId !== "" && loadedWorkspaceId !== workspaceId) {
-      void useEnvironmentStore.getState().fetchEnvironments(workspaceId);
-    }
-  }, [loadedWorkspaceId, workspaceId]);
-
   // The workspace default environment, until the user picks one.
   const chosenEnvironmentId =
     environmentId ??
     environments.find((environment) => environment.isDefault)?.environmentId ??
     NO_ENVIRONMENT;
 
-  useEffect(() => {
-    if (workspaceId === "" || projectId === "") return;
-    let current = true;
-    apiweave.projects.listRuns(workspaceId, projectId).then(
-      ({ items }) => {
-        if (current) setRuns([...items]);
-      },
-      () => {
-        if (current) setRuns([]);
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [workspaceId, projectId]);
-
-  useEffect(
-    () =>
-      onProjectRunChanged((run) => {
-        if (run.projectId === projectId) setRuns((prev) => upsert(prev, run));
-      }),
-    [projectId],
-  );
+  useProjectRunFeed(workspaceId, projectId, setRuns);
 
   const selected =
     runs.find((run) => run.projectRunId === selectedRunId) ?? runs[0] ?? null;
   const isRunning = runs.some((run) => run.status === "running");
 
   const startRun = async (): Promise<void> => {
-    if (isStarting || isRunning || workspaceId === "" || projectId === "") {
+    if (!canStartProjectRun(isStarting || isRunning, workspaceId, projectId)) {
       return;
     }
     const start = ++latestStart.current;
@@ -120,58 +192,31 @@ export function useProjectRun(
       const run = await apiweave.projects.run(
         workspaceId,
         projectId,
-        chosenEnvironmentId === NO_ENVIRONMENT ? null : chosenEnvironmentId,
+        environmentArgument(chosenEnvironmentId),
       );
       if (run.projectId !== currentProjectId.current) return;
-      // The reply is the record as first created; a pushed change for it may
-      // already have landed and is always at least as new, so never replace one.
-      setRuns((prev) =>
-        prev.some((existing) => existing.projectRunId === run.projectRunId)
-          ? prev
-          : [run, ...prev],
-      );
+      setRuns((prev) => addIfAbsent(prev, run));
       setSelectedRunId(run.projectRunId);
     } catch (error: unknown) {
       // The project changed while this start was in flight. Its refusal is
       // about the project the user left: it must not toast or open the
       // missing-inputs dialog on the page now shown.
       if (start !== latestStart.current) return;
-      // Refused for values that are not set: show what each workflow lacks.
-      const refused = refusedRunInputs(error);
-      if (refused !== null) {
-        useMissingRunInputsStore.getState().show(refused, null);
-        return;
-      }
-      toast.error(errorMessage(error, "Failed to start the project run"));
+      reportStartFailure(error);
     } finally {
       // A later start may be in flight: only it may clear the flag.
       if (start === latestStart.current) setIsStarting(false);
     }
   };
 
-  const cancelRun = async (projectRunId: string): Promise<void> => {
-    try {
-      await apiweave.projects.cancelRun(workspaceId, projectRunId);
-    } catch (error: unknown) {
-      toast.error(errorMessage(error, "Failed to cancel the project run"));
-    }
-  };
+  const cancelRun = (projectRunId: string): Promise<void> =>
+    cancelProjectRun(workspaceId, projectRunId);
 
-  const exportReport = async (
+  const exportReport = (
     projectRunId: string,
     format: ReportFormat,
-  ): Promise<void> => {
-    try {
-      const report = await apiweave.projects.runReport(
-        workspaceId,
-        projectRunId,
-        format,
-      );
-      downloadReport(`apiweave-project-run-${projectRunId}`, format, report);
-    } catch (error: unknown) {
-      toast.error(errorMessage(error, "Failed to export the report"));
-    }
-  };
+  ): Promise<void> =>
+    exportProjectRunReport(workspaceId, projectRunId, format);
 
   const environmentName = (id: string | null): string =>
     id === null

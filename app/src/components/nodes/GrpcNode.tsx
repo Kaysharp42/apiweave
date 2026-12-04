@@ -30,28 +30,41 @@ function useGrpcHandles(
   return streaming ? STREAM_NODE_HANDLES : { handleLeft: { type: "target" }, handleRight: { type: "source" } };
 }
 
+// A handshake that failed before it connected records no elapsed time (0),
+// and "0ms" reads as a measurement of a call that never ran. A real 0 on a
+// successful call is still a measurement.
+function durationLabel(status: string, durationMs: number | undefined) {
+  return status === "error" && durationMs === 0
+    ? null
+    : formatDuration(durationMs);
+}
+
+function callLabel(service: string | undefined, method: string | undefined) {
+  return service && method
+    ? `${service.split(".").at(-1)}/${method}`
+    : "no method chosen";
+}
+
+// A failed call reports the runner's cause. Without it the strip fell back to
+// the rest line ("Orders/Watch"), so a failed stream looked idle.
+function resultSummaryOf(error: string | undefined, grpcStatus: string | undefined) {
+  if (error) return { operation: "failed", argument: error };
+  return grpcStatus === undefined
+    ? undefined
+    : { operation: "returned", argument: grpcStatus };
+}
+
 function GrpcNode({ id, data, selected }: GrpcNodeProps) {
   const { target, service, method, callType } = data.config ?? {};
   const handles = useGrpcHandles(id, callType);
   const status = data.executionStatus ?? "idle";
-  const grpcStatus = data.executionResult?.response?.status;
-  const error = data.executionResult?.error;
-  // A handshake that failed before it connected records no elapsed time (0),
-  // and "0ms" reads as a measurement of a call that never ran. A real 0 on a
-  // successful call is still a measurement.
-  const durationMs = data.executionResult?.duration;
-  const duration =
-    status === "error" && durationMs === 0 ? null : formatDuration(durationMs);
+  const duration = durationLabel(status, data.executionResult?.duration);
   const icon = useMemo(() => <Waypoints className="h-4 w-4" />, []);
-  const call = service && method ? `${service.split(".").at(-1)}/${method}` : "no method chosen";
-
-  // A failed call reports the runner's cause. Without it the strip fell back to
-  // the rest line ("Orders/Watch"), so a failed stream looked idle.
-  const resultSummary = error
-    ? { operation: "failed", argument: error }
-    : grpcStatus === undefined
-      ? undefined
-      : { operation: "returned", argument: grpcStatus };
+  const call = callLabel(service, method);
+  const resultSummary = resultSummaryOf(
+    data.executionResult?.error,
+    data.executionResult?.response?.status,
+  );
 
   return (
     <BaseNode

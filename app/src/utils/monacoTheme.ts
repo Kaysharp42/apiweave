@@ -79,29 +79,33 @@ function parseColor(value: string): CssColor | null {
   if (hex?.[1] !== undefined) return fromHex(hex[1]);
 
   const functional = trimmed.match(FUNCTIONAL_COLOR);
-  if (functional?.[1] === undefined) return null;
+  return functional?.[1] === undefined ? null : fromFunctional(functional[1]);
+}
 
-  const [channelsPart, slashAlpha] = functional[1].split("/");
-  const channels = (channelsPart ?? "")
+/** The inside of `rgb(…)` / `rgba(…)`: three channels, then an optional alpha. */
+function fromFunctional(body: string): CssColor | null {
+  const [channelsPart = "", slashAlpha] = body.split("/");
+  const parts = channelsPart
     .trim()
     .split(/[\s,]+/)
     .filter(Boolean);
-  let alpha = slashAlpha;
-  if (alpha === undefined && channels.length === 4) alpha = channels.pop();
-  if (channels.length !== 3) return null;
+  const alpha = slashAlpha ?? (parts.length === 4 ? parts.pop() : undefined);
+  if (parts.length !== 3) return null;
+  return fromChannels(
+    parts.map(Number),
+    alpha === undefined ? 1 : Number(alpha.trim()),
+  );
+}
 
-  const [r, g, b] = channels.map(Number);
+function fromChannels(channels: number[], alpha: number): CssColor | null {
+  const [r, g, b] = channels;
   if (r === undefined || g === undefined || b === undefined) return null;
-  if (![r, g, b].every(Number.isFinite)) return null;
-
-  const parsedAlpha = alpha === undefined ? 1 : Number(alpha.trim());
-  if (!Number.isFinite(parsedAlpha)) return null;
-
+  if (![r, g, b, alpha].every(Number.isFinite)) return null;
   return {
     r: clampChannel(r),
     g: clampChannel(g),
     b: clampChannel(b),
-    a: clampAlpha(parsedAlpha),
+    a: clampAlpha(alpha),
   };
 }
 
@@ -142,6 +146,159 @@ function relativeLuminance({ r, g, b }: CssColor): number {
       : Math.pow((value + 0.055) / 1.055, 2.4);
   }) as [number, number, number];
   return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+}
+
+/*
+ * Editor colour roles as space-separated rows, one per line. Rows are text
+ * rather than call sites so a long run of near-identical roles stays a table.
+ *
+ * `ROLE_HEX`: `<monaco key> <token>`, the token's colour as is. Bracket pairs
+ * are the one place a rainbow is useful: the method family has six
+ * distinguishable hues that already belong to the palette. The suggest and
+ * hover widgets are floats, and the context menu, find widget and list rows
+ * inside them follow §4/§5.
+ */
+const ROLE_HEX = `
+editor.foreground --aw-text-primary
+editor.lineHighlightBackground --aw-surface-overlay
+editorCursor.foreground --aw-primary
+editorLineNumber.foreground --aw-text-muted
+editorLineNumber.activeForeground --aw-text-secondary
+editorIndentGuide.background1 --aw-border
+editorIndentGuide.activeBackground1 --aw-text-muted
+editorWhitespace.foreground --aw-border
+editorError.foreground --aw-status-error
+editorWarning.foreground --aw-status-warning
+editorInfo.foreground --aw-status-info
+editorHint.foreground --aw-text-muted
+editorLink.activeForeground --aw-primary
+focusBorder --aw-primary
+editorBracketHighlight.foreground1 --aw-method-get
+editorBracketHighlight.foreground2 --aw-method-post
+editorBracketHighlight.foreground3 --aw-method-put
+editorBracketHighlight.foreground4 --aw-method-patch
+editorBracketHighlight.foreground5 --aw-method-head
+editorBracketHighlight.foreground6 --aw-method-delete
+editorWidget.background --aw-surface-float
+editorWidget.border --aw-border
+editorSuggestWidget.background --aw-surface-float
+editorSuggestWidget.border --aw-border
+editorSuggestWidget.foreground --aw-text-primary
+editorSuggestWidget.highlightForeground --aw-primary
+editorHoverWidget.background --aw-surface-float
+editorHoverWidget.border --aw-border
+editorHoverWidget.foreground --aw-text-primary
+list.hoverBackground --aw-surface-overlay
+list.activeSelectionForeground --aw-text-primary
+list.inactiveSelectionForeground --aw-text-primary
+list.highlightForeground --aw-primary
+input.foreground --aw-text-primary
+input.border --aw-border
+inputOption.activeBorder --aw-primary
+inputOption.activeForeground --aw-text-primary
+menu.background --aw-surface-float
+menu.foreground --aw-text-primary
+menu.border --aw-border
+menu.selectionBackground --aw-surface-overlay
+menu.selectionForeground --aw-text-primary
+menu.separatorBackground --aw-border
+scrollbarSlider.background --aw-scrollbar-thumb
+scrollbarSlider.hoverBackground --aw-scrollbar-thumb-hover
+scrollbarSlider.activeBackground --aw-scrollbar-thumb-hover
+diffEditor.border --aw-border
+diffEditor.diagonalFill --aw-surface-overlay
+diffEditorOverview.insertedForeground --aw-status-success
+diffEditorOverview.removedForeground --aw-status-error
+`;
+
+/*
+ * `ROLE_TINT`: `<monaco key> <token> <alpha>`. Selection, find and word
+ * highlights all step off the neutral selection ink; only a located find match
+ * borrows the warning amber. The diff view (MergeCompare) wants its inserted
+ * and removed tints translucent so Monaco's own underlines stay visible; at 7%
+ * a removed line was invisible on the dark grounds (1.08:1).
+ */
+const ROLE_TINT = `
+editorBracketMatch.background --aw-select 0.16
+editorBracketMatch.border --aw-select 0.5
+editor.selectionBackground --aw-select 0.3
+editor.inactiveSelectionBackground --aw-select 0.14
+editor.selectionHighlightBackground --aw-select 0.18
+editor.wordHighlightBackground --aw-select 0.14
+editor.wordHighlightStrongBackground --aw-select 0.22
+editor.findMatchBackground --aw-status-warning 0.35
+editor.findMatchHighlightBackground --aw-status-warning 0.16
+editor.findRangeHighlightBackground --aw-select 0.1
+editor.rangeHighlightBackground --aw-select 0.08
+editorSuggestWidget.selectedBackground --aw-select 0.22
+list.focusBackground --aw-select 0.2
+list.activeSelectionBackground --aw-select 0.24
+list.inactiveSelectionBackground --aw-select 0.16
+inputOption.activeBackground --aw-select 0.22
+diffEditor.insertedTextBackground --aw-status-success 0.2
+diffEditor.removedTextBackground --aw-status-error 0.2
+diffEditor.insertedLineBackground --aw-status-success 0.1
+diffEditor.removedLineBackground --aw-status-error 0.1
+`;
+
+/** Roles that are always fully transparent. */
+const ROLE_TRANSPARENT = [
+  "editor.lineHighlightBorder",
+  "editor.selectionHighlightBorder",
+  "editorOverviewRuler.border",
+  "scrollbar.shadow",
+];
+
+/** Roles that take the editor's ground, opaque, rather than a token. */
+const ROLE_GROUND = [
+  "editor.background",
+  "editorGutter.background",
+  "minimap.background",
+];
+
+/*
+ * Syntax roles, `<token name> <token>`. No italic or bold: the product's type
+ * rule is weight, not slant, and a code block is ordinary body copy in a mono
+ * face (§3). Hues are spread across the status and method family so no two
+ * roles collide — in dark the accent and success are the same green, so
+ * keywords take the violet instead of the accent. A comment is content someone
+ * wrote to be read, and muted ink is "never content" (§2: under 4.5:1 in light
+ * and Frappé), so comments take the secondary ink. A JSON key takes the blue,
+ * not the teal: teal sits next to the success green in light and Mono, and
+ * keys and values then read as one.
+ */
+const SYNTAX_RULES = `
+invalid --aw-status-error
+comment --aw-text-secondary
+comment.doc --aw-text-secondary
+string --aw-status-success
+string.key.json --aw-method-post
+string.value.json --aw-status-success
+string.invalid --aw-status-error
+string.escape --aw-status-warning
+number --aw-method-put
+keyword --aw-method-patch
+keyword.json --aw-method-patch
+constant --aw-method-patch
+type --aw-method-head
+type.identifier --aw-method-head
+tag --aw-method-head
+metatag --aw-text-secondary
+attribute.name --aw-status-info
+attribute.value --aw-status-success
+operator --aw-text-secondary
+delimiter --aw-text-secondary
+`;
+
+/** The rows of a table: up to three space-separated fields per line. */
+function rows(table: string): (readonly [string, string, string])[] {
+  return table
+    .trim()
+    .split("\n")
+    .map((line) => {
+      const [first = "", second = "", third = ""] = line.trim().split(/\s+/);
+      return [first, second, third] as const;
+    });
 }
 
 /**
@@ -186,142 +343,23 @@ export function buildMonacoTheme(
     if (value !== undefined) colors[key] = value;
   };
 
-  // Ground and ink.
-  set("editor.background", backgroundHex);
-  set("editorGutter.background", backgroundHex);
-  set("minimap.background", backgroundHex);
-  set("editor.foreground", hex("--aw-text-primary"));
-  set("editor.lineHighlightBackground", hex("--aw-surface-overlay"));
-  set("editor.lineHighlightBorder", "#00000000");
-  set("editorCursor.foreground", hex("--aw-primary"));
-  set("editorLineNumber.foreground", hex("--aw-text-muted"));
-  set("editorLineNumber.activeForeground", hex("--aw-text-secondary"));
-  set("editorIndentGuide.background1", hex("--aw-border"));
-  set("editorIndentGuide.activeBackground1", hex("--aw-text-muted"));
-  set("editorWhitespace.foreground", hex("--aw-border"));
-  set("editorBracketMatch.background", tinted("--aw-select", 0.16));
-  set("editorBracketMatch.border", tinted("--aw-select", 0.5));
-
-  // Selection, find and word highlights all step off the neutral selection
-  // ink; only a located find match borrows the warning amber.
-  set("editor.selectionBackground", tinted("--aw-select", 0.3));
-  set("editor.inactiveSelectionBackground", tinted("--aw-select", 0.14));
-  set("editor.selectionHighlightBackground", tinted("--aw-select", 0.18));
-  set("editor.selectionHighlightBorder", "#00000000");
-  set("editor.wordHighlightBackground", tinted("--aw-select", 0.14));
-  set("editor.wordHighlightStrongBackground", tinted("--aw-select", 0.22));
-  set("editor.findMatchBackground", tinted("--aw-status-warning", 0.35));
-  set(
-    "editor.findMatchHighlightBackground",
-    tinted("--aw-status-warning", 0.16),
-  );
-  set("editor.findRangeHighlightBackground", tinted("--aw-select", 0.1));
-  set("editor.rangeHighlightBackground", tinted("--aw-select", 0.08));
-
-  // Diagnostics and links.
-  set("editorError.foreground", hex("--aw-status-error"));
-  set("editorWarning.foreground", hex("--aw-status-warning"));
-  set("editorInfo.foreground", hex("--aw-status-info"));
-  set("editorHint.foreground", hex("--aw-text-muted"));
-  set("editorLink.activeForeground", hex("--aw-primary"));
-  set("editorOverviewRuler.border", "#00000000");
-  set("focusBorder", hex("--aw-primary"));
-
-  // Bracket-pair colourisation, the one place a rainbow is useful: the method
-  // family has six distinguishable hues that already belong to the palette.
-  set("editorBracketHighlight.foreground1", hex("--aw-method-get"));
-  set("editorBracketHighlight.foreground2", hex("--aw-method-post"));
-  set("editorBracketHighlight.foreground3", hex("--aw-method-put"));
-  set("editorBracketHighlight.foreground4", hex("--aw-method-patch"));
-  set("editorBracketHighlight.foreground5", hex("--aw-method-head"));
-  set("editorBracketHighlight.foreground6", hex("--aw-method-delete"));
-
-  // Floating editor chrome: the suggest and hover widgets are floats, and the
-  // context menu, find widget and list rows inside them follow §4/§5.
-  set("editorWidget.background", hex("--aw-surface-float"));
-  set("editorWidget.border", hex("--aw-border"));
-  set("editorSuggestWidget.background", hex("--aw-surface-float"));
-  set("editorSuggestWidget.border", hex("--aw-border"));
-  set("editorSuggestWidget.foreground", hex("--aw-text-primary"));
-  set("editorSuggestWidget.selectedBackground", tinted("--aw-select", 0.22));
-  set("editorSuggestWidget.highlightForeground", hex("--aw-primary"));
-  set("editorHoverWidget.background", hex("--aw-surface-float"));
-  set("editorHoverWidget.border", hex("--aw-border"));
-  set("editorHoverWidget.foreground", hex("--aw-text-primary"));
-  set("list.hoverBackground", hex("--aw-surface-overlay"));
-  set("list.focusBackground", tinted("--aw-select", 0.2));
-  set("list.activeSelectionBackground", tinted("--aw-select", 0.24));
-  set("list.activeSelectionForeground", hex("--aw-text-primary"));
-  set("list.inactiveSelectionBackground", tinted("--aw-select", 0.16));
-  set("list.inactiveSelectionForeground", hex("--aw-text-primary"));
-  set("list.highlightForeground", hex("--aw-primary"));
+  for (const key of ROLE_GROUND) set(key, backgroundHex);
+  for (const [key, token] of rows(ROLE_HEX)) set(key, hex(token));
+  for (const [key, token, alpha] of rows(ROLE_TINT)) {
+    set(key, tinted(token, Number(alpha)));
+  }
+  for (const key of ROLE_TRANSPARENT) set(key, "#00000000");
   set(
     "input.background",
     fieldOnFloat === null ? undefined : toHex(fieldOnFloat),
   );
-  set("input.foreground", hex("--aw-text-primary"));
-  set("input.border", hex("--aw-border"));
-  set("inputOption.activeBackground", tinted("--aw-select", 0.22));
-  set("inputOption.activeBorder", hex("--aw-primary"));
-  set("inputOption.activeForeground", hex("--aw-text-primary"));
-  set("menu.background", hex("--aw-surface-float"));
-  set("menu.foreground", hex("--aw-text-primary"));
-  set("menu.border", hex("--aw-border"));
-  set("menu.selectionBackground", hex("--aw-surface-overlay"));
-  set("menu.selectionForeground", hex("--aw-text-primary"));
-  set("menu.separatorBackground", hex("--aw-border"));
 
-  set("scrollbar.shadow", "#00000000");
-  set("scrollbarSlider.background", hex("--aw-scrollbar-thumb"));
-  set("scrollbarSlider.hoverBackground", hex("--aw-scrollbar-thumb-hover"));
-  set("scrollbarSlider.activeBackground", hex("--aw-scrollbar-thumb-hover"));
-
-  // The diff view (MergeCompare): inserted/removed tint in the status hues.
-  // Monaco wants these translucent so its own underlines stay visible.
-  set("diffEditor.border", hex("--aw-border"));
-  // At 7% a removed line was invisible on the dark grounds (1.08:1).
-  set("diffEditor.insertedTextBackground", tinted("--aw-status-success", 0.2));
-  set("diffEditor.removedTextBackground", tinted("--aw-status-error", 0.2));
-  set("diffEditor.insertedLineBackground", tinted("--aw-status-success", 0.1));
-  set("diffEditor.removedLineBackground", tinted("--aw-status-error", 0.1));
-  set("diffEditor.diagonalFill", hex("--aw-surface-overlay"));
-  set("diffEditorOverview.insertedForeground", hex("--aw-status-success"));
-  set("diffEditorOverview.removedForeground", hex("--aw-status-error"));
-
-  // Syntax roles. No italic or bold: the product's type rule is weight, not
-  // slant, and a code block is ordinary body copy in a mono face (§3). Hues
-  // are spread across the status and method family so no two roles collide —
-  // in dark the accent and success are the same green, so keywords take the
-  // violet instead of the accent.
   const rules: editor.ITokenThemeRule[] = [];
   const rule = (token: string, foreground: string | undefined): void => {
     if (foreground !== undefined) rules.push({ token, foreground });
   };
   rule("", hex("--aw-text-primary"));
-  rule("invalid", hex("--aw-status-error"));
-  // A comment is content someone wrote to be read, and muted ink is "never
-  // content" (§2: under 4.5:1 in light and Frappé), so comments take the
-  // secondary ink. A JSON key takes the blue, not the teal: teal sits next to
-  // the success green in light and Mono, and keys and values then read as one.
-  rule("comment", hex("--aw-text-secondary"));
-  rule("comment.doc", hex("--aw-text-secondary"));
-  rule("string", hex("--aw-status-success"));
-  rule("string.key.json", hex("--aw-method-post"));
-  rule("string.value.json", hex("--aw-status-success"));
-  rule("string.invalid", hex("--aw-status-error"));
-  rule("string.escape", hex("--aw-status-warning"));
-  rule("number", hex("--aw-method-put"));
-  rule("keyword", hex("--aw-method-patch"));
-  rule("keyword.json", hex("--aw-method-patch"));
-  rule("constant", hex("--aw-method-patch"));
-  rule("type", hex("--aw-method-head"));
-  rule("type.identifier", hex("--aw-method-head"));
-  rule("tag", hex("--aw-method-head"));
-  rule("metatag", hex("--aw-text-secondary"));
-  rule("attribute.name", hex("--aw-status-info"));
-  rule("attribute.value", hex("--aw-status-success"));
-  rule("operator", hex("--aw-text-secondary"));
-  rule("delimiter", hex("--aw-text-secondary"));
+  for (const [name, token] of rows(SYNTAX_RULES)) rule(name, hex(token));
 
   // The base decides what an unlisted role, and every widget not named above,
   // falls back to. The ground says which family it is: light is the only light

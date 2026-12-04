@@ -172,6 +172,59 @@ function publishDataRefresh(event: AgentWriteEvent): void {
   mainWindow.webContents.send(AGENT_WRITE_CHANNEL, event)
 }
 
+/** Logs `describe(count)` when a startup sweep found something to report. */
+function reportCount(
+  log: ReturnType<typeof getLogger>,
+  count: number,
+  describe: (count: number) => string,
+): void {
+  if (count > 0) log.info(describe(count))
+}
+
+/** Applies the saved network settings; one that no longer loads leaves the defaults in place. */
+function applySavedNetwork(
+  settings: NetworkSettingsService,
+  apply: (config: NetworkConfig) => void,
+): void {
+  try {
+    apply(settings.config())
+  } catch (error) {
+    bootstrapLog.warn(`network settings not applied: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+const versionOrUnknown = (version: string | undefined): string => version ?? "unknown"
+
+/** A hidden launch is the user's own unless this is the smoke test, which always shows. */
+const launchedHiddenOutsideSmokeTest = (): boolean => !isSmokeTest && launchedHidden()
+
+/** The packaged-app smoke test: the window loads, a PTY spawns, the browser driver resolves — then the app exits. */
+function startSmokeTest(windowLoaded: Promise<boolean>, agentPtyHost: AgentProcessManager): void {
+  if (!isSmokeTest) return
+  void runSmokeTest(
+    {
+      windowLoaded,
+      spawnPty: () =>
+        agentPtyHost.start({
+          sessionId: "smoke-test",
+          file: process.platform === "win32" ? (process.env["ComSpec"] ?? "cmd.exe") : "/bin/sh",
+          args: process.platform === "win32" ? ["/c", "exit"] : ["-c", "exit 0"],
+          cwd: app.getPath("temp"),
+          env: {},
+          cols: 80,
+          rows: 24,
+          sessionIdPattern: null,
+        }),
+      loadBrowserDriver,
+    },
+    (message) => bootstrapLog.info(message),
+  ).then((code) => {
+    database?.close()
+    database = null
+    app.exit(code)
+  })
+}
+
 let database: InitializedDatabase | null = null
 let scheduler: RunScheduler | null = null
 let mcpHost: McpHost | null = null
@@ -548,9 +601,7 @@ if (!hasSingleInstanceLock) {
     // running on every startup costs only the graph_json read of (tens to
     // hundreds of) workflow rows.
     const canonicalised = canonicalizeExistingWorkflows(database.kvStore)
-    if (canonicalised > 0) {
-      bootstrapLog.info(`canonicalised ${canonicalised} workflow graph(s) to KeyValuePair[] form`)
-    }
+    reportCount(bootstrapLog, canonicalised, (n) => `canonicalised ${n} workflow graph(s) to KeyValuePair[] form`)
 
     // Repositories — the only DB touchpoint. Every write to a workspace's
     // content is also reported to git sync, which commits it in auto mode.
@@ -627,11 +678,7 @@ if (!hasSingleInstanceLock) {
       http.configure(config)
       networkConfig = config
     }
-    try {
-      applyNetwork(networkSettings.config())
-    } catch (error) {
-      bootstrapLog.warn(`network settings not applied: ${error instanceof Error ? error.message : String(error)}`)
-    }
+    applySavedNetwork(networkSettings, applyNetwork)
     // Settings > Browser: which installed browser a run drives and whether it
     // is visible. Read on every launch, so a change applies to the next run.
     const browserSettings = new BrowserSettingsService(appSettings)
@@ -720,9 +767,7 @@ if (!hasSingleInstanceLock) {
     })
 
     const interrupted = scheduler.reconcileOnStartup()
-    if (interrupted > 0) {
-      bootstrapLog.info(`reconciled ${interrupted} stuck run(s) to interrupted`)
-    }
+    reportCount(bootstrapLog, interrupted, (n) => `reconciled ${n} stuck run(s) to interrupted`)
 
     // Project runs drive the same scheduler, one workflow run at a time. Every
     // change to a project run's record goes to the renderer whole.
@@ -741,9 +786,7 @@ if (!hasSingleInstanceLock) {
       },
     })
     const interruptedProjectRuns = projectRunner.reconcileOnStartup()
-    if (interruptedProjectRuns > 0) {
-      bootstrapLog.info(`reconciled ${interruptedProjectRuns} stuck project run(s) to interrupted`)
-    }
+    reportCount(bootstrapLog, interruptedProjectRuns, (n) => `reconciled ${n} stuck project run(s) to interrupted`)
 
     // Services over the scoped repos; RunService drives the scheduler so
     // runs.create actually executes and runs.cancel aborts a live run. The
@@ -781,8 +824,8 @@ if (!hasSingleInstanceLock) {
       app: {
         info: {
           version: app.getVersion(),
-          electron: process.versions.electron ?? "unknown",
-          chromium: process.versions.chrome ?? "unknown",
+          electron: versionOrUnknown(process.versions.electron),
+          chromium: versionOrUnknown(process.versions.chrome),
           node: process.versions.node,
           platform: process.platform,
           arch: process.arch,
@@ -1028,7 +1071,7 @@ if (!hasSingleInstanceLock) {
 
     // Off the router like updates:*: registering a login item is not something
     // a local agent on the MCP bridge gets to do.
-    const startedHidden = !isSmokeTest && launchedHidden()
+    const startedHidden = launchedHiddenOutsideSmokeTest()
     closeToTray = appSettings.getBoolean("background.closeToTray")
     syncTray(startedHidden)
     const backgroundSettings = (): BackgroundSettings => ({ closeToTray, openAtLogin: getOpenAtLogin() })
@@ -1215,17 +1258,13 @@ if (!hasSingleInstanceLock) {
     // Anything still marked live is a leftover from a crash — the process it
     // named did not outlive the app that owned it.
     const orphaned = agents.markOrphanedSessionsFailed()
-    if (orphaned > 0) {
-      agentsLog.info(`marked ${orphaned} orphaned agent session(s) failed`)
-    }
+    reportCount(agentsLog, orphaned, (n) => `marked ${n} orphaned agent session(s) failed`)
     // The same crash leaves scratch files behind, and those are not inert: an
     // agent's MCP config carries a live bearer token for this app. The launch
     // path sweeps too, but only on the next launch — a user who never starts
     // another agent would keep the last run's token on disk indefinitely.
     const swept = agentService.sweepScratchFiles()
-    if (swept > 0) {
-      agentsLog.info(`reclaimed ${swept} stale agent scratch file(s)`)
-    }
+    reportCount(agentsLog, swept, (n) => `reclaimed ${n} stale agent scratch file(s)`)
     /**
      * Register one agents channel behind the trusted-sender guard, exactly like
      * the other privileged domains above. Every registration is the same two
@@ -1256,9 +1295,7 @@ if (!hasSingleInstanceLock) {
       [AGENT_CHANNELS.killSession, (sessionId: string) => agentService.killSession(sessionId)],
       [AGENT_CHANNELS.deleteSession, (sessionId: string) => agentService.deleteSession(sessionId)],
     ]
-    for (const [channel, handler] of agentHandlers) {
-      onAgents(channel, handler)
-    }
+    agentHandlers.forEach(([channel, handler]) => onAgents(channel, handler))
     // The one agents handler written out rather than wrapped: it has to reply
     // with a `MessagePort`, which cannot be returned through `invoke` at all —
     // only sent in a transfer list. So it needs the event, and `requireTrustedSender`
@@ -1348,30 +1385,7 @@ if (!hasSingleInstanceLock) {
     })
 
     const windowLoaded = createWindow(!startedHidden)
-    if (isSmokeTest) {
-      void runSmokeTest(
-        {
-          windowLoaded,
-          spawnPty: () =>
-            agentPtyHost.start({
-              sessionId: "smoke-test",
-              file: process.platform === "win32" ? (process.env["ComSpec"] ?? "cmd.exe") : "/bin/sh",
-              args: process.platform === "win32" ? ["/c", "exit"] : ["-c", "exit 0"],
-              cwd: app.getPath("temp"),
-              env: {},
-              cols: 80,
-              rows: 24,
-              sessionIdPattern: null,
-            }),
-          loadBrowserDriver,
-        },
-        (message) => bootstrapLog.info(message),
-      ).then((code) => {
-        database?.close()
-        database = null
-        app.exit(code)
-      })
-    }
+    startSmokeTest(windowLoaded, agentPtyHost)
 
     // macOS dock click: also brings back a window hidden to the tray.
     app.on("activate", showMainWindow)

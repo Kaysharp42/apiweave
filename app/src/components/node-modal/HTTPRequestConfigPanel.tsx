@@ -20,7 +20,6 @@ import {
   ShieldCheck,
   Trash2,
   Type,
-  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { resolveExtractorPath } from "@shared/extractors/extractorPath";
@@ -47,6 +46,8 @@ import { Notice } from "../molecules/Notice";
 import { SettingRow } from "../molecules/SettingRow";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { useTemplateSuggestions } from "../../hooks/useTemplateSuggestions";
+import { labelledOptions } from "../../utils/labelledOptions";
+import { patchAt, removeAt } from "../../utils/listEdits";
 import { MONACO_THEME } from "../../utils/monacoTheme";
 import {
   registerTemplateCompletion,
@@ -55,6 +56,8 @@ import {
 import { previewValue } from "../../utils/previewValue";
 import { AssertionRulesEditor } from "../molecules/AssertionRulesEditor";
 import { tryFormatJson } from "../../utils/jsonFormat";
+import { createCardIcon } from "./createCardIcon";
+import { KeyValueCard } from "./KeyValueCard";
 import { normalizeHttpRequestConfig } from "./httpRequestConfigCompat";
 import { OAuth2AuthFields } from "./OAuth2AuthFields";
 import { AwsSigV4AuthFields } from "./AwsSigV4AuthFields";
@@ -86,16 +89,16 @@ import { Segmented } from "../molecules/Segmented";
  */
 const MONACO_WELL_ERROR_CLASS = "ring-1 ring-status-error";
 
-const AUTH_OPTIONS: SelectOption[] = [
-  { label: "None", value: "none" },
-  { label: "Bearer token", value: "bearer" },
-  { label: "Basic auth", value: "basic" },
-  { label: "API key", value: "apiKey" },
-  { label: "OAuth 2.0", value: "oauth2" },
-  { label: "AWS Signature V4", value: "awsSigV4" },
-  { label: "Digest", value: "digest" },
-  { label: "JWT Bearer", value: "jwt" },
-];
+const AUTH_OPTIONS: SelectOption[] = labelledOptions({
+  none: "None",
+  bearer: "Bearer token",
+  basic: "Basic auth",
+  apiKey: "API key",
+  oauth2: "OAuth 2.0",
+  awsSigV4: "AWS Signature V4",
+  digest: "Digest",
+  jwt: "JWT Bearer",
+});
 
 function SecretRevealInput({
   value,
@@ -256,17 +259,17 @@ function ApiKeyAuthFields({
   );
 }
 
-const BODY_TYPES: SelectOption[] = [
-  { label: "None", value: "none" },
-  { label: "JSON", value: "json" },
-  { label: "Raw", value: "raw" },
-  { label: "Form-data", value: "form-data" },
-  { label: "x-www-form-urlencoded", value: "x-www-form-urlencoded" },
-  { label: "Binary", value: "binary" },
-  { label: "GraphQL", value: "graphql" },
-  { label: "JSON-RPC", value: "jsonrpc" },
-  { label: "SOAP", value: "soap" },
-];
+const BODY_TYPES: SelectOption[] = labelledOptions({
+  none: "None",
+  json: "JSON",
+  raw: "Raw",
+  "form-data": "Form-data",
+  "x-www-form-urlencoded": "x-www-form-urlencoded",
+  binary: "Binary",
+  graphql: "GraphQL",
+  jsonrpc: "JSON-RPC",
+  soap: "SOAP",
+});
 
 function JsonBodyEditor({
   draftConfig,
@@ -338,12 +341,6 @@ function JsonBodyEditor({
       )}
     </FormField>
   );
-}
-
-function createCardIcon(Icon: LucideIcon) {
-  return function CardIcon({ className }: { className?: string }) {
-    return <Icon className={className} />;
-  };
 }
 
 const FileTextCardIcon = createCardIcon(FileText);
@@ -830,25 +827,25 @@ export function HTTPRequestConfigPanel({
   };
 
   const renderParams = () => (
-    <Card title="Query parameters" icon={Link2CardIcon} headingLevel={3}>
-      <FormField
-        label="Params"
-        hint="Legacy key=value lines are converted into rows on load."
-      >
-        <KeyValueEditor
-          pairs={(draftConfig.queryParams || []) as KeyValuePair[]}
-          onChange={(queryParams) => updateConfig({ queryParams })}
-          keyPlaceholder="page"
-          valuePlaceholder="1"
-        />
-      </FormField>
+    <KeyValueCard
+      title="Query parameters"
+      icon={Link2CardIcon}
+      field={{
+        label: "Params",
+        hint: "Legacy key=value lines are converted into rows on load.",
+      }}
+      pairs={(draftConfig.queryParams || []) as KeyValuePair[]}
+      onChange={(queryParams) => updateConfig({ queryParams })}
+      keyPlaceholder="page"
+      valuePlaceholder="1"
+    >
       <div className="mt-4 rounded-(--aw-radius-md) bg-well p-3 font-mono text-xs shadow-inset">
         <p className="mb-1 text-2xs font-semibold text-text-secondary">
           Full URL preview
         </p>
         <HighlightedTemplateText value={previewUrl} />
       </div>
-    </Card>
+    </KeyValueCard>
   );
 
   const renderAuth = () => {
@@ -1178,29 +1175,30 @@ export function HTTPRequestConfigPanel({
       {activeTab === "params" && renderParams()}
       {activeTab === "auth" && renderAuth()}
       {activeTab === "headers" && (
-        <Card title="Headers" icon={FileTextCardIcon} headingLevel={3}>
-          <FormField label="Header rows">
-            <KeyValueEditor
-              pairs={(draftConfig.headers || []) as KeyValuePair[]}
-              onChange={(headers) => updateConfig({ headers })}
-              keyPlaceholder="Content-Type"
-              valuePlaceholder="application/json"
-            />
-          </FormField>
-        </Card>
+        <KeyValueCard
+          title="Headers"
+          icon={FileTextCardIcon}
+          field={{ label: "Header rows" }}
+          pairs={(draftConfig.headers || []) as KeyValuePair[]}
+          onChange={(headers) => updateConfig({ headers })}
+          keyPlaceholder="Content-Type"
+          valuePlaceholder="application/json"
+        />
       )}
       {activeTab === "body" && renderBody()}
       {activeTab === "cookies" && (
-        <Card title="Cookies" icon={KeyRoundCardIcon} headingLevel={3}>
-          <FormField label="Cookie rows" hint="Single line key=value cookies.">
-            <KeyValueEditor
-              pairs={(draftConfig.cookies || []) as KeyValuePair[]}
-              onChange={(cookies) => updateConfig({ cookies })}
-              keyPlaceholder="session"
-              valuePlaceholder="{{variables.sessionId}}"
-            />
-          </FormField>
-        </Card>
+        <KeyValueCard
+          title="Cookies"
+          icon={KeyRoundCardIcon}
+          field={{
+            label: "Cookie rows",
+            hint: "Single line key=value cookies.",
+          }}
+          pairs={(draftConfig.cookies || []) as KeyValuePair[]}
+          onChange={(cookies) => updateConfig({ cookies })}
+          keyPlaceholder="session"
+          valuePlaceholder="{{variables.sessionId}}"
+        />
       )}
       {activeTab === "scripts" && (
         <HttpScriptsEditor
@@ -1221,11 +1219,7 @@ function FormDataRows({
   onChange: (entries: FormDataEntry[]) => void;
 }) {
   const updateEntry = (index: number, patch: Partial<FormDataEntry>) =>
-    onChange(
-      entries.map((entry, entryIndex) =>
-        entryIndex === index ? { ...entry, ...patch } : entry,
-      ),
-    );
+    onChange(patchAt(entries, index, patch));
   return (
     <FormField label="Form-data rows">
       <div className="min-h-96 space-y-2">
@@ -1288,11 +1282,7 @@ function FormDataRows({
               tooltip={`Remove row ${index + 1}`}
               size="xs"
               variant="ghost"
-              onClick={() =>
-                onChange(
-                  entries.filter((_, entryIndex) => entryIndex !== index),
-                )
-              }
+              onClick={() => onChange(removeAt(entries, index))}
             >
               <Trash2 className="h-4 w-4" />
             </IconButton>

@@ -20,6 +20,106 @@ import {
 } from "../../utils/gitAccounts";
 import type { GitHostCliCardProps } from "../../types";
 
+type CliCardActionsProps = Pick<
+  GitHostCliCardProps,
+  "cli" | "onSignIn" | "onRefresh" | "refreshing"
+>;
+
+function CliCardActions({
+  cli,
+  onSignIn,
+  onRefresh,
+  refreshing = false,
+}: CliCardActionsProps) {
+  return (
+    <>
+      {onRefresh !== undefined && (
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
+          loading={refreshing}
+          disabled={refreshing}
+          onClick={onRefresh}
+        >
+          Refresh
+        </Button>
+      )}
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={cli?.missing !== false}
+        onClick={onSignIn}
+      >
+        Sign in…
+      </Button>
+    </>
+  );
+}
+
+type CliAccountsProps = Pick<
+  GitHostCliCardProps,
+  "provider" | "cli" | "groups" | "usedBy"
+>;
+
+/** The card's body: the CLI's problem, if any, and every account it holds. */
+function CliAccounts({ provider, cli, groups, usedBy }: CliAccountsProps) {
+  const tool = GIT_PROVIDERS[provider];
+  const accounts = groups.flatMap((group) => group.accounts);
+  const problem = cli !== undefined && !cli.missing ? cli.problem : null;
+
+  return (
+    <div className="space-y-3 pt-2">
+      {provider === "gitlab" && (
+        <p className="px-4 text-xs text-text-secondary">
+          glab keeps one account per host. Signing in to a host it already has
+          replaces that account, so a second GitLab account needs a different
+          host.
+        </p>
+      )}
+
+      {problem !== null && (
+        <div className="px-4">
+          <Notice tone="warning">{problem}</Notice>
+        </div>
+      )}
+
+      <RowList
+        empty={
+          cli !== undefined && !cli.missing ? (
+            <EmptyState
+              className="py-6"
+              title={`No ${tool.name} account is signed in.`}
+              description={`Sign in to sync a workspace with ${tool.name}.`}
+            />
+          ) : undefined
+        }
+      >
+        {accounts.map((account) => {
+          const names = usedBy.get(gitAccountKey(account)) ?? [];
+          return (
+            <li
+              key={gitAccountKey(account)}
+              className="flex min-h-11 items-start gap-3 px-4 py-2.5 hover:bg-surface-hover"
+            >
+              <GitAccountRow
+                account={account}
+                detail={
+                  <p className="text-xs text-text-secondary">
+                    {names.length === 0
+                      ? "No workspace uses this account."
+                      : `Used by ${names.join(", ")}.`}
+                  </p>
+                }
+              />
+            </li>
+          );
+        })}
+      </RowList>
+    </div>
+  );
+}
+
 function GitHostCliCard({
   provider,
   cli,
@@ -30,38 +130,18 @@ function GitHostCliCard({
   onRefresh,
   refreshing = false,
 }: GitHostCliCardProps) {
-  const tool = GIT_PROVIDERS[provider];
-  const accounts = groups.flatMap((group) => group.accounts);
-  const problem = cli !== undefined && !cli.missing ? cli.problem : null;
-
   return (
     <div aria-busy={loading ? true : undefined}>
       <Card
-        title={tool.cliName}
+        title={GIT_PROVIDERS[provider].cliName}
         description={cli === undefined ? undefined : <GitCliState cli={cli} />}
         headerActions={
-          <>
-            {onRefresh !== undefined && (
-              <Button
-                size="sm"
-                variant="ghost"
-                icon={<RefreshCw className="h-4 w-4" aria-hidden="true" />}
-                loading={refreshing}
-                disabled={refreshing}
-                onClick={onRefresh}
-              >
-                Refresh
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={cli?.missing !== false}
-              onClick={onSignIn}
-            >
-              Sign in…
-            </Button>
-          </>
+          <CliCardActions
+            cli={cli}
+            onSignIn={onSignIn}
+            onRefresh={onRefresh}
+            refreshing={refreshing}
+          />
         }
         flush
       >
@@ -71,54 +151,12 @@ function GitHostCliCard({
             Checking your GitHub and GitLab sign-ins…
           </div>
         ) : (
-          <div className="space-y-3 pt-2">
-            {provider === "gitlab" && (
-              <p className="px-4 text-xs text-text-secondary">
-                glab keeps one account per host. Signing in to a host it already
-                has replaces that account, so a second GitLab account needs a
-                different host.
-              </p>
-            )}
-
-            {problem !== null && (
-              <div className="px-4">
-                <Notice tone="warning">{problem}</Notice>
-              </div>
-            )}
-
-            <RowList
-              empty={
-                cli !== undefined && !cli.missing ? (
-                  <EmptyState
-                    className="py-6"
-                    title={`No ${tool.name} account is signed in.`}
-                    description={`Sign in to sync a workspace with ${tool.name}.`}
-                  />
-                ) : undefined
-              }
-            >
-              {accounts.map((account) => {
-                const names = usedBy.get(gitAccountKey(account)) ?? [];
-                return (
-                  <li
-                    key={gitAccountKey(account)}
-                    className="flex min-h-11 items-start gap-3 px-4 py-2.5 hover:bg-surface-hover"
-                  >
-                    <GitAccountRow
-                      account={account}
-                      detail={
-                        <p className="text-xs text-text-secondary">
-                          {names.length === 0
-                            ? "No workspace uses this account."
-                            : `Used by ${names.join(", ")}.`}
-                        </p>
-                      }
-                    />
-                  </li>
-                );
-              })}
-            </RowList>
-          </div>
+          <CliAccounts
+            provider={provider}
+            cli={cli}
+            groups={groups}
+            usedBy={usedBy}
+          />
         )}
       </Card>
     </div>

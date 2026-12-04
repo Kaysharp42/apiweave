@@ -2,20 +2,25 @@ import { useState, type JSX } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { AssertionRulesEditor } from "../molecules/AssertionRulesEditor";
 import { Card } from "../molecules/Card";
-import { SettingRow } from "../molecules/SettingRow";
 import { SwitchRow } from "../molecules/SwitchRow";
-import { Segmented } from "../molecules/Segmented";
+import { SegmentedSettingRow } from "./SegmentedSettingRow";
+import { createCardIcon } from "./createCardIcon";
+import { writeDraftConfig } from "./writeDraftConfig";
 import type {
   AssertionConfigPanelProps,
   AssertionItem,
   NodeModalAssertionFailureMode,
   NodeModalAssertionTabKey,
   NodePanelDraftProps,
+  SegmentedOption,
 } from "../../types";
 
-function CheckCircleCardIcon({ className }: { className?: string }) {
-  return <CheckCircle2 className={className} />;
-}
+const FAILURE_MODE_OPTIONS: SegmentedOption<NodeModalAssertionFailureMode>[] = [
+  { value: "first", label: "Stop on first failure" },
+  { value: "all", label: "Run all, report failures" },
+];
+
+const CheckCircleCardIcon = createCardIcon(CheckCircle2);
 
 export function AssertionConfigPanel({
   initialConfig,
@@ -38,15 +43,15 @@ export function AssertionConfigPanel({
     nextContinueOnFail = continueOnFail,
     nextFailureMode = failureMode,
   ) => {
-    workingDataRef.current = {
-      ...workingDataRef.current,
-      config: {
+    writeDraftConfig(
+      workingDataRef,
+      {
         assertions: nextAssertions,
         continueOnFail: nextContinueOnFail,
         failureMode: nextFailureMode,
       },
-    };
-    onDraftChange?.();
+      onDraftChange,
+    );
   };
 
   const updateRules = (nextAssertions: AssertionItem[]) => {
@@ -76,24 +81,15 @@ export function AssertionConfigPanel({
               writeConfig(assertions, nextValue, failureMode);
             }}
           />
-          <SettingRow
-            block
+          <SegmentedSettingRow<NodeModalAssertionFailureMode>
             title="Failure mode"
             description="Stop on first failure is faster; run all gives a fuller report for test suites."
-            control={
-              <Segmented<NodeModalAssertionFailureMode>
-                ariaLabel="Failure mode"
-                options={[
-                  { value: "first", label: "Stop on first failure" },
-                  { value: "all", label: "Run all, report failures" },
-                ]}
-                value={failureMode}
-                onChange={(value) => {
-                  setFailureMode(value);
-                  writeConfig(assertions, continueOnFail, value);
-                }}
-              />
-            }
+            options={FAILURE_MODE_OPTIONS}
+            value={failureMode}
+            onChange={(value) => {
+              setFailureMode(value);
+              writeConfig(assertions, continueOnFail, value);
+            }}
           />
         </div>
       </Card>

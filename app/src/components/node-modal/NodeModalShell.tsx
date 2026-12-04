@@ -65,28 +65,30 @@ export function NodeModalResponsePane({
   );
 }
 
+/** The Cancel and Save strip under the editor. */
+function NodeModalFooter({
+  onCancel,
+  onSave,
+}: Pick<NodeModalShellProps, "onCancel" | "onSave">) {
+  return (
+    <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3">
+      <Button onClick={onCancel} variant="ghost">
+        Cancel
+      </Button>
+      <Button onClick={onSave} variant="primary">
+        Save
+      </Button>
+    </div>
+  );
+}
+
 /**
  * The node editor's layout. It stays mounted while the editor steps from node
  * to node: only the parts keyed by `nodeId` are rebuilt, so the split keeps
  * its sizes and the response pane stays open or hidden as it was.
  */
-export function NodeModalShell({
-  nodeId,
-  nodeType,
-  nodeLabel,
-  tabs,
-  activeTab,
-  onTabChange,
-  onLabelChange,
-  onClose,
-  onCancel,
-  onSave,
-  steps,
-  nameRef,
-  requestBar,
-  children,
-  responsePane,
-}: NodeModalShellProps) {
+export function NodeModalShell(props: NodeModalShellProps) {
+  const { nodeId, tabs, activeTab, onTabChange, requestBar } = props;
   const [responseCollapsed, setResponseCollapsed] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 768,
   );
@@ -95,13 +97,13 @@ export function NodeModalShell({
     <div className="flex h-full min-h-0 flex-col bg-surface-raised">
       <NodeModalTitleBar
         nodeId={nodeId}
-        nodeType={nodeType}
-        nodeLabel={nodeLabel}
-        onLabelChange={onLabelChange}
-        onClose={onClose}
-        steps={steps}
+        nodeType={props.nodeType}
+        nodeLabel={props.nodeLabel}
+        onLabelChange={props.onLabelChange}
+        onClose={props.onClose}
+        steps={props.steps}
         nameRef={(element) => {
-          nameRef.current = element;
+          props.nameRef.current = element;
         }}
       />
 
@@ -133,7 +135,7 @@ export function NodeModalShell({
                 key={nodeId}
                 className={`h-full min-h-0 overflow-y-auto p-4 ${responseCollapsed ? "pr-12" : ""}`}
               >
-                {children}
+                {props.children}
               </div>
             </Allotment.Pane>
             {!responseCollapsed && (
@@ -141,7 +143,7 @@ export function NodeModalShell({
                 <NodeModalResponsePane
                   onHide={() => setResponseCollapsed(true)}
                 >
-                  <Fragment key={nodeId}>{responsePane}</Fragment>
+                  <Fragment key={nodeId}>{props.responsePane}</Fragment>
                 </NodeModalResponsePane>
               </Allotment.Pane>
             )}
@@ -167,14 +169,7 @@ export function NodeModalShell({
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3">
-        <Button onClick={onCancel} variant="ghost">
-          Cancel
-        </Button>
-        <Button onClick={onSave} variant="primary">
-          Save
-        </Button>
-      </div>
+      <NodeModalFooter onCancel={props.onCancel} onSave={props.onSave} />
     </div>
   );
 }

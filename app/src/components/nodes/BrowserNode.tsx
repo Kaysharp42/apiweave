@@ -38,15 +38,25 @@ const ACTION_ICONS: Readonly<Record<BrowserAction, LucideIcon>> = {
   extract: Download,
 };
 
+/**
+ * The secret a Fill step reads that no stored secret answers to, or "". A
+ * recorded password that matched none is `{{secrets.UNSET_PASSWORD_1}}` until
+ * the user sets it.
+ */
+function useMissingSecret(action: BrowserAction, value: string): string {
+  const { names } = useSecretNamesInScope();
+  const secret = action === "fill" ? secretNameOf(value) : "";
+  return secret !== "" && names !== null && !names.includes(secret)
+    ? secret
+    : "";
+}
+
 /** One browser step on the canvas: what it does at rest, and where the page was after it ran. */
 function BrowserNode({ id, data, selected }: BrowserNodeProps) {
   const draft = draftFromConfig(data.config);
   const action = draft.action;
   const summary = browserStepSummary(data.config);
-  const { names } = useSecretNamesInScope();
-  // A recorded password that matched no stored secret is `{{secrets.UNSET_PASSWORD_1}}` until the user sets it.
-  const secret = action === "fill" ? secretNameOf(draft.value) : "";
-  const needsSecret = secret !== "" && names !== null && !names.includes(secret);
+  const secret = useMissingSecret(action, draft.value);
   const status = data.executionStatus ?? "idle";
   const page = data.executionResult?.browser?.title ?? data.executionResult?.browser?.url;
   const duration = formatDuration(data.executionResult?.duration);
@@ -65,7 +75,7 @@ function BrowserNode({ id, data, selected }: BrowserNodeProps) {
       collapsible={true}
       typeChip={
         <>
-          {needsSecret && (
+          {secret !== "" && (
             <NodeChip tone="warning" title={`The secret ${secret} is not set: a run fails this step`}>
               needs secret
             </NodeChip>

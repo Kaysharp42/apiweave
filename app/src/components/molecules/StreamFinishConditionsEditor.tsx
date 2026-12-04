@@ -5,6 +5,7 @@ import { Input } from "../atoms/Input";
 import { FormField } from "../molecules/FormField";
 import { Notice } from "./Notice";
 import ButtonSelect from "../ButtonSelect";
+import { patchAt, removeAt } from "../../utils/listEdits";
 import type {
   SelectOption,
   StreamFinishConditionsEditorProps,
@@ -30,13 +31,8 @@ export function StreamFinishConditionsEditor({
   hint,
   pathPlaceholder = "data.status",
 }: StreamFinishConditionsEditorProps) {
-  const update = (index: number, patch: Partial<StreamFinishCondition>) => {
-    onChange(
-      conditions.map((condition, currentIndex) =>
-        currentIndex === index ? { ...condition, ...patch } : condition,
-      ),
-    );
-  };
+  const update = (index: number, patch: Partial<StreamFinishCondition>) =>
+    onChange(patchAt(conditions, index, patch));
   return (
     <div className="space-y-4">
       <Notice tone="info">{hint}</Notice>
@@ -91,11 +87,7 @@ export function StreamFinishConditionsEditor({
             variant="ghost"
             intent="error"
             size="xs"
-            onClick={() =>
-              onChange(
-                conditions.filter((_, currentIndex) => currentIndex !== index),
-              )
-            }
+            onClick={() => onChange(removeAt(conditions, index))}
           >
             Remove rule
           </Button>

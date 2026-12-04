@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Spinner } from "../atoms/Spinner";
 import { Card } from "../molecules/Card";
+import { SettingsLoadingCard } from "./SettingsLoadingCard";
 import { Notice } from "../molecules/Notice";
 import { SettingRow } from "../molecules/SettingRow";
 import { SwitchRow } from "../molecules/SwitchRow";
@@ -50,16 +50,12 @@ export function BrowserSettingsPanel() {
   }, []);
 
   if (settings === null) {
-    if (error !== null) return <Notice tone="error">{error}</Notice>;
     return (
-      <div aria-busy="true">
-        <Card title="Browser steps">
-          <div className="flex items-center gap-2 text-body text-text-secondary">
-            <Spinner size="sm" />
-            Reading browser settings…
-          </div>
-        </Card>
-      </div>
+      <SettingsLoadingCard
+        title="Browser steps"
+        label="Reading browser settings…"
+        error={error}
+      />
     );
   }
 

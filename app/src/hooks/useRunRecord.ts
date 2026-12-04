@@ -10,6 +10,23 @@ const TERMINAL_NODE_STATUSES: ReadonlySet<string> = new Set([
   "skipped",
 ]);
 
+type ReadOutcome = { run: Run } | { message: string };
+
+/** One read of the record; a failure is a message, not a throw. */
+async function readRun(
+  workspaceId: string,
+  runId: string,
+): Promise<ReadOutcome> {
+  try {
+    const run = (await apiweave.runs.get(workspaceId, runId)) as unknown as Run;
+    return { run };
+  } catch (cause) {
+    return {
+      message: cause instanceof IpcError ? cause.message : "Failed to load run",
+    };
+  }
+}
+
 /**
  * One run's full record.
  *
@@ -41,6 +58,20 @@ export function useRunRecord(
   const inFlight = useRef(false);
   const queued = useRef(false);
 
+  const applyOutcome = useCallback(
+    (outcome: ReadOutcome, initial: boolean) => {
+      if ("run" in outcome) {
+        setRun(outcome.run);
+        setError(null);
+      } else if (initial || runRef.current === null) {
+        // A refresh that fails keeps the record already on screen; only a
+        // first load has nothing to fall back to.
+        setError(outcome.message);
+      }
+    },
+    [],
+  );
+
   const load = useCallback(
     async (initial: boolean) => {
       if (workspaceId === null || runId === null) return;
@@ -50,34 +81,17 @@ export function useRunRecord(
         setLoading(true);
         setError(null);
       }
-      try {
-        const record = (await apiweave.runs.get(
-          workspaceId,
-          runId,
-        )) as unknown as Run;
-        if (seq !== requestSeq.current) return;
-        setRun(record);
-        setError(null);
-      } catch (cause) {
-        if (seq !== requestSeq.current) return;
-        // A refresh that fails keeps the record already on screen; only a
-        // first load has nothing to fall back to.
-        if (initial || runRef.current === null) {
-          setError(
-            cause instanceof IpcError ? cause.message : "Failed to load run",
-          );
-        }
-      } finally {
-        if (seq !== requestSeq.current) return;
-        inFlight.current = false;
-        if (initial) setLoading(false);
-        if (queued.current) {
-          queued.current = false;
-          void load(false);
-        }
+      const outcome = await readRun(workspaceId, runId);
+      if (seq !== requestSeq.current) return;
+      applyOutcome(outcome, initial);
+      inFlight.current = false;
+      if (initial) setLoading(false);
+      if (queued.current) {
+        queued.current = false;
+        void load(false);
       }
     },
-    [workspaceId, runId],
+    [workspaceId, runId, applyOutcome],
   );
 
   const refetch = useCallback(() => {

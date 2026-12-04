@@ -42,6 +42,36 @@ function RowText({
   );
 }
 
+/** Row actions stay hidden on a selectable row until hover, focus or an open menu. */
+function actionsFadeClass(selectable: boolean, selected: boolean): string {
+  if (!selectable || selected) return "";
+  // `focus-within` covers the row's own controls. A menu inside them
+  // portals its list to the body and moves focus there, so the row loses
+  // focus and the actions would fade out from under the open trigger;
+  // Headless UI marks that trigger `data-open` while its list is up.
+  return "opacity-0 transition-opacity duration-chrome-fast ease-chrome group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-open]]:opacity-100 motion-reduce:transition-none";
+}
+
+/** The leading glyph slot of a row. */
+function RowLeading({
+  leading,
+  className,
+}: {
+  leading: ListRowProps["leading"];
+  className: string | undefined;
+}) {
+  if (leading === undefined) return null;
+  return (
+    <span
+      className={["flex shrink-0 items-center", className ?? ""]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {leading}
+    </span>
+  );
+}
+
 /**
  * One row in a `RowList`: leading glyph, title, badges and meta, an
  * always-visible trailing value, then row actions. With `onSelect` the title,
@@ -62,14 +92,20 @@ export function ListRow({
   metaWrap = false,
   mono = false,
 }: ListRowProps) {
-  const actionsFade =
-    onSelect !== undefined && !selected
-      ? // `focus-within` covers the row's own controls. A menu inside them
-        // portals its list to the body and moves focus there, so the row loses
-        // focus and the actions would fade out from under the open trigger;
-        // Headless UI marks that trigger `data-open` while its list is up.
-        "opacity-0 transition-opacity duration-chrome-fast ease-chrome group-hover:opacity-100 group-focus-within:opacity-100 has-[[data-open]]:opacity-100 motion-reduce:transition-none"
-      : "";
+  const actionsFade = actionsFadeClass(onSelect !== undefined, selected);
+
+  const body = (
+    <>
+      <RowLeading leading={leading} className={leadingClassName} />
+      <RowText
+        title={title}
+        meta={meta}
+        badges={badges}
+        metaWrap={metaWrap}
+        mono={mono}
+      />
+    </>
+  );
 
   const main = onSelect !== undefined ? (
     <button
@@ -78,41 +114,11 @@ export function ListRow({
       aria-current={selected ? "true" : undefined}
       className={`flex min-w-0 flex-1 items-center gap-3 self-stretch py-2.5 pl-4 text-left ${FOCUS_RING}`}
     >
-      {leading !== undefined && (
-        <span
-          className={["flex shrink-0 items-center", leadingClassName ?? ""]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          {leading}
-        </span>
-      )}
-      <RowText
-        title={title}
-        meta={meta}
-        badges={badges}
-        metaWrap={metaWrap}
-        mono={mono}
-      />
+      {body}
     </button>
   ) : (
     <div className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4">
-      {leading !== undefined && (
-        <span
-          className={["flex shrink-0 items-center", leadingClassName ?? ""]
-            .filter(Boolean)
-            .join(" ")}
-        >
-          {leading}
-        </span>
-      )}
-      <RowText
-        title={title}
-        meta={meta}
-        badges={badges}
-        metaWrap={metaWrap}
-        mono={mono}
-      />
+      {body}
     </div>
   );
 

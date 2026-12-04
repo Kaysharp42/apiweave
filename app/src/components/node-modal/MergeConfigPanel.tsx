@@ -18,8 +18,9 @@ import { Card } from "../molecules/Card";
 import { EmptyState } from "../molecules/EmptyState";
 import { FormField } from "../molecules/FormField";
 import { Notice } from "../molecules/Notice";
-import { Segmented } from "../molecules/Segmented";
-import { SettingRow } from "../molecules/SettingRow";
+import { SegmentedSettingRow } from "./SegmentedSettingRow";
+import { createCardIcon } from "./createCardIcon";
+import { writeDraftConfig } from "./writeDraftConfig";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { MERGE_STRATEGY_NAMES } from "../../constants/MergeStrategyNames";
 import type {
@@ -30,6 +31,7 @@ import type {
   NodeModalMergeStrategy,
   NodeModalMergeTabKey,
   NodePanelDraftProps,
+  SegmentedOption,
   SelectOption,
 } from "../../types";
 
@@ -42,11 +44,10 @@ const CONDITION_OPERATORS: SelectOption[] = [
   "exists",
 ].map((operator) => ({ label: operator, value: operator }));
 
-function createCardIcon(Icon: LucideIcon) {
-  return function CardIcon({ className }: { className?: string }) {
-    return <Icon className={className} />;
-  };
-}
+const CONDITION_LOGIC_OPTIONS: SegmentedOption<NodeModalConditionLogic>[] = [
+  { value: "AND", label: "AND" },
+  { value: "OR", label: "OR" },
+];
 
 const FilterCardIcon = createCardIcon(Filter);
 const InfoCardIcon = createCardIcon(Info);
@@ -137,11 +138,7 @@ export function MergeConfigPanel({
       conditionLogic: nextConditionLogic,
       continueOnFail: nextContinueOnFail,
     };
-    workingDataRef.current = {
-      ...workingDataRef.current,
-      config: { ...nextConfig },
-    };
-    onDraftChange?.();
+    writeDraftConfig(workingDataRef, nextConfig, onDraftChange);
   };
 
   const updateStrategy = (nextStrategy: NodeModalMergeStrategy) => {
@@ -177,26 +174,20 @@ export function MergeConfigPanel({
   const renderStrategy = () => (
     <div className="space-y-4">
       <Card title="Merge strategy" icon={FilterCardIcon} flush headingLevel={3}>
-        <SettingRow
-          block
+        <SegmentedSettingRow<NodeModalMergeStrategy>
           title="Strategy"
           description={
             STRATEGY_OPTIONS.find((option) => option.key === mergeStrategy)
               ?.description ??
             "How the node decides when the branches have finished."
           }
-          control={
-            <Segmented<NodeModalMergeStrategy>
-              ariaLabel="Strategy"
-              options={STRATEGY_OPTIONS.map((option) => ({
-                value: option.key,
-                label: option.title,
-                icon: <option.icon />,
-              }))}
-              value={mergeStrategy}
-              onChange={updateStrategy}
-            />
-          }
+          options={STRATEGY_OPTIONS.map((option) => ({
+            value: option.key,
+            label: option.title,
+            icon: <option.icon />,
+          }))}
+          value={mergeStrategy}
+          onChange={updateStrategy}
         />
         <div className="px-4 pt-1 pb-3">
           <Notice tone="info">{STRATEGY_TIPS[mergeStrategy]}</Notice>
@@ -234,24 +225,15 @@ export function MergeConfigPanel({
           flush
           headingLevel={3}
         >
-          <SettingRow
-            block
+          <SegmentedSettingRow<NodeModalConditionLogic>
             title="Evaluate with"
             description="AND requires every condition to pass; OR allows any passing condition."
-            control={
-              <Segmented<NodeModalConditionLogic>
-                ariaLabel="Evaluate with"
-                options={[
-                  { value: "AND", label: "AND" },
-                  { value: "OR", label: "OR" },
-                ]}
-                value={conditionLogic}
-                onChange={(logic) => {
-                  setConditionLogic(logic);
-                  writeConfig(mergeStrategy, conditions, logic);
-                }}
-              />
-            }
+            options={CONDITION_LOGIC_OPTIONS}
+            value={conditionLogic}
+            onChange={(logic) => {
+              setConditionLogic(logic);
+              writeConfig(mergeStrategy, conditions, logic);
+            }}
           />
         </Card>
 

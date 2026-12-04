@@ -4,8 +4,8 @@ import { toast } from "sonner";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
-import { Spinner } from "../atoms/Spinner";
 import { Card } from "../molecules/Card";
+import { SettingsLoadingCard } from "./SettingsLoadingCard";
 import { FormField } from "../molecules/FormField";
 import { ListRow } from "../molecules/ListRow";
 import { Notice } from "../molecules/Notice";
@@ -81,22 +81,20 @@ export function NetworkSettingsPanel() {
   };
 
   useEffect(() => {
-    void network.get().then(load, (cause: unknown) =>
-      setError(cause instanceof Error ? cause.message : String(cause)),
-    );
+    void network
+      .get()
+      .then(load, (cause: unknown) =>
+        setError(cause instanceof Error ? cause.message : String(cause)),
+      );
   }, []);
 
   if (draft === null || state === null) {
-    if (error !== null) return <Notice tone="error">{error}</Notice>;
     return (
-      <div aria-busy="true">
-        <Card title="Proxy">
-          <div className="flex items-center gap-2 text-body text-text-secondary">
-            <Spinner size="sm" />
-            Reading network settings…
-          </div>
-        </Card>
-      </div>
+      <SettingsLoadingCard
+        title="Proxy"
+        label="Reading network settings…"
+        error={error}
+      />
     );
   }
 
@@ -231,10 +229,9 @@ export function NetworkSettingsPanel() {
                       tooltip={`Remove ${file}`}
                       onClick={() =>
                         update({
-                          caCertificateFiles:
-                            draft.caCertificateFiles.filter(
-                              (other) => other !== file,
-                            ),
+                          caCertificateFiles: draft.caCertificateFiles.filter(
+                            (other) => other !== file,
+                          ),
                         })
                       }
                     >

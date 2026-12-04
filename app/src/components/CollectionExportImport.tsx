@@ -18,6 +18,7 @@ import { Button } from "./atoms/Button";
 import { Select } from "./atoms/Select";
 import { Card } from "./molecules/Card";
 import { Modal } from "./molecules/Modal";
+import { ImportMessageNotice } from "./molecules/ImportMessageNotice";
 import { Notice } from "./molecules/Notice";
 import { PanelTabs } from "./molecules/PanelTabs";
 import { CheckboxOption } from "./molecules/CheckboxOption";
@@ -26,7 +27,7 @@ import { PasteJsonField } from "./molecules/PasteJsonField";
 import { ProjectFileImportTab } from "./molecules/ProjectFileImportTab";
 import { ProjectImportTargetSelect } from "./molecules/ProjectImportTargetSelect";
 import { Segmented } from "./molecules/Segmented";
-import type { ProjectFileImportKind, TabItem } from "../types";
+import type { ImportMessage, ProjectFileImportKind, TabItem } from "../types";
 import { Input } from "./atoms/Input";
 import { ProjectOptions } from "./atoms/ProjectOptions";
 import { TextArea } from "./atoms/TextArea";
@@ -39,12 +40,6 @@ import type { ProjectImportDryRunResult } from "../types/ProjectImportDryRunResu
 
 const errorText = (error: unknown, fallback: string): string =>
   error instanceof Error && error.message ? error.message : fallback;
-
-interface MessageState {
-  type: "success" | "warning" | "error";
-  title: string;
-  text: string;
-}
 
 interface ImportResult {
   workflowCount: number;
@@ -79,31 +74,58 @@ type TabId =
   | "import-curl"
   | "import-postman";
 
-const TABS: TabItem[] = [
-  { key: "export", icon: Download, label: "Export project" },
-  { key: "import-collection", icon: Upload, label: "Import project" },
-  { key: "import-workflows", icon: FileText, label: "Import workflows" },
-  { key: "import-har", icon: Upload, label: "HAR file" },
-  { key: "import-openapi", icon: Upload, label: "OpenAPI" },
-  { key: "import-curl", icon: Terminal, label: "cURL" },
-  { key: "import-postman", icon: Upload, label: "Postman" },
-];
+const TAB_DEFS: Record<
+  TabId,
+  Required<Pick<TabItem, "icon" | "label">> & {
+    title: (projectName: string | undefined) => string;
+  }
+> = {
+  export: {
+    icon: Download,
+    label: "Export project",
+    title: (projectName) => `Export project: ${projectName ?? ""}`,
+  },
+  "import-collection": {
+    icon: Upload,
+    label: "Import project",
+    title: () => "Import project",
+  },
+  "import-workflows": {
+    icon: FileText,
+    label: "Import workflows",
+    title: () => "Import workflow to project",
+  },
+  "import-har": {
+    icon: Upload,
+    label: "HAR file",
+    title: () => "Import HAR file to project",
+  },
+  "import-openapi": {
+    icon: Upload,
+    label: "OpenAPI",
+    title: () => "Import OpenAPI to project",
+  },
+  "import-curl": {
+    icon: Terminal,
+    label: "cURL",
+    title: () => "Import cURL to project",
+  },
+  "import-postman": {
+    icon: Upload,
+    label: "Postman",
+    title: () => "Import Postman collection",
+  },
+};
+
+const TABS: TabItem[] = Object.entries(TAB_DEFS).map(
+  ([key, { icon, label }]) => ({ key, icon, label }),
+);
 
 /** The three tabs whose body is the shared project file import panel. */
 const FILE_IMPORT_KINDS: Partial<Record<TabId, ProjectFileImportKind>> = {
   "import-workflows": "workflow",
   "import-har": "har",
   "import-openapi": "openapi",
-};
-
-const TAB_TITLES: Record<TabId, (projectName: string | undefined) => string> = {
-  export: (projectName) => `Export project: ${projectName ?? ""}`,
-  "import-collection": () => "Import project",
-  "import-workflows": () => "Import workflow to project",
-  "import-har": () => "Import HAR file to project",
-  "import-openapi": () => "Import OpenAPI to project",
-  "import-curl": () => "Import cURL to project",
-  "import-postman": () => "Import Postman collection",
 };
 
 export function CollectionExportImport({
@@ -117,7 +139,7 @@ export function CollectionExportImport({
   const { workspaceId } = useScopeContext();
   const [selectedTab, setActiveTab] = useState<TabId | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [message, setMessage] = useState<MessageState | null>(null);
+  const [message, setMessage] = useState<ImportMessage | null>(null);
   const [uploadedFile, setUploadedFile] = useState<string | null>(null);
   const [pastedJson, setPastedJson] = useState<string>("");
   const [validation, setValidation] =
@@ -148,19 +170,82 @@ export function CollectionExportImport({
     if (projectId) setSelectedTargetProject(projectId);
   }, [isOpen, projectId]);
 
-  const handleExport = async (): Promise<void> => {
-    if (!workspaceId || !projectId) {
-      setMessage({
-        type: "error",
-        title: "Export error",
-        text: "Workspace or project scope is not ready",
-      });
-      return;
-    }
+  const fail = (title: string, text: string): void => {
+    setMessage({ type: "error", title, text });
+  };
+
+  /** Runs one action behind the loading flag, reporting a throw as `failTitle`. */
+  const runAction = async (
+    failTitle: string,
+    fallback: string,
+    action: () => Promise<void>,
+    scrollOnError = false,
+  ): Promise<void> => {
     setIsLoading(true);
     setMessage(null);
-
     try {
+      await action();
+    } catch (error: unknown) {
+      fail(failTitle, errorText(error, fallback));
+      if (scrollOnError) scrollModalToTop(modalContentRef.current);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  /** `runAction` for an action that needs the workspace scope. */
+  const runWorkspaceAction = async (
+    guardTitle: string,
+    failTitle: string,
+    fallback: string,
+    action: (workspaceId: string) => Promise<void>,
+    scrollOnError = false,
+  ): Promise<void> => {
+    if (!workspaceId) {
+      fail(guardTitle, "Workspace scope is not ready");
+      return;
+    }
+    await runAction(
+      failTitle,
+      fallback,
+      () => action(workspaceId),
+      scrollOnError,
+    );
+  };
+
+  /** `runWorkspaceAction` for an import into the project picked in the tab. */
+  const runTargetImport = (
+    failTitle: string,
+    fallback: string,
+    action: (workspaceId: string, targetProjectId: string) => Promise<void>,
+  ): Promise<void> =>
+    runWorkspaceAction("Import error", failTitle, fallback, async (id) => {
+      if (!selectedTargetProject) {
+        fail("Import error", "Please select a project first");
+        return;
+      }
+      await action(id, selectedTargetProject);
+    });
+
+  /** What a finished import leaves behind: the message, a cleared form, a closed dialog. */
+  const finishImport = (
+    text: string,
+    refresh: () => void,
+    close: () => void = onClose,
+  ): void => {
+    setMessage({ type: "success", title: "Import successful", text });
+    setPastedJson("");
+    setValidation(null);
+    refresh();
+    setTimeout(close, 2000);
+  };
+
+  const handleExport = async (): Promise<void> => {
+    if (!workspaceId || !projectId) {
+      fail("Export error", "Workspace or project scope is not ready");
+      return;
+    }
+    await runAction("Export failed", "Failed to export project", async () => {
       const bundle = await apiweave.projects.export(
         workspaceId,
         projectId,
@@ -178,345 +263,171 @@ export function CollectionExportImport({
         title: "Export successful",
         text: `Project "${projectName}" exported successfully.`,
       });
-    } catch (error: unknown) {
-      setMessage({
-        type: "error",
-        title: "Export failed",
-        text: errorText(error, "Failed to export project"),
-      });
-    } finally {
-      setIsLoading(false);
-    }
+    });
   };
 
+  const bundleContent = pastedJson || uploadedFile;
+
   const handleValidateCollectionImport = async (): Promise<void> => {
-    if (!workspaceId) {
-      setMessage({
-        type: "error",
-        title: "Validation error",
-        text: "Workspace scope is not ready",
-      });
-      return;
-    }
-    setIsLoading(true);
-    setMessage(null);
-
-    try {
-      let bundleData: Record<string, unknown>;
-      if (pastedJson) {
-        bundleData = JSON.parse(pastedJson) as Record<string, unknown>;
-      } else if (uploadedFile) {
-        bundleData = JSON.parse(uploadedFile) as Record<string, unknown>;
-      } else {
-        setMessage({
-          type: "error",
-          title: "Validation error",
-          text: "Please upload or paste a project bundle",
-        });
-        setIsLoading(false);
-        return;
-      }
-
-      const result: ProjectImportDryRunResult = await apiweave.projects.dryRun(
-        workspaceId,
-        bundleData,
-      );
-      setValidation(result);
-      if (!result.valid) {
-        setMessage({
-          type: "error",
-          title: "Validation failed",
-          text: result.errors.join(", "),
-        });
-      }
-    } catch (error: unknown) {
-      setMessage({
-        type: "error",
-        title: "Validation failed",
-        text: errorText(error, "Failed to validate bundle"),
-      });
-    } finally {
-      setIsLoading(false);
-    }
+    await runWorkspaceAction(
+      "Validation error",
+      "Validation failed",
+      "Failed to validate bundle",
+      async (workspaceId) => {
+        if (!bundleContent) {
+          fail("Validation error", "Please upload or paste a project bundle");
+          return;
+        }
+        const result: ProjectImportDryRunResult =
+          await apiweave.projects.dryRun(
+            workspaceId,
+            JSON.parse(bundleContent) as Record<string, unknown>,
+          );
+        setValidation(result);
+        if (!result.valid) fail("Validation failed", result.errors.join(", "));
+      },
+    );
   };
 
   const handleImportCollection = async (): Promise<void> => {
-    if (!workspaceId) {
-      setMessage({
-        type: "error",
-        title: "Import error",
-        text: "Workspace scope is not ready",
-      });
-      return;
-    }
-    setIsLoading(true);
-    setMessage(null);
+    await runWorkspaceAction(
+      "Import error",
+      "Import failed",
+      "Failed to import project",
+      async (workspaceId) => {
+        if (!bundleContent) {
+          fail("Import error", "Please upload or paste a project bundle");
+          return;
+        }
+        const bundleData = JSON.parse(bundleContent) as Record<string, unknown>;
 
-    try {
-      let bundleData: Record<string, unknown>;
-      if (pastedJson) {
-        bundleData = JSON.parse(pastedJson) as Record<string, unknown>;
-      } else if (uploadedFile) {
-        bundleData = JSON.parse(uploadedFile) as Record<string, unknown>;
-      } else {
-        setMessage({
-          type: "error",
-          title: "Import error",
-          text: "Please upload or paste a project bundle",
-        });
-        setIsLoading(false);
-        return;
-      }
+        const validationResult: ProjectImportDryRunResult =
+          await apiweave.projects.dryRun(workspaceId, bundleData);
+        setValidation(validationResult);
+        if (!validationResult.valid) {
+          fail("Validation failed", validationResult.errors.join(", "));
+          scrollModalToTop(modalContentRef.current);
+          return;
+        }
 
-      const validationResult: ProjectImportDryRunResult =
-        await apiweave.projects.dryRun(workspaceId, bundleData);
-      setValidation(validationResult);
-      if (!validationResult.valid) {
-        setMessage({
-          type: "error",
-          title: "Validation failed",
-          text: validationResult.errors.join(", "),
-        });
-        scrollModalToTop(modalContentRef.current);
-        return;
-      }
+        const bundleName = (
+          bundleData.project as Record<string, unknown> | undefined
+        )?.name;
+        const projectName =
+          newProjectName.trim() ||
+          (typeof bundleName === "string" ? bundleName.trim() : "");
+        const result = (await apiweave.projects.import(
+          workspaceId,
+          bundleData,
+          {
+            ...(!createNewProject && selectedTargetProject
+              ? { targetProjectId: selectedTargetProject }
+              : {}),
+            ...(createNewProject && projectName ? { projectName } : {}),
+          },
+        )) as ImportResult;
 
-      const bundleName = (
-        bundleData.project as Record<string, unknown> | undefined
-      )?.name;
-      const projectName =
-        newProjectName.trim() ||
-        (typeof bundleName === "string" ? bundleName.trim() : "");
-      const result = (await apiweave.projects.import(workspaceId, bundleData, {
-        ...(!createNewProject && selectedTargetProject
-          ? { targetProjectId: selectedTargetProject }
-          : {}),
-        ...(createNewProject && projectName ? { projectName } : {}),
-      })) as ImportResult;
-      setMessage({
-        type: "success",
-        title: "Import successful",
-        text: `Imported ${result.workflowCount} workflow(s) into project.`,
-      });
-
-      setUploadedFile(null);
-      setPastedJson("");
-      setValidation(null);
-      setNewProjectName("");
-
-      useSidebarStore.getState().signalProjectsRefresh();
-
-      setTimeout(() => {
-        onImportSuccess(result.projectId);
-        onClose();
-      }, 2000);
-    } catch (error: unknown) {
-      setMessage({
-        type: "error",
-        title: "Import failed",
-        text: errorText(error, "Failed to import project"),
-      });
-      scrollModalToTop(modalContentRef.current);
-    } finally {
-      setIsLoading(false);
-    }
+        setUploadedFile(null);
+        setNewProjectName("");
+        finishImport(
+          `Imported ${result.workflowCount} workflow(s) into project.`,
+          () => useSidebarStore.getState().signalProjectsRefresh(),
+          () => {
+            onImportSuccess(result.projectId);
+            onClose();
+          },
+        );
+      },
+      true,
+    );
   };
 
   const handleImportWorkflowToCollection = async (): Promise<void> => {
-    if (!workspaceId) {
-      setMessage({
-        type: "error",
-        title: "Import error",
-        text: "Workspace scope is not ready",
-      });
-      return;
-    }
-    setIsLoading(true);
-    setMessage(null);
+    await runTargetImport(
+      "Import failed",
+      "Failed to import workflow",
+      async (workspaceId, selectedTargetProject) => {
+        if (!bundleContent) {
+          fail("Import error", "Please upload or paste workflow data");
+          return;
+        }
+        const bundleData = JSON.parse(bundleContent) as Record<string, unknown>;
+        const detectedType = detectImportType(bundleData);
 
-    try {
-      if (!selectedTargetProject) {
-        setMessage({
-          type: "error",
-          title: "Import error",
-          text: "Please select a project first",
-        });
-        setIsLoading(false);
-        return;
-      }
+        if (detectedType === "workflow") {
+          await apiweave.workflows.import({
+            workspaceId,
+            bundle: bundleData,
+            collectionId: selectedTargetProject,
+          });
+          setUploadedFile(null);
+          setSelectedTargetProject(null);
+          finishImport("Workflow imported and assigned to project.", () =>
+            useSidebarStore.getState().signalWorkflowsRefresh(),
+          );
+          return;
+        }
 
-      let bundleData: Record<string, unknown>;
-      let fileContent: string;
-
-      if (pastedJson) {
-        bundleData = JSON.parse(pastedJson) as Record<string, unknown>;
-        fileContent = pastedJson;
-      } else if (uploadedFile) {
-        bundleData = JSON.parse(uploadedFile) as Record<string, unknown>;
-        fileContent = uploadedFile;
-      } else {
-        setMessage({
-          type: "error",
-          title: "Import error",
-          text: "Please upload or paste workflow data",
-        });
-        setIsLoading(false);
-        return;
-      }
-
-      let detectedType: "workflow" | "openapi" | "har" = "workflow";
-      if (bundleData.swagger || bundleData.openapi) {
-        detectedType = "openapi";
-      } else if (
-        (bundleData.log as Record<string, unknown> | undefined)?.entries
-      ) {
-        detectedType = "har";
-      }
-
-      if (detectedType === "workflow") {
-        await apiweave.workflows.import({
-          workspaceId,
-          bundle: bundleData,
-          collectionId: selectedTargetProject,
-        });
-        setMessage({
-          type: "success",
-          title: "Import successful",
-          text: "Workflow imported and assigned to project.",
-        });
-
-        setUploadedFile(null);
-        setPastedJson("");
-        setValidation(null);
-        setSelectedTargetProject(null);
-
-        useSidebarStore.getState().signalWorkflowsRefresh();
-
-        setTimeout(() => {
-          onClose();
-        }, 2000);
-        return;
-      }
-
-      const parseResult = (
-        detectedType === "openapi"
-          ? await apiweave.workflows.importOpenapi({
-              workspaceId,
-              spec: fileContent,
-              sanitize,
-            })
-          : await apiweave.workflows.importHar({
-              workspaceId,
-              data: bundleData,
-              sanitize,
-            })
-      ) as { nodes?: Workflow["nodeTemplates"] };
-      const nodeTemplates = parseResult.nodes ?? [];
-
-      await apiweave.workflows.create({
-        workspaceId,
-        collectionId: selectedTargetProject,
-        name:
+        const parseResult = (
           detectedType === "openapi"
-            ? `Imported OpenAPI - ${new Date().toLocaleString()}`
-            : `Imported HAR - ${new Date().toLocaleString()}`,
-        ...initialWorkflowGraph(),
-        nodeTemplates,
-        variables: {},
-        tags: ["imported"],
-      });
-      setMessage({
-        type: "success",
-        title: "Import successful",
-        text: `Workflow created in project with ${nodeTemplates.length} imported templates.`,
-      });
+            ? await apiweave.workflows.importOpenapi({
+                workspaceId,
+                spec: bundleContent,
+                sanitize,
+              })
+            : await apiweave.workflows.importHar({
+                workspaceId,
+                data: bundleData,
+                sanitize,
+              })
+        ) as { nodes?: Workflow["nodeTemplates"] };
+        const nodeTemplates = parseResult.nodes ?? [];
 
-      setUploadedFile(null);
-      setPastedJson("");
-      setValidation(null);
-      setSelectedTargetProject(null);
-
-      useSidebarStore.getState().signalWorkflowsRefresh();
-
-      setTimeout(() => {
-        onClose();
-      }, 2000);
-    } catch (error: unknown) {
-      setMessage({
-        type: "error",
-        title: "Import failed",
-        text: errorText(error, "Failed to import workflow"),
-      });
-    } finally {
-      setIsLoading(false);
-    }
+        await apiweave.workflows.create({
+          workspaceId,
+          collectionId: selectedTargetProject,
+          name:
+            detectedType === "openapi"
+              ? `Imported OpenAPI - ${new Date().toLocaleString()}`
+              : `Imported HAR - ${new Date().toLocaleString()}`,
+          ...initialWorkflowGraph(),
+          nodeTemplates,
+          variables: {},
+          tags: ["imported"],
+        });
+        setUploadedFile(null);
+        setSelectedTargetProject(null);
+        finishImport(
+          `Workflow created in project with ${nodeTemplates.length} imported templates.`,
+          () => useSidebarStore.getState().signalWorkflowsRefresh(),
+        );
+      },
+    );
   };
 
   const handleImportCurlToCollection = async (): Promise<void> => {
-    if (!workspaceId) {
-      setMessage({
-        type: "error",
-        title: "Import error",
-        text: "Workspace scope is not ready",
-      });
-      return;
-    }
-    setIsLoading(true);
-    setMessage(null);
+    await runTargetImport(
+      "Import error",
+      "Failed to import cURL command",
+      async (workspaceId, selectedTargetProject) => {
+        if (!pastedJson.trim()) {
+          fail("Import error", "Please enter a cURL command");
+          return;
+        }
 
-    try {
-      if (!selectedTargetProject) {
-        setMessage({
-          type: "error",
-          title: "Import error",
-          text: "Please select a project first",
+        await apiweave.workflows.importCurl({
+          workspaceId,
+          curlCommand: pastedJson,
+          sanitize,
+          collectionId: selectedTargetProject,
         });
-        setIsLoading(false);
-        return;
-      }
 
-      if (!pastedJson.trim()) {
-        setMessage({
-          type: "error",
-          title: "Import error",
-          text: "Please enter a cURL command",
-        });
-        setIsLoading(false);
-        return;
-      }
-
-      await apiweave.workflows.importCurl({
-        workspaceId,
-        curlCommand: pastedJson,
-        sanitize,
-        collectionId: selectedTargetProject,
-      });
-
-      setMessage({
-        type: "success",
-        title: "Import successful",
-        text: "cURL command imported and assigned to project.",
-      });
-
-      setPastedJson("");
-      setValidation(null);
-      setSelectedTargetProject(null);
-
-      useSidebarStore.getState().signalProjectsRefresh();
-
-      setTimeout(() => {
-        onClose();
-      }, 2000);
-    } catch (error: unknown) {
-      const err = error as Error;
-      setMessage({
-        type: "error",
-        title: "Import error",
-        text: err.message,
-      });
-    } finally {
-      setIsLoading(false);
-    }
+        setSelectedTargetProject(null);
+        finishImport("cURL command imported and assigned to project.", () =>
+          useSidebarStore.getState().signalProjectsRefresh(),
+        );
+      },
+    );
   };
 
   const handleFileSelect = (file: File): void => {
@@ -540,7 +451,12 @@ export function CollectionExportImport({
   }
 
   return (
-    <Modal isOpen onClose={onClose} title={TAB_TITLES[activeTab](projectName)} size="lg">
+    <Modal
+      isOpen
+      onClose={onClose}
+      title={TAB_DEFS[activeTab].title(projectName)}
+      size="lg"
+    >
       <PanelTabs
         tabs={TABS}
         activeTab={activeTab}
@@ -556,18 +472,7 @@ export function CollectionExportImport({
         role="tabpanel"
         className="p-6"
       >
-        {/* Messages */}
-        {message && (
-          <div className="mb-4">
-            <Notice
-              tone={message.type}
-              title={message.title}
-              live
-            >
-              {message.text}
-            </Notice>
-          </div>
-        )}
+        <ImportMessageNotice message={message} />
 
         {/* Export Tab */}
         {activeTab === "export" && (
@@ -767,7 +672,9 @@ export function CollectionExportImport({
 
         {activeTab === "import-postman" && (
           <PostmanImportPanel
-            onImported={() => useSidebarStore.getState().signalProjectsRefresh()}
+            onImported={() =>
+              useSidebarStore.getState().signalProjectsRefresh()
+            }
           />
         )}
 
@@ -775,8 +682,7 @@ export function CollectionExportImport({
         {activeTab === "import-curl" && (
           <div className="space-y-4">
             <Notice tone="info">
-              Import cURL commands to create API test workflows in this
-              project
+              Import cURL commands to create API test workflows in this project
             </Notice>
 
             <ProjectImportTargetSelect
@@ -834,6 +740,17 @@ export function CollectionExportImport({
       </div>
     </Modal>
   );
+}
+
+/** What a bundle dropped on the workflow tabs is, judged by its shape. */
+function detectImportType(
+  bundleData: Record<string, unknown>,
+): "workflow" | "openapi" | "har" {
+  if (bundleData.swagger || bundleData.openapi) return "openapi";
+  if ((bundleData.log as Record<string, unknown> | undefined)?.entries) {
+    return "har";
+  }
+  return "workflow";
 }
 
 function projectNameFromBundle(contents: string): string {

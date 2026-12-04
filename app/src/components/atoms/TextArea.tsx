@@ -6,13 +6,12 @@ import {
 } from "react";
 import type { TextAreaProps } from "../../types";
 import { resolveInvalid, useFieldControlBinding } from "./fieldControlContext";
+import { FieldFrame } from "./FieldFrame";
+import { fieldDescriptionIds } from "./fieldDescription";
 import {
   FIELD_BARE_CLASS,
   FIELD_CLASS,
   FIELD_ERROR_CLASS,
-  FIELD_ERROR_TEXT_CLASS,
-  FIELD_HINT_CLASS,
-  FIELD_LABEL_CLASS,
 } from "./fieldClasses";
 
 const SIZE_CLASSES: Record<NonNullable<TextAreaProps["size"]>, string> = {
@@ -66,14 +65,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     );
     const ref = useRef<HTMLTextAreaElement>(null);
     useImperativeHandle(forwardedRef, () => ref.current!, []);
-    // Same contract as Input: the control's own message has an id, and a
-    // FormField hint stays in the description beside it.
-    const descriptionIds = [
-      error ? `${id}-error` : helperText ? `${id}-helper` : null,
-      describedBy ?? null,
-    ]
-      .filter(Boolean)
-      .join(" ");
+    const descriptionIds = fieldDescriptionIds(id, error, helperText, describedBy);
 
     useEffect(() => {
       if (autoResize && ref.current) {
@@ -83,12 +75,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     }, [value, autoResize]);
 
     return (
-      <div className="flex flex-col w-full">
-        {label && (
-          <label htmlFor={id} className={FIELD_LABEL_CLASS}>
-            {label}
-          </label>
-        )}
+      <FieldFrame id={id} label={label} error={error} helperText={helperText}>
         <textarea
           ref={ref}
           id={id}
@@ -102,20 +89,10 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
             className,
           )}
           aria-invalid={showsInvalid ? true : undefined}
-          aria-describedby={descriptionIds || undefined}
+          aria-describedby={descriptionIds}
           {...rest}
         />
-        {error && (
-          <span className={FIELD_ERROR_TEXT_CLASS} id={`${id}-error`}>
-            {error}
-          </span>
-        )}
-        {!error && helperText && (
-          <span className={FIELD_HINT_CLASS} id={`${id}-helper`}>
-            {helperText}
-          </span>
-        )}
-      </div>
+      </FieldFrame>
     );
   },
 );

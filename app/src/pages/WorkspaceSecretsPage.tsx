@@ -1,17 +1,16 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
-import { KeyRound, Layers, Plus } from "lucide-react";
+import { KeyRound, Plus } from "lucide-react";
 import { Button } from "../components/atoms/Button";
 import { Card } from "../components/molecules/Card";
 import { EmptyState } from "../components/molecules/EmptyState";
 import { Notice } from "../components/molecules/Notice";
 import { Modal } from "../components/molecules/Modal";
-import { Spinner } from "../components/atoms/Spinner";
 import { SecretForm } from "../components/SecretForm";
 import { SecretDetailsCard } from "../components/organisms/SecretDetailsCard";
 import { WorkspaceSecretGroups } from "../components/organisms/WorkspaceSecretGroups";
-import { DuplicateItemDialog } from "../components/organisms/DuplicateItemDialog";
-import { MoveToWorkspaceDialog } from "../components/organisms/MoveToWorkspaceDialog";
+import { ItemTransferDialogs } from "../components/organisms/ItemTransferDialogs";
+import { WorkspacePageFallback } from "../components/organisms/WorkspacePageFallback";
 import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
 import { useWorkspace } from "../contexts/WorkspaceContext";
@@ -175,29 +174,11 @@ export function WorkspaceSecretsPage() {
   );
 
   if (isWorkspaceLoading) {
-    return (
-      <PageColumn>
-        {header}
-        <div className="flex justify-center p-6">
-          <Spinner size="lg" />
-        </div>
-      </PageColumn>
-    );
+    return <WorkspacePageFallback header={header} state="loading" />;
   }
 
   if (!scopeId) {
-    return (
-      <PageColumn>
-        {header}
-        <EmptyState
-          icon={
-            <Layers className="h-8 w-8 text-text-muted" strokeWidth={1.5} />
-          }
-          title="Workspace unavailable"
-          description="This workspace could not be resolved. It may not exist, or you may not have access to it."
-        />
-      </PageColumn>
-    );
+    return <WorkspacePageFallback header={header} state="unavailable" />;
   }
 
   const secret = selectedSecret?.secret ?? null;
@@ -270,23 +251,16 @@ export function WorkspaceSecretsPage() {
         </div>
       </div>
 
-      <DuplicateItemDialog
-        open={duplicating !== null}
+      <ItemTransferDialogs
         kind="secret"
-        sourceName={duplicating?.secret.name ?? ""}
-        sourceWorkspaceId={duplicating?.workspaceId ?? ""}
-        onClose={() => setDuplicating(null)}
-        onConfirm={handleDuplicate}
-      />
-
-      <MoveToWorkspaceDialog
-        open={moving !== null}
-        itemKind="secret"
-        itemName={moving?.secret.name ?? ""}
-        currentWorkspaceId={moving?.workspaceId ?? ""}
-        warnings={secretMoveWarnings(moving?.secret.name ?? "NAME")}
-        onClose={() => setMoving(null)}
-        onConfirm={handleMove}
+        nameOf={(target) => target.secret.name}
+        duplicating={duplicating}
+        moving={moving}
+        moveWarnings={secretMoveWarnings(moving?.secret.name ?? "NAME")}
+        onDuplicate={handleDuplicate}
+        onMove={handleMove}
+        onCloseDuplicate={() => setDuplicating(null)}
+        onCloseMove={() => setMoving(null)}
       />
     </PageColumn>
   );

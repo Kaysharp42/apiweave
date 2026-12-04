@@ -32,5 +32,3 @@ export function markTabCleanIfSaved(
   if (unchanged) useTabStore.getState().markClean(workflowId);
   return unchanged;
 }
-
-export default markTabCleanIfSaved;
