@@ -28,19 +28,19 @@ type SubWorkflow = NonNullable<CallResult["subWorkflow"]>;
  *
  * The request is parked on the canvas store *before* the tab switch: the
  * target canvas mounts fresh on activation and reads it there. Clearing it
- * again on a failed lookup keeps a stale request from opening History the
- * next time that workflow is opened by hand.
+ * again on a failed lookup keeps a stale request from opening the Runs tab
+ * the next time that workflow is opened by hand.
  */
 async function openSubWorkflowRun(
   workspaceId: string,
   workflowId: string,
   runId: string,
 ): Promise<void> {
-  useCanvasStore.getState().openWorkflowHistory(workflowId, runId);
+  useCanvasStore.getState().openWorkflowRun(workflowId, runId);
   try {
     useTabStore.getState().openTab(await apiweave.workflows.get(workspaceId, workflowId));
   } catch {
-    useCanvasStore.getState().clearPendingHistory();
+    useCanvasStore.getState().clearPendingRun();
   }
 }
 

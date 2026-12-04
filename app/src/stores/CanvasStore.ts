@@ -27,7 +27,6 @@ const useCanvasStore = create<CanvasState>()((set) => ({
   clipboard: null,
   reloadWorkflowId: null,
   reloadVersion: 0,
-  pendingHistory: null,
   pendingRun: null,
   pendingRerunFailed: null,
   shownRuns: {},
@@ -120,11 +119,6 @@ const useCanvasStore = create<CanvasState>()((set) => ({
       /* ignore */
     }
   },
-
-  openWorkflowHistory: (workflowId: string, runId: string) =>
-    set({ pendingHistory: { workflowId, runId } }),
-
-  clearPendingHistory: () => set({ pendingHistory: null }),
 
   openWorkflowRun: (workflowId: string, runId: string) =>
     set({ pendingRun: { workflowId, runId } }),

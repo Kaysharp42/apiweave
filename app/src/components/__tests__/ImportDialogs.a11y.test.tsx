@@ -27,7 +27,6 @@ const { CurlImport } = await import("../CurlImport");
 const { HARImport } = await import("../HARImport");
 const { OpenAPIImport } = await import("../OpenAPIImport");
 const { ImportToNodesPanel } = await import("../ImportToNodesPanel");
-const { default: HistoryModal } = await import("../HistoryModal");
 
 const dialogs: Array<[string, (onClose: () => void) => ReactElement]> = [
   ["Import cURL commands", (onClose) => <CurlImport onClose={onClose} />],
@@ -36,12 +35,6 @@ const dialogs: Array<[string, (onClose: () => void) => ReactElement]> = [
   [
     "Import to add nodes",
     (onClose) => <ImportToNodesPanel isOpen onClose={onClose} workflowId="wf-1" onTemplatesSaved={() => {}} />,
-  ],
-  [
-    "Run history",
-    (onClose) => (
-      <HistoryModal workflowId="wf-1" workspaceId="ws-1" onClose={onClose} onSelectRun={vi.fn()} />
-    ),
   ],
 ];
 

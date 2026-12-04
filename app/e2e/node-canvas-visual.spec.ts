@@ -1466,11 +1466,11 @@ test.describe("assertion node outcomes", () => {
     await expect(node).not.toContainText("1 failed");
 
     await page.keyboard.press("Escape");
-    const inline = page.getByRole("button", { name: "Run history" });
+    const inline = page.getByRole("button", { name: "Runs", exact: true });
     if (await inline.count()) await inline.first().click();
     else {
       await page.getByRole("button", { name: /more/i }).first().click();
-      await page.getByRole("menuitem", { name: "Run history" }).click();
+      await page.getByRole("menuitem", { name: "Runs", exact: true }).click();
     }
     await page
       .getByRole("list", { name: "Run history" })
@@ -1480,7 +1480,6 @@ test.describe("assertion node outcomes", () => {
     await expect(
       node.locator(".rounded-node-chip").filter({ hasText: "1 failed" }),
     ).toBeVisible();
-    await page.keyboard.press("Escape");
     await shootAssertionNode(page, "assertion-node-history");
   });
 

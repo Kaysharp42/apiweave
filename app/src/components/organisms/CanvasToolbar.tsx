@@ -29,7 +29,7 @@ export function CanvasToolbar({
   onUngroup,
   canGroup,
   canUngroup,
-  onHistory,
+  onRuns,
   onMoveToProject,
   onVersionHistory,
   onJsonEditor,
@@ -95,7 +95,7 @@ export function CanvasToolbar({
   const showLabels = density === "labels";
   const {
     showSecondaryInline,
-    showHistoryInline,
+    showRunsInline,
     showStructureInline,
     showEnvironmentLabel,
   } = toolbarSlots(density);
@@ -154,9 +154,9 @@ export function CanvasToolbar({
         <CanvasToolbarSecondaryActions
           showLabels={showLabels}
           showSecondaryInline={showSecondaryInline}
-          showHistoryInline={showHistoryInline}
+          showRunsInline={showRunsInline}
           onCommandPalette={onCommandPalette}
-          onHistory={onHistory}
+          onRuns={onRuns}
           onVersionHistory={onVersionHistory}
           onJsonEditor={onJsonEditor}
           onImport={onImport}
@@ -172,8 +172,8 @@ export function CanvasToolbar({
             onGroup,
             onUngroup,
             onCommandPalette,
-            showHistoryInline,
-            onHistory,
+            showRunsInline,
+            onRuns,
             onJsonEditor,
             onImport,
             onMoveToProject,

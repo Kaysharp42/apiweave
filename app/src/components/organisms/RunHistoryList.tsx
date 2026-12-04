@@ -8,7 +8,6 @@ import {
   RotateCcw,
   Timer,
   Trash2,
-  Activity,
   Zap,
 } from "lucide-react";
 import type { RunSummary } from "@shared/types/RunSummary";
@@ -38,18 +37,16 @@ const LIVE_STATUSES: ReadonlySet<RunSummary["status"]> = new Set([
  * delete confirmation it raises serves both a row's menu and "Clear history".
  *
  * It is chrome, not canvas: one `RowList`, the shared status map and the
- * `ListRow` selected plate. It renders no header of its own, so it fits both
- * the modal body and the side panel.
+ * `ListRow` selected plate. It renders no header of its own: the Runs tab
+ * supplies the heading, the count line and the clear action.
  */
 export function RunHistoryList({
   history,
   markedRunId,
   markedLabel,
   onSelectRun,
-  onShowTimeline,
   onRerunFailed,
   headerExtra,
-  padded = true,
 }: RunHistoryListProps) {
   const { runs, isLoading, error, pendingDelete, nextCursor } = history;
 
@@ -60,15 +57,12 @@ export function RunHistoryList({
   }, []);
 
   const pendingIsClear = pendingDelete?.kind === "clear";
-  // The modal body is edge to edge, so the list pads its own text rows. The
-  // side panel's body already has padding, and passes `padded={false}`.
-  const gutter = padded ? "px-5" : "";
 
   return (
     <>
       {runs.length > 0 && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 pt-4 pb-2 ${gutter}`}
+          className="flex flex-wrap items-center justify-between gap-2 pt-4 pb-2"
         >
           <p className="text-xs text-text-secondary tabular-nums">
             {runs.length}
@@ -79,7 +73,7 @@ export function RunHistoryList({
         </div>
       )}
       {error !== null && (
-        <div className={`${gutter} ${runs.length > 0 ? "pb-2" : "py-4"}`}>
+        <div className={runs.length > 0 ? "pb-2" : "py-4"}>
           <Notice tone="error">{error}</Notice>
         </div>
       )}
@@ -105,99 +99,120 @@ export function RunHistoryList({
         )
       ) : (
         <div
-          className={`transition-opacity ${isLoading ? "opacity-50" : "opacity-100"}`}
+          className={`@container transition-opacity ${isLoading ? "opacity-50" : "opacity-100"}`}
         >
           <RowList ariaLabel="Run history">
             {runs.map((run) => {
               const isMarked = run.runId === markedRunId;
               const isLive = LIVE_STATUSES.has(run.status);
+              const status = RUN_STATUS_BADGE[run.status];
+              const timestamp = new Date(run.createdAt).toLocaleString();
+              const timeText = formatRunRelativeTime(run.createdAt);
+              const duration = formatRunDuration(run.duration);
               return (
                 <ListRow
                   key={run.runId}
                   selected={isMarked}
                   onSelect={() => onSelectRun(run)}
                   leading={
-                    <StatusBadge
-                      {...RUN_STATUS_BADGE[run.status]}
-                      size="xs"
-                    />
+                    <>
+                      <StatusBadge {...status} size="xs" />
+                      {/* The badge and the time read as one name; the flex
+                          gap alone is not text. Inside the slot, so hiding it
+                          at a narrow width leaves no stray comma. */}
+                      <span className="sr-only">, </span>
+                    </>
                   }
+                  // At the panel's narrow widths the badge would leave the
+                  // date about 20px; it joins the meta line instead.
+                  leadingClassName="hidden @[480px]:flex"
                   title={
                     <span
                       ref={isMarked ? scrollIntoView : undefined}
                       data-run-id={run.runId}
-                      title={new Date(run.createdAt).toLocaleString()}
+                      title={timestamp}
                     >
-                      {formatRunRelativeTime(run.createdAt)}
+                      {timeText}
                     </span>
-                  }
-                  badges={
-                    isMarked ? (
-                      <Badge variant="secondary" size="xs">
-                        {markedLabel}
-                      </Badge>
-                    ) : undefined
                   }
                   metaWrap
                   meta={
                     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {/* The row is one sentence for assistive technology, so
+                          the parts need text separators, not just flex gaps.
+                          A separator lives inside its item so hiding the item
+                          at a narrow width hides its comma too. */}
+                      <span className="flex items-center @[480px]:hidden">
+                        <span className="sr-only">, </span>
+                        <StatusBadge {...status} size="xs" />
+                      </span>
+                      {isMarked && (
+                        <>
+                          <span className="sr-only">, </span>
+                          <Badge variant="secondary" size="xs">
+                            {markedLabel}
+                          </Badge>
+                        </>
+                      )}
+                      <span className="sr-only">, </span>
                       <span className="flex items-center gap-1">
                         <Timer className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{formatRunDuration(run.duration)}</span>
+                        <span>{duration}</span>
                       </span>
                       {run.trigger && (
-                        <span className="flex items-center gap-1">
-                          <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span className="capitalize">{run.trigger}</span>
-                        </span>
+                        <>
+                          <span className="sr-only">, </span>
+                          <span className="flex items-center gap-1">
+                            <Zap className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span className="capitalize">{run.trigger}</span>
+                          </span>
+                        </>
                       )}
                       {run.resumeFromRunId && (
-                        <span
-                          className="flex items-center gap-1"
-                          title={`Reused results from run ${run.resumeFromRunId}`}
-                        >
-                          <CornerDownRight
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            Rerun of {run.resumeFromRunId.slice(0, 8)}
+                        <>
+                          <span className="sr-only">, </span>
+                          <span
+                            className="flex items-center gap-1"
+                            title={`Reused results from run ${run.resumeFromRunId}`}
+                          >
+                            <CornerDownRight
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              Rerun of {run.resumeFromRunId.slice(0, 8)}
+                            </span>
                           </span>
-                        </span>
+                        </>
                       )}
                       {run.iteration && (
-                        <span className="flex items-center gap-1">
-                          <FileSpreadsheet
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                          <span>
-                            Iteration {run.iteration.index}/
-                            {run.iteration.count}
+                        <>
+                          <span className="sr-only">, </span>
+                          <span className="flex items-center gap-1">
+                            <FileSpreadsheet
+                              className="h-3.5 w-3.5"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              Iteration {run.iteration.index}/
+                              {run.iteration.count}
+                            </span>
                           </span>
-                        </span>
+                        </>
                       )}
                       {run.status === "failed" && run.failedNodeCount > 0 && (
-                        <span className="text-status-error">
-                          {run.failedNodeCount} node
-                          {run.failedNodeCount > 1 ? "s" : ""} failed
-                        </span>
+                        <>
+                          <span className="sr-only">, </span>
+                          <span className="text-status-error">
+                            {run.failedNodeCount} node
+                            {run.failedNodeCount > 1 ? "s" : ""} failed
+                          </span>
+                        </>
                       )}
                     </span>
                   }
                   actions={
                     <>
-                      {onShowTimeline && (
-                        <IconButton
-                          onClick={() => onShowTimeline(run.runId)}
-                          variant="ghost"
-                          size="xs"
-                          tooltip="View run timeline"
-                          aria-label={`View timeline for run ${run.runId}`}
-                        >
-                          <Activity className="h-4 w-4" />
-                        </IconButton>
-                      )}
                       {onRerunFailed &&
                         run.status === "failed" &&
                         run.failedNodeCount > 0 && (
@@ -251,7 +266,7 @@ export function RunHistoryList({
       )}
 
       {nextCursor !== null && (
-        <div className={`${gutter} py-3`}>
+        <div className="py-3">
           <Button
             variant="secondary"
             size="sm"

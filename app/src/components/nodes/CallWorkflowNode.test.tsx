@@ -14,7 +14,7 @@ vi.mock("../../utils/apiweaveClient", () => ({
 describe("CallWorkflowNode", () => {
   beforeEach(() => {
     useSidebarStore.setState({ activeWorkspaceId: "workspace-1" });
-    useCanvasStore.setState({ pendingHistory: null });
+    useCanvasStore.setState({ pendingRun: null });
     useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
   });
 
@@ -39,7 +39,7 @@ describe("CallWorkflowNode", () => {
     expect(screen.queryByText("01MY_TARGET_WORKFLOW")).toBeNull();
   });
 
-  it("jumps to the target workflow and asks it to open History on the call's own run", async () => {
+  it("jumps to the target workflow and asks it to open the call's run on the target canvas", async () => {
     vi.mocked(apiweave.workflows.get).mockResolvedValue({
       workflowId: "01MY_TARGET_WORKFLOW",
       workspaceId: "workspace-1",
@@ -80,7 +80,7 @@ describe("CallWorkflowNode", () => {
 
     // The request is parked before the tab opens — the target canvas reads it
     // on mount, which happens only once its tab is active.
-    expect(useCanvasStore.getState().pendingHistory).toEqual({
+    expect(useCanvasStore.getState().pendingRun).toEqual({
       workflowId: "01MY_TARGET_WORKFLOW",
       runId: "01CHILD_RUN",
     });

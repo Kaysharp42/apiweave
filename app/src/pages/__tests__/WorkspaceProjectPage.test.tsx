@@ -150,7 +150,7 @@ function renderPage() {
 
 beforeEach(() => {
   listeners.length = 0;
-  useCanvasStore.setState({ pendingHistory: null });
+  useCanvasStore.setState({ pendingRun: null });
   useEnvironmentStore.setState({
     environments: [
       environment("env-dev", "dev", false),
@@ -252,7 +252,7 @@ describe("WorkspaceProjectPage", () => {
     const openButtons = within(list).getAllByRole("button", { name: "Open run" });
     expect(openButtons).toHaveLength(1);
     await userEvent.click(openButtons[0]!);
-    expect(useCanvasStore.getState().pendingHistory).toEqual({
+    expect(useCanvasStore.getState().pendingRun).toEqual({
       workflowId: "wf-auth",
       runId: "run-auth",
     });

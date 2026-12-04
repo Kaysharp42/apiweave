@@ -101,19 +101,13 @@ export function useRunHistory(
     void fetchPage();
   }, [fetchPage]);
 
-  // Live updates. The modal used to fetch once and go stale while it stayed
-  // open; a run of this workflow starting anywhere (the Run button, an agent,
-  // the next data-driven iteration) or the canvas's own run changing phase is
-  // news for page 1, so it is fetched again with the cursor reset.
-  useEffect(() => {
-    if (workspaceId === null || workflowId === null) return;
-    return onRunStarted((event) => {
-      if (event.workspaceId !== workspaceId) return;
-      if (event.workflowId !== workflowId) return;
-      refresh();
-    });
-  }, [workspaceId, workflowId, refresh]);
-
+  // Live updates. A run of this workflow starting anywhere (the Run button, an
+  // agent, the next data-driven iteration) or the canvas's own run changing
+  // phase is news for page 1, so it is fetched again with the cursor reset.
+  //
+  // Both signals fire for the same run: the canvas publishes `run.started`
+  // while its status store moves to `running`. The event's run id is remembered
+  // so the phase effect does not fetch the same page a second time.
   const statusEntry = useRunStatusStore((state) =>
     workflowId !== null ? state.byWorkflow[workflowId] : undefined,
   );
@@ -122,11 +116,40 @@ export function useRunHistory(
       ? `${statusEntry.runId}:${statusEntry.phase}`
       : null;
   const lastStatusKey = useRef<string | null>(null);
+  const lastIdsKey = useRef<string | null>(null);
+  const refreshedRunId = useRef<string | null>(null);
+
   useEffect(() => {
+    if (workspaceId === null || workflowId === null) return;
+    return onRunStarted((event) => {
+      if (event.workspaceId !== workspaceId) return;
+      if (event.workflowId !== workflowId) return;
+      // The phase effect already refreshed for this run.
+      if (lastStatusKey.current?.startsWith(`${event.runId}:`)) return;
+      refreshedRunId.current = event.runId;
+      refresh();
+    });
+  }, [workspaceId, workflowId, refresh]);
+
+  useEffect(() => {
+    const idsKey = `${workspaceId ?? ""}\u0000${workflowId ?? ""}`;
+    // The ids effect fetched page 1 for this pair; whatever status it already
+    // carries is not news.
+    if (lastIdsKey.current !== idsKey) {
+      lastIdsKey.current = idsKey;
+      lastStatusKey.current = statusKey;
+      refreshedRunId.current = null;
+      return;
+    }
     if (statusKey === null || statusKey === lastStatusKey.current) return;
     lastStatusKey.current = statusKey;
+    // The run-started event already refreshed for this run.
+    if (statusEntry?.runId === refreshedRunId.current) {
+      refreshedRunId.current = null;
+      return;
+    }
     refresh();
-  }, [statusKey, refresh]);
+  }, [statusEntry, statusKey, refresh, workspaceId, workflowId]);
 
   const deleteRun = useCallback(
     async (runId: string): Promise<boolean> => {

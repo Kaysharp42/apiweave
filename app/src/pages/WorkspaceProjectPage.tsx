@@ -321,8 +321,8 @@ export function WorkspaceProjectPage() {
         <ProjectRunCards
           run={projectRun}
           onOpenRun={(workflowId, runId) => {
-            // The workflow's canvas mounts on navigation and opens History on this run.
-            useCanvasStore.getState().openWorkflowHistory(workflowId, runId);
+            // The workflow's canvas mounts on navigation and opens Runs on this run.
+            useCanvasStore.getState().openWorkflowRun(workflowId, runId);
             navigate(
               `/${orgSlugValue}/${wsSlugValue}/workflows/${workflowId}`,
             );

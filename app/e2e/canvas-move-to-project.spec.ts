@@ -201,7 +201,7 @@ test.describe("canvas move to project", () => {
     await installBridge(page);
   });
 
-  test("moves through the toolbar menu and offers only Variables and Functions in the panel", async ({
+  test("moves through the toolbar menu and offers Variables, Functions and Runs in the panel", async ({
     page,
   }) => {
     await openWorkflow(page);
@@ -238,10 +238,14 @@ test.describe("canvas move to project", () => {
     ).toHaveValue(PROJECT_B.collectionId);
     await page.getByRole("button", { name: "Cancel" }).click();
 
-    // The Settings tab is gone; the strip is exactly the two inspectors.
+    // The Settings tab is gone; the strip is exactly the three inspectors.
     await page.getByRole("button", { name: "Show panel" }).click();
     const tabs = page.getByRole("tablist", { name: "Panel tabs" });
-    await expect(tabs.getByRole("tab")).toHaveText(["Variables", "Functions"]);
+    await expect(tabs.getByRole("tab")).toHaveText([
+      "Variables",
+      "Functions",
+      "Runs",
+    ]);
   });
 
   test("the sidebar's dialog opens on the project the canvas moved it to", async ({

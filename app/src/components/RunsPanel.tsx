@@ -51,6 +51,10 @@ export default function RunsPanel() {
   const history = useRunHistory(workspaceId, workflowId ?? null);
 
   const [viewRunId, setViewRunId] = useState<string | null>(null);
+  // The run the tab was reading when a live run took the canvas. After that
+  // run ends the canvas keeps it, so the view offers to load this one again
+  // rather than switching on its own.
+  const [staleLiveRunId, setStaleLiveRunId] = useState<string | null>(null);
   const record = useRunRecord(workspaceId, viewRunId);
 
   const rootRef = useRef<HTMLElement | null>(null);
@@ -78,13 +82,22 @@ export default function RunsPanel() {
     workflowId ? state.byWorkflow[workflowId]?.phase === "running" : false,
   );
 
-  // A jump or a row select asked for this run; show its view. The canvas that
-  // loads it clears the request after the load, not before.
+  const showRunView = useCallback((runId: string) => {
+    shouldFocusViewRef.current = true;
+    setViewRunId(runId);
+  }, []);
+
+  // A jump or a row select asked for this run; show its view. The canvas loads
+  // it once hydrated, and this effect releases the request: a live canvas
+  // declines to load, so waiting for `shownRuns` would strand it. A loaded run
+  // is released here too, after the canvas has painted it.
   useEffect(() => {
     if (!workflowId || pendingRun?.workflowId !== workflowId) return;
-    shouldFocusViewRef.current = true;
-    setViewRunId(pendingRun.runId);
-  }, [pendingRun, workflowId]);
+    showRunView(pendingRun.runId);
+    if (isLiveCanvas || shownRunId === pendingRun.runId) {
+      useCanvasStore.getState().clearPendingRun();
+    }
+  }, [pendingRun, workflowId, isLiveCanvas, shownRunId, showRunView]);
 
   // The canvas's run is the truth. While the run view is open, a new live run
   // (or the next data-driven iteration) takes it over. The list is untouched.
@@ -95,6 +108,19 @@ export default function RunsPanel() {
     if (shownRunId === null || shownRunId === previous) return;
     setViewRunId((current) => (current === null ? current : shownRunId));
   }, [shownRunId]);
+
+  // A run read while a live run owns the canvas is not the canvas's run. Once
+  // that live run ends nothing switches: the view keeps this one and offers to
+  // load it on a second select.
+  useEffect(() => {
+    if (viewRunId === null) {
+      setStaleLiveRunId(null);
+    } else if (isLiveCanvas && viewRunId !== shownRunId) {
+      setStaleLiveRunId(viewRunId);
+    } else if (viewRunId === shownRunId) {
+      setStaleLiveRunId(null);
+    }
+  }, [isLiveCanvas, shownRunId, viewRunId]);
 
   useEffect(() => {
     if (viewRunId === null || !shouldFocusViewRef.current) return;
@@ -124,13 +150,12 @@ export default function RunsPanel() {
 
   const handleSelectRun = useCallback(
     (run: RunSummary) => {
-      shouldFocusViewRef.current = true;
-      setViewRunId(run.runId);
+      showRunView(run.runId);
       if (workflowId) {
         useCanvasStore.getState().openWorkflowRun(workflowId, run.runId);
       }
     },
-    [workflowId],
+    [showRunView, workflowId],
   );
 
   const handleBack = useCallback(() => {
@@ -196,7 +221,7 @@ export default function RunsPanel() {
       ref={rootRef}
       aria-label="Runs"
       tabIndex={-1}
-      className="h-full overflow-y-auto p-3 focus-visible:outline-none"
+      className="@container h-full overflow-y-auto p-3 focus-visible:outline-none"
     >
       {viewRunId === null ? (
         <RunHistoryList
@@ -205,7 +230,6 @@ export default function RunsPanel() {
           {...(shownRunId !== null ? { markedRunId: shownRunId } : {})}
           onSelectRun={handleSelectRun}
           onRerunFailed={handleRerunFailed}
-          padded={false}
           {...(clearHistory !== undefined ? { headerExtra: clearHistory } : {})}
         />
       ) : (
@@ -222,7 +246,9 @@ export default function RunsPanel() {
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center gap-2">
-                <StatusBadge {...RUN_STATUS_BADGE[status]} size="xs" />
+                <span className="hidden @[480px]:inline-flex">
+                  <StatusBadge {...RUN_STATUS_BADGE[status]} size="xs" />
+                </span>
                 <h2
                   ref={headingRef}
                   tabIndex={-1}
@@ -239,6 +265,9 @@ export default function RunsPanel() {
                 </h2>
               </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-secondary">
+                <span className="flex items-center @[480px]:hidden">
+                  <StatusBadge {...RUN_STATUS_BADGE[status]} size="xs" />
+                </span>
                 <span className="flex items-center gap-1">
                   <Timer className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{formatRunDuration(duration)}</span>
@@ -336,6 +365,14 @@ export default function RunsPanel() {
               The canvas is showing the live run. This run is shown here only.
             </Notice>
           )}
+          {!isLiveCanvas &&
+            staleLiveRunId === viewRunId &&
+            viewRunId !== shownRunId && (
+              <Notice tone="info">
+                The canvas shows the latest run. Select this run again to load
+                it.
+              </Notice>
+            )}
 
           <RunTimeline
             run={fullRun}

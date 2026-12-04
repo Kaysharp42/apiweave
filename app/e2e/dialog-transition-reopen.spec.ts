@@ -53,10 +53,8 @@ test("confirm dialog reopened during its leave transition still has content", as
   await workflowButton.waitFor({ state: "visible" });
   await workflowButton.click();
 
-  await page.getByRole("button", { name: "Run history" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Run history" }),
-  ).toBeVisible();
+  await page.getByRole("button", { name: "Runs", exact: true }).click();
+  await page.getByRole("list", { name: "Run history" }).waitFor();
   await expect(
     page.getByRole("button", { name: "Clear history" }),
   ).toBeVisible();
@@ -79,7 +77,9 @@ test("confirm dialog reopened during its leave transition still has content", as
   await expect(
     page.getByText("Delete every finished run of this workflow"),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Delete" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Delete", exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel" })).toBeFocused();
 });
 

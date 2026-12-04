@@ -365,8 +365,6 @@ export type { AssertionEditorProps } from "./AssertionEditorProps";
 export type { SelectOption } from "./SelectOption";
 export type { ButtonSelectProps } from "./ButtonSelectProps";
 export type { FileUploadSectionProps } from "./FileUploadSectionProps";
-export type { HistoryModalProps } from "./HistoryModalProps";
-export type { RunTimelineProps } from "./RunTimelineProps";
 export type { UseRunHistoryResult } from "./UseRunHistoryResult";
 export type { RunDeleteTarget } from "./RunDeleteTarget";
 export type { UseRunRecordResult } from "./UseRunRecordResult";

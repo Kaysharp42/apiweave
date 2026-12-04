@@ -11,7 +11,8 @@ export interface CanvasToolbarProps {
   onUngroup: () => void;
   canGroup: boolean;
   canUngroup: boolean;
-  onHistory: () => void;
+  /** Open the right panel on its Runs tab, list view. */
+  onRuns: () => void;
   /** Open the Move to project dialog for the canvas's workflow. */
   onMoveToProject: () => void;
   /** Open the workflow's earlier versions. */

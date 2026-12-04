@@ -13,8 +13,8 @@ export function toolbarSlots(density: ToolbarDensity) {
     showLabels,
     /** Command palette, JSON and Import share the labelled row's space. */
     showSecondaryInline: showLabels,
-    /** Run history survives the first step down, then joins the menu. */
-    showHistoryInline: density === "labels" || density === "icons",
+    /** Runs survives the first step down, then joins the menu. */
+    showRunsInline: density === "labels" || density === "icons",
     /** Undo/redo and frame/ungroup stay inline until the last step. */
     showStructureInline: density !== "compact",
     /** The environment picker's name fits until the last step. */

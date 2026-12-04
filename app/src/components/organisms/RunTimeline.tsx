@@ -5,6 +5,7 @@ import {
   formatTimelineDuration,
 } from "../../utils/runTimeline";
 import { nodeResultBadge } from "../../constants/runStatus";
+import { formatRunDuration } from "../../utils/formatRunTime";
 import { EmptyState } from "../molecules/EmptyState";
 import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
@@ -45,7 +46,7 @@ function durationFigure(ms: number): { value: string; unit: string } {
 
 /**
  * One run's timeline: the figures, the secrets it used, the waterfall and the
- * selected node's card — everything the timeline modal showed, minus the modal
+ * selected node's card — everything the old timeline panel showed, minus its
  * frame. The waterfall is an `@container`: at 480px and up it is the familiar
  * single-line row (name, track, duration, status); narrower, each row is two
  * lines, with the track across the full width.
@@ -89,7 +90,7 @@ export function RunTimeline({
         // A run still in flight has no duration yet; "0ms" would read as done.
         typeof run?.duration === "number"
           ? { label: "Duration", ...durationFigure(run.duration) }
-          : { label: "Duration", value: "—" },
+          : { label: "Duration", value: formatRunDuration(run?.duration) },
         { label: "Nodes", value: String(timeline.rows.length) },
         {
           label: "Failed",

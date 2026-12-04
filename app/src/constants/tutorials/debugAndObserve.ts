@@ -60,9 +60,9 @@ export const debugAndObserveChapter: TutorialChapter = {
             "The request bar shows the method and URL that ran, and Copy as cURL copies the configured request.",
         },
         {
-          title: "Open run history",
+          title: "Open the Runs tab",
           instruction:
-            "Click History in the canvas toolbar to see the workflow's runs. Select a run to load its node results back onto the canvas.",
+            "Click Runs in the canvas toolbar to open the Runs tab beside the canvas. Select a run to load its node results back onto the canvas.",
         },
         {
           title: "Read a failure",
@@ -88,7 +88,7 @@ export const debugAndObserveChapter: TutorialChapter = {
         code: "Run  workflow \"Login flow\"  env: Staging\n  nodes: 5 / 5 passed\n  duration: 1.2s\n  per node: status, http status code, duration, startedAt, completedAt\n  unresolved placeholders: none\n  secrets: API_TOKEN . environment (resolved)",
       },
       expectedResult:
-        "Nodes light up in execution order, each one reports its own status and payload, and the run appears in History with its timing and outcome.",
+        "Nodes light up in execution order, each one reports its own status and payload, and the run appears in the Runs tab with its timing and outcome.",
       troubleshooting: [
         {
           title: "Run does nothing",
@@ -137,9 +137,9 @@ export const debugAndObserveChapter: TutorialChapter = {
       prerequisites: ["At least one completed run of the workflow."],
       steps: [
         {
-          title: "Open the run timeline",
+          title: "Open the run view",
           instruction:
-            "Open History and click the activity icon on a run row. The timeline opens as a modal over the canvas.",
+            "Open the Runs tab and select a run. Its run view opens beside the canvas.",
         },
         {
           title: "Read the waterfall",
@@ -151,12 +151,12 @@ export const debugAndObserveChapter: TutorialChapter = {
         {
           title: "Open a node's detail card",
           instruction:
-            "Click a timeline row to see its status, duration, start and finish times, HTTP status code, error message, and the secrets it referenced with their resolution status.",
+            "Click a waterfall row to see its status, duration, start and finish times, HTTP status code, error message, and the secrets it referenced with their resolution status. The click also frames that node on the canvas.",
         },
         {
           title: "Read the summary header",
           instruction:
-            "The top of the timeline shows the run status, total duration, and a count of secret references.",
+            "The top of the run view shows the run status, total duration, and a count of secret references.",
           detail:
             "Runs recorded before per-node timestamps existed degrade to duration-only bars with no horizontal placement.",
         },
@@ -170,7 +170,7 @@ export const debugAndObserveChapter: TutorialChapter = {
         {
           title: "Read secret resolution confidence",
           instruction:
-            "In the timeline detail card and the run-level Resolved secrets summary, read each badge: NAME · environment or NAME · workspace when resolved, NAME · missing when no scope declared it.",
+            "In the run view's detail card and the run-level Resolved secrets summary, read each badge: NAME · environment or NAME · workspace when resolved, NAME · missing when no scope declared it.",
           detail:
             "The value itself is never shown — only that a substitution happened and which scope won.",
         },

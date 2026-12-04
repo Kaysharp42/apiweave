@@ -270,6 +270,9 @@ describe("useRunHistory", () => {
   it("refetches page 1 for this workflow's run, and ignores another workflow's", async () => {
     renderHook(() => useRunHistory("ws-1", "wf-1"));
     await waitFor(() => expect(apiweave.runs.history).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    // One page-1 fetch on mount, not two.
+    expect(apiweave.runs.history).toHaveBeenCalledTimes(1);
 
     const listener = vi.mocked(onRunStarted).mock.calls[0]?.[0];
     expect(listener).toBeDefined();
@@ -306,5 +309,25 @@ describe("useRunHistory", () => {
       useRunStatusStore.getState().finish("wf-1", "run-live", "failed"),
     );
     await waitFor(() => expect(apiweave.runs.history).toHaveBeenCalledTimes(3));
+  });
+
+  it("fetches once when a run starts through both the event and the phase", async () => {
+    renderHook(() => useRunHistory("ws-1", "wf-1"));
+    await waitFor(() => expect(apiweave.runs.history).toHaveBeenCalledTimes(1));
+    const listener = vi.mocked(onRunStarted).mock.calls[0]?.[0];
+
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-live");
+      listener?.({
+        runId: "run-live",
+        workspaceId: "ws-1",
+        workflowId: "wf-1",
+        iteration: null,
+      });
+    });
+
+    await waitFor(() => expect(apiweave.runs.history).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(apiweave.runs.history).toHaveBeenCalledTimes(2);
   });
 });

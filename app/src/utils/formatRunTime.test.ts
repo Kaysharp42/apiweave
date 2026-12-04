@@ -41,16 +41,18 @@ describe("formatRunRelativeTime", () => {
     const old = ago(8 * 86_400_000);
     const date = new Date(old);
     expect(formatRunRelativeTime(old)).toBe(
-      date.toLocaleDateString() + " " + date.toLocaleTimeString(),
+      date.toLocaleDateString() +
+        " " +
+        date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
     );
   });
 });
 
 describe("formatRunDuration", () => {
   it("dashes a missing or zero duration", () => {
-    expect(formatRunDuration(null)).toBe("--");
-    expect(formatRunDuration(undefined)).toBe("--");
-    expect(formatRunDuration(0)).toBe("--");
+    expect(formatRunDuration(null)).toBe("—");
+    expect(formatRunDuration(undefined)).toBe("—");
+    expect(formatRunDuration(0)).toBe("—");
   });
 
   it("keeps milliseconds under a second and shows seconds to two places", () => {

@@ -53,6 +53,7 @@ export function ListRow({
   title,
   meta,
   leading,
+  leadingClassName,
   badges,
   trailing,
   actions,
@@ -78,7 +79,13 @@ export function ListRow({
       className={`flex min-w-0 flex-1 items-center gap-3 self-stretch py-2.5 pl-4 text-left ${FOCUS_RING}`}
     >
       {leading !== undefined && (
-        <span className="flex shrink-0 items-center">{leading}</span>
+        <span
+          className={["flex shrink-0 items-center", leadingClassName ?? ""]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {leading}
+        </span>
       )}
       <RowText
         title={title}
@@ -91,7 +98,13 @@ export function ListRow({
   ) : (
     <div className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-4">
       {leading !== undefined && (
-        <span className="flex shrink-0 items-center">{leading}</span>
+        <span
+          className={["flex shrink-0 items-center", leadingClassName ?? ""]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {leading}
+        </span>
       )}
       <RowText
         title={title}

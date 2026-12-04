@@ -358,7 +358,7 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
     handle: (i) => runs.cancel(i.workspaceId, i.runId),
   })
 
-  // Destructive history maintenance for the renderer's History panel. Not on
+  // Destructive history maintenance for the renderer's Runs tab. Not on
   // the MCP whitelist (core/mcp/tools.ts): an agent never deletes run history.
   router.register("runs", "delete", {
     input: runIdInput,

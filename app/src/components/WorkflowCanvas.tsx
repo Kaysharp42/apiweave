@@ -71,11 +71,11 @@ import { computeProvenance } from "../utils/variableProvenance";
 import useCanvasStore from "../stores/CanvasStore";
 import useCanvasPrefsStore from "../stores/CanvasPrefsStore";
 import useNodePresetStore from "../stores/NodePresetStore";
-import useRunStatusStore from "../stores/RunStatusStore";
 import useAutoSave from "../hooks/useAutoSave";
 import useCanvasHistory from "../hooks/useCanvasHistory";
 import { useBrowserRecording } from "../hooks/useBrowserRecording";
 import { useStepReplay } from "../hooks/useStepReplay";
+import { usePendingRun } from "../hooks/usePendingRun";
 import { useTurnIntoExtract } from "../hooks/useTurnIntoExtract";
 import { useMakeStepVariable } from "../hooks/useMakeStepVariable";
 import { MakeStepVariableDialog } from "./organisms/MakeStepVariableDialog";
@@ -173,21 +173,15 @@ import type { CanvasNodeContextMenuState } from "../types/CanvasNodeContextMenuS
 import { buildNodeMenuItems } from "../utils/nodeMenuItems";
 
 // Everything that opens over the canvas is loaded when it opens. The node
-// editor alone pulls in every node-type panel, and the history, JSON, import
-// and version dialogs each carry their own editor or diff view; none of them
+// editor alone pulls in every node-type panel, and the JSON, import and
+// version dialogs each carry their own editor or diff view; none of them
 // belongs in the parse the canvas needs before its first frame.
 const NodeModal = lazy(() => import("./NodeModal"));
-const HistoryModal = lazy(() => import("./HistoryModal"));
 const ImportToNodesPanel = lazy(() => import("./ImportToNodesPanel"));
 const WorkflowJsonEditor = lazy(() => import("./WorkflowJsonEditor"));
 const VersionHistoryDialog = lazy(() =>
   import("./organisms/VersionHistoryDialog").then((module) => ({
     default: module.VersionHistoryDialog,
-  })),
-);
-const RunTimelinePanel = lazy(() =>
-  import("./organisms/RunTimelinePanel").then((module) => ({
-    default: module.RunTimelinePanel,
   })),
 );
 const CommandPalette = lazy(() =>
@@ -293,13 +287,15 @@ function NodesInitializedProbe({
   return null;
 }
 
+const NOOP = () => {};
+
 function WorkflowCanvas({
   workflowId,
   workflow,
   draft,
   showVariablesPanel = false,
-  onShowVariablesPanel = () => {},
-  onOpenRunsPanel = () => {},
+  onShowVariablesPanel = NOOP,
+  onOpenRunsPanel = NOOP,
 }: WorkflowCanvasProps) {
   const context = useContext(AppContext);
   const { autoSaveEnabled } = context || {
@@ -459,12 +455,9 @@ function WorkflowCanvas({
     openNodeEditor,
     closeNodeEditor,
   } = useNodeEditorWalk(nodes, edges);
-  const [showHistory, setShowHistory] = useState(false);
   const [showLoadDialog, setShowLoadDialog] = useState(false);
   const [showMoveToProject, setShowMoveToProject] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
-  const [historyRunId, setHistoryRunId] = useState<string | null>(null);
-  const pendingHistory = useCanvasStore((state) => state.pendingHistory);
   const [showImportToNodes, setShowImportToNodes] = useState(false);
   const [showJsonEditor, setShowJsonEditor] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
@@ -509,7 +502,6 @@ function WorkflowCanvas({
     };
   }, []);
 
-  const [timelineRunId, setTimelineRunId] = useState<string | null>(null);
   // The node a pending "Save as preset" action is naming, held here (not in
   // CanvasStore) because only the canvas can resolve a nodeId to its live
   // type + config.
@@ -561,7 +553,6 @@ function WorkflowCanvas({
     !!modalNode ||
     showJsonEditor ||
     showImportToNodes ||
-    showHistory ||
     isCommandPaletteOpen;
 
   const { selectedNodeRef, newDuplicateNodeRef } = useClipboardActions({
@@ -778,15 +769,16 @@ function WorkflowCanvas({
       });
   }, [reloadWorkflowFromServer, workflowId]);
 
-  // A Call workflow node in another workflow jumped here to show the run its
-  // call produced. This canvas mounts after that request is made, so the
-  // request is read from the store rather than received as an event.
-  useEffect(() => {
-    if (!workflowId || pendingHistory?.workflowId !== workflowId) return;
-    setHistoryRunId(pendingHistory.runId);
-    setShowHistory(true);
-    useCanvasStore.getState().clearPendingHistory();
-  }, [pendingHistory, workflowId]);
+  // A Runs-tab row, a Call workflow node or the project page asked to see a
+  // run. The request usually predates this canvas's mount, so it is read from
+  // the store; loading waits for hydration, and a live run keeps the canvas
+  // while the Runs tab releases the request after opening its run view.
+  usePendingRun({
+    workflowId,
+    isHydrated,
+    onOpenRunsPanel,
+    loadHistoricalRun,
+  });
 
   // The Runs tab reads this to know which run this canvas is showing, and the
   // panel follows it to a new live run or the next data-driven iteration.
@@ -803,38 +795,6 @@ function WorkflowCanvas({
       useCanvasStore.getState().setShownRun(workflowId, null);
     };
   }, [workflowId]);
-
-  // A Runs-tab row asked to see a run. The request usually predates this
-  // canvas's mount, so it is read from the store. Loading waits for hydration:
-  // doing it first would let hydration paint the saved graph over the run.
-  const pendingRun = useCanvasStore((state) => state.pendingRun);
-  useEffect(() => {
-    if (!workflowId || pendingRun?.workflowId !== workflowId) return;
-    onOpenRunsPanel();
-    if (!isHydrated) return;
-    const request = pendingRun;
-    const clearRequest = () => {
-      const current = useCanvasStore.getState().pendingRun;
-      if (
-        current?.workflowId === request.workflowId &&
-        current.runId === request.runId
-      ) {
-        useCanvasStore.getState().clearPendingRun();
-      }
-    };
-    // Q3: a live run owns the canvas. The panel still shows the run it asked
-    // for, with an info notice saying so.
-    if (
-      useRunStatusStore.getState().byWorkflow[workflowId]?.phase === "running"
-    ) {
-      clearRequest();
-      return;
-    }
-    // Cleared after the fetch rather than before: the panel reads the same
-    // request to open the run view, and a request that vanished mid-load
-    // would leave a jump showing the list.
-    void loadHistoricalRun({ runId: request.runId }).finally(clearRequest);
-  }, [isHydrated, loadHistoricalRun, onOpenRunsPanel, pendingRun, workflowId]);
 
   // "Rerun failed branches" in the Runs tab goes through the canvas's own
   // rerun path (save, input check, clear, adopt), which only the canvas owns.
@@ -1217,7 +1177,7 @@ function WorkflowCanvas({
   }, [workflowId]);
 
   // A palette search result asked for a node of this workflow. Like
-  // `pendingHistory`, the request usually predates this canvas's mount, so it
+  // `pendingRun`, the request usually predates this canvas's mount, so it
   // is read from the store once the graph is hydrated — and framed, so it has
   // to wait for measurement like the opening view does.
   const pendingFocus = useCanvasStore((state) => state.pendingFocus);
@@ -1949,16 +1909,6 @@ function WorkflowCanvas({
     [nodes],
   );
 
-  // A run records only node ids; the timeline shows names. Derived and
-  // read-only, so it can never change a save or a run.
-  const timelineNodeLabels = useMemo(() => {
-    const labels: Record<string, string> = {};
-    for (const node of nodes) {
-      if (node.data.label) labels[node.id] = node.data.label;
-    }
-    return labels;
-  }, [nodes]);
-
   const rfInstanceRef = useRef<ReactFlowInstance<
     CanvasNode,
     CanvasEdge
@@ -2023,6 +1973,13 @@ function WorkflowCanvas({
     [nodeContextMenu, setNodes],
   );
 
+  // The toolbar and the command palette open the Runs tab and put focus in it;
+  // a jump opens it too but leaves focus for the run view's heading.
+  const openRunsPanel = useCallback(() => {
+    onOpenRunsPanel();
+    useCanvasStore.getState().requestRunsFocus();
+  }, [onOpenRunsPanel]);
+
   const commands = useMemo(
     () =>
       createCanvasCommandRegistry({
@@ -2039,7 +1996,7 @@ function WorkflowCanvas({
         autoLayout: handleAutoLayout,
         openJsonEditor: () => setShowJsonEditor(true),
         openImport: () => setShowImportToNodes(true),
-        openHistory: () => setShowHistory(true),
+        openRuns: openRunsPanel,
         openTutorials: () => {
           const { orgSlug, workspaceSlug } = resolveTutorialScope(
             location.pathname,
@@ -2073,6 +2030,7 @@ function WorkflowCanvas({
       isRunning,
       location.pathname,
       navigate,
+      openRunsPanel,
       redo,
       runWorkflow,
       saveWorkflow,
@@ -2274,7 +2232,7 @@ function WorkflowCanvas({
         onUngroup={ungroupSelected}
         canGroup={canvasTipContext.canGroup}
         canUngroup={canvasTipContext.canUngroup}
-        onHistory={() => setShowHistory(true)}
+        onRuns={openRunsPanel}
         onMoveToProject={() => setShowMoveToProject(true)}
         onVersionHistory={() => setShowVersionHistory(true)}
         onJsonEditor={() => {
@@ -2522,26 +2480,6 @@ function WorkflowCanvas({
         onClose={() => setShowLoadDialog(false)}
         onStart={(request) => void runWorkflowLoad(request)}
       />
-      {showHistory && (
-        <Suspense fallback={null}>
-          <HistoryModal
-            workflowId={workflowId ?? ""}
-            workspaceId={scope.workspaceId ?? ""}
-            onClose={() => {
-              setShowHistory(false);
-              setHistoryRunId(null);
-            }}
-            {...(historyRunId ? { highlightRunId: historyRunId } : {})}
-            onSelectRun={loadHistoricalRun}
-            onRerunFailed={(runId) => rerunFailed(runId)}
-            onShowTimeline={(runId) => {
-              setTimelineRunId(runId);
-              setShowHistory(false);
-            }}
-          />
-        </Suspense>
-      )}
-
       {showVersionHistory && scope.workspaceId && workflowId && (
         <Suspense fallback={null}>
           <VersionHistoryDialog
@@ -2549,18 +2487,6 @@ function WorkflowCanvas({
             workflowId={workflowId}
             onClose={() => setShowVersionHistory(false)}
             onRestore={restoreRevision}
-          />
-        </Suspense>
-      )}
-
-      {timelineRunId !== null && (
-        <Suspense fallback={null}>
-          <RunTimelinePanel
-            isOpen
-            onClose={() => setTimelineRunId(null)}
-            workspaceId={scope.workspaceId ?? null}
-            runId={timelineRunId}
-            nodeLabels={timelineNodeLabels}
           />
         </Suspense>
       )}

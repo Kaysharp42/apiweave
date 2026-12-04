@@ -6,13 +6,13 @@ import { CanvasToolbarOverflowMenu } from "./CanvasToolbarOverflowMenu";
 import { shortcutLabel } from "../../constants/keyboardShortcuts";
 import type { CanvasToolbarSecondaryActionsProps } from "../../types";
 
-/** Command palette, history, JSON and import, plus the menu they fold into and the camera lock. */
+/** Command palette, runs, JSON and import, plus the menu they fold into and the camera lock. */
 export function CanvasToolbarSecondaryActions({
   showLabels,
   showSecondaryInline,
-  showHistoryInline,
+  showRunsInline,
   onCommandPalette,
-  onHistory,
+  onRuns,
   onVersionHistory,
   onJsonEditor,
   onImport,
@@ -31,12 +31,12 @@ export function CanvasToolbarSecondaryActions({
           <Command className="w-4 h-4" />
         </IconButton>
       )}
-      {showHistoryInline && (
+      {showRunsInline && (
         <CanvasToolbarButton
           icon={ListChecks}
-          label="Run history"
-          onClick={onHistory}
-          tooltip="Run history"
+          label="Runs"
+          onClick={onRuns}
+          tooltip="Runs"
           showLabel={showLabels}
         />
       )}

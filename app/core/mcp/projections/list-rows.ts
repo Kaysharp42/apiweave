@@ -4,7 +4,7 @@ import type { JsonValue } from "@shared/types/JsonValue"
 
 /**
  * Agent-facing row shapes for the two list reads. The handlers keep returning
- * the full rows — the renderer's History panel and workflow list read them over
+ * the full rows — the renderer's Runs tab and workflow list read them over
  * the same IPC path — so the trimming happens here, per projection, after the
  * router has validated and redacted the full result. Not done in
  * `encodeMcpResult`: a `null` there can be meaningful (`collectionId: null`

@@ -24,7 +24,7 @@ import type { CanvasToolbarOverflowMenuProps } from "../../types";
 /** The toolbar's `⋯` menu: whatever the current density could not keep inline. */
 export function CanvasToolbarOverflowMenu({
   showStructureInline,
-  showHistoryInline,
+  showRunsInline,
   showSecondaryInline,
   canUndo,
   canRedo,
@@ -35,7 +35,7 @@ export function CanvasToolbarOverflowMenu({
   onGroup,
   onUngroup,
   onCommandPalette,
-  onHistory,
+  onRuns,
   onJsonEditor,
   onImport,
   onMoveToProject,
@@ -101,11 +101,11 @@ export function CanvasToolbarOverflowMenu({
               shortcut={shortcutLabel("openCommandPalette")}
               onSelect={onCommandPalette}
             />
-            {!showHistoryInline && (
+            {!showRunsInline && (
               <CanvasToolbarMenuItem
                 icon={ListChecks}
-                label="Run history"
-                onSelect={onHistory}
+                label="Runs"
+                onSelect={onRuns}
               />
             )}
             <CanvasToolbarMenuItem

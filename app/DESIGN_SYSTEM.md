@@ -327,6 +327,9 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | Component               | File                                  | Purpose                                                                                |
 | ----------------------- | ------------------------------------- | -------------------------------------------------------------------------------------- |
 | `CanvasToolbar`         | `organisms/CanvasToolbar.tsx`         | Floating horizontal toolbar for the workflow canvas. Uses `Button`/`IconButton` atoms. |
+| `RunsPanel`             | `RunsPanel.tsx`                       | The right panel's Runs tab: the run list, then a drill-in run view with **All runs** back. A row select asks the canvas to load that run; a live run owns the canvas, so a past run is shown with a notice instead. |
+| `RunHistoryList`        | `organisms/RunHistoryList.tsx`        | The Runs tab's list: count line, `ListRow`s with status, age, meta and actions, paging, and the loading/error/empty states. Its `@container` moves the status badge into the meta line under 480px. |
+| `RunTimeline`           | `organisms/RunTimeline.tsx`           | One run's run view: `FigureStrip`, secrets used, and the waterfall (two lines under a 480px container, the single-line layout above it) with the selected row's detail card. A row click frames its node on the canvas. |
 | `TabBar`                | `organisms/TabBar.tsx`                | Workspace tab strip with scroll overflow, context menu, close buttons.                 |
 | `KeyboardShortcutsHelp` | `organisms/KeyboardShortcutsHelp.tsx` | Modal displaying all keyboard shortcuts. Uses DaisyUI `kbd` elements.                  |
 | `AboutDialog`           | `organisms/AboutDialog.tsx`           | Modal shell around `AboutContent`; opened from the sidebar footer's version entry and the command palette. |

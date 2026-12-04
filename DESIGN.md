@@ -402,7 +402,8 @@ own names: slab 14, icon tile and control 6, chip 3, rail round.
 - **Tabs** (`PanelTabs`): a 10px well strip; the active tab is a key with
   ink text and an accent icon; roving tabindex, arrow keys and Home/End. The
   right panel's strip is `textOnly` — no icons, tighter padding — because it
-  has to fit three labels beside the collapse control from 280px.
+  has to fit **Variables · Functions · Runs** beside the collapse control from
+  280px.
 - **Badges**: flat 3px chips, 11px semibold with tabular figures, no border
   and no uppercase; a status badge washes in its hue at 10% and writes in that
   hue, which is held to 4.5:1 on its own wash in every theme.

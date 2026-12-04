@@ -47,7 +47,7 @@ test("overflow folds secondary actions, not the structure controls or environmen
   const slots = toolbarSlots("overflow");
 
   assert.equal(slots.showSecondaryInline, false);
-  assert.equal(slots.showHistoryInline, false);
+  assert.equal(slots.showRunsInline, false);
   assert.equal(slots.showStructureInline, true);
   assert.equal(slots.showEnvironmentLabel, true);
 });

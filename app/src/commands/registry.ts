@@ -80,11 +80,11 @@ export function createCanvasCommandRegistry(
     },
     {
       id: "workflow.history",
-      title: "Open run history",
+      title: "Show runs",
       group: "Workflow",
-      keywords: ["history", "runs", "previous"],
+      keywords: ["history", "runs", "previous", "timeline"],
       when: () => actions.isHydrated,
-      run: actions.openHistory,
+      run: actions.openRuns,
     },
     {
       id: "canvas.auto-layout",

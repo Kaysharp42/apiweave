@@ -520,7 +520,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Check resolution confidence",
           instruction:
-            "After a run, open the HTTP node's response panel and read the Secrets row, or the run timeline's Resolved secrets summary. Each badge reads NAME · environment, NAME · workspace, or NAME · missing.",
+            "After a run, open the HTTP node's response panel and read the Secrets row, or the run view's Resolved secrets summary. Each badge reads NAME · environment, NAME · workspace, or NAME · missing.",
           detail:
             "A green environment or workspace badge means it resolved; a red missing badge means no scope declared the key, so the placeholder was not substituted.",
         },

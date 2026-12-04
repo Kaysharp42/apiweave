@@ -4,9 +4,9 @@ import type { CanvasToolbarOverflowMenuProps } from "./CanvasToolbarOverflowMenu
 export interface CanvasToolbarSecondaryActionsProps {
   readonly showLabels: boolean;
   readonly showSecondaryInline: boolean;
-  readonly showHistoryInline: boolean;
+  readonly showRunsInline: boolean;
   readonly onCommandPalette: () => void;
-  readonly onHistory: () => void;
+  readonly onRuns: () => void;
   readonly onVersionHistory: () => void;
   readonly onJsonEditor: () => void;
   readonly onImport: () => void;

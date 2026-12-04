@@ -32,7 +32,7 @@ import { MCP_GUIDES } from "./guide"
  *    the real one. Accepting a changed snapshot is the user's call: Accept
  *    snapshot in the run inspector, or the CLI's `--update-snapshots`.
  *  - `runs.delete`, `runs.clearHistory` — irreversible deletion of run
- *    history; the user's call from the History panel, never an agent's.
+ *    history; the user's call from the Runs tab, never an agent's.
  *  - `runs.getArtifact` — a screenshot as a base64 string in JSON text. An
  *    agent gets a browser step's screenshot from `runs_getNodeResult`
  *    (`screenshot: true`) as MCP image content, and `browser_inspect` the

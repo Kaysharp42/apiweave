@@ -346,7 +346,8 @@ interface UseWorkflowPollingResult {
     runId: string | null;
     failedNodes: FailedNodeOption[];
   }>;
-  loadHistoricalRun: (run: { runId: string }) => Promise<void>;
+  /** Load a recorded run onto the canvas; false when it could not be read or a live run took the canvas first. */
+  loadHistoricalRun: (run: { runId: string }) => Promise<boolean>;
 }
 
 /**
@@ -1059,10 +1060,14 @@ export default function useWorkflowPolling({
   );
 
   const loadHistoricalRun = useCallback(
-    async (run: { runId: string }) => {
-      if (!workspaceId || !workflowId) return;
+    async (run: { runId: string }): Promise<boolean> => {
+      if (!workspaceId || !workflowId) return false;
       try {
         const fullRun = await apiweave.runs.get(workspaceId, run.runId);
+        // A live run attached while the record was in flight (a jump into a
+        // workflow whose run this canvas adopts on mount): painting the record
+        // now would mix it into the run being narrated. The live run wins.
+        if (unsubscribeRef.current !== null) return false;
         const resolvedSecrets = fullRun.resolvedSecrets;
         const statuses: NodeStatuses = {};
         applyRunNodeStatuses(statuses, fullRun.nodeStatuses);
@@ -1076,8 +1081,9 @@ export default function useWorkflowPolling({
         currentRunIdRef.current = fullRun.runId;
         setCurrentIteration(fullRun.iteration ?? null);
         currentIterationRef.current = fullRun.iteration ?? null;
+        return true;
       } catch {
-        // ignore
+        return false;
       }
     },
     [workspaceId, workflowId, setNodes, choreography],

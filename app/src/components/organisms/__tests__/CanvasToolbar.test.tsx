@@ -27,7 +27,7 @@ function renderToolbar(props: Partial<CanvasToolbarProps> = {}) {
       onUngroup={vi.fn()}
       canGroup={false}
       canUngroup={false}
-      onHistory={vi.fn()}
+      onRuns={vi.fn()}
       onMoveToProject={vi.fn()}
       onVersionHistory={vi.fn()}
       onJsonEditor={vi.fn()}
@@ -148,17 +148,17 @@ describe("CanvasToolbar", () => {
     expect(onVersionHistory).toHaveBeenCalled();
   });
 
-  it("separates the toolbar into save, history, structure and action groups", () => {
+  it("separates the toolbar into save, runs, structure and action groups", () => {
     renderToolbar();
 
     expect(screen.getAllByTestId("toolbar-divider")).toHaveLength(5);
   });
 
-  it("names run history and version history as different things", () => {
+  it("names runs and version history as different things", () => {
     renderToolbar();
 
     expect(
-      screen.getByRole("button", { name: "Run history" }),
+      screen.getByRole("button", { name: "Runs" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Version history" }),

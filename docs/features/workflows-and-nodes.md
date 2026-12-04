@@ -516,7 +516,7 @@ operators.
 
 How the call behaves:
 
-- **Each call is its own run of the target**, listed in the target's History. The calling node's result carries a summary: the target, its status, the child run, how many nodes it had, how many failed, and which output variables were mapped back. Open the node to see it.
+- **Each call is its own run of the target**, listed in the target's Runs tab. The calling node's result carries a summary: the target, its status, the child run, how many nodes it had, how many failed, and which output variables were mapped back. Open the node to see it, and **Open this run in the target workflow** lands on that run.
 - **The sub-workflow shares the run's environment and secrets.** It resolves `{{env.*}}` and `{{secrets.*}}` on its own, so those need no mapping. Only workflow variables (`{{variables.*}}`) have to be passed, because each execution keeps its own variable map: the sub-workflow sees its own variables plus the mapped inputs, nothing else of the caller's.
 - **An input that does not resolve fails the call.** A placeholder in an input mapping that is not set in the caller fails the calling node with `inputMapping.<name>: {{…}} is not set in the caller`, instead of handing the sub-workflow the placeholder as text.
 - **Secrets cannot be passed through an input mapping.** A `{{secrets.NAME}}` on the right-hand side fails the node rather than copying a secret value into a plain child variable. Let the sub-workflow read the secret directly.
@@ -528,7 +528,7 @@ How the call behaves:
 - **Output mapping becomes arrays.** Each mapped caller variable holds one entry per item, in item order whatever the concurrency; an iteration that did not run or did not produce the variable leaves `null`.
 - **Pass and fail.** The node passes only if every iteration passes. With **stop on failure** on, no new iteration starts after the first failure; with it off every item runs and the node fails reporting how many iterations failed (use **Continue on failure** to carry on past it).
 - **At most 1000 items run**; further items are ignored. Nesting still stops at 8 levels.
-- **Each iteration is its own run** of the target, so its History has one entry per item. The node lists the iterations, each with a link to its run.
+- **Each iteration is its own run** of the target, so its Runs tab has one entry per item. The node lists the iterations, each with a link to its run.
 - **Cancel.** Cancelling stops starting iterations, cancels the ones in flight, and shows the node as skipped.
 
 A login flow reused by a checkout flow:
@@ -558,7 +558,7 @@ The top toolbar exposes the actions that operate on the whole workflow.
 | Action | What it does |
 | --- | --- |
 | **Save** | Flushes the workflow to disk immediately, bypassing the 700ms auto-save debounce (`Ctrl+S`). |
-| **History** | Opens run history for the workflow, with per-run timeline and detail views. |
+| **Runs** | Opens the Runs tab beside the canvas: the workflow's runs, each with a run view. Selecting a run loads it onto the canvas. |
 | **Version history** | Lists earlier versions of the workflow and restores one. See [Version history](#version-history). |
 | **Run** | Executes the full workflow from the Start node. Picks the environment selected in the toolbar. Click **Cancel** while a run is in flight to stop it: the run is recorded as `cancelled`, the node it interrupted (a request, a delay, a merge still waiting) shows as skipped, and nothing after it runs. |
 | **JSON editor** | Opens the workflow's `nodes`, `edges`, and `variables` in a raw JSON view for targeted edits. **Apply** (`Ctrl+S`) applies and saves them. Closing with unapplied changes (Escape, a click outside, or the close button) asks **Apply**, **Discard** or **Keep editing**; invalid JSON stays open with the error shown. |
@@ -575,7 +575,7 @@ Every save is checked against the revision the canvas loaded. If the workflow ch
 
 The node editor holds its edits until they are applied to the node. **Save**, the close button, Escape, a click outside the editor, and **Previous**/**Next** all apply them; only **Cancel** discards them. `Ctrl+S` inside the editor, including in its text fields, applies the edits and saves the workflow, leaving the editor open.
 
-To rerun only part of a workflow after fixing a step, use **Run from here** on a step (its **⋯** button or a right-click open the same menu) or **Rerun failed branches** from the arrow beside **Run** or a failed run in History. The steps upstream are not sent again: their results and variables from an earlier run are reused. See [Rerun from a node, or rerun failed branches](visualization-and-debugging.md#6-rerun-from-a-node-or-rerun-failed-branches).
+To rerun only part of a workflow after fixing a step, use **Run from here** on a step (its **⋯** button or a right-click open the same menu) or **Rerun failed branches** from the arrow beside **Run** or a failed run in the Runs tab. The steps upstream are not sent again: their results and variables from an earlier run are reused. See [Rerun from a node, or rerun failed branches](visualization-and-debugging.md#6-rerun-from-a-node-or-rerun-failed-branches).
 
 Failure handling is per node. By default a failed node stops the run along its path; other parallel branches still finish, and the run is marked failed. Turn on a node's **Continue on failure** (in its Settings tab) to let the run carry on past that node; the run is still marked failed.
 

@@ -380,6 +380,8 @@ test.describe("Runs tab", () => {
     await openCanvas(page);
     await openRunsTab(page);
 
+    await scan(page, "Runs tab, list view");
+
     const node = page.locator('.react-flow__node[data-id="assert-token"]');
     await expect(node).not.toContainText("1 failed");
 
@@ -396,7 +398,11 @@ test.describe("Runs tab", () => {
     await expect(page.getByRole("button", { name: "All runs" })).toBeVisible();
     const runs = page.getByRole("region", { name: "Runs" });
     await expect(runs.getByRole("heading", { level: 2 })).toBeVisible();
-    await expect(runs.getByText("Failed", { exact: true }).last()).toBeVisible();
+    const failedFigure = runs
+      .locator("p")
+      .filter({ hasText: /^Failed$/ })
+      .locator("..");
+    await expect(failedFigure).toContainText("1");
     await expect(runs.getByText("Waterfall")).toBeVisible();
 
     await scan(page, "Runs tab, run view");
@@ -496,5 +502,88 @@ test.describe("Runs tab", () => {
     ]);
 
     await expect(liveRow).toContainText("Failed", { timeout: 15_000 });
+  });
+
+  test("the run view follows a live run and settles when it ends", async ({
+    page,
+  }) => {
+    await installRunsIpc(page);
+    await openCanvas(page);
+    await openRunsTab(page);
+
+    await page.getByRole("list", { name: "Run history" })
+      .getByRole("listitem")
+      .first()
+      .getByRole("button")
+      .first()
+      .click();
+    await expect(page.getByRole("button", { name: "All runs" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+
+    const runs = page.getByRole("region", { name: "Runs" });
+    await expect(runs.getByText("Running", { exact: true }).last()).toBeVisible({
+      timeout: 15_000,
+    });
+    // The header and the figures agree on one dash while there is no duration.
+    await expect(runs.getByText("—", { exact: true })).toHaveCount(1);
+    await expect(runs.getByText("--", { exact: true })).toHaveCount(0);
+
+    await emitRun(page, [
+      { kind: "node.status", nodeId: "login", status: "passed" },
+      { kind: "node.status", nodeId: "assert-token", status: "failed" },
+      { kind: "run.finished", runId: LIVE_RUN_ID, status: "failed" },
+    ]);
+
+    await expect(runs.getByText("Failed", { exact: true }).last()).toBeVisible({
+      timeout: 15_000,
+    });
+  });
+
+  test("a run read during a live run offers to load it after the run ends", async ({
+    page,
+  }) => {
+    await installRunsIpc(page);
+    await openCanvas(page);
+    await openRunsTab(page);
+
+    await page.getByRole("button", { name: "Run", exact: true }).click();
+    const list = page.getByRole("list", { name: "Run history" });
+    await expect(list.getByRole("listitem").first()).toContainText("Running", {
+      timeout: 15_000,
+    });
+
+    // Read the recorded run while the live one owns the canvas.
+    await list.getByRole("listitem").nth(1).getByRole("button").first().click();
+    await expect(
+      page.getByText(
+        "The canvas is showing the live run. This run is shown here only.",
+      ),
+    ).toBeVisible();
+
+    await emitRun(page, [
+      { kind: "node.status", nodeId: "login", status: "passed" },
+      { kind: "node.status", nodeId: "assert-token", status: "failed" },
+      { kind: "run.finished", runId: LIVE_RUN_ID, status: "failed" },
+    ]);
+
+    await expect(
+      page.getByText(
+        "The canvas shows the latest run. Select this run again to load it.",
+      ),
+    ).toBeVisible({ timeout: 15_000 });
+
+    // A second select loads it onto the canvas.
+    await page.getByRole("button", { name: "All runs" }).click();
+    await list.getByRole("listitem").nth(1).getByRole("button").first().click();
+    await expect(
+      page.getByText(
+        "The canvas shows the latest run. Select this run again to load it.",
+      ),
+    ).toHaveCount(0);
+    const node = page.locator('.react-flow__node[data-id="assert-token"]');
+    await expect(
+      node.locator(".rounded-node-chip").filter({ hasText: "1 failed" }),
+    ).toBeVisible({ timeout: 15_000 });
   });
 });

@@ -6,6 +6,8 @@ export interface ListRowProps {
   readonly meta?: ReactNode;
   /** Icon, status glyph, avatar or index number. */
   readonly leading?: ReactNode;
+  /** Hides the leading slot at a narrow container width, when the row moves it into the meta line. */
+  readonly leadingClassName?: string;
   /** Inline after the title. */
   readonly badges?: ReactNode;
   /** Always-visible value: duration, StatusBadge, count. */

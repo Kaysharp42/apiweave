@@ -257,6 +257,44 @@ describe("RunsPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("releases a jump request while a live run keeps the canvas", async () => {
+    useRunStatusStore.getState().begin("wf-1", "run-live");
+    useCanvasStore.setState({
+      pendingRun: { workflowId: "wf-1", runId: "run-1" },
+    });
+    render(<RunsPanel />);
+
+    expect(await screen.findByRole("button", { name: "All runs" })).toBeVisible();
+    expect(useCanvasStore.getState().pendingRun).toBeNull();
+  });
+
+  it("offers to load the run again after a live run ends", async () => {
+    useCanvasStore.getState().setShownRun("wf-1", "run-live");
+    useRunStatusStore.getState().begin("wf-1", "run-live");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+
+    await userEvent.click(rowButtons()[0]!);
+    expect(
+      await screen.findByText(
+        "The canvas is showing the live run. This run is shown here only.",
+      ),
+    ).toBeInTheDocument();
+
+    act(() => useRunStatusStore.getState().finish("wf-1", "run-live", "failed"));
+
+    expect(
+      await screen.findByText(
+        "The canvas shows the latest run. Select this run again to load it.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        "The canvas is showing the live run. This run is shown here only.",
+      ),
+    ).toBeNull();
+  });
+
   it("shows a list error as a notice, never as an empty history", async () => {
     vi.mocked(apiweave.runs.history).mockRejectedValueOnce(new Error("boom"));
     render(<RunsPanel />);
