@@ -56,7 +56,6 @@ export type { KeyValueEditorProps } from "./KeyValueEditorProps";
 export type { KeyValuePair } from "@shared/types/KeyValuePair";
 export type { WorkspaceEmptyStateProps } from "./WorkspaceEmptyStateProps";
 export type { RecentWorkflow } from "./RecentWorkflow";
-export type { SlidePanelProps } from "./SlidePanelProps";
 export type { ResponseInspectorProps } from "./ResponseInspectorProps";
 export type { SaveVariablePopoverProps } from "./SaveVariablePopoverProps";
 export type { BeautifyButtonProps } from "./BeautifyButtonProps";

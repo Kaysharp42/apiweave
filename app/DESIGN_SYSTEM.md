@@ -320,7 +320,6 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `BeautifyButton`      | `molecules/BeautifyButton.tsx`      | Format-JSON icon button (`value`, `onChange`). `size` defaults to `sm` (30px) for chrome; a node passes `xs`.                |
 | `KeyValueEditor`      | `molecules/KeyValueEditor.tsx`      | Key-value pair editor for headers, query params, etc.                                                                       |
 | `StatusBadge`         | `molecules/StatusBadge.tsx`         | Unified status chip for runs, nodes, etc. Plain text, not a live region: the status bar holds the app's only one. Its label clears 4.5:1 on its own 10% wash in every theme. |
-| `SlidePanel`          | `molecules/SlidePanel.tsx`          | Slide-in panel for side content.                                                                                            |
 
 ### Organisms
 
@@ -466,7 +465,6 @@ app/
 │       │   ├── SearchInput.tsx    — Search input
 │       │   ├── KeyValueEditor.tsx — Key-value editor
 │       │   ├── StatusBadge.tsx    — Status indicator
-│       │   ├── SlidePanel.tsx     — Slide-in panel
 │       │   └── index.ts           — Barrel exports
 │       ├── organisms/
 │       │   ├── CanvasToolbar.tsx        — Canvas floating toolbar

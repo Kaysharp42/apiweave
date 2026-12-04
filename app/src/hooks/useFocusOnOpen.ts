@@ -12,7 +12,7 @@ import { useEffect, type RefObject } from "react";
  * the dialog's own target on every opening.
  *
  * `fallback` is the panel itself, used when a dialog has no explicit
- * `initialFocus` (the About modal, `SlidePanel`). It takes focus only when
+ * `initialFocus` (the About modal). It takes focus only when
  * nothing inside it already has it, so a field that focused itself with
  * `autoFocus` keeps it. The panel carries `tabIndex={-1}` so it can take focus
  * without joining the tab order.

@@ -18,7 +18,6 @@ import { PanelTabs } from "./PanelTabs";
 import { PanelTipsButton, PanelTipsSheet } from "./PanelTips";
 import { PromptDialog } from "./PromptDialog";
 import { SearchInput } from "./SearchInput";
-import { SlidePanel } from "./SlidePanel";
 import { StatusBadge } from "./StatusBadge";
 import { WorkspaceEmptyState } from "./WorkspaceEmptyState";
 import { SettingRow } from "./SettingRow";
@@ -453,40 +452,6 @@ describe("PromptDialog", () => {
       />,
     );
     await user.click(screen.getByRole("button", { name: "Back" }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("SlidePanel", () => {
-  it("renders nothing when open=false", () => {
-    render(
-      <SlidePanel open={false} onClose={() => {}} title="P">
-        body
-      </SlidePanel>,
-    );
-    expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("renders the title and body when open", () => {
-    render(
-      <SlidePanel open onClose={() => {}} title="Settings">
-        body content
-      </SlidePanel>,
-    );
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText("Settings")).toBeInTheDocument();
-    expect(within(dialog).getByText("body content")).toBeInTheDocument();
-  });
-
-  it("invokes onClose when the close button is clicked", async () => {
-    const onClose = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <SlidePanel open onClose={onClose} title="Settings">
-        body
-      </SlidePanel>,
-    );
-    await user.click(screen.getByRole("button", { name: "Close panel" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

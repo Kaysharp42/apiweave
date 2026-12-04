@@ -21,7 +21,6 @@ export { ResponseInspector } from "./ResponseInspector";
 export { RunFollowPill } from "./RunFollowPill";
 export { SaveVariablePopover } from "./SaveVariablePopover";
 export { SearchInput } from "./SearchInput";
-export { SlidePanel } from "./SlidePanel";
 export {
   TemplateInput,
   TemplateTextArea,
