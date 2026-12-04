@@ -807,8 +807,15 @@ function WorkflowCanvas({
     if (!workflowId || pendingRerunFailed?.workflowId !== workflowId) return;
     // The rerun saves first; before hydration that would save the empty graph.
     if (!isHydrated) return;
+    const { runId, openRerun } = pendingRerunFailed;
     useCanvasStore.getState().clearPendingRerunFailed();
-    rerunFailed(pendingRerunFailed.runId);
+    // The run view's own button opens the rerun it starts, by id, so no other
+    // run can be mistaken for it; a refused rerun opens nothing.
+    void rerunFailed(runId).then((rerunId) => {
+      if (openRerun && rerunId !== null) {
+        useCanvasStore.getState().openWorkflowRun(workflowId, rerunId);
+      }
+    });
   }, [isHydrated, pendingRerunFailed, rerunFailed, workflowId]);
 
   const handleWorkflowDetached = useCallback(() => {
@@ -2252,7 +2259,7 @@ function WorkflowCanvas({
         onRunWithData={(file) => void runWorkflowWithData(file)}
         onLoad={() => setShowLoadDialog(true)}
         onCancel={cancelRun}
-        onRerunFailed={() => rerunFailed()}
+        onRerunFailed={() => void rerunFailed()}
         onRunFromFailedNode={(nodeId) =>
           runFromNode(nodeId, resumeSourceRunId ?? undefined)
         }

@@ -40,8 +40,9 @@ const LIVE_STATUSES: ReadonlySet<string> = new Set(["pending", "running"]);
  * request the Call workflow and project-page jumps use — so the tab and the
  * canvas agree on what is shown. While the view is on the live run it keeps
  * following it (and each data-driven iteration); any other open run stays put.
- * The list view never changes itself. A node row frames its node on the
- * canvas.
+ * The one exception is a rerun started from this view's own button: it follows
+ * that new run as it starts. The list view never changes itself. A node row
+ * frames its node on the canvas.
  *
  * It is chrome, not canvas: one scroll region, the shared `ListRow`, status map
  * and `RunTimeline`, and no accent wash (One Voice).
@@ -223,10 +224,15 @@ export default function RunsPanel() {
     (row?.closest("button") ?? rootRef.current)?.focus();
   }, [viewRunId, history.runs]);
 
+  // A list row's rerun leaves the list as it is, like every run started
+  // outside the run view. The run view's own rerun opens the run it starts:
+  // the canvas hands its id back through `openWorkflowRun`.
   const handleRerunFailed = useCallback(
-    (runId: string) => {
+    (runId: string, openRerun = false) => {
       if (workflowId) {
-        useCanvasStore.getState().requestRerunFailed(workflowId, runId);
+        useCanvasStore
+          .getState()
+          .requestRerunFailed(workflowId, runId, openRerun);
       }
     },
     [workflowId],
@@ -352,7 +358,7 @@ export default function RunsPanel() {
             <div className="flex shrink-0 items-center gap-1">
               {status === "failed" && failedCount > 0 && (
                 <IconButton
-                  onClick={() => handleRerunFailed(viewRunId)}
+                  onClick={() => handleRerunFailed(viewRunId, true)}
                   variant="ghost"
                   size="xs"
                   tooltip="Rerun failed branches"

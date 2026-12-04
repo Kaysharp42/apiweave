@@ -337,8 +337,8 @@ interface UseWorkflowPollingResult {
   cancelRun: () => Promise<void>;
   /** Run from `nodeId` on, reusing `fromRunId`'s results upstream (default: the latest run). */
   runFromNode: (nodeId: string, fromRunId?: string) => void;
-  /** Rerun the steps `fromRunId` failed, and what follows them (default: the latest failed run). */
-  rerunFailed: (fromRunId?: string) => void;
+  /** Rerun the steps `fromRunId` failed, and what follows them (default: the latest failed run). Resolves the new run's id, or null when the rerun was refused. */
+  rerunFailed: (fromRunId?: string) => Promise<string | null>;
   resumeOptions: FailedNodeOption[];
   resumeSourceRunId: string | null;
   isResumeLoading: boolean;
@@ -710,8 +710,8 @@ export default function useWorkflowPolling({
   );
 
   const executeWorkflow = useCallback(
-    async (runOptions: RunOptions = {}) => {
-      if (!workspaceId || !workflowId) return;
+    async (runOptions: RunOptions = {}): Promise<string | null> => {
+      if (!workspaceId || !workflowId) return null;
 
       // One validator: the same `analyzeWorkflowGraph` that powers
       // `workflow_diagnose`, `assertion_validate` and `assertion_apply`. The
@@ -819,10 +819,10 @@ export default function useWorkflowPolling({
           );
         }, 6000);
 
-        return;
+        return null;
       }
 
-      if (isStartingRef.current) return;
+      if (isStartingRef.current) return null;
       isStartingRef.current = true;
 
       try {
@@ -849,7 +849,7 @@ export default function useWorkflowPolling({
         });
         if (inputs.missing.length > 0) {
           useMissingRunInputsStore.getState().show(workflowRefusal(inputs), null);
-          return;
+          return null;
         }
 
         clearCanvasForRun(runOptions.resume !== undefined);
@@ -874,19 +874,21 @@ export default function useWorkflowPolling({
         if (runOptions.load && run.iteration) {
           announceLoadResult(workspaceId, run.iteration.groupId);
         }
+        return run.runId;
       } catch (error) {
         // A value removed between the check and the run: the refusal carries
         // the same check, so it opens the same dialog.
         const refused = refusedRunInputs(error);
         if (refused !== null) {
           useMissingRunInputsStore.getState().show(refused, null);
-          return;
+          return null;
         }
         const detail =
           error instanceof IpcError
             ? error.message
             : "Failed to trigger workflow run";
         toast.error(detail);
+        return null;
       } finally {
         isStartingRef.current = false;
       }
@@ -1061,13 +1063,13 @@ export default function useWorkflowPolling({
   );
 
   const rerunFailed = useCallback(
-    (fromRunId?: string) => {
+    (fromRunId?: string): Promise<string | null> => {
       const source = fromRunId ?? latestFailedRunRef.current?.runId;
       if (!source) {
         toast.error("No failed run to rerun");
-        return;
+        return Promise.resolve(null);
       }
-      void executeWorkflow({ resume: { fromRunId: source } });
+      return executeWorkflow({ resume: { fromRunId: source } });
     },
     [executeWorkflow],
   );

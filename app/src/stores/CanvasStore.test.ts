@@ -80,7 +80,10 @@ describe("CanvasStore runs", () => {
     expect(useCanvasStore.getState().pendingRerunFailed).toEqual({
       workflowId: "wf-1",
       runId: "run-1",
+      openRerun: false,
     });
+    useCanvasStore.getState().requestRerunFailed("wf-1", "run-1", true);
+    expect(useCanvasStore.getState().pendingRerunFailed?.openRerun).toBe(true);
     useCanvasStore.getState().clearPendingRerunFailed();
     expect(useCanvasStore.getState().pendingRerunFailed).toBeNull();
 

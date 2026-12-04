@@ -540,8 +540,11 @@ what the tab shows as current.
   run**: a data-driven run's next iteration, or a run the canvas is narrating
   as it advances, keeps the view in step. A live run that starts while a past
   run is open does not take the view over — that past run stays, with the
-  Q3-A notice — and any other open run stays put. The list view never switches
-  on its own.
+  Q3-A notice — and any other open run stays put. The one exception is a rerun
+  started from this view's own "Rerun failed branches" button: the canvas
+  opens that new run, by id, once it has started, and the view follows it to
+  its finish. The
+  list view never switches on its own.
 
 **Live updates.**
 
@@ -1170,6 +1173,17 @@ The table keeps the options as asked.
 
 ### Follow-up decisions (2026-12-04, final polish)
 
+- **A rerun started from the run view's own button switches the view to it.**
+  "Rerun failed branches" in the run view makes the view follow the run it
+  starts, including to its finish, exactly as it follows a live run it is
+  already showing. The button's rerun request carries `openRerun`; once the
+  canvas has started the rerun it hands the new run's id back through
+  `openWorkflowRun`, the same jump a row select uses. Matching by id means no
+  other run (an agent's, another window's) can be taken for the rerun, and a
+  refused rerun (input check, save, invalid graph, `runs.create` error) opens
+  nothing, so the view stays on the failed run. A run started anywhere else
+  (the toolbar, a list row's Rerun, agents, a data-driven iteration) keeps the
+  rule above.
 - **The run view stays put when a live run starts.** It follows `shownRuns`
   only while it is already showing the live run (so a data-driven run's next
   iteration keeps following). A new live run does not take over a past run's

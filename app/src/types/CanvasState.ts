@@ -19,8 +19,16 @@ export interface CanvasState {
    * releases it after opening the run view.
    */
   pendingRun: { workflowId: string; runId: string } | null;
-  /** A Runs-tab row asking this workflow's canvas to rerun a failed run's branches. */
-  pendingRerunFailed: { workflowId: string; runId: string } | null;
+  /**
+   * The Runs tab asking this workflow's canvas to rerun a failed run's
+   * branches. With `openRerun` (the run view's own button) the canvas opens
+   * the new run in the Runs tab through `openWorkflowRun` once it starts.
+   */
+  pendingRerunFailed: {
+    workflowId: string;
+    runId: string;
+    openRerun: boolean;
+  } | null;
   /** The run each workflow's canvas is currently showing, by workflow id. */
   shownRuns: Readonly<Record<string, string>>;
   /**
@@ -50,7 +58,11 @@ export interface CanvasState {
   hydrateClipboard: () => void;
   openWorkflowRun: (workflowId: string, runId: string) => void;
   clearPendingRun: () => void;
-  requestRerunFailed: (workflowId: string, runId: string) => void;
+  requestRerunFailed: (
+    workflowId: string,
+    runId: string,
+    openRerun?: boolean,
+  ) => void;
   clearPendingRerunFailed: () => void;
   setShownRun: (workflowId: string, runId: string | null) => void;
   requestRunsFocus: () => void;

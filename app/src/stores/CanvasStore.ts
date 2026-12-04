@@ -125,8 +125,8 @@ const useCanvasStore = create<CanvasState>()((set) => ({
 
   clearPendingRun: () => set({ pendingRun: null }),
 
-  requestRerunFailed: (workflowId: string, runId: string) =>
-    set({ pendingRerunFailed: { workflowId, runId } }),
+  requestRerunFailed: (workflowId: string, runId: string, openRerun = false) =>
+    set({ pendingRerunFailed: { workflowId, runId, openRerun } }),
 
   clearPendingRerunFailed: () => set({ pendingRerunFailed: null }),
 

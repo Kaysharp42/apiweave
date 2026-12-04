@@ -129,6 +129,7 @@ describe("RunsPanel", () => {
     vi.mocked(apiweave.runs.clearHistory).mockReset();
     vi.mocked(apiweave.runs.report).mockReset();
     vi.mocked(onRunProgress).mockClear();
+    vi.mocked(onRunProgress).mockImplementation(() => () => {});
     useCanvasStore.setState({
       pendingRun: null,
       pendingRerunFailed: null,
@@ -523,9 +524,106 @@ describe("RunsPanel", () => {
       }),
     );
 
+    // A list row's rerun does not ask for the new run to be opened.
     expect(useCanvasStore.getState().pendingRerunFailed).toEqual({
       workflowId: "wf-1",
       runId: "run-2",
+      openRerun: false,
     });
+  });
+
+  it("asks the canvas to open the rerun the run view's own button starts", async () => {
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[1]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Rerun the failed branches of run run-2",
+      }),
+    );
+
+    expect(useCanvasStore.getState().pendingRerunFailed).toEqual({
+      workflowId: "wf-1",
+      runId: "run-2",
+      openRerun: true,
+    });
+  });
+
+  it("switches to the rerun the canvas opens and follows it to its finish", async () => {
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) =>
+        record(runId, runId === "rerun-1" ? "running" : "failed") as never,
+    );
+    let progress: ((event: { kind: string }) => void) | null = null;
+    vi.mocked(onRunProgress).mockImplementation((_runId, callback) => {
+      progress = callback as unknown as typeof progress;
+      return () => {};
+    });
+
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[1]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    // What the canvas does once the rerun starts: it attaches to the run, then
+    // hands its id back. `shownRuns` catches up a render later.
+    act(() => {
+      useCanvasStore.getState().clearPendingRerunFailed();
+      useRunStatusStore.getState().begin("wf-1", "rerun-1");
+      useCanvasStore.getState().openWorkflowRun("wf-1", "rerun-1");
+    });
+    act(() => useCanvasStore.getState().setShownRun("wf-1", "rerun-1"));
+
+    await waitFor(() =>
+      expect(apiweave.runs.get).toHaveBeenCalledWith("ws-1", "rerun-1"),
+    );
+    expect(useCanvasStore.getState().pendingRun).toBeNull();
+    expect(
+      screen.queryByText(
+        "The canvas is showing the live run. This run is shown here only.",
+      ),
+    ).toBeNull();
+
+    // The rerun ends; the view settles on it, as a followed live run does.
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) => record(runId, "failed") as never,
+    );
+    act(() => {
+      useRunStatusStore.getState().finish("wf-1", "rerun-1", "failed");
+      progress?.({ kind: "run.finished" });
+    });
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Rerun the failed branches of run rerun-1",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("stays on the failed run when the rerun is refused and another run starts", async () => {
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[1]!);
+    await screen.findByRole("button", { name: "All runs" });
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Rerun the failed branches of run run-2",
+      }),
+    );
+
+    // The canvas refuses the rerun: it consumes the request and opens nothing.
+    // A run started elsewhere afterwards must not take the view.
+    act(() => {
+      useCanvasStore.getState().clearPendingRerunFailed();
+      useRunStatusStore.getState().begin("wf-1", "run-other");
+      useCanvasStore.getState().setShownRun("wf-1", "run-other");
+    });
+
+    expect(apiweave.runs.get).not.toHaveBeenCalledWith("ws-1", "run-other");
+    expect(
+      screen.getByRole("button", { name: "More actions for run run-2" }),
+    ).toBeInTheDocument();
   });
 });

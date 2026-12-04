@@ -654,4 +654,53 @@ test.describe("Runs tab", () => {
       node.locator(".rounded-node-chip").filter({ hasText: "1 failed" }),
     ).toBeVisible({ timeout: 15_000 });
   });
+
+  test("a rerun from the run view switches the view to the new run", async ({
+    page,
+  }) => {
+    await installRunsIpc(page);
+    await openCanvas(page);
+    await openRunsTab(page);
+
+    const list = page.getByRole("list", { name: "Run history" });
+    await list.getByRole("listitem").first().getByRole("button").first().click();
+    await expect(page.getByRole("button", { name: "All runs" })).toBeVisible();
+
+    await page
+      .getByRole("button", {
+        name: "Rerun the failed branches of run run-panel-finished",
+      })
+      .click();
+
+    // The view moves to the live rerun as it starts: a run with no results
+    // yet shows the waiting line, not the failed run's waterfall.
+    const runs = page.getByRole("region", { name: "Runs" });
+    await expect(
+      runs.getByText("Waiting for the first node to finish…"),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(
+      runs.getByText("Running", { exact: true }).last(),
+    ).toBeVisible();
+    await expect(runs.getByText("Waterfall")).toHaveCount(0);
+    await expect(
+      runs.getByText(
+        "The canvas is showing the live run. This run is shown here only.",
+      ),
+    ).toHaveCount(0);
+
+    // It stays on the rerun through to its finish.
+    await emitRun(page, [
+      { kind: "node.status", nodeId: "login", status: "passed" },
+      { kind: "node.status", nodeId: "assert-token", status: "failed" },
+      { kind: "run.finished", runId: LIVE_RUN_ID, status: "failed" },
+    ]);
+    await expect(runs.getByText("Failed", { exact: true }).last()).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(
+      runs.getByRole("button", {
+        name: `Rerun the failed branches of run ${LIVE_RUN_ID}`,
+      }),
+    ).toBeVisible();
+  });
 });
