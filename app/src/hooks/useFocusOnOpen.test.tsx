@@ -14,6 +14,17 @@ function Harness({ open }: { open: boolean }) {
   );
 }
 
+function FallbackHarness({ open }: { open: boolean }) {
+  const fallback = useRef<HTMLDivElement>(null);
+  useFocusOnOpen(open, undefined, fallback);
+  return (
+    <>
+      <button type="button">elsewhere</button>
+      <div ref={fallback} tabIndex={-1} data-testid="panel" />
+    </>
+  );
+}
+
 describe("useFocusOnOpen", () => {
   beforeEach(() =>
     vi.useFakeTimers({
@@ -51,6 +62,15 @@ describe("useFocusOnOpen", () => {
     view.rerender(<Harness open />);
     act(() => vi.advanceTimersToNextFrame());
     expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("focuses the fallback when a dialog has no explicit target", () => {
+    const view = render(<FallbackHarness open={false} />);
+    const panel = view.getByTestId("panel");
+
+    view.rerender(<FallbackHarness open />);
+    act(() => vi.advanceTimersToNextFrame());
+    expect(document.activeElement).toBe(panel);
   });
 
   it("cancels the pending focus when it closes within the frame", () => {

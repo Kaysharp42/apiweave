@@ -36,6 +36,9 @@ export function Modal({
   };
 
   const panelSize = sizeClasses[size] ?? sizeClasses.md;
+  // The dialog with no `initialFocus` still needs somewhere to land after a
+  // reopen mid-close; its own panel takes focus.
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   /**
    * The element focused when this dialog opened. Captured during the render
@@ -62,7 +65,7 @@ export function Modal({
    * Focusing it ourselves, once per open, keeps the first focus and leaves the
    * later top-layer change to the restore below.
    */
-  useFocusOnOpen(isOpen, initialFocus);
+  useFocusOnOpen(isOpen, initialFocus, panelRef);
 
   useEffect(() => {
     if (isOpen) return;
@@ -86,9 +89,13 @@ export function Modal({
 
         <div className="fixed inset-0 flex items-center justify-center p-4">
           <Dialog.Panel
+            ref={panelRef}
+            tabIndex={-1}
             transition
             className={[
-              "w-full rounded-(--aw-radius-xl) bg-surface-float shadow-float",
+              // Focused by code only (see `useFocusOnOpen`); a container, not
+              // a control, so it draws no ring.
+              "w-full rounded-(--aw-radius-xl) bg-surface-float shadow-float focus:outline-none",
               "transition duration-chrome-normal ease-chrome motion-reduce:transition-none",
               "data-closed:scale-99 data-closed:opacity-0 data-enter:data-closed:translate-y-1.5 data-leave:duration-chrome-fast",
               "flex flex-col",

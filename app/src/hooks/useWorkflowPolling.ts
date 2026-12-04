@@ -348,6 +348,12 @@ interface UseWorkflowPollingResult {
   }>;
   /** Load a recorded run onto the canvas; false when it could not be read or a live run took the canvas first. */
   loadHistoricalRun: (run: { runId: string }) => Promise<boolean>;
+  /**
+   * True once the mount-time `runs.getLatest` check has finished. A jump waits
+   * for it: loading a past run just before this canvas adopts the run already
+   * in flight would paint the requested record and then overwrite it.
+   */
+  hasCheckedInProgressRun: boolean;
 }
 
 /**
@@ -375,6 +381,11 @@ export default function useWorkflowPolling({
   /** Failed iterations of the data-driven run on screen, for its closing summary. */
   const iterationFailuresRef = useRef<{ groupId: string; failed: number } | null>(null);
   const [isResumeLoading, setIsResumeLoading] = useState(false);
+  // Flips after the mount-time "is a run already in flight?" lookup settles, so
+  // a pending-run jump does not paint a record this canvas is about to adopt
+  // over.
+  const [hasCheckedInProgressRun, setHasCheckedInProgressRun] =
+    useState(false);
   const [latestFailedRun, setLatestFailedRun] = useState<{
     runId: string | null;
     failedNodes: FailedNodeOption[];
@@ -975,6 +986,8 @@ export default function useWorkflowPolling({
         adoptRunRef.current(run.runId, run.iteration ?? null);
       } catch {
         // No readable run history is not a reason to fail opening a workflow.
+      } finally {
+        if (!cancelled) setHasCheckedInProgressRun(true);
       }
     })();
     return () => {
@@ -1124,5 +1137,6 @@ export default function useWorkflowPolling({
     isResumeLoading,
     refreshLatestFailedRun,
     loadHistoricalRun,
+    hasCheckedInProgressRun,
   };
 }

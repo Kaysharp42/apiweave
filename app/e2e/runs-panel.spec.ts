@@ -135,16 +135,20 @@ declare global {
 }
 
 /** The desktop IPC mock, plus a run stream and a mutable live run. */
-async function installRunsIpc(page: Page): Promise<void> {
+async function installRunsIpc(
+  page: Page,
+  options: { getLatestDelayMs?: number; alreadyRunning?: boolean } = {},
+): Promise<void> {
   await page.addInitScript(
-    ({ workflow, workspace, finishedResults }) => {
+    ({ workflow, workspace, finishedResults, getLatestDelayMs, alreadyRunning }) => {
       const listeners: { runId: string; callback: (event: unknown) => void }[] =
         [];
       const startedListeners: ((event: unknown) => void)[] = [];
       const ok = (data: unknown) => ({ ok: true as const, data });
 
       let liveStatus: "running" | "failed" = "running";
-      let startedRun = false;
+      // A run started elsewhere (an agent) is already in flight at mount.
+      let startedRun = alreadyRunning;
       const liveResults: unknown[] = [];
 
       const makeSummary = (
@@ -237,7 +241,12 @@ async function installRunsIpc(page: Page): Promise<void> {
             ],
             nextCursor: null,
           }),
-        "runs.getLatest": () => ok(null),
+        "runs.getLatest": () =>
+          ok(
+            alreadyRunning
+              ? makeSummary("run-panel-live", liveStatus, "2026-07-20T00:01:00.000Z")
+              : null,
+          ),
         "runs.getLatestFailed": () => ok(null),
         "secrets.list": () => ok([]),
         "environments.list": () => ok({ items: [], total: 0 }),
@@ -265,6 +274,14 @@ async function installRunsIpc(page: Page): Promise<void> {
                 iteration: null,
               });
             }
+          }
+          if (
+            `${domain}.${action}` === "runs.getLatest" &&
+            getLatestDelayMs !== undefined
+          ) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, getLatestDelayMs),
+            );
           }
           const route = routes[`${domain}.${action}`];
           if (route) return route(input);
@@ -319,6 +336,8 @@ async function installRunsIpc(page: Page): Promise<void> {
       workflow: WORKFLOW,
       workspace: DESKTOP_WORKSPACE,
       finishedResults: FINISHED_RESULTS,
+      getLatestDelayMs: options.getLatestDelayMs,
+      alreadyRunning: options.alreadyRunning ?? false,
     },
   );
 }
@@ -504,6 +523,54 @@ test.describe("Runs tab", () => {
     await expect(liveRow).toContainText("Failed", { timeout: 15_000 });
   });
 
+  test("a select before the canvas adopts a run already in flight never paints the requested run", async ({
+    page,
+  }) => {
+    // An agent's run is in flight when the canvas mounts, and the canvas's
+    // mount-time `runs.getLatest` is slow, as it is on a cold store. Loading
+    // the selected run before that check settles would paint the record and
+    // then have the adopted live run overwrite it.
+    await installRunsIpc(page, { getLatestDelayMs: 4000, alreadyRunning: true });
+    // The paint is overwritten within seconds, so a retrying assertion would
+    // wait it out; latch the first sight of the record's failure chip instead.
+    await page.addInitScript(() => {
+      const flags = window as unknown as { __RECORD_PAINTED__?: boolean };
+      new MutationObserver(() => {
+        const chip = document.querySelector(
+          '.react-flow__node[data-id="assert-token"] [data-node-chips]',
+        );
+        if (chip?.textContent?.includes("1 failed")) {
+          flags.__RECORD_PAINTED__ = true;
+        }
+      }).observe(document, { childList: true, subtree: true });
+    });
+    const recordPainted = () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __RECORD_PAINTED__?: boolean })
+            .__RECORD_PAINTED__ === true,
+      );
+    await openCanvas(page);
+    await openRunsTab(page);
+
+    const list = page.getByRole("list", { name: "Run history" });
+    await list.getByRole("listitem").nth(1).getByRole("button").first().click();
+    await expect(page.getByRole("button", { name: "All runs" })).toBeVisible();
+
+    // The view shows the run; the canvas waits for its in-progress check.
+    await expect(page.getByText("Waterfall")).toBeVisible();
+
+    // The check settles and adopts the live run; the view keeps the request.
+    const notice = page.getByText(
+      "The canvas is showing the live run. This run is shown here only.",
+    );
+    await expect(notice).toBeVisible({ timeout: 10_000 });
+    expect(await recordPainted()).toBe(false);
+    await expect(
+      page.getByRole("button", { name: "More actions for run run-pane" }),
+    ).toBeVisible();
+  });
+
   test("the run view follows a live run and settles when it ends", async ({
     page,
   }) => {
@@ -511,20 +578,21 @@ test.describe("Runs tab", () => {
     await openCanvas(page);
     await openRunsTab(page);
 
-    await page.getByRole("list", { name: "Run history" })
-      .getByRole("listitem")
-      .first()
-      .getByRole("button")
-      .first()
-      .click();
-    await expect(page.getByRole("button", { name: "All runs" })).toBeVisible();
-
     await page.getByRole("button", { name: "Run", exact: true }).click();
-
-    const runs = page.getByRole("region", { name: "Runs" });
-    await expect(runs.getByText("Running", { exact: true }).last()).toBeVisible({
+    const list = page.getByRole("list", { name: "Run history" });
+    await expect(list.getByRole("listitem").first()).toContainText("Running", {
       timeout: 15_000,
     });
+
+    // Open the live run's own view: it keeps following that run as it settles.
+    await list.getByRole("listitem").first().getByRole("button").first().click();
+    await expect(page.getByRole("button", { name: "All runs" })).toBeVisible();
+
+    const runs = page.getByRole("region", { name: "Runs" });
+    await expect(runs.getByText("Running", { exact: true }).last()).toBeVisible();
+    await expect(
+      runs.getByText("Waiting for the first node to finish…"),
+    ).toBeVisible();
     // The header and the figures agree on one dash while there is no duration.
     await expect(runs.getByText("—", { exact: true })).toHaveCount(1);
     await expect(runs.getByText("--", { exact: true })).toHaveCount(0);

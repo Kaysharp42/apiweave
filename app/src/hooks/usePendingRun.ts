@@ -6,8 +6,9 @@ import useRunStatusStore from "../stores/RunStatusStore";
  * Consume a request to show a run on this canvas.
  *
  * The request comes from a Runs-tab row, a Call workflow node or the project
- * page, and usually predates this canvas's mount. Loading waits for hydration:
- * doing it first would let hydration paint the saved graph over the run.
+ * page, and usually predates this canvas's mount. Loading waits for hydration
+ * and for the canvas's own "is a run already in flight?" lookup: doing either
+ * first would let hydration or the adopted live run paint over the record.
  *
  * The canvas only declines to load while this workflow's run is live. It leaves
  * the request for the Runs tab, which opens the run view and releases it, so a
@@ -18,11 +19,13 @@ import useRunStatusStore from "../stores/RunStatusStore";
 export function usePendingRun({
   workflowId,
   isHydrated,
+  hasCheckedInProgressRun,
   onOpenRunsPanel,
   loadHistoricalRun,
 }: {
   workflowId: string | undefined;
   isHydrated: boolean;
+  hasCheckedInProgressRun: boolean;
   onOpenRunsPanel: () => void;
   loadHistoricalRun: (run: { runId: string }) => Promise<boolean>;
 }): void {
@@ -30,11 +33,17 @@ export function usePendingRun({
   // The request object, not its run id: selecting the same run again after a
   // live run ends is a new request and must load.
   const handledRef = useRef<object | null>(null);
+  // One panel opening per request, however many times the effect re-runs while
+  // the request waits for the canvas.
+  const openedRef = useRef<object | null>(null);
 
   useEffect(() => {
     if (!workflowId || pendingRun?.workflowId !== workflowId) return;
-    onOpenRunsPanel();
-    if (!isHydrated) return;
+    if (openedRef.current !== pendingRun) {
+      openedRef.current = pendingRun;
+      onOpenRunsPanel();
+    }
+    if (!isHydrated || !hasCheckedInProgressRun) return;
     if (handledRef.current === pendingRun) return;
     handledRef.current = pendingRun;
 
@@ -56,7 +65,14 @@ export function usePendingRun({
       const current = useCanvasStore.getState().pendingRun;
       if (current === request) useCanvasStore.getState().clearPendingRun();
     });
-  }, [isHydrated, loadHistoricalRun, onOpenRunsPanel, pendingRun, workflowId]);
+  }, [
+    hasCheckedInProgressRun,
+    isHydrated,
+    loadHistoricalRun,
+    onOpenRunsPanel,
+    pendingRun,
+    workflowId,
+  ]);
 
   // A request this canvas never took because its tab closed first must not
   // fire on the next visit. A request for another workflow is not ours. The

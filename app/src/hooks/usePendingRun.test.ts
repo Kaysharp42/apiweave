@@ -6,12 +6,14 @@ import { usePendingRun } from "./usePendingRun";
 
 function setup(overrides: {
   isHydrated?: boolean;
+  hasCheckedInProgressRun?: boolean;
   onOpenRunsPanel?: () => void;
   loadHistoricalRun?: (run: { runId: string }) => Promise<boolean>;
 } = {}) {
   return {
     workflowId: "wf-1",
     isHydrated: overrides.isHydrated ?? true,
+    hasCheckedInProgressRun: overrides.hasCheckedInProgressRun ?? true,
     onOpenRunsPanel: overrides.onOpenRunsPanel ?? vi.fn(),
     loadHistoricalRun:
       overrides.loadHistoricalRun ?? vi.fn(async () => true),
@@ -46,6 +48,43 @@ describe("usePendingRun", () => {
       workflowId: "wf-1",
       runId: "run-1",
     });
+  });
+
+  it("waits for the canvas's in-progress check before loading", () => {
+    const args = setup({ hasCheckedInProgressRun: false });
+    useCanvasStore.setState({
+      pendingRun: { workflowId: "wf-1", runId: "run-1" },
+    });
+
+    const { rerender } = renderHook((props) => usePendingRun(props), {
+      initialProps: args,
+    });
+
+    expect(args.onOpenRunsPanel).toHaveBeenCalledOnce();
+    expect(args.loadHistoricalRun).not.toHaveBeenCalled();
+
+    rerender({ ...args, hasCheckedInProgressRun: true });
+
+    expect(args.loadHistoricalRun).toHaveBeenCalledOnce();
+    expect(args.loadHistoricalRun).toHaveBeenCalledWith({ runId: "run-1" });
+  });
+
+  it("opens the Runs tab once per request while the canvas waits", () => {
+    const args = setup({
+      isHydrated: false,
+      hasCheckedInProgressRun: false,
+    });
+    useCanvasStore.setState({
+      pendingRun: { workflowId: "wf-1", runId: "run-1" },
+    });
+
+    const { rerender } = renderHook((props) => usePendingRun(props), {
+      initialProps: args,
+    });
+    rerender({ ...args, isHydrated: true });
+    rerender({ ...args, hasCheckedInProgressRun: true });
+
+    expect(args.onOpenRunsPanel).toHaveBeenCalledOnce();
   });
 
   it("loads once even when the effect re-runs for the same request", () => {

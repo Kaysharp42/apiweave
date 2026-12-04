@@ -641,25 +641,36 @@ Phase 4 owner decision #5 (keep the run modals); decision 1 supersedes Phase 4
 
 Order: wave 1 runs N, P, A1 and R1 in parallel; A2 after A1; R2 after P and
 R1; R3 after R2 (brief §6.2). Questions Q1–Q5 are resolved as recommended
-(brief §10).
+(brief §10). The R2-review follow-ups and the owner decisions of 2026-12-04
+(run view stays put on a new live run; live-run empty copy) are done in the
+polish slice.
 
-- [ ] N: the node editor names the kind once (title bar); the type bar keeps
+- [x] N: the node editor names the kind once (title bar); the type bar keeps
       only kind facts and disappears without them; merge shows its option name.
-- [ ] P: remove the right panel's Settings tab and `WorkflowSettingsPanel`
+      `ce5aedf6`, with `94d85e84` (facts follow the draft; Call workflow target
+      name).
+- [x] P: remove the right panel's Settings tab and `WorkflowSettingsPanel`
       (with `WorkflowContext`'s collection plumbing); "Move to project…" in the
       canvas ⋯ menu through the sidebar's `MoveToProjectDialog` and
       `workflows.attachToCollection`; fix `tutorials/organize.ts:136` and
-      `docs/features/projects.md`.
-- [ ] A1: Settings › Appearance route; the theme picker leaves Canvas.
-- [ ] A2: theme gallery (8 self-painting tiles, `RadioGroup`, ring outside the
-      scoped preview, scope guard test).
-- [ ] R1: extract `useRunHistory`, `RunHistoryList`, `useRunRecord`,
-      `RunTimeline` (no visible change).
-- [ ] R2: Runs tab (list → run view; select = load onto the canvas; row →
-      frame node; live updates; 280px).
-- [ ] R3: re-point toolbar, ⋯, command palette, Call workflow and project page
+      `docs/features/projects.md`. `5a14bb55`, with `60644ae2` (collections
+      refresh signal) and `f1201f69` (sidebar project badge).
+- [x] A1: Settings › Appearance route; the theme picker leaves Canvas.
+      `64358958`.
+- [x] A2: theme gallery (8 self-painting tiles, `RadioGroup`, ring outside the
+      scoped preview, scope guard test). `8585b88e`.
+- [x] R1: extract `useRunHistory`, `RunHistoryList`, `useRunRecord`,
+      `RunTimeline` (no visible change). `a6bcc0ef`.
+- [x] R2: Runs tab (list → run view; select = load onto the canvas; row →
+      frame node; live updates; 280px). `4029f837`, with `c1f3db3e` (a
+      dialog reopened while it closes is never empty).
+- [x] R3: re-point toolbar, ⋯, command palette, Call workflow and project page
       to the Runs tab; delete `HistoryModal` and `RunTimelinePanel`; tutorials,
-      docs and e2e.
+      docs and e2e. `1b65fbc0`.
+- [x] Polish: run view stays put on a new live run; pending jumps wait for the
+      in-progress check; "Waiting for the first node to finish…" on a live run
+      with no results; sentence-case Call workflow badge in the node modal;
+      dialog focus fallback when there is no `initialFocus`. **(this commit)**
 
 ### Website (W1–W3)
 

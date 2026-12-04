@@ -609,6 +609,7 @@ function WorkflowCanvas({
     resumeSourceRunId,
     isResumeLoading,
     loadHistoricalRun,
+    hasCheckedInProgressRun,
   } = useWorkflowPolling({
     workspaceId: scope.workspaceId,
     workflowId,
@@ -776,6 +777,7 @@ function WorkflowCanvas({
   usePendingRun({
     workflowId,
     isHydrated,
+    hasCheckedInProgressRun,
     onOpenRunsPanel,
     loadHistoricalRun,
   });

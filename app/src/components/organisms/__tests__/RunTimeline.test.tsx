@@ -118,6 +118,38 @@ describe("RunTimeline", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it("waits for the first node on a live run with no results", () => {
+    render(
+      <RunTimeline
+        run={timelineRun({
+          status: "running",
+          results: [],
+          duration: null,
+        })}
+        loading={false}
+        error={null}
+      />,
+    );
+
+    expect(
+      screen.getByText("Waiting for the first node to finish…"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No execution data")).toBeNull();
+  });
+
+  it("keeps the no-results copy for a finished run", () => {
+    render(
+      <RunTimeline
+        run={timelineRun({ results: [], duration: 0 })}
+        loading={false}
+        error={null}
+      />,
+    );
+
+    expect(screen.getByText("No execution data")).toBeInTheDocument();
+    expect(screen.queryByText("Waiting for the first node to finish…")).toBeNull();
+  });
+
   it("shows the run's figures, and a dash for an unfinished duration", () => {
     render(
       <RunTimeline

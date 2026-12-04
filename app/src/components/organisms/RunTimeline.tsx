@@ -37,8 +37,17 @@ function rowColor(status: string): string {
   }
 }
 
-/** Split a formatted duration so the figure keeps its unit at the smaller size. */
-function durationFigure(ms: number): { value: string; unit: string } {
+/**
+ * Split a formatted duration so the figure keeps its unit at the smaller size.
+ * A run with no duration yet has none to split; the dash comes from the same
+ * helper as the run header's figure.
+ */
+function durationFigure(
+  ms: number | null | undefined,
+): { value: string; unit: string } {
+  if (typeof ms !== "number") {
+    return { value: formatRunDuration(ms), unit: "" };
+  }
   const text = formatTimelineDuration(ms);
   const unit = text.endsWith("ms") ? "ms" : "s";
   return { value: text.slice(0, text.length - unit.length), unit };
@@ -88,9 +97,7 @@ export function RunTimeline({
   const figures: FigureItem[] = timeline
     ? [
         // A run still in flight has no duration yet; "0ms" would read as done.
-        typeof run?.duration === "number"
-          ? { label: "Duration", ...durationFigure(run.duration) }
-          : { label: "Duration", value: formatRunDuration(run?.duration) },
+        { label: "Duration", ...durationFigure(run?.duration) },
         { label: "Nodes", value: String(timeline.rows.length) },
         {
           label: "Failed",
@@ -167,17 +174,26 @@ export function RunTimeline({
           <p className="text-xs text-text-secondary">{error}</p>
         </Notice>
       ) : !timeline || timeline.rows.length === 0 ? (
-        <EmptyState
-          icon={
-            <Activity
-              className="h-12 w-12 text-text-muted"
-              strokeWidth={1.5}
-              aria-hidden="true"
-            />
-          }
-          title="No execution data"
-          description="This run recorded no node results."
-        />
+        run !== null &&
+        (run.status === "running" || run.status === "pending") ? (
+          // A live run has no results to show until its first node settles.
+          // Neutral copy, no spinner: the run is real, just not reportable yet.
+          <p className="py-8 text-center text-body text-text-secondary">
+            Waiting for the first node to finish…
+          </p>
+        ) : (
+          <EmptyState
+            icon={
+              <Activity
+                className="h-12 w-12 text-text-muted"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            }
+            title="No execution data"
+            description="This run recorded no node results."
+          />
+        )
       ) : (
         <>
           <FigureStrip items={figures} />

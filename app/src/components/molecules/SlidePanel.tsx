@@ -1,7 +1,9 @@
+import { useRef } from "react";
 import { Dialog, Transition } from "@headlessui/react";
 import { X } from "lucide-react";
 import { Backdrop } from "../atoms/Backdrop";
 import { IconButton } from "../atoms/IconButton";
+import { useFocusOnOpen } from "../../hooks/useFocusOnOpen";
 import type { SlidePanelProps } from "../../types";
 
 const SIZE_MAP: Record<string, string> = {
@@ -22,6 +24,8 @@ export function SlidePanel({
   className = "",
 }: SlidePanelProps) {
   const isRight = side === "right";
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useFocusOnOpen(open, panelRef);
 
   return (
     <Transition show={open}>
@@ -35,8 +39,10 @@ export function SlidePanel({
             }`}
           >
             <Dialog.Panel
+              ref={panelRef}
+              tabIndex={-1}
               transition
-              className={`flex h-full w-screen flex-col bg-surface-float shadow-float transition-transform duration-chrome-slow ease-chrome data-leave:duration-chrome-normal motion-reduce:transition-none ${isRight ? "data-closed:translate-x-full" : "data-closed:-translate-x-full"} ${SIZE_MAP[size] || SIZE_MAP.md}`}
+              className={`flex h-full w-screen flex-col bg-surface-float shadow-float focus:outline-none transition-transform duration-chrome-slow ease-chrome data-leave:duration-chrome-normal motion-reduce:transition-none ${isRight ? "data-closed:translate-x-full" : "data-closed:-translate-x-full"} ${SIZE_MAP[size] || SIZE_MAP.md}`}
             >
               <div className="flex min-h-13 items-center justify-between gap-3 border-b border-border px-4 py-2.5">
                 <Dialog.Title className="truncate text-heading font-semibold text-text-primary">

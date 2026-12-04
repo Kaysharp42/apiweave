@@ -409,15 +409,20 @@ your OS." and the gallery as its body.
   five → `apiweave-dark` plus their id. It paints a small app, using only
   utilities that resolve through `--aw-*` (`bg-surface`, `bg-surface-raised`,
   `bg-surface-sunken`, `bg-primary`, `bg-text-primary`, `bg-text-secondary`,
-  `bg-status-success`, `bg-status-error`, `bg-status-running`, `border-border`):
+  `bg-status-success`, `bg-status-error`, `bg-status-running`, `border-border`),
+  as built:
   - ground `bg-surface`;
-  - a left strip, 22% wide, `bg-surface-raised`, with three 3px bars in
-    `bg-text-secondary/40`. The first bar has a 4px `bg-primary` dot: the
-    theme's accent, which is what the tile is there to show;
-  - a card, `bg-surface-raised`, with a title bar (`bg-text-primary`, 55%
-    width, 3px) and a line (`bg-text-secondary`, 35%);
-  - three 5px status dots (success, error, running);
-  - a pill (`bg-primary`, 18×6px).
+  - a `bg-surface` sidebar along the left 22%: the active row is raised
+    (`bg-surface-raised`) and carries the theme's accent dot beside its text
+    bar; three muted text bars follow;
+  - a `bg-surface-sunken` canvas joined to it by a 1px `border-l` seam: a
+    neutral three-node fork (one node splitting to two) drawn with hairline
+    edges, each node raised (`bg-surface-raised`) and carrying a success,
+    error or running dot;
+  - a raised floating toolbar along the canvas's top, its Run button the
+    tile's accent — the only colour on the canvas side, because accent is
+    chrome and never on the graph;
+  - no text anywhere in the picture.
 
   The preview has no text, no `dark:`, no daisyUI class and no shadow token
   (shadows compose at `:root` in places). Sizes are in `%`/px inside the
@@ -471,8 +476,8 @@ views; the recommendation for Q4 is this drill-in:
   with `aria-busy` on the list region. **Error:** the `Notice`, never an empty
   state.
 
-**Run view** (after a row is selected, or when the canvas starts showing a new
-run while this view is open):
+**Run view** (after a row is selected, or when the canvas advances the live run
+this view is already following):
 
 - **Head:** `Button ghost xs` with `ArrowLeft`, "All runs". Then a row with the
   run's `StatusBadge`, the relative time as an `h2`
@@ -498,8 +503,10 @@ run while this view is open):
   card still opens.
 - **Loading:** `Spinner` + "Loading run…". **Error:** `Notice tone="error"`
   "Could not load this run." with a `Button secondary xs` "Retry".
-  **Empty:** `EmptyState` "No execution data", "This run recorded no node
-  results." (load-test iterations, a run cancelled before any node).
+  **Empty:** a running or pending run with no results shows a neutral
+  "Waiting for the first node to finish…" line (no spinner, no accent); a
+  finished run keeps `EmptyState` "No execution data", "This run recorded no
+  node results." (load-test iterations, a run cancelled before any node).
 - **Focus:** selecting a row moves focus to the run view's `h2`. "All runs"
   returns to the list and focuses that run's row (`ListRow` button) if it is
   still listed, else the list.
@@ -517,20 +524,24 @@ what the tab shows as current.
   the old one still serves the modal). `WorkflowCanvas` consumes `pendingRun`:
   1. it calls `onOpenRunsPanel()` (the panel opens on Runs, run view of that
      run);
-  2. once `isHydrated`, it calls `loadHistoricalRun({ runId })` and then clears
-     the request. Today's `pendingHistory` effect does not wait for hydration
-     (it only opened a modal). Loading before hydration would be overwritten
-     by it;
+  2. once `isHydrated` **and** the canvas's mount-time `runs.getLatest`
+     in-progress check has settled, it calls `loadHistoricalRun({ runId })` and
+     then clears the request. Today's `pendingHistory` effect does not wait for
+     hydration (it only opened a modal). Loading before either would be
+     overwritten by hydration or by the run this canvas is about to adopt;
   3. if `RunStatusStore.byWorkflow[workflowId]?.phase === "running"`, it does
      **not** load (Q3-A): the panel shows the run and an info `Notice` "The
      canvas is showing the live run. This run is shown here only."
 - A row select in the tab calls `openWorkflowRun(workflowId, runId)`. The
   Call workflow node and the project page call the same function (R3). One
   path for all three.
-- The run view shows `viewRunId` (local state). It is set on row select, and
-  set to `shownRuns[workflowId]` whenever that changes **while the run view is
-  open**. So a new live run, or the next data-driven iteration, takes over the
-  run view. The list view never switches view on its own.
+- The run view shows `viewRunId` (local state). It is set on row select. It
+  follows `shownRuns[workflowId]` **only while it is already showing the live
+  run**: a data-driven run's next iteration, or a run the canvas is narrating
+  as it advances, keeps the view in step. A live run that starts while a past
+  run is open does not take the view over — that past run stays, with the
+  Q3-A notice — and any other open run stays put. The list view never switches
+  on its own.
 
 **Live updates.**
 
@@ -696,11 +707,13 @@ dark (`round-d-node-editor-<kind>-<theme>.png`), from a temporary block in
   Functions)";
 - `components/molecules/Panel.tsx:14`: comment;
 - `contexts/WorkflowContext.tsx`, `types/WorkflowState.ts`,
-  `types/WorkflowContextValue.ts`, `contexts/WorkflowContext.test.tsx`: delete
-  `collections`, `isLoadingCollections`, `currentCollectionId`,
-  `currentCollection`, `setCurrentCollectionId`, `fetchCollections`,
-  `refreshCollectionsAndWorkflows`, their reducer actions, the mount-time
-  `projects.list` fetch and the `collectionVersion` refetch. The test's `isLoadingCollections` wait (`:40-41`) goes;
+  `types/WorkflowContextValue.ts`, `types/WorkflowAction.ts`,
+  `contexts/WorkflowContext.test.tsx`: delete `collections`,
+  `isLoadingCollections`, `currentCollectionId`, `currentCollection`,
+  `setCurrentCollectionId`, `fetchCollections`, their reducer actions, the
+  mount-time `projects.list` fetch and the `collectionVersion` refetch. The
+  test's `isLoadingCollections` wait goes. (`refreshCollectionsAndWorkflows`
+  was only ever read by `WorkflowSettingsPanel`, which goes whole.);
 - new `utils/moveWorkflowToProject.ts` + `utils/moveWorkflowToProject.test.ts`;
 - `hooks/useSidebarRowActions.ts:108-138`: call it (keep the sidebar's
   `reportFailure`, `refreshAll`, and `finally` close);
@@ -946,8 +959,9 @@ history test still opens the modal).
   - "All runs" returns and focuses that row;
   - a waterfall row click calls `focusNode` once;
   - the shown run carries "On canvas";
-  - when `shownRuns` changes while the run view is open, the view follows; in
-    the list view it does not switch;
+  - the view follows the live run it is already showing (the next data-driven
+    iteration); it stays on a past run when a new live run starts, with the
+    notice; in the list view it does not switch;
   - error, then Retry;
   - empty state;
   - the tab body is a `section` named "Runs", and every control is reachable by
@@ -1153,3 +1167,21 @@ The table keeps the options as asked.
 | Q3 | Selecting a past run while this workflow's run is live (also a Call workflow jump into a workflow that is running). Today the modal loads it and interrupts the narration. | **A.** Show it in the Runs tab only; the canvas keeps the live run, with an info notice. **B.** Rows other than the live run are not selectable until it ends. **C.** Load it anyway (today's behaviour) | **A**: reading the record never costs the live run |
 | Q4 | Runs tab layout at 280–320px | **A.** Drill-in: the list, then the run view with "All runs" back. **B.** Stacked: the list on top and the selected run's timeline under it, in one scroll | **A**: keeps one scroll region and gives the waterfall the whole width; with B a 20-row list pushes the timeline off screen |
 | Q5 | A Call workflow / project page jump used to open the list with the run highlighted. With "select = load", should the jump also load that run onto the callee's canvas? | **A.** Yes: the callee opens with that run painted and its run view open. **B.** Open the list with the run marked; the user selects it | **A**: the jump exists to show that run; B leaves an extra click and a canvas showing some other run |
+
+### Follow-up decisions (2026-12-04, final polish)
+
+- **The run view stays put when a live run starts.** It follows `shownRuns`
+  only while it is already showing the live run (so a data-driven run's next
+  iteration keeps following). A new live run does not take over a past run's
+  view; the canvas follows the live run and its Q3-A notice says so. A jump
+  also waits for the canvas's mount-time `runs.getLatest` check before loading
+  the requested record, so a jump into a running workflow keeps the requested
+  view instead of painting it and being overwritten.
+- **A live run with no node results yet says "Waiting for the first node to
+  finish…"** — neutral copy, no spinner, no accent. A finished run with no
+  results keeps the "No execution data" empty state.
+- **A dialog with no `initialFocus` (`Modal`, `SlidePanel`) focuses its own
+  panel** (`tabIndex={-1}`, no focus ring) a frame after opening, and only
+  when focus is not already inside it, so a field with `autoFocus` keeps it.
+  `WorkflowJsonEditor` needs no fallback: it focuses its text area on mount
+  and unmounts on close, so it is never reopened mid-close.

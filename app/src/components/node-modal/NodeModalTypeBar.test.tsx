@@ -323,7 +323,7 @@ describe("a Call workflow target's badge names what the canvas card names", () =
     expect(within(requestBar(dialog)).queryByText("wf-2")).toBeNull();
   });
 
-  it("says a deleted target is unavailable, as the canvas card does", async () => {
+  it("says a deleted target is unavailable", async () => {
     vi.spyOn(apiweave.workflows, "get").mockRejectedValue(
       new Error("not found"),
     );
@@ -335,7 +335,7 @@ describe("a Call workflow target's badge names what the canvas card names", () =
 
     expect(
       await within(requestBar(dialog)).findByText(
-        "target workflow unavailable",
+        "Target workflow unavailable",
       ),
     ).toBeInTheDocument();
   });

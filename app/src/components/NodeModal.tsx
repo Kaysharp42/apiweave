@@ -386,14 +386,15 @@ function NodeEditor({
     }
 
     if (node.type === "workflow") {
-      // Same states, and copy, as the card's rest line.
+      // Same states as the card's rest line; the modal's chips are sentence
+      // case, so its two placeholder states are capitalised here.
       const targetLabel = targetName
         ? targetName
         : targetWorkflowId === null
           ? "No target"
           : targetName === undefined
-            ? "loading target workflow"
-            : "target workflow unavailable";
+            ? "Loading target workflow"
+            : "Target workflow unavailable";
 
       return (
         <Tooltip content="The workflow this node runs as a single step.">

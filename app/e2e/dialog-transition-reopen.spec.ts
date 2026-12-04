@@ -120,6 +120,38 @@ test("modal reopened during its leave transition still has content", async ({
   ).toBeVisible();
 });
 
+test("a dialog with no initialFocus puts focus inside itself after a reopen", async ({
+  page,
+}) => {
+  await navigateDesktop(
+    page,
+    `/${DESKTOP_WORKSPACE.slug}/workflows/${DESKTOP_WORKFLOW.workflowId}`,
+  );
+
+  const about = page.getByRole("button", { name: /About APIWeave/ });
+  await about.waitFor({ state: "visible" });
+  await about.click();
+  const aboutHeading = page.getByRole("heading", { name: "About APIWeave" });
+  await expect(aboutHeading).toBeVisible();
+  const dialog = page.locator('[role="dialog"][aria-modal="true"]').last();
+
+  await page
+    .getByRole("button", { name: "Close", exact: true })
+    .filter({ hasText: "Close" })
+    .click();
+
+  // Reopen inside the 120ms leave transition, straight to the trigger.
+  await page.waitForTimeout(60);
+  await about.dispatchEvent("click");
+
+  await expect(aboutHeading).toBeVisible();
+  await expect
+    .poll(() =>
+      dialog.evaluate((element) => element.contains(document.activeElement)),
+    )
+    .toBe(true);
+});
+
 test("prompt dialog reopened during its leave transition still has content", async ({
   page,
 }) => {

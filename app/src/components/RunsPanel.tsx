@@ -38,9 +38,10 @@ const LIVE_STATUSES: ReadonlySet<string> = new Set(["pending", "running"]);
  *
  * Selecting a run hands it to the canvas through `openWorkflowRun` — the same
  * request the Call workflow and project-page jumps use — so the tab and the
- * canvas agree on what is shown. A live run takes the run view over as it
- * changes; the list view never changes itself. A node row frames its node on
- * the canvas.
+ * canvas agree on what is shown. While the view is on the live run it keeps
+ * following it (and each data-driven iteration); any other open run stays put.
+ * The list view never changes itself. A node row frames its node on the
+ * canvas.
  *
  * It is chrome, not canvas: one scroll region, the shared `ListRow`, status map
  * and `RunTimeline`, and no accent wash (One Voice).
@@ -81,6 +82,9 @@ export default function RunsPanel() {
   const isLiveCanvas = useRunStatusStore((state) =>
     workflowId ? state.byWorkflow[workflowId]?.phase === "running" : false,
   );
+  const liveRunId = useRunStatusStore((state) =>
+    workflowId ? (state.byWorkflow[workflowId]?.runId ?? null) : null,
+  );
 
   const showRunView = useCallback((runId: string) => {
     shouldFocusViewRef.current = true;
@@ -99,14 +103,57 @@ export default function RunsPanel() {
     }
   }, [pendingRun, workflowId, isLiveCanvas, shownRunId, showRunView]);
 
-  // The canvas's run is the truth. While the run view is open, a new live run
-  // (or the next data-driven iteration) takes it over. The list is untouched.
+  const summary =
+    viewRunId !== null
+      ? (history.runs.find((run) => run.runId === viewRunId) ?? null)
+      : null;
+  const fullRun = record.run;
+  const iteration = summary?.iteration ?? fullRun?.iteration ?? null;
+  // The main process starts a data-driven run's next iteration only after the
+  // previous one has finished, so the canvas can report that iteration's
+  // terminal phase before the next one begins.
+  const hasNextIteration =
+    iteration !== null && iteration.index < iteration.count;
+
+  // The run the view is showing is the live run, so a following move is the
+  // live run advancing (or a data-driven run's next iteration) and not a new
+  // run hijacking a past one. All three ids must agree: the store's run id can
+  // switch a render before `shownRuns` catches up, and matching against that
+  // half-updated pair would mark the *previous* run as the live one. A
+  // terminal phase clears the mark, so a later run does not inherit it, unless
+  // the followed run is an iteration with another one still to come.
+  const followedLiveRunRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isLiveCanvas) {
+      if (
+        viewRunId !== null &&
+        viewRunId === shownRunId &&
+        viewRunId === liveRunId
+      ) {
+        followedLiveRunRef.current = viewRunId;
+      }
+      return;
+    }
+    if (followedLiveRunRef.current === viewRunId && hasNextIteration) return;
+    followedLiveRunRef.current = null;
+  }, [hasNextIteration, isLiveCanvas, liveRunId, shownRunId, viewRunId]);
+
+  // The canvas's run is the truth only while the view was already following
+  // the live run. A new live run (or the next data-driven iteration) that
+  // begins while a past run is open leaves that past run in place: the list
+  // still updates, and the notices below explain the canvas's own live run.
   const previousShownRunRef = useRef(shownRunId);
   useEffect(() => {
     const previous = previousShownRunRef.current;
     previousShownRunRef.current = shownRunId;
     if (shownRunId === null || shownRunId === previous) return;
-    setViewRunId((current) => (current === null ? current : shownRunId));
+    setViewRunId((current) =>
+      current !== null &&
+      current === previous &&
+      followedLiveRunRef.current === previous
+        ? shownRunId
+        : current,
+    );
   }, [shownRunId]);
 
   // A run read while a live run owns the canvas is not the canvas's run. Once
@@ -185,12 +232,6 @@ export default function RunsPanel() {
     [workflowId],
   );
 
-  const summary =
-    viewRunId !== null
-      ? (history.runs.find((run) => run.runId === viewRunId) ?? null)
-      : null;
-  const fullRun = record.run;
-
   const status = summary?.status ?? fullRun?.status ?? "pending";
   const isLiveRun = LIVE_STATUSES.has(status);
   const createdAt = summary?.createdAt ?? fullRun?.createdAt ?? null;
@@ -198,7 +239,6 @@ export default function RunsPanel() {
   const trigger = summary?.trigger ?? fullRun?.trigger;
   const resumeFromRunId =
     summary?.resumeFromRunId ?? fullRun?.resumeFromRunId ?? null;
-  const iteration = summary?.iteration ?? fullRun?.iteration ?? null;
   const failedCount = summary
     ? summary.failedNodeCount
     : (fullRun?.failedNodes?.length ?? 0);

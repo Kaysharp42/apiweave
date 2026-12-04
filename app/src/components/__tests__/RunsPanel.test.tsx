@@ -220,24 +220,125 @@ describe("RunsPanel", () => {
     expect(useCanvasStore.getState().pendingFocus).toBeNull();
   });
 
-  it("follows the canvas's run while the run view is open, but not in the list", async () => {
+  it("does not switch views when the canvas's run changes in the list", async () => {
     render(<RunsPanel />);
     await screen.findByRole("list", { name: "Run history" });
     expect(screen.queryByRole("button", { name: "All runs" })).toBeNull();
 
-    // In the list, a new shown run is a badge, not a view change.
     act(() => useCanvasStore.getState().setShownRun("wf-1", "run-2"));
     expect(screen.queryByRole("button", { name: "All runs" })).toBeNull();
     act(() => useCanvasStore.getState().setShownRun("wf-1", "run-1"));
     expect(screen.queryByRole("button", { name: "All runs" })).toBeNull();
+  });
 
+  it("keeps a past run in the view when a live run starts", async () => {
+    // The past run is the canvas's run before the live one begins: the view
+    // being in sync is not enough, it was not the live run.
+    useCanvasStore.getState().setShownRun("wf-1", "run-1");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
     await userEvent.click(rowButtons()[0]!);
     await screen.findByRole("button", { name: "All runs" });
 
-    act(() => useCanvasStore.getState().setShownRun("wf-1", "run-2"));
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-live");
+      useCanvasStore.getState().setShownRun("wf-1", "run-live");
+    });
+
+    expect(apiweave.runs.get).not.toHaveBeenCalledWith("ws-1", "run-live");
+    expect(
+      screen.getByRole("button", { name: "More actions for run run-1" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The canvas is showing the live run. This run is shown here only.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps following the live run it was already showing when the next one starts", async () => {
+    useCanvasStore.getState().setShownRun("wf-1", "run-2");
+    useRunStatusStore.getState().begin("wf-1", "run-2");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+
+    // Open the live run's view: this is the one case that follows.
+    await userEvent.click(rowButtons()[1]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-live");
+      useCanvasStore.getState().setShownRun("wf-1", "run-live");
+    });
     await waitFor(() =>
-      expect(apiweave.runs.get).toHaveBeenCalledWith("ws-1", "run-2"),
+      expect(apiweave.runs.get).toHaveBeenCalledWith("ws-1", "run-live"),
     );
+    expect(
+      screen.getByRole("button", { name: "More actions for run run-live" }),
+    ).toBeInTheDocument();
+  });
+
+  it("follows a data-driven run to its next iteration after the previous one settled", async () => {
+    const iteration = (index: number) => ({ groupId: "g-1", index, count: 3 });
+    vi.mocked(apiweave.runs.history).mockResolvedValue({
+      items: [
+        { ...summary("run-it1", "running"), iteration: iteration(1) },
+        { ...summary("run-it2", "running"), iteration: iteration(2) },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) =>
+        ({
+          ...record(runId, "running"),
+          iteration: iteration(runId === "run-it1" ? 1 : 2),
+        }) as never,
+    );
+    useCanvasStore.getState().setShownRun("wf-1", "run-it1");
+    useRunStatusStore.getState().begin("wf-1", "run-it1");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[0]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    // The main process starts iteration 2 only after iteration 1 finished, so
+    // a playback that had caught up reports the terminal phase first.
+    act(() =>
+      useRunStatusStore.getState().finish("wf-1", "run-it1", "completed"),
+    );
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-it2");
+      useCanvasStore.getState().setShownRun("wf-1", "run-it2");
+    });
+
+    await waitFor(() =>
+      expect(apiweave.runs.get).toHaveBeenCalledWith("ws-1", "run-it2"),
+    );
+    expect(
+      screen.queryByText(
+        "The canvas is showing the live run. This run is shown here only.",
+      ),
+    ).toBeNull();
+  });
+
+  it("stays on the finished run when a later run starts after the live one ended", async () => {
+    useCanvasStore.getState().setShownRun("wf-1", "run-2");
+    useRunStatusStore.getState().begin("wf-1", "run-2");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[1]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    // The live run the view followed ends, then a new one starts.
+    act(() =>
+      useRunStatusStore.getState().finish("wf-1", "run-2", "failed"),
+    );
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-live");
+      useCanvasStore.getState().setShownRun("wf-1", "run-live");
+    });
+
+    expect(apiweave.runs.get).not.toHaveBeenCalledWith("ws-1", "run-live");
     expect(
       screen.getByRole("button", { name: "More actions for run run-2" }),
     ).toBeInTheDocument();
@@ -265,6 +366,14 @@ describe("RunsPanel", () => {
     render(<RunsPanel />);
 
     expect(await screen.findByRole("button", { name: "All runs" })).toBeVisible();
+    expect(
+      screen.getByText(
+        "The canvas is showing the live run. This run is shown here only.",
+      ),
+    ).toBeInTheDocument();
+    // The requested run is the one the view shows; the live run stays on the
+    // canvas and the request is released rather than loaded.
+    expect(apiweave.runs.get).toHaveBeenCalledWith("ws-1", "run-1");
     expect(useCanvasStore.getState().pendingRun).toBeNull();
   });
 

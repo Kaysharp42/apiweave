@@ -60,6 +60,45 @@ describe("Modal focus return", () => {
     await waitFor(() => expect(opener).toHaveFocus());
   });
 
+  it("focuses the panel when a modal has no initialFocus", async () => {
+    const user = userEvent.setup();
+    render(<SingleHarness />);
+
+    await user.click(screen.getByRole("button", { name: "Open dialog" }));
+    const dialog = await screen.findByRole("dialog", { name: "Dialog" });
+    await waitFor(() =>
+      expect(dialog.contains(document.activeElement)).toBe(true),
+    );
+    expect(document.activeElement).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("leaves focus on a field that took it with autoFocus", async () => {
+    function AutoFocusHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open dialog
+          </button>
+          <Modal isOpen={open} onClose={() => setOpen(false)} title="Dialog">
+            <input aria-label="Name" autoFocus />
+          </Modal>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<AutoFocusHarness />);
+
+    await user.click(screen.getByRole("button", { name: "Open dialog" }));
+    const field = await screen.findByRole("textbox", { name: "Name" });
+    await waitFor(() => expect(field).toHaveFocus());
+    // The panel fallback runs a frame after opening; it must not take focus
+    // back from a field already inside the dialog.
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(field).toHaveFocus();
+  });
+
   it("returns focus to the opener after a nested modal closes with Escape", async () => {
     const user = userEvent.setup();
     render(<Harness />);

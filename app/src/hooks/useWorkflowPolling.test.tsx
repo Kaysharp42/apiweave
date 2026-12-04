@@ -196,6 +196,27 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
     expect(camera.onRunStart).toHaveBeenCalledWith(["start-1"]);
   });
 
+  it("reports when the mount-time in-progress check has settled", async () => {
+    captureRunStarted();
+    let settle: (run: undefined) => void = () => {};
+    getLatestMock.mockImplementationOnce(
+      () =>
+        new Promise<undefined>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    const { result } = setup();
+
+    expect(result.current.hasCheckedInProgressRun).toBe(false);
+
+    await act(async () => {
+      settle(undefined);
+    });
+    await waitFor(() =>
+      expect(result.current.hasCheckedInProgressRun).toBe(true),
+    );
+  });
+
   it("does not paint a recorded run over a live run adopted while it loaded", async () => {
     const listener = captureRunStarted();
     const { apiweave } = await import("../utils/apiweaveClient");
