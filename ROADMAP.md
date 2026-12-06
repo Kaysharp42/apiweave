@@ -68,6 +68,11 @@ paths; **for-each on Call Workflow**; **load runs** in the app and the CLI with
 percentile thresholds; **contract checks** against imported OpenAPI schemas;
 and a nine-chapter, 35-lesson tutorial set.
 
+**1.4 (v1.4.0):** the **interface rework** — one sidebar and no top bar, seven
+themes with a self-painting gallery under Settings › Appearance, the **Runs
+tab** beside the canvas replacing both run modals, **Move to project…** on the
+canvas, a rebuilt node layer, and accessible names on form fields throughout.
+
 ## Next
 
 - **Signed desktop builds.** Ship installers signed with an Apple Developer ID
