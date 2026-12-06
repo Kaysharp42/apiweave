@@ -355,7 +355,7 @@ jobs:
         shell: bash
         run: |
           prefix="$RUNNER_TEMP/apiweave-cli-prefix"
-          npm install -g --prefix "$prefix" dist/apiweave-cli-*.tgz
+          npm install -g --prefix "$prefix" "$PWD"/dist/apiweave-cli-*.tgz
           "$prefix/bin/apiweave" run --help
       # A stable name so a workflow can install the newest CLI from the
       # /releases/latest/download permalink without knowing the tag.
