@@ -9,7 +9,7 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## [1.4.1] — 2026-12-06
+## [1.4.2] — 2026-12-06
 
 ### Fixed
 
@@ -2224,7 +2224,7 @@ clean install. There is no automatic upgrade path from the retired stack. See
 [Installation](docs/getting-started/installation.md) and
 [Architecture](docs/reference/architecture.md) for the current product.
 
-[1.4.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.1
+[1.4.2]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.2
 [1.4.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.0
 [1.3.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.3.0
 [1.2.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.2.0
