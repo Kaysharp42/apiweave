@@ -9,6 +9,20 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] — 2026-12-06
+
+### Fixed
+
+- **The headless CLI package installs and starts.** `apiweave-cli.tgz` left its
+  JSONPath, XPath and XML runtime libraries out of the published package, so
+  `apiweave` exited at startup with `Cannot find module 'jsonpathly'` (and
+  `xpath` and `@xmldom/xmldom` would have failed next). The build now bundles
+  those pure-JS libraries and publishes only the three modules it cannot bundle:
+  better-sqlite3, playwright-core and zod. The release workflow now installs
+  the built tarball into a clean prefix and starts it before the draft can be
+  finalized, so a package that cannot start fails the release instead of
+  shipping.
+
 ## [1.4.0] — 2026-12-06
 
 ### Added
@@ -2210,6 +2224,7 @@ clean install. There is no automatic upgrade path from the retired stack. See
 [Installation](docs/getting-started/installation.md) and
 [Architecture](docs/reference/architecture.md) for the current product.
 
+[1.4.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.1
 [1.4.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.0
 [1.3.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.3.0
 [1.2.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.2.0
