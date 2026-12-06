@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 /**
  * Quiet at rest (DESIGN.md §7, findings 1–2).
@@ -103,7 +103,7 @@ const LEGITIMATE: Record<string, string[]> = {
 const PENDING: Record<string, true> = {};
 
 function violations(path: string): string[] {
-  const file = path.split("/").at(-1) ?? path;
+  const file = basename(path);
   const source = stripComments(readFileSync(path, "utf-8"));
   const tokens = [
     ...(STATUS_ALLOWED_FILES.has(file) ? [] : matchedTokens(source, STATUS_PATTERN)),
@@ -125,7 +125,7 @@ describe("node layer stays quiet at rest", () => {
 
   it("keeps kind and status hues off every non-pending file", () => {
     const failures = FILES.flatMap((path) => {
-      const file = path.split("/").at(-1) ?? path;
+      const file = basename(path);
       if (PENDING[file]) return [];
       const found = violations(path);
       const allowed = [...(LEGITIMATE[file] ?? [])].sort();
