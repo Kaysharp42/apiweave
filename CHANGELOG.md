@@ -9,6 +9,108 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] — 2026-12-06
+
+### Added
+
+- **A new interface, from the window shell to the nodes.** The top bar is gone:
+  the sidebar holds Workflows, Projects, Agents and Settings, the canvas keeps
+  its own toolbar, and page routes sit in a centred column with a display-only
+  status bar floating over the canvas. Each route's first row is the window
+  drag surface, with the native window controls inset into it. Palette, type
+  (DM Sans and JetBrains Mono on a 13px scale), materials, motion and spacing
+  are rebuilt throughout. Nothing about the canvas, autosave or runs changed
+  behaviour: 700ms autosave, **Save** and **Ctrl+S** are the same.
+- **Seven themes, chosen by sight.** **Settings › Appearance** is a gallery of
+  tiles that paint themselves: Light, Dark, OLED, Mono, Catppuccin Frappé,
+  Macchiato and Mocha, plus **Follow system**, which follows the OS and
+  switches with it. The sidebar footer's theme button stays as a quick switch.
+  A chosen theme carries through the shell, canvas, node editor, Monaco
+  editors, JSON tree, native window chrome and toasts, and is remembered across
+  launches.
+- **Runs beside the canvas.** A new **Runs** tab in the right panel replaces the
+  run history and run timeline modals. It lists the newest runs first and loads
+  the selected run onto the canvas; the run view beside it shows the figures,
+  secrets used and waterfall, and clicking a waterfall row frames that node.
+  Rerun failed branches, export a JUnit XML or HTML report, delete a run and
+  clear history are all in the tab. The list refreshes when a run starts, and a
+  live run's timeline fills in as nodes finish. The toolbar's **Runs** button,
+  the `⋯` menu, the command palette, a Call workflow node and a project page's
+  run cards all open the same tab.
+- **Move to project… from the canvas.** The canvas `⋯` menu carries the
+  sidebar's **Move to project…** dialog. One dialog and one IPC path now move a
+  workflow; the right panel's Settings tab is gone, and its tab strip is
+  Variables, Functions and Runs.
+- **The node editor names the kind once.** The title bar keeps the kind badge;
+  the second row shows only kind facts — assertion rule count, delay, merge
+  strategy and Call workflow target — and disappears for a kind with none. The
+  merge fact reads the strategy's name ("Wait for all"), not its stored value.
+- **A more legible canvas.** Nodes are neutral at rest, with the method in
+  words and figure-first status lines; request and response bodies sit in
+  wells; stream sockets name themselves on hover; idle edges are visible; the
+  minimap works; frames, notes and group chrome keep their members readable.
+  The assertion node reads the run's own assertion results, so its outcome chip
+  and per-row Passed/Failed/Skipped always match what ran.
+- **Form fields name their controls.** Around 200 fields in settings, dialogs
+  and the node editor now give their input, select, text area or switch a
+  screen-reader name and its hint, instead of leaving the label on a wrapper
+  the control never saw. The theme gallery is a single-choice radio group, the
+  sidebar overlay is a real modal with focus trapping and Escape, and closing a
+  dialog or the command palette returns focus where it came from.
+
+### Changed
+
+- **One sidebar holds the whole app.** Workflows, Projects, Agents and Settings;
+  the workspace switcher, environments, secrets, version history and tutorials
+  are reachable from it. The footer strip is gone, and version/About live in
+  the sidebar footer and **Settings › About**. The sidebar auto-rails below
+  1024px and reopens as an overlay; Ctrl+B works on every route.
+- **Settings pages are cards of rows.** App settings, environments and secrets,
+  version history, the project page, the node editor, tutorials and the right
+  panel are rebuilt on the shared primitives. A load failure is a notice on the
+  card rather than a skeleton, and destructive actions ask in a dialog.
+- **Labels are sentence case** across the app, docs and tutorials ("MCP
+  server", "Call workflow", "Wait for all", "Bearer token"). Preferences,
+  stored values and IPC channels are unchanged.
+- **The status bar is display-only.** It shows the run state and "Saving…" /
+  "Save failed" / "Saved" while the canvas is in front. It has no controls; the
+  save model is still 700ms autosave, the toolbar's Save and Ctrl+S.
+- **Chrome is drawn from theme tokens.** Floats, wells, status ink, the node
+  modal's JSON tree, Monaco and the native window chrome no longer depend on
+  the page being dark, so each of the seven themes paints its own.
+
+### Removed
+
+- **The top bar, the footer strip and the right panel's Settings tab.** Each
+  page now carries its own title in its own column.
+- **The run history and run timeline modals.** Their features live in the Runs
+  tab; nothing was dropped.
+- The unused `SlidePanel` component and the sidebar's never-shown project
+  badge.
+
+### Fixed
+
+- **A dialog reopened while it closes is never empty.**
+- **Focus and selection in the sidebar.** A row's focus ring is no longer
+  covered by its action strip, and the row wash and action strip follow
+  keyboard focus only, not hover or a stale selection.
+- **The system theme follows an OS light/dark flip while the window is
+  closed.**
+- **Unsaved edits survive a rename, and a tab is marked dirty on any edit.**
+  With autosave off, the tab used to report "Saved" over unsaved work; the
+  status bar now says "Unsaved changes" until it is written.
+- **A rerun started from the run view opens in it.** A new live run no longer
+  pulls a past run's view away, and a pending jump from a Call workflow node or
+  a project run waits until the canvas has finished hydrating before loading.
+- **The node editor's facts follow the draft**, and a Call workflow node shows
+  its target's name.
+- **Canvas painting in every theme.** Frame borders carry the tint in OLED and
+  Catppuccin, untaken branches stay idle, selected edges and nodes stay
+  readable, and a schema-warning popover opens toward its node and closes
+  cleanly.
+- **A failed node no longer shows a 0ms duration**, a stream's failure shows
+  its reason, and long URLs stay visible in the node editor.
+
 ## [1.3.0] — 2026-11-30
 
 ### Added
@@ -2108,6 +2210,7 @@ clean install. There is no automatic upgrade path from the retired stack. See
 [Installation](docs/getting-started/installation.md) and
 [Architecture](docs/reference/architecture.md) for the current product.
 
+[1.4.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.0
 [1.3.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.3.0
 [1.2.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.2.0
 [1.1.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.1.1
