@@ -116,7 +116,7 @@ const nodeResultInput = z
         .min(1)
         .max(NODE_DETAIL_MAX_LIMIT)
         .describe("Nodes to inspect, in the order to return (at most 50; one node is a one-element list)."),
-      sections: z.array(evidenceSection).min(1).optional().describe("Which evidence to include (default all). `browser` carries a browser step's action, page URL and title, compared values, and its masked ARIA snapshot as a scoped, windowable preview, plus hasScreenshot — never the screenshot's bytes or its artifact id. `call` carries a Call Workflow node's child-run summary: the target workflowId, the child runId (per-iteration runIds and statuses for a for-each, capped with omittedIterationCount) and pass/fail counts — read the child runId with runs_getNodeResult to see which step inside the called workflow failed. Omitted sections are named, never silently absent."),
+      sections: z.array(evidenceSection).min(1).optional().describe("Which evidence to include (default all). `browser` carries a browser step's action, page URL and title, compared values, and its masked ARIA snapshot as a scoped, windowable preview, plus hasScreenshot — never the screenshot's bytes or its artifact id. `call` carries a Call workflow node's child-run summary: the target workflowId, the child runId (per-iteration runIds and statuses for a for-each, capped with omittedIterationCount) and pass/fail counts — read the child runId with runs_getNodeResult to see which step inside the called workflow failed. Omitted sections are named, never silently absent."),
       path: z.string().min(1).max(500).optional().describe("Extractor-grammar path resolved against the node's whole response record, not only its body: dot paths (response.body.items[0].id, response.fault.code, response.trailers.<name>), RFC 9535 JSONPath ($.response.body.items[?@.id==3].name), or XPath over an XML body (xpath://*[local-name()=\"Total\"]/text()). A miss reports path-missing, type-mismatch or invalid-path distinctly."),
       maxBytes: z.number().int().min(1).max(EVIDENCE_PREVIEW_MAX_BYTES).optional().describe("Preview cap per text payload in bytes (default 2048): request/response bodies, a browser step's ARIA snapshot, and its expected/actual text."),
       scope: AriaScopeSchema.optional(),
@@ -358,7 +358,7 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
     handle: (i) => runs.cancel(i.workspaceId, i.runId),
   })
 
-  // Destructive history maintenance for the renderer's History panel. Not on
+  // Destructive history maintenance for the renderer's Runs tab. Not on
   // the MCP whitelist (core/mcp/tools.ts): an agent never deletes run history.
   router.register("runs", "delete", {
     input: runIdInput,

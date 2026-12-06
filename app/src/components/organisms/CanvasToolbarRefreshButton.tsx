@@ -19,10 +19,10 @@ export function CanvasToolbarRefreshButton({
     >
       <Button
         variant="ghost"
-        size="sm"
+        size="md"
         onClick={onRefreshSwagger}
         disabled={!onRefreshSwagger || isSwaggerRefreshing}
-        className="h-8 shrink-0 whitespace-nowrap"
+        className="whitespace-nowrap"
         icon={
           <RefreshCw
             className={`w-4 h-4 shrink-0 ${isSwaggerRefreshing ? "animate-spin motion-reduce:animate-none" : ""}`}

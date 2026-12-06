@@ -67,7 +67,7 @@ Environment values are plain text. Do not put secrets there; use the `secrets.*`
 
 ## Workflow Variables
 
-`variables.*` reads from the workflow's own variable store. You create entries in the Variables panel or by attaching an extractor to an HTTP Request node. The value is available in any later node on the same run.
+`variables.*` reads from the workflow's own variable store. You create entries in the Variables panel or by attaching an extractor to an HTTP request node. The value is available in any later node on the same run.
 
 ```text
 {{variables.token}}
@@ -205,7 +205,7 @@ These are the patterns that show up most often in failing runs. Each one is a co
 
 - **Typo in the namespace.** `{{variable.token}}` (singular) does not match the `variables.*` namespace and comes back unresolved. Fix: use the plural form, `{{variables.token}}`, and confirm the key matches the row in the Variables panel exactly.
 - **Wrong namespace for the source.** Reading an environment variable as `{{variables.BASE_URL}}` returns nothing because workflow variables do not include environment values. Fix: use `{{env.BASE_URL}}` for environment entries and `{{variables.X}}` for workflow entries.
-- **Missing extractor on the previous node.** `{{variables.token}}` is empty because no extractor wrote to `token`. Fix: open the upstream HTTP Request node, add an extractor with name `token` and a path that matches the real response shape (for example `response.body.access_token`), and re-run.
+- **Missing extractor on the previous node.** `{{variables.token}}` is empty because no extractor wrote to `token`. Fix: open the upstream HTTP request node, add an extractor with name `token` and a path that matches the real response shape (for example `response.body.access_token`), and re-run.
 - **Wrong path on an extractor or `prev.*` reference.** A field name with a typo, a case mismatch, or a missing `[0]` on an array returns nothing. Fix: inspect the actual response body, copy the exact key, and remember that arrays are zero-based.
 - **Using `prev.*` across a Merge without an index.** After a Merge, `{{prev.response.body.id}}` is ambiguous because there are multiple branches. Fix: use `{{prev[0].response.body.id}}` or `{{prev[1].response.body.id}}` and confirm the index from the run results.
 - **Referencing a variable before it is defined.** A node uses `{{variables.userId}}` before any earlier node extracted `userId`. Fix: move the dependent node downstream of the extractor, or define the variable in the Variables panel before the run starts.

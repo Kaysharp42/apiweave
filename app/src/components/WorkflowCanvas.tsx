@@ -62,6 +62,7 @@ import useExtractorRegistration from "../hooks/useExtractorRegistration";
 import { toast } from "sonner";
 import { CanvasToolbar } from "./organisms/CanvasToolbar";
 import { LoadRunDialog } from "./organisms/LoadRunDialog";
+import { MoveToProjectDialog } from "./organisms/MoveToProjectDialog";
 import { CanvasNodeContextMenu } from "./organisms/CanvasNodeContextMenu";
 import useTabStore from "../stores/TabStore";
 import useSidebarStore from "../stores/SidebarStore";
@@ -74,6 +75,7 @@ import useAutoSave from "../hooks/useAutoSave";
 import useCanvasHistory from "../hooks/useCanvasHistory";
 import { useBrowserRecording } from "../hooks/useBrowserRecording";
 import { useStepReplay } from "../hooks/useStepReplay";
+import { usePendingRun } from "../hooks/usePendingRun";
 import { useTurnIntoExtract } from "../hooks/useTurnIntoExtract";
 import { useMakeStepVariable } from "../hooks/useMakeStepVariable";
 import { MakeStepVariableDialog } from "./organisms/MakeStepVariableDialog";
@@ -98,6 +100,10 @@ import {
 import { isLocalWorkflowRemoval } from "../utils/localWorkflowRemovals";
 import { hasDuplicateConnection } from "../utils/canvasConnections";
 import {
+  minimapNodeColor,
+  minimapNodeStroke,
+} from "../utils/minimapPaint";
+import {
   canApplyBackgroundRefresh,
   shouldActOnDetach,
   writeFollowsBaseRevision,
@@ -117,13 +123,20 @@ import {
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema";
 import { useNodeBranchCounts } from "../hooks/useNodeBranchCounts";
 import { useSwaggerRefresh } from "../hooks/useSwaggerRefresh";
-import { CanvasCornerGutter, MiniMapSize } from "../constants/CanvasChrome";
+import {
+  CanvasCornerGutter,
+  MiniMapSize,
+  StatusBarClearance,
+} from "../constants/CanvasChrome";
 import {
   describeThrownSaveError,
   readSaveFailure,
 } from "../utils/workflowSaveFailure";
 import { apiweave, IpcError } from "../utils/apiweaveClient";
 import { restoreAfterSave } from "../utils/restoreAfterSave";
+import { markTabCleanIfSaved } from "../utils/markTabCleanIfSaved";
+import { moveWorkflowToProject } from "../utils/moveWorkflowToProject";
+import { trackSaveState } from "../utils/trackSaveState";
 import { autoLayoutRootNodes } from "../utils/autoLayout";
 import {
   OPENING_VIEW_PADDING,
@@ -160,21 +173,15 @@ import type { CanvasNodeContextMenuState } from "../types/CanvasNodeContextMenuS
 import { buildNodeMenuItems } from "../utils/nodeMenuItems";
 
 // Everything that opens over the canvas is loaded when it opens. The node
-// editor alone pulls in every node-type panel, and the history, JSON, import
-// and version dialogs each carry their own editor or diff view; none of them
+// editor alone pulls in every node-type panel, and the JSON, import and
+// version dialogs each carry their own editor or diff view; none of them
 // belongs in the parse the canvas needs before its first frame.
 const NodeModal = lazy(() => import("./NodeModal"));
-const HistoryModal = lazy(() => import("./HistoryModal"));
 const ImportToNodesPanel = lazy(() => import("./ImportToNodesPanel"));
 const WorkflowJsonEditor = lazy(() => import("./WorkflowJsonEditor"));
 const VersionHistoryDialog = lazy(() =>
   import("./organisms/VersionHistoryDialog").then((module) => ({
     default: module.VersionHistoryDialog,
-  })),
-);
-const RunTimelinePanel = lazy(() =>
-  import("./organisms/RunTimelinePanel").then((module) => ({
-    default: module.RunTimelinePanel,
   })),
 );
 const CommandPalette = lazy(() =>
@@ -234,10 +241,10 @@ const fitViewOptions = {
 // Wrapping it in one nested the two and stacked their 15px default margins,
 // which is how it ended up 27px off the edge instead of the 10px written here.
 // Margin — not bottom/right — is what the panel classes actually position by.
+// Only size and margin live here: the frame's fill, radius and shadow are the
+// canvas float in index.css, which an inline background/border/radius would
+// paint over.
 const miniMapStyle = {
-  backgroundColor: "var(--aw-surface-raised)",
-  border: "1px solid var(--aw-border)",
-  borderRadius: "var(--aw-radius-sm)",
   width: MiniMapSize.width,
   height: MiniMapSize.height,
   margin: CanvasCornerGutter,
@@ -280,26 +287,23 @@ function NodesInitializedProbe({
   return null;
 }
 
+const NOOP = () => {};
+
 function WorkflowCanvas({
   workflowId,
   workflow,
   draft,
   showVariablesPanel = false,
-  onShowVariablesPanel = () => {},
+  onShowVariablesPanel = NOOP,
+  onOpenRunsPanel = NOOP,
 }: WorkflowCanvasProps) {
   const context = useContext(AppContext);
-  const { darkMode, autoSaveEnabled } = context || {
-    darkMode: false,
+  const { autoSaveEnabled } = context || {
     autoSaveEnabled: true,
   };
   const scope = useScopeContext();
   const location = useLocation();
   const navigate = useNavigate();
-
-  const darkModeRef = useRef(darkMode);
-  useEffect(() => {
-    darkModeRef.current = darkMode;
-  }, [darkMode]);
 
   const {
     variables: workflowVariables,
@@ -451,11 +455,9 @@ function WorkflowCanvas({
     openNodeEditor,
     closeNodeEditor,
   } = useNodeEditorWalk(nodes, edges);
-  const [showHistory, setShowHistory] = useState(false);
   const [showLoadDialog, setShowLoadDialog] = useState(false);
+  const [showMoveToProject, setShowMoveToProject] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
-  const [historyRunId, setHistoryRunId] = useState<string | null>(null);
-  const pendingHistory = useCanvasStore((state) => state.pendingHistory);
   const [showImportToNodes, setShowImportToNodes] = useState(false);
   const [showJsonEditor, setShowJsonEditor] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
@@ -500,7 +502,6 @@ function WorkflowCanvas({
     };
   }, []);
 
-  const [timelineRunId, setTimelineRunId] = useState<string | null>(null);
   // The node a pending "Save as preset" action is naming, held here (not in
   // CanvasStore) because only the canvas can resolve a nodeId to its live
   // type + config.
@@ -518,6 +519,12 @@ function WorkflowCanvas({
       ),
     [workflowId, workflow?.selectedEnvironmentId, selectedEnvMap],
   );
+  // The environment a save sends, read when it resolves. Re-resolving it from
+  // the store there can disagree with this memo (the global default is read
+  // from localStorage, and the memo does not follow the environment list), and
+  // a disagreement would keep the tab dirty after every save.
+  const selectedEnvironmentRef = useRef(selectedEnvironment);
+  selectedEnvironmentRef.current = selectedEnvironment;
   // Refresh only means something when the environment the workflow is using
   // names an OpenAPI/Swagger document; without one the request would fail.
   const hasOpenApiSource = useMemo(
@@ -546,7 +553,6 @@ function WorkflowCanvas({
     !!modalNode ||
     showJsonEditor ||
     showImportToNodes ||
-    showHistory ||
     isCommandPaletteOpen;
 
   const { selectedNodeRef, newDuplicateNodeRef } = useClipboardActions({
@@ -561,6 +567,7 @@ function WorkflowCanvas({
   // from the tab; it wins over the saved workflow until a save clears it.
   const {
     isHydrated,
+    hydrationVersion,
     hydratedBaselineRef,
     setHydratedBaseline,
     canvasMatchesBaseline,
@@ -590,6 +597,7 @@ function WorkflowCanvas({
 
   const {
     isRunning,
+    currentRunId,
     currentIteration,
     runWorkflow,
     runWorkflowWithData,
@@ -601,6 +609,7 @@ function WorkflowCanvas({
     resumeSourceRunId,
     isResumeLoading,
     loadHistoricalRun,
+    hasCheckedInProgressRun,
   } = useWorkflowPolling({
     workspaceId: scope.workspaceId,
     workflowId,
@@ -761,15 +770,53 @@ function WorkflowCanvas({
       });
   }, [reloadWorkflowFromServer, workflowId]);
 
-  // A Call Workflow node in another workflow jumped here to show the run its
-  // call produced. This canvas mounts after that request is made, so the
-  // request is read from the store rather than received as an event.
+  // A Runs-tab row, a Call workflow node or the project page asked to see a
+  // run. The request usually predates this canvas's mount, so it is read from
+  // the store; loading waits for hydration, and a live run keeps the canvas
+  // while the Runs tab releases the request after opening its run view.
+  usePendingRun({
+    workflowId,
+    isHydrated,
+    hasCheckedInProgressRun,
+    onOpenRunsPanel,
+    loadHistoricalRun,
+  });
+
+  // The Runs tab reads this to know which run this canvas is showing, and the
+  // panel follows it to a new live run or the next data-driven iteration.
   useEffect(() => {
-    if (!workflowId || pendingHistory?.workflowId !== workflowId) return;
-    setHistoryRunId(pendingHistory.runId);
-    setShowHistory(true);
-    useCanvasStore.getState().clearPendingHistory();
-  }, [pendingHistory, workflowId]);
+    if (!workflowId) return;
+    useCanvasStore.getState().setShownRun(workflowId, currentRunId);
+  }, [workflowId, currentRunId]);
+
+  // A tab that unmounts is showing no run; leaving its id behind would badge a
+  // row "On canvas" on the next mount before anything was loaded.
+  useEffect(() => {
+    if (!workflowId) return;
+    return () => {
+      useCanvasStore.getState().setShownRun(workflowId, null);
+    };
+  }, [workflowId]);
+
+  // "Rerun failed branches" in the Runs tab goes through the canvas's own
+  // rerun path (save, input check, clear, adopt), which only the canvas owns.
+  const pendingRerunFailed = useCanvasStore(
+    (state) => state.pendingRerunFailed,
+  );
+  useEffect(() => {
+    if (!workflowId || pendingRerunFailed?.workflowId !== workflowId) return;
+    // The rerun saves first; before hydration that would save the empty graph.
+    if (!isHydrated) return;
+    const { runId, openRerun } = pendingRerunFailed;
+    useCanvasStore.getState().clearPendingRerunFailed();
+    // The run view's own button opens the rerun it starts, by id, so no other
+    // run can be mistaken for it; a refused rerun opens nothing.
+    void rerunFailed(runId).then((rerunId) => {
+      if (openRerun && rerunId !== null) {
+        useCanvasStore.getState().openWorkflowRun(workflowId, rerunId);
+      }
+    });
+  }, [isHydrated, pendingRerunFailed, rerunFailed, workflowId]);
 
   const handleWorkflowDetached = useCallback(() => {
     if (!workflowId) return;
@@ -1139,7 +1186,7 @@ function WorkflowCanvas({
   }, [workflowId]);
 
   // A palette search result asked for a node of this workflow. Like
-  // `pendingHistory`, the request usually predates this canvas's mount, so it
+  // `pendingRun`, the request usually predates this canvas's mount, so it
   // is read from the store once the graph is hydrated — and framed, so it has
   // to wait for measurement like the opening view does.
   const pendingFocus = useCanvasStore((state) => state.pendingFocus);
@@ -1526,7 +1573,16 @@ function WorkflowCanvas({
         useTabStore
           .getState()
           .updateTabWorkflow(workflowId ?? "", savedWorkflow);
-        useTabStore.getState().markClean(workflowId ?? "");
+        // Only if the canvas still holds what this save wrote: an edit made
+        // while the request was in flight is not on the server, and with
+        // auto-save off nothing else would clear the flag later — the tab's
+        // dot and the status bar would claim "Saved" over unsaved work.
+        markTabCleanIfSaved(workflowId ?? "", savedWorkflow, {
+          nodes: nodesRef.current,
+          edges: edgesRef.current,
+          variables: workflowVariablesRef.current,
+          selectedEnvironmentId: selectedEnvironmentRef.current,
+        });
         return true;
       } catch (error) {
         // The save never reached the server: the canvas state failed local
@@ -1581,11 +1637,13 @@ function WorkflowCanvas({
   /** `overwrite` drops the revision check: the user chose to replace a newer server copy. */
   const saveWorkflow = useCallback(
     (silent = false, overwrite = false): Promise<boolean> => {
-      const sent = saveQueueRef.current.then(() => sendSave(silent, overwrite));
+      const sent = saveQueueRef.current.then(() =>
+        trackSaveState(workflowId, () => sendSave(silent, overwrite)),
+      );
       saveQueueRef.current = sent;
       return sent;
     },
-    [sendSave],
+    [sendSave, workflowId],
   );
 
   // Keep the run hook's flush pointer at the latest saveWorkflow closure.
@@ -1830,7 +1888,11 @@ function WorkflowCanvas({
     nodes,
     edges,
     workflowVariables,
-    resetSnapshotKey: hydrationVersionRef.current,
+    selectedEnvironment,
+    // Every graph the server puts on the canvas is a new baseline, not an
+    // edit: `showWorkflow`'s live snapshots and useHydration's re-hydrations
+    // (a renamed workflow, a reload) both replace it.
+    resetSnapshotKey: hydrationVersionRef.current + hydrationVersion,
     saveWorkflow,
   });
 
@@ -1847,37 +1909,6 @@ function WorkflowCanvas({
       variables: workflowVariablesRef.current,
     }),
   });
-
-  // ── Minimap & visual config ─────────────────────────────────────────
-
-  const getNodeColor = useCallback((n: Node<WorkflowCanvasNodeData>) => {
-    if (n.data?.executionStatus === "running")
-      return "var(--aw-status-running)";
-    if (n.data?.executionStatus === "success")
-      return "var(--aw-status-success)";
-    if (n.data?.executionStatus === "error") return "var(--aw-status-error)";
-
-    // A frame is the biggest node on the canvas and the least important thing
-    // in an overview — painted in the node colour it dominates the minimap.
-    if (n.type === "group")
-      return "color-mix(in srgb, var(--aw-text-muted) 22%, transparent)";
-    if (n.type === "start") return "var(--aw-primary-light)";
-    if (n.type === "end") return "var(--aw-status-error)";
-    if (n.type === "httpRequest" || n.type === "http-request")
-      return "var(--aw-status-info)";
-    if (n.type === "sse" || n.type === "grpc") return "var(--aw-status-info)";
-    if (n.type === "assertion") return "var(--aw-status-success)";
-    if (n.type === "delay") return "var(--aw-status-warning)";
-    if (n.type === "merge") return "var(--aw-branch-edge)";
-    if (n.type === "note") return "var(--aw-status-warning)";
-
-    return "var(--aw-text-muted)";
-  }, []);
-
-  const getNodeStrokeColor = useCallback((n: Node<WorkflowCanvasNodeData>) => {
-    if (n.data?.executionStatus === "error") return "var(--aw-status-error)";
-    return "var(--aw-border)";
-  }, []);
 
   // Every new workflow is seeded with `start` and `end`, so "empty" is "nothing
   // but the two endpoints" — key it off the node count alone and the hint never
@@ -1951,6 +1982,13 @@ function WorkflowCanvas({
     [nodeContextMenu, setNodes],
   );
 
+  // The toolbar and the command palette open the Runs tab and put focus in it;
+  // a jump opens it too but leaves focus for the run view's heading.
+  const openRunsPanel = useCallback(() => {
+    onOpenRunsPanel();
+    useCanvasStore.getState().requestRunsFocus();
+  }, [onOpenRunsPanel]);
+
   const commands = useMemo(
     () =>
       createCanvasCommandRegistry({
@@ -1967,7 +2005,7 @@ function WorkflowCanvas({
         autoLayout: handleAutoLayout,
         openJsonEditor: () => setShowJsonEditor(true),
         openImport: () => setShowImportToNodes(true),
-        openHistory: () => setShowHistory(true),
+        openRuns: openRunsPanel,
         openTutorials: () => {
           const { orgSlug, workspaceSlug } = resolveTutorialScope(
             location.pathname,
@@ -2001,6 +2039,7 @@ function WorkflowCanvas({
       isRunning,
       location.pathname,
       navigate,
+      openRunsPanel,
       redo,
       runWorkflow,
       saveWorkflow,
@@ -2041,7 +2080,7 @@ function WorkflowCanvas({
       // an inline `visibility: visible` on every measured node, which beats an
       // inherited `hidden`. Children only, so the surface itself is painted
       // from the first frame. See `isOpeningViewApplied`.
-      className={`w-full h-full min-h-0 relative overflow-hidden bg-surface-sunken text-text-primary dark:text-text-primary-dark transition-colors duration-300 ${isOpeningViewApplied ? "" : "*:opacity-0 *:pointer-events-none"}`}
+      className={`w-full h-full min-h-0 relative overflow-hidden bg-surface-sunken text-text-primary transition-colors duration-300 ${isOpeningViewApplied ? "" : "*:opacity-0 *:pointer-events-none"}`}
       aria-label="Workflow canvas"
       aria-busy={!isOpeningViewApplied}
       onMouseDownCapture={closeNodeMenuOnCanvasPress}
@@ -2154,9 +2193,16 @@ function WorkflowCanvas({
 
         {/* Only while a run is still going and the user has taken the camera:
             the way back has to be one click, or looking at something mid-run
-            costs you the rest of the run. */}
+            costs you the rest of the run.
+
+            Lifted above the floating status bar by the same shared clearance
+            the bar's own geometry defines: the two are centred on the same
+            line, so one number keeps the pill off it at every width. */}
         {isFollowingRun && isFollowSuspended && (
-          <FlowPanel position="bottom-center">
+          <FlowPanel
+            position="bottom-center"
+            style={{ marginBottom: StatusBarClearance }}
+          >
             <RunFollowPill onResume={resumeFollow} />
           </FlowPanel>
         )}
@@ -2172,12 +2218,9 @@ function WorkflowCanvas({
             frozen={isCameraMoving || isUserPanning}
             position="bottom-right"
             paint={{
-              nodeColor: getNodeColor,
-              nodeStrokeColor: getNodeStrokeColor,
+              nodeColor: minimapNodeColor,
+              nodeStrokeColor: minimapNodeStroke,
               nodeStrokeWidth: 1,
-              maskColor: darkMode
-                ? "color-mix(in srgb, var(--aw-surface) 64%, transparent)"
-                : "color-mix(in srgb, var(--aw-text-primary) 5%, transparent)",
             }}
             style={miniMapStyle}
             zoomable
@@ -2198,7 +2241,8 @@ function WorkflowCanvas({
         onUngroup={ungroupSelected}
         canGroup={canvasTipContext.canGroup}
         canUngroup={canvasTipContext.canUngroup}
-        onHistory={() => setShowHistory(true)}
+        onRuns={openRunsPanel}
+        onMoveToProject={() => setShowMoveToProject(true)}
         onVersionHistory={() => setShowVersionHistory(true)}
         onJsonEditor={() => {
           if (!isHydrated) {
@@ -2215,7 +2259,7 @@ function WorkflowCanvas({
         onRunWithData={(file) => void runWorkflowWithData(file)}
         onLoad={() => setShowLoadDialog(true)}
         onCancel={cancelRun}
-        onRerunFailed={() => rerunFailed()}
+        onRerunFailed={() => void rerunFailed()}
         onRunFromFailedNode={(nodeId) =>
           runFromNode(nodeId, resumeSourceRunId ?? undefined)
         }
@@ -2421,31 +2465,30 @@ function WorkflowCanvas({
         </Suspense>
       )}
 
+      <MoveToProjectDialog
+        open={showMoveToProject}
+        workflowName={workflow?.name ?? ""}
+        workspaceId={scope.workspaceId ?? ""}
+        currentProjectId={workflow?.collectionId ?? null}
+        onClose={() => setShowMoveToProject(false)}
+        onConfirm={async (projectId) => {
+          if (!scope.workspaceId || !workflowId) return;
+          try {
+            await moveWorkflowToProject(scope.workspaceId, workflowId, projectId);
+            useSidebarStore.getState().signalWorkflowsRefresh();
+          } catch {
+            toast.error("Failed to move workflow");
+          } finally {
+            setShowMoveToProject(false);
+          }
+        }}
+      />
+
       <LoadRunDialog
         isOpen={showLoadDialog}
         onClose={() => setShowLoadDialog(false)}
         onStart={(request) => void runWorkflowLoad(request)}
       />
-      {showHistory && (
-        <Suspense fallback={null}>
-          <HistoryModal
-            workflowId={workflowId ?? ""}
-            workspaceId={scope.workspaceId ?? ""}
-            onClose={() => {
-              setShowHistory(false);
-              setHistoryRunId(null);
-            }}
-            {...(historyRunId ? { highlightRunId: historyRunId } : {})}
-            onSelectRun={loadHistoricalRun}
-            onRerunFailed={(runId) => rerunFailed(runId)}
-            onShowTimeline={(runId) => {
-              setTimelineRunId(runId);
-              setShowHistory(false);
-            }}
-          />
-        </Suspense>
-      )}
-
       {showVersionHistory && scope.workspaceId && workflowId && (
         <Suspense fallback={null}>
           <VersionHistoryDialog
@@ -2453,17 +2496,6 @@ function WorkflowCanvas({
             workflowId={workflowId}
             onClose={() => setShowVersionHistory(false)}
             onRestore={restoreRevision}
-          />
-        </Suspense>
-      )}
-
-      {timelineRunId !== null && (
-        <Suspense fallback={null}>
-          <RunTimelinePanel
-            isOpen
-            onClose={() => setTimelineRunId(null)}
-            workspaceId={scope.workspaceId ?? null}
-            runId={timelineRunId}
           />
         </Suspense>
       )}

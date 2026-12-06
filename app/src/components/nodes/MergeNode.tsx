@@ -1,65 +1,64 @@
 import { memo, useMemo } from "react";
-import {
-  GitMerge,
-  CheckCircle,
-  SquareCheckBig,
-  Filter,
-  AlertTriangle,
-  Clock,
-  ArrowRight,
-  Sparkles,
-} from "lucide-react";
+import { GitMerge, Filter, Clock, ArrowRight, ArrowLeft, Sparkles } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
-import { OpenNodeEditorButton } from "../atoms/flow/OpenNodeEditorButton";
-import type { MergeNodeProps, BranchInfo } from "../../types/MergeNodeProps";
-
-const BranchMapping = ({ branches }: { branches: BranchInfo[] }) => (
-  <div className="mt-1 space-y-1">
-    {branches.map((b) => (
-      <div
-        key={b.index}
-        className="text-xs p-1.5 rounded-node-ctl border border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised"
-      >
-        <span className="font-medium truncate text-text-primary dark:text-text-primary-dark">
-          {b.edgeLabel ?? b.label ?? `Branch ${b.index}`}
-        </span>
-        <span className="mx-1 text-(--aw-node-text-muted)">
-          {"\u2192"}
-        </span>
-        <code className="font-mono text-(--aw-branch-edge)">
-          prev[{b.index}]
-        </code>
-        {b.nodeId && (
-          <>
-            <span className="mx-1 text-(--aw-node-text-muted)">
-              {"\u2192"}
-            </span>
-            <span className="font-medium truncate text-text-primary dark:text-text-primary-dark">
-              {b.nodeId}
-            </span>
-          </>
-        )}
-        {b.statusCode && b.statusCode !== "N/A" && (
-          <span className="ml-1 text-(--aw-node-text-muted)">
-            ({b.statusCode})
-          </span>
-        )}
-      </div>
-    ))}
-    <div className="text-xs italic mt-1 text-(--aw-node-text-muted)">
-      Example:{" "}
-      <code className="font-mono text-(--aw-branch-edge)">
-        {"{{prev[0].response.body.id}}"}
-      </code>
-    </div>
-  </div>
-);
+import { NodeChip } from "../atoms/flow/NodeChip";
+import { MergeNodeBody, branchWord } from "./MergeNodeBody";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
+import type { MergeNodeProps, MergeResult } from "../../types/MergeNodeProps";
 
 type MergeStrategy = "all" | "any" | "first" | "conditional";
 
 interface StrategyMeta {
   icon: React.ReactNode;
+  /** The expanded row's sentence. */
   desc: string;
+  /** The collapsed rest line: short, because it sets the node's width. */
+  rest: string;
+}
+
+const STRATEGY_META: Record<MergeStrategy, StrategyMeta> = {
+  all: {
+    icon: <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+    desc: "Waits for all branches (AND)",
+    rest: "Waits for all branches",
+  },
+  any: {
+    icon: <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+    desc: "Continues when any branch completes (OR)",
+    rest: "Continues when any completes",
+  },
+  first: {
+    icon: <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+    desc: "Uses the first completed branch",
+    rest: "Uses first completed branch",
+  },
+  conditional: {
+    icon: <Filter className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
+    desc: "Merges matching conditions",
+    rest: "Merges matching conditions",
+  },
+};
+
+// A failed merge has no merged count, and without a line of its own the
+// strip would fall back to the strategy sentence — "Continues when any
+// completes" on a node that did not continue. It says it failed, and why
+// when the run gave a reason.
+function mergeResultLine(status: string, result: MergeResult | undefined) {
+  if (status === "error") {
+    return {
+      operation: "failed",
+      ...(result && "error" in result && typeof result.error === "string"
+        ? { argument: result.error }
+        : {}),
+    };
+  }
+  const mergedCount = result?.branchCount;
+  return mergedCount === undefined
+    ? undefined
+    : {
+        operation: "merged",
+        argument: `${mergedCount} ${branchWord(mergedCount)}`,
+      };
 }
 
 const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
@@ -75,54 +74,30 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
       return null;
 
     return (
-      <span
-        className="shrink-0 text-2xs px-1.5 py-0.5 rounded-node-chip font-mono bg-[color-mix(in_srgb,var(--aw-branch-edge)_12%,transparent)] text-(--aw-branch-edge)"
+      <NodeChip
+        icon={<ArrowLeft className="w-3 h-3" />}
         title={`Merging ${data.incomingBranchCount} branches`}
       >
-        &larr; {data.incomingBranchCount}x
-      </span>
+        {data.incomingBranchCount}
+      </NodeChip>
     );
   }, [data.incomingBranchCount]);
 
-  const strategyMeta: Record<MergeStrategy, StrategyMeta> = {
-    all: {
-      icon: (
-        <Clock className="w-3.5 h-3.5 shrink-0 text-text-secondary dark:text-text-secondary-dark" />
-      ),
-      desc: "Waits for all branches",
-    },
-    any: {
-      icon: (
-        <Sparkles className="w-3.5 h-3.5 shrink-0 text-text-secondary dark:text-text-secondary-dark" />
-      ),
-      desc: "Continues when any completes",
-    },
-    first: {
-      icon: (
-        <ArrowRight className="w-3.5 h-3.5 shrink-0 text-text-secondary dark:text-text-secondary-dark" />
-      ),
-      desc: "Uses first completed branch",
-    },
-    conditional: {
-      icon: (
-        <Filter className="w-3.5 h-3.5 shrink-0 text-text-secondary dark:text-text-secondary-dark" />
-      ),
-      desc: "Merges matching conditions",
-    },
-  };
-
-  const { icon: stratIcon, desc: stratDesc } =
-    strategyMeta[mergeStrategy as MergeStrategy] ?? strategyMeta.all;
+  const {
+    icon: stratIcon,
+    desc: stratDesc,
+    rest: stratRest,
+  } =
+    STRATEGY_META[mergeStrategy as MergeStrategy] ?? STRATEGY_META.all;
 
   const branchCount = data.incomingBranchCount ?? 0;
-  const mergedCount = result?.branchCount;
-  const branchWord = (count: number) => (count === 1 ? "branch" : "branches");
+
+  const resultLine = mergeResultLine(status, result);
 
   return (
     <BaseNode
-      title={label ?? "Merge"}
+      title={label ?? NODE_KIND_NAMES.merge}
       icon={icon}
-      tileHue="var(--aw-branch-edge)"
       status={status}
       selected={selected}
       nodeId={id}
@@ -130,153 +105,28 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
       handleRight={{ type: "source" }}
       collapsible={true}
       typeChip={typeChip}
-      restLine={{ operation: stratDesc }}
+      // A sentence, not code: prose keeps "Waits for all branches" in DM Sans
+      // rather than setting the whole line in mono.
+      restLine={{ operation: stratRest, prose: true }}
       activityLine={{
         operation: "waiting on",
         argument: `${branchCount} ${branchWord(branchCount)}`,
       }}
-      {...(mergedCount !== undefined && {
-        resultSummary: {
-          operation: "merged",
-          argument: `${mergedCount} ${branchWord(mergedCount)}`,
-        },
-      })}
-      metrics={[
-        {
-          label: "branches",
-          value:
-            mergedCount !== undefined
-              ? `${mergedCount} ${branchWord(mergedCount)}`
-              : null,
-        },
-        // The merge result records when it merged, not how long it waited, so
-        // this cell holds the row's shape rather than inventing a duration.
-        { label: "duration", value: null },
-      ]}
+      {...(resultLine && { resultSummary: resultLine })}
       progress={status === "running" ? "indeterminate" : null}
       className="min-w-node-compact"
     >
-      {({ isExpanded }) => (
-        <div className={isExpanded ? "p-3 space-y-2" : ""}>
-          {isExpanded && (
-            <div className="flex items-center gap-1.5 text-xs italic text-text-secondary dark:text-text-secondary-dark">
-              {stratIcon}
-              <span>{stratDesc}</span>
-            </div>
-          )}
-
-          {isExpanded && (
-            <div className="space-y-2 pt-1 border-t border-border dark:border-border-dark">
-              <div className="text-xs">
-                <label
-                  htmlFor="merge-strategy"
-                  className="block mb-0.5 font-medium text-xs text-text-secondary dark:text-text-secondary-dark"
-                >
-                  Merge Strategy
-                </label>
-                <select
-                  id="merge-strategy"
-                  value={mergeStrategy}
-                  onChange={() => {}}
-                  aria-readonly="true"
-                  className="w-full px-1.5 py-0.5 text-xs border rounded-node-ctl cursor-default border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark"
-                >
-                  <option value="all">Wait for All (AND)</option>
-                  <option value="any">Wait for Any (OR)</option>
-                  <option value="first">First Completes</option>
-                  <option value="conditional">Conditional Merge</option>
-                </select>
-                <OpenNodeEditorButton
-                  nodeId={id}
-                  label="Change strategy"
-                  ariaLabel="Open merge node editor to change strategy"
-                  className="mt-1"
-                />
-              </div>
-
-              {result && (
-                <div
-                  className="text-xs p-2 rounded-node-ctl border border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised text-text-secondary dark:text-text-secondary-dark"
-                >
-                  <div className="font-medium mb-1 flex items-center gap-2">
-                    <CheckCircle className="w-4 h-4 text-(--aw-status-success)" />
-                    <span>
-                      {result.mergeStrategy === "conditional"
-                        ? "Conditions Passed:"
-                        : "Merged Branches:"}
-                    </span>
-                  </div>
-                  {result.branchCount !== undefined && (
-                    <div className="flex items-center gap-2">
-                      <SquareCheckBig className="w-4 h-4 text-(--aw-status-info)" />
-                      <span>
-                        {result.branchCount} branch(es){" "}
-                        {result.mergeStrategy === "conditional"
-                          ? "passed"
-                          : "merged"}
-                      </span>
-                    </div>
-                  )}
-
-                  {result.warning && (
-                    <div className="mt-2 p-1.5 border rounded-node-ctl bg-(--aw-status-warning)/5 border-status-warning/30">
-                      <div className="text-xs flex items-center gap-1 text-(--aw-status-warning)">
-                        <AlertTriangle className="w-3 h-3 shrink-0" />
-                        <span className="font-semibold">Strategy Warning:</span>
-                      </div>
-                      <div className="text-xs mt-0.5 text-(--aw-status-warning)">
-                        {result.warning}
-                      </div>
-                    </div>
-                  )}
-
-                  {result.branches && result.branches.length > 0 && (
-                    <BranchMapping branches={result.branches} />
-                  )}
-
-                  {result.mergedAt && (
-                    <div className="text-xs mt-2 text-(--aw-node-text-muted)">
-                      {new Date(result.mergedAt).toLocaleTimeString()}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {data.incomingBranchCount &&
-                data.incomingBranchCount > 1 &&
-                !result && (
-                  <div className="text-xs rounded-node-ctl border border-border dark:border-border-dark bg-surface-overlay dark:bg-surface-dark-overlay p-2">
-                    <div className="font-semibold mb-1 text-xs flex items-center gap-1 text-(--aw-branch-edge)">
-                      <GitMerge className="w-3 h-3" />
-                      <span>Branch &rarr; Variable Mapping:</span>
-                    </div>
-                    {data.incomingBranches &&
-                    data.incomingBranches.length > 0 ? (
-                      <BranchMapping branches={data.incomingBranches} />
-                    ) : (
-                      <div className="text-xs space-y-0.5 text-text-secondary dark:text-text-secondary-dark">
-                        <div>
-                          This node merges {data.incomingBranchCount} branches
-                        </div>
-                        <div className="italic mt-1 text-(--aw-node-text-muted)">
-                          Use{" "}
-                          <code className="font-mono text-(--aw-branch-edge)">
-                            {"{{prev[0]}}"}
-                          </code>
-                          ,{" "}
-                          <code className="font-mono text-(--aw-branch-edge)">
-                            {"{{prev[1]}}"}
-                          </code>
-                          , etc.
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-            </div>
-          )}
-        </div>
-      )}
+      {({ isExpanded }) =>
+        isExpanded ? (
+          <MergeNodeBody
+            id={id}
+            data={data}
+            result={result}
+            strategyIcon={stratIcon}
+            strategyDescription={stratDesc}
+          />
+        ) : null
+      }
     </BaseNode>
   );
 };

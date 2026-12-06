@@ -14,6 +14,7 @@ import useTabStore from "../../stores/TabStore";
 import { confirmCloseTabs } from "../../stores/PendingEditsStore";
 import { useWorkspaceTabs } from "../../hooks/useWorkspaceTabs";
 import { shortcutLabel } from "../../constants/keyboardShortcuts";
+import { dragStyle, noDragStyle } from "../../utils/windowDragStyles";
 import type { WorkspaceTab } from "../../types/WorkspaceTab";
 import type { ContextMenuItem } from "../../types/ContextMenuItem";
 import type { ContextMenuState } from "../../types/ContextMenuState";
@@ -147,24 +148,24 @@ export function TabBar() {
       {
         key: "close-others",
         icon: CircleX,
-        label: "Close Others",
+        label: "Close others",
         disabled: others.length === 0,
         onSelect: () => requestClose(others, () => closeOthers(tabId)),
       },
       {
         key: "close-right",
         icon: ChevronsRight,
-        label: "Close to the Right",
+        label: "Close to the right",
         disabled: toTheRight.length === 0,
         onSelect: () => requestClose(toTheRight, () => closeToRight(tabId)),
       },
       {
         key: "close-all",
         icon: SquareX,
-        label: "Close All",
+        label: "Close all",
         separated: true,
         onSelect: () => {
-          // Scoped: "Close All" closes this workspace's tabs, and leaves the
+          // Scoped: "Close all" closes this workspace's tabs, and leaves the
           // ones waiting in the other workspaces alone.
           if (workspaceId !== null) {
             requestClose(
@@ -180,13 +181,17 @@ export function TabBar() {
   if (tabs.length === 0) return null;
 
   return (
-    <div className="relative flex items-stretch bg-surface-raised dark:bg-surface-dark-raised border-b border-border dark:border-border-dark select-none min-h-[36px]">
+    <div
+      style={dragStyle}
+      className="aw-drag-row aw-top-row relative flex items-stretch bg-surface-raised border-b border-border select-none"
+    >
       {canScrollLeft && (
         <IconButton
           tooltip="Scroll tabs left"
           size="xs"
           onClick={() => scroll(-1)}
-          className="sticky left-0 z-10 rounded-none border-r border-border dark:border-border-dark"
+          style={noDragStyle}
+          className="sticky left-0 z-10 rounded-none border-r border-border"
         >
           <ChevronLeft className="w-4 h-4" />
         </IconButton>
@@ -204,7 +209,7 @@ export function TabBar() {
           return (
             <div
               key={tab.id}
-              className="group relative flex min-w-24 max-w-[220px] items-stretch border-r border-border dark:border-border-dark"
+              className="group relative flex min-w-24 max-w-[220px] items-stretch border-r border-border"
             >
               <button
                 type="button"
@@ -214,18 +219,19 @@ export function TabBar() {
                 aria-controls={WORKSPACE_TABPANEL_ID}
                 aria-keyshortcuts="Delete"
                 tabIndex={isActive ? 0 : -1}
+                style={noDragStyle}
                 onClick={() => setActive(tab.id)}
                 onMouseDown={(e) => handleMouseDown(e, tab.id)}
                 onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
                 onContextMenu={(e) => handleContextMenu(e, tab.id)}
                 className={[
-                  "relative flex items-center gap-1.5 px-3 h-full text-sm whitespace-nowrap transition-colors min-w-0 flex-1 cursor-pointer",
+                  "relative flex items-center gap-1.5 px-3 h-full text-body whitespace-nowrap transition-colors min-w-0 flex-1 cursor-pointer",
                   "focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2",
                   isActive
-                    ? "bg-surface-raised dark:bg-surface-dark-raised text-primary dark:text-primary-light font-medium"
+                    ? "bg-surface-raised text-primary font-medium"
                     : contextMenu?.tabId === tab.id
-                      ? "bg-surface-overlay text-text-secondary dark:bg-surface-dark-overlay dark:text-text-secondary-dark"
-                      : "text-text-secondary dark:text-text-secondary-dark hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay",
+                      ? "bg-surface-overlay text-text-secondary"
+                      : "text-text-secondary hover:bg-surface-overlay",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -253,13 +259,14 @@ export function TabBar() {
                 tabIndex={-1}
                 aria-hidden="true"
                 title={`Close ${tab.name}`}
+                style={noDragStyle}
                 onClick={(e) => {
                   e.stopPropagation();
                   requestClose([tab.id], () => closeTab(tab.id));
                 }}
                 className={[
-                  "flex h-5 w-5 items-center justify-center self-center mr-1 shrink-0 rounded-sm transition-colors cursor-pointer",
-                  "text-text-muted dark:text-text-muted-dark hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay hover:text-primary dark:hover:text-primary-light",
+                  "flex h-5 w-5 items-center justify-center self-center mr-1 shrink-0 rounded-(--aw-radius-md) transition-colors cursor-pointer",
+                  "text-text-muted hover:bg-surface-overlay hover:text-primary",
                   isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100",
                 ].join(" ")}
               >
@@ -279,7 +286,8 @@ export function TabBar() {
           tooltip="Scroll tabs right"
           size="xs"
           onClick={() => scroll(1)}
-          className="sticky right-0 z-10 rounded-none border-l border-border dark:border-border-dark"
+          style={noDragStyle}
+          className="sticky right-0 z-10 rounded-none border-l border-border"
         >
           <ChevronRight className="w-4 h-4" />
         </IconButton>

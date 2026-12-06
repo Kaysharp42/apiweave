@@ -11,7 +11,8 @@ import type { LessonRowProps, TutorialLibraryProps } from "../types";
  * One lesson row. Completed shows a check; the lesson the reader last opened
  * and has not finished shows an in-progress dot; everything else is not
  * started. Titles wrap rather than truncate so a long title stays readable in
- * a narrow library.
+ * a narrow library. It takes `ListRow`'s measurements and selection: a real
+ * button with a hover wash and `aria-current`, never an accent border.
  */
 function LessonRow({
   lesson,
@@ -28,33 +29,31 @@ function LessonRow({
       <button
         type="button"
         onClick={() => onSelect(lesson.id)}
-        aria-current={isActive ? "page" : undefined}
+        aria-current={isActive ? "true" : undefined}
         className={[
-          "flex w-full items-start gap-2 rounded-xs border px-2.5 py-2 text-left transition-colors duration-(--aw-transition-fast)",
-          "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-          isActive
-            ? "border-primary bg-primary/5 dark:border-primary-light dark:bg-primary-light/10"
-            : "border-transparent hover:border-border hover:bg-surface-overlay dark:hover:border-border-dark dark:hover:bg-surface-dark-overlay",
+          "flex min-h-11 w-full items-start gap-3 rounded-(--aw-radius-md) px-2.5 py-2.5 text-left transition-colors duration-chrome-fast ease-chrome",
+          "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2",
+          isActive ? "bg-surface-hover" : "hover:bg-surface-hover",
         ].join(" ")}
       >
         <span className="mt-0.5 shrink-0" aria-hidden="true">
           {isComplete ? (
-            <Check className="h-4 w-4 text-status-success dark:text-(--aw-status-success)" />
+            <Check className="h-4 w-4 text-status-success" />
           ) : inProgress ? (
-            <CircleDot className="h-4 w-4 text-primary dark:text-primary-light" />
+            <CircleDot className="h-4 w-4 text-primary" />
           ) : (
-            <Circle className="h-4 w-4 text-text-secondary dark:text-text-secondary-dark" />
+            <Circle className="h-4 w-4 text-text-secondary" />
           )}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-medium leading-snug text-text-primary dark:text-text-primary-dark">
+          <span className="block text-body font-medium leading-snug text-text-primary">
             {lesson.title}
           </span>
-          <span className="mt-0.5 block text-2xs text-text-secondary dark:text-text-secondary-dark">
+          <span className="mt-0.5 block text-xs text-text-secondary">
             {summary ?? `${status} · ${lesson.durationMinutes} min`}
           </span>
           {context !== undefined && (
-            <span className="mt-0.5 block text-2xs text-text-secondary dark:text-text-secondary-dark">
+            <span className="mt-0.5 block text-xs text-text-secondary">
               {context}
             </span>
           )}
@@ -81,7 +80,7 @@ function ChapterOutline({
     <nav aria-label="Lessons">
       {chapters.map((chapter) => (
         <div key={chapter.id} className="mb-4">
-          <h2 className="px-2.5 pb-1 text-2xs font-semibold uppercase tracking-wider text-text-secondary dark:text-text-secondary-dark">
+          <h2 className="px-2.5 pb-1 text-xs font-semibold text-text-secondary">
             {chapter.title}
           </h2>
           <ul className="space-y-0.5">
@@ -105,51 +104,35 @@ function ChapterOutline({
   );
 }
 
-/** Title, completion progress, the optional back-to-workspace button, and the
- * search field. */
+/** Title, completion progress and the search field. The workspace exit lives
+ * in the page's drag row, so it is not repeated here. */
 function LibraryHeader({
   headingRef,
   progress,
-  showBackToWorkspace,
-  onBackToWorkspace,
   query,
   onQueryChange,
 }: {
   headingRef: TutorialLibraryProps["headingRef"];
   progress: TutorialLibraryProps["progress"];
-  showBackToWorkspace: boolean;
-  onBackToWorkspace: () => void;
   query: string;
   onQueryChange: (value: string) => void;
 }) {
   return (
     <div className="shrink-0 space-y-3 pb-3">
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h1
-            ref={headingRef}
-            tabIndex={-1}
-            className="font-display text-2xl font-bold tracking-tight text-text-primary dark:text-text-primary-dark"
-          >
-            Tutorials
-          </h1>
-          <p className="mt-1 text-sm text-text-secondary dark:text-text-secondary-dark">
-            Learn the workflow, one feature at a time.
-          </p>
-          <p className="mt-1 text-xs text-text-secondary dark:text-text-secondary-dark">
-            {progress.completed} of {progress.total} completed
-          </p>
-        </div>
-        {showBackToWorkspace && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={onBackToWorkspace}
-            className="shrink-0"
-          >
-            Back to workspace
-          </Button>
-        )}
+      <div className="min-w-0">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="font-display text-title font-semibold tracking-[-0.01em] text-text-primary"
+        >
+          Tutorials
+        </h1>
+        <p className="mt-1 text-body text-text-secondary">
+          Learn the workflow, one feature at a time.
+        </p>
+        <p className="mt-1 text-xs text-text-secondary">
+          {progress.completed} of {progress.total} completed
+        </p>
       </div>
       <SearchInput
         value={query}
@@ -189,12 +172,10 @@ function LibraryResumeCard({
     <div className="mb-4">
       <Card title={title}>
         <div className="min-w-0">
-          <p className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
+          <p className="text-body font-medium text-text-primary">
             {resume.title}
           </p>
-          <p className="mt-0.5 text-xs text-text-secondary dark:text-text-secondary-dark">
-            {description}
-          </p>
+          <p className="mt-0.5 text-xs text-text-secondary">{description}</p>
           <Button
             variant="primary"
             size="sm"
@@ -249,7 +230,7 @@ function LibraryResults({
       <EmptyState
         icon={
           <Search
-            className="h-10 w-10 text-text-secondary dark:text-text-secondary-dark"
+            className="h-10 w-10 text-text-secondary"
             strokeWidth={1.5}
             aria-hidden="true"
           />
@@ -257,7 +238,7 @@ function LibraryResults({
         title="No lessons match"
         description="Try a different term, or clear the search to browse every chapter."
         action={
-          <Button variant="outline" size="sm" onClick={() => onQueryChange("")}>
+          <Button variant="secondary" size="sm" onClick={() => onQueryChange("")}>
             Clear search
           </Button>
         }
@@ -267,7 +248,7 @@ function LibraryResults({
 
   return (
     <div>
-      <p className="px-2.5 pb-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+      <p className="px-2.5 pb-2 text-xs text-text-secondary">
         {results.length} {results.length === 1 ? "lesson" : "lessons"} match “
         {query.trim()}”.
       </p>
@@ -308,8 +289,6 @@ export function TutorialLibrary({
   onQueryChange,
   headingRef,
   lastLessonId,
-  onBackToWorkspace,
-  showBackToWorkspace = true,
   onSelectLesson,
 }: TutorialLibraryProps) {
   const results = useMemo(() => searchTutorialLessons(query), [query]);
@@ -320,8 +299,6 @@ export function TutorialLibrary({
       <LibraryHeader
         headingRef={headingRef}
         progress={progress}
-        showBackToWorkspace={showBackToWorkspace}
-        onBackToWorkspace={onBackToWorkspace}
         query={query}
         onQueryChange={onQueryChange}
       />
@@ -343,7 +320,7 @@ export function TutorialLibrary({
           lastLessonId={lastLessonId}
         />
 
-        <p className="mt-4 inline-flex items-center gap-1.5 px-2.5 text-2xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="mt-4 inline-flex items-center gap-1.5 px-2.5 text-2xs text-text-secondary">
           <BookOpen className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           Lessons are bundled and readable offline.
         </p>

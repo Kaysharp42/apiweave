@@ -5,6 +5,9 @@ export interface NodeHandleProps {
   position?: "top" | "bottom" | "left" | "right";
   id?: string;
   color?: string;
+  /** Socket name, revealed on socket hover or socket focus. */
+  label?: string;
+  labelTone?: "neutral" | "success" | "error";
   className?: string;
   style?: CSSProperties;
 }

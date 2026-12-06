@@ -8,6 +8,7 @@ import { Input } from "../atoms/Input";
 import { Spinner } from "../atoms/Spinner";
 import { FormField } from "../molecules/FormField";
 import { Modal } from "../molecules/Modal";
+import { Notice } from "../molecules/Notice";
 import { TaggedWorkspacesStep } from "./TaggedWorkspacesStep";
 import { useTaggedWorkspaces } from "../../hooks/useTaggedWorkspaces";
 import { git } from "../../utils/apiweaveClient";
@@ -33,28 +34,28 @@ function BrowserStep({ code, url }: { readonly code: string | null; readonly url
   if (code === null) {
     return (
       <div className="space-y-2">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+        <p className="text-body text-text-secondary">
           Finish signing in in your browser, on the page that opened, then
           come back here.
         </p>
-        <p className="break-all font-mono text-xs text-text-secondary dark:text-text-secondary-dark">{url}</p>
+        <p className="break-all font-mono text-xs text-text-secondary">{url}</p>
       </div>
     );
   }
   return (
     <div className="space-y-2">
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary">
         Enter this code on the page that opened in your browser, then come back
         here.
       </p>
       <div>
-        <span id={codeLabel} className="text-xs text-text-secondary dark:text-text-secondary-dark">
+        <span id={codeLabel} className="text-xs text-text-secondary">
           One-time code
         </span>
         <div className="flex items-center gap-2">
           <p
             aria-labelledby={codeLabel}
-            className="select-all font-mono text-2xl font-semibold tracking-widest text-text-primary dark:text-text-primary-dark"
+            className="select-all font-mono text-title font-semibold text-text-primary"
           >
             {code}
           </p>
@@ -74,12 +75,12 @@ function BrowserStep({ code, url }: { readonly code: string | null; readonly url
               <Copy className="h-4 w-4" aria-hidden="true" />
             )}
           </IconButton>
-          <span role="status" className="text-xs text-text-secondary dark:text-text-secondary-dark">
+          <span role="status" className="text-xs text-text-secondary">
             {copy === "copied" ? "Copied" : copy === "failed" ? "Could not copy; select the code instead" : ""}
           </span>
         </div>
       </div>
-      <p className="break-all font-mono text-xs text-text-secondary dark:text-text-secondary-dark">{url}</p>
+      <p className="break-all font-mono text-xs text-text-secondary">{url}</p>
     </div>
   );
 }
@@ -224,7 +225,7 @@ export function GitSignInDialog({
         );
       case "starting":
         return (
-          <div className="flex items-center gap-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+          <div className="flex items-center gap-2 text-body text-text-secondary">
             <Spinner size="sm" />
             Starting {tool.command}…
           </div>
@@ -234,14 +235,7 @@ export function GitSignInDialog({
       case "done":
         return <TaggedWorkspacesStep account={phase.account} feed={tagged} />;
       case "failed":
-        return (
-          <div
-            role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:bg-status-error/20"
-          >
-            {phase.message}
-          </div>
-        );
+        return <Notice tone="error">{phase.message}</Notice>;
     }
   })();
 
@@ -253,7 +247,7 @@ export function GitSignInDialog({
       size="sm"
       headerExtra={
         <KeyRound
-          className="h-4 w-4 text-text-secondary dark:text-text-secondary-dark"
+          className="h-4 w-4 text-text-secondary"
           aria-hidden="true"
         />
       }
@@ -262,7 +256,7 @@ export function GitSignInDialog({
       <div className="space-y-4 p-5">
         <div aria-live="polite">{body}</div>
         {(phase.kind === "ready" || running) && (
-          <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+          <p className="text-xs text-text-secondary">
             {sideEffects(provider, host.trim() || defaultHost)}
           </p>
         )}

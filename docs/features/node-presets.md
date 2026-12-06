@@ -1,6 +1,6 @@
 # Node Presets
 
-*A named, saved library of reusable node configurations — a standard auth header block, a house assertion set, a Call Workflow step you use everywhere. Save one from any node on the canvas and drag it into any workflow in the same workspace.*
+*A named, saved library of reusable node configurations — a standard auth header block, a house assertion set, a Call workflow step you use everywhere. Save one from any node on the canvas and drag it into any workflow in the same workspace.*
 
 ## Prerequisites
 
@@ -29,11 +29,11 @@ These node types can become a preset, because they carry configuration worth nam
 
 | Node type | Typical preset |
 | --- | --- |
-| HTTP Request | A configured auth header block, a standard `POST /login` call |
+| HTTP request | A configured auth header block, a standard `POST /login` call |
 | Assertion | The house rule set: `status == 200` plus a body-shape check |
 | Delay | A standard pacing delay for a rate-limited API |
 | Merge | A merge strategy you reuse across fan-out flows |
-| Call Workflow | A shared "Authenticate" sub-workflow call with its variable mapping |
+| Call workflow | A shared "Authenticate" sub-workflow call with its variable mapping |
 
 **Start** and **End** cannot be presets. They carry no config, so there is nothing about them to name and reuse.
 
@@ -45,7 +45,7 @@ These node types can become a preset, because they carry configuration worth nam
 4. Name it. The prompt starts from the node's current label, so pressing Enter accepts something reasonable.
 
 ```text
-[ HTTP Request: POST /login ]  ⋯ ▸ Save as preset  ▸  "Standard auth headers"
+[ HTTP request: POST /login ]  ⋯ ▸ Save as preset  ▸  "Standard auth headers"
 ```
 
 The preset appears immediately in the **Saved Presets** section of the Add Nodes panel — you do not need to reopen the workflow.
@@ -69,7 +69,7 @@ Both live on the preset's row in the palette, and appear on hover or keyboard fo
 
 Clicking away cancels rather than saves on purpose: the palette is a popover that closes on any outside click, so saving on blur would write a rename while the panel was tearing down.
 
-The built-in palette entries (HTTP Requests, Control Flow, Validation) have no pencil or trash — they are not presets and cannot be edited or removed.
+The built-in palette entries (HTTP requests, Control flow, Validation) have no pencil or trash — they are not presets and cannot be edited or removed.
 
 ## What a Preset Stores
 

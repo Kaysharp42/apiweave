@@ -10,7 +10,6 @@ import type { WorkflowListProps } from "../../../types";
  */
 export function WorkflowList({
   workflows,
-  collections,
   environments,
   selectedWorkflowId,
   isRefreshing,
@@ -43,7 +42,7 @@ export function WorkflowList({
         icon={FileText}
         items="workflows"
         emptyDescription="Create your first workflow to get started"
-        createLabel="Create Workflow"
+        createLabel="Create workflow"
         searchQuery={searchQuery}
         onCreate={onCreateWorkflow}
       />
@@ -58,7 +57,6 @@ export function WorkflowList({
             key={workflow.workflowId}
             workflow={workflow}
             isActive={selectedWorkflowId === workflow.workflowId}
-            collections={collections}
             environments={environments}
             onWorkflowClick={onWorkflowClick}
             onExportWorkflow={onExportWorkflow}

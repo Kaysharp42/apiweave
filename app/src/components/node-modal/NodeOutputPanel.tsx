@@ -1,18 +1,15 @@
 import { useState } from "react";
 import { JsonViewer } from "json-edit-react";
-import { Braces, FileCode, FileText, type LucideIcon } from "lucide-react";
-import { Button } from "../atoms/Button";
-import { Card } from "../molecules/Card";
-import { EmptyState } from "../molecules/EmptyState";
-import { StatusBadge } from "../molecules/StatusBadge";
+import { Braces, FileCode } from "lucide-react";
+import { OutputPanelFrame } from "./OutputPanelFrame";
 import type { StatusBadgeProps } from "../../types";
 import type { NodeOutputPanelProps } from "../../types/NodeOutputPanelProps";
-import { useDarkMode } from "../../hooks/useDarkMode";
-import { useJsonEditorDarkTheme } from "../../hooks/useJsonEditorDarkTheme";
+import { JSON_EDITOR_THEME } from "../../constants/jsonEditorTheme";
 import {
   JSON_TREE_ACTION_RESET,
   JSON_TREE_COPY_BUTTON,
 } from "../molecules/JsonTreeActions";
+import { Segmented } from "../molecules/Segmented";
 
 type NodeOutputTab = "tree" | "raw";
 
@@ -30,12 +27,6 @@ function stringifyOutput(output: unknown): string {
   return typeof output === "string" ? output : JSON.stringify(output, null, 2);
 }
 
-function createCardIcon(Icon: LucideIcon) {
-  return function CardIcon({ className }: { className?: string }) {
-    return <Icon className={className} />;
-  };
-}
-
 function normalizeStatus(status: string): StatusBadgeProps["status"] {
   if (
     status === "running" ||
@@ -48,8 +39,6 @@ function normalizeStatus(status: string): StatusBadgeProps["status"] {
   return "idle";
 }
 
-const BracesCardIcon = createCardIcon(Braces);
-const FileCodeCardIcon = createCardIcon(FileCode);
 const NODE_OUTPUT_TREE_CUSTOM_BUTTONS = [JSON_TREE_COPY_BUTTON];
 
 export function NodeOutputPanel({
@@ -58,97 +47,63 @@ export function NodeOutputPanel({
   review,
 }: NodeOutputPanelProps) {
   const [activeTab, setActiveTab] = useState<NodeOutputTab>("tree");
-  const isDarkMode = useDarkMode();
-  const jsonEditorTheme = useJsonEditorDarkTheme(isDarkMode);
 
   const showTree =
     activeTab === "tree" && !isEmptyOutput(output) && isTreeOutput(output);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-surface dark:bg-surface-dark">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-raised px-4 py-3 dark:border-border-dark dark:bg-surface-dark-raised">
-        <div className="flex min-w-0 items-center gap-2">
-          <FileText
-            className="h-4 w-4 text-text-muted dark:text-text-muted-dark"
-            aria-hidden="true"
-          />
-          <h3 className="font-mono text-xs font-semibold uppercase tracking-wide text-text-primary dark:text-text-primary-dark">
-            Node Output
-          </h3>
-        </div>
-        <StatusBadge status={normalizeStatus(executionStatus)} size="sm" />
-      </div>
-
-      {isEmptyOutput(output) ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center bg-surface p-6 dark:bg-surface-dark">
-          <EmptyState
-            icon={
-              <FileText
-                className="h-12 w-12 text-text-muted dark:text-text-muted-dark"
-                strokeWidth={1.5}
-              />
+    <OutputPanelFrame
+      title="Node output"
+      status={normalizeStatus(executionStatus)}
+      wrapHeader
+      empty={
+        isEmptyOutput(output)
+          ? {
+              title: "No output yet",
+              description: "Run the workflow to see results here.",
             }
-            title="No output yet"
-            description="Run the workflow to see results here."
-            className="min-h-40 py-8"
-          />
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden bg-surface p-4 dark:bg-surface-dark">
-          {review}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant={activeTab === "tree" ? "primary" : "secondary"}
-              size="xs"
-              onClick={() => setActiveTab("tree")}
-              disabled={!isTreeOutput(output)}
-            >
-              <Braces className="h-3.5 w-3.5" aria-hidden="true" />
-              Tree
-            </Button>
-            <Button
-              variant={activeTab === "raw" ? "primary" : "secondary"}
-              size="xs"
-              onClick={() => setActiveTab("raw")}
-            >
-              <FileCode className="h-3.5 w-3.5" aria-hidden="true" />
-              Raw
-            </Button>
-          </div>
+          : null
+      }
+    >
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
+        {review}
+        <Segmented
+          ariaLabel="Output view"
+          size="sm"
+          className="self-start"
+          options={[
+            {
+              value: "tree",
+              label: "Tree",
+              icon: <Braces />,
+              disabled: !isTreeOutput(output),
+            },
+            { value: "raw", label: "Raw", icon: <FileCode /> },
+          ]}
+          value={activeTab}
+          onChange={setActiveTab}
+        />
 
-          {showTree ? (
-            <Card
-              title="Output tree"
-              icon={BracesCardIcon}
-              className="flex min-h-0 flex-1 flex-col *:last:min-h-0 *:last:flex-1"
-            >
-              <div
-                className={`h-full overflow-auto rounded-xs border border-border bg-surface-raised p-3 dark:border-border-dark dark:bg-surface-dark-raised ${JSON_TREE_ACTION_RESET}`}
-              >
-                <JsonViewer
-                  data={output}
-                  collapse={false}
-                  showCollectionCount={true}
-                  showClipboardButton={false}
-                  customButtons={NODE_OUTPUT_TREE_CUSTOM_BUTTONS}
-                  rootName="output"
-                  {...(jsonEditorTheme ? { theme: jsonEditorTheme } : {})}
-                />
-              </div>
-            </Card>
-          ) : (
-            <Card
-              title="Raw output"
-              icon={FileCodeCardIcon}
-              className="flex min-h-0 flex-1 flex-col *:last:min-h-0 *:last:flex-1"
-            >
-              <pre className="h-full overflow-auto rounded-xs border border-border bg-surface-overlay p-3 font-mono text-xs leading-relaxed text-text-primary whitespace-pre-wrap wrap-break-word dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-primary-dark">
-                {stringifyOutput(output)}
-              </pre>
-            </Card>
-          )}
-        </div>
-      )}
-    </div>
+        {showTree ? (
+          <div
+            className={`min-h-0 flex-1 overflow-auto rounded-(--aw-radius-md) bg-well p-3 shadow-inset ${JSON_TREE_ACTION_RESET}`}
+          >
+            <JsonViewer
+              data={output}
+              collapse={false}
+              showCollectionCount={true}
+              showClipboardButton={false}
+              customButtons={NODE_OUTPUT_TREE_CUSTOM_BUTTONS}
+              rootName="output"
+              theme={JSON_EDITOR_THEME}
+            />
+          </div>
+        ) : (
+          <pre className="min-h-0 flex-1 overflow-auto rounded-(--aw-radius-md) bg-well p-3 font-mono text-xs leading-relaxed text-text-primary whitespace-pre-wrap wrap-break-word shadow-inset">
+            {stringifyOutput(output)}
+          </pre>
+        )}
+      </div>
+    </OutputPanelFrame>
   );
 }

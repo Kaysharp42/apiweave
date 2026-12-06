@@ -117,12 +117,18 @@ import { registerAgentConnectionHandlers } from "./mcp_agent_connections"
 import { MCP_CATALOG_FILE, MCP_TOKEN_FILE } from "../core/mcp/launcher/contract"
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings"
 import type { WindowChromeState } from "@shared/types/WindowChromeState"
+import type { ThemePreference } from "@shared/types/ThemePreference"
 import {
-  isWindowChromeState,
+  isWindowChromeRequest,
+  NATIVE_CONTROLS_HEIGHT,
   overlayColors,
-  TITLE_BAR_HEIGHT,
   windowColors,
 } from "./window_chrome"
+import {
+  initialWindowTheme,
+  storedWindowPreference,
+  WINDOW_THEME_SETTING,
+} from "./window_theme"
 import type { UpdatePolicy, UpdateStatus } from "@shared/types/UpdateStatus"
 import { isUpdatePolicy } from "@shared/types/UpdateStatus"
 import type { AppInfo } from "@shared/types/AppInfo"
@@ -166,6 +172,59 @@ function publishDataRefresh(event: AgentWriteEvent): void {
   mainWindow.webContents.send(AGENT_WRITE_CHANNEL, event)
 }
 
+/** Logs `describe(count)` when a startup sweep found something to report. */
+function reportCount(
+  log: ReturnType<typeof getLogger>,
+  count: number,
+  describe: (count: number) => string,
+): void {
+  if (count > 0) log.info(describe(count))
+}
+
+/** Applies the saved network settings; one that no longer loads leaves the defaults in place. */
+function applySavedNetwork(
+  settings: NetworkSettingsService,
+  apply: (config: NetworkConfig) => void,
+): void {
+  try {
+    apply(settings.config())
+  } catch (error) {
+    bootstrapLog.warn(`network settings not applied: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+const versionOrUnknown = (version: string | undefined): string => version ?? "unknown"
+
+/** A hidden launch is the user's own unless this is the smoke test, which always shows. */
+const launchedHiddenOutsideSmokeTest = (): boolean => !isSmokeTest && launchedHidden()
+
+/** The packaged-app smoke test: the window loads, a PTY spawns, the browser driver resolves — then the app exits. */
+function startSmokeTest(windowLoaded: Promise<boolean>, agentPtyHost: AgentProcessManager): void {
+  if (!isSmokeTest) return
+  void runSmokeTest(
+    {
+      windowLoaded,
+      spawnPty: () =>
+        agentPtyHost.start({
+          sessionId: "smoke-test",
+          file: process.platform === "win32" ? (process.env["ComSpec"] ?? "cmd.exe") : "/bin/sh",
+          args: process.platform === "win32" ? ["/c", "exit"] : ["-c", "exit 0"],
+          cwd: app.getPath("temp"),
+          env: {},
+          cols: 80,
+          rows: 24,
+          sessionIdPattern: null,
+        }),
+      loadBrowserDriver,
+    },
+    (message) => bootstrapLog.info(message),
+  ).then((code) => {
+    database?.close()
+    database = null
+    app.exit(code)
+  })
+}
+
 let database: InitializedDatabase | null = null
 let scheduler: RunScheduler | null = null
 let mcpHost: McpHost | null = null
@@ -195,6 +254,16 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 let mainWindow: BrowserWindow | null = null
+/**
+ * The appearance the window painted last run, read from `app_settings` at
+ * startup and kept current from `window:applyChrome`. It is what a new window
+ * opens in, so the launch does not flash the wrong ground first.
+ *
+ * The preference, not the resolved theme: a `system` user must follow an OS
+ * flip that happened while the app was closed, and only "system" can be told
+ * apart from an explicit dark choice.
+ */
+let savedWindowPreference: ThemePreference | null = null
 
 /**
  * The window's side of the quit handshake. A direct `webContents` channel, not
@@ -325,20 +394,27 @@ function installApplicationMenu(): void {
  */
 function applyWindowChrome(win: BrowserWindow, state: WindowChromeState): void {
   if (win.isDestroyed()) return
-  win.setBackgroundColor(windowColors(state.dark).background)
+  win.setBackgroundColor(windowColors(state.theme).background)
   if (process.platform !== "darwin") {
-    win.setTitleBarOverlay({ ...overlayColors(state), height: TITLE_BAR_HEIGHT })
+    win.setTitleBarOverlay({
+      ...overlayColors(state),
+      height: NATIVE_CONTROLS_HEIGHT,
+    })
   }
 }
 
 /** Resolves whether the window loaded app://local/. */
 async function createWindow(show = true): Promise<boolean> {
-  // Native controls are drawn over the header rather than by us: Windows and
+  // Native controls are drawn over the main column's top row rather than by us: Windows and
   // Linux get titleBarOverlay, which is also what gives Windows 11 its snap
   // layouts on hover, and macOS keeps its traffic lights with hiddenInset.
-  // Before the renderer has painted, the OS theme is the best guess at what it
-  // will paint; the renderer corrects it as soon as its saved choice loads.
-  const colors = windowColors(nativeTheme.shouldUseDarkColors)
+  // Before the renderer has painted, the appearance the window painted last
+  // run is what it will paint again; the OS light/dark guess is only the
+  // first-run fallback. A saved `system` preference asks the OS here, so an
+  // OS flip while the app was closed still opens in the right ground.
+  const colors = windowColors(
+    initialWindowTheme(savedWindowPreference, nativeTheme.shouldUseDarkColors),
+  )
   const win = new BrowserWindow({
     show,
     width: 1280,
@@ -349,18 +425,27 @@ async function createWindow(show = true): Promise<boolean> {
     // tile it decided on and ignores this hint, but Chromium still keeps the
     // *viewport* at the minimum — so the floor is kept at the smallest desktop
     // shell that still lays out: the 768px compact breakpoint plus room for
-    // the rail, and a header, content and footer that still fit vertically.
+    // the rail, and a top row, content and footer that still fit vertically.
+    // Below 1024px the shell auto-rails the sidebar to 68px (see
+    // `useSidebarChrome`), which is what keeps the canvas toolbar whole at this
+    // floor.
     minWidth: 800,
     minHeight: 560,
     backgroundColor: colors.background,
     ...(process.platform === "darwin"
-      ? { titleBarStyle: "hiddenInset" as const }
+      ? {
+          titleBarStyle: "hiddenInset" as const,
+          // Centred in the rail's 40px top row (`--aw-top-row`). The 12px start
+          // leaves the three 12px lights ending at x≈66, inside the 68px rail,
+          // so no main-column content ever sits under them.
+          trafficLightPosition: { x: 12, y: 13 },
+        }
       : {
           titleBarStyle: "hidden" as const,
           titleBarOverlay: {
             color: colors.titleBar,
             symbolColor: colors.symbols,
-            height: TITLE_BAR_HEIGHT,
+            height: NATIVE_CONTROLS_HEIGHT,
           },
         }),
     // Packaged Windows/macOS builds get the taskbar/dock icon from the exe's
@@ -516,9 +601,7 @@ if (!hasSingleInstanceLock) {
     // running on every startup costs only the graph_json read of (tens to
     // hundreds of) workflow rows.
     const canonicalised = canonicalizeExistingWorkflows(database.kvStore)
-    if (canonicalised > 0) {
-      bootstrapLog.info(`canonicalised ${canonicalised} workflow graph(s) to KeyValuePair[] form`)
-    }
+    reportCount(bootstrapLog, canonicalised, (n) => `canonicalised ${n} workflow graph(s) to KeyValuePair[] form`)
 
     // Repositories — the only DB touchpoint. Every write to a workspace's
     // content is also reported to git sync, which commits it in auto mode.
@@ -542,6 +625,12 @@ if (!hasSingleInstanceLock) {
     const agents = new AgentRepository(database.kvStore)
     const secretStore = new SecretRepository(database.kvStore)
     const appSettings = new AppSettingsRepository(database.kvStore)
+    // The appearance the window painted last run. Read here, before
+    // `createWindow`, so the first frame opens in the user's preference rather
+    // than guessing from the OS — except for `system`, which asks the OS.
+    savedWindowPreference = storedWindowPreference(
+      appSettings.get(WINDOW_THEME_SETTING),
+    )
     const agentRunApprovals = new AgentRunApprovalRepository(database.kvStore)
     // Whether an agent-started run may use its resolved secrets without the
     // native approval prompt. The MCP settings panel owns the switch; the
@@ -589,11 +678,7 @@ if (!hasSingleInstanceLock) {
       http.configure(config)
       networkConfig = config
     }
-    try {
-      applyNetwork(networkSettings.config())
-    } catch (error) {
-      bootstrapLog.warn(`network settings not applied: ${error instanceof Error ? error.message : String(error)}`)
-    }
+    applySavedNetwork(networkSettings, applyNetwork)
     // Settings > Browser: which installed browser a run drives and whether it
     // is visible. Read on every launch, so a change applies to the next run.
     const browserSettings = new BrowserSettingsService(appSettings)
@@ -682,9 +767,7 @@ if (!hasSingleInstanceLock) {
     })
 
     const interrupted = scheduler.reconcileOnStartup()
-    if (interrupted > 0) {
-      bootstrapLog.info(`reconciled ${interrupted} stuck run(s) to interrupted`)
-    }
+    reportCount(bootstrapLog, interrupted, (n) => `reconciled ${n} stuck run(s) to interrupted`)
 
     // Project runs drive the same scheduler, one workflow run at a time. Every
     // change to a project run's record goes to the renderer whole.
@@ -703,9 +786,7 @@ if (!hasSingleInstanceLock) {
       },
     })
     const interruptedProjectRuns = projectRunner.reconcileOnStartup()
-    if (interruptedProjectRuns > 0) {
-      bootstrapLog.info(`reconciled ${interruptedProjectRuns} stuck project run(s) to interrupted`)
-    }
+    reportCount(bootstrapLog, interruptedProjectRuns, (n) => `reconciled ${n} stuck project run(s) to interrupted`)
 
     // Services over the scoped repos; RunService drives the scheduler so
     // runs.create actually executes and runs.cancel aborts a live run. The
@@ -743,8 +824,8 @@ if (!hasSingleInstanceLock) {
       app: {
         info: {
           version: app.getVersion(),
-          electron: process.versions.electron ?? "unknown",
-          chromium: process.versions.chrome ?? "unknown",
+          electron: versionOrUnknown(process.versions.electron),
+          chromium: versionOrUnknown(process.versions.chrome),
           node: process.versions.node,
           platform: process.platform,
           arch: process.arch,
@@ -822,13 +903,24 @@ if (!hasSingleInstanceLock) {
     // only the renderer knows when a dialog dims the page. It calls this on
     // either change, so the native controls repaint with the page rather than
     // at the next launch, and dim under a dialog's backdrop with everything
-    // else. Registered once here, not per window: `ipcMain.handle` throws on a
-    // second registration, and a window hidden to the tray can be recreated
-    // after it was closed.
+    // else. The renderer also sends its preference, which main remembers so
+    // the next launch can ask the OS on a `system` preference.
+    // Registered once here, not per window: `ipcMain.handle` throws on a second
+    // registration, and a window hidden to the tray can be recreated after it
+    // was closed.
     ipcMain.handle(
       "window:applyChrome",
       requireTrustedSender((state: unknown): void => {
-        if (!isWindowChromeState(state) || mainWindow === null) return
+        if (!isWindowChromeRequest(state)) return
+        // Only on a preference change: a dialog opening or closing calls this
+        // too, and a row written per backdrop would be one write per dialog.
+        if (state.preference !== savedWindowPreference) {
+          savedWindowPreference = state.preference
+          if (database !== null) {
+            appSettings.set(WINDOW_THEME_SETTING, state.preference)
+          }
+        }
+        if (mainWindow === null) return
         applyWindowChrome(mainWindow, state)
       }),
     )
@@ -979,7 +1071,7 @@ if (!hasSingleInstanceLock) {
 
     // Off the router like updates:*: registering a login item is not something
     // a local agent on the MCP bridge gets to do.
-    const startedHidden = !isSmokeTest && launchedHidden()
+    const startedHidden = launchedHiddenOutsideSmokeTest()
     closeToTray = appSettings.getBoolean("background.closeToTray")
     syncTray(startedHidden)
     const backgroundSettings = (): BackgroundSettings => ({ closeToTray, openAtLogin: getOpenAtLogin() })
@@ -1166,17 +1258,13 @@ if (!hasSingleInstanceLock) {
     // Anything still marked live is a leftover from a crash — the process it
     // named did not outlive the app that owned it.
     const orphaned = agents.markOrphanedSessionsFailed()
-    if (orphaned > 0) {
-      agentsLog.info(`marked ${orphaned} orphaned agent session(s) failed`)
-    }
+    reportCount(agentsLog, orphaned, (n) => `marked ${n} orphaned agent session(s) failed`)
     // The same crash leaves scratch files behind, and those are not inert: an
     // agent's MCP config carries a live bearer token for this app. The launch
     // path sweeps too, but only on the next launch — a user who never starts
     // another agent would keep the last run's token on disk indefinitely.
     const swept = agentService.sweepScratchFiles()
-    if (swept > 0) {
-      agentsLog.info(`reclaimed ${swept} stale agent scratch file(s)`)
-    }
+    reportCount(agentsLog, swept, (n) => `reclaimed ${n} stale agent scratch file(s)`)
     /**
      * Register one agents channel behind the trusted-sender guard, exactly like
      * the other privileged domains above. Every registration is the same two
@@ -1207,9 +1295,7 @@ if (!hasSingleInstanceLock) {
       [AGENT_CHANNELS.killSession, (sessionId: string) => agentService.killSession(sessionId)],
       [AGENT_CHANNELS.deleteSession, (sessionId: string) => agentService.deleteSession(sessionId)],
     ]
-    for (const [channel, handler] of agentHandlers) {
-      onAgents(channel, handler)
-    }
+    agentHandlers.forEach(([channel, handler]) => onAgents(channel, handler))
     // The one agents handler written out rather than wrapped: it has to reply
     // with a `MessagePort`, which cannot be returned through `invoke` at all —
     // only sent in a transfer list. So it needs the event, and `requireTrustedSender`
@@ -1299,30 +1385,7 @@ if (!hasSingleInstanceLock) {
     })
 
     const windowLoaded = createWindow(!startedHidden)
-    if (isSmokeTest) {
-      void runSmokeTest(
-        {
-          windowLoaded,
-          spawnPty: () =>
-            agentPtyHost.start({
-              sessionId: "smoke-test",
-              file: process.platform === "win32" ? (process.env["ComSpec"] ?? "cmd.exe") : "/bin/sh",
-              args: process.platform === "win32" ? ["/c", "exit"] : ["-c", "exit 0"],
-              cwd: app.getPath("temp"),
-              env: {},
-              cols: 80,
-              rows: 24,
-              sessionIdPattern: null,
-            }),
-          loadBrowserDriver,
-        },
-        (message) => bootstrapLog.info(message),
-      ).then((code) => {
-        database?.close()
-        database = null
-        app.exit(code)
-      })
-    }
+    startSmokeTest(windowLoaded, agentPtyHost)
 
     // macOS dock click: also brings back a window hidden to the tray.
     app.on("activate", showMainWindow)

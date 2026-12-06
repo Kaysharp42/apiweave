@@ -41,9 +41,9 @@ export function WorkspaceDialogs({
           open={true}
           onClose={onCloseNewWorkflowPrompt}
           onSubmit={onCreateWorkflow}
-          title="New Workflow"
+          title="New workflow"
           message="Enter a name for your workflow."
-          placeholder="My Workflow"
+          placeholder="My workflow"
           submitLabel="Create"
         />
       )}

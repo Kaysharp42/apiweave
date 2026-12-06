@@ -73,9 +73,13 @@ export default function useKeyboardShortcuts({
       }
       const action = matchShortcut(e);
       const name = action === null ? undefined : WORKSPACE_ACTIONS[action];
-      if (name === undefined) return;
+      // Several surfaces mount this hook with different subsets (the shell
+      // owns Ctrl+B, the canvas the rest): a chord only the other surface
+      // handles is not this one's to swallow.
+      const callback = name === undefined ? undefined : callbacks.current[name];
+      if (callback === undefined) return;
       e.preventDefault();
-      callbacks.current[name]?.();
+      callback();
     };
 
     document.addEventListener("keydown", onKeyDown);

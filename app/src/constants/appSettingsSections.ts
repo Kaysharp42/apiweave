@@ -2,8 +2,10 @@ import {
   AppWindow,
   Bot,
   Globe,
+  Info,
   MousePointer2,
   Network,
+  Palette,
   Plug,
   RefreshCw,
   UserRound,
@@ -17,6 +19,8 @@ import type { AppSettingsSectionMeta } from "../types/AppSettingsSectionMeta";
  * `AppSettingsPage`. The sidebar renders this list on every session, and
  * importing the panels from here put the agents, MCP, network and update
  * bundles back into the canvas entry no matter how the route was split.
+ *
+ * Every page shares one centred 880px column; a section never sets its own.
  */
 export const APP_SETTINGS_SECTIONS: Readonly<
   Record<string, AppSettingsSectionMeta>
@@ -25,48 +29,50 @@ export const APP_SETTINGS_SECTIONS: Readonly<
     icon: Bot,
     title: "Agents",
     subtitle: "Launch a coding agent in your project folder",
-    width: "max-w-4xl",
+  },
+  appearance: {
+    icon: Palette,
+    title: "Appearance",
+    subtitle: "Theme for the whole app",
   },
   background: {
     icon: AppWindow,
     title: "Background",
     subtitle: "Tray and start at login",
-    width: "max-w-2xl",
   },
   browser: {
     icon: Globe,
     title: "Browser",
     subtitle: "Which browser runs browser steps, and whether it shows",
-    width: "max-w-2xl",
   },
   canvas: {
     icon: MousePointer2,
     title: "Canvas",
-    subtitle: "Theme, auto-save, drag, zoom and snap behaviour",
-    width: "max-w-2xl",
+    subtitle: "Auto-save, drag, zoom and snap behaviour",
   },
   "git-accounts": {
     icon: UserRound,
     title: "Git accounts",
     subtitle: "GitHub and GitLab accounts your workspaces sync as",
-    width: "max-w-2xl",
   },
   "mcp-server": {
     icon: Plug,
-    title: "MCP Server",
+    title: "MCP server",
     subtitle: "Let agents drive your workflows",
-    width: "max-w-2xl",
   },
   network: {
     icon: Network,
     title: "Network",
     subtitle: "Proxy, trusted certificates and client certificates",
-    width: "max-w-3xl",
   },
   updates: {
     icon: RefreshCw,
     title: "Updates",
     subtitle: "Check for and install new versions",
-    width: "max-w-2xl",
+  },
+  about: {
+    icon: Info,
+    title: "About",
+    subtitle: "Version, platform and where your data lives",
   },
 };

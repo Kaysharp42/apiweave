@@ -854,7 +854,7 @@ describe("RunScheduler", () => {
 
       const error = (nodeId: string) => runs.getById(runId)?.results.find((r) => r.nodeId === nodeId)?.error
       expect(error("missing")).toBe("Called workflow wf_gone not found")
-      expect(error("unset")).toBe("Call Workflow node has no target workflow configured")
+      expect(error("unset")).toBe("Call workflow node has no target workflow configured")
     })
   })
 
@@ -1932,8 +1932,8 @@ describe("safeErrorClass", () => {
       ["Refused redirect from HTTPS to HTTP: http://x?token=s3cr3t", "Refused redirect from HTTPS to HTTP"],
       ["Called workflow wf_1 not found", "Called workflow wf_1 not found"],
       ["Called workflow wf 1 not found", "Node execution failed"],
-      ["Call Workflow node has no target workflow configured", "Call Workflow node has no target workflow configured"],
-      ["Call Workflow recursion depth exceeded", "Call Workflow recursion depth exceeded"],
+      ["Call workflow node has no target workflow configured", "Call workflow node has no target workflow configured"],
+      ["Call workflow recursion depth exceeded", "Call workflow recursion depth exceeded"],
       ["Sub-workflow Login failed at \"Fill password\": Status 404 (+1 more)", "Sub-workflow Login failed at \"Fill password\": Status 404 (+1 more)"],
       ["Sub-workflow Login failed at \"Check\": 2 assertions failed", "Sub-workflow Login failed at \"Check\": 2 assertions failed"],
       ["Sub-workflow Login failed at \"Open\": Not a requestable http(s) URL: ftp://s3cr3t", "Sub-workflow Login failed at \"Open\": Request configuration invalid"],

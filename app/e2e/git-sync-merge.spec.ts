@@ -7,7 +7,7 @@ import {
 } from "./fixtures/desktop";
 
 /**
- * The merge view, opened from the header while a merge waits on conflicts.
+ * The merge view, opened from the sidebar footer while a merge waits on conflicts.
  *
  * The fake git bridge holds a fixed conflict list, a note of what merged by
  * itself and the picks the view sends, so the flow is observable end to end:
@@ -199,7 +199,7 @@ async function installGitBridge(page: Page, initial: FakeStatus): Promise<void> 
         disconnectRemote: async () => current,
         discardLocalChanges: async () => current,
         openFromGit: async () => ({ kind: "opened", workspaceId: "x", slug: "x", name: "x", warnings: [] }),
-        // The header's accounts menu asks for these when it is opened.
+        // The sidebar footer's accounts menu asks for these when it is opened.
         listAccounts: async () => ({ clis: [], accounts: [] }),
         listOwners: async () => ({ owners: [], problem: null }),
         listRepositories: async () => ({ repositories: [], problems: [] }),

@@ -5,6 +5,7 @@ import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommit
 import { Button } from "../atoms/Button";
 import { Modal } from "../molecules/Modal";
 import { ModalFormFooter } from "../molecules/ModalFormFooter";
+import { Notice } from "../molecules/Notice";
 import { isRepositoryDraftReady } from "./CreateRepositoryFields";
 import { CreateRepositorySection } from "./CreateRepositorySection";
 import { WorkspaceSyncStops } from "./WorkspaceSyncStops";
@@ -70,7 +71,7 @@ export function AgentWorkspaceRepositoryPrompt() {
       onClose={busy ? () => undefined : next}
       title="Create a repository?"
       size="md"
-      headerExtra={<GitBranch className="h-4 w-4 text-text-secondary dark:text-text-secondary-dark" aria-hidden="true" />}
+      headerExtra={<GitBranch className="h-4 w-4 text-text-secondary" aria-hidden="true" />}
       footer={() =>
         unfinished === null ? (
           <ModalFormFooter
@@ -92,19 +93,12 @@ export function AgentWorkspaceRepositoryPrompt() {
       }
     >
       <form id={FORM_ID} onSubmit={handleSubmit} className="space-y-4 p-5">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
-          An agent created the workspace <strong className="text-text-primary dark:text-text-primary-dark">{workspace?.name}</strong>.
+        <p className="text-body text-text-secondary">
+          An agent created the workspace <strong className="text-text-primary">{workspace?.name}</strong>.
           Track it in git and create a repository for it as one of your accounts? You can also do this later from Version history.
         </p>
 
-        {error !== null && (
-          <div
-            role="alert"
-            className="rounded-sm border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:bg-status-error/20"
-          >
-            {error}
-          </div>
-        )}
+        {error !== null && <Notice tone="error">{error}</Notice>}
 
         <WorkspaceSyncStops sync={workspaceSync} busy={busy} onCommitAuthor={commitAsAuthor} />
 

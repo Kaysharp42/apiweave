@@ -337,8 +337,8 @@ interface UseWorkflowPollingResult {
   cancelRun: () => Promise<void>;
   /** Run from `nodeId` on, reusing `fromRunId`'s results upstream (default: the latest run). */
   runFromNode: (nodeId: string, fromRunId?: string) => void;
-  /** Rerun the steps `fromRunId` failed, and what follows them (default: the latest failed run). */
-  rerunFailed: (fromRunId?: string) => void;
+  /** Rerun the steps `fromRunId` failed, and what follows them (default: the latest failed run). Resolves the new run's id, or null when the rerun was refused. */
+  rerunFailed: (fromRunId?: string) => Promise<string | null>;
   resumeOptions: FailedNodeOption[];
   resumeSourceRunId: string | null;
   isResumeLoading: boolean;
@@ -346,7 +346,14 @@ interface UseWorkflowPollingResult {
     runId: string | null;
     failedNodes: FailedNodeOption[];
   }>;
-  loadHistoricalRun: (run: { runId: string }) => Promise<void>;
+  /** Load a recorded run onto the canvas; false when it could not be read or a live run took the canvas first. */
+  loadHistoricalRun: (run: { runId: string }) => Promise<boolean>;
+  /**
+   * True once the mount-time `runs.getLatest` check has finished. A jump waits
+   * for it: loading a past run just before this canvas adopts the run already
+   * in flight would paint the requested record and then overwrite it.
+   */
+  hasCheckedInProgressRun: boolean;
 }
 
 /**
@@ -374,6 +381,11 @@ export default function useWorkflowPolling({
   /** Failed iterations of the data-driven run on screen, for its closing summary. */
   const iterationFailuresRef = useRef<{ groupId: string; failed: number } | null>(null);
   const [isResumeLoading, setIsResumeLoading] = useState(false);
+  // Flips after the mount-time "is a run already in flight?" lookup settles, so
+  // a pending-run jump does not paint a record this canvas is about to adopt
+  // over.
+  const [hasCheckedInProgressRun, setHasCheckedInProgressRun] =
+    useState(false);
   const [latestFailedRun, setLatestFailedRun] = useState<{
     runId: string | null;
     failedNodes: FailedNodeOption[];
@@ -698,8 +710,8 @@ export default function useWorkflowPolling({
   );
 
   const executeWorkflow = useCallback(
-    async (runOptions: RunOptions = {}) => {
-      if (!workspaceId || !workflowId) return;
+    async (runOptions: RunOptions = {}): Promise<string | null> => {
+      if (!workspaceId || !workflowId) return null;
 
       // One validator: the same `analyzeWorkflowGraph` that powers
       // `workflow_diagnose`, `assertion_validate` and `assertion_apply`. The
@@ -807,10 +819,10 @@ export default function useWorkflowPolling({
           );
         }, 6000);
 
-        return;
+        return null;
       }
 
-      if (isStartingRef.current) return;
+      if (isStartingRef.current) return null;
       isStartingRef.current = true;
 
       try {
@@ -837,7 +849,7 @@ export default function useWorkflowPolling({
         });
         if (inputs.missing.length > 0) {
           useMissingRunInputsStore.getState().show(workflowRefusal(inputs), null);
-          return;
+          return null;
         }
 
         clearCanvasForRun(runOptions.resume !== undefined);
@@ -862,19 +874,21 @@ export default function useWorkflowPolling({
         if (runOptions.load && run.iteration) {
           announceLoadResult(workspaceId, run.iteration.groupId);
         }
+        return run.runId;
       } catch (error) {
         // A value removed between the check and the run: the refusal carries
         // the same check, so it opens the same dialog.
         const refused = refusedRunInputs(error);
         if (refused !== null) {
           useMissingRunInputsStore.getState().show(refused, null);
-          return;
+          return null;
         }
         const detail =
           error instanceof IpcError
             ? error.message
             : "Failed to trigger workflow run";
         toast.error(detail);
+        return null;
       } finally {
         isStartingRef.current = false;
       }
@@ -974,6 +988,8 @@ export default function useWorkflowPolling({
         adoptRunRef.current(run.runId, run.iteration ?? null);
       } catch {
         // No readable run history is not a reason to fail opening a workflow.
+      } finally {
+        if (!cancelled) setHasCheckedInProgressRun(true);
       }
     })();
     return () => {
@@ -1047,22 +1063,26 @@ export default function useWorkflowPolling({
   );
 
   const rerunFailed = useCallback(
-    (fromRunId?: string) => {
+    (fromRunId?: string): Promise<string | null> => {
       const source = fromRunId ?? latestFailedRunRef.current?.runId;
       if (!source) {
         toast.error("No failed run to rerun");
-        return;
+        return Promise.resolve(null);
       }
-      void executeWorkflow({ resume: { fromRunId: source } });
+      return executeWorkflow({ resume: { fromRunId: source } });
     },
     [executeWorkflow],
   );
 
   const loadHistoricalRun = useCallback(
-    async (run: { runId: string }) => {
-      if (!workspaceId || !workflowId) return;
+    async (run: { runId: string }): Promise<boolean> => {
+      if (!workspaceId || !workflowId) return false;
       try {
         const fullRun = await apiweave.runs.get(workspaceId, run.runId);
+        // A live run attached while the record was in flight (a jump into a
+        // workflow whose run this canvas adopts on mount): painting the record
+        // now would mix it into the run being narrated. The live run wins.
+        if (unsubscribeRef.current !== null) return false;
         const resolvedSecrets = fullRun.resolvedSecrets;
         const statuses: NodeStatuses = {};
         applyRunNodeStatuses(statuses, fullRun.nodeStatuses);
@@ -1076,8 +1096,9 @@ export default function useWorkflowPolling({
         currentRunIdRef.current = fullRun.runId;
         setCurrentIteration(fullRun.iteration ?? null);
         currentIterationRef.current = fullRun.iteration ?? null;
+        return true;
       } catch {
-        // ignore
+        return false;
       }
     },
     [workspaceId, workflowId, setNodes, choreography],
@@ -1118,5 +1139,6 @@ export default function useWorkflowPolling({
     isResumeLoading,
     refreshLatestFailedRun,
     loadHistoricalRun,
+    hasCheckedInProgressRun,
   };
 }

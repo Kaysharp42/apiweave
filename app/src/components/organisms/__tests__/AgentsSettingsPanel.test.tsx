@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import "../../../__tests__/setup";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentRosterEntry } from "@shared/types/AgentsBridge";
@@ -90,9 +97,9 @@ const BROKEN: AgentRosterEntry = {
 } as unknown as AgentRosterEntry;
 
 /**
- * `FormField` points its `htmlFor` at the wrapper `<div>` rather than at the
- * control, so `getByLabelText` cannot resolve these fields. The label text is
- * still the honest way to name one, so it is followed by hand.
+ * The form's labels are the honest way to name a field. A `FormField` hands
+ * its id to the control it wraps, so the label's `for` reaches the control
+ * itself.
  */
 function field(name: string): HTMLElement {
   const label = Array.from(document.querySelectorAll("label[for]")).find(
@@ -100,13 +107,11 @@ function field(name: string): HTMLElement {
       (node.textContent ?? "").trim().replace(/\*$/, "").trim() === name,
   ) as HTMLLabelElement | undefined;
   if (label === undefined) throw new Error(`No field labelled "${name}"`);
-  const control = document
-    .getElementById(label.htmlFor)
-    ?.querySelector("input, textarea, select");
-  if (control === null || control === undefined) {
+  const control = document.getElementById(label.htmlFor);
+  if (control === null) {
     throw new Error(`No control under "${name}"`);
   }
-  return control as HTMLElement;
+  return control;
 }
 
 beforeEach(() => {
@@ -186,6 +191,30 @@ describe("AgentsSettingsPanel", () => {
     render(<AgentsSettingsPanel />);
 
     expect(await screen.findByLabelText("Loading")).toBeInTheDocument();
+    // The busy state belongs to the card, not to the spinner's line.
+    const line = screen.getByText("Checking which agents are installed…");
+    expect(line).not.toHaveAttribute("aria-busy");
+    const busy = line.closest('[aria-busy="true"]');
+    expect(busy).not.toBeNull();
+    expect(
+      within(busy as HTMLElement).getByRole("heading", { name: "Agents" }),
+    ).toBeInTheDocument();
+  });
+
+  /**
+   * The form sits below a list that can fill the page, so a click on "Add
+   * custom agent" has to bring the form to the reader rather than leave them
+   * looking at the list.
+   */
+  it("focuses the first field when the form opens", async () => {
+    render(<AgentsSettingsPanel />);
+    await screen.findByText("Mine");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add custom agent" }),
+    );
+
+    expect(field("Key")).toHaveFocus();
   });
 
   /**

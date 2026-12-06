@@ -14,12 +14,14 @@ export const appChapter: TutorialChapter = {
       chapterId: "app",
       title: "Settings and preferences",
       summary:
-        "Canvas interaction and tips, and the split between workspace-scoped and app-scoped settings.",
+        "The theme, canvas interaction and tips, and the split between workspace-scoped and app-scoped settings.",
       outcome:
         "You can find every preference and know which ones are per-machine and which are per-workspace.",
       keywords: [
         "settings",
         "preferences",
+        "theme",
+        "appearance",
         "canvas",
         "tips",
         "drag",
@@ -33,9 +35,16 @@ export const appChapter: TutorialChapter = {
         {
           title: "Find the two settings groups",
           instruction:
-            "Open Settings from the left navigation rail. The sidebar splits into Workspace (Projects, Environments, Secrets, Version history (git)) and App (Agents, Canvas, MCP Server, Updates).",
+            "Open Settings from the left navigation rail. The sidebar splits into Workspace (Projects, Environments, Secrets, Version history (git)) and App (Agents, Appearance, Background, Browser, Canvas, Git accounts, MCP server, Network, Updates, About).",
           detail:
             "Workspace settings are scoped to the workspace you are in; app settings are per-machine.",
+        },
+        {
+          title: "Choose a theme",
+          instruction:
+            "Open Settings → Appearance and pick a theme, or use the theme button in the sidebar footer for a quick switch.",
+          detail:
+            "Follow system switches with your OS light or dark setting; a named theme stays put.",
         },
         {
           title: "Choose the left-drag behaviour",
@@ -62,13 +71,13 @@ export const appChapter: TutorialChapter = {
         {
           title: "Reach the app-scoped panels",
           instruction:
-            "Open Settings → Agents, MCP Server and Updates for the per-machine configuration covered in their own lessons.",
+            "Open Settings → Agents, MCP server and Updates for the per-machine configuration covered in their own lessons.",
         },
       ],
       example: {
         caption: "What lives where",
         language: "text",
-        code: "Workspace                   App (per machine)\n  Projects                    Agents\n  Environments                Canvas\n  Secrets                     MCP Server\n  Version history (git)       Updates",
+        code: "Workspace                   App (per machine)\n  Projects                    Agents\n  Environments                Appearance\n  Secrets                     Background\n  Version history (git)       Browser\n                              Canvas\n                              Git accounts\n                              MCP server\n                              Network\n                              Updates\n                              About",
       },
       expectedResult:
         "Canvas interaction feels the way you configured it, and you can tell a per-machine preference from a per-workspace resource at a glance.",

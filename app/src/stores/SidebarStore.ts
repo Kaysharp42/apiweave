@@ -9,14 +9,12 @@ const sidebarLog = getLogger("SidebarStore");
 const useSidebarStore = create<SidebarState>()((set, get) => ({
   workflows: [],
   allWorkflows: [],
-  collections: [],
   projects: [],
 
   isRefreshing: false,
   searchQuery: "",
 
   workflowVersion: 0,
-  collectionVersion: 0,
   projectVersion: 0,
   activeWorkspaceId: null,
 
@@ -67,9 +65,6 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
       };
     }),
 
-  signalCollectionsRefresh: () =>
-    set((s) => ({ collectionVersion: s.collectionVersion + 1 })),
-
   signalProjectsRefresh: () =>
     set((s) => ({ projectVersion: s.projectVersion + 1 })),
 
@@ -102,21 +97,6 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
       set({ workflows: [...data.items], isRefreshing: false });
     } catch (err) {
       sidebarLog.error("error fetching workflows", err);
-      set({ isRefreshing: false });
-    }
-  },
-
-  fetchCollections: async () => {
-    const { activeWorkspaceId } = get();
-    if (!activeWorkspaceId) {
-      set({ isRefreshing: false });
-      return;
-    }
-    try {
-      const data = await apiweave.projects.list(activeWorkspaceId);
-      set({ collections: [...data.items], isRefreshing: false });
-    } catch (err) {
-      sidebarLog.error("error fetching collections", err);
       set({ isRefreshing: false });
     }
   },

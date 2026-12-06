@@ -115,7 +115,7 @@ export function SaveVariablePopover({
       role="dialog"
       aria-label="Save response value as variable"
       style={{ top: position.top, left: position.left, width: POPOVER_WIDTH }}
-      className="fixed z-60 rounded-xs border border-border bg-surface-raised p-3 shadow-(--aw-shadow-popover) dark:border-border-dark dark:bg-surface-dark-raised"
+      className="fixed z-60 p-3 rounded-(--aw-radius-lg) bg-surface-float shadow-float"
     >
       <p className="mb-2 truncate font-mono text-2xs text-status-info">
         {path}
@@ -139,7 +139,7 @@ export function SaveVariablePopover({
           ? { helperText: `Replaces the existing "${trimmedName}".` }
           : {})}
       />
-      <p className="mt-2 truncate font-mono text-2xs text-text-secondary dark:text-text-secondary-dark">
+      <p className="mt-2 truncate font-mono text-2xs text-text-secondary">
         Value {valuePreview}
       </p>
       <div className="mt-3 flex justify-end gap-2">

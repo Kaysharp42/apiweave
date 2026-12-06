@@ -23,12 +23,44 @@ const VIEWPORT_MARGIN = 8;
 export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const triggerRef = useRef<HTMLElement | null>(null);
   const [position, setPosition] = useState<{ left: number; top: number }>({
     left: x,
     top: y,
   });
 
-  useCloseOnOutsideOrEscape(true, onClose, containerRef);
+  /**
+   * The element that opened the menu — the focused row for a keyboard open, or
+   * whatever had focus when a pointer opened it. Captured before the menu takes
+   * focus for itself, so closing can put it back. Only a still-connected
+   * element is refocused: an item can delete its own row, and focus must never
+   * be dropped to `<body>`.
+   */
+  const restoreTriggerFocus = (): void => {
+    const trigger = triggerRef.current;
+    triggerRef.current = null;
+    if (trigger !== null && trigger.isConnected) trigger.focus();
+  };
+
+  useLayoutEffect(() => {
+    if (triggerRef.current !== null) return;
+    triggerRef.current =
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
+        ? document.activeElement
+        : null;
+  }, []);
+
+  useCloseOnOutsideOrEscape(
+    true,
+    (reason) => {
+      // An outside click dismisses only; it must not steal focus back from where
+      // the pointer went.
+      if (reason === "escape") restoreTriggerFocus();
+      onClose();
+    },
+    containerRef,
+  );
 
   // Measure once mounted, then pull the menu back inside the viewport. A row near
   // the bottom of a scrolled sidebar is the ordinary case, not the edge case, and
@@ -64,6 +96,7 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
   ): void => {
     if (event.key === "Escape") {
       event.preventDefault();
+      restoreTriggerFocus();
       onClose();
       return;
     }
@@ -83,7 +116,7 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
       ref={containerRef}
       role="menu"
       aria-label={label}
-      className="fixed z-50 min-w-50 max-w-80 overflow-hidden rounded-xs border border-border bg-surface-raised py-1 shadow-node dark:border-border-dark dark:bg-surface-dark-raised"
+      className="fixed z-50 min-w-50 max-w-80 overflow-hidden rounded-(--aw-radius-lg) bg-surface-float p-1 shadow-float"
       style={{ left: position.left, top: position.top }}
     >
       {items.map((item, index) => (
@@ -99,18 +132,21 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
           onClick={() => {
             if (item.disabled === true) return;
             item.onSelect();
+            // The row may have been the thing the item deleted; focus return
+            // only happens while it is still on the page.
+            restoreTriggerFocus();
             onClose();
           }}
           onKeyDown={(event) => handleItemKeyDown(event, index)}
           className={[
-            "flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors duration-150 motion-reduce:transition-none",
-            "cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+            "flex h-8 w-full items-center gap-2 rounded-(--aw-radius-md) px-2.5 text-left text-body",
+            "cursor-pointer focus-visible:outline-hidden focus-visible:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-50",
             item.separated === true
-              ? "mt-1 border-t border-border pt-2 dark:border-border-dark"
+              ? "relative mt-2 before:absolute before:inset-x-0 before:-top-1 before:border-t before:border-border"
               : "",
             item.destructive === true
-              ? "text-status-error hover:bg-status-error/10"
-              : "text-text-primary hover:bg-surface-overlay dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay",
+              ? "text-status-error hover:bg-status-error/10 focus-visible:bg-status-error/10"
+              : "text-text-primary hover:bg-surface-hover",
           ]
             .filter(Boolean)
             .join(" ")}
@@ -118,9 +154,7 @@ export function ContextMenu({ x, y, label, items, onClose }: ContextMenuProps) {
           <item.icon
             className={[
               "h-3.5 w-3.5 shrink-0",
-              item.destructive === true
-                ? ""
-                : "text-text-muted dark:text-text-muted-dark",
+              item.destructive === true ? "" : "text-text-secondary",
             ]
               .filter(Boolean)
               .join(" ")}

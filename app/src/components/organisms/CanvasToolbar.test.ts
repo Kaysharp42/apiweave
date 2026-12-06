@@ -47,10 +47,9 @@ test("overflow folds secondary actions, not the structure controls or environmen
   const slots = toolbarSlots("overflow");
 
   assert.equal(slots.showSecondaryInline, false);
-  assert.equal(slots.showHistoryInline, false);
+  assert.equal(slots.showRunsInline, false);
   assert.equal(slots.showStructureInline, true);
   assert.equal(slots.showEnvironmentLabel, true);
-  assert.equal(slots.showOverflow, true);
 });
 
 // The last step exists so a narrow canvas keeps Save and Run: the environment
@@ -60,12 +59,5 @@ test("compact collapses the environment picker and folds the structure controls"
 
   assert.equal(slots.showEnvironmentLabel, false);
   assert.equal(slots.showStructureInline, false);
-  assert.equal(slots.showOverflow, true);
 });
 
-test("only the fully labelled row hides the overflow menu", () => {
-  assert.equal(toolbarSlots("labels").showOverflow, false);
-  for (const density of ["icons", "overflow", "compact"] as const) {
-    assert.equal(toolbarSlots(density).showOverflow, true, density);
-  }
-});

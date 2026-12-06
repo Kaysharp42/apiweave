@@ -39,12 +39,12 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Know which node types can be presets",
           instruction:
-            "HTTP Request, SSE Stream, Assertion, Delay, Merge and Call Workflow nodes can become presets. Start and End cannot, because they carry no configuration.",
+            "HTTP request, SSE stream, Assertion, Delay, Merge and Call workflow nodes can become presets. Start and End cannot, because they carry no configuration.",
         },
         {
           title: "Drag a preset onto a canvas",
           instruction:
-            "Open Add Nodes and expand Saved Presets. Drag a preset onto the canvas; it creates a normal node carrying the preset's configuration and name.",
+            "Open the Add nodes panel and expand Saved presets. Drag a preset onto the canvas; it creates a normal node carrying the preset's configuration and name.",
           detail:
             "Presets are ordered by name and labelled with their node type; HTTP presets also show a method badge.",
         },
@@ -79,10 +79,10 @@ export const organizeChapter: TutorialChapter = {
         code: "Preset                SQLite, with your workflows   survives restart   whole workspace\nSwagger-imported group  React state in the window     session only       current window\nCopy/paste a node       sessionStorage                session only       current session",
       },
       expectedResult:
-        "The preset appears immediately under Saved Presets in Add Nodes and drags into any workflow in the workspace.",
+        "The preset appears immediately under Saved presets in the Add nodes panel and drags into any workflow in the workspace.",
       troubleshooting: [
         {
-          title: "The Saved Presets section is missing",
+          title: "The Saved presets section is missing",
           instruction:
             "The workspace has no presets yet, or the canvas has not resolved a workspace. Save one preset to make the section appear.",
         },
@@ -128,12 +128,12 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Create a project",
           instruction:
-            "Switch the sidebar to Projects, then click New Project (or Create Project in the empty state). Fill in a name, optional description and a colour tag, then save.",
+            "Switch the sidebar to Projects, then click New project (or Create project in the empty state). Fill in a name, optional description and a colour tag, then save.",
         },
         {
           title: "Attach workflows from the workflow side",
           instruction:
-            "Open a workflow, switch the right-side panel to Settings, open the Projects section and use Add to Project to pick a project. Save.",
+            "Open a workflow, open the ⋯ menu on the canvas toolbar and choose Move to project…. Pick a project, or No project to take it out of one, and click Move.",
           detail:
             "A workflow belongs to at most one project. Reassigning it to another project removes it from the first.",
         },
@@ -147,7 +147,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Reorder the workflows",
           instruction:
-            "Open the Projects dialog (New Project in the Projects section; it lists existing projects too) and click the list icon on the project row to manage workflow order. Drag a row by its grip handle into the new position, then click Save Order to persist.",
+            "Open the Projects dialog (New project in the Projects section; it lists existing projects too) and click the list icon on the project row to manage workflow order. Drag a row by its grip handle into the new position, then click Save order to persist.",
           detail:
             "Order records the sequence the workflows are intended to run in.",
         },
@@ -182,12 +182,12 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "A workflow row will not go away",
           instruction:
-            "Click Remove on the row, or open the workflow's Settings panel, use Remove from project, and save.",
+            "Open the workflow's ⋯ menu on the canvas toolbar (or its row menu in the sidebar), choose Move to project… and pick No project. The move is written at once; there is nothing to save.",
         },
         {
           title: "The order reverted after a drag",
           instruction:
-            "Drag-and-drop updates the list in memory only. Click Save Order to persist it.",
+            "Drag-and-drop updates the list in memory only. Click Save order to persist it.",
         },
         {
           title: "You expected the project to run end to end",
@@ -285,7 +285,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "An imported workflow reports workflow not found",
           instruction:
-            "A Call Workflow node points at an id from the source workspace. Import does not remap those targets, so open the node in the imported workflow and pick the target again from the picker, then save.",
+            "A Call workflow node points at an id from the source workspace. Import does not remap those targets, so open the node in the imported workflow and pick the target again from the picker, then save.",
         },
       ],
       relatedLessonIds: ["projects", "openapi", "curl-har", "secrets"],
@@ -322,37 +322,37 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Pin the spec URL on an environment",
           instruction:
-            "Open Settings → Environments, create or open an environment, and paste the spec URL into the Swagger Doc URL field. Save.",
+            "Open Settings → Environments, create or open an environment, and paste the spec URL into the Swagger doc URL field. Save.",
           detail:
             "Both a direct spec URL and a Swagger UI landing URL are accepted. Putting the URL on the environment lets you swap specs per stage without touching the canvas.",
         },
         {
           title: "Refresh on the canvas",
           instruction:
-            "Open the workflow, select that environment in the toolbar, and click Refresh. The importer fetches the document and adds a group labelled Swagger: <Environment Name> to Add Nodes.",
+            "Open the workflow, select that environment in the toolbar, and click Refresh. The importer fetches the document and adds a group labelled Swagger: <Environment Name> to the Add nodes panel.",
           detail:
             "The group also refreshes automatically when you open a workflow against that environment.",
         },
         {
           title: "Drag a template onto the canvas",
           instruction:
-            "Open Add Nodes, find the Swagger group, and drag a template in. It arrives pre-filled with the method, URL, parameters and body shape from the operation.",
+            "Open the Add nodes panel, find the Swagger group, and drag a template in. It arrives pre-filled with the method, URL, parameters and body shape from the operation.",
           detail:
             "Placeholders like {{env.BASE_URL}} and {{secrets.API_KEY}} work in every field, so the imported request is usable against your selected environment.",
         },
         {
-          title: "Heed the Check API badge",
+          title: "Heed the Check the API warning",
           instruction:
-            "When a refreshed spec no longer matches a node originally imported from it, the node gets a Check API badge. Open it to see the mismatch reason, the last refresh time, and the source URL.",
+            "When a refreshed spec no longer matches a node originally imported from it, a warning sign appears in the node's header (its tooltip reads Check the API). Click it to see the mismatch reason, the last refresh time, and the source URL.",
           detail:
-            "A refresh never overwrites your edited body, headers or parameters. The badge is a drift signal; you decide how to reconcile it.",
+            "A refresh never overwrites your edited body, headers or parameters. The warning is a drift signal; you decide how to reconcile it.",
         },
         {
           title: "Import from a file instead",
           instruction:
-            "Open the Import panel from the canvas toolbar, choose OpenAPI, upload a .json or .yaml spec, click Preview, optionally pick a server URL, filter by tags or enable Sanitize sensitive headers, then click Add to Nodes.",
+            "Open the Import panel from the canvas toolbar, choose OpenAPI, upload a .json or .yaml spec, click Preview, optionally pick a server URL, filter by tags or enable Sanitize sensitive headers, then click Add to nodes.",
           detail:
-            "A file-imported group is local to the workflow, does not depend on an environment, does not refresh, and never produces Check API badges.",
+            "A file-imported group is local to the workflow, does not depend on an environment, does not refresh, and never produces Check the API warnings.",
         },
         {
           title: "Know the supported versions and limits",
@@ -366,7 +366,7 @@ export const organizeChapter: TutorialChapter = {
         code: "Direct spec URL:         https://api.example.com/v3/api-docs\nDirect spec URL:         https://api.example.com/swagger/v1/swagger.json\nSwagger UI landing URL:  https://api.example.com/swagger-ui/index.html",
       },
       expectedResult:
-        "The Add Nodes panel gains a Swagger group full of ready-to-drag request templates, and nodes that drifted from the spec are flagged with a Check API badge.",
+        "The Add nodes panel gains a Swagger group full of ready-to-drag request templates, and nodes that drifted from the spec are flagged with a Check the API warning sign.",
       troubleshooting: [
         {
           title: "Refresh reports Select an environment before refreshing Swagger",
@@ -376,7 +376,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Refresh reports the environment has no Swagger/OpenAPI URL",
           instruction:
-            "Open the Environment editor and paste the spec URL into the Swagger Doc URL field.",
+            "Open the Environment editor and paste the spec URL into the Swagger doc URL field.",
         },
         {
           title: "Only some endpoints import from a multi-definition Swagger UI",
@@ -436,7 +436,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Add to nodes",
           instruction:
-            "Click Add to Nodes. The parsed requests are saved into a group in the Add Nodes palette; open Add Nodes and drag the ones you want onto the canvas, where they behave like any other HTTP Request node.",
+            "Click Add to nodes. The parsed requests are saved into a group in the Add nodes panel; open it and drag the ones you want onto the canvas, where they behave like any other HTTP request node.",
         },
         {
           title: "Scrub captured credentials",
@@ -452,7 +452,7 @@ export const organizeChapter: TutorialChapter = {
         code: "curl --request POST https://api.example.com/login \\\n  --header 'Content-Type: application/json' \\\n  --data '{\"user\":\"demo\",\"pass\":\"{{secrets.DEMO_PASS}}\"}'",
       },
       expectedResult:
-        "The pasted requests appear as a group in the Add Nodes palette, ready to drag onto the canvas and connect.",
+        "The pasted requests appear as a group in the Add nodes panel, ready to drag onto the canvas and connect.",
       troubleshooting: [
         {
           title: "The paste produces no requests",

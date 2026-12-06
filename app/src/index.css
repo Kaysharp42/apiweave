@@ -37,6 +37,37 @@
 }
 
 /*
+  Raised-control fills (DESIGN.md §4). They are `background` shorthands — in
+  dark a top-lit gradient over a tint — so they cannot be colour utilities.
+  `bg-btn` is a button's plate, `bg-key` the key that sits in a well.
+*/
+@utility bg-btn {
+  background: var(--aw-btn);
+}
+
+@utility bg-btn-hover {
+  background: var(--aw-btn-hover);
+}
+
+@utility bg-key {
+  background: var(--aw-key);
+}
+
+/*
+  The hover tint for a float. `bg-surface-hover` is a translucent wash: on a
+  float it replaces the opaque material with a see-through one, so over the
+  canvas it reads as nothing in dark themes. This layers the same tint *over*
+  the float's own fill instead, one solid-colour gradient, so it works in every
+  theme without touching the material beneath.
+*/
+@utility bg-float-hover {
+  background-image: linear-gradient(
+    rgb(var(--aw-tint-rgb) / 0.08),
+    rgb(var(--aw-tint-rgb) / 0.08)
+  );
+}
+
+/*
   The app toggles dark mode with the `.dark` class on <html>, so Tailwind's
   `dark:` variant must follow the class rather than the media query.
 */
@@ -48,21 +79,19 @@
 
   `include` is an exact allowlist over daisyUI's base files, components and
   utilities (it emits nothing else, so a component added to the markup must be
-  added here). Everything named is a class the renderer applies: the navbar in
-  MainHeader, `label` in the form atoms, `select` in AuditFilters and
-  moveDialogClasses, `checkbox` in EnvironmentForm/WorkflowJsonEditor,
-  `toggle` in the Toggle atom, `loading` in the Spinner atom, `collapse` in
-  NodePaletteSection. The six base files are kept
-  whole so the reset, root colours, scrollbar gutter/lock and noise token stay
-  identical to the unrestricted build — they are a handful of `:root` rules,
-  not component CSS. `join`, `glass`, `radius` and `typography` are unused.
+  added here). Everything named is a class the renderer applies: `checkbox` in
+  EnvironmentForm/WorkflowJsonEditor, `collapse` in NodePaletteSection. The form
+  atoms, the switch and the spinner are our own.
+  The six base files are kept whole so the reset, root colours, scrollbar
+  gutter/lock and noise token stay identical to the unrestricted build — they
+  are a handful of `:root` rules, not component CSS.
 */
 @plugin "daisyui" {
   themes: false;
   logs: false;
   include:
     rootcolor, svg, rootscrollgutter, properties, scrollbar, rootscrolllock,
-    navbar, label, select, checkbox, toggle, loading, collapse;
+    checkbox, collapse;
 }
 
 /*
@@ -77,29 +106,29 @@
   prefersdark: false;
   color-scheme: light;
 
-  --color-primary: #0d5c6e;
+  --color-primary: #903e14;
   --color-primary-content: #ffffff;
-  --color-secondary: #0f766e;
+  --color-secondary: #7f3712;
   --color-secondary-content: #ffffff;
-  --color-accent: #0d5c6e;
+  --color-accent: #903e14;
   --color-accent-content: #ffffff;
-  --color-neutral: #18181b;
-  --color-neutral-content: #fafafa;
-  --color-base-100: #fbf8f3;
-  --color-base-200: #f3efe7;
-  --color-base-300: #eae7e2;
-  --color-base-content: #3a3026;
-  --color-info: #1d4ed8;
+  --color-neutral: #17181a;
+  --color-neutral-content: #eef0f2;
+  --color-base-100: #f2f2ef;
+  --color-base-200: #ffffff;
+  --color-base-300: #ecece8;
+  --color-base-content: #17181a;
+  --color-info: #0a6494;
   --color-info-content: #ffffff;
-  --color-success: #15803d;
+  --color-success: #136d33;
   --color-success-content: #ffffff;
-  --color-warning: #b45309;
+  --color-warning: #835600;
   --color-warning-content: #ffffff;
-  --color-error: #b91c1c;
+  --color-error: #b2272e;
   --color-error-content: #ffffff;
-  --radius-selector: 0.5rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.5rem;
+  --radius-selector: 10px;
+  --radius-field: 6px;
+  --radius-box: 10px;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -113,29 +142,29 @@
   prefersdark: false;
   color-scheme: dark;
 
-  --color-primary: #2dd4bf;
-  --color-primary-content: #042f2e;
-  --color-secondary: #0d5c6e;
-  --color-secondary-content: #fafafa;
-  --color-accent: #2dd4bf;
-  --color-accent-content: #042f2e;
-  --color-neutral: #27272a;
-  --color-neutral-content: #fafafa;
-  --color-base-100: #09090b;
-  --color-base-200: #18181b;
-  --color-base-300: #27272a;
-  --color-base-content: #fafafa;
-  --color-info: #3b82f6;
-  --color-info-content: #ffffff;
-  --color-success: #4ade80;
-  --color-success-content: #052e16;
-  --color-warning: #fbbf24;
-  --color-warning-content: #1c1917;
-  --color-error: #f87171;
-  --color-error-content: #450a0a;
-  --radius-selector: 0.5rem;
-  --radius-field: 0.25rem;
-  --radius-box: 0.5rem;
+  --color-primary: #5dde89;
+  --color-primary-content: #07160e;
+  --color-secondary: #7de5a1;
+  --color-secondary-content: #07160e;
+  --color-accent: #5dde89;
+  --color-accent-content: #07160e;
+  --color-neutral: #1b1e21;
+  --color-neutral-content: #eef0f2;
+  --color-base-100: #0c0d0f;
+  --color-base-200: #141618;
+  --color-base-300: #1b1e21;
+  --color-base-content: #eef0f2;
+  --color-info: #67d8ff;
+  --color-info-content: #04141c;
+  --color-success: #5dde89;
+  --color-success-content: #07160e;
+  --color-warning: #f2b84b;
+  --color-warning-content: #1c1405;
+  --color-error: #ff6b6b;
+  --color-error-content: #2a0707;
+  --radius-selector: 10px;
+  --radius-field: 6px;
+  --radius-box: 10px;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -146,25 +175,18 @@
 /*
   Tailwind 4 theme. `inline` makes each utility carry its own value rather than
   referring to the emitted `--color-*` variable — daisyUI themes also define
-  `--color-primary` on `:root`, and inlining is what keeps `text-primary` on the
-  static ink-teal palette instead of inheriting daisyUI's dark accent.
+  `--color-primary` on `:root`, and inlining is what makes `text-primary` read
+  `--aw-primary` at the element it paints. That is what lets the canvas swap
+  the accent out (see `.react-flow` below).
 */
 @theme inline {
   /* Named widths/heights — Tailwind 4 reads each of these namespaces directly. */
-  --width-nav-collapsed: 44px;
-  --width-nav-expanded: 146px;
-  --width-sidebar-default: 380px;
   --width-node-compact: 200px;
   --width-node: 320px; /* an expanded node with a screenshot: the HTTP node's max width */
 
-  --min-width-nav-collapsed: 44px;
   --min-width-node-compact: 200px;
 
   --max-width-node: 320px;
-  --max-width-sidebar: 600px;
-
-  --height-header: 48px;
-  --height-footer: 32px;
 
   /*
     Semantic colours. The quiet neutral roles are alphas of one tint —
@@ -175,16 +197,19 @@
     transparent)`. A `rgb(...)` string that Tailwind cannot parse would make it
     drop the modified utility altogether, silently.
   */
-  --color-primary: #0d5c6e;
+  --color-primary: var(--aw-primary);
   --color-primary-light: var(--aw-primary-light);
-  --color-primary-dark: #0b3d49;
-  --color-primary-hover: #0b4a59;
   --color-on-primary: var(--aw-on-primary);
 
   --color-surface: rgb(var(--aw-surface-rgb));
   --color-surface-raised: rgb(var(--aw-surface-raised-rgb));
   --color-surface-overlay: rgb(var(--aw-surface-overlay-rgb));
   --color-surface-sunken: rgb(var(--aw-surface-sunken-rgb));
+  /* Menus, popovers, dialogs, toasts: opaque, and white in light. */
+  --color-surface-float: rgb(var(--aw-surface-float-rgb));
+  /* A row under the pointer inside a menu or list — a step up from whatever
+     surface the row sits on, so it reads on a panel and on a float alike. */
+  --color-surface-hover: rgb(var(--aw-tint-rgb) / 0.08);
   --color-surface-dark: rgb(var(--aw-surface-rgb));
   --color-surface-dark-raised: rgb(var(--aw-surface-raised-rgb));
   --color-surface-dark-overlay: rgb(var(--aw-surface-overlay-rgb));
@@ -218,28 +243,41 @@
   --color-status-running: var(--aw-status-running);
   --color-status-info: var(--aw-status-info);
 
-  --color-method-get: #15803d;
-  --color-method-post: #1d4ed8;
-  --color-method-put: #b45309;
-  --color-method-patch: #6d28d9;
-  --color-method-delete: #b91c1c;
-  --color-method-head: #0f766e;
-  --color-method-options: #6d28d9;
+  /* Materials that are plain colours: the recessed well and the ghost wash. */
+  --color-well: var(--aw-well);
+  --color-glint: var(--aw-glint);
 
-  --font-sans:
-    Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    sans-serif;
-  --font-display: Inter, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  --color-method-get: var(--aw-method-get);
+  --color-method-post: var(--aw-method-post);
+  --color-method-put: var(--aw-method-put);
+  --color-method-patch: var(--aw-method-patch);
+  --color-method-delete: var(--aw-method-delete);
+  --color-method-head: var(--aw-method-head);
+  --color-method-options: var(--aw-method-options);
+
+  --font-sans: "DM Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "DM Sans Variable", system-ui, sans-serif;
 
   /*
-    Type scale. `2xs` is the floor: nothing in the app is smaller than 11px.
-    Above it are Tailwind's own `xs` (12px), `sm` (14px) and `base` (16px) —
-    together they are the whole documented scale (DESIGN.md §3). An arbitrary
-    `text-[Npx]` is a bug, not a decision; eslint-config enforces that.
+    Type scale — the whole of it (DESIGN.md §3). Tailwind's own steps are
+    cleared so `text-sm`, `text-lg` and the rest stop existing: six sizes,
+    each named for its role. `2xs` is the floor; nothing in the app is
+    smaller than 11px. An arbitrary `text-[Npx]` or a cleared Tailwind step is
+    a bug, not a decision; eslint-config enforces both.
   */
-  --text-2xs: 0.6875rem; /* 11px */
+  --text-*: initial;
+  --text-2xs: 0.6875rem; /* 11px — micro: hints, chips, node metrics */
   --text-2xs--line-height: 0.9375rem; /* 15px */
+  --text-xs: 0.75rem; /* 12px — meta: labels, secondary rows */
+  --text-xs--line-height: 1.125rem; /* 18px */
+  --text-body: 0.8125rem; /* 13px — body, controls, table content */
+  --text-body--line-height: 1.1875rem; /* 19px ≈ 1.45 */
+  --text-heading: 0.9375rem; /* 15px — panel and card headings */
+  --text-heading--line-height: 1.25rem; /* 20px */
+  --text-title: 1.375rem; /* 22px — page titles */
+  --text-title--line-height: 1.75rem; /* 28px */
+  --text-figure: 1.875rem; /* 30px — large numerals */
+  --text-figure--line-height: 2rem; /* 32px */
 
   --radius-node: var(--aw-radius-node);
   --radius-node-tile: var(--aw-radius-node-tile);
@@ -247,13 +285,17 @@
   --radius-node-chip: var(--aw-radius-node-chip);
   --radius-node-rail: var(--aw-radius-node-rail);
 
-  --shadow-node: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-node-hover: 0 2px 4px rgba(0, 0, 0, 0.06);
-  --shadow-node-selected: 0 0 0 2px var(--aw-primary);
-  --shadow-raised: none;
-  --shadow-overlay: 0 2px 8px rgba(0, 0, 0, 0.04);
-  --shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.08);
-  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.1);
+  --shadow-node: var(--aw-shadow-node);
+  --shadow-raised: var(--aw-shadow-raised);
+  --shadow-overlay: var(--aw-shadow-overlay);
+  --shadow-modal: var(--aw-shadow-modal);
+  --shadow-popover: var(--aw-shadow-popover);
+  --shadow-float: var(--aw-shadow-float);
+  --shadow-lit: var(--aw-lit);
+  --shadow-inset: var(--aw-inset);
+  --shadow-btn: var(--aw-shadow-btn);
+  --shadow-primary: var(--aw-shadow-primary);
+  --shadow-key: var(--aw-shadow-key);
   --shadow-node-raised: var(--aw-shadow-node-raised);
   --shadow-glow-running: var(--aw-glow-running);
   --shadow-glow-error: var(--aw-glow-error);
@@ -261,10 +303,14 @@
   --shadow-glow-success: var(--aw-glow-success);
   --shadow-glow-select: var(--aw-glow-select);
 
+  --ease-chrome: var(--aw-ease-chrome);
   --ease-aw-out: var(--aw-ease-out);
   --ease-aw-in: var(--aw-ease-in);
   --ease-aw-standard: var(--aw-ease-standard);
 
+  --transition-duration-chrome-fast: var(--aw-dur-chrome-fast);
+  --transition-duration-chrome-normal: var(--aw-dur-chrome-normal);
+  --transition-duration-chrome-slow: var(--aw-dur-chrome-slow);
   --transition-duration-instant: var(--aw-dur-instant);
   --transition-duration-aw-fast: var(--aw-dur-fast);
   --transition-duration-aw-normal: var(--aw-dur-normal);
@@ -278,6 +324,17 @@
   --animate-edge-fill: aw-edge-fill var(--aw-dur-edge-fill)
     var(--aw-ease-travel) forwards;
   --animate-strip-enter: aw-strip-enter var(--aw-dur-normal) var(--aw-ease-out);
+}
+
+/*
+  The mono family is read at runtime — `AsciiField` measures its cell with it —
+  so it lives in a plain `@theme` block rather than the `inline` one above: an
+  inlined theme value is baked into the `font-mono` utility and, being unused as
+  a variable, is pruned from `:root`. Declared here, both the utility and
+  `getComputedStyle(...).getPropertyValue("--font-mono")` read one value.
+*/
+@theme {
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
 }
 
 /*
@@ -297,20 +354,21 @@
 }
 
 /* ──────────────────────────────────────────────
-   Desktop shell — reserve the custom title bar's height (h-header = 3rem) from
-   the viewport so pages sized with h-screen / min-h-screen don't overflow under
-   it. Scoped to .desktop-shell (set on <html> only in the Electron build).
+   Desktop shell — reserve the standalone title bar's height (`--aw-top-row`)
+   from the viewport so pages sized with h-screen / min-h-screen don't overflow
+   under it. That bar only exists on routes outside the app shell (setup, 404);
+   scoped to .desktop-shell (set on <html> only in the Electron build).
    ────────────────────────────────────────────── */
 .desktop-shell .h-screen {
-  height: calc(100vh - 3rem);
+  height: calc(100vh - var(--aw-top-row));
 }
 .desktop-shell .min-h-screen {
-  min-height: calc(100vh - 3rem);
+  min-height: calc(100vh - var(--aw-top-row));
 }
 
-/* When MainHeader draws the window chrome itself (see WindowChromeStore), the
-   title bar is not rendered, so its 2rem must not stay reserved — otherwise a
-   dead strip is left at the bottom of the window. Higher specificity wins. */
+/* The app shell draws its own chrome (see WindowChromeStore), so the title bar
+   is not rendered and its height must not stay reserved — otherwise a dead
+   strip is left at the bottom of the window. Higher specificity wins. */
 .desktop-shell.chrome-merged .h-screen {
   height: 100vh;
 }
@@ -318,28 +376,103 @@
   min-height: 100vh;
 }
 
+/* ──────────────────────────────────────────────
+   Shell top row — the rail above its first item, the sidebar brand row and the
+   main column's first row (tab bar, page head or update banner) all share one
+   height per platform, so their content starts on the same line.
+   ────────────────────────────────────────────── */
+:root {
+  /* 36px is the height of the native controls overlay on Windows/Linux
+     (`NATIVE_CONTROLS_HEIGHT` in electron/window_chrome.ts — keep the two in
+     step). The main column's top row is never taller than this just to make
+     room; the controls float over the row that is already there. */
+  --aw-top-row: 36px;
+  /* Width the native window controls cover at the top-right, plus an 8px
+     gutter. Zero off Windows/Linux, so no other platform reserves space for
+     them. The `env()` fallbacks matter: outside the Window Controls Overlay the
+     variables are unset, `titlebar-area-width` then spans the viewport and only
+     the gutter remains. */
+  --aw-native-controls-inset: 0px;
+}
+[data-platform="darwin"] {
+  /* Traffic lights are 14px tall; 40px centres them in the rail's strip. */
+  --aw-top-row: 40px;
+}
+[data-platform="win32"],
+[data-platform="linux"] {
+  --aw-native-controls-inset: calc(
+    8px + 100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)
+  );
+}
+
+/* The shared top row. `min-height` rather than `height`: a page head keeps its
+   own taller size, but its start still aligns with the rail and brand row. */
+.aw-top-row {
+  min-height: var(--aw-top-row);
+}
+
+/* A top row that is also a window drag handle (the inline `dragStyle`). Its
+   right end reserves the native controls' space so no interactive control is
+   drawn under the min/max/close buttons. The `-6`/`-4` variants add the row's
+   own horizontal padding on top of that inset. */
+.aw-drag-row {
+  padding-right: var(--aw-native-controls-inset);
+}
+.aw-drag-row-6 {
+  padding-right: calc(1.5rem + var(--aw-native-controls-inset));
+}
+.aw-drag-row-4 {
+  padding-right: calc(1rem + var(--aw-native-controls-inset));
+}
+
+/* A scroller on a `PageColumn fill` page that needs to clear the floating
+   status bar opts in by name. The page owns its scroll regions, so the column
+   cannot reach into every `.overflow-y-auto` — that also padded scrollers
+   which do not reach the window floor. */
+.aw-page-scroll {
+  padding-bottom: 4rem;
+}
+
 /* macOS draws its traffic lights inside the top-left of the hidden title bar
-   (titleBarStyle: "hiddenInset"), so the brand steps clear of them. Windows and
-   Linux instead reserve the controls' width on the right, inline, from
-   `WINDOW_CONTROLS_INSET` — see utils/windowDragStyles.ts. */
-[data-platform="darwin"] .aw-window-chrome {
+   (titleBarStyle: "hiddenInset"). The standalone TitleBar — the bar on routes
+   outside the shell — steps clear of them, and so does the expanded sidebar
+   head, whose brand would otherwise sit under the lights. The 68px rail is
+   wider than the lights (they end at x≈66, see trafficLightPosition in
+   electron/main.ts), so in the rail the head is a drag surface only and the
+   brand mark is hidden. */
+[data-platform="darwin"] .aw-title-bar {
   padding-left: 5rem;
+}
+[data-platform="darwin"] .aw-sidebar-head-expanded {
+  padding-left: 4.75rem;
+}
+[data-platform="darwin"] .aw-rail-brand {
+  visibility: hidden;
 }
 
 /* ──────────────────────────────────────────────
-   React Flow — Token-Based Dark Mode Overrides
+   React Flow — token-based canvas chrome
    ────────────────────────────────────────────── */
 
-/* React Flow canvas background */
-.dark .react-flow {
-  background-color: var(--aw-surface);
+/* Every node type gets one wrapper reset, scoped under `.react-flow` (0,2,0)
+   so it beats ReactFlow's per-type defaults (0,1,0) without `!important`.
+   The wrapper paints nothing: the slab does. `.react-flow__node-group` keeps
+   its own reset in the group section, where the frame's pointer rules live. */
+.react-flow .react-flow__node {
+  background-color: transparent;
+  border: 0;
+  padding: 0;
 }
 
-/* Node defaults in dark mode */
-.dark .react-flow__node {
-  background-color: var(--aw-surface-raised);
-  border-color: var(--aw-border);
-  color: var(--aw-text-primary);
+/* Keyboard focus on a node. ReactFlow's own stylesheet is imported after this
+   one and sets `.react-flow__node.selectable:focus-visible { outline: none }`
+   (0,3,0), so the scope and `.selectable` are both required: this selector is
+   0,4,0 and paints. Outline rather than box-shadow so it can never replace a
+   state glow. */
+.react-flow .react-flow__node.selectable:focus-visible {
+  outline: 2px solid var(--aw-select);
+  outline-offset: 2px;
+  border-radius: var(--aw-radius-node);
 }
 
 /* An expanded node grows downward across whatever sits below it. ReactFlow
@@ -362,6 +495,17 @@
 .react-flow {
   /* The attribution's painted plate — see the attribution rule below. */
   --xy-attribution-background-color: transparent;
+
+  /* No accent on the canvas. Green is the chrome's accent and also "passed";
+     on the canvas only the second meaning may exist, so everything that would
+     paint the accent here — selection box, handles on approach, the live
+     connection line, focus outlines, links and primary buttons inside nodes —
+     paints the neutral selection ink instead. Every consumer reads
+     `var(--aw-primary)` (or a utility that inlines it) at the element, so this
+     one swap reaches all of them. Guarded by status-hue.test.ts. */
+  --aw-primary: var(--aw-select);
+  --aw-primary-light: var(--aw-select);
+  --aw-primary-hover: var(--aw-select);
 }
 
 /* ──────────────────────────────────────────────
@@ -370,11 +514,16 @@
    baseline for edges ReactFlow draws itself.
    ────────────────────────────────────────────── */
 .react-flow .react-flow__edge-path {
-  stroke: var(--aw-border);
+  stroke: var(--aw-edge-idle);
 }
 
-.dark .react-flow__edge-path {
-  stroke: color-mix(in srgb, var(--aw-text-muted) 70%, transparent);
+/* A selected edge: the same neutral selection ink as the node ring, never the
+   accent. `CustomEdge` writes this inline for its resting path (which wins over
+   this rule); it is the baseline for any edge type drawn outside it. Run
+   colours win while a run is showing, because the run paints the overlay and
+   a live edge's inline stroke/overlay are left alone. */
+.react-flow .react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--aw-select);
 }
 
 /* The travelling dot on an active edge. One GPU-composited element per
@@ -405,44 +554,49 @@
   font-weight: 600;
 }
 
-/* Controls — token-based styling, both themes */
+/* Controls — a canvas float: opaque, no border, the one float shadow. */
 .react-flow .react-flow__controls {
-  background-color: var(--aw-surface-raised);
-  border: 1px solid var(--aw-border);
-  border-radius: var(--aw-radius-sm);
-  box-shadow: var(--aw-shadow-raised);
+  background: rgb(var(--aw-surface-float-rgb));
+  border: 0;
+  border-radius: var(--aw-radius-lg);
+  box-shadow: var(--aw-shadow-float);
   overflow: hidden;
 }
 
 .react-flow__controls button {
+  width: 30px;
+  height: 30px;
   cursor: pointer;
-  background-color: var(--aw-surface-raised);
-  border-bottom: 1px solid var(--aw-border);
-  color: var(--aw-text-primary);
-  transition: background-color var(--aw-transition-fast, 150ms);
+  background-color: transparent;
+  border: 0;
+  color: var(--aw-text-secondary);
+  transition: background-color var(--aw-dur-chrome-fast) var(--aw-ease-chrome);
 }
 
 .react-flow__controls button:hover {
-  background-color: var(--aw-surface-overlay);
+  background-color: var(--aw-glint);
+  color: var(--aw-text-primary);
 }
 
 .react-flow__controls button:focus-visible {
   outline: var(--aw-focus-ring-width) solid var(--aw-primary);
   outline-offset: var(--aw-focus-ring-offset);
-  border-radius: var(--aw-radius-sm);
+  border-radius: var(--aw-radius-md);
 }
 
-/* Minimap — token-based styling, both themes */
+/* Minimap frame — the same float. Its palette and the mask stay below; the
+   inline style now carries only size and margin, so this frame paints. */
 .react-flow .react-flow__minimap {
-  background-color: var(--aw-surface-raised);
-  border: 1px solid var(--aw-border);
-  border-radius: var(--aw-radius-sm);
+  background: rgb(var(--aw-surface-float-rgb));
+  border: 0;
+  border-radius: var(--aw-radius-lg);
+  box-shadow: var(--aw-shadow-float);
 }
 
 .react-flow .react-flow__minimap:focus-visible {
   outline: var(--aw-focus-ring-width) solid var(--aw-primary);
   outline-offset: var(--aw-focus-ring-offset);
-  border-radius: var(--aw-radius-sm);
+  border-radius: var(--aw-radius-lg);
 }
 
 .react-flow .react-flow__minimap-mask {
@@ -598,6 +752,14 @@
   border-radius: var(--aw-radius-node-rail);
 }
 
+/* A socket's name — rendered as a child by NodeHandle/SocketLabel. The socket
+   itself reveals it, not the whole node: on node hover the inward plates
+   covered the type chip and rest line of narrow nodes. */
+.react-flow__handle.aw-node-handle:hover .aw-socket-label,
+.react-flow__handle.aw-node-handle:focus-visible .aw-socket-label {
+  opacity: 1;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aw-node-handle__dot {
     transition: none;
@@ -610,6 +772,19 @@
   background-color: var(--aw-primary);
   border-color: var(--aw-surface-raised);
   border-width: 1px;
+}
+
+/* A field nested in a well. Two recesses in a row (the add-form well, then the
+   field's own well) leave the field's edge reading as nothing in the dark
+   themes — the assertion add form and the HTTP extractor form both showed it.
+   The nested field takes the raised plate instead, so it still reads as a field
+   against the well it sits in. `bg-transparent` is the prefix-input inside a
+   single well (the extractor path), which must stay transparent. */
+.dark
+  .react-flow__node
+  :is(.bg-well, .bg-surface-overlay)
+  :is(input, textarea, select):not(.bg-transparent) {
+  background-color: rgb(var(--aw-surface-raised-rgb));
 }
 
 /* ──────────────────────────────────────────────
@@ -657,37 +832,6 @@ div.sash::before {
 }
 
 /* ──────────────────────────────────────────────
-   React Flow Node Wrapper Reset
-   (remove default white background from wrappers;
-    each node component handles its own styling)
-   ────────────────────────────────────────────── */
-.react-flow__node-default,
-.react-flow__node-input,
-.react-flow__node-output,
-.react-flow__node-http-request,
-.react-flow__node-assertion,
-.react-flow__node-delay,
-.react-flow__node-start,
-.react-flow__node-end,
-.react-flow__node-merge {
-  background-color: transparent !important;
-  border: none !important;
-  padding: 0 !important;
-}
-
-.dark .react-flow__node-default,
-.dark .react-flow__node-input,
-.dark .react-flow__node-output,
-.dark .react-flow__node-http-request,
-.dark .react-flow__node-assertion,
-.dark .react-flow__node-delay,
-.dark .react-flow__node-start,
-.dark .react-flow__node-end,
-.dark .react-flow__node-merge {
-  background-color: transparent !important;
-}
-
-/* ──────────────────────────────────────────────
    Reduced Motion — WCAG 2.3.3
    ────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
@@ -702,31 +846,14 @@ div.sash::before {
 }
 
 /* ──────────────────────────────────────────────
-   Sonner toasts — Electron frameless drag fix
+   Sonner toasts — float material
    ──────────────────────────────────────────────
-   The desktop header is a -webkit-app-region: drag strip (48px tall at the
-   top). The toaster at top-right overlaps it; without no-drag the close
-   button's clicks are consumed as window drags and the toast appears not to
-   close. Pointer-events must also stay auto on the toast and its close
-   button even when the toaster is collapsed.
+   Toasts float, so they cast the one float shadow (DESIGN.md §4). Sonner's
+   own rule is `[data-sonner-toast][data-styled=true]` and its stylesheet is
+   injected after this one; the toaster ancestor wins on specificity.
    ────────────────────────────────────────────── */
-[data-sonner-toaster],
-[data-sonner-toast],
-[data-sonner-toast] [data-close-button] {
-  -webkit-app-region: no-drag;
-}
-
-[data-sonner-toaster] {
-  pointer-events: auto;
-}
-
-[data-sonner-toast] {
-  pointer-events: auto;
-}
-
-[data-sonner-toast] [data-close-button] {
-  pointer-events: auto !important;
-  cursor: pointer;
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  box-shadow: var(--aw-shadow-float);
 }
 
 /* ──────────────────────────────────────────────
@@ -757,13 +884,29 @@ div.sash::before {
 .aw-group {
   position: absolute;
   inset: 0;
-  border: 1.5px dashed color-mix(in srgb, var(--aw-group-tint) 45%, transparent);
-  border-radius: var(--aw-radius-node, 8px);
-  background: color-mix(in srgb, var(--aw-group-tint) 5%, transparent);
+  border: 1.5px dashed
+    color-mix(in srgb, var(--aw-group-tint) var(--aw-group-border-mix, 45%), transparent);
+  border-radius: var(--aw-radius-node);
+  /* Per-theme: a 5% tint stays inside the sunken ground in light and the
+     neutral dark, but would lift it to the slab in OLED and Catppuccin (N1).
+     The border mix is per-theme for the same reason: once the wash drops to
+     2%, the dashed edge is the only place the tint still reads. */
+  background: color-mix(
+    in srgb,
+    var(--aw-group-tint) var(--aw-group-wash, 5%),
+    transparent
+  );
 }
 
+/* Selection keeps a fixed step above the resting border: 80% where the rest is
+   45%, the full tint where it is 75%. A flat 80% sat 5 points over OLED's and
+   Catppuccin's resting edge, leaving only the resize handles to show it. */
 .aw-group[data-selected="true"] {
-  border-color: color-mix(in srgb, var(--aw-group-tint) 80%, transparent);
+  border-color: color-mix(
+    in srgb,
+    var(--aw-group-tint) min(100%, calc(var(--aw-group-border-mix, 45%) + 35%)),
+    transparent
+  );
 }
 
 /* The bar rides on the top edge, outside the box, so the frame's own area
@@ -784,17 +927,37 @@ div.sash::before {
 .aw-group__pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   max-width: 22ch;
   padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--aw-group-tint) 35%, transparent);
-  border-radius: 999px;
-  background: var(--aw-surface-raised);
+  border: 0;
+  border-radius: var(--aw-radius-md);
+  background: var(--aw-key);
+  box-shadow: var(--aw-shadow-key);
   color: var(--aw-text-secondary);
   font-size: var(--text-2xs);
   font-weight: 500;
   line-height: 1.5;
   cursor: grab;
+}
+
+/* The ungroup glyph rides on the frame's top border with the rest of the bar.
+   A key plate of its own (the same material as the name pill) keeps the dashed
+   border from drawing through the glyph (N8). */
+.aw-group__ungroup {
+  background: var(--aw-key);
+  border-radius: var(--aw-radius-md);
+  box-shadow: var(--aw-shadow-key);
+}
+
+/* The tint leaves the chrome to the user's label alone: the pill shows it as
+   an 8px dot instead of tinting its own border. */
+.aw-group__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--aw-group-tint);
 }
 
 .aw-group__name,
@@ -824,9 +987,10 @@ div.sash::before {
   align-items: center;
   gap: 3px;
   padding: 3px 6px;
-  border: 1px solid color-mix(in srgb, var(--aw-group-tint) 35%, transparent);
-  border-radius: 999px;
-  background: var(--aw-surface-raised);
+  border: 0;
+  border-radius: var(--aw-radius-md);
+  background: var(--aw-well);
+  box-shadow: var(--aw-inset);
 }
 
 .aw-group__swatch {

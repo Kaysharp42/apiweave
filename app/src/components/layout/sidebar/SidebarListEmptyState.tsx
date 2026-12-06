@@ -18,7 +18,7 @@ export function SidebarListEmptyState({
     <EmptyState
       icon={
         <Icon
-          className="w-12 h-12 text-text-muted dark:text-text-muted-dark"
+          className="w-12 h-12 text-text-muted"
           strokeWidth={1.5}
         />
       }

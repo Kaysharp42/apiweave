@@ -48,6 +48,17 @@ vi.mock("../components/layout/SidebarHeader", () => ({
   ),
 }));
 
+// The nav is not part of the workflow-scoping behaviour asserted here.
+vi.mock("../components/layout/SidebarNav", () => ({
+  SidebarNav: () => null,
+}));
+
+// The footer reads the workspace context, the git bridge and the theme. None
+// of it is part of the workflow-scoping behaviour asserted here.
+vi.mock("../components/layout/SidebarFooter", () => ({
+  SidebarFooter: () => null,
+}));
+
 vi.mock("../components/layout/sidebar/WorkflowList", () => ({
   WorkflowList: (props: WorkflowListProps) => {
     const workflow: Workflow = {
@@ -147,12 +158,10 @@ function scopeContext(
 function resetStores(): void {
   useSidebarStore.setState({
     workflows: [],
-    collections: [],
     projects: [],
     isRefreshing: false,
     searchQuery: "",
     workflowVersion: 0,
-    collectionVersion: 0,
     projectVersion: 0,
     activeWorkspaceId: null,
   });
@@ -211,7 +220,13 @@ describe("sidebar workflow IPC calls", () => {
 
     await useSidebarStore.getState().fetchWorkflows();
 
-    render(<Sidebar />);
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByText("show create workflow"));
     fireEvent.click(screen.getByText("submit workflow prompt"));
 
@@ -229,7 +244,13 @@ describe("sidebar workflow IPC calls", () => {
   it("creates and opens workflows in the scoped workspace", async () => {
     const invoke = installBridge();
 
-    render(<Sidebar />);
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByText("show create workflow"));
     fireEvent.click(screen.getByText("submit workflow prompt"));
     fireEvent.click(screen.getByText("open workflow"));
@@ -250,7 +271,13 @@ describe("sidebar workflow IPC calls", () => {
   it("deletes workflows in the scoped workspace", async () => {
     const invoke = installBridge();
 
-    render(<Sidebar />);
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
     fireEvent.click(screen.getByText("queue delete workflow"));
     fireEvent.click(await screen.findByText(/^confirm/));
 

@@ -10,7 +10,7 @@ import { downloadTextFile } from "../../../utils/downloadFile";
  * `getValidBaseEnvironmentOptions`, which has its own unit tests. What those
  * can't catch is a wiring mistake between the util and the form — the wrong
  * argument order, a stale `form.baseEnvironmentId`, or a submit that drops the
- * field. These tests render the real form and assert the dropdown.
+ * field. These tests render the real form and assert the option menu.
  */
 
 // The form always mounts SecretsPanel (closed unless asked for). It reaches
@@ -53,29 +53,32 @@ function renderForm(props: {
   return { onSubmit };
 }
 
-function baseSelect(): HTMLSelectElement {
-  const select = screen.getByLabelText("Base Environment");
-  if (!(select instanceof HTMLSelectElement)) {
-    throw new Error("Base Environment picker is not a select");
-  }
-  return select;
+/** The trigger is named "{label}: {selection}", like every ButtonSelect. */
+function baseTrigger(): HTMLElement {
+  return screen.getByRole("button", { name: /^Base environment:/ });
 }
 
-function optionNames(): string[] {
-  return Array.from(baseSelect().options).map((o) => o.textContent ?? "");
+async function openOptions(): Promise<string[]> {
+  await userEvent.click(baseTrigger());
+  return screen.getAllByRole("option").map((option) => option.textContent ?? "");
+}
+
+async function pickBase(label: string): Promise<void> {
+  await userEvent.click(baseTrigger());
+  await userEvent.click(screen.getByRole("option", { name: label }));
 }
 
 describe("EnvironmentForm — base environment picker", () => {
-  it("offers the workspace's other environments and never itself", () => {
+  it("offers the workspace's other environments and never itself", async () => {
     renderForm({
       environment: staging,
       availableEnvironments: [dev, staging, prod],
     });
 
-    expect(optionNames()).toEqual(["None", "Development", "Production"]);
+    expect(await openOptions()).toEqual(["None", "Development", "Production"]);
   });
 
-  it("excludes an environment whose base chain already reaches this one", () => {
+  it("excludes an environment whose base chain already reaches this one", async () => {
     // Production extends Staging, so offering it to Staging would close a cycle.
     renderForm({
       environment: staging,
@@ -86,19 +89,19 @@ describe("EnvironmentForm — base environment picker", () => {
       ],
     });
 
-    expect(optionNames()).toEqual(["None", "Development"]);
+    expect(await openOptions()).toEqual(["None", "Development"]);
   });
 
-  it("offers every environment in create mode, where there is no self to exclude", () => {
+  it("offers every environment in create mode, where there is no self to exclude", async () => {
     renderForm({ availableEnvironments: [dev, staging, prod] });
 
-    expect(optionNames()).toEqual([
+    expect(await openOptions()).toEqual([
       "None",
       "Development",
       "Staging",
       "Production",
     ]);
-    expect(baseSelect().value).toBe("");
+    expect(baseTrigger()).toHaveAccessibleName("Base environment: None");
   });
 
   it("preselects the saved base and submits the id the user picks", async () => {
@@ -107,10 +110,10 @@ describe("EnvironmentForm — base environment picker", () => {
       availableEnvironments: [dev, staging, prod],
     });
 
-    expect(baseSelect().value).toBe("env-dev");
+    expect(baseTrigger()).toHaveAccessibleName("Base environment: Development");
 
-    await userEvent.selectOptions(baseSelect(), "env-prod");
-    await userEvent.click(screen.getByText("Save Changes"));
+    await pickBase("Production");
+    await userEvent.click(screen.getByText("Save changes"));
 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ baseEnvironmentId: "env-prod" }),
@@ -123,8 +126,8 @@ describe("EnvironmentForm — base environment picker", () => {
       availableEnvironments: [dev, staging, prod],
     });
 
-    await userEvent.selectOptions(baseSelect(), "");
-    await userEvent.click(screen.getByText("Save Changes"));
+    await pickBase("None");
+    await userEvent.click(screen.getByText("Save changes"));
 
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ baseEnvironmentId: null }),
@@ -145,7 +148,7 @@ describe("EnvironmentForm — base environment picker", () => {
       ],
     });
 
-    expect(screen.getByText("Inherited Variables")).toBeInTheDocument();
+    expect(screen.getByText("Inherited variables")).toBeInTheDocument();
     expect(screen.getByText("from Development")).toBeInTheDocument();
     expect(screen.getByText("dev.local")).toBeInTheDocument();
     expect(screen.getByText("eu")).toBeInTheDocument();
@@ -159,7 +162,9 @@ describe("EnvironmentForm — base environment picker", () => {
       availableEnvironments: [dev, staging, prod],
     });
 
-    expect(screen.queryByText("Inherited Variables")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Inherited variables"),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -178,7 +183,7 @@ describe("EnvironmentForm — editing a variable", () => {
 
     expect(screen.getByText("new@kyra.local")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByText("Save Changes"));
+    await userEvent.click(screen.getByText("Save changes"));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({ variables: { EMAIL: "new@kyra.local" } }),
     );

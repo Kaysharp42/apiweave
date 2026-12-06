@@ -3,17 +3,26 @@ import {
   Trash2,
   Copy,
   ArrowLeftRight,
-  ChevronRight,
+  Star,
 } from "lucide-react";
+import { Badge } from "../atoms/Badge";
+import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { EmptyState } from "../molecules/EmptyState";
-import { EnvironmentScopeBadge } from "../atoms/EnvironmentScopeBadge";
+import { ListRow } from "../molecules/ListRow";
+import { RowList } from "../molecules/RowList";
 import type { ScopedEnvironmentListProps } from "../../types";
 
+/**
+ * One workspace's environments as a `RowList` inside a `Card flush`.
+ *
+ * Only the active workspace's environments can be edited or deleted, so a
+ * read-only group offers copy and move and nothing else. Every row action names
+ * its row, so a keyboard or screen-reader user can tell four "Delete" buttons
+ * apart.
+ */
 export function ScopedEnvironmentList({
   environments,
-  scopeType,
-  title,
   onSelect,
   onCreate,
   onEdit,
@@ -22,164 +31,97 @@ export function ScopedEnvironmentList({
   onMove,
   readOnly = false,
   selectedId,
-  className = "",
 }: ScopedEnvironmentListProps) {
-  const sectionTitle =
-    title ??
-    `${scopeType.charAt(0).toUpperCase() + scopeType.slice(1)} Environments`;
-
   if (environments.length === 0) {
     return (
-      <div className={className}>
-        <div className="flex items-center justify-between mb-3">
-          <h3 className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
-            {sectionTitle}
-          </h3>
-          {onCreate && (
-            <button
-              type="button"
-              onClick={onCreate}
-              className="text-xs text-primary dark:text-primary-light hover:underline cursor-pointer font-medium"
-            >
-              + Add
-            </button>
-          )}
-        </div>
-        <EmptyState
-          title={`No ${scopeType} environments`}
-          description={`Create a ${scopeType}-scoped environment to get started.`}
-          className="py-6"
-        />
-      </div>
+      <EmptyState
+        title={readOnly ? "No environments" : "No environments yet"}
+        description={
+          readOnly
+            ? "This workspace has no environments of its own."
+            : "Create one to give your workflows a set of variables to run against."
+        }
+        {...(onCreate !== undefined && !readOnly
+          ? {
+              action: (
+                <Button variant="secondary" size="sm" onClick={onCreate}>
+                  New environment
+                </Button>
+              ),
+            }
+          : {})}
+        className="py-6"
+      />
     );
   }
 
   return (
-    <div className={className}>
-      <div className="flex items-center justify-between mb-3">
-        <h3 className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
-          {sectionTitle}
-          <span className="ml-2 text-xs font-normal text-text-secondary dark:text-text-secondary-dark">
-            ({environments.length})
-          </span>
-        </h3>
-        {onCreate && (
-          <button
-            type="button"
-            onClick={onCreate}
-            className="text-xs text-primary dark:text-primary-light hover:underline cursor-pointer font-medium"
-          >
-            + Add
-          </button>
-        )}
-      </div>
-
-      <div className="space-y-1">
-        {environments.map((env) => {
-          const isSelected = env.environmentId === selectedId;
-
-          return (
-            <div
-              key={env.environmentId}
-              className={[
-                "group flex items-center gap-3 px-3 py-2.5 rounded-sm border transition-colors cursor-pointer",
-                isSelected
-                  ? "border-(--aw-primary) bg-(--aw-primary)/5 dark:bg-(--aw-primary)/10"
-                  : "border-transparent hover:border-border dark:hover:border-border-dark hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay",
-              ].join(" ")}
-              onClick={() => onSelect(env)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelect(env);
-                }
-              }}
-            >
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark truncate">
-                    {env.name}
-                  </span>
-                  <EnvironmentScopeBadge
-                    scopeType={env.scopeType}
-                    isDefault={env.isDefault}
-                    size="xs"
-                  />
-                </div>
-                {env.description && (
-                  <p className="text-xs text-text-secondary dark:text-text-secondary-dark truncate mt-0.5">
-                    {env.description}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                {!readOnly && (
-                  <IconButton
-                    tooltip="Edit"
-                    size="xs"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onEdit(env);
-                    }}
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </IconButton>
-                )}
-                {onDuplicate && (
-                  <IconButton
-                    tooltip="Duplicate"
-                    size="xs"
-                    variant="ghost"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDuplicate(env);
-                    }}
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                  </IconButton>
-                )}
-                {onMove && (
-                  <IconButton
-                    tooltip="Move to another workspace"
-                    size="xs"
-                    variant="ghost"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onMove(env);
-                    }}
-                  >
-                    <ArrowLeftRight className="w-3.5 h-3.5" />
-                  </IconButton>
-                )}
-                {!readOnly && (
-                  <IconButton
-                    tooltip="Delete"
-                    size="xs"
-                    variant="ghost"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDelete(env);
-                    }}
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </IconButton>
-                )}
-              </div>
-
-              <ChevronRight
-                className={`w-4 h-4 shrink-0 transition-colors ${
-                  isSelected
-                    ? "text-(--aw-primary)"
-                    : "text-text-muted dark:text-text-muted-dark"
-                }`}
-              />
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <RowList>
+      {environments.map((env) => (
+        <ListRow
+          key={env.environmentId}
+          title={env.name}
+          {...(env.isDefault
+            ? {
+                badges: (
+                  <Badge variant="secondary" size="xs">
+                    <Star className="h-3 w-3" aria-hidden="true" />
+                    Default
+                  </Badge>
+                ),
+              }
+            : {})}
+          {...(env.description ? { meta: env.description } : {})}
+          selected={env.environmentId === selectedId}
+          onSelect={() => onSelect(env)}
+          actions={
+            <>
+              {!readOnly && (
+                <IconButton
+                  tooltip={`Edit ${env.name}`}
+                  size="xs"
+                  onClick={() => onEdit(env)}
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                </IconButton>
+              )}
+              {onDuplicate !== undefined && (
+                <IconButton
+                  tooltip={`Duplicate ${env.name}`}
+                  size="xs"
+                  onClick={() => onDuplicate(env)}
+                >
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                </IconButton>
+              )}
+              {onMove !== undefined && (
+                <IconButton
+                  tooltip={`Move ${env.name} to another workspace`}
+                  size="xs"
+                  onClick={() => onMove(env)}
+                >
+                  <ArrowLeftRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </IconButton>
+              )}
+              {!readOnly && (
+                <IconButton
+                  tooltip={
+                    env.isDefault
+                      ? `${env.name} is the default environment and cannot be deleted`
+                      : `Delete ${env.name}`
+                  }
+                  size="xs"
+                  variant="error"
+                  disabled={env.isDefault}
+                  onClick={() => onDelete(env)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </IconButton>
+              )}
+            </>
+          }
+        />
+      ))}
+    </RowList>
   );
 }

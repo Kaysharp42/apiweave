@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { CanvasNodeContextMenu } from "../CanvasNodeContextMenu";
 import { PaletteProvider } from "../../../contexts/PaletteContext";
 
-function renderMenu(props: Partial<{ onSelect: () => void; onClose: () => void }> = {}) {
+function renderMenu(
+  props: Partial<{ onSelect: () => void; onClose: () => void }> = {},
+) {
   return render(
     <PaletteProvider>
       <CanvasNodeContextMenu
@@ -28,16 +30,16 @@ describe("CanvasNodeContextMenu", () => {
       screen.getByRole("menu", { name: "Add node to canvas" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Streaming")).toBeInTheDocument();
-    expect(screen.getByText("Control Flow")).toBeInTheDocument();
+    expect(screen.getByText("Control flow")).toBeInTheDocument();
 
     await userEvent.click(
-      screen.getByRole("menuitem", { name: /GET Request/i }),
+      screen.getByRole("menuitem", { name: /GET request/i }),
     );
 
     expect(onSelect).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "http-request",
-        label: "GET Request",
+        label: "GET request",
         method: "GET",
       }),
     );
@@ -49,8 +51,10 @@ describe("CanvasNodeContextMenu", () => {
     renderMenu({ onSelect });
 
     await userEvent.keyboard("delay");
-    expect(screen.getByRole("menuitem", { name: /Delay/i })).toBeInTheDocument();
-    expect(screen.queryByText("GET Request")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("menuitem", { name: /Delay/i }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("GET request")).not.toBeInTheDocument();
 
     await userEvent.keyboard("{Enter}");
     expect(onSelect).toHaveBeenCalledWith(
@@ -69,11 +73,51 @@ describe("CanvasNodeContextMenu", () => {
     );
   });
 
+  it("draws the canvas focus ring on the search field", () => {
+    renderMenu();
+
+    const search = screen.getByRole("textbox", { name: "Search nodes" });
+    // The menu is portalled outside `.react-flow`, where `--aw-primary` is the
+    // chrome accent. The canvas swaps the accent for the neutral selection ink,
+    // so the ring must name that token explicitly rather than inheriting it.
+    expect(search).toHaveClass("focus-visible:outline-(--aw-select)");
+    expect(search).toHaveClass("focus-visible:outline-offset-(--aw-focus-ring-offset)");
+    expect(search.className).not.toContain("focus:outline-hidden");
+  });
+
   it("closes when Escape is pressed", async () => {
     const onClose = vi.fn();
     renderMenu({ onClose });
 
     await userEvent.keyboard("{Escape}");
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("returns focus to the element that opened it on Escape", async () => {
+    const opener = document.createElement("button");
+    opener.textContent = "Canvas opener";
+    document.body.append(opener);
+    opener.focus();
+    renderMenu();
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
+  });
+
+  it("returns focus to the opener after a node is picked", async () => {
+    const opener = document.createElement("button");
+    opener.textContent = "Canvas opener";
+    document.body.append(opener);
+    opener.focus();
+    renderMenu();
+
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: /GET request/i }),
+    );
+
+    expect(document.activeElement).toBe(opener);
+    opener.remove();
   });
 });

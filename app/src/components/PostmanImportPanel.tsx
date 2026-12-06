@@ -1,11 +1,12 @@
 import { useState, type ChangeEvent } from "react";
-import { AlertCircle, Eye, Upload } from "lucide-react";
+import { Eye, Upload } from "lucide-react";
 import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview";
 import type { PostmanImportResult } from "@shared/types/PostmanImportResult";
 import { Button } from "./atoms/Button";
 import { Input } from "./atoms/Input";
 import { Toggle } from "./atoms/Toggle";
 import { Card } from "./molecules/Card";
+import { Notice } from "./molecules/Notice";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { apiweave } from "../utils/apiweaveClient";
 import type { LoadedJsonFile, PostmanImportPanelProps } from "../types";
@@ -132,25 +133,18 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
         }}
       />
 
-      {error && (
-        <p
-          role="alert"
-          className="flex items-start gap-2 text-sm text-status-error dark:text-(--aw-status-error)"
-        >
-          <AlertCircle size={16} className="mt-0.5 shrink-0" /> {error}
-        </p>
-      )}
+      {error && <Notice tone="error">{error}</Notice>}
 
       {preview && !result && <PostmanPreview preview={preview} />}
 
       {result && (
         <Card title="Imported">
-          <p className="text-sm text-text-primary dark:text-text-primary-dark">
+          <p className="text-body text-text-primary">
             Created a project with {result.workflowCount} workflow(s)
             {result.environmentCount > 0 ? " and its environment" : ""}.
           </p>
           {result.missingSecrets.length > 0 && (
-            <p className="mt-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+            <p className="mt-2 text-body text-text-secondary">
               Create these secrets before running it:{" "}
               {result.missingSecrets.join(", ")}
             </p>
@@ -160,7 +154,7 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
 
       <div className="flex gap-2">
         <Button
-          variant="outline"
+          variant="secondary"
           className="flex-1"
           icon={<Eye size={16} />}
           disabled={busy || !collection}
@@ -186,18 +180,18 @@ function PostmanPreview({ preview }: { readonly preview: PostmanImportPreview })
   return (
     <div className="space-y-3">
       <Card title={`${preview.workflows.length} workflow(s)`}>
-        <ul className="space-y-1 text-sm text-text-primary dark:text-text-primary-dark">
+        <ul className="space-y-1 text-body text-text-primary">
           {preview.workflows.map((workflow) => (
             <li key={workflow.name} className="flex justify-between gap-2">
               <span className="truncate">{workflow.name}</span>
-              <span className="text-text-secondary dark:text-text-secondary-dark">
+              <span className="text-text-secondary">
                 {workflow.requestCount} request(s)
               </span>
             </li>
           ))}
         </ul>
         {preview.environment && (
-          <p className="mt-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+          <p className="mt-2 text-xs text-text-secondary">
             Environment "{preview.environment.name}" with{" "}
             {preview.environment.variableCount} variable(s)
           </p>
@@ -205,17 +199,17 @@ function PostmanPreview({ preview }: { readonly preview: PostmanImportPreview })
       </Card>
       {preview.requiredSecrets.length > 0 && (
         <Card title="Secrets to create">
-          <p className="mb-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+          <p className="mb-2 text-xs text-text-secondary">
             Credential values are never imported. Create these secrets in the
             workspace with the values from Postman.
           </p>
-          <ul className="space-y-1 text-sm">
+          <ul className="space-y-1 text-body">
             {preview.requiredSecrets.map((secret) => (
               <li key={secret.name}>
-                <code className="font-mono text-text-primary dark:text-text-primary-dark">
+                <code className="font-mono text-text-primary">
                   {secret.name}
                 </code>{" "}
-                <span className="text-text-secondary dark:text-text-secondary-dark">
+                <span className="text-text-secondary">
                   — {secret.usedBy}
                 </span>
               </li>
@@ -225,7 +219,7 @@ function PostmanPreview({ preview }: { readonly preview: PostmanImportPreview })
       )}
       {preview.warnings.length > 0 && (
         <Card title={`${preview.warnings.length} warning(s)`} collapsible>
-          <ul className="list-disc space-y-1 pl-4 text-xs text-text-secondary dark:text-text-secondary-dark">
+          <ul className="list-disc space-y-1 pl-4 text-xs text-text-secondary">
             {preview.warnings.map((warning) => (
               <li key={warning}>{warning}</li>
             ))}

@@ -7,6 +7,41 @@ import type { BrowserLocator } from "@shared/types/BrowserLocator";
 const SAVE_BUTTON: BrowserLocator = { kind: "role", role: "button", name: "Save" };
 
 describe("BrowserConfigPanel", () => {
+  test("names the step's toggles by their row titles", () => {
+    const workingDataRef = { current: {} as Record<string, unknown> };
+
+    render(
+      <BrowserConfigPanel
+        initialConfig={{ action: "click", locator: SAVE_BUTTON }}
+        workingDataRef={workingDataRef}
+        activeTab="step"
+      />,
+    );
+
+    expect(
+      screen.getByRole("switch", { name: "Double-click" }),
+    ).not.toBeChecked();
+    expect(
+      screen.getByRole("switch", { name: "Right-click" }),
+    ).not.toBeChecked();
+  });
+
+  test("names the failure switch by its row title", () => {
+    const workingDataRef = { current: {} as Record<string, unknown> };
+
+    render(
+      <BrowserConfigPanel
+        initialConfig={{ action: "navigate", url: "{{env.BASE_URL}}" }}
+        workingDataRef={workingDataRef}
+        activeTab="settings"
+      />,
+    );
+
+    expect(
+      screen.getByRole("switch", { name: "Continue the run if this step fails" }),
+    ).not.toBeChecked();
+  });
+
   test("switching a click to a fill keeps the locator and stores the typed value", async () => {
     const user = userEvent.setup();
     const workingDataRef = { current: {} as Record<string, unknown> };

@@ -63,7 +63,7 @@ export function agentRunApprovalText(request: AgentRunApprovalRequest): { messag
           ]
         : []),
       "Allow only if you trust the agent and these destinations. Once allowed, a request to any host not listed here fails — including one whose URL is shown as written, or is changed while the run executes.",
-      '"Allow once" answers for this run. "Allow for this session" also answers for later runs of this workflow from this agent until APIWeave restarts. "Never ask again" remembers the answer across restarts — until the secrets, destinations or scripts change, and you can revoke it in Settings > MCP Server.',
+      '"Allow once" answers for this run. "Allow for this session" also answers for later runs of this workflow from this agent until APIWeave restarts. "Never ask again" remembers the answer across restarts — until the secrets, destinations or scripts change, and you can revoke it in Settings > MCP server.',
       `If you do not answer within ${AGENT_RUN_APPROVAL_TIMEOUT_MS / 60000} minutes, the run is refused.`,
     ].join("\n"),
   }

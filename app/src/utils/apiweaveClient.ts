@@ -73,7 +73,7 @@ import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode";
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import type { WorkspacePendingChange } from "@shared/types/WorkspacePendingChange";
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings";
-import type { WindowChromeState } from "@shared/types/WindowChromeState";
+import type { WindowChromeRequest } from "@shared/types/WindowChromeState";
 import type {
   UpdatePolicy,
   UpdatesBridge,
@@ -145,7 +145,7 @@ type IpcBridge = {
 
 type DesktopBridge = {
   readonly platform?: string;
-  readonly applyChrome?: (state: WindowChromeState) => Promise<void>;
+  readonly applyChrome?: (request: WindowChromeRequest) => Promise<void>;
   readonly onCloseRequested: (handler: () => Promise<boolean>) => () => void;
   readonly screenReader?: boolean;
   readonly getBackground?: () => Promise<BackgroundSettings>;
@@ -397,7 +397,7 @@ export const apiweave = {
     /**
      * Move a workflow to another workspace. `targetCollectionId` names a project
      * in the TARGET workspace (or null for unassigned); the selected environment
-     * and any Call Workflow targets left behind are cleared server-side, so show
+     * and any Call workflow targets left behind are cleared server-side, so show
      * the user what they lose before calling this.
      */
     moveToWorkspace: (
@@ -837,16 +837,6 @@ export const apiweave = {
         collectionId,
         workflowId,
       }),
-    removeWorkflow: (
-      workspaceId: string,
-      collectionId: string,
-      workflowId: string,
-    ) =>
-      invoke<Workflow>("projects", "removeWorkflow", {
-        workspaceId,
-        collectionId,
-        workflowId,
-      }),
     listWorkflows: (workspaceId: string, collectionId: string) =>
       invoke<readonly Workflow[]>("projects", "listWorkflows", {
         workspaceId,
@@ -990,11 +980,12 @@ export const desktop = {
   platform: (): string | null => getDesktopBridge()?.platform ?? null,
   /**
    * Repaint the window background and native controls for a theme, dimmed
-   * while a dialog's backdrop dims the page. Resolves immediately outside
-   * Electron, where there is no window to repaint.
+   * while a dialog's backdrop dims the page, and hand main the preference it
+   * remembers for the next launch. Resolves immediately outside Electron,
+   * where there is no window to repaint.
    */
-  applyChrome: (state: WindowChromeState): Promise<void> =>
-    getDesktopBridge()?.applyChrome?.(state).catch(unwrapRemoteError) ??
+  applyChrome: (request: WindowChromeRequest): Promise<void> =>
+    getDesktopBridge()?.applyChrome?.(request).catch(unwrapRemoteError) ??
     Promise.resolve(),
   /** Main's quit handshake: the handler resolves whether the window may close. */
   onCloseRequested: (handler: () => Promise<boolean>) =>

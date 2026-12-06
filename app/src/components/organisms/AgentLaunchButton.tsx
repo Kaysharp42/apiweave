@@ -260,7 +260,7 @@ export function AgentLaunchButton({
   const errorPopover =
     error === null ? null : (
       <div
-        className="absolute top-9 right-0 z-50 flex max-w-80 items-start gap-1 rounded-xs border border-status-error/40 bg-surface-raised px-3 py-2 dark:bg-surface-dark-raised"
+        className="absolute top-9 right-0 z-50 flex max-w-80 items-start gap-1 rounded-(--aw-radius-lg) bg-surface-float px-3 py-2 shadow-float"
         role="alert"
       >
         <p className="min-w-0 flex-1 text-xs text-status-error">{error}</p>
@@ -283,8 +283,7 @@ export function AgentLaunchButton({
 
   // Compact sits in a sidebar row beside 26px icon actions; the default anchors
   // a toolbar. One pair of values, because both branches below render a trigger.
-  const triggerSize = compact ? "xs" : "sm";
-  const triggerHeight = compact ? "h-7" : "h-8";
+  const triggerSize = compact ? "sm" : "md";
 
   if (path.localPath === null) {
     return (
@@ -294,7 +293,7 @@ export function AgentLaunchButton({
           size={triggerSize}
           onClick={chooseFolder}
           disabled={busy}
-          className={`${triggerHeight} whitespace-nowrap`}
+          className="whitespace-nowrap"
           title="Choose the local folder for this project, so agents launch in the right place"
           aria-label="Set folder"
           icon={<FolderOpen className="h-4 w-4" />}
@@ -368,7 +367,7 @@ export function AgentLaunchButton({
         size={triggerSize}
         onClick={() => preferred && launch(preferred.definition.agentKey, true)}
         disabled={busy || preferred === null}
-        className={`${triggerHeight} whitespace-nowrap ${compact ? "" : "rounded-r-none"}`}
+        className={`whitespace-nowrap ${compact ? "" : "rounded-r-none"}`}
         title={
           preferred === null
             ? "No working agent CLI was found — check Settings → Agents"
@@ -397,8 +396,8 @@ export function AgentLaunchButton({
             aria-expanded={menuOpen}
             aria-controls={menuId}
             variant="ghost"
-            size="sm"
-            className="h-8 rounded-l-none border-l border-border dark:border-border-dark"
+            size="md"
+            className="rounded-l-none border-l border-border"
           >
             <ChevronDown
               className={`h-4 w-4 transition-transform ${menuOpen ? "rotate-180" : ""}`}

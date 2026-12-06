@@ -1,17 +1,16 @@
-import {
-  useState,
-  useRef,
-  type ChangeEvent,
-  type DragEvent,
-  type RefObject,
-} from "react";
-import { Upload, AlertCircle, CheckCircle, Info, Terminal } from "lucide-react";
+import { useState } from "react";
+import { Upload, Terminal } from "lucide-react";
 import { usePalette } from "../contexts/PaletteContext";
 import { Button } from "./atoms/Button";
 import { Modal } from "./molecules/Modal";
 import { PanelTabs } from "./molecules/PanelTabs";
-import type { TabItem } from "../types";
+import type { ImportMessage, NodeImportSource, TabItem } from "../types";
 import { TextArea } from "./atoms/TextArea";
+import { CheckboxOption } from "./molecules/CheckboxOption";
+import { FileDropZone } from "./molecules/FileDropZone";
+import { FormField } from "./molecules/FormField";
+import { ImportMessageNotice } from "./molecules/ImportMessageNotice";
+import { Notice } from "./molecules/Notice";
 import { apiweave } from "../utils/apiweaveClient";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { getLogger } from "../utils/logger";
@@ -19,12 +18,6 @@ import type { JsonValue } from "@shared/types/JsonValue";
 import type { Workflow } from "@shared/types/Workflow";
 
 const importPanelLog = getLogger("ImportToNodesPanel");
-
-interface MessageState {
-  type: "success" | "error";
-  title: string;
-  text: string;
-}
 
 interface NodeConfig {
   url?: string;
@@ -77,60 +70,118 @@ type ActiveTab = "openapi" | "har" | "curl" | "wsdl";
 const IMPORT_TABS: TabItem[] = [
   { key: "openapi", icon: Upload, label: "OpenAPI" },
   { key: "har", icon: Upload, label: "HAR" },
-  { key: "curl", icon: Terminal, label: "Curl" },
+  { key: "curl", icon: Terminal, label: "cURL" },
   { key: "wsdl", icon: Upload, label: "WSDL" },
 ];
+
+/** What the tabs that import requests (all but WSDL) say alike. */
+const REQUEST_SOURCE = {
+  noResultsTitle: "No requests found",
+  noun: "request(s)",
+};
+
+/** Each tab's import call; a throw (a HAR that is not JSON) is the caller's to report. */
+const IMPORT_CALLS: Record<
+  ActiveTab,
+  (workspaceId: string, input: string, sanitize: boolean) => Promise<unknown>
+> = {
+  openapi: (workspaceId, spec, sanitize) =>
+    apiweave.workflows.importOpenapi({ workspaceId, spec, sanitize }),
+  har: (workspaceId, input, sanitize) =>
+    apiweave.workflows.importHar({
+      workspaceId,
+      data: JSON.parse(input) as Record<string, unknown>,
+      sanitize,
+    }),
+  curl: (workspaceId, curlCommand, sanitize) =>
+    apiweave.workflows.importCurl({
+      workspaceId,
+      curlCommand,
+      sanitize,
+      parseOnly: true,
+    }),
+  wsdl: (workspaceId, wsdlText) =>
+    apiweave.workflows.importWsdl({ workspaceId, wsdlText }),
+};
+
+const IMPORT_SOURCES: Record<ActiveTab, NodeImportSource> = {
+  openapi: {
+    groupTitle: "OpenAPI requests",
+    intro:
+      "Upload or paste an OpenAPI specification. Requests will be added to your Add nodes panel.",
+    upload: {
+      accept: ".json,.yaml,.yml",
+      description: "JSON or YAML OpenAPI files",
+    },
+    pasteLabel: "Or paste OpenAPI spec",
+    pastePlaceholder: "Paste OpenAPI JSON/YAML here…",
+    sanitizeClassName: "flex items-center gap-4",
+    trimInput: false,
+    missingInput: "Please upload or paste an OpenAPI file",
+    ...REQUEST_SOURCE,
+    noResultsText: "Could not parse any requests from the OpenAPI file",
+  },
+  har: {
+    groupTitle: "HAR requests",
+    intro:
+      "Upload or paste a HAR (HTTP Archive) file. Requests will be added to your Add nodes panel.",
+    upload: { accept: ".json,.har", description: "JSON or HAR files" },
+    pasteLabel: "Or paste HAR content",
+    pastePlaceholder: "Paste HAR JSON here…",
+    sanitizeClassName: "space-y-3",
+    trimInput: false,
+    missingInput: "Please upload or paste a HAR file",
+    ...REQUEST_SOURCE,
+    noResultsText: "Could not parse any requests from the HAR file",
+  },
+  curl: {
+    groupTitle: "cURL requests",
+    intro:
+      "Paste one or more curl commands. They will be parsed and added to your Add nodes panel.",
+    pasteLabel: "cURL commands",
+    pastePlaceholder:
+      'Paste curl command(s) here. Example:\ncurl -X GET "https://api.example.com/users"\ncurl -X POST "https://api.example.com/users" -H "Content-Type: application/json" -d \'{"name": "John"}\'\n\nOr multiple commands separated by && or on separate lines',
+    sanitizeClassName: "",
+    trimInput: true,
+    missingInput: "Please paste curl command(s)",
+    ...REQUEST_SOURCE,
+    noResultsText: "Could not parse any requests from the curl command(s)",
+  },
+  wsdl: {
+    groupTitle: "WSDL operations",
+    intro:
+      "Paste a WSDL 1.1 document or choose a file. Each SOAP operation becomes one POST node that sends an envelope to the address its port declares.",
+    upload: { accept: ".wsdl,.xml", description: "WSDL or XML files" },
+    pasteLabel: "WSDL",
+    pastePlaceholder:
+      'Paste a WSDL 1.1 document here, for example a <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" ...> block.',
+    trimInput: true,
+    missingInput: "Paste a WSDL document or choose a file",
+    noResultsTitle: "No operations found",
+    noResultsText: "The WSDL declares no SOAP operation with an address",
+    noun: "SOAP request(s)",
+  },
+};
 
 interface FileUploadDropzoneProps {
   accept: string;
   description: string;
-  fileInputRef: RefObject<HTMLInputElement | null>;
-  onDragOver: (e: React.DragEvent) => void;
-  onDragLeave: (e: React.DragEvent) => void;
-  onDrop: (e: React.DragEvent) => void;
-  onFileInputChange: (e: ChangeEvent<HTMLInputElement>) => void;
+  onFileSelect: (file: File) => void;
 }
 
 export function FileUploadDropzone({
   accept,
   description,
-  fileInputRef,
-  onDragOver,
-  onDragLeave,
-  onDrop,
-  onFileInputChange,
+  onFileSelect,
 }: FileUploadDropzoneProps) {
-  const openFilePicker = (): void => {
-    fileInputRef.current?.click();
-  };
-
   return (
-    <button
-      type="button"
-      onDragOver={onDragOver}
-      onDragLeave={onDragLeave}
-      onDrop={onDrop}
-      className="border border-dashed border-border dark:border-border-dark rounded-xs p-6 text-center cursor-pointer hover:border-primary dark:hover:border-primary-light hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors motion-reduce:transition-none"
-      onClick={openFilePicker}
-    >
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept={accept}
-        onChange={onFileInputChange}
-        aria-label={description}
-        className="hidden"
-      />
-      <div>
-        <Upload className="w-12 h-12 mx-auto text-text-muted dark:text-text-muted-dark mb-2" />
-        <div className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
-          Click to upload or drag and drop
-        </div>
-        <div className="text-xs text-text-secondary dark:text-text-secondary-dark">
-          {description}
-        </div>
-      </div>
-    </button>
+    <FileDropZone
+      title="Click to upload or drag and drop"
+      hint={description}
+      accept={accept}
+      inputAriaLabel={description}
+      onFileSelect={onFileSelect}
+    />
   );
 }
 
@@ -148,17 +199,14 @@ export function PasteAreaField({
   onChange,
 }: PasteAreaFieldProps) {
   return (
-    <div>
-      <label className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2">
-        {label}
-      </label>
+    <FormField label={label}>
       <TextArea
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full h-40 px-4 py-3 font-mono text-sm bg-surface-raised dark:bg-surface-dark-raised rounded-xs"
+        className="w-full h-40 font-mono text-body"
       />
-    </div>
+    </FormField>
   );
 }
 
@@ -169,15 +217,11 @@ interface SanitizeCheckboxProps {
 
 export function SanitizeCheckbox({ checked, onChange }: SanitizeCheckboxProps) {
   return (
-    <label className="flex items-center gap-2 text-sm text-text-primary dark:text-text-primary-dark">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="w-4 h-4"
-      />
-      Sanitize secrets
-    </label>
+    <CheckboxOption
+      label="Sanitize secrets"
+      checked={checked}
+      onChange={onChange}
+    />
   );
 }
 
@@ -200,7 +244,7 @@ export function ImportActionButton({
       fullWidth
       loading={loading}
     >
-      {loading ? "Processing…" : "Add to Nodes"}
+      {loading ? "Processing…" : "Add to nodes"}
     </Button>
   );
 }
@@ -215,11 +259,10 @@ export function ImportToNodesPanel({
   const { addImportedGroup } = usePalette();
   const [activeTab, setActiveTab] = useState<ActiveTab>("openapi");
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [message, setMessage] = useState<MessageState | null>(null);
+  const [message, setMessage] = useState<ImportMessage | null>(null);
   const [uploadedFile, setUploadedFile] = useState<string | null>(null);
   const [pastedText, setPastedText] = useState<string>("");
   const [sanitize, setSanitize] = useState<boolean>(true);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
 
@@ -242,49 +285,7 @@ export function ImportToNodesPanel({
     reader.readAsText(file);
   };
 
-  const handleFileInputChange = (e: ChangeEvent<HTMLInputElement>): void => {
-    if (e.target.files && e.target.files.length > 0) {
-      const file = e.target.files[0];
-      if (file) {
-        handleFileSelect(file);
-      }
-    }
-  };
-
-  const handleDragOver = (e: DragEvent): void => {
-    e.preventDefault();
-    e.currentTarget.classList.add(
-      "border-(--aw-primary)",
-      "bg-(--aw-primary)/5",
-    );
-  };
-
-  const handleDragLeave = (e: DragEvent): void => {
-    e.currentTarget.classList.remove(
-      "border-(--aw-primary)",
-      "bg-(--aw-primary)/5",
-    );
-  };
-
-  const handleDrop = (e: DragEvent): void => {
-    e.preventDefault();
-    e.currentTarget.classList.remove(
-      "border-(--aw-primary)",
-      "bg-(--aw-primary)/5",
-    );
-    const files = e.dataTransfer.files;
-    if (files.length > 0) {
-      const file = files[0];
-      if (file) {
-        handleFileSelect(file);
-      }
-    }
-  };
-
-  const saveTemplatesToWorkflow = async (
-    templates: Node[],
-    _sourceType: string,
-  ): Promise<void> => {
+  const saveTemplatesToWorkflow = async (templates: Node[]): Promise<void> => {
     try {
       onTemplatesSaved(
         await apiweave.workflows.saveTemplates(
@@ -317,250 +318,68 @@ export function ImportToNodesPanel({
     }));
   };
 
-  const handleImportOpenAPI = async (): Promise<void> => {
+  const importInput = pastedText || uploadedFile || "";
+
+  const isBlankInput = (source: NodeImportSource): boolean =>
+    source.trimInput ? !importInput.trim() : !importInput;
+
+  const handleImport = async (): Promise<void> => {
+    const source = IMPORT_SOURCES[activeTab];
     setIsLoading(true);
     setMessage(null);
 
     try {
-      let fileContent: string;
-      if (pastedText) {
-        fileContent = pastedText;
-      } else if (uploadedFile) {
-        fileContent = uploadedFile;
-      } else {
+      if (isBlankInput(source)) {
         setMessage({
           type: "error",
           title: "Error",
-          text: "Please upload or paste an OpenAPI file",
+          text: source.missingInput,
         });
-        setIsLoading(false);
         return;
       }
 
-      const result = (await apiweave.workflows.importOpenapi({
-        workspaceId: workspaceId || "",
-        spec: fileContent,
+      const result = (await IMPORT_CALLS[activeTab](
+        workspaceId || "",
+        importInput,
         sanitize,
-      })) as { nodes?: Node[] };
-
+      )) as { nodes?: Node[] };
       const nodes = result.nodes || [];
 
-      if (nodes.length > 0) {
-        await saveTemplatesToWorkflow(nodes, "openapi");
-
-        const items = nodesToPaletteItems(nodes);
-        addImportedGroup({
-          title: "OpenAPI Requests",
-          id: `openapi-${workflowId}`,
-          items: items,
-        } as ImportedGroupPayload);
-
-        setMessage({
-          type: "success",
-          title: "Import Successful",
-          text: `${items.length} request(s) saved and added to Add Nodes panel`,
-        });
-
-        setTimeout(() => {
-          onClose();
-          setUploadedFile(null);
-          setPastedText("");
-        }, 2000);
-      } else {
-        setMessage({
-          type: "error",
-          title: "No Requests Found",
-          text: "Could not parse any requests from the OpenAPI file",
-        });
-      }
-    } catch (error) {
-      setMessage({
-        type: "error",
-        title: "Error",
-        text: error instanceof Error ? error.message : "An error occurred",
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleImportHAR = async (): Promise<void> => {
-    setIsLoading(true);
-    setMessage(null);
-
-    try {
-      let fileContent: string;
-      if (pastedText) {
-        fileContent = pastedText;
-      } else if (uploadedFile) {
-        fileContent = uploadedFile;
-      } else {
-        setMessage({
-          type: "error",
-          title: "Error",
-          text: "Please upload or paste a HAR file",
-        });
-        setIsLoading(false);
-        return;
-      }
-
-      const result = (await apiweave.workflows.importHar({
-        workspaceId: workspaceId || "",
-        data: JSON.parse(fileContent) as Record<string, unknown>,
-        sanitize,
-      })) as { nodes?: Node[] };
-
-      const nodes = result.nodes || [];
-
-      if (nodes.length > 0) {
-        await saveTemplatesToWorkflow(nodes, "har");
-
-        const items = nodesToPaletteItems(nodes);
-        addImportedGroup({
-          title: "HAR Requests",
-          id: `har-${workflowId}`,
-          items: items,
-        } as ImportedGroupPayload);
-
-        setMessage({
-          type: "success",
-          title: "Import Successful",
-          text: `${items.length} request(s) saved and added to Add Nodes panel`,
-        });
-
-        setTimeout(() => {
-          onClose();
-          setUploadedFile(null);
-          setPastedText("");
-        }, 2000);
-      } else {
-        setMessage({
-          type: "error",
-          title: "No Requests Found",
-          text: "Could not parse any requests from the HAR file",
-        });
-      }
-    } catch (error) {
-      setMessage({
-        type: "error",
-        title: "Error",
-        text: error instanceof Error ? error.message : "An error occurred",
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleImportCurl = async (): Promise<void> => {
-    setIsLoading(true);
-    setMessage(null);
-
-    try {
-      if (!pastedText.trim()) {
-        setMessage({
-          type: "error",
-          title: "Error",
-          text: "Please paste curl command(s)",
-        });
-        setIsLoading(false);
-        return;
-      }
-
-      const result = (await apiweave.workflows.importCurl({
-        workspaceId: workspaceId || "",
-        curlCommand: pastedText,
-        sanitize,
-        parseOnly: true,
-      })) as { nodes?: Node[] };
-
-      const nodes = result.nodes || [];
-
-      if (nodes.length > 0) {
-        await saveTemplatesToWorkflow(nodes, "curl");
-
-        const items = nodesToPaletteItems(nodes);
-        addImportedGroup({
-          title: "Curl Requests",
-          id: `curl-${workflowId}`,
-          items: items,
-        } as ImportedGroupPayload);
-
-        setMessage({
-          type: "success",
-          title: "Import Successful",
-          text: `${items.length} request(s) saved and added to Add Nodes panel`,
-        });
-
-        setTimeout(() => {
-          onClose();
-          setPastedText("");
-        }, 2000);
-      } else {
-        setMessage({
-          type: "error",
-          title: "No Requests Found",
-          text: "Could not parse any requests from the curl command(s)",
-        });
-      }
-    } catch (error) {
-      setMessage({
-        type: "error",
-        title: "Error",
-        text: error instanceof Error ? error.message : "An error occurred",
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleImportWsdl = async (): Promise<void> => {
-    setIsLoading(true);
-    setMessage(null);
-    try {
-      if (!pastedText.trim()) {
-        setMessage({ type: "error", title: "Error", text: "Paste a WSDL document or choose a file" });
-        return;
-      }
-      const result = (await apiweave.workflows.importWsdl({
-        workspaceId: workspaceId || "",
-        wsdlText: pastedText,
-      })) as { nodes?: Node[] };
-      const nodes = result.nodes || [];
       if (nodes.length === 0) {
-        setMessage({ type: "error", title: "No Operations Found", text: "The WSDL declares no SOAP operation with an address" });
+        setMessage({
+          type: "error",
+          title: source.noResultsTitle,
+          text: source.noResultsText,
+        });
         return;
       }
-      await saveTemplatesToWorkflow(nodes, "wsdl");
+
+      await saveTemplatesToWorkflow(nodes);
       addImportedGroup({
-        title: "WSDL Operations",
-        id: `wsdl-${workflowId}`,
+        title: source.groupTitle,
+        id: `${activeTab}-${workflowId}`,
         items: nodesToPaletteItems(nodes),
       } as ImportedGroupPayload);
+
       setMessage({
         type: "success",
-        title: "Import Successful",
-        text: `${nodes.length} SOAP request(s) saved and added to Add Nodes panel`,
+        title: "Import successful",
+        text: `${nodes.length} ${source.noun} saved and added to Add nodes panel`,
       });
+
       setTimeout(() => {
         onClose();
+        setUploadedFile(null);
         setPastedText("");
       }, 2000);
     } catch (error) {
-      setMessage({ type: "error", title: "Error", text: error instanceof Error ? error.message : "An error occurred" });
+      setMessage({
+        type: "error",
+        title: "Error",
+        text: error instanceof Error ? error.message : "An error occurred",
+      });
     } finally {
       setIsLoading(false);
-    }
-  };
-
-  const handleImport = (): void => {
-    if (activeTab === "openapi") {
-      handleImportOpenAPI();
-    } else if (activeTab === "har") {
-      handleImportHAR();
-    } else if (activeTab === "curl") {
-      handleImportCurl();
-    } else if (activeTab === "wsdl") {
-      void handleImportWsdl();
     }
   };
 
@@ -571,197 +390,53 @@ export function ImportToNodesPanel({
     setPastedText("");
   };
 
+  const activeSource = IMPORT_SOURCES[activeTab];
+
   return (
-    <Modal isOpen onClose={onClose} title="Import to Add Nodes">
+    <Modal isOpen onClose={onClose} title="Import to add nodes">
       <PanelTabs
         tabs={IMPORT_TABS}
         activeTab={activeTab}
         onTabChange={(key) => handleTabChange(key as ActiveTab)}
       />
       <div id={`panel-tab-${activeTab}`} role="tabpanel" className="p-6">
-        {/* Messages */}
-        {message && (
-          <div
-            className={`mb-4 p-4 rounded-xs border flex gap-3 ${
-              message.type === "success"
-                ? "bg-(--aw-status-success)/5 dark:bg-(--aw-status-success)/10 text-status-success border-status-success/30"
-                : "bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 text-status-error border-status-error/30"
-            }`}
-          >
-            {message.type === "success" ? (
-              <CheckCircle className="w-5 h-5 shrink-0" />
-            ) : (
-              <AlertCircle className="w-5 h-5 shrink-0" />
-            )}
-            <div>
-              <div className="font-medium">{message.title}</div>
-              <div className="text-sm">{message.text}</div>
-            </div>
-          </div>
-        )}
+        <ImportMessageNotice message={message} />
 
-        {/* OpenAPI Tab */}
-        {activeTab === "openapi" && (
-          <div className="space-y-4">
-            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-sm text-primary dark:text-primary-light border border-primary/20 dark:border-primary/30">
-              <Info size={18} className="shrink-0 mt-0.5" />
-              <span>
-                Upload or paste an OpenAPI specification. Requests will be added
-                to your Add Nodes panel.
-              </span>
-            </div>
+        <div className="space-y-4">
+          <Notice tone="info">
+            <span>{activeSource.intro}</span>
+          </Notice>
 
+          {activeSource.upload && (
             <FileUploadDropzone
-              accept=".json,.yaml,.yml"
-              description="JSON or YAML OpenAPI files"
-              fileInputRef={fileInputRef}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              onFileInputChange={handleFileInputChange}
+              accept={activeSource.upload.accept}
+              description={activeSource.upload.description}
+              onFileSelect={handleFileSelect}
             />
+          )}
 
-            <PasteAreaField
-              label="Or paste OpenAPI spec"
-              placeholder="Paste OpenAPI JSON/YAML here…"
-              value={pastedText}
-              onChange={(val) => {
-                setPastedText(val);
-                setUploadedFile(null);
-              }}
-            />
+          <PasteAreaField
+            label={activeSource.pasteLabel}
+            placeholder={activeSource.pastePlaceholder}
+            value={pastedText}
+            onChange={(val) => {
+              setPastedText(val);
+              setUploadedFile(null);
+            }}
+          />
 
-            <div className="flex items-center gap-4">
+          {activeSource.sanitizeClassName !== undefined && (
+            <div className={activeSource.sanitizeClassName || undefined}>
               <SanitizeCheckbox checked={sanitize} onChange={setSanitize} />
             </div>
+          )}
 
-            <ImportActionButton
-              disabled={isLoading || (!uploadedFile && !pastedText)}
-              loading={isLoading}
-              onClick={handleImport}
-            />
-          </div>
-        )}
-
-        {/* HAR Tab */}
-        {activeTab === "har" && (
-          <div className="space-y-4">
-            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-sm text-primary dark:text-primary-light border border-primary/20 dark:border-primary/30">
-              <Info size={18} className="shrink-0 mt-0.5" />
-              <span>
-                Upload or paste a HAR (HTTP Archive) file. Requests will be
-                added to your Add Nodes panel.
-              </span>
-            </div>
-
-            <FileUploadDropzone
-              accept=".json,.har"
-              description="JSON or HAR files"
-              fileInputRef={fileInputRef}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              onFileInputChange={handleFileInputChange}
-            />
-
-            <PasteAreaField
-              label="Or paste HAR content"
-              placeholder="Paste HAR JSON here…"
-              value={pastedText}
-              onChange={(val) => {
-                setPastedText(val);
-                setUploadedFile(null);
-              }}
-            />
-
-            <div className="space-y-3">
-              <SanitizeCheckbox checked={sanitize} onChange={setSanitize} />
-            </div>
-
-            <ImportActionButton
-              disabled={isLoading || (!uploadedFile && !pastedText)}
-              loading={isLoading}
-              onClick={handleImport}
-            />
-          </div>
-        )}
-
-        {/* Curl Tab */}
-        {activeTab === "curl" && (
-          <div className="space-y-4">
-            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-sm text-primary dark:text-primary-light border border-primary/20 dark:border-primary/30">
-              <Info size={18} className="shrink-0 mt-0.5" />
-              <span>
-                Paste one or more curl commands. They will be parsed and added
-                to your Add Nodes panel.
-              </span>
-            </div>
-
-            <div>
-              <label
-                htmlFor="import-to-nodes-curl-commands"
-                className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2"
-              >
-                Curl Commands
-              </label>
-              <TextArea
-                id="import-to-nodes-curl-commands"
-                value={pastedText}
-                onChange={(e) => setPastedText(e.target.value)}
-                placeholder={
-                  'Paste curl command(s) here. Example:\ncurl -X GET "https://api.example.com/users"\ncurl -X POST "https://api.example.com/users" -H "Content-Type: application/json" -d \'{"name": "John"}\'\n\nOr multiple commands separated by && or on separate lines'
-                }
-                className="w-full h-40 px-4 py-3 font-mono text-sm bg-surface-raised dark:bg-surface-dark-raised rounded-xs"
-              />
-            </div>
-
-            <div>
-              <SanitizeCheckbox checked={sanitize} onChange={setSanitize} />
-            </div>
-
-            <ImportActionButton
-              disabled={isLoading || !pastedText.trim()}
-              loading={isLoading}
-              onClick={handleImport}
-            />
-          </div>
-        )}
-
-        {/* WSDL Tab */}
-        {activeTab === "wsdl" && (
-          <div className="space-y-4">
-            <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-xs flex gap-2 text-sm text-primary dark:text-primary-light border border-primary/20 dark:border-primary/30">
-              <Info size={18} className="shrink-0 mt-0.5" />
-              <span>
-                Paste a WSDL 1.1 document or choose a file. Each SOAP operation
-                becomes one POST node that sends an envelope to the address its
-                port declares.
-              </span>
-            </div>
-            <FileUploadDropzone
-              accept=".wsdl,.xml"
-              description="Drop a .wsdl or .xml file here, or click to choose one"
-              fileInputRef={fileInputRef}
-              onDragOver={handleDragOver}
-              onDragLeave={handleDragLeave}
-              onDrop={handleDrop}
-              onFileInputChange={handleFileInputChange}
-            />
-            <div>
-              <label htmlFor="import-to-nodes-wsdl" className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2">
-                WSDL
-              </label>
-              <TextArea
-                id="import-to-nodes-wsdl"
-                value={pastedText}
-                onChange={(e) => setPastedText(e.target.value)}
-                placeholder={'Paste a WSDL 1.1 document here, for example a <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" ...> block.'}
-                className="w-full h-40 px-4 py-3 font-mono text-sm bg-surface-raised dark:bg-surface-dark-raised rounded-xs"
-              />
-            </div>
-            <ImportActionButton disabled={isLoading || !pastedText.trim()} loading={isLoading} onClick={handleImport} />
-          </div>
-        )}
+          <ImportActionButton
+            disabled={isLoading || isBlankInput(activeSource)}
+            loading={isLoading}
+            onClick={() => void handleImport()}
+          />
+        </div>
       </div>
     </Modal>
   );

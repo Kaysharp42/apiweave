@@ -1,6 +1,10 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveDarkMode, useThemePreference } from "./useThemePreference";
+import {
+  resolveDarkMode,
+  resolveTheme,
+  useThemePreference,
+} from "./useThemePreference";
 
 type ChangeListener = (event: MediaQueryListEvent) => void;
 
@@ -47,12 +51,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("resolveDarkMode", () => {
+describe("resolveTheme", () => {
   it("follows the OS only when the preference is system", () => {
+    expect(resolveTheme("system", true)).toBe("dark");
+    expect(resolveTheme("system", false)).toBe("light");
+    expect(resolveTheme("light", true)).toBe("light");
+    expect(resolveTheme("dark", false)).toBe("dark");
+  });
+
+  it("keeps every interface theme, whatever the OS says", () => {
+    for (const theme of [
+      "oled",
+      "mono",
+      "catppuccin-frappe",
+      "catppuccin-macchiato",
+      "catppuccin-mocha",
+    ] as const) {
+      expect(resolveTheme(theme, false)).toBe(theme);
+      expect(resolveTheme(theme, true)).toBe(theme);
+    }
+  });
+});
+
+describe("resolveDarkMode", () => {
+  it("is dark for every theme except light", () => {
     expect(resolveDarkMode("system", true)).toBe(true);
     expect(resolveDarkMode("system", false)).toBe(false);
     expect(resolveDarkMode("light", true)).toBe(false);
     expect(resolveDarkMode("dark", false)).toBe(true);
+    expect(resolveDarkMode("oled", false)).toBe(true);
+    expect(resolveDarkMode("catppuccin-mocha", false)).toBe(true);
   });
 });
 
@@ -63,6 +91,7 @@ describe("useThemePreference", () => {
     const { result } = renderHook(() => useThemePreference());
 
     expect(result.current.themePreference).toBe("system");
+    expect(result.current.theme).toBe("dark");
     expect(result.current.darkMode).toBe(true);
   });
 
@@ -102,6 +131,23 @@ describe("useThemePreference", () => {
 
     act(() => result.current.setThemePreference("light"));
     expect(result.current.darkMode).toBe(false);
+  });
+
+  it("stores an interface theme and resolves it through the dark base", () => {
+    const fake = installColorScheme(false);
+    const { result } = renderHook(() => useThemePreference());
+
+    act(() => result.current.setThemePreference("catppuccin-mocha"));
+
+    expect(result.current.theme).toBe("catppuccin-mocha");
+    expect(result.current.darkMode).toBe(true);
+    expect(localStorage.getItem("apiweave:v1:themePreference")).toBe(
+      "catppuccin-mocha",
+    );
+
+    // The OS keeps flipping under it; an explicit theme does not move.
+    act(() => flipColorScheme(fake, true));
+    expect(result.current.theme).toBe("catppuccin-mocha");
   });
 
   it("falls back to system when the stored value is not a preference", () => {

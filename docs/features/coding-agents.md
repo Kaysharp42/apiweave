@@ -6,7 +6,7 @@
 
 - The APIWeave desktop app. Agents run as local processes, so they are not available anywhere else.
 - At least one supported agent CLI installed and signed in on this machine. APIWeave launches the CLI under your own account; it never proxies, bundles or signs you in to any of them.
-- For the agent to read and change workflows: the MCP server turned on in **Settings → MCP Server** (**Enable local MCP server**). See [MCP Integration](mcp-integration.md). Without it an agent still launches, but it is told it has no workflow tools.
+- For the agent to read and change workflows: the MCP server turned on in **Settings → MCP server** (**Enable local MCP server**). See [MCP Integration](mcp-integration.md). Without it an agent still launches, but it is told it has no workflow tools.
 
 ## Table of Contents
 
@@ -107,7 +107,7 @@ An agent launched from the canvas toolbar opens in the dock, a column between th
 - **Close the terminal** hides the dock. A live session keeps running.
 - Type into the terminal as you would any terminal. A finished session reopens read-only, with its output.
 
-The **Agents** entry in the left navigation rail lists every session in the workspace, live sessions first, then the most recent. Select one to open it in the dock. **Remove this session from the list** deletes APIWeave's record of it; the agent's own conversation history is untouched.
+The **Agents** entry in the sidebar lists every session in the workspace, live sessions first, then the most recent. Select one to open it in the dock. **Remove this session from the list** deletes APIWeave's record of it; the agent's own conversation history is untouched.
 
 Agent processes run in a separate helper process, so reloading the window does not end them. Quitting APIWeave stops every embedded session.
 
@@ -205,7 +205,7 @@ Some Linux desktops (stock GNOME) show no tray icon. Launching APIWeave again br
 - **If an agent shows Not installed but works in your terminal**, its folder is not on the `PATH` APIWeave sees. On Linux and macOS, make sure your login shell's startup files add it, then restart APIWeave and click **Refresh**. On Windows, restart APIWeave after the installer changes `PATH`.
 - **If an agent shows Broken**, read the error under its name; it is the CLI's own message. Run the same command in a terminal, fix it, then click **Refresh**.
 - **If the launch button says No agent**, no agent in the roster is ready. Open **Settings → Agents**.
-- **If the agent says it has no APIWeave tools**, turn on **Enable local MCP server** in **Settings → MCP Server** and launch a new session. For an agent with no MCP wiring (see the table above), add the server to its own config.
+- **If the agent says it has no APIWeave tools**, turn on **Enable local MCP server** in **Settings → MCP server** and launch a new session. For an agent with no MCP wiring (see the table above), add the server to its own config.
 - **If Resume is not offered**, the agent does not support it, or (Codex CLI, OpenCode, Crush) the session ended before the agent printed its id. Start a new session.
 - **If the terminal stays blank**, close the dock and open the session again from the **Agents** list.
 - **If Open at login does nothing on Linux**, your session does not read XDG autostart. Add `exec-once = apiweave --hidden` (or your compositor's equivalent) to its config.

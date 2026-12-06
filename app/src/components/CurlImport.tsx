@@ -2,7 +2,6 @@ import { useState, useEffect } from "react";
 import {
   Upload,
   FileText,
-  AlertCircle,
   CheckCircle,
   Copy,
   Trash2,
@@ -14,6 +13,7 @@ import { TextArea } from "./atoms/TextArea";
 import { CheckboxOption } from "./molecules/CheckboxOption";
 import { FileDropZone } from "./molecules/FileDropZone";
 import { Modal } from "./molecules/Modal";
+import { Notice } from "./molecules/Notice";
 import { apiweave } from "../utils/apiweaveClient";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { getLogger } from "../utils/logger";
@@ -169,7 +169,7 @@ export function CurlImport({
           <Button
             onClick={handlePreview}
             disabled={!curlInput || isLoading}
-            variant="outline"
+            variant="secondary"
             loading={isLoading}
             icon={!isLoading ? <FileText className="w-4 h-4" /> : undefined}
           >
@@ -194,7 +194,7 @@ export function CurlImport({
       <div className="p-4 space-y-4">
         {/* Info */}
         <div>
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+          <p className="text-body text-text-secondary">
             Import cURL commands to automatically create API test workflows.
             Supports single or multiple commands (one per line or separated by
             &&).
@@ -214,7 +214,7 @@ export function CurlImport({
         <div>
           <label
             htmlFor="curl-paste-area"
-            className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2"
+            className="block text-body font-medium text-text-primary mb-2"
           >
             Or paste cURL commands here:
           </label>
@@ -229,13 +229,13 @@ export function CurlImport({
 curl -X POST "https://api.example.com/users" \\
   -H "Content-Type: application/json" \\
   -d '{"name":"John","email":"john@example.com"}'`}
-            className="w-full h-40 font-mono text-sm"
+            className="w-full h-40 font-mono text-body"
           />
           <div className="mt-2 flex gap-2">
             <Button
               onClick={handleClear}
               disabled={!curlInput}
-              variant="outline"
+              variant="secondary"
               size="sm"
               icon={<Trash2 className="w-4 h-4" />}
             >
@@ -243,7 +243,7 @@ curl -X POST "https://api.example.com/users" \\
             </Button>
             <Button
               onClick={handlePasteSample}
-              variant="outline"
+              variant="secondary"
               size="sm"
               icon={<Copy className="w-4 h-4" />}
             >
@@ -254,12 +254,12 @@ curl -X POST "https://api.example.com/users" \\
 
         {/* Options */}
         {curlInput && (
-          <div className="space-y-3 p-3 bg-surface dark:bg-surface-dark rounded-sm border border-border dark:border-border-dark">
+          <div className="space-y-3 rounded-(--aw-radius-lg) bg-surface-raised p-3 shadow-lit">
             {/* Workflow Selection */}
             <div>
               <label
                 htmlFor="curl-destination-workflow"
-                className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                className="block text-body font-medium text-text-primary mb-2"
               >
                 Destination workflow
               </label>
@@ -280,7 +280,7 @@ curl -X POST "https://api.example.com/users" \\
                   </option>
                 ))}
               </Select>
-              <p className="text-xs text-text-secondary dark:text-text-secondary-dark mt-1 flex items-center gap-1">
+              <p className="text-xs text-text-secondary mt-1 flex items-center gap-1">
                 {selectedWorkflowId ? (
                   <>
                     <CheckCircle className="w-4 h-4 text-status-success" />
@@ -304,40 +304,26 @@ curl -X POST "https://api.example.com/users" \\
         )}
 
         {/* Error */}
-        {error && (
-          <div className="bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm p-4">
-            <div className="flex items-start">
-              <AlertCircle className="w-5 h-5 text-status-error mr-2 shrink-0 mt-0.5" />
-              <p className="text-sm text-status-error">
-                {error}
-              </p>
-            </div>
-          </div>
-        )}
+        {error && <Notice tone="error">{error}</Notice>}
 
         {/* Dry Run Result */}
         {dryRunResult && (
-          <div className="bg-(--aw-status-info)/5 dark:bg-(--aw-status-info)/10 border border-(--aw-status-info)/20 dark:border-(--aw-status-info)/30 rounded-sm p-4">
-            <div className="flex items-start">
-              <CheckCircle className="w-5 h-5 text-(--aw-status-info) dark:text-(--aw-status-info) mr-2 shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <h3 className="font-medium text-text-primary dark:text-text-primary-dark mb-2">
-                  Preview: {dryRunResult.stats.totalRequests} request(s)
-                </h3>
-                <div className="text-sm text-(--aw-status-info) dark:text-(--aw-status-info) space-y-1">
-                  <p>
-                    <strong>Workflow:</strong> {dryRunResult.workflow.name}
-                  </p>
-                  <p>
-                    <strong>Nodes:</strong> {dryRunResult.workflow.nodeCount}
-                  </p>
-                  <p>
-                    <strong>Edges:</strong> {dryRunResult.workflow.edgeCount}
-                  </p>
-                </div>
-              </div>
+          <Notice
+            tone="info"
+            title={`Preview: ${dryRunResult.stats.totalRequests} request(s)`}
+          >
+            <div className="space-y-1 text-body text-text-primary">
+              <p>
+                <strong>Workflow:</strong> {dryRunResult.workflow.name}
+              </p>
+              <p>
+                <strong>Nodes:</strong> {dryRunResult.workflow.nodeCount}
+              </p>
+              <p>
+                <strong>Edges:</strong> {dryRunResult.workflow.edgeCount}
+              </p>
             </div>
-          </div>
+          </Notice>
         )}
       </div>
     </Modal>

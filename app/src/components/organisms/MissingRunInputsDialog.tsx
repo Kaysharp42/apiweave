@@ -71,8 +71,8 @@ function MissingRunInputRow({ input, workflowId, action }: MissingRunInputRowPro
   return (
     <li className="flex items-start justify-between gap-3 py-2">
       <div className="min-w-0">
-        <p className="truncate font-mono text-sm text-text-primary dark:text-text-primary-dark">{`{{${scope}.${input.name}}}`}</p>
-        <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+        <p className="truncate font-mono text-body text-text-primary">{`{{${scope}.${input.name}}}`}</p>
+        <p className="text-xs text-text-secondary">
           {input.reason === "empty" ? "Empty" : "Not set"} · used by {usedByText(input, workflowId)}
         </p>
       </div>
@@ -101,7 +101,7 @@ function RunInputCheckSection(props: RunInputCheckSectionProps) {
   return (
     <section className="space-y-3">
       {showWorkflow && (
-        <h3 className="text-sm font-semibold text-text-primary dark:text-text-primary-dark">
+        <h3 className="text-body font-semibold text-text-primary">
           {check.workflowName || "Untitled"}
         </h3>
       )}
@@ -131,12 +131,12 @@ function RunInputCheckSection(props: RunInputCheckSectionProps) {
               })}
         >
           <div className="px-4 py-2">
-            <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+            <p className="text-xs text-text-secondary">
               {environment === null
                 ? "This run has no environment. Pick one, or create one that defines these."
                 : `Not defined, or null, in “${environment.name}” and the environments it extends. Give them a value in that environment.`}
             </p>
-            <ul className="divide-y divide-border dark:divide-border-dark">
+            <ul className="divide-y divide-border">
               {env.map((input) => (
                 <MissingRunInputRow key={input.name} input={input} workflowId={check.workflowId} />
               ))}
@@ -148,12 +148,12 @@ function RunInputCheckSection(props: RunInputCheckSectionProps) {
       {secrets.length > 0 && (
         <Card title="Secrets" icon={KeyRound}>
           <div className="px-4 py-2">
-            <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
+            <p className="text-xs text-text-secondary">
               {environment === null
                 ? "No value in this workspace. Add each one as a workspace secret."
                 : `No value in “${environment.name}” or the workspace. Add each one as a workspace secret here, or as a secret of “${environment.name}” from its settings to use it only there.`}
             </p>
-            <ul className="divide-y divide-border dark:divide-border-dark">
+            <ul className="divide-y divide-border">
               {secrets.map((input) => (
                 <MissingRunInputRow
                   key={input.name}
@@ -238,7 +238,7 @@ export function MissingRunInputsDialog() {
       )}
     >
       <div className="space-y-5 p-5">
-        <p className="text-sm text-text-secondary dark:text-text-secondary-dark">{introText(refusal, agent)}</p>
+        <p className="text-body text-text-secondary">{introText(refusal, agent)}</p>
 
         {refusal.checks.map((check) => (
           <RunInputCheckSection

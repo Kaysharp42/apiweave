@@ -113,6 +113,46 @@ export function createCanvasNode(
   return node;
 }
 
+/** The default config of `type` with a drag payload's own config laid over it, and the label it carries (null when it carries none or is for another type). */
+function parseTemplate(templateJson: string, type: string) {
+  let config = getDefaultConfig(type);
+  let label: string | null = null;
+  try {
+    const parsed = JSON.parse(templateJson) as {
+      type?: string;
+      config?: NodeConfig;
+      label?: string;
+    };
+    if (parsed && parsed.type === type) {
+      if (parsed.config) {
+        config = { ...config, ...parsed.config };
+      }
+      if (parsed.label) label = parsed.label;
+    }
+  } catch {
+    // ignore bad template
+  }
+  return { config, label };
+}
+
+/**
+ * What a palette drag dropped, or null when the payload is not one. A palette
+ * drag always carries the label its row shows; a payload without one drops
+ * nothing.
+ */
+function readPaletteDrop(dataTransfer: DataTransfer) {
+  const type = dataTransfer.getData("application/reactflow");
+  const method =
+    dataTransfer.getData("application/reactflow-method") || undefined;
+  const templateJson = dataTransfer.getData(
+    "application/reactflow-node-template",
+  );
+  if (!type || !templateJson) return null;
+
+  const { config, label } = parseTemplate(templateJson, type);
+  return label === null ? null : { type, method, label, config };
+}
+
 interface UseCanvasDropParams {
   reactFlowInstanceRef: React.MutableRefObject<{
     screenToFlowPosition: (coords: { x: number; y: number }) => XYPosition;
@@ -138,15 +178,12 @@ export default function useCanvasDrop({
     (event: React.DragEvent) => {
       event.preventDefault();
 
-      const type = event.dataTransfer.getData("application/reactflow");
-      const method = event.dataTransfer.getData("application/reactflow-method");
-      const templateJson = event.dataTransfer.getData(
-        "application/reactflow-node-template",
-      );
-
-      if (!type) {
+      const drop = readPaletteDrop(event.dataTransfer);
+      if (!drop) {
         return;
       }
+      const { type, method, label, config } = drop;
+
       const instance = reactFlowInstanceRef?.current;
       if (!instance) {
         return;
@@ -157,24 +194,6 @@ export default function useCanvasDrop({
         y: event.clientY,
       });
 
-      let config = getDefaultConfig(type);
-      let labelFromTemplate: string | null = null;
-      if (templateJson) {
-        try {
-          const parsed = JSON.parse(templateJson) as {
-            type?: string;
-            config?: NodeConfig;
-            label?: string;
-          };
-          if (parsed && parsed.type === type && parsed.config) {
-            config = { ...config, ...parsed.config };
-            if (parsed.label) labelFromTemplate = parsed.label;
-          }
-        } catch {
-          // ignore bad template
-        }
-      }
-
       if (method && type === "http-request") {
         config.method = method;
       }
@@ -182,9 +201,7 @@ export default function useCanvasDrop({
       const newNode = createCanvasNode(
         {
           type,
-          label:
-            labelFromTemplate ??
-            type.replace("-", " ").replace(/\b\w/g, (l) => l.toUpperCase()),
+          label,
           config,
         },
         position,

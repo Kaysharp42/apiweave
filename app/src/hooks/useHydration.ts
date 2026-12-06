@@ -51,12 +51,36 @@ export function preserveCanvasRuntimeState(
   });
 }
 
-/** What the canvas renders, minus the fields the server bumps on every write. */
-function workflowContentSignature(workflow: Workflow): string {
-  const content = { ...workflow } as Partial<Workflow>;
-  delete content.rev;
-  delete content.updatedAt;
-  return JSON.stringify(content);
+/**
+ * JSON with object keys sorted, so two encodings of the same graph compare
+ * equal. The tab's workflow comes from both raw IPC responses (`workflows.get`
+ * in the sidebar, a rename's echo) and `WorkflowSchema`-parsed ones (the
+ * canvas's own reload), and those order the same keys differently.
+ */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, nested: unknown) =>
+    nested !== null && typeof nested === "object" && !Array.isArray(nested)
+      ? Object.fromEntries(
+          Object.entries(nested as Record<string, unknown>).sort(
+            ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
+          ),
+        )
+      : nested,
+  );
+}
+
+/**
+ * The part of a workflow the canvas renders: the graph `workflowToCanvas`
+ * turns into nodes and edges.
+ *
+ * Everything else on the row is metadata the tab and its stores own — the name,
+ * tags, the project, imported templates, the selected environment. Comparing it
+ * here made a rename from the sidebar rebuild the graph from the server copy,
+ * throwing away the edits the canvas was holding; metadata changing is not a
+ * reason to replace a graph.
+ */
+function graphSignature(workflow: Workflow): string {
+  return canonicalJson([workflow.nodes, workflow.edges]);
 }
 
 interface UseHydrationParams {
@@ -74,6 +98,12 @@ interface UseHydrationParams {
 
 interface UseHydrationReturn {
   isHydrated: boolean;
+  /**
+   * Bumped every time a workflow's graph is put on the canvas. A consumer that
+   * tells an edit from a replacement (the auto-save baseline) resets on it:
+   * hydration is the server's content arriving, never the user's edit.
+   */
+  hydrationVersion: number;
   hydratedBaselineRef: React.MutableRefObject<HydratedBaseline | null>;
   /**
    * Record the graph just handed to `setNodes`/`setEdges` as the baseline.
@@ -99,6 +129,7 @@ export function useHydration({
   setEdges,
 }: UseHydrationParams): UseHydrationReturn {
   const [isHydrated, setIsHydrated] = useState(false);
+  const [hydrationVersion, setHydrationVersion] = useState(0);
   const hydratedBaselineRef = useRef<HydratedBaseline | null>(null);
   const lastContentSigRef = useRef<string | null>(null);
   const canvasBehindBaselineRef = useRef(false);
@@ -135,11 +166,12 @@ export function useHydration({
     }
 
     // The tab's workflow object identity changes after every save (the server
-    // bumps rev/updatedAt and we write the echo back). Re-hydrating on those
-    // rev-only changes rebuilds node.data references, which the autosave
-    // signature reads as an edit — a false-dirty save/sync loop. Skip
-    // re-hydration when the actual content is unchanged.
-    const contentSig = workflowContentSignature(workflow);
+    // bumps rev/updatedAt and we write the echo back) and on every metadata
+    // change (a rename). Re-hydrating on those rebuilds node.data references,
+    // which the autosave signature reads as an edit — a false-dirty save/sync
+    // loop — and drops whatever the canvas holds. Only a graph change is a
+    // reason to replace the graph.
+    const contentSig = graphSignature(workflow);
     if (contentSig === lastContentSigRef.current) return;
     lastContentSigRef.current = contentSig;
 
@@ -151,6 +183,7 @@ export function useHydration({
     );
     setEdges(loadedEdges);
     setIsHydrated(true);
+    setHydrationVersion((version) => version + 1);
     setHydratedBaseline({
       nodeCount: loadedNodes.length,
       edgeCount: loadedEdges.length,
@@ -158,20 +191,20 @@ export function useHydration({
   }, [workflow, setNodes, setEdges, setHydratedBaseline]);
 
   /**
-   * Record the workflow a save just echoed back as content the canvas already
-   * shows. Our own save carries our own edits, so its echo *is* a content
-   * change by the check above — which is how a plain autosave (the one that
-   * fires the moment a run re-enables it) ended up re-hydrating the canvas
-   * from its own PATCH response, discarding both the run state
-   * `preserveCanvasRuntimeState` now rescues and any edit made while the
-   * request was in flight.
+   * Record the workflow a save just echoed back as a graph the canvas already
+   * shows. Our own save carries our own edits, so its echo *is* a graph change
+   * by the check above — which is how a plain autosave (the one that fires the
+   * moment a run re-enables it) ended up re-hydrating the canvas from its own
+   * PATCH response, discarding both the run state `preserveCanvasRuntimeState`
+   * now rescues and any edit made while the request was in flight.
    */
   const noteSavedWorkflow = useCallback((savedWorkflow: Workflow) => {
-    lastContentSigRef.current = workflowContentSignature(savedWorkflow);
+    lastContentSigRef.current = graphSignature(savedWorkflow);
   }, []);
 
   return {
     isHydrated,
+    hydrationVersion,
     hydratedBaselineRef,
     setHydratedBaseline,
     canvasMatchesBaseline,

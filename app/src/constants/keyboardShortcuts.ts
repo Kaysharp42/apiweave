@@ -1,165 +1,74 @@
 import type { KeyChord, KeyboardShortcut, ShortcutAction } from "../types";
 
+/*
+ * One row per action: `<action> | <group> | <description> | <chords>`, chords
+ * separated by commas and written as `+`-joined modifiers then the key, e.g.
+ * `mod+shift+z`. Rows are text rather than object literals so a long run of
+ * near-identical shortcuts stays a table.
+ *
+ * Tab switching is Control, not ⌘, on macOS too: ⌘Tab belongs to the OS app
+ * switcher. Redo has Ctrl+Y as well: on Windows it is what people's hands
+ * already do. Delete is handled by React Flow (`deleteKeyCode`); the Mac delete
+ * key sends Backspace. Node focus needs Shift as well: plain Ctrl+arrow is word
+ * navigation on Windows and Linux. The bare arrow belongs to a text field while
+ * one has focus; the Alt chord works from inside one too. See NodeStepButton.
+ */
+const SHORTCUT_ROWS = `
+newWorkflow | General | New workflow | mod+n
+save | General | Save workflow | mod+s
+run | General | Run workflow | mod+r, f5
+openCommandPalette | General | Open command palette | mod+k
+showShortcutsHelp | General | Show keyboard shortcuts | ?
+closeTab | Tabs | Close active tab | mod+w
+nextTab | Tabs | Next tab | ctrl+tab
+prevTab | Tabs | Previous tab | ctrl+shift+tab
+toggleSidebar | Panels | Collapse or expand the sidebar | mod+b
+toggleJsonEditor | Panels | Toggle JSON editor | mod+j
+undo | Canvas | Undo | mod+z
+redo | Canvas | Redo | mod+shift+z, mod+y
+copy | Canvas | Copy selected nodes | mod+c
+paste | Canvas | Paste nodes | mod+v
+duplicate | Canvas | Duplicate selected nodes | mod+d
+delete | Canvas | Delete selected nodes | delete, backspace
+group | Canvas | Group selected nodes | mod+g
+ungroup | Canvas | Ungroup selected frame | mod+shift+g
+focusUp | Canvas | Select the node above | mod+shift+arrowup
+focusDown | Canvas | Select the node below | mod+shift+arrowdown
+focusLeft | Canvas | Select the node to the left | mod+shift+arrowleft
+focusRight | Canvas | Select the node to the right | mod+shift+arrowright
+previousNode | Node editor | Previous node | arrowleft, alt+arrowleft
+nextNode | Node editor | Next node (pick a branch at a fork) | arrowright, alt+arrowright
+`;
+
+function parseChord(spec: string): KeyChord {
+  const parts = spec.trim().split("+");
+  const chord: KeyChord = { key: parts.pop() ?? "" };
+  if (parts.includes("mod")) chord.modifier = "mod";
+  if (parts.includes("ctrl")) chord.modifier = "ctrl";
+  if (parts.includes("shift")) chord.shift = true;
+  if (parts.includes("alt")) chord.alt = true;
+  return chord;
+}
+
 /**
  * Every keyboard shortcut in the app. The handlers match key events against
  * this table and the help dialog, command palette and hints print it, so a
  * shortcut cannot work without being listed or be listed without working.
  */
-export const KEYBOARD_SHORTCUTS: readonly KeyboardShortcut[] = [
-  {
-    action: "newWorkflow",
-    group: "General",
-    description: "New workflow",
-    chords: [{ key: "n", modifier: "mod" }],
-  },
-  {
-    action: "save",
-    group: "General",
-    description: "Save workflow",
-    chords: [{ key: "s", modifier: "mod" }],
-  },
-  {
-    action: "run",
-    group: "General",
-    description: "Run workflow",
-    chords: [{ key: "r", modifier: "mod" }, { key: "f5" }],
-  },
-  {
-    action: "openCommandPalette",
-    group: "General",
-    description: "Open command palette",
-    chords: [{ key: "k", modifier: "mod" }],
-  },
-  {
-    action: "showShortcutsHelp",
-    group: "General",
-    description: "Show keyboard shortcuts",
-    chords: [{ key: "?" }],
-  },
-  {
-    action: "closeTab",
-    group: "Tabs",
-    description: "Close active tab",
-    chords: [{ key: "w", modifier: "mod" }],
-  },
-  // Control, not ⌘, on macOS too: ⌘Tab belongs to the OS app switcher.
-  {
-    action: "nextTab",
-    group: "Tabs",
-    description: "Next tab",
-    chords: [{ key: "tab", modifier: "ctrl" }],
-  },
-  {
-    action: "prevTab",
-    group: "Tabs",
-    description: "Previous tab",
-    chords: [{ key: "tab", modifier: "ctrl", shift: true }],
-  },
-  {
-    action: "toggleSidebar",
-    group: "Panels",
-    description: "Toggle sidebar panel",
-    chords: [{ key: "b", modifier: "mod" }],
-  },
-  {
-    action: "toggleJsonEditor",
-    group: "Panels",
-    description: "Toggle JSON editor",
-    chords: [{ key: "j", modifier: "mod" }],
-  },
-  {
-    action: "undo",
-    group: "Canvas",
-    description: "Undo",
-    chords: [{ key: "z", modifier: "mod" }],
-  },
-  // Ctrl+Y as well: on Windows it is what people's hands already do.
-  {
-    action: "redo",
-    group: "Canvas",
-    description: "Redo",
-    chords: [
-      { key: "z", modifier: "mod", shift: true },
-      { key: "y", modifier: "mod" },
-    ],
-  },
-  {
-    action: "copy",
-    group: "Canvas",
-    description: "Copy selected nodes",
-    chords: [{ key: "c", modifier: "mod" }],
-  },
-  {
-    action: "paste",
-    group: "Canvas",
-    description: "Paste nodes",
-    chords: [{ key: "v", modifier: "mod" }],
-  },
-  {
-    action: "duplicate",
-    group: "Canvas",
-    description: "Duplicate selected nodes",
-    chords: [{ key: "d", modifier: "mod" }],
-  },
-  // Handled by React Flow (`deleteKeyCode`); the Mac delete key sends Backspace.
-  {
-    action: "delete",
-    group: "Canvas",
-    description: "Delete selected nodes",
-    chords: [{ key: "delete" }, { key: "backspace" }],
-  },
-  {
-    action: "group",
-    group: "Canvas",
-    description: "Group selected nodes",
-    chords: [{ key: "g", modifier: "mod" }],
-  },
-  {
-    action: "ungroup",
-    group: "Canvas",
-    description: "Ungroup selected frame",
-    chords: [{ key: "g", modifier: "mod", shift: true }],
-  },
-  // Shift as well: plain Ctrl+arrow is word navigation on Windows and Linux.
-  {
-    action: "focusUp",
-    group: "Canvas",
-    description: "Select the node above",
-    chords: [{ key: "arrowup", modifier: "mod", shift: true }],
-  },
-  {
-    action: "focusDown",
-    group: "Canvas",
-    description: "Select the node below",
-    chords: [{ key: "arrowdown", modifier: "mod", shift: true }],
-  },
-  {
-    action: "focusLeft",
-    group: "Canvas",
-    description: "Select the node to the left",
-    chords: [{ key: "arrowleft", modifier: "mod", shift: true }],
-  },
-  {
-    action: "focusRight",
-    group: "Canvas",
-    description: "Select the node to the right",
-    chords: [{ key: "arrowright", modifier: "mod", shift: true }],
-  },
-  // The bare arrow belongs to a text field while one has focus; the Alt chord
-  // works from inside one too. See NodeStepButton.
-  {
-    action: "previousNode",
-    group: "Node editor",
-    description: "Previous node",
-    chords: [{ key: "arrowleft" }, { key: "arrowleft", alt: true }],
-  },
-  {
-    action: "nextNode",
-    group: "Node editor",
-    description: "Next node (pick a branch at a fork)",
-    chords: [{ key: "arrowright" }, { key: "arrowright", alt: true }],
-  },
-];
+export const KEYBOARD_SHORTCUTS: readonly KeyboardShortcut[] =
+  SHORTCUT_ROWS.trim()
+    .split("\n")
+    .map((row) => {
+      const [action = "", group = "", description = "", chords = ""] = row
+        .split("|")
+        .map((field) => field.trim());
+      return {
+        action: action as ShortcutAction,
+        group: group as KeyboardShortcut["group"],
+        description,
+        chords: chords.split(",").map(parseChord),
+      };
+    });
 
 /** Read per call rather than at load, so a test can stand in for macOS. */
 export function isMac(): boolean {
@@ -199,7 +108,10 @@ function eventKey(event: KeyboardEvent): string | undefined {
 }
 
 function chordMatches(event: KeyboardEvent, chord: KeyChord): boolean {
-  if (Boolean(event.altKey) !== Boolean(chord.alt) || eventKey(event) !== chord.key) {
+  if (
+    Boolean(event.altKey) !== Boolean(chord.alt) ||
+    eventKey(event) !== chord.key
+  ) {
     return false;
   }
   // "?" already took Shift to type; its key value says so.

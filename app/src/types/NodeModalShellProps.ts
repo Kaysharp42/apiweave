@@ -22,6 +22,7 @@ export interface NodeModalShellProps {
   steps: NodeEditorSteps;
   /** The name field, which the dialog focuses when it opens. */
   nameRef: MutableRefObject<HTMLElement | null>;
+  /** The node's kind facts. `null` or `undefined` renders no request-bar row. */
   requestBar: ReactNode;
   children: ReactNode;
   responsePane: ReactNode;

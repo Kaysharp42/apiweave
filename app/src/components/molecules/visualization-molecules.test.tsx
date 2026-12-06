@@ -25,6 +25,10 @@ describe("SecretResolutionIndicator", () => {
     expect(screen.getByText("environment")).toBeInTheDocument();
     expect(screen.getByText("TOKEN")).toBeInTheDocument();
     expect(screen.getByText("missing")).toBeInTheDocument();
+    // The scope label is body text inside the badge, not decoration: a faded
+    // copy failed contrast in dark.
+    expect(screen.getByText("environment")).not.toHaveClass("opacity-80");
+    expect(screen.getByText("missing")).not.toHaveClass("opacity-80");
     // No plaintext ever rendered.
     expect(screen.queryByText("secret-value")).not.toBeInTheDocument();
   });
@@ -38,9 +42,19 @@ describe("VariableProvenanceModal", () => {
         onClose={() => {}}
         variableName="token"
         provenance={{
-          producers: [{ nodeId: "login", nodeLabel: "Login", path: "response.body.token" }],
+          producers: [
+            {
+              nodeId: "login",
+              nodeLabel: "Login",
+              path: "response.body.token",
+            },
+          ],
           consumers: [
-            { nodeId: "getUser", nodeLabel: "Get User", fields: ["headers", "url"] },
+            {
+              nodeId: "getUser",
+              nodeLabel: "Get User",
+              fields: ["headers", "url"],
+            },
           ],
         }}
       />,
@@ -63,6 +77,8 @@ describe("VariableProvenanceModal", () => {
         provenance={null}
       />,
     );
-    expect(screen.getByRole("heading", { name: "Manual variable" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Manual variable" }),
+    ).toBeInTheDocument();
   });
 });

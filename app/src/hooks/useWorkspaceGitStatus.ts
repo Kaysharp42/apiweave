@@ -8,7 +8,7 @@ const errorText = (error: unknown): string =>
 
 /**
  * One workspace's git status, loaded once and then followed through
- * `git.onStatusChanged`: the single way the renderer reads it, so the header's
+ * `git.onStatusChanged`: the single way the renderer reads it, so the sidebar's
  * sync control and the settings panel cannot disagree about how it is loaded
  * or kept current. Each consumer holds its own subscription — they are two
  * listeners on one bridge, not a shared store.

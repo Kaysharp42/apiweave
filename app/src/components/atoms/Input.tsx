@@ -1,5 +1,21 @@
-import React, { useId } from "react";
+import React from "react";
 import type { InputProps } from "../../types";
+import { resolveInvalid, useFieldControlBinding } from "./fieldControlContext";
+import { FieldFrame } from "./FieldFrame";
+import { fieldDescriptionIds } from "./fieldDescription";
+import {
+  FIELD_BARE_CLASS,
+  FIELD_CLASS,
+  FIELD_ERROR_CLASS,
+} from "./fieldClasses";
+
+/** 24 / 28 / 32 / 38px; 32px is the control height (DESIGN.md §5). */
+const SIZE_CLASS: Record<NonNullable<InputProps["size"]>, string> = {
+  xs: "h-6 px-2 text-xs",
+  sm: "h-7 px-2.5 text-body",
+  md: "h-8 px-2.5 text-body",
+  lg: "h-9.5 px-3 text-body",
+};
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
   (
@@ -8,70 +24,38 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
       error,
       helperText,
       size = "md",
+      variant = "field",
       className = "",
       id: externalId,
       ...rest
     },
     ref,
   ) => {
-    const autoId = useId();
-    const id = externalId ?? autoId;
-
-    const sizeClass: Record<string, string> = {
-      xs: "h-7 px-2 text-xs",
-      sm: "h-8 px-2.5 text-sm",
-      md: "h-10 px-3 text-sm",
-      lg: "h-11 px-3.5 text-base",
-    };
+    const { id, describedBy, invalid } = useFieldControlBinding(externalId);
+    const showsInvalid = resolveInvalid(
+      rest["aria-invalid"],
+      invalid || Boolean(error),
+    );
+    const descriptionIds = fieldDescriptionIds(id, error, helperText, describedBy);
 
     return (
-      <div className="flex flex-col w-full">
-        {label && (
-          <label htmlFor={id} className="label px-0 py-1">
-            <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
-              {label}
-            </span>
-          </label>
-        )}
+      <FieldFrame id={id} label={label} error={error} helperText={helperText}>
         <input
           ref={ref}
           id={id}
           className={[
-            "w-full rounded-xs border",
-            "bg-surface-raised dark:bg-surface-dark-raised",
-            "text-text-primary dark:text-text-primary-dark",
-            "border-border dark:border-border-dark",
-            "placeholder:text-text-muted dark:placeholder:text-text-muted-dark",
-            "focus:border-primary dark:focus:border-primary-light",
-            "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-            "transition-[border-color,outline,background-color] duration-(--aw-transition-fast) ease-in-out",
-            sizeClass[size] ?? "",
-            error && "border-status-error dark:border-(--aw-status-error)",
+            variant === "bare" ? FIELD_BARE_CLASS : FIELD_CLASS,
+            SIZE_CLASS[size],
+            showsInvalid ? FIELD_ERROR_CLASS : "",
             className,
           ]
             .filter(Boolean)
             .join(" ")}
-          aria-invalid={!!error}
-          aria-describedby={
-            error ? `${id}-error` : helperText ? `${id}-helper` : undefined
-          }
+          aria-invalid={showsInvalid ? true : undefined}
+          aria-describedby={descriptionIds}
           {...rest}
         />
-        {error && (
-          <label className="label px-0 py-1" id={`${id}-error`}>
-            <span className="text-xs text-status-error dark:text-(--aw-status-error)">
-              {error}
-            </span>
-          </label>
-        )}
-        {!error && helperText && (
-          <label className="label px-0 py-1" id={`${id}-helper`}>
-            <span className="text-xs text-text-secondary dark:text-text-secondary-dark">
-              {helperText}
-            </span>
-          </label>
-        )}
-      </div>
+      </FieldFrame>
     );
   },
 );

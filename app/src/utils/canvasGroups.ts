@@ -3,6 +3,7 @@ import {
   NODE_FALLBACK_HEIGHT,
   NODE_FALLBACK_WIDTH,
 } from "@shared/layout/dagreLayout";
+import { NODE_KIND_NAMES } from "../constants/NodeKinds";
 import type { CanvasNode } from "../types/CanvasNode";
 import type { GroupOutcome } from "../types/GroupOutcome";
 
@@ -198,7 +199,7 @@ export function groupSelection(
     position: { x: minX - pad, y: minY - pad },
     width: maxX - minX + pad * 2,
     height: maxY - minY + pad * 2,
-    data: { label: "Group", config: {} },
+    data: { label: NODE_KIND_NAMES.group, config: {} },
     selectable: true,
     // The pill is the only grab handle; see `GroupNode`. Without this the
     // whole frame is draggable and a drag inside it moves the frame instead of

@@ -4,7 +4,7 @@ import {
   ListboxOption,
   ListboxOptions,
 } from "@headlessui/react";
-import { Check, ChevronDown } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
 import { Tooltip } from "./atoms/Tooltip";
 import type { SelectOption, ButtonSelectProps } from "../types";
 
@@ -13,13 +13,25 @@ const EMPTY_OPTIONS: SelectOption[] = [];
 const FOCUS_RING_CLASS =
   "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
 
+/** The trigger is a secondary button: a raised plate, the current label, a chevron. */
+const TRIGGER_CLASS = [
+  "group flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-(--aw-radius-md) bg-btn text-body font-medium text-text-primary shadow-btn",
+  "transition-[background,box-shadow,opacity] duration-chrome-fast ease-chrome hover:bg-btn-hover",
+  "data-disabled:cursor-not-allowed",
+].join(" ");
+
+/**
+ * The option list floats: opaque, 10px radius, the float shadow, 4px inset.
+ * Rows are 32px; the one under the arrow keys or the pointer steps up a
+ * surface, and the chosen one is semibold with an accent dot at its end.
+ */
+const OPTIONS_CLASS =
+  "absolute top-full z-50 mt-1 max-h-75 overflow-auto rounded-(--aw-radius-lg) bg-surface-float p-1 shadow-float focus:outline-hidden";
+
 const OPTION_CLASS = [
-  "flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm transition-colors motion-reduce:transition-none",
-  "text-text-primary dark:text-text-primary-dark",
-  // The active option is the one the arrow keys or the pointer are on.
-  "data-focus:bg-surface-overlay dark:data-focus:bg-surface-dark-overlay",
-  "data-selected:bg-primary/10 dark:data-selected:bg-primary-light/10 data-selected:text-primary dark:data-selected:text-primary-light data-selected:font-medium",
-  "data-focus:outline-2 data-focus:-outline-offset-2 data-focus:outline-(--aw-primary)",
+  "flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--aw-radius-md) px-2.5 text-left text-body text-text-primary",
+  "data-focus:bg-surface-hover data-selected:font-semibold",
+  "data-disabled:cursor-not-allowed data-disabled:opacity-40",
 ].join(" ");
 
 /**
@@ -41,7 +53,10 @@ export default function ButtonSelect({
   containerClass = "",
   icon,
   iconOnly = false,
+  disabled = false,
+  loading = false,
 }: ButtonSelectProps) {
+  const isDisabled = disabled || loading;
   const selectedLabel =
     options.find((o) => o.value === value)?.label ?? placeholder;
   const accessibleName =
@@ -49,20 +64,42 @@ export default function ButtonSelect({
 
   const trigger = (
     <ListboxButton
-      className={["cursor-pointer", FOCUS_RING_CLASS, buttonClass]
+      className={[
+        TRIGGER_CLASS,
+        iconOnly ? "w-8 justify-center" : "w-full px-2.5",
+        // While a choice is being applied the control stays at full contrast so
+        // its own spinner is readable; only an explicitly disabled trigger dims.
+        disabled ? "opacity-50" : "",
+        FOCUS_RING_CLASS,
+        buttonClass,
+      ]
         .filter(Boolean)
         .join(" ")}
       aria-label={iconOnly || label !== undefined ? accessibleName : undefined}
+      aria-busy={loading || undefined}
     >
       {icon !== undefined && (
         <span className="shrink-0" aria-hidden="true">
           {icon}
         </span>
       )}
-      {!iconOnly && <span className="truncate">{selectedLabel}</span>}
       {!iconOnly && (
-        <ChevronDown className="w-4 h-4 ml-2 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate text-left">
+          {selectedLabel}
+        </span>
       )}
+      {!iconOnly &&
+        (loading ? (
+          <Loader2
+            className="size-3.5 shrink-0 animate-spin text-text-secondary motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        ) : (
+          <ChevronDown
+            className="size-3.5 shrink-0 text-text-secondary transition-transform duration-chrome-normal ease-chrome group-data-open:rotate-180 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+        ))}
     </ListboxButton>
   );
 
@@ -71,6 +108,7 @@ export default function ButtonSelect({
       as="div"
       value={value}
       onChange={onChange}
+      disabled={isDisabled}
       className={["relative min-w-0", containerClass].filter(Boolean).join(" ")}
     >
       {iconOnly ? (
@@ -82,17 +120,24 @@ export default function ButtonSelect({
       <ListboxOptions
         aria-label={label}
         className={[
-          "absolute top-full z-50 mt-1 max-h-56 overflow-auto rounded-sm border border-border bg-surface-raised py-1 shadow-overlay focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised",
-          iconOnly ? "right-0 w-56" : "inset-x-0 w-full",
+          OPTIONS_CLASS,
+          iconOnly ? "right-0 w-56" : "left-0 w-max max-w-80 min-w-full",
         ].join(" ")}
       >
         {options.map((opt) => (
           <ListboxOption key={opt.value} value={opt.value} className={OPTION_CLASS}>
             {({ selected }) => (
               <>
-                <span className="min-w-0 flex-1 truncate">{opt.label}</span>
+                {/* A long project name truncates in the trigger; the browser's
+                    own tooltip keeps the full value reachable here. */}
+                <span className="min-w-0 flex-1 truncate" title={opt.label}>
+                  {opt.label}
+                </span>
                 {selected && (
-                  <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-(--aw-primary)"
+                    aria-hidden="true"
+                  />
                 )}
               </>
             )}

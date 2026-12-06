@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { render } from "@testing-library/react";
 import { Dialog } from "@headlessui/react";
-import { Backdrop } from "./Backdrop";
+import { Backdrop, Scrim } from "./Backdrop";
 import { Modal } from "../molecules/Modal";
 import useWindowChromeStore from "../../stores/WindowChromeStore";
 
@@ -52,5 +52,17 @@ describe("Backdrop", () => {
 
     rerender(dialog(true));
     expect(backdrops()).toBe(1);
+  });
+
+  // The Ctrl+B sidebar overlay is modal too: same veil, and the native
+  // controls dim with the page rather than staying lit over it.
+  test("the scrim wears the dialog veil and dims the window", () => {
+    const { container, unmount } = render(<Scrim onClick={() => undefined} />);
+    const scrim = container.firstElementChild;
+    expect(scrim).toHaveClass("bg-text-primary/40", "dark:bg-surface/80");
+    expect(backdrops()).toBe(1);
+
+    unmount();
+    expect(backdrops()).toBe(0);
   });
 });

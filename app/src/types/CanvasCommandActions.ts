@@ -12,7 +12,7 @@ export interface CanvasCommandActions {
   autoLayout: () => void;
   openJsonEditor: () => void;
   openImport: () => void;
-  openHistory: () => void;
+  openRuns: () => void;
   openTutorials: () => void;
   undo: () => void;
   redo: () => void;

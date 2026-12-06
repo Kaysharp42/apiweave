@@ -70,7 +70,14 @@ async function scan(
   context: string,
   include?: string,
 ): Promise<void> {
-  let builder = new AxeBuilder({ page }).withTags(WCAG_TAGS);
+  // Headless UI renders a visually hidden, `aria-hidden` button on each side of
+  // a portalled panel (anchored popovers and menus). It forwards focus the
+  // moment it receives it, so neither a screen reader nor a keyboard user ever
+  // rests on it — but axe's `aria-hidden-focus` only sees "focusable under
+  // aria-hidden". Excluded here once, rather than worked around per popover.
+  let builder = new AxeBuilder({ page })
+    .withTags(WCAG_TAGS)
+    .exclude("[data-headlessui-focus-guard]");
   if (include !== undefined) builder = builder.include(include);
   const results = await builder.analyze();
   const blocking = results.violations.filter(
@@ -107,7 +114,8 @@ const SETTINGS_HEADINGS: Readonly<Record<string, string>> = {
   secrets: "Secrets",
   "version-history": "Version history (git)",
   agents: "Agents",
-  "mcp-server": "MCP Server",
+  appearance: "Appearance",
+  "mcp-server": "MCP server",
   updates: "Updates",
 };
 
@@ -136,7 +144,7 @@ test.describe("WCAG 2.1 AA", () => {
     });
   }
 
-  for (const section of ["agents", "mcp-server", "updates"]) {
+  for (const section of ["agents", "appearance", "mcp-server", "updates"]) {
     test(`app settings: ${section}`, async ({ page }) => {
       await openSettings(page, section);
       await scan(page, `app settings ${section}`);

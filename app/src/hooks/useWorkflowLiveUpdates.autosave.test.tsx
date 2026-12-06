@@ -102,6 +102,7 @@ function CanvasWiring({
     nodes: graph.nodes,
     edges: graph.edges,
     workflowVariables: variables,
+    selectedEnvironment: null,
     resetSnapshotKey: hydration,
     saveWorkflow: save,
   });

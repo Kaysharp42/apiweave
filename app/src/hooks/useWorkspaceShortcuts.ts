@@ -1,15 +1,15 @@
 import useTabStore from "../stores/TabStore";
 import { confirmCloseTabs } from "../stores/PendingEditsStore";
-import useNavigationStore from "../stores/NavigationStore";
 import useShortcutsHelpStore from "../stores/ShortcutsHelpStore";
 import useKeyboardShortcuts from "./useKeyboardShortcuts";
 import { useScopeContext } from "./useScopeContext";
 import { useWorkspaceTabs } from "./useWorkspaceTabs";
 
 /**
- * The workspace's keyboard shortcuts: new workflow, close/cycle tabs, sidebar
- * and the shortcuts sheet. Disabled while a page route covers the canvas — see
- * `useKeyboardShortcuts`.
+ * The canvas's keyboard shortcuts: new workflow, close/cycle tabs and the
+ * shortcuts sheet. Disabled while a page route covers the canvas — see
+ * `useKeyboardShortcuts`. The sidebar's Ctrl+B is a shell shortcut and lives in
+ * `useSidebarShortcut`, because it works on those page routes too.
  */
 export function useWorkspaceShortcuts(
   enabled: boolean,
@@ -34,7 +34,6 @@ export function useWorkspaceShortcuts(
     onPrevTab: () => {
       if (workspaceId) activatePrevTab(workspaceId);
     },
-    onToggleSidebar: () => useNavigationStore.getState().toggleSidebar(),
     onShowShortcutsHelp: () => useShortcutsHelpStore.getState().open(),
   });
 }

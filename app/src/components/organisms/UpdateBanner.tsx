@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Download, ExternalLink, Loader2, RefreshCw, X } from "lucide-react";
 import { Button } from "../atoms/Button";
 import { useUpdateStatus } from "../../contexts/UpdateStatusContext";
+import { dragStyle, noDragStyle } from "../../utils/windowDragStyles";
 
 /**
  * Surfaces the update moments worth interrupting for. There are two, and the
@@ -105,10 +106,11 @@ export function UpdateBanner() {
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-primary/30 bg-primary/5 px-4 py-2 dark:border-primary-light/30 dark:bg-primary-light/10"
+      style={dragStyle}
+      className="aw-drag-row-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-surface-raised py-2 pl-4"
     >
       <Icon
-        className={`h-4 w-4 shrink-0 text-primary dark:text-primary-light ${
+        className={`h-4 w-4 shrink-0 text-text-secondary ${
           state === "downloading"
             ? "animate-spin motion-reduce:animate-none"
             : ""
@@ -116,9 +118,9 @@ export function UpdateBanner() {
         aria-hidden="true"
       />
 
-      <span className="min-w-0 flex-1 text-xs text-text-primary dark:text-text-primary-dark">
+      <span className="min-w-0 flex-1 text-xs text-text-primary">
         <span className="font-medium">{headline}</span>{" "}
-        <span className="text-text-secondary dark:text-text-secondary-dark">
+        <span className="text-text-secondary">
           {detail}
         </span>
       </span>
@@ -129,7 +131,8 @@ export function UpdateBanner() {
         <button
           type="button"
           onClick={() => void openReleasePage()}
-          className="shrink-0 cursor-pointer text-xs text-text-secondary underline underline-offset-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2 dark:text-text-secondary-dark dark:hover:text-text-primary-dark"
+          style={noDragStyle}
+          className="shrink-0 cursor-pointer text-xs text-text-secondary underline underline-offset-2 hover:text-text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2"
         >
           What's new
         </button>
@@ -141,6 +144,7 @@ export function UpdateBanner() {
           size="xs"
           onClick={action.onClick}
           icon={action.icon}
+          style={noDragStyle}
         >
           {action.label}
         </Button>
@@ -152,6 +156,7 @@ export function UpdateBanner() {
         onClick={() => setDismissed(signature)}
         icon={<X className="h-3 w-3" />}
         aria-label={`Dismiss the v${version} update notice`}
+        style={noDragStyle}
       >
         Later
       </Button>

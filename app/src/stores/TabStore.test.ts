@@ -117,6 +117,92 @@ test("updateTabWorkflow replaces stored workflow snapshot", () => {
   assert.deepEqual(tab.workflow!.variables, updated.variables);
 });
 
+test("setSaveState sets and clears a tab's save report", () => {
+  resetStore();
+
+  useTabStore.getState().openTab({
+    workflowId: "wf-save",
+    workspaceId: "ws-1",
+    name: "Checkout",
+    nodes: [],
+    edges: [],
+    variables: {},
+  } as unknown as Workflow);
+
+  useTabStore.getState().setSaveState("wf-save", "saving");
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, "saving");
+
+  useTabStore.getState().setSaveState("wf-save", "failed");
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, "failed");
+
+  useTabStore.getState().setSaveState("wf-save", null);
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, undefined);
+});
+
+test("setSaveState is a no-op when the report already says the same", () => {
+  resetStore();
+
+  useTabStore.getState().openTab({
+    workflowId: "wf-save",
+    workspaceId: "ws-1",
+    name: "Checkout",
+    nodes: [],
+    edges: [],
+    variables: {},
+  } as unknown as Workflow);
+  useTabStore.getState().setSaveState("wf-save", "saving");
+
+  let notifications = 0;
+  const unsubscribe = useTabStore.subscribe(() => {
+    notifications += 1;
+  });
+  useTabStore.getState().setSaveState("wf-save", "saving");
+  unsubscribe();
+
+  // The status bar must not re-render for a report that did not change.
+  assert.equal(notifications, 0);
+});
+
+test("markClean drops a refused save's report but not a save in flight", () => {
+  resetStore();
+
+  useTabStore.getState().openTab({
+    workflowId: "wf-save",
+    workspaceId: "ws-1",
+    name: "Checkout",
+    nodes: [],
+    edges: [],
+    variables: {},
+  } as unknown as Workflow);
+
+  // "Load latest" after a conflict: the canvas now shows the server's copy,
+  // so nothing is left unsaved for "Save failed" to describe.
+  useTabStore.getState().markDirty("wf-save");
+  useTabStore.getState().setSaveState("wf-save", "failed");
+  useTabStore.getState().markClean("wf-save");
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, undefined);
+  assert.equal(useTabStore.getState().tabs[0]!.isDirty, false);
+
+  // A refusal on a tab that was already clean is cleared the same way.
+  useTabStore.getState().setSaveState("wf-save", "failed");
+  useTabStore.getState().markClean("wf-save");
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, undefined);
+
+  // The save's own answer, not markClean, ends "Saving…".
+  useTabStore.getState().markDirty("wf-save");
+  useTabStore.getState().setSaveState("wf-save", "saving");
+  useTabStore.getState().markClean("wf-save");
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, "saving");
+});
+
+test("setSaveState ignores a tab that is not open", () => {
+  resetStore();
+
+  useTabStore.getState().setSaveState("missing", "failed");
+
+  assert.deepEqual(useTabStore.getState().tabs, []);
+});
+
 test("setTabViewport remembers where one tab's canvas was left", () => {
   resetStore();
 

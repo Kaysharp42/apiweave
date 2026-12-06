@@ -5,8 +5,44 @@
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apiweave.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#09090b" />
+    <meta name="theme-color" content="#0c0d0f" />
     <title>APIWeave - Visual API Test Workflows</title>
+    <!--
+      Paints the stored theme before the first frame, so a launch never flashes
+      the OS theme first. This mirrors `hooks/useThemePreference.ts` and
+      `constants/interfaceThemes.ts`: the same storage key, the same whitelist,
+      and `system` resolved through `matchMedia`. Kept as one inline classic
+      script because a module would be deferred (too late to prevent the flash);
+      the Content-Security-Policy allows exactly this text by hash — see
+      `electron/web_security.ts`, and `web_security.test.ts` keeps the two in
+      step.
+    -->
+    <script>
+      (function () {
+        var preference = null;
+        try {
+          preference = localStorage.getItem("apiweave:v1:themePreference");
+          if (preference === null) {
+            preference = localStorage.getItem("themePreference");
+          }
+        } catch (error) {
+          preference = null;
+        }
+        var known = ["system", "light", "dark", "oled", "mono",
+          "catppuccin-frappe", "catppuccin-macchiato", "catppuccin-mocha"];
+        if (known.indexOf(preference) === -1) {
+          preference = "system";
+        }
+        var dark = preference !== "light" && (preference !== "system" ||
+          window.matchMedia("(prefers-color-scheme: dark)").matches);
+        var root = document.documentElement;
+        root.classList.toggle("dark", dark);
+        root.setAttribute("data-theme", dark ? "apiweave-dark" : "apiweave");
+        if (preference !== "system" && preference !== "light" && preference !== "dark") {
+          root.setAttribute("data-interface-theme", preference);
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

@@ -37,35 +37,35 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Create a new workflow",
           instruction:
-            "In the left sidebar, click New Workflow (or press Ctrl+N). In the prompt, type a name such as First workflow and click Create.",
+            "In the left sidebar, click New workflow (or press Ctrl+N). In the prompt, type a name such as First workflow and click Create.",
           detail:
             "The workflow opens in its own tab with Start and End already on the canvas, connected to each other. Start is the entry point every run begins from, and End marks a path complete.",
         },
         {
-          title: "Add an HTTP Request node",
+          title: "Add an HTTP request node",
           instruction:
-            "Click the plus button at the bottom-right of the canvas to open Add Nodes, then drag GET Request onto the canvas.",
+            "Click the plus button at the bottom-right of the canvas to open the Add nodes panel, then drag GET request onto the canvas.",
           detail:
-            "The palette groups nodes under HTTP Requests, Streaming, Control Flow, Validation, Annotations and Layout.",
+            "The palette groups nodes under HTTP requests, Streaming, Control flow, Validation, Annotations and Layout.",
         },
         {
           title: "Add an Assertion node",
           instruction:
-            "With Add Nodes still open, drag an Assertion node from Validation onto the canvas. The End node is already there, connected straight to Start.",
+            "With the Add nodes panel still open, drag an Assertion node from Validation onto the canvas. The End node is already there, connected straight to Start.",
           detail:
             "End marks a path as complete. A workflow needs at least one End node, and a new workflow already has one.",
         },
         {
           title: "Connect the nodes and remove the direct edge",
           instruction:
-            "Drag from Start's output handle to the GET Request's input handle, then from GET Request's output to the Assertion's input, then from the Assertion's pass handle to the End node's input. Finally select the direct Start → End edge and press Delete.",
+            "Drag from Start's output handle to the GET request's input handle, then from GET request's output to the Assertion's input, then from the Assertion's pass handle to the End node's input. Finally select the direct Start → End edge and press Delete.",
           detail:
             "That leaves three edges: Start → GET, GET → Assertion, Assertion (pass) → End. The direct Start → End edge is what a new workflow starts with; leaving it in lets a run reach End without calling the API. The Assertion's fail handle can stay unwired — the run records the failure and ends that branch.",
         },
         {
           title: "Point the request at a public endpoint",
           instruction:
-            "Double-click the GET Request node to open its editor. On the Params tab, set the URL to https://httpbin.org/get and leave the method as GET.",
+            "Double-click the GET request node to open its editor. On the Params tab, set the URL to https://httpbin.org/get and leave the method as GET.",
           detail:
             "httpbin.org is a public, auth-free test service. It is normally reachable and returns 200 for /get, but it is a third-party host: if it is down or your network blocks it, the request node turns red with a connection error (see the troubleshooting below).",
         },
@@ -95,7 +95,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Press Ctrl+S to flush immediately, or wait about 700 milliseconds after your last edit for the automatic save to persist the workflow.",
           detail:
-            "Auto-save is on by default. The header's save indicator shows whether it is enabled.",
+            "Auto-save is on by default. A dot on the workflow's tab means a change is still waiting to save; it clears when the save lands. Settings > App > Canvas turns the automatic save off, and Ctrl+S still flushes immediately.",
         },
       ],
       example: {
@@ -179,7 +179,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Right-click a workflow in the sidebar and choose Move to workspace, or use the workflow's row menu. Pick the destination workspace and confirm.",
           detail:
-            "Moving clears the workflow's selected environment and drops any Call Workflow target that was left behind, because a workspace is the scope those references resolve in.",
+            "Moving clears the workflow's selected environment and drops any Call workflow target that was left behind, because a workspace is the scope those references resolve in.",
         },
         {
           title: "Verify isolation",
@@ -242,9 +242,9 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Add nodes from the palette",
           instruction:
-            "Click the plus button at the bottom-right to open Add Nodes, then drag a node onto the canvas. You can also click a palette row to add it, or right-click the canvas for the node menu.",
+            "Click the plus button at the bottom-right to open the Add nodes panel, then drag a node onto the canvas. You can also click a palette row to add it, or right-click the canvas for the node menu.",
           detail:
-            "Sections include HTTP Requests, Streaming, Control Flow, Validation, Annotations (Note) and Layout (Group Frame), plus Saved Presets and imported groups when present.",
+            "Sections include HTTP requests, Streaming, Control flow, Validation, Annotations (Note) and Layout (Frame), plus Saved presets and imported groups when present.",
         },
         {
           title: "Connect with handles",
@@ -301,7 +301,7 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Read the shortcut sheet",
           instruction:
-            "Press ? to open Keyboard Shortcuts, grouped into General, Tabs, Panels and Canvas.",
+            "Press ? to open Keyboard shortcuts, grouped into General, Tabs, Panels and Canvas.",
         },
         {
           title: "Tune canvas behaviour",

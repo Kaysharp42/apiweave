@@ -1,5 +1,6 @@
 import React from "react";
 import { AlertTriangle, RotateCw } from "lucide-react";
+import { Button } from "../Button";
 import { ErrorBoundary } from "../../molecules/ErrorBoundary";
 
 /**
@@ -35,7 +36,7 @@ function NodeFailure({
     <div
       // `nodrag` so the retry button is clickable: without it React Flow
       // claims the pointerdown for a node drag and the click never lands.
-      className="nodrag flex min-w-[180px] max-w-node flex-col gap-2 rounded-node border border-status-error/60 bg-surface p-3 shadow-node-raised dark:bg-surface-dark"
+      className="nodrag flex min-w-[180px] max-w-node flex-col gap-2 rounded-node border border-status-error/60 bg-surface-raised p-3 shadow-node-raised"
       role="alert"
     >
       <div className="flex items-center gap-2">
@@ -43,24 +44,25 @@ function NodeFailure({
           className="h-4 w-4 shrink-0 text-status-error"
           aria-hidden="true"
         />
-        <span className="text-xs font-medium text-text-primary dark:text-text-primary-dark">
+        <span className="text-xs font-medium text-text-primary">
           {nodeType} failed to render
         </span>
       </div>
-      <p className="wrap-break-word font-mono text-2xs leading-snug text-text-secondary dark:text-text-secondary-dark">
+      <p className="wrap-break-word rounded-node-ctl bg-well px-2 py-1.5 font-mono text-2xs leading-snug text-text-secondary shadow-inset">
         {error.message}
       </p>
-      <button
-        type="button"
+      <Button
+        size="xs"
+        variant="secondary"
+        className="nodrag self-start"
+        icon={<RotateCw className="h-3.5 w-3.5" aria-hidden="true" />}
         onClick={(event) => {
           event.stopPropagation();
           retry();
         }}
-        className="flex items-center gap-1.5 self-start rounded-node-ctl border-none bg-transparent p-1 text-xs text-text-secondary hover:bg-surface-overlay hover:text-text-primary dark:text-text-secondary-dark dark:hover:bg-surface-dark-overlay dark:hover:text-text-primary-dark cursor-pointer transition-colors motion-reduce:transition-none"
       >
-        <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
         Retry
-      </button>
+      </Button>
     </div>
   );
 }

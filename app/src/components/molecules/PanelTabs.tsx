@@ -2,7 +2,11 @@ import type { PanelTabsProps } from "../../types";
 import { handleTablistKeyDown } from "../../utils/tablistKeyboard";
 
 /**
- * PanelTabs — Reusable tab bar for panels.
+ * PanelTabs — a tab strip: a recessed well holding the tabs, the active one
+ * a raised key with an accent icon (DESIGN.md §5). `textOnly` drops the icon
+ * and tightens the padding for a panel too narrow for both. Left/Right,
+ * Home/End move between tabs (roving tabindex); the strip scrolls sideways
+ * without a bar.
  *
  * Used by: Workspace right panel, NodeModal config panels,
  * and any panel that needs tabbed navigation.
@@ -10,11 +14,17 @@ import { handleTablistKeyDown } from "../../utils/tablistKeyboard";
  * @param tabs — array of { key, icon, label }
  * @param activeTab — currently active tab key
  * @param onTabChange — callback with new tab key
+ * @param textOnly — labels only, tighter padding: a narrow panel's strip
  */
-export function PanelTabs({ tabs, activeTab, onTabChange }: PanelTabsProps) {
+export function PanelTabs({
+  tabs,
+  activeTab,
+  onTabChange,
+  textOnly = false,
+}: PanelTabsProps) {
   return (
     <div
-      className="flex items-center gap-0 overflow-x-auto overflow-y-hidden scrollbar-none border-b border-border bg-surface-overlay px-2 dark:border-border-dark dark:bg-surface-dark-overlay"
+      className="inline-flex max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden scrollbar-none rounded-(--aw-radius-lg) bg-well p-1 shadow-inset"
       role="tablist"
       aria-label="Panel tabs"
       onKeyDown={handleTablistKeyDown}
@@ -29,31 +39,27 @@ export function PanelTabs({ tabs, activeTab, onTabChange }: PanelTabsProps) {
             type="button"
             onClick={() => onTabChange(tab.key)}
             className={[
-              "flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors cursor-pointer",
+              "flex h-7 min-w-0 shrink-0 cursor-pointer items-center gap-1.5 rounded-(--aw-radius-md) font-semibold text-xs",
+              textOnly ? "px-2" : "px-2.5",
+              "transition-[background,box-shadow,color] duration-chrome-fast ease-chrome",
               "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-              "focus-visible:rounded-xs",
-              "min-w-0 shrink-0",
               isActive
-                ? "border-primary text-primary dark:border-primary-light dark:text-primary-light"
-                : "border-transparent text-text-secondary hover:border-border hover:text-text-primary dark:text-text-secondary-dark dark:hover:border-border-dark dark:hover:text-text-primary-dark",
+                ? "bg-key text-text-primary shadow-key"
+                : "text-text-secondary hover:bg-glint hover:text-text-primary",
             ].join(" ")}
             role="tab"
             aria-selected={isActive}
             tabIndex={isActive ? 0 : -1}
           >
-            {Icon && (
-              <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            {!textOnly && Icon && (
+              <Icon
+                className={`h-3.5 w-3.5 shrink-0 ${isActive ? "text-(--aw-primary)" : ""}`}
+                aria-hidden="true"
+              />
             )}
             <span className="min-w-0 truncate">{tab.label}</span>
             {tab.badge !== undefined && tab.badge > 0 && (
-              <span
-                className={[
-                  "shrink-0 rounded-xs px-1 font-mono text-2xs leading-4",
-                  isActive
-                    ? "bg-primary/15 text-primary dark:bg-primary-light/20 dark:text-primary-light"
-                    : "bg-surface-raised text-text-secondary dark:bg-surface-dark-raised dark:text-text-secondary-dark",
-                ].join(" ")}
-              >
+              <span className="shrink-0 rounded-(--aw-radius-sm) bg-surface-hover px-1 font-mono text-2xs leading-4 text-text-secondary tabular-nums">
                 {tab.badge}
               </span>
             )}

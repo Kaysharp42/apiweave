@@ -953,7 +953,7 @@ function addDataflowDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workf
         "warning",
         "dataflow",
         entry.consumers.map((consumer) => consumer.nodeId),
-        "A referenced variable has no manual value, caller input or producer (extractor, browser extract, Call Workflow output or script).",
+        "A referenced variable has no manual value, caller input or producer (extractor, browser extract, Call workflow output or script).",
         { variableName },
         { kind: "define_variable_or_extractor", variableName },
       ))
@@ -1442,8 +1442,8 @@ function addRunDiagnostics(workflow: WorkflowGraphInput, run: Run, diagnostics: 
         "execution",
         [node.nodeId],
         sub.forEach === undefined
-          ? "A Call Workflow node failed in the selected run; the failure happened inside the called workflow."
-          : "A Call Workflow node failed in the selected run; at least one iteration of the called workflow failed.",
+          ? "A Call workflow node failed in the selected run; the failure happened inside the called workflow."
+          : "A Call workflow node failed in the selected run; at least one iteration of the called workflow failed.",
         {
           targetWorkflowId: sub.workflowId,
           ...(sub.forEach === undefined ? {} : { failedIterationCount: sub.forEach.failedCount }),

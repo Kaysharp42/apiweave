@@ -1,4 +1,4 @@
-import { CheckCircle, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
 import type {
   ProjectFileImportKind,
   ProjectFileImportTabProps,
@@ -6,6 +6,7 @@ import type {
 import { Button } from "../atoms/Button";
 import { CheckboxOption } from "./CheckboxOption";
 import { FileDropZone } from "./FileDropZone";
+import { Notice } from "./Notice";
 import { ProjectImportTargetSelect } from "./ProjectImportTargetSelect";
 
 const TARGETS: Record<
@@ -43,12 +44,10 @@ export function ProjectFileImportTab({
 
   return (
     <div className="space-y-4">
-      <div className="bg-surface-overlay dark:bg-surface-dark-overlay p-4 rounded-sm border border-border dark:border-border-dark">
-        <p className="text-sm font-medium text-(--aw-primary) dark:text-(--aw-primary-light)">
-          Import individual workflows, HAR files, or OpenAPI specs to this
-          project
-        </p>
-      </div>
+      <Notice tone="info">
+        Import individual workflows, HAR files, or OpenAPI specs to this
+        project
+      </Notice>
 
       <ProjectImportTargetSelect
         id={target.selectId}
@@ -66,10 +65,9 @@ export function ProjectFileImportTab({
       />
 
       {hasFile && (
-        <div className="bg-(--aw-status-success)/5 dark:bg-(--aw-status-success)/10 p-3 rounded-sm border border-(--aw-status-success)/20 flex items-center gap-2 text-status-success">
-          <CheckCircle size={18} />
-          <span className="text-sm">File loaded successfully</span>
-        </div>
+        <Notice tone="success" live>
+          File loaded successfully
+        </Notice>
       )}
 
       <div className="space-y-2">
@@ -89,7 +87,7 @@ export function ProjectFileImportTab({
         icon={<Upload size={18} />}
         title={!selectedProjectId ? "Please select a project" : ""}
       >
-        {isLoading ? "Importing..." : "Import to Project"}
+        {isLoading ? "Importing..." : "Import to project"}
       </Button>
     </div>
   );

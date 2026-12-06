@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Modal } from "./molecules/Modal";
 import { Button } from "./atoms/Button";
 import { Input } from "./atoms/Input";
+import { Notice } from "./molecules/Notice";
 import { encryptSecretValue } from "../utils/encryptSecretValue";
 import {
   fetchScopedPublicKey,
@@ -98,12 +99,10 @@ export default function SecretValueEditor({
       )}
     >
       <div className="p-5 space-y-4">
-        <div className="p-3 bg-primary/5 dark:bg-primary/10 rounded-sm border border-primary/20">
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
-            The value is encrypted in your browser before being sent. It is
-            never stored in plaintext.
-          </p>
-        </div>
+        <Notice tone="info">
+          The value is encrypted in your browser before being sent. It is
+          never stored in plaintext.
+        </Notice>
 
         <div className="space-y-1">
           <Input
@@ -117,7 +116,7 @@ export default function SecretValueEditor({
         </div>
 
         {fetchingKey && (
-          <div className="flex items-center gap-2 text-sm text-text-secondary dark:text-text-secondary-dark">
+          <div className="flex items-center gap-2 text-body text-text-secondary">
             <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
             Fetching encryption key...
           </div>

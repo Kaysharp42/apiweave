@@ -66,7 +66,7 @@ export function NodeStepButton({ direction, steps, onStep, triggerRef }: NodeSte
           <Chevron className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>{name}</span>
           {fork && (
-            <span className="flex items-center gap-0.5 font-mono text-2xs text-text-muted dark:text-text-muted-dark">
+            <span className="flex items-center gap-0.5 font-mono text-2xs text-text-muted">
               <GitFork className="h-3 w-3" aria-hidden="true" />
               {steps.length}
             </span>

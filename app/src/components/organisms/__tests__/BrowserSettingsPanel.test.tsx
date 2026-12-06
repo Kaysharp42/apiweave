@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { BrowserSettingsPanel } from "../BrowserSettingsPanel";
 import { browser } from "../../../utils/apiweaveClient";
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("../../../utils/apiweaveClient", () => ({
   browser: { getSettings: vi.fn(), setSettings: vi.fn(), listInstalled: vi.fn() },
 }));
@@ -17,24 +18,41 @@ describe("BrowserSettingsPanel", () => {
   });
 
   it("names the browser Automatic picks and marks the ones that did not start", async () => {
+    const user = userEvent.setup();
     render(<BrowserSettingsPanel />);
 
-    expect(await screen.findByRole("option", { name: "Automatic (Microsoft Edge)" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Google Chrome (not found)" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Microsoft Edge" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /^Browser:/ }));
+
+    expect(
+      screen.getByRole("option", { name: "Automatic (Microsoft Edge)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "Google Chrome (not found)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "Microsoft Edge" }),
+    ).toBeInTheDocument();
   });
 
   it("saves a chosen browser and the window toggle as soon as they change", async () => {
     const user = userEvent.setup();
     render(<BrowserSettingsPanel />);
 
-    await user.selectOptions(await screen.findByRole("combobox"), "msedge");
-    expect(browser.setSettings).toHaveBeenLastCalledWith({ showBrowser: false, channel: "msedge" });
+    await user.click(await screen.findByRole("button", { name: /^Browser:/ }));
+    await user.click(screen.getByRole("option", { name: "Microsoft Edge" }));
+    expect(browser.setSettings).toHaveBeenLastCalledWith({
+      showBrowser: false,
+      channel: "msedge",
+    });
 
     await user.click(screen.getByLabelText("Show the browser during runs"));
-    expect(browser.setSettings).toHaveBeenLastCalledWith({ showBrowser: true, channel: "msedge" });
+    expect(browser.setSettings).toHaveBeenLastCalledWith({
+      showBrowser: true,
+      channel: "msedge",
+    });
 
-    await user.selectOptions(screen.getByRole("combobox"), "");
+    await user.click(screen.getByRole("button", { name: /^Browser:/ }));
+    await user.click(screen.getByRole("option", { name: /^Automatic/ }));
     expect(browser.setSettings).toHaveBeenLastCalledWith({ showBrowser: true });
   });
 
@@ -42,6 +60,30 @@ describe("BrowserSettingsPanel", () => {
     vi.mocked(browser.getSettings).mockResolvedValue({ showBrowser: false, channel: "chrome" });
     render(<BrowserSettingsPanel />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("did not start on this machine");
+    expect(
+      await screen.findByText(/did not start on this machine/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the card with a spinner while the settings load", () => {
+    vi.mocked(browser.getSettings).mockReturnValue(new Promise(() => undefined));
+    render(<BrowserSettingsPanel />);
+
+    expect(screen.getByRole("heading", { name: "Browser steps" })).toBeInTheDocument();
+    expect(screen.getByText("Reading browser settings…")).toBeInTheDocument();
+  });
+
+  it("toasts a failed save with its message and puts the old value back", async () => {
+    const user = userEvent.setup();
+    vi.mocked(browser.setSettings).mockRejectedValue(new Error("disk full"));
+    render(<BrowserSettingsPanel />);
+
+    const toggle = await screen.findByLabelText("Show the browser during runs");
+    await user.click(toggle);
+
+    await vi.waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("disk full")),
+    );
+    expect(toggle).not.toBeChecked();
   });
 });

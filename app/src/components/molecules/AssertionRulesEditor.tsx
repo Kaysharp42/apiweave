@@ -1,16 +1,20 @@
-import { CheckCircle2, Info, Plus, Trash2 } from "lucide-react";
+import { CheckCircle2, Plus, Trash2 } from "lucide-react";
 import ButtonSelect from "../ButtonSelect";
 import { Button } from "../atoms/Button";
 import { Input } from "../atoms/Input";
 import { TextArea } from "../atoms/TextArea";
 import { ASSERTION_VALUE_TYPES } from "@shared/analysis/assertion_expected";
 import { Card } from "./Card";
+import { EmptyState } from "./EmptyState";
+import { Notice } from "./Notice";
 import { FormField } from "./FormField";
 import type {
   AssertionItem,
   AssertionRulesEditorProps,
   SelectOption,
 } from "../../types";
+import { Segmented } from "./Segmented";
+import { patchAt } from "../../utils/listEdits";
 
 const QUICK_ADD_OPTIONS: SelectOption[] = [
   { label: "Status is 200", value: "status-200" },
@@ -82,7 +86,11 @@ const OPERATORS: AssertionItem["operator"][] = [
   "matchesSnapshot",
 ];
 /** Operators whose rule compares against a value the author types; a snapshot compares against its baseline. */
-const VALUELESS_OPERATORS: AssertionItem["operator"][] = ["exists", "notExists", "matchesSnapshot"];
+const VALUELESS_OPERATORS: AssertionItem["operator"][] = [
+  "exists",
+  "notExists",
+  "matchesSnapshot",
+];
 const TYPE_OPTIONS: SelectOption[] = ASSERTION_VALUE_TYPES.map((type) => ({
   label: type,
   value: type,
@@ -103,9 +111,6 @@ function getExpectedHint(operator: AssertionItem["operator"]): string {
 function expectedText(value: unknown): string {
   return typeof value === "string" ? value : JSON.stringify(value, null, 2);
 }
-
-const SELECT_BUTTON_CLASS =
-  "flex h-10 w-full items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-sm text-text-primary transition-[border-color,outline,background-color] duration-(--aw-transition-fast) ease-in-out focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark";
 
 function CheckCircleCardIcon({ className }: { className?: string }) {
   return <CheckCircle2 className={className} />;
@@ -144,7 +149,7 @@ function getPathHint(source: string): string {
   return "Status code assertions do not need a path.";
 }
 
-/** The assertion rule list: one card per rule, plus Add and Quick Add. Shared by the Assertion node and an HTTP request's Retry until. */
+/** The assertion rule list: one card per rule, plus Add and Quick add. Shared by the Assertion node and an HTTP request's Retry until. */
 export function AssertionRulesEditor({
   rules,
   onChange,
@@ -159,23 +164,13 @@ export function AssertionRulesEditor({
   ];
 
   const updateRule = (index: number, patch: Partial<AssertionItem>) =>
-    onChange(
-      rules.map((rule, currentIndex) =>
-        currentIndex === index ? { ...rule, ...patch } : rule,
-      ),
-    );
+    onChange(patchAt(rules, index, patch));
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xs border border-status-info/30 bg-status-info/10 p-3 text-sm text-status-info dark:border-(--aw-status-info)/30 dark:bg-(--aw-status-info)/10 dark:text-(--aw-status-info)">
-        <p className="mb-1 flex items-center gap-2 font-medium">
-          <Info className="h-4 w-4" aria-hidden="true" />
-          Assertion rules
-        </p>
-        <p className="text-xs">
-          Configured rules: <span className="font-bold">{rules.length}</span>
-        </p>
-      </div>
+      <Notice tone="info" title="Assertion rules">
+        Configured rules: <span className="font-semibold">{rules.length}</span>
+      </Notice>
 
       <div className="space-y-3">
         {rules.map((rule, index) => (
@@ -184,6 +179,7 @@ export function AssertionRulesEditor({
             key={index}
             title={getRuleSummary(rule)}
             icon={CheckCircleCardIcon}
+            headingLevel={3}
             collapsible
             defaultExpanded={index === rules.length - 1}
             headerActions={
@@ -208,6 +204,7 @@ export function AssertionRulesEditor({
                 hint="Choose the part of the response or workflow state to inspect."
               >
                 <ButtonSelect
+                  label="Source"
                   options={sourceOptions}
                   value={rule.source}
                   onChange={(value) =>
@@ -216,7 +213,6 @@ export function AssertionRulesEditor({
                       path: value === "status" ? "" : rule.path,
                     })
                   }
-                  buttonClass={SELECT_BUTTON_CLASS}
                 />
               </FormField>
 
@@ -227,7 +223,9 @@ export function AssertionRulesEditor({
                     updateRule(index, { path: event.target.value })
                   }
                   placeholder={
-                    rule.source === "status" ? "Not required" : "response.body.id"
+                    rule.source === "status"
+                      ? "Not required"
+                      : "response.body.id"
                   }
                   disabled={rule.source === "status"}
                   className="font-mono"
@@ -239,36 +237,36 @@ export function AssertionRulesEditor({
               label="Operator"
               hint="Use numeric operators for status codes and timings; exists/notExists ignore expected value."
             >
-              <div className="flex flex-wrap gap-2">
-                {OPERATORS.map((operator) => (
-                  <Button
-                    key={operator}
-                    variant={rule.operator === operator ? "primary" : "secondary"}
-                    size="xs"
-                    onClick={() =>
-                      updateRule(index, {
-                        operator,
-                        expectedValue: VALUELESS_OPERATORS.includes(operator)
-                          ? ""
-                          : rule.expectedValue,
-                      })
-                    }
-                    className="font-mono"
-                  >
-                    {operator}
-                  </Button>
-                ))}
-              </div>
+              <Segmented
+                ariaLabel="Operator"
+                size="sm"
+                mono
+                options={OPERATORS.map((operator) => ({
+                  value: operator,
+                  label: operator,
+                }))}
+                value={rule.operator}
+                onChange={(operator) =>
+                  updateRule(index, {
+                    operator,
+                    expectedValue: VALUELESS_OPERATORS.includes(operator)
+                      ? ""
+                      : rule.expectedValue,
+                  })
+                }
+              />
             </FormField>
 
             {rule.operator === "type" && (
               <FormField label="Expected type">
                 <ButtonSelect
+                  label="Expected type"
                   options={TYPE_OPTIONS}
                   value={rule.expectedValue}
                   placeholder="Choose a type"
-                  onChange={(value) => updateRule(index, { expectedValue: value })}
-                  buttonClass={SELECT_BUTTON_CLASS}
+                  onChange={(value) =>
+                    updateRule(index, { expectedValue: value })
+                  }
                 />
               </FormField>
             )}
@@ -296,7 +294,10 @@ export function AssertionRulesEditor({
             )}
 
             {rule.operator === "matchesSchema" && (
-              <FormField label="JSON Schema" hint={getExpectedHint(rule.operator)}>
+              <FormField
+                label="JSON Schema"
+                hint={getExpectedHint(rule.operator)}
+              >
                 <TextArea
                   aria-label="JSON Schema"
                   value={expectedText(rule.expectedValue)}
@@ -313,48 +314,51 @@ export function AssertionRulesEditor({
             {!VALUELESS_OPERATORS.includes(rule.operator) &&
               rule.operator !== "type" &&
               rule.operator !== "matchesSchema" && (
-              <FormField
-                label="Expected value"
-                hint={getExpectedHint(rule.operator)}
-              >
-                <Input
-                  value={rule.expectedValue}
-                  onChange={(event) =>
-                    updateRule(index, { expectedValue: event.target.value })
-                  }
-                  placeholder={rule.operator.endsWith("atches") ? "^ord_\\d+$" : "200"}
-                  className="font-mono"
-                />
-              </FormField>
-            )}
+                <FormField
+                  label="Expected value"
+                  hint={getExpectedHint(rule.operator)}
+                >
+                  <Input
+                    value={rule.expectedValue}
+                    onChange={(event) =>
+                      updateRule(index, { expectedValue: event.target.value })
+                    }
+                    placeholder={
+                      rule.operator.endsWith("atches") ? "^ord_\\d+$" : "200"
+                    }
+                    className="font-mono"
+                  />
+                </FormField>
+              )}
           </Card>
         ))}
       </div>
 
       {rules.length === 0 && (
-        <div className="rounded-xs border border-dashed border-border bg-surface-overlay py-8 text-center text-sm text-text-secondary dark:border-border-dark dark:bg-surface-dark-overlay dark:text-text-secondary-dark">
-          No assertion rules yet. Add one or pick a quick template.
-        </div>
+        <EmptyState
+          title="No assertion rules yet"
+          description="Add one or pick a quick template."
+          className="py-6"
+        />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xs border border-border bg-surface-raised p-3 dark:border-border-dark dark:bg-surface-dark-raised">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
-          variant="primary"
-          intent="success"
+          variant="secondary"
           size="sm"
           onClick={() => onChange([...rules, createEmptyRule()])}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
-          Add Assertion
+          Add assertion
         </Button>
         <ButtonSelect
           options={QUICK_ADD_OPTIONS}
           value=""
-          placeholder="Quick Add"
+          placeholder="Quick add"
           onChange={(template) =>
             onChange([...rules, ...(QUICK_ADD_RULES[template] ?? [])])
           }
-          buttonClass="flex h-9 min-w-48 items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-sm text-text-primary transition-[border-color,outline,background-color] duration-(--aw-transition-fast) ease-in-out focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark"
+          buttonClass="min-w-48"
         />
       </div>
     </div>

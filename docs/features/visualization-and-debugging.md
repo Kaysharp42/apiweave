@@ -23,13 +23,16 @@ secret-safe contract, and no secret value is ever shown.*
 
 ### Where to find it
 
-Open **Run history** (the history button on the canvas toolbar) and click the
-**activity** icon on any run row. The timeline opens as a modal over the canvas.
+Open the **Runs** tab (the Runs button on the canvas toolbar, or **Runs** in the
+`⋯` menu) and select a run. It loads onto the canvas, and its run view opens in
+the tab beside it. Selecting a run while the workflow is running keeps the live
+run on the canvas: the tab shows the recorded run with a notice, and after the
+live run ends, selecting the run again loads it.
 
-Run history lists the newest runs first, 20 at a time (**Load more** fetches
+The Runs tab lists the newest runs first, 20 at a time (**Load more** fetches
 the next page). Each workflow keeps its newest 100 runs, counting all the
 iterations of a data-driven run as one; when a run finishes, older finished
-runs are deleted. The trash icon on a row deletes that run, and
+runs are deleted. The `⋯` menu on a row exports or deletes that run, and
 **Clear history** deletes every finished run of the workflow. Runs still in
 progress are never deleted. Agents connected through MCP can read run history
 but cannot delete it.
@@ -43,7 +46,7 @@ but cannot delete it.
   skipped). Parallel branches overlap on the timeline naturally.
 - Click a row to see a detail card: status, duration, start/finish times, HTTP
   status code, the error message (if any), and the secrets that node referenced
-  with their resolution status.
+  with their resolution status. The same click frames that node on the canvas.
 
 ### How timing is captured
 
@@ -108,8 +111,8 @@ stays cheap while you pan the canvas.
 
 - In a node's **response panel** (open an HTTP node after a run): a *Secrets*
   row lists every `{{secrets.NAME}}` the node referenced, each with a badge.
-- In the **run timeline** detail card and the run-level *Resolved secrets*
-  summary at the top of the timeline modal.
+- In the **run view's** detail card and the run-level *Resolved secrets*
+  summary at the top of the run view.
 
 ### What it shows
 
@@ -184,8 +187,8 @@ single **HTML** page to share.
 
 ### Where to find it
 
-- **One workflow run**: in **Run history**, the file icons on a finished run's
-  row export its JUnit XML or HTML report.
+- **One workflow run**: in the **Runs** tab, the `⋯` menu on a finished run's
+  row exports its JUnit XML or HTML report.
 - **A project run**: on the project page, **JUnit XML** and **HTML report** in
   the **Project runs** card export the selected project run once it has
   finished.
@@ -237,7 +240,7 @@ earlier run stored for them.
   it, which open the same menu. Runs that step and everything downstream of it,
   reusing the **latest run** of the workflow for everything upstream.
 - **Rerun failed branches**: the arrow beside **Run** on the toolbar, and the
-  rerun icon on a failed run in **Run history**. Reruns every step the run
+  rerun icon on a failed run in the **Runs** tab. Reruns every step the run
   failed, and everything downstream of them, reusing that run for the rest. The
   toolbar menu also lists each failed step of the latest failed run as **Run
   from <step>**.

@@ -186,4 +186,24 @@ describe("GitAccountsSettingsPanel", () => {
     act(() => answer(LIST));
     await vi.waitFor(() => expect(refresh).toBeEnabled());
   });
+
+  it("marks the card busy while the tools are first read", async () => {
+    installGitBridge(untrackedStatus, {
+      listAccounts: vi.fn(() => new Promise<GitAccountList>(() => undefined)),
+    });
+    render(<GitAccountsSettingsPanel />);
+
+    const lines = await screen.findAllByText(
+      "Checking your GitHub and GitLab sign-ins…",
+    );
+    const line = lines[0] as HTMLElement;
+    expect(line).not.toHaveAttribute("aria-busy");
+    const busy = line.closest('[aria-busy="true"]');
+    expect(busy).not.toBeNull();
+    expect(
+      within(busy as HTMLElement).getByRole("heading", {
+        name: "GitHub CLI (gh)",
+      }),
+    ).toBeInTheDocument();
+  });
 });

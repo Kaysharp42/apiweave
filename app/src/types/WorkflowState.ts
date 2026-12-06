@@ -1,4 +1,3 @@
-import type { Project } from "./Project";
 import type { WorkflowVariables } from "./WorkflowVariables";
 
 export interface WorkflowState {
@@ -8,7 +7,4 @@ export interface WorkflowState {
    * the graph and kept apart from `variables`, which is what a save writes.
    */
   extractorVariables: WorkflowVariables;
-  collections: Project[];
-  isLoadingCollections: boolean;
-  currentCollectionId: string | null;
 }

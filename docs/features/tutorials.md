@@ -21,15 +21,15 @@
 
 The tutorial library is a route in the same shell as the canvas, so opening it never closes your workflow tab. There are three ways in.
 
-### From the header
+### From the sidebar
 
-Click the book icon in the header, labelled **Tutorials**. The app navigates to the workspace-scoped route:
+Click the book icon in the sidebar footer, labelled **Tutorials**. The app navigates to the workspace-scoped route:
 
 ```text
 /{orgSlug}/{workspaceSlug}/tutorials
 ```
 
-For the personal workspace that is `/personal/personal/tutorials`. The header button is present on every workspace surface, including while a lesson is open.
+For the personal workspace that is `/personal/personal/tutorials`. The button is in the sidebar footer on every workspace surface, including while a lesson is open, and stays there as an icon when the sidebar is collapsed to its rail.
 
 ### From an empty workspace
 

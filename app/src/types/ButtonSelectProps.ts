@@ -11,6 +11,7 @@ export interface ButtonSelectProps {
    * named "{label}: {selected}" and the option list is labelled with it.
    */
   label?: string;
+  /** Extra trigger classes: a monospace face or a minimum width — never a look. */
   buttonClass?: string;
   containerClass?: string;
   /** Leading icon on the trigger, e.g. the canvas toolbar's globe. */
@@ -20,4 +21,16 @@ export interface ButtonSelectProps {
    * the accessible name and tooltip, and the list still opens in full width.
    */
   iconOnly?: boolean;
+  /**
+   * A control that cannot be used right now: the trigger is dimmed, does not
+   * open, and is disabled to assistive technology. Headless UI's `Listbox`
+   * owns the behaviour.
+   */
+  disabled?: boolean;
+  /**
+   * A choice is being applied: a spinner replaces the chevron, the trigger is
+   * blocked for the same reason `disabled` blocks it, and `aria-busy` says so.
+   * For the moment between picking a value and the write landing.
+   */
+  loading?: boolean;
 }

@@ -40,4 +40,13 @@ describe("terminal nodes report the run", () => {
     expect(screen.getByLabelText("Node status: Success")).toBeTruthy();
     expect(screen.getByText("final step")).toBeTruthy();
   });
+
+  it("sets a terminal line as prose rather than mono", () => {
+    mount(<StartNode id="start_1" />);
+
+    const line = screen.getByText("entry point").className;
+    expect(line).toContain("font-sans");
+    expect(line).toContain("text-text-secondary");
+    expect(line).not.toContain("font-mono");
+  });
 });

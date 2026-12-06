@@ -20,18 +20,18 @@ export function CanvasToolbarMenuItem({
       disabled={disabled}
       title={title}
       className={[
-        "flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors duration-150 motion-reduce:transition-none",
-        "text-text-primary dark:text-text-primary-dark",
-        "data-focus:bg-surface-overlay dark:data-focus:bg-surface-dark-overlay",
+        "flex w-full items-center gap-2 px-3 py-2 text-left text-body transition-colors duration-150 motion-reduce:transition-none",
+        "text-text-primary",
+        "data-focus:bg-surface-hover",
         "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:-outline-offset-2",
         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
       ].join(" ")}
     >
-      <Icon className="h-3.5 w-3.5 shrink-0 text-text-muted dark:text-text-muted-dark" />
+      <Icon className="h-3.5 w-3.5 shrink-0 text-text-muted" />
       <span className="min-w-0 flex-1">
         <span className="block truncate">{label}</span>
         {hint !== undefined && (
-          <span className="block text-xs text-text-secondary dark:text-text-secondary-dark">
+          <span className="block text-xs text-text-secondary">
             {hint}
           </span>
         )}

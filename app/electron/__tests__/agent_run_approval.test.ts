@@ -77,7 +77,7 @@ describe("agentRunApprovalText", () => {
 
     expect(detail).toContain('"Allow for this session"')
     expect(detail).toContain('"Never ask again"')
-    expect(detail).toContain("Settings > MCP Server")
+    expect(detail).toContain("Settings > MCP server")
   })
 
   it("cuts a long list and says how much was cut", () => {

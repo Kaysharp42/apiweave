@@ -1,4 +1,4 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { StrictMode, useState } from "react";
 import { describe, expect, it } from "vitest";
 import { PaletteProvider } from "./PaletteContext";
@@ -37,8 +37,6 @@ async function mount(seen: Captured[], wrap = false) {
   let bump: () => void = () => {};
   const tree = <Harness seen={seen} onBump={(next) => (bump = next)} />;
   render(wrap ? <StrictMode>{tree}</StrictMode> : tree);
-  // No active workspace, so the mount-time collection fetch settles at once.
-  await waitFor(() => expect(seen.at(-1)?.isLoadingCollections).toBe(false));
   return () => act(() => bump());
 }
 

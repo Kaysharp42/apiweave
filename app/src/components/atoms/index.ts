@@ -14,6 +14,7 @@ export { Spinner } from "./Spinner";
 export { Skeleton } from "./Skeleton";
 export { Toast } from "./Toast";
 export { HighlightedText } from "./HighlightedText";
+export { ThemePreview } from "./ThemePreview";
 
 // Flow atoms — ReactFlow primitives
 export { BaseNode } from "./flow/BaseNode";

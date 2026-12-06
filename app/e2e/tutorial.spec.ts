@@ -256,10 +256,14 @@ test.describe("tutorial compact and dark presentations", () => {
   test("renders the dark presentation", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await navigateDesktop(page, LIBRARY_PATH);
-    await page.getByRole("button", { name: /switch to Dark$/ }).click();
-    await expect(
-      page.getByRole("button", { name: /switch to Light$/ }),
-    ).toBeVisible();
+
+    // Phase 1b replaced the sidebar footer's light/dark toggle with the
+    // eight-theme popover. Open it and pick Dark — the same user path the
+    // evidence screenshots are meant to show.
+    await page.getByRole("button", { name: /^Theme: / }).click();
+    await page.getByRole("radio", { name: "Dark" }).click();
+    await expect(page.locator("html")).toHaveClass(/dark/);
+
     await captureEvidence(page, "tutorial-library-dark.png");
 
     await navigateDesktop(page, LESSON_PATH);
@@ -269,6 +273,7 @@ test.describe("tutorial compact and dark presentations", () => {
         name: "Build and run your first workflow",
       }),
     ).toBeVisible();
+    await expect(page.locator("html")).toHaveClass(/dark/);
     await captureEvidence(page, "tutorial-lesson-dark.png");
   });
 });

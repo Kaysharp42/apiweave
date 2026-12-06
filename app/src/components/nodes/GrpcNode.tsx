@@ -2,7 +2,9 @@ import { memo, useEffect, useMemo } from "react";
 import { useUpdateNodeInternals } from "@xyflow/react";
 import { Waypoints } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
+import { NodeChip } from "../atoms/flow/NodeChip";
 import { STREAM_NODE_HANDLES } from "../atoms/flow/StreamOutputHandle";
+import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import { formatDuration } from "../../utils/formatNodeMetrics";
 import type { BaseNodeProps } from "../../types/BaseNodeProps";
 import type { GrpcCallType } from "../../types/GrpcCallType";
@@ -28,32 +30,59 @@ function useGrpcHandles(
   return streaming ? STREAM_NODE_HANDLES : { handleLeft: { type: "target" }, handleRight: { type: "source" } };
 }
 
+// A handshake that failed before it connected records no elapsed time (0),
+// and "0ms" reads as a measurement of a call that never ran. A real 0 on a
+// successful call is still a measurement.
+function durationLabel(status: string, durationMs: number | undefined) {
+  return status === "error" && durationMs === 0
+    ? null
+    : formatDuration(durationMs);
+}
+
+function callLabel(service: string | undefined, method: string | undefined) {
+  return service && method
+    ? `${service.split(".").at(-1)}/${method}`
+    : "no method chosen";
+}
+
+// A failed call reports the runner's cause. Without it the strip fell back to
+// the rest line ("Orders/Watch"), so a failed stream looked idle.
+function resultSummaryOf(error: string | undefined, grpcStatus: string | undefined) {
+  if (error) return { operation: "failed", argument: error };
+  return grpcStatus === undefined
+    ? undefined
+    : { operation: "returned", argument: grpcStatus };
+}
+
 function GrpcNode({ id, data, selected }: GrpcNodeProps) {
-  const { target, service, method, expectedStatus, callType } = data.config ?? {};
+  const { target, service, method, callType } = data.config ?? {};
   const handles = useGrpcHandles(id, callType);
   const status = data.executionStatus ?? "idle";
-  const grpcStatus = data.executionResult?.response?.status;
+  const duration = durationLabel(status, data.executionResult?.duration);
   const icon = useMemo(() => <Waypoints className="h-4 w-4" />, []);
-  const call = service && method ? `${service.split(".").at(-1)}/${method}` : "no method chosen";
+  const call = callLabel(service, method);
+  const resultSummary = resultSummaryOf(
+    data.executionResult?.error,
+    data.executionResult?.response?.status,
+  );
 
   return (
     <BaseNode
-      title={data.label ?? "gRPC Call"}
+      title={data.label ?? NODE_KIND_NAMES.grpc}
       icon={icon}
-      tileHue="var(--aw-status-info)"
       status={status}
       selected={selected ?? false}
       nodeId={id}
       {...handles}
       collapsible={false}
-      typeChip={<span className="rounded-node-chip bg-status-info/10 px-1.5 py-0.5 font-mono text-2xs text-status-info">gRPC</span>}
+      typeChip={<NodeChip>gRPC</NodeChip>}
       restLine={{ operation: call, ...(target ? { argument: target } : {}) }}
       activityLine={{ operation: "calling", argument: call }}
-      {...(grpcStatus === undefined ? {} : { resultSummary: { operation: "returned", argument: grpcStatus } })}
-      metrics={[
-        { label: "status", value: grpcStatus ?? (expectedStatus ? `expects ${expectedStatus}` : null) },
-        { label: "duration", value: formatDuration(data.executionResult?.duration) },
-      ]}
+      {...(resultSummary && { resultSummary })}
+      // N4: the status is the result line ("returned OK", or the failure that
+      // names it), and "expects OK" is configuration, not a measurement. The
+      // row carries the duration alone, and is absent when there is none.
+      metrics={duration ? [{ label: "duration", value: duration }] : []}
       progress={status === "running" ? "indeterminate" : null}
       className="min-w-node-compact"
     />

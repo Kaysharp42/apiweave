@@ -6,7 +6,6 @@ import {
   type ChangeEvent,
 } from "react";
 import {
-  AlertTriangle,
   Copy,
   Eye,
   EyeOff,
@@ -21,13 +20,12 @@ import {
   ShieldCheck,
   Trash2,
   Type,
-  Variable,
-  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { resolveExtractorPath } from "@shared/extractors/extractorPath";
 import ButtonSelect from "../ButtonSelect";
 import FileUploadSection from "../FileUploadSection";
+import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { IconSwitch } from "../atoms/IconSwitch";
@@ -44,8 +42,13 @@ import { EmptyState } from "../molecules/EmptyState";
 import { ExtractorForm } from "../molecules/ExtractorForm";
 import { FormField } from "../molecules/FormField";
 import { KeyValueEditor } from "../molecules/KeyValueEditor";
-import { useDarkMode } from "../../hooks/useDarkMode";
+import { Notice } from "../molecules/Notice";
+import { SettingRow } from "../molecules/SettingRow";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { useTemplateSuggestions } from "../../hooks/useTemplateSuggestions";
+import { labelledOptions } from "../../utils/labelledOptions";
+import { patchAt, removeAt } from "../../utils/listEdits";
+import { MONACO_THEME } from "../../utils/monacoTheme";
 import {
   registerTemplateCompletion,
   setTemplateCompletionSuggestions,
@@ -53,6 +56,8 @@ import {
 import { previewValue } from "../../utils/previewValue";
 import { AssertionRulesEditor } from "../molecules/AssertionRulesEditor";
 import { tryFormatJson } from "../../utils/jsonFormat";
+import { createCardIcon } from "./createCardIcon";
+import { KeyValueCard } from "./KeyValueCard";
 import { normalizeHttpRequestConfig } from "./httpRequestConfigCompat";
 import { OAuth2AuthFields } from "./OAuth2AuthFields";
 import { AwsSigV4AuthFields } from "./AwsSigV4AuthFields";
@@ -76,17 +81,24 @@ import type {
   UrlEncodedEntry,
 } from "../../types";
 import type { ContractMode } from "@shared/types/ContractMode";
+import { Segmented } from "../molecules/Segmented";
 
-const AUTH_OPTIONS: SelectOption[] = [
-  { label: "None", value: "none" },
-  { label: "Bearer Token", value: "bearer" },
-  { label: "Basic Auth", value: "basic" },
-  { label: "API Key", value: "apiKey" },
-  { label: "OAuth 2.0", value: "oauth2" },
-  { label: "AWS Signature V4", value: "awsSigV4" },
-  { label: "Digest", value: "digest" },
-  { label: "JWT Bearer", value: "jwt" },
-];
+/**
+ * The error edge of a well holding Monaco: an outer ring. FIELD_ERROR_CLASS is
+ * an inset ring, which Monaco's opaque canvas paints over.
+ */
+const MONACO_WELL_ERROR_CLASS = "ring-1 ring-status-error";
+
+const AUTH_OPTIONS: SelectOption[] = labelledOptions({
+  none: "None",
+  bearer: "Bearer token",
+  basic: "Basic auth",
+  apiKey: "API key",
+  oauth2: "OAuth 2.0",
+  awsSigV4: "AWS Signature V4",
+  digest: "Digest",
+  jwt: "JWT Bearer",
+});
 
 function SecretRevealInput({
   value,
@@ -222,11 +234,10 @@ function ApiKeyAuthFields({
       </FormField>
       <FormField label="Add to">
         <div className="flex h-10 items-center gap-2">
-          <span className="text-xs text-text-secondary dark:text-text-secondary-dark">
-            Query
-          </span>
+          <span className="text-xs text-text-secondary">Query</span>
           <IconSwitch
             checked={(auth.apiKey?.addTo || "header") === "header"}
+            aria-label="Add to"
             onCheckedChange={(checked) =>
               updateAuth({
                 apiKey: {
@@ -241,49 +252,43 @@ function ApiKeyAuthFields({
             checkedLabel="Header"
             uncheckedLabel="Query"
           />
-          <span className="text-xs text-text-secondary dark:text-text-secondary-dark">
-            Header
-          </span>
+          <span className="text-xs text-text-secondary">Header</span>
         </div>
       </FormField>
     </div>
   );
 }
 
-const BODY_TYPES: SelectOption[] = [
-  { label: "None", value: "none" },
-  { label: "JSON", value: "json" },
-  { label: "Raw", value: "raw" },
-  { label: "Form-data", value: "form-data" },
-  { label: "x-www-form-urlencoded", value: "x-www-form-urlencoded" },
-  { label: "Binary", value: "binary" },
-  { label: "GraphQL", value: "graphql" },
-  { label: "JSON-RPC", value: "jsonrpc" },
-  { label: "SOAP", value: "soap" },
-];
+const BODY_TYPES: SelectOption[] = labelledOptions({
+  none: "None",
+  json: "JSON",
+  raw: "Raw",
+  "form-data": "Form-data",
+  "x-www-form-urlencoded": "x-www-form-urlencoded",
+  binary: "Binary",
+  graphql: "GraphQL",
+  jsonrpc: "JSON-RPC",
+  soap: "SOAP",
+});
 
 function JsonBodyEditor({
   draftConfig,
   error,
-  isDarkMode,
   updateConfig,
 }: {
   draftConfig: NodeModalHTTPRequestConfig;
   error: string | undefined;
-  isDarkMode: boolean;
   updateConfig: (patch: Partial<NodeModalHTTPRequestConfig>) => void;
 }) {
   return (
-    <FormField label="JSON body" {...(error ? { error } : {})}>
+    <FormField label="JSON body">
       <div
         className={[
-          "overflow-hidden rounded-xs border",
-          error
-            ? "border-status-error dark:border-(--aw-status-error)"
-            : "border-border dark:border-border-dark",
+          "overflow-hidden rounded-(--aw-radius-md) bg-well shadow-inset",
+          error ? MONACO_WELL_ERROR_CLASS : "",
         ].join(" ")}
       >
-        <div className="flex items-center justify-end border-b border-border bg-surface-overlay px-2 py-1 dark:border-border-dark dark:bg-surface-dark-overlay">
+        <div className="flex items-center justify-end px-2 py-1">
           <BeautifyButton
             value={draftConfig.body || ""}
             onChange={(body) => updateConfig({ body })}
@@ -291,7 +296,7 @@ function JsonBodyEditor({
         </div>
         <Suspense
           fallback={
-            <div className="flex h-96 items-center justify-center text-sm text-text-secondary dark:text-text-secondary-dark">
+            <div className="flex h-96 items-center justify-center text-body text-text-secondary">
               Loading editor…
             </div>
           }
@@ -299,7 +304,7 @@ function JsonBodyEditor({
           <MonacoEditor
             height="384px"
             language="json"
-            theme={isDarkMode ? "vs-dark" : "light"}
+            theme={MONACO_THEME}
             value={draftConfig.body || ""}
             onChange={(body) => updateConfig({ body: body || "" })}
             beforeMount={registerTemplateCompletion}
@@ -324,21 +329,18 @@ function JsonBodyEditor({
               // in this Electron build. Falls back to the older hidden-
               // textarea input path, which doesn't have that bug.
               editContext: false,
+              ariaLabel: "JSON body",
             }}
           />
         </Suspense>
       </div>
+      {error !== undefined && (
+        <div className="pt-2">
+          <Notice tone="error">{error}</Notice>
+        </div>
+      )}
     </FormField>
   );
-}
-
-const SELECT_BUTTON_CLASS =
-  "flex h-10 w-full cursor-pointer items-center justify-between rounded-xs border border-border bg-surface-raised px-3 text-sm text-text-primary transition-[border-color,outline,background-color] duration-(--aw-transition-fast) ease-in-out hover:bg-surface-overlay focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised dark:text-text-primary-dark dark:hover:bg-surface-dark-overlay";
-
-function createCardIcon(Icon: LucideIcon) {
-  return function CardIcon({ className }: { className?: string }) {
-    return <Icon className={className} />;
-  };
 }
 
 const FileTextCardIcon = createCardIcon(FileText);
@@ -366,15 +368,16 @@ function buildPreviewUrl(url: string, pairs: KeyValuePair[]): string {
 function HighlightedTemplateText({ value }: { value: string }) {
   const parts = value.split(/({{[^}]+}})/g);
   return (
-    <span className="font-mono text-xs break-all text-text-secondary dark:text-text-secondary-dark">
+    <span className="font-mono text-xs break-all text-text-secondary">
       {parts.map((part, index) =>
         part.startsWith("{{") && part.endsWith("}}") ? (
-          <span
+          <Badge
             key={`${part}-${index}`}
-            className="rounded-xs bg-primary/10 px-1 text-primary dark:bg-primary-light/10 dark:text-primary-light"
+            variant="secondary"
+            className="font-mono"
           >
             {part}
-          </span>
+          </Badge>
         ) : (
           part
         ),
@@ -414,15 +417,13 @@ function ExtractorRow({
   };
 
   return (
-    <div className="rounded-xs border border-border bg-surface-overlay px-3 py-2 dark:border-border-dark dark:bg-surface-dark-overlay">
+    <div className="rounded-(--aw-radius-md) bg-well px-3 py-2 shadow-inset">
       <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1.4fr)_auto_auto] items-center gap-2">
-        <code className="truncate text-xs text-status-success">
+        <code className="truncate text-xs font-medium text-text-primary">
           {variableName}
         </code>
-        <span className="text-text-muted dark:text-text-muted-dark">
-          &larr;
-        </span>
-        <code className="truncate text-xs text-status-info">
+        <span className="text-text-muted">&larr;</span>
+        <code className="truncate text-xs text-text-secondary">
           {responsePath}
         </code>
         <IconButton
@@ -470,7 +471,10 @@ function ExtractorRow({
   );
 }
 
-const DEFAULT_RETRY: NodeModalHttpRetryConfig = { maxAttempts: 5, intervalMs: 2000 };
+const DEFAULT_RETRY: NodeModalHttpRetryConfig = {
+  maxAttempts: 5,
+  intervalMs: 2000,
+};
 
 const CONTRACT_OPTIONS: SelectOption[] = [
   { label: "Default (fail for imported endpoints)", value: "default" },
@@ -492,8 +496,8 @@ function ContractSettings({
   onChange: (contract: ContractMode | undefined) => void;
 }) {
   return (
-    <Card title="Contract check" icon={ShieldCheckCardIcon}>
-      <p className="mb-3 text-xs text-text-secondary dark:text-text-secondary-dark">
+    <Card title="Contract check" icon={ShieldCheckCardIcon} headingLevel={3}>
+      <p className="mb-3 text-xs text-text-secondary">
         Validate each response against the schema for its status (the exact
         code, then its class such as 2XX, then default). A status the spec does
         not declare is itself a violation. Warn records violations without
@@ -501,12 +505,12 @@ function ContractSettings({
       </p>
       <FormField label="Mode">
         <ButtonSelect
+          label="Mode"
           options={CONTRACT_OPTIONS}
           value={contract ?? "default"}
           onChange={(next) =>
             onChange(next === "default" ? undefined : (next as ContractMode))
           }
-          buttonClass={SELECT_BUTTON_CLASS}
         />
       </FormField>
     </Card>
@@ -533,27 +537,32 @@ function ResponseSchemaSettings({
     onChange(Object.keys(rest).length > 0 ? rest : undefined);
   };
   return (
-    <Card title="Response schemas" icon={ShieldCheckCardIcon}>
-      <p className="mb-3 text-xs text-text-secondary dark:text-text-secondary-dark">
+    <Card
+      title="Response schemas"
+      icon={ShieldCheckCardIcon}
+      flush
+      headingLevel={3}
+    >
+      <p className="mb-2 px-4 text-xs text-text-secondary">
         The response body must match the JSON Schema for its status code (the
         exact code, then its class such as 2XX, then default). Whether a
         mismatch fails the request is set by the Contract check mode; a status
         not listed is itself a violation when the contract is on.
       </p>
-      <ul className="space-y-2">
+      <ul className="divide-y divide-border border-t border-border">
         {keys.map((key) => (
           <li
             key={key}
-            className="flex items-center justify-between gap-2 rounded-xs border border-border px-3 py-2 dark:border-border-dark"
+            className="flex items-center justify-between gap-2 px-4 py-2"
           >
-            <span className="font-mono text-sm text-text-primary dark:text-text-primary-dark">
+            <span className="font-mono text-body text-text-primary">
               Status {key}
             </span>
             <Button
               variant="ghost"
               intent="error"
               size="xs"
-              aria-label={`Stop checking the status ${key} schema`}
+              aria-label={`Remove status ${key} schema`}
               onClick={() => remove(key)}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -582,85 +591,92 @@ function RetrySettings({
     onChange({ ...(retry ?? DEFAULT_RETRY), ...patch });
   const exponential = retry?.backoff === "exponential";
   return (
-    <Card title="Retry" icon={RepeatCardIcon} className="overflow-visible">
-      <div className="space-y-4">
-        <FormField
-          label="Retry this request"
-          hint="Poll an async API until it reports done, or retry network errors and 5xx responses."
-        >
-          <Toggle
-            aria-label="Retry this request"
-            checked={retry !== undefined}
-            onChange={(event) =>
-              onChange(event.target.checked ? DEFAULT_RETRY : undefined)
-            }
-          />
-        </FormField>
-        {retry && (
-          <>
-            <div className="grid gap-4 md:grid-cols-2">
-              <FormField label="Max attempts" hint="Every request counts, the first included. 1 to 100.">
+    <Card
+      title="Retry"
+      icon={RepeatCardIcon}
+      className="overflow-visible"
+      flush
+      headingLevel={3}
+    >
+      <SwitchRow
+        title="Retry this request"
+        description="Poll an async API until it reports done, or retry network errors and 5xx responses."
+        checked={retry !== undefined}
+        onChange={(checked) => onChange(checked ? DEFAULT_RETRY : undefined)}
+      />
+      {retry && (
+        <div className="space-y-4 px-4 pt-1 pb-3">
+          <div className="grid gap-4 md:grid-cols-2">
+            <FormField
+              label="Max attempts"
+              hint="Every request counts, the first included. 1 to 100."
+            >
+              <Input
+                type="number"
+                min={1}
+                max={100}
+                value={retry.maxAttempts}
+                onChange={(event) =>
+                  update({ maxAttempts: Number(event.target.value) || 1 })
+                }
+              />
+            </FormField>
+            <FormField
+              label="Interval"
+              hint="Milliseconds to wait between attempts."
+            >
+              <Input
+                type="number"
+                min={0}
+                value={retry.intervalMs}
+                onChange={(event) =>
+                  update({ intervalMs: Number(event.target.value) || 0 })
+                }
+              />
+            </FormField>
+            <FormField
+              label="Backoff"
+              hint="Exponential doubles the wait after each attempt."
+            >
+              <Segmented
+                ariaLabel="Backoff"
+                options={[
+                  { value: "fixed", label: "Fixed" },
+                  { value: "exponential", label: "Exponential" },
+                ]}
+                value={retry.backoff ?? "fixed"}
+                onChange={(backoff) => update({ backoff })}
+              />
+            </FormField>
+            {exponential && (
+              <FormField
+                label="Max interval"
+                hint="Milliseconds; the longest a single wait may grow to."
+              >
                 <Input
                   type="number"
                   min={1}
-                  max={100}
-                  value={retry.maxAttempts}
+                  value={retry.maxIntervalMs ?? ""}
+                  placeholder="No cap"
                   onChange={(event) =>
-                    update({ maxAttempts: Number(event.target.value) || 1 })
+                    update({ maxIntervalMs: Number(event.target.value) || 0 })
                   }
                 />
               </FormField>
-              <FormField label="Interval" hint="Milliseconds to wait between attempts.">
-                <Input
-                  type="number"
-                  min={0}
-                  value={retry.intervalMs}
-                  onChange={(event) =>
-                    update({ intervalMs: Number(event.target.value) || 0 })
-                  }
-                />
-              </FormField>
-              <FormField label="Backoff" hint="Exponential doubles the wait after each attempt.">
-                <div className="flex flex-wrap gap-2">
-                  {(["fixed", "exponential"] as const).map((backoff) => (
-                    <Button
-                      key={backoff}
-                      variant={(retry.backoff ?? "fixed") === backoff ? "primary" : "secondary"}
-                      size="sm"
-                      onClick={() => update({ backoff })}
-                    >
-                      {backoff === "fixed" ? "Fixed" : "Exponential"}
-                    </Button>
-                  ))}
-                </div>
-              </FormField>
-              {exponential && (
-                <FormField label="Max interval" hint="Milliseconds; the longest a single wait may grow to.">
-                  <Input
-                    type="number"
-                    min={1}
-                    value={retry.maxIntervalMs ?? ""}
-                    placeholder="No cap"
-                    onChange={(event) =>
-                      update({ maxIntervalMs: Number(event.target.value) || 0 })
-                    }
-                  />
-                </FormField>
-              )}
-            </div>
-            <FormField
-              label="Until"
-              hint="Stop once every rule passes against this request's response. With no rules, only network errors, timeouts and 5xx responses are retried. Whether the final response passes is still decided by the 2xx rule or Expected status."
-            >
-              <AssertionRulesEditor
-                rules={retry.until ?? []}
-                responseLabel="This response"
-                onChange={(until) => update({ until })}
-              />
-            </FormField>
-          </>
-        )}
-      </div>
+            )}
+          </div>
+          <FormField
+            label="Until"
+            hint="Stop once every rule passes against this request's response. With no rules, only network errors, timeouts and 5xx responses are retried. Whether the final response passes is still decided by the 2xx rule or Expected status."
+          >
+            <AssertionRulesEditor
+              rules={retry.until ?? []}
+              responseLabel="This response"
+              onChange={(until) => update({ until })}
+            />
+          </FormField>
+        </div>
+      )}
     </Card>
   );
 }
@@ -707,7 +723,6 @@ export function HTTPRequestConfigPanel({
   onConfigChange,
   lastResult,
 }: HTTPRequestConfigPanelProps) {
-  const isDarkMode = useDarkMode();
   const [draftConfig, setDraftConfig] = useState<NodeModalHTTPRequestConfig>(
     () => normalizeHttpRequestConfig(config ?? initialConfig),
   );
@@ -812,25 +827,25 @@ export function HTTPRequestConfigPanel({
   };
 
   const renderParams = () => (
-    <Card title="Query parameters" icon={Link2CardIcon}>
-      <FormField
-        label="Params"
-        hint="Legacy key=value lines are converted into rows on load."
-      >
-        <KeyValueEditor
-          pairs={(draftConfig.queryParams || []) as KeyValuePair[]}
-          onChange={(queryParams) => updateConfig({ queryParams })}
-          keyPlaceholder="page"
-          valuePlaceholder="1"
-        />
-      </FormField>
-      <div className="mt-4 rounded-xs border border-border bg-surface-overlay p-3 dark:border-border-dark dark:bg-surface-dark-overlay">
-        <p className="mb-1 font-mono text-2xs font-semibold uppercase tracking-wide text-text-secondary dark:text-text-secondary-dark">
+    <KeyValueCard
+      title="Query parameters"
+      icon={Link2CardIcon}
+      field={{
+        label: "Params",
+        hint: "Legacy key=value lines are converted into rows on load.",
+      }}
+      pairs={(draftConfig.queryParams || []) as KeyValuePair[]}
+      onChange={(queryParams) => updateConfig({ queryParams })}
+      keyPlaceholder="page"
+      valuePlaceholder="1"
+    >
+      <div className="mt-4 rounded-(--aw-radius-md) bg-well p-3 font-mono text-xs shadow-inset">
+        <p className="mb-1 text-2xs font-semibold text-text-secondary">
           Full URL preview
         </p>
         <HighlightedTemplateText value={previewUrl} />
       </div>
-    </Card>
+    </KeyValueCard>
   );
 
   const renderAuth = () => {
@@ -840,6 +855,7 @@ export function HTTPRequestConfigPanel({
         title="Authorization"
         icon={KeyRoundCardIcon}
         className="overflow-visible"
+        headingLevel={3}
       >
         <div className="space-y-4">
           <FormField
@@ -847,12 +863,12 @@ export function HTTPRequestConfigPanel({
             hint="These credentials are stored with the workflow. Use {{secrets.NAME}} for sensitive values."
           >
             <ButtonSelect
+              label="Auth type"
               options={AUTH_OPTIONS}
               value={auth.type}
               onChange={(value) =>
                 updateAuth({ type: value as AuthConfig["type"] })
               }
-              buttonClass={SELECT_BUTTON_CLASS}
             />
           </FormField>
 
@@ -871,7 +887,6 @@ export function HTTPRequestConfigPanel({
               onChange={(patch) =>
                 updateAuth({ oauth2: { ...auth.oauth2!, ...patch } })
               }
-              buttonClass={SELECT_BUTTON_CLASS}
             />
           )}
           {auth.type === "awsSigV4" && auth.awsSigV4 && (
@@ -896,7 +911,6 @@ export function HTTPRequestConfigPanel({
               onChange={(patch) =>
                 updateAuth({ jwt: { ...auth.jwt!, ...patch } })
               }
-              buttonClass={SELECT_BUTTON_CLASS}
             />
           )}
         </div>
@@ -909,16 +923,17 @@ export function HTTPRequestConfigPanel({
       title="Request body"
       icon={FileTextCardIcon}
       className="overflow-visible"
+      headingLevel={3}
     >
       <div className="space-y-4">
         <FormField label="Body type">
           <ButtonSelect
+            label="Body type"
             options={BODY_TYPES}
             value={draftConfig.bodyType ?? "none"}
             onChange={(bodyType) =>
               updateConfig({ bodyType: bodyType as HTTPRequestBodyType })
             }
-            buttonClass={SELECT_BUTTON_CLASS}
           />
         </FormField>
 
@@ -926,7 +941,7 @@ export function HTTPRequestConfigPanel({
           <EmptyState
             title="No request body"
             description="This request will be sent without a body."
-            className="min-h-96 rounded-xs border border-dashed border-border bg-surface-overlay dark:border-border-dark dark:bg-surface-dark-overlay"
+            className="py-6"
           />
         )}
 
@@ -934,7 +949,6 @@ export function HTTPRequestConfigPanel({
           <JsonBodyEditor
             draftConfig={draftConfig}
             error={jsonError}
-            isDarkMode={isDarkMode}
             updateConfig={updateConfig}
           />
         )}
@@ -942,7 +956,6 @@ export function HTTPRequestConfigPanel({
         {draftConfig.bodyType === "graphql" && (
           <GraphqlBodyEditor
             graphql={draftConfig.graphql}
-            isDarkMode={isDarkMode}
             onChange={(graphql) => updateConfig({ graphql })}
           />
         )}
@@ -950,17 +963,17 @@ export function HTTPRequestConfigPanel({
         {draftConfig.bodyType === "jsonrpc" && (
           <JsonrpcBodyEditor
             jsonrpc={draftConfig.jsonrpc}
-            isDarkMode={isDarkMode}
             allowRpcError={draftConfig.allowRpcError ?? false}
             onChange={(jsonrpc) => updateConfig({ jsonrpc })}
-            onAllowRpcErrorChange={(allowRpcError) => updateConfig({ allowRpcError })}
+            onAllowRpcErrorChange={(allowRpcError) =>
+              updateConfig({ allowRpcError })
+            }
           />
         )}
 
         {draftConfig.bodyType === "soap" && (
           <SoapBodyEditor
             soap={draftConfig.soap}
-            isDarkMode={isDarkMode}
             onChange={(soap) => updateConfig({ soap })}
           />
         )}
@@ -1019,69 +1032,68 @@ export function HTTPRequestConfigPanel({
 
   const renderSettings = () => (
     <div className="space-y-4">
-      <Card title="Request settings" icon={TypeCardIcon}>
-        <div className="grid gap-4 md:grid-cols-2">
-          <FormField label="Timeout" hint="Seconds, between 1 and 300.">
-            <Input
-              type="number"
-              min={1}
-              max={300}
-              value={draftConfig.timeout ?? 30}
-              onChange={(event) =>
-                updateConfig({ timeout: Number(event.target.value) || 30 })
-              }
-            />
-          </FormField>
-          <FormField label="Follow redirects">
-            <Toggle
-              checked={draftConfig.followRedirects ?? true}
-              onChange={(event) =>
-                updateConfig({ followRedirects: event.target.checked })
-              }
-            />
-          </FormField>
-          <FormField label="SSL verify">
-            <Toggle
-              checked={draftConfig.sslVerify ?? true}
-              onChange={(event) =>
-                updateConfig({ sslVerify: event.target.checked })
-              }
-            />
-          </FormField>
-          <FormField
-            label="Use cookie jar"
-            hint="Send the cookies earlier responses in this run set, and keep the ones this response sets. Off sends only this request's own cookies."
-          >
-            <Toggle
-              checked={draftConfig.useCookieJar ?? true}
-              onChange={(event) =>
-                updateConfig({ useCookieJar: event.target.checked })
-              }
-            />
-          </FormField>
-          <FormField
-            label="Continue on failure"
-            hint="Overrides the workflow's Continue on Fail setting for this node only — on, it keeps the run going past this request even if the workflow-level setting is off."
-          >
-            <Toggle
-              checked={draftConfig.continueOnFail ?? false}
-              onChange={(event) =>
-                updateConfig({ continueOnFail: event.target.checked })
-              }
-            />
-          </FormField>
-          <FormField
-            label="Expected status"
-            hint="For negative tests: the request is supposed to be rejected, e.g. 409. Fails on any other status, including 2xx. Omit for the default, where any 2xx passes."
-            {...(expectedStatusError ? { error: expectedStatusError } : {})}
-          >
-            <Input
-              value={expectedStatusText}
-              onChange={handleExpectedStatusChange}
-              placeholder="e.g. 409 or 409, 422"
-              className="font-mono"
-            />
-          </FormField>
+      <Card title="Request settings" icon={TypeCardIcon} flush headingLevel={3}>
+        <div className="divide-y divide-border">
+          <SettingRow
+            title="Timeout"
+            description="Seconds, between 1 and 300."
+            control={
+              <div className="flex items-center gap-1.5">
+                <div className="w-24">
+                  <Input
+                    aria-label="Timeout"
+                    type="number"
+                    min={1}
+                    max={300}
+                    value={draftConfig.timeout ?? 30}
+                    onChange={(event) =>
+                      updateConfig({
+                        timeout: Number(event.target.value) || 30,
+                      })
+                    }
+                  />
+                </div>
+                <span className="text-xs text-text-secondary">s</span>
+              </div>
+            }
+          />
+          <SwitchRow
+            title="Follow redirects"
+            checked={draftConfig.followRedirects ?? true}
+            onChange={(followRedirects) => updateConfig({ followRedirects })}
+          />
+          <SwitchRow
+            title="SSL verify"
+            checked={draftConfig.sslVerify ?? true}
+            onChange={(sslVerify) => updateConfig({ sslVerify })}
+          />
+          <SwitchRow
+            title="Use cookie jar"
+            description="Send the cookies earlier responses in this run set, and keep the ones this response sets. Off sends only this request's own cookies."
+            checked={draftConfig.useCookieJar ?? true}
+            onChange={(useCookieJar) => updateConfig({ useCookieJar })}
+          />
+          <SwitchRow
+            title="Continue on failure"
+            description="Overrides the workflow's Continue on Fail setting for this node only — on, it keeps the run going past this request even if the workflow-level setting is off."
+            checked={draftConfig.continueOnFail ?? false}
+            onChange={(continueOnFail) => updateConfig({ continueOnFail })}
+          />
+          <SettingRow
+            block
+            title="Expected status"
+            description="For negative tests: the request is supposed to be rejected, e.g. 409. Fails on any other status, including 2xx. Omit for the default, where any 2xx passes."
+            control={
+              <Input
+                aria-label="Expected status"
+                {...(expectedStatusError ? { error: expectedStatusError } : {})}
+                value={expectedStatusText}
+                onChange={handleExpectedStatusChange}
+                placeholder="e.g. 409 or 409, 422"
+                className="font-mono"
+              />
+            }
+          />
         </div>
       </Card>
 
@@ -1103,7 +1115,11 @@ export function HTTPRequestConfigPanel({
           />
         )}
 
-      <Card title="Store response as variables" icon={PuzzleCardIcon}>
+      <Card
+        title="Store response as variables"
+        icon={PuzzleCardIcon}
+        headingLevel={3}
+      >
         <div className="mb-3 space-y-2">
           {extractorEntries.map(([variableName, responsePath]) => (
             <ExtractorRow
@@ -1119,20 +1135,11 @@ export function HTTPRequestConfigPanel({
             />
           ))}
           {extractorEntries.length === 0 && (
-            <div className="rounded-xs border border-dashed border-border bg-surface-overlay px-3 py-4 dark:border-border-dark dark:bg-surface-dark-overlay">
-              <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
-                No response variables yet.
-              </p>
-              <p className="mt-1 flex flex-wrap items-center gap-1 text-xs text-text-secondary dark:text-text-secondary-dark">
-                Run the request, then hover a value in the response tree and
-                click
-                <Variable
-                  className="inline h-3.5 w-3.5 text-primary dark:text-primary-light"
-                  aria-hidden="true"
-                />
-                to store it.
-              </p>
-            </div>
+            <EmptyState
+              title="No response variables yet"
+              description="Run the request, then hover a value in the response tree and click the variable icon to store it."
+              className="py-6"
+            />
           )}
         </div>
 
@@ -1150,7 +1157,7 @@ export function HTTPRequestConfigPanel({
           />
         ) : (
           <Button
-            variant="outline"
+            variant="secondary"
             size="sm"
             fullWidth
             onClick={() => setShowManualExtractorForm(true)}
@@ -1168,44 +1175,38 @@ export function HTTPRequestConfigPanel({
       {activeTab === "params" && renderParams()}
       {activeTab === "auth" && renderAuth()}
       {activeTab === "headers" && (
-        <Card title="Headers" icon={FileTextCardIcon}>
-          <FormField label="Header rows">
-            <KeyValueEditor
-              pairs={(draftConfig.headers || []) as KeyValuePair[]}
-              onChange={(headers) => updateConfig({ headers })}
-              keyPlaceholder="Content-Type"
-              valuePlaceholder="application/json"
-            />
-          </FormField>
-        </Card>
+        <KeyValueCard
+          title="Headers"
+          icon={FileTextCardIcon}
+          field={{ label: "Header rows" }}
+          pairs={(draftConfig.headers || []) as KeyValuePair[]}
+          onChange={(headers) => updateConfig({ headers })}
+          keyPlaceholder="Content-Type"
+          valuePlaceholder="application/json"
+        />
       )}
       {activeTab === "body" && renderBody()}
       {activeTab === "cookies" && (
-        <Card title="Cookies" icon={KeyRoundCardIcon}>
-          <FormField label="Cookie rows" hint="Single line key=value cookies.">
-            <KeyValueEditor
-              pairs={(draftConfig.cookies || []) as KeyValuePair[]}
-              onChange={(cookies) => updateConfig({ cookies })}
-              keyPlaceholder="session"
-              valuePlaceholder="{{variables.sessionId}}"
-            />
-          </FormField>
-        </Card>
+        <KeyValueCard
+          title="Cookies"
+          icon={KeyRoundCardIcon}
+          field={{
+            label: "Cookie rows",
+            hint: "Single line key=value cookies.",
+          }}
+          pairs={(draftConfig.cookies || []) as KeyValuePair[]}
+          onChange={(cookies) => updateConfig({ cookies })}
+          keyPlaceholder="session"
+          valuePlaceholder="{{variables.sessionId}}"
+        />
       )}
       {activeTab === "scripts" && (
         <HttpScriptsEditor
           scripts={draftConfig.scripts}
-          isDarkMode={isDarkMode}
           onChange={(scripts) => updateConfig({ scripts })}
         />
       )}
       {activeTab === "settings" && renderSettings()}
-      {jsonError && activeTab === "body" && (
-        <div className="flex items-center gap-2 rounded-xs border border-status-error/30 bg-status-error/10 px-3 py-2 text-sm text-status-error dark:border-(--aw-status-error)/30 dark:bg-(--aw-status-error)/10 dark:text-(--aw-status-error)">
-          <AlertTriangle className="h-4 w-4" />
-          {jsonError}
-        </div>
-      )}
     </div>
   );
 }
@@ -1218,11 +1219,7 @@ function FormDataRows({
   onChange: (entries: FormDataEntry[]) => void;
 }) {
   const updateEntry = (index: number, patch: Partial<FormDataEntry>) =>
-    onChange(
-      entries.map((entry, entryIndex) =>
-        entryIndex === index ? { ...entry, ...patch } : entry,
-      ),
-    );
+    onChange(patchAt(entries, index, patch));
   return (
     <FormField label="Form-data rows">
       <div className="min-h-96 space-y-2">
@@ -1230,19 +1227,19 @@ function FormDataRows({
           <EmptyState
             icon={
               <FilePlus2
-                className="h-10 w-10 text-text-muted dark:text-text-muted-dark"
+                className="h-8 w-8 text-text-muted"
                 strokeWidth={1.5}
               />
             }
             title="No form-data rows"
             description="Add a text field or file reference to the multipart request."
-            className="rounded-xs border border-dashed border-border bg-surface-overlay dark:border-border-dark dark:bg-surface-dark-overlay"
+            className="py-6"
           />
         )}
         {entries.map((entry, index) => (
           <div
             key={`${entry.key}-${index}`}
-            className="grid gap-2 rounded-xs border border-border bg-surface-overlay p-2 dark:border-border-dark dark:bg-surface-dark-overlay md:grid-cols-[1fr_1fr_auto_auto_auto]"
+            className="grid items-center gap-2 md:grid-cols-[1fr_1fr_auto_auto_auto]"
           >
             <Input
               value={entry.key}
@@ -1250,6 +1247,7 @@ function FormDataRows({
                 updateEntry(index, { key: event.target.value })
               }
               placeholder="field"
+              aria-label={`Field name ${index + 1}`}
               className="font-mono"
             />
             <Input
@@ -1258,6 +1256,7 @@ function FormDataRows({
                 updateEntry(index, { value: event.target.value })
               }
               placeholder="value or file ref"
+              aria-label={`Field value ${index + 1}`}
               className="font-mono"
             />
             <IconSwitch
@@ -1265,27 +1264,25 @@ function FormDataRows({
               onCheckedChange={(checked) =>
                 updateEntry(index, { type: checked ? "file" : "text" })
               }
+              aria-label={`Value type, row ${index + 1}`}
               checkedIcon={<File className="h-3 w-3" />}
               uncheckedIcon={<Type className="h-3 w-3" />}
               checkedLabel="File"
               uncheckedLabel="Text"
             />
             <Toggle
-              label={entry.active ? "Enabled" : "Disabled"}
+              label="Include"
+              aria-label={`Include row ${index + 1}`}
               checked={entry.active}
               onChange={(event) =>
                 updateEntry(index, { active: event.target.checked })
               }
             />
             <IconButton
-              tooltip="Remove row"
+              tooltip={`Remove row ${index + 1}`}
               size="xs"
               variant="ghost"
-              onClick={() =>
-                onChange(
-                  entries.filter((_, entryIndex) => entryIndex !== index),
-                )
-              }
+              onClick={() => onChange(removeAt(entries, index))}
             >
               <Trash2 className="h-4 w-4" />
             </IconButton>

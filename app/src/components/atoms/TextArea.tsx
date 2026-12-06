@@ -1,37 +1,38 @@
 import {
   forwardRef,
-  useId,
   useImperativeHandle,
   useRef,
   useEffect,
 } from "react";
 import type { TextAreaProps } from "../../types";
+import { resolveInvalid, useFieldControlBinding } from "./fieldControlContext";
+import { FieldFrame } from "./FieldFrame";
+import { fieldDescriptionIds } from "./fieldDescription";
+import {
+  FIELD_BARE_CLASS,
+  FIELD_CLASS,
+  FIELD_ERROR_CLASS,
+} from "./fieldClasses";
 
-const SIZE_CLASSES: Record<string, string> = {
+const SIZE_CLASSES: Record<NonNullable<TextAreaProps["size"]>, string> = {
   xs: "px-2 py-1 text-xs",
-  sm: "px-2.5 py-1.5 text-sm",
-  md: "px-3 py-2 text-sm",
-  lg: "px-3.5 py-2.5 text-base",
+  sm: "px-2.5 py-1.5 text-body",
+  md: "px-2.5 py-1.5 text-body",
+  lg: "px-3 py-2 text-body",
 };
 
 function buildTextAreaClassName(
-  size: string,
-  error: boolean,
+  size: NonNullable<TextAreaProps["size"]>,
+  variant: NonNullable<TextAreaProps["variant"]>,
+  invalid: boolean,
   autoResize: boolean,
   className: string,
 ): string {
   return [
-    "w-full rounded-xs border",
-    "bg-surface-raised dark:bg-surface-dark-raised",
-    "text-text-primary dark:text-text-primary-dark",
-    "border-border dark:border-border-dark",
-    "placeholder:text-text-muted dark:placeholder:text-text-muted-dark",
-    "focus:border-primary dark:focus:border-primary-light",
-    "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)",
-    "transition-[border-color,outline,background-color] duration-(--aw-transition-fast) ease-in-out",
-    SIZE_CLASSES[size] ?? "",
-    error && "border-status-error dark:border-(--aw-status-error)",
-    autoResize && "resize-none overflow-hidden",
+    variant === "bare" ? FIELD_BARE_CLASS : FIELD_CLASS,
+    SIZE_CLASSES[size],
+    invalid ? FIELD_ERROR_CLASS : "",
+    autoResize ? "resize-none overflow-hidden" : "",
     className,
   ]
     .filter(Boolean)
@@ -47,6 +48,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
       error,
       helperText,
       size = "md",
+      variant = "field",
       autoResize = false,
       className = "",
       id: externalId,
@@ -56,10 +58,14 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     },
     forwardedRef,
   ) {
-    const autoId = useId();
-    const id = externalId ?? autoId;
+    const { id, describedBy, invalid } = useFieldControlBinding(externalId);
+    const showsInvalid = resolveInvalid(
+      rest["aria-invalid"],
+      invalid || Boolean(error),
+    );
     const ref = useRef<HTMLTextAreaElement>(null);
     useImperativeHandle(forwardedRef, () => ref.current!, []);
+    const descriptionIds = fieldDescriptionIds(id, error, helperText, describedBy);
 
     useEffect(() => {
       if (autoResize && ref.current) {
@@ -69,14 +75,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
     }, [value, autoResize]);
 
     return (
-      <div className="flex flex-col w-full">
-        {label && (
-          <label htmlFor={id} className="label px-0 py-1">
-            <span className="text-sm font-medium text-text-primary dark:text-text-primary-dark">
-              {label}
-            </span>
-          </label>
-        )}
+      <FieldFrame id={id} label={label} error={error} helperText={helperText}>
         <textarea
           ref={ref}
           id={id}
@@ -84,28 +83,16 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
           onChange={onChange}
           className={buildTextAreaClassName(
             size,
-            !!error,
+            variant,
+            showsInvalid,
             autoResize,
             className,
           )}
-          aria-invalid={!!error}
+          aria-invalid={showsInvalid ? true : undefined}
+          aria-describedby={descriptionIds}
           {...rest}
         />
-        {error && (
-          <label className="label px-0 py-1">
-            <span className="text-xs text-status-error dark:text-(--aw-status-error)">
-              {error}
-            </span>
-          </label>
-        )}
-        {!error && helperText && (
-          <label className="label px-0 py-1">
-            <span className="text-xs text-text-secondary dark:text-text-secondary-dark">
-              {helperText}
-            </span>
-          </label>
-        )}
-      </div>
+      </FieldFrame>
     );
   },
 );

@@ -4,6 +4,7 @@ import useTabStore from "./TabStore";
 import { apiweave, IpcError } from "../utils/apiweaveClient";
 import { describeThrownSaveError } from "../utils/workflowSaveFailure";
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema";
+import type { Workflow } from "@shared/types/Workflow";
 import type { PendingEdits } from "../types/PendingEdits";
 import type { UnsavedChangesChoice } from "../types/UnsavedChangesChoice";
 
@@ -75,6 +76,26 @@ const findTab = (id: string) =>
   useTabStore.getState().tabs.find((t) => t.id === id);
 
 /**
+ * Only this draft, and only while no canvas has taken over, is what the tab's
+ * dirty mark describes. Re-opening the tab (and editing it) while the write was
+ * in flight, or replacing the draft, leaves newer unsaved work that this save
+ * did not include.
+ */
+function markCleanIfDraftSaved(id: string, draft: Workflow): void {
+  const mounted = registered.get(id);
+  if (mounted ? !mounted.isUnsaved() : findTab(id)?.draft === draft) {
+    useTabStore.getState().markClean(id);
+  }
+}
+
+function saveFailureCause(error: unknown): string {
+  if (error instanceof IpcError && error.code === "conflict") {
+    return "it was changed elsewhere since you edited it. Open it to choose which version to keep.";
+  }
+  return describeThrownSaveError(error) ?? "your changes are not saved";
+}
+
+/**
  * Saves a tab's draft without a canvas — the same update the canvas's explicit
  * save sends. A failure is reported and leaves the draft, and so the tab, as
  * they were.
@@ -96,16 +117,11 @@ async function saveDraft(id: string): Promise<void> {
       }),
     );
     useTabStore.getState().updateTabWorkflow(id, saved);
-    useTabStore.getState().markClean(id);
+    markCleanIfDraftSaved(id, draft);
   } catch (error) {
-    const cause =
-      error instanceof IpcError && error.code === "conflict"
-        ? "it was changed elsewhere since you edited it. Open it to choose which version to keep."
-        : describeThrownSaveError(error);
-    toast.error(
-      `Failed to save "${tab.name}" — ${cause ?? "your changes are not saved"}`,
-      { id: `workflow-save-error-${id}` },
-    );
+    toast.error(`Failed to save "${tab.name}" — ${saveFailureCause(error)}`, {
+      id: `workflow-save-error-${id}`,
+    });
   }
 }
 

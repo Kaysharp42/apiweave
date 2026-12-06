@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { navigateDesktop } from "./fixtures/desktop";
 
 /**
@@ -106,11 +106,30 @@ declare global {
   }
 }
 
-async function installBridge(page: Page): Promise<void> {
+interface BridgeOptions {
+  /** Seeded before the app boots, e.g. `autoSaveEnabled: "false"`. */
+  readonly storage?: Readonly<Record<string, string>>;
+}
+
+async function installBridge(
+  page: Page,
+  options: BridgeOptions = {},
+): Promise<void> {
   await page.addInitScript(
-    (seed) => {
+    ({ seed, storage }) => {
+      // App settings are read from localStorage on first render.
+      for (const [key, value] of Object.entries(storage)) {
+        localStorage.setItem(key, value);
+      }
       window.__E2E_CALLS__ = [];
       const list = { items: [] as unknown[], total: 0 };
+      // `get` and `update` answer for the workflow the renderer names: the
+      // sidebar opens one by id, and a rename echoes that row back.
+      const byId = (payload: unknown) =>
+        (payload as { workflowId?: string }).workflowId ===
+        seed.attached.workflowId
+          ? seed.attached
+          : seed.loose;
       // One entry per `domain.action` the sidebar reaches for, so adding a call
       // is one line rather than another branch.
       const answers: Record<string, (payload: unknown) => unknown> = {
@@ -119,11 +138,12 @@ async function installBridge(page: Page): Promise<void> {
           items: [seed.loose, seed.attached],
           total: 2,
         }),
-        "workflows.get": () => seed.loose,
-        "workflows.update": (payload) => ({
-          ...seed.loose,
-          name: (payload as { name?: string }).name ?? seed.loose.name,
-        }),
+        "workflows.get": (payload) => byId(payload),
+        "workflows.update": (payload) => {
+          const base = byId(payload);
+          const { name } = payload as { name?: string };
+          return { ...base, name: name ?? base.name };
+        },
         "workflows.moveToWorkspace": () => seed.loose,
         "workflows.attachToCollection": () => seed.loose,
         "projects.list": (payload) =>
@@ -167,12 +187,15 @@ async function installBridge(page: Page): Promise<void> {
       };
     },
     {
-      personal: PERSONAL,
-      team: TEAM,
-      project: PROJECT,
-      attached: ATTACHED_WORKFLOW,
-      loose: LOOSE_WORKFLOW,
-      env: STAGING_ENV,
+      seed: {
+        personal: PERSONAL,
+        team: TEAM,
+        project: PROJECT,
+        attached: ATTACHED_WORKFLOW,
+        loose: LOOSE_WORKFLOW,
+        env: STAGING_ENV,
+      },
+      storage: options.storage ?? {},
     },
   );
 }
@@ -196,6 +219,34 @@ function sidebarRow(page: Page, name: RegExp) {
   return page
     .getByRole("complementary", { name: "Sidebar" })
     .getByRole("button", { name });
+}
+
+/** The row's own box: the button's parent, which carries the wash. */
+function rowSurfaceOf(row: Locator): Locator {
+  return row.locator("..");
+}
+
+/** The row's action strip, the absolutely positioned sibling of its button. */
+function rowStripOf(row: Locator): Locator {
+  return rowSurfaceOf(row).locator("div.absolute").first();
+}
+
+/** The row's computed background; transparent when no wash is painted. */
+function rowBackground(row: Locator): Promise<string> {
+  return rowSurfaceOf(row).evaluate(
+    (element) => getComputedStyle(element).backgroundColor,
+  );
+}
+
+/**
+ * Focus the row through the keyboard rather than `focus()` alone, so Chromium
+ * treats it as keyboard focus and matches `:focus-visible` reliably.
+ */
+async function keyboardFocusRow(page: Page, row: Locator): Promise<void> {
+  await row.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(row).toBeFocused();
 }
 
 /**
@@ -252,7 +303,7 @@ test.describe("sidebar row right-click actions", () => {
     await sidebarRow(page, /Log in/).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Rename…" }).click();
 
-    const input = page.getByRole("textbox", { name: "Rename Workflow" });
+    const input = page.getByRole("textbox", { name: "Rename workflow" });
     await expect(input).toHaveValue("Log in");
 
     await input.fill("Sign in");
@@ -306,7 +357,7 @@ test.describe("sidebar row right-click actions", () => {
     await navigateDesktop(page, "/personal/workflows");
 
     // The attached workflow is the interesting one: it has a project, a selected
-    // environment and a Call Workflow target, so all three warnings are due.
+    // environment and a Call workflow target, so all three warnings are due.
     await sidebarRow(page, /Place order/).click({ button: "right" });
     await page.getByRole("menuitem", { name: "Move to workspace…" }).click();
 
@@ -320,7 +371,7 @@ test.describe("sidebar row right-click actions", () => {
 
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Staging");
-    await expect(dialog).toContainText("Call Workflow node");
+    await expect(dialog).toContainText("Call workflow node");
     await expect(dialog).toContainText("leaves");
 
     await page.getByRole("button", { name: "Move" }).click();
@@ -362,7 +413,7 @@ test.describe("sidebar row right-click actions", () => {
     );
 
     await menu.getByRole("menuitem", { name: "Rename…" }).click();
-    const input = page.getByRole("textbox", { name: "Rename Project" });
+    const input = page.getByRole("textbox", { name: "Rename project" });
     await expect(input).toHaveValue("Checkout");
 
     await input.fill("Cart");
@@ -410,6 +461,44 @@ test.describe("sidebar row right-click actions", () => {
           }),
         }),
       );
+  });
+});
+
+test.describe("sidebar rename of the open workflow", () => {
+  test.beforeEach(async ({ page }) => {
+    // Auto-save off: the edit below must survive the rename without a save
+    // putting it on the server first.
+    await installBridge(page, {
+      storage: { "apiweave:v1:autoSaveEnabled": "false" },
+    });
+  });
+
+  test("keeps the unsaved canvas edits and shows the new name", async ({
+    page,
+  }) => {
+    await navigateDesktop(page, "/personal/workflows");
+
+    // Open the workflow in a tab, then make an edit no save will write.
+    await sidebarRow(page, /Log in/).click();
+    const nodes = page.locator(".react-flow__node");
+    await expect(nodes).toHaveCount(1);
+
+    await page.locator('.react-flow__node[data-id="start-1"]').click();
+    await page.keyboard.press("Delete");
+    await expect(nodes).toHaveCount(0);
+    await expect(page.getByText("Unsaved changes")).toBeVisible();
+
+    // Renaming rewrites the row's metadata. The echo carries the graph the
+    // server still has, with that node — adopting it would throw the edit away.
+    await sidebarRow(page, /Log in/).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename…" }).click();
+    const input = page.getByRole("textbox", { name: "Rename workflow" });
+    await input.fill("Log in v2");
+    await page.getByRole("button", { name: "Rename" }).click();
+
+    await expect(page.getByRole("tab", { name: /Log in v2/ })).toBeVisible();
+    await expect(nodes).toHaveCount(0);
+    await expect(page.getByText("Unsaved changes")).toBeVisible();
   });
 });
 
@@ -482,6 +571,95 @@ test.describe("sidebar row quick actions", () => {
   });
 });
 
+test.describe("sidebar row keyboard-only wash", () => {
+  test.beforeEach(async ({ page }) => {
+    await installBridge(page);
+  });
+
+  test("a mouse click leaves the row plain once the pointer leaves", async ({
+    page,
+  }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    const strip = rowStripOf(row);
+    await row.hover();
+    await expect(strip).toHaveCSS("opacity", "1");
+
+    // The click focuses the row, but not `:focus-visible`: neither the wash nor
+    // the strip may follow it.
+    await row.click();
+    await page.mouse.move(900, 700);
+
+    await expect.poll(() => rowBackground(row)).toBe("rgba(0, 0, 0, 0)");
+    await expect(strip).toHaveCSS("opacity", "0");
+  });
+
+  test("a mouse-opened menu keeps the wash and the strip", async ({ page }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    const strip = rowStripOf(row);
+    await row.click({ button: "right" });
+    // The menu takes focus into its portal, outside the row, and the pointer
+    // moves onto it: neither hover nor focus is left on the row, so only the
+    // open menu can be what keeps the strip.
+    const menu = page.getByRole("menu", { name: 'Project "Checkout"' });
+    await menu.getByRole("menuitem").last().hover();
+    await expect(row).not.toBeFocused();
+
+    await expect(strip).toHaveCSS("opacity", "1");
+    await expect
+      .poll(() => rowBackground(row))
+      .not.toBe("rgba(0, 0, 0, 0)");
+
+    await page.keyboard.press("Escape");
+    // Move the pointer and focus off the row before checking the plain state.
+    await page.mouse.click(900, 700);
+    await expect(strip).toHaveCSS("opacity", "0");
+  });
+
+  test("keyboard focus reveals the wash and the strip", async ({ page }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    await keyboardFocusRow(page, row);
+
+    await expect
+      .poll(() => rowBackground(row))
+      .not.toBe("rgba(0, 0, 0, 0)");
+    await expect(rowStripOf(row)).toHaveCSS("opacity", "1");
+  });
+
+  test("Tabbing onto an action button keeps the strip visible", async ({
+    page,
+  }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    const strip = rowStripOf(row);
+    const exportButton = strip.getByRole("button", { name: "Export project" });
+
+    await keyboardFocusRow(page, row);
+    for (let press = 0; press < 6; press += 1) {
+      if (
+        await exportButton.evaluate(
+          (element) => element === document.activeElement,
+        )
+      ) {
+        break;
+      }
+      await page.keyboard.press("Tab");
+    }
+
+    await expect(exportButton).toBeFocused();
+    await expect(strip).toHaveCSS("opacity", "1");
+    await expect
+      .poll(() => rowBackground(row))
+      .not.toBe("rgba(0, 0, 0, 0)");
+  });
+});
+
 test.describe("sidebar row action visuals", () => {
   test.beforeEach(async ({ page }) => {
     await installBridge(page);
@@ -504,5 +682,154 @@ test.describe("sidebar row action visuals", () => {
       page.getByRole("combobox", { name: "Destination workspace", exact: true }),
     ).toBeVisible();
     await page.screenshot({ path: ".omo/evidence/move-to-workspace-dialog.png" });
+  });
+});
+
+/**
+ * The row's keyboard focus ring must stay wholly visible beside the action
+ * strip. The strip floats over the plate's right end, so a ring drawn on the
+ * row button is covered at its right, top and bottom edges; the ring is drawn
+ * on the plate instead, above the strip.
+ */
+async function ringAndStrip(row: Locator) {
+  return row.evaluate((button) => {
+    const plate = button.parentElement as HTMLElement;
+    const strip = plate.querySelector("div.absolute") as HTMLElement;
+    const plateStyle = getComputedStyle(plate);
+    const buttonStyle = getComputedStyle(button);
+    // Read whichever box actually paints the ring, so this catches a ring
+    // moved back onto the button.
+    const plateOwnsRing =
+      plate.matches(":has(> button:focus-visible)") &&
+      plateStyle.outlineStyle !== "none" &&
+      parseFloat(plateStyle.outlineWidth) > 0;
+    const style = plateOwnsRing ? plateStyle : buttonStyle;
+    const rect = (plateOwnsRing ? plate : button).getBoundingClientRect();
+    const offset = parseFloat(style.outlineOffset) || 0;
+    const stripRect = strip.getBoundingClientRect();
+    return {
+      outlineWidth: parseFloat(style.outlineWidth) || 0,
+      // A second ring on the button itself (the browser's default comes back
+      // when the button's own focus style is dropped) sits under the strip.
+      buttonOutlineStyle: plateOwnsRing ? buttonStyle.outlineStyle : "none",
+      // The ring's inner edge: everything inside this rect is clear of it.
+      ring: {
+        left: rect.left - offset,
+        right: rect.right + offset,
+        top: rect.top - offset,
+        bottom: rect.bottom + offset,
+      },
+      strip: {
+        left: stripRect.left,
+        right: stripRect.right,
+        top: stripRect.top,
+        bottom: stripRect.bottom,
+      },
+    };
+  });
+}
+
+function expectStripClearOfRing({
+  ring,
+  strip,
+  outlineWidth,
+  buttonOutlineStyle,
+}: Awaited<ReturnType<typeof ringAndStrip>>): void {
+  expect(outlineWidth).toBe(2);
+  expect(buttonOutlineStyle).toBe("none");
+  expect(strip.left).toBeGreaterThanOrEqual(ring.left);
+  expect(strip.right).toBeLessThanOrEqual(ring.right);
+  expect(strip.top).toBeGreaterThanOrEqual(ring.top);
+  expect(strip.bottom).toBeLessThanOrEqual(ring.bottom);
+}
+
+test.describe("sidebar row focus ring", () => {
+  test.beforeEach(async ({ page }) => {
+    await installBridge(page);
+  });
+
+  test("an unselected project row's ring stays clear of its action strip", async ({
+    page,
+  }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    await keyboardFocusRow(page, row);
+    await expect(rowStripOf(row)).toHaveCSS("opacity", "1");
+
+    expectStripClearOfRing(await ringAndStrip(row));
+  });
+
+  test("a selected workflow row's ring stays clear of its action strip", async ({
+    page,
+  }) => {
+    await navigateDesktop(page, "/personal/workflows");
+
+    const row = sidebarRow(page, /Log in/);
+    await row.click();
+    await expect(page.getByRole("tab", { name: /Log in/ })).toBeVisible();
+
+    await keyboardFocusRow(page, row);
+    await expect(rowStripOf(row)).toHaveCSS("opacity", "1");
+
+    expectStripClearOfRing(await ringAndStrip(row));
+  });
+
+  test("a workflow row under a project keeps its whole ring", async ({
+    page,
+  }) => {
+    await openProjectsSection(page);
+    await sidebarRow(page, /Checkout/).click();
+
+    const row = sidebarRow(page, /Place order/);
+    await keyboardFocusRow(page, row);
+
+    // The nested list clips its overflow, so a ring drawn outside the plate
+    // loses its right and top edges there.
+    const clipped = await row.evaluate((button) => {
+      const plate = button.parentElement as HTMLElement;
+      const style = getComputedStyle(plate);
+      const grow =
+        (parseFloat(style.outlineOffset) || 0) +
+        (parseFloat(style.outlineWidth) || 0);
+      const ring = plate.getBoundingClientRect();
+      const list = plate.closest("ul") as HTMLElement;
+      const box = list.getBoundingClientRect();
+      const left = box.left + list.clientLeft;
+      const top = box.top + list.clientTop;
+      return {
+        left: Math.max(0, left - (ring.left - grow)),
+        right: Math.max(0, ring.right + grow - (left + list.clientWidth)),
+        top: Math.max(0, top - (ring.top - grow)),
+        bottom: Math.max(0, ring.bottom + grow - (top + list.clientHeight)),
+      };
+    });
+    expect(clipped).toEqual({ left: 0, right: 0, top: 0, bottom: 0 });
+  });
+
+  test("an action button paints its own ring while it holds focus", async ({
+    page,
+  }) => {
+    await openProjectsSection(page);
+
+    const row = sidebarRow(page, /Checkout/);
+    const exportButton = rowStripOf(row).getByRole("button", {
+      name: "Export project",
+    });
+
+    await keyboardFocusRow(page, row);
+    for (let press = 0; press < 6; press += 1) {
+      if (
+        await exportButton.evaluate(
+          (element) => element === document.activeElement,
+        )
+      ) {
+        break;
+      }
+      await page.keyboard.press("Tab");
+    }
+
+    await expect(exportButton).toBeFocused();
+    await expect(exportButton).toHaveCSS("outline-width", "2px");
   });
 });

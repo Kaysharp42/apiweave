@@ -22,6 +22,8 @@ import {
 import { Modal } from "./molecules/Modal";
 import { Select } from "./atoms/Select";
 import { ConfirmDialog } from "./molecules/ConfirmDialog";
+import { EmptyState } from "./molecules/EmptyState";
+import { Notice } from "./molecules/Notice";
 import { PromptDialog } from "./molecules/PromptDialog";
 import { Button } from "./atoms/Button";
 import { IconButton } from "./atoms/IconButton";
@@ -491,11 +493,11 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
   );
 
   const modalTitle = isManagingWorkflows
-    ? `Manage Workflows: ${selectedProject?.name}`
+    ? `Manage workflows: ${selectedProject?.name}`
     : isEditing
       ? selectedProject
-        ? "Edit Project"
-        : "Create Project"
+        ? "Edit project"
+        : "Create project"
       : "Projects";
 
   return (
@@ -508,17 +510,17 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                 variant="ghost"
                 size="sm"
                 onClick={handleBackFromWorkflows}
-                className="flex items-center gap-1 text-text-secondary dark:text-text-secondary-dark hover:text-text-primary dark:hover:text-text-primary-dark"
+                className="flex items-center gap-1 text-text-secondary hover:text-text-primary"
               >
                 <ArrowLeft className="w-4 h-4" /> Back to projects
               </Button>
 
               <div>
-                <h3 className="text-sm font-semibold text-text-secondary dark:text-text-secondary-dark mb-2">
-                  Execution Order (drag to reorder)
+                <h3 className="text-body font-semibold text-text-secondary mb-2">
+                  Execution order (drag to reorder)
                 </h3>
                 {workflowOrder.length === 0 ? (
-                  <div className="text-center py-8 text-text-secondary dark:text-text-secondary-dark text-sm">
+                  <div className="text-center py-8 text-text-secondary text-body">
                     No workflows in this project yet
                   </div>
                 ) : (
@@ -530,23 +532,23 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                         onDragStart={() => handleDragStart(index)}
                         onDragOver={(e) => handleDragOver(e, index)}
                         onDragEnd={handleDragEnd}
-                        className={`flex items-center gap-2 p-3 border rounded-sm transition-all ${
+                        className={`flex items-center gap-2 p-3 border rounded-(--aw-radius-md) transition-all ${
                           draggedIndex === index
-                            ? "border-primary bg-primary/5 opacity-50"
-                            : "border-border dark:border-border-dark bg-surface-raised dark:bg-surface-dark-raised"
+                            ? "border-primary bg-surface-hover opacity-50"
+                            : "border-border bg-surface-raised"
                         } ${!wo.enabled ? "opacity-60" : ""}`}
                       >
-                        <div className="cursor-grab active:cursor-grabbing text-text-muted dark:text-text-muted-dark">
+                        <div className="cursor-grab active:cursor-grabbing text-text-muted">
                           <GripVertical className="w-5 h-5" />
                         </div>
-                        <div className="shrink-0 w-8 h-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-semibold text-sm">
+                        <div className="shrink-0 w-8 h-8 rounded-full bg-well text-text-secondary flex items-center justify-center font-semibold text-body">
                           {index + 1}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="font-medium text-text-primary dark:text-text-primary-dark truncate">
+                          <div className="font-medium text-text-primary truncate">
                             {wo.workflow?.name || wo.workflowId}
                           </div>
-                          <div className="text-xs text-text-secondary dark:text-text-secondary-dark">
+                          <div className="text-xs text-text-secondary">
                             {wo.workflow?.nodes?.length || 0} nodes
                           </div>
                         </div>
@@ -557,7 +559,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                           className={
                             wo.enabled
                               ? "text-status-success hover:bg-status-success/10"
-                              : "text-text-muted hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay"
+                              : "text-text-muted hover:bg-surface-hover"
                           }
                           tooltip={wo.enabled ? "Enabled" : "Disabled"}
                         >
@@ -573,8 +575,8 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                           onClick={() => toggleWorkflowContinueOnFail(index)}
                           className={
                             wo.continueOnFail
-                              ? "bg-primary/10 text-primary"
-                              : "bg-status-error/10 text-status-error"
+                              ? "text-text-secondary"
+                              : "text-status-error"
                           }
                           title={
                             wo.continueOnFail
@@ -601,15 +603,14 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
 
               {(availableWorkflows.length > 0 || selectedProject) && (
                 <div>
-                  <h3 className="text-sm font-semibold text-text-secondary dark:text-text-secondary-dark mb-2">
-                    Add More Workflows
+                  <h3 className="text-body font-semibold text-text-secondary mb-2">
+                    Add more workflows
                   </h3>
                   <Select
                     onChange={handleSelectChange}
-                    className="rounded-sm px-3 py-1.5"
                   >
                     <option value="">Select a workflow to add…</option>
-                    <option value="__new__">+ Create New Workflow</option>
+                    <option value="__new__">New workflow…</option>
                     {availableWorkflows.map((w) => (
                       <option key={w.workflowId} value={w.workflowId}>
                         {w.name}
@@ -619,7 +620,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                 </div>
               )}
 
-              <div className="flex gap-2 justify-end pt-4 border-t border-border dark:border-border-dark">
+              <div className="flex gap-2 justify-end pt-4 border-t border-border">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -632,23 +633,19 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                   size="sm"
                   onClick={handleSaveWorkflowOrder}
                 >
-                  Save Order
+                  Save order
                 </Button>
               </div>
             </div>
           ) : isEditing ? (
             <div className="space-y-4">
-              {error && (
-                <div className="p-3 bg-status-error/5 border border-status-error/20 rounded-sm text-sm text-status-error">
-                  {error}
-                </div>
-              )}
+              {error && <Notice tone="error">{error}</Notice>}
               <div>
                 <label
                   htmlFor="project-name"
-                  className="block text-sm font-medium text-text-secondary dark:text-text-secondary-dark mb-1"
+                  className="block text-body font-medium text-text-secondary mb-1"
                 >
-                  Project Name *
+                  Project name *
                 </label>
                 <Input
                   id="project-name"
@@ -656,14 +653,13 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                   value={formData.name}
                   onChange={(e) => updateFormData({ name: e.target.value })}
                   size="sm"
-                  className="w-full bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark"
-                  placeholder="e.g., Staging Tests"
+                  placeholder="e.g., Staging tests"
                 />
               </div>
               <div>
                 <label
                   htmlFor="project-description"
-                  className="block text-sm font-medium text-text-secondary dark:text-text-secondary-dark mb-1"
+                  className="block text-body font-medium text-text-secondary mb-1"
                 >
                   Description
                 </label>
@@ -674,14 +670,14 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                     updateFormData({ description: e.target.value })
                   }
                   size="sm"
-                  className="w-full bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark resize-none"
+                  className="w-full resize-none"
                   placeholder="Optional description…"
                   rows={3}
                 />
               </div>
               <div>
-                <div className="block text-sm font-medium text-text-secondary dark:text-text-secondary-dark mb-2">
-                  Project Color
+                <div className="block text-body font-medium text-text-secondary mb-2">
+                  Project color
                 </div>
                 <div className="flex gap-2 flex-wrap">
                   {PresetCollectionColors.map((color) => (
@@ -689,7 +685,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                       type="button"
                       key={color}
                       onClick={() => updateFormData({ color })}
-                      className={`w-8 h-8 rounded-full border-2 transition-all p-0 ${formData.color === color ? "border-text-primary dark:border-text-primary-dark scale-110" : "border-border dark:border-border-dark"}`}
+                      className={`w-8 h-8 rounded-full border-2 transition-all p-0 ${formData.color === color ? "border-text-primary scale-110" : "border-border"}`}
                       style={{ backgroundColor: color }}
                       title={color}
                       aria-label={`Select color ${color}`}
@@ -709,17 +705,15 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
           ) : (
             <div className="space-y-2">
               {visibleProjects.length === 0 ? (
-                <div className="text-center py-8 text-text-secondary dark:text-text-secondary-dark">
-                  <p>No projects yet</p>
-                  <p className="text-sm mt-2">
-                    Create one to organize your workflows
-                  </p>
-                </div>
+                <EmptyState
+                  title="No projects yet"
+                  description="Create one to organize your workflows."
+                />
               ) : (
                 visibleProjects.map((project) => (
                   <div
                     key={getProjectId(project)}
-                    className="p-3 border border-border dark:border-border-dark rounded-sm hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay transition-colors"
+                    className="p-3 rounded-(--aw-radius-lg) bg-surface-raised shadow-lit hover:bg-surface-hover transition-colors"
                   >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-3 flex-1 min-w-0">
@@ -730,15 +724,15 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                           />
                         )}
                         <div className="min-w-0 flex-1">
-                          <div className="font-medium text-text-primary dark:text-text-primary-dark truncate">
+                          <div className="font-medium text-text-primary truncate">
                             {project.name}
                           </div>
                           {project.description && (
-                            <div className="text-xs text-text-secondary dark:text-text-secondary-dark truncate">
+                            <div className="text-xs text-text-secondary truncate">
                               {project.description}
                             </div>
                           )}
-                          <div className="text-xs text-text-secondary dark:text-text-secondary-dark mt-1">
+                          <div className="text-xs text-text-secondary mt-1">
                             {project.workflowCount} workflow
                             {project.workflowCount !== 1 ? "s" : ""}
                           </div>
@@ -755,22 +749,20 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                           scopeKind="project"
                           scopeId={project.collectionId}
                         />
-                        <Button
-                          variant="ghost"
+                        <IconButton
                           size="xs"
                           onClick={() => handleManageWorkflows(project)}
-                          title="Manage workflow order"
+                          tooltip="Manage workflow order"
                         >
                           <ListOrdered className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
-                          variant="ghost"
+                        </IconButton>
+                        <IconButton
                           size="xs"
                           onClick={() => handleEdit(project)}
-                          title="Edit project"
+                          tooltip="Edit project"
                         >
                           <Pencil className="w-3.5 h-3.5" />
-                        </Button>
+                        </IconButton>
                         <IconButton
                           variant="ghost"
                           size="xs"
@@ -791,9 +783,9 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                 ))
               )}
 
-              <div className="pt-4 border-t border-border dark:border-border-dark">
+              <div className="pt-4 border-t border-border">
                 <Button variant="primary" size="sm" onClick={handleCreate}>
-                  <Plus className="w-4 h-4 mr-1" /> New Project
+                  <Plus className="w-4 h-4 mr-1" /> New project
                 </Button>
               </div>
             </div>
@@ -805,7 +797,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
         open={!!deleteTarget}
         onClose={() => setState((prev) => ({ ...prev, deleteTarget: null }))}
         onConfirm={handleDeleteConfirm}
-        title="Delete Project"
+        title="Delete project"
         message="Are you sure you want to delete this project? All workflows will be unassigned. This action cannot be undone."
         confirmLabel="Delete"
         intent="error"
@@ -815,10 +807,10 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
         open={showCreateWorkflowPrompt}
         onClose={() => setShowCreateWorkflowPrompt(false)}
         onSubmit={handleCreateNewWorkflowInProject}
-        title="New Workflow in Project"
+        title="New workflow in project"
         message="Enter a name for the new workflow. It will be created and added to this project."
-        placeholder="My Workflow"
-        submitLabel="Create & Add"
+        placeholder="My workflow"
+        submitLabel="Create & add"
       />
     </>
   );

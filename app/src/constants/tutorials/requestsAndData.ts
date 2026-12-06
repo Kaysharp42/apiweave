@@ -1,7 +1,7 @@
 import type { TutorialChapter } from "../../types";
 
 /**
- * Chapter 2 — Requests and data. The HTTP Request node, variables and
+ * Chapter 2 — Requests and data. The HTTP request node, variables and
  * extractors, placeholders, environments and the secret store.
  */
 export const requestsAndDataChapter: TutorialChapter = {
@@ -46,7 +46,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         "curl",
       ],
       durationMinutes: 9,
-      prerequisites: ["A workflow with an HTTP Request node on the canvas."],
+      prerequisites: ["A workflow with an HTTP request node on the canvas."],
       steps: [
         {
           title: "Choose the method and URL",
@@ -63,7 +63,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Add path variables",
           instruction:
-            "In the node's expanded inline body, use the Path Variables field with the hint Use :varName in URL. Set the URL to /users/:id and the row to id=42.",
+            "In the node's expanded inline body, use the Path variables field with the hint Use :varName in URL. Set the URL to /users/:id and the row to id=42.",
           detail:
             "Path variables substitute named segments in the URL path rather than appending a query string.",
         },
@@ -77,7 +77,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Configure authorization",
           instruction:
-            "Open the Auth tab and pick an auth type: None, Bearer Token, Basic Auth or API Key. For API Key, set the key name, its value, and where it is added.",
+            "Open the Auth tab and pick an auth type: “None”, “Bearer token”, “Basic auth” or “API key”. For “API key”, set the key name, its value, and where it is added.",
           detail:
             "These credentials are stored with the workflow, so use a {{secrets.NAME}} reference for anything sensitive.",
         },
@@ -167,7 +167,7 @@ export const requestsAndDataChapter: TutorialChapter = {
       ],
       durationMinutes: 7,
       prerequisites: [
-        "The HTTP Request lesson, or familiarity with configuring a request.",
+        "The HTTP request lesson, or familiarity with configuring a request.",
       ],
       steps: [
         {
@@ -219,7 +219,7 @@ export const requestsAndDataChapter: TutorialChapter = {
       example: {
         caption: "Login, extract, reuse",
         language: "text",
-        code: "HTTP Request: POST /login  ->  200 { \"access_token\": \"abc123\" }\nExtractor:\n  name = token\n  path = response.body.access_token\nLater node:\n  Authorization: Bearer {{variables.token}}",
+        code: "HTTP request: POST /login  ->  200 { \"access_token\": \"abc123\" }\nExtractor:\n  name = token\n  path = response.body.access_token\nLater node:\n  Authorization: Bearer {{variables.token}}",
       },
       expectedResult:
         "The Variables panel shows the extracted value after the run, and the downstream request sends it in place of the placeholder.",
@@ -405,7 +405,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Set a default environment",
           instruction:
-            "Pick an environment in the header's Default environment selector so it is preselected for new workflows.",
+            "Pick an environment from the canvas toolbar's environment selector. That choice is remembered as this machine's default, so it is preselected for new workflows.",
           detail:
             "The default is a per-machine convenience preference remembered locally. It is not the same thing as the environment a run uses, which is always the one chosen on the canvas.",
         },
@@ -520,7 +520,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Check resolution confidence",
           instruction:
-            "After a run, open the HTTP node's response panel and read the Secrets row, or the run timeline's Resolved secrets summary. Each badge reads NAME · environment, NAME · workspace, or NAME · missing.",
+            "After a run, open the HTTP node's response panel and read the Secrets row, or the run view's Resolved secrets summary. Each badge reads NAME · environment, NAME · workspace, or NAME · missing.",
           detail:
             "A green environment or workspace badge means it resolved; a red missing badge means no scope declared the key, so the placeholder was not substituted.",
         },

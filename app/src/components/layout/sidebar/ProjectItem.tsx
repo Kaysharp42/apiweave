@@ -1,50 +1,32 @@
-import {
-  Menu,
-  MenuButton,
-  MenuItem,
-  MenuItems,
-} from "@headlessui/react";
-import {
-  ChevronDown,
-  ChevronRight,
-  FolderKanban,
-  Plus,
-  FilePlus,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, FolderKanban } from "lucide-react";
 import { Badge } from "../../atoms/Badge";
-import { IconButton } from "../../atoms/IconButton";
 import { AgentLaunchButton } from "../../organisms/AgentLaunchButton";
 import { SidebarContextMenu } from "./SidebarContextMenu";
 import { SidebarExportAction } from "./SidebarExportAction";
 import { SidebarRowActions } from "./SidebarRowActions";
-import { WorkflowItem } from "./WorkflowItem";
+import { ProjectWorkflowList } from "./ProjectWorkflowList";
 import { useContextMenu } from "../../../hooks/useContextMenu";
 import { contextMenuKeyPoint, projectRowMenuItems } from "./rowContextMenus";
-import { rowSurface } from "./rowStyles";
+import {
+  ROW_BUTTON_FOCUS,
+  ROW_FOCUS_RING,
+  rowIconColor,
+  rowSurface,
+} from "./rowStyles";
 import { getSidebarItemLabel } from "../../../utils/sidebarItemLabel";
 import type { ProjectItemProps } from "../../../types";
-import type { Project } from "../../../types/Project";
 
 export function ProjectItem({
   project,
   isExpanded,
   workflows,
-  projects,
-  environments,
-  selectedWorkflowId,
   onToggle,
-  onWorkflowClick,
   onExportProject,
   onDeleteProject,
   onRenameProject,
   onMoveProjectToWorkspace,
-  onExportWorkflow,
-  onDeleteWorkflow,
-  onRenameWorkflow,
-  onMoveWorkflowToProject,
-  onMoveWorkflowToWorkspace,
   onAddWorkflowToProject,
-  onAssignWorkflowToProject,
+  ...listProps
 }: ProjectItemProps) {
   const contextMenu = useContextMenu();
   const projectId = project.collectionId;
@@ -71,29 +53,35 @@ export function ProjectItem({
       <div
         onContextMenu={contextMenu.openAt}
         className={[
-          "group relative flex items-center gap-2 rounded-sm border px-2.5 py-2 transition-colors duration-150 motion-reduce:transition-none",
+          "group relative flex items-center gap-2 rounded-(--aw-radius-md) border px-2.5 py-2 transition-colors duration-150 motion-reduce:transition-none",
           rowSurface(false, contextMenu.isOpen),
+          ROW_FOCUS_RING,
         ].join(" ")}
       >
         <button
           type="button"
           className={[
             "flex min-w-0 flex-1 items-center gap-2 text-left",
-            "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2",
-            "cursor-pointer rounded-sm",
+            "cursor-pointer rounded-(--aw-radius-md)",
+            ROW_BUTTON_FOCUS,
           ].join(" ")}
           onClick={() => onToggle(projectId)}
           onKeyDown={handleRowKeyDown}
           aria-expanded={isExpanded}
         >
           {isExpanded ? (
-            <ChevronDown className="w-3.5 h-3.5 text-text-muted dark:text-text-muted-dark shrink-0" />
+            <ChevronDown className="w-3.5 h-3.5 text-text-muted shrink-0" />
           ) : (
-            <ChevronRight className="w-3.5 h-3.5 text-text-muted dark:text-text-muted-dark shrink-0" />
+            <ChevronRight className="w-3.5 h-3.5 text-text-muted shrink-0" />
           )}
-          <FolderKanban className="w-4 h-4 shrink-0 text-primary dark:text-primary-light" />
+          <FolderKanban
+            className={[
+              "w-4 h-4 shrink-0",
+              rowIconColor(false),
+            ].join(" ")}
+          />
           <span
-            className="font-medium text-text-primary dark:text-text-primary-dark truncate"
+            className="font-medium text-text-primary truncate"
             title={projectLabel}
           >
             {projectLabel}
@@ -105,7 +93,7 @@ export function ProjectItem({
 
         {/* Overlaid rather than inline so the project name gets the full row
             width; the gradient keeps long names legible underneath. */}
-        <SidebarRowActions>
+        <SidebarRowActions menuOpen={contextMenu.isOpen}>
           {/*
             Where the Agents section says agents are launched from. It renders
             nothing outside the desktop app, and `collectionId` rather than the
@@ -151,96 +139,13 @@ export function ProjectItem({
       )}
 
       {isExpanded && (
-        <ul className="relative ml-3 mt-0.5 space-y-1 overflow-x-hidden pl-3 before:absolute before:bottom-0 before:left-0 before:top-0 before:w-px before:bg-border dark:before:bg-border-dark">
-          {projectWorkflows.map((workflow) => (
-            <WorkflowItem
-              key={workflow.workflowId}
-              workflow={workflow}
-              isActive={selectedWorkflowId === workflow.workflowId}
-              hideProject
-              collections={
-                projects.map((p) => ({
-                  collectionId: p.collectionId,
-                  name: p.name,
-                })) as Project[]
-              }
-              environments={environments}
-              onWorkflowClick={onWorkflowClick}
-              onExportWorkflow={onExportWorkflow}
-              onDeleteWorkflow={onDeleteWorkflow}
-              onRenameWorkflow={onRenameWorkflow}
-              onMoveWorkflowToProject={onMoveWorkflowToProject}
-              onMoveWorkflowToWorkspace={onMoveWorkflowToWorkspace}
-            />
-          ))}
-
-          {/* One row whether or not the project has workflows: an empty-project
-              message above a separate Add row said the same thing twice. */}
-          <li className="flex min-w-0 items-center gap-1 py-1">
-            {projectWorkflows.length === 0 && (
-              <>
-                <span className="min-w-0 truncate text-xs text-text-secondary dark:text-text-secondary-dark">
-                  No workflows yet
-                </span>
-                <span
-                  aria-hidden="true"
-                  className="shrink-0 text-xs text-text-secondary dark:text-text-secondary-dark"
-                >
-                  ·
-                </span>
-              </>
-            )}
-
-            {projectWorkflows.length > 0 && (
-              <IconButton
-                variant="ghost"
-                size="xs"
-                tooltip="Create a new workflow in this project"
-                onClick={() => onAddWorkflowToProject(projectId)}
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </IconButton>
-            )}
-
-            <button
-              type="button"
-              className="shrink-0 cursor-pointer whitespace-nowrap rounded-sm text-xs text-text-secondary transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2 dark:text-text-secondary-dark dark:hover:text-primary-light"
-              onClick={() => onAddWorkflowToProject(projectId)}
-            >
-              Add workflow
-            </button>
-
-            {unassignedWorkflows.length > 0 && (
-              <Menu as="div" className="relative ml-auto">
-                <MenuButton className="flex shrink-0 cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-sm text-xs text-text-secondary transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-2 dark:text-text-secondary-dark dark:hover:text-primary-light">
-                  <FilePlus className="w-3 h-3" />
-                  Assign
-                  <ChevronDown className="w-2.5 h-2.5" />
-                </MenuButton>
-
-                <MenuItems
-                  anchor={{ to: "bottom end", gap: 4, padding: 8 }}
-                  className="z-50 w-56 overflow-y-auto rounded-sm border border-border bg-surface-raised py-1 shadow-overlay [--anchor-max-height:10rem] focus:outline-hidden dark:border-border-dark dark:bg-surface-dark-raised"
-                >
-                  {unassignedWorkflows.map((wf) => (
-                    <MenuItem key={wf.workflowId}>
-                      <button
-                        type="button"
-                        className="flex w-full cursor-pointer items-center gap-2 px-2 py-1.5 text-left text-xs text-text-primary transition-colors data-focus:bg-surface-overlay dark:text-text-primary-dark dark:data-focus:bg-surface-dark-overlay"
-                        onClick={() =>
-                          onAssignWorkflowToProject(projectId, wf.workflowId)
-                        }
-                      >
-                        <FilePlus className="w-3 h-3 shrink-0 text-text-muted dark:text-text-muted-dark" />
-                        <span className="truncate">{wf.name}</span>
-                      </button>
-                    </MenuItem>
-                  ))}
-                </MenuItems>
-              </Menu>
-            )}
-          </li>
-        </ul>
+        <ProjectWorkflowList
+          projectId={projectId}
+          workflows={projectWorkflows}
+          unassignedWorkflows={unassignedWorkflows}
+          onAddWorkflowToProject={onAddWorkflowToProject}
+          {...listProps}
+        />
       )}
     </li>
   );

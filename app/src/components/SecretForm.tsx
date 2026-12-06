@@ -3,7 +3,6 @@ import { KeyRound } from "lucide-react";
 import { Button } from "./atoms/Button";
 import { Input } from "./atoms/Input";
 import { FormField } from "./molecules/FormField";
-import { Spinner } from "./atoms/Spinner";
 import { encryptSecretValue } from "../utils/encryptSecretValue";
 import {
   fetchScopedPublicKey,
@@ -164,7 +163,7 @@ export function SecretForm({
 
       {error && (
         <div
-          className="text-sm text-status-error flex items-center gap-1.5"
+          className="text-body text-status-error flex items-center gap-1.5"
           role="alert"
         >
           <KeyRound className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -176,12 +175,10 @@ export function SecretForm({
         <Button
           type="submit"
           variant="primary"
-          intent="success"
           size="sm"
           loading={submitting}
           disabled={submitting}
         >
-          {submitting ? <Spinner size="sm" /> : null}
           {isUpdate ? "Update secret" : "Add secret"}
         </Button>
       </div>
