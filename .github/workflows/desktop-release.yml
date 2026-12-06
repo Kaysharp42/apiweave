@@ -345,6 +345,18 @@ jobs:
       - name: Build the CLI package
         working-directory: app
         run: npm run build:cli:package
+      # A tarball that installs is not the same as one that starts: the bundle
+      # leaves the packages in app/scripts/cli-runtime-dependencies.cjs as
+      # plain requires, and a missing one exits before --help. Install the
+      # real package in a clean prefix and run it, so the release fails here
+      # instead of shipping a CLI that cannot start.
+      - name: Smoke-test the packaged CLI
+        working-directory: app
+        shell: bash
+        run: |
+          prefix="$RUNNER_TEMP/apiweave-cli-prefix"
+          npm install -g --prefix "$prefix" dist/apiweave-cli-*.tgz
+          "$prefix/bin/apiweave" run --help
       # A stable name so a workflow can install the newest CLI from the
       # /releases/latest/download permalink without knowing the tag.
       - name: Add the latest alias
