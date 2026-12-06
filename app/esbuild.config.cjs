@@ -132,7 +132,16 @@ const buildDesktop = () => Promise.all([
   }),
 ]).then(() => copyMigrations()).then(copyIcon)
 
-const cli = { ...common, external: Object.keys(dependencies), plugins: [noElectron], logLevel: "warning" }
+// The CLI leaves only the packages it cannot bundle (see the file's reasons)
+// as plain requires; every other dependency is bundled into the one file. That
+// same list is what build-cli-package.mjs publishes, so an installed tarball
+// carries exactly the modules the bundle still reaches for.
+const cli = {
+  ...common,
+  external: require("./scripts/cli-runtime-dependencies.cjs"),
+  plugins: [noElectron],
+  logLevel: "warning",
+}
 const buildCli = () =>
   Promise.all([
     esbuild.build({
