@@ -458,6 +458,34 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
     await client.close()
   })
 
+  it("keeps the stored position when an existing node is upserted whole without one", async () => {
+    // A complete node (type and valid config) once parsed as a new node, whose
+    // default position {0,0} then overwrote the stored one on merge.
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme", isPersonal: false })
+    const created = await dispatchOk<{ workflowId: string; rev: number }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "whole-node",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 5, y: 6 } },
+        { nodeId: "a", type: "http-request", position: { x: 50, y: 60 }, config: { method: "GET", url: "https://example.test" } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "a" }],
+    })
+    await dispatchOk("workflows", "patch", {
+      workspaceId: workspace.workspaceId,
+      workflowId: created.workflowId,
+      expectedRevision: created.rev,
+      upsertNodes: [{ nodeId: "a", type: "http-request", label: "renamed", config: { method: "POST", url: "https://example.test" } }],
+    })
+    const persisted = await dispatchOk<{ nodes: Array<{ nodeId: string; label?: string; position: { x: number; y: number }; config?: { method?: string } }> }>(
+      "workflows",
+      "get",
+      { workspaceId: workspace.workspaceId, workflowId: created.workflowId },
+    )
+    const node = persisted.nodes.find((candidate) => candidate.nodeId === "a")
+    expect(node).toMatchObject({ label: "renamed", position: { x: 50, y: 60 }, config: { method: "POST" } })
+  })
+
   it("honours explicit layout:false on topology edits and never bakes redacted reads into writes", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme", isPersonal: false })
     const created = await dispatchOk<{ workflowId: string; rev: number }>("workflows", "create", {
