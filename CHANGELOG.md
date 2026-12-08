@@ -9,6 +9,26 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- **Agents' workflow reads are smaller.** `workflows_search` cuts a description
+  longer than 160 characters and marks the row `descriptionTruncated: true`;
+  `workflows_get` still returns it whole. The outline and nodes views of
+  `workflows_get` leave out an edge's `sourceHandle`, `targetHandle` or `label`
+  when it is not set, and the nodes view leaves out canvas positions. On real
+  workspaces a search page is about 40% smaller, an outline 14–18% and a nodes
+  read 12–15%. The `full` view is unchanged.
+
+### Fixed
+
+- **Patching a whole node no longer moves it to the canvas origin.** When
+  `workflows.patch` was sent a complete node (type and valid config) for an
+  existing id without a `position`, the node's default position `{x: 0, y: 0}`
+  replaced the stored one, despite the field promising that an omitted
+  position stays as stored. Upserts are now always merged into the stored node.
+
 ## [1.4.2] — 2026-12-06
 
 ### Fixed

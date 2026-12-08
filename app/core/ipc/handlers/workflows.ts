@@ -58,9 +58,14 @@ const partialNodePatch = z
   })
   .strict()
 
+// Upserts are parsed as patches only, never as whole nodes: `WorkflowNodeSchema`
+// fills defaults (`position` {0,0} among them), and a complete node sent for an
+// existing id would then overwrite the stored values the merge is meant to
+// keep. The service validates every new and merged node against the real
+// schema, under the caller's `upsertNodes` index.
 const patchNodes = z.preprocess(
   (value) => (Array.isArray(value) ? value.map((node) => canonicalizeNodeConfig(node)) : value),
-  z.array(z.union([WorkflowNodeSchema, partialNodePatch])),
+  z.array(partialNodePatch),
 )
 
 /** Fields a client may set on create/update — server-managed columns (id/rev/timestamps) excluded. */

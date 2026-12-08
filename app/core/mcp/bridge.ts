@@ -6,7 +6,6 @@ import {
   WorkflowDebugContextSchema,
   WorkflowDiagnosisSchema,
   WorkflowNodeTypeSchema,
-  WorkflowNodesViewSchema,
   WorkflowOutlineViewSchema,
   WorkflowSchema,
 } from "@shared/zod-schemas"
@@ -22,6 +21,7 @@ import {
   projectRunHistoryPage,
   projectWorkflowSearchPage,
 } from "./projections/list-rows"
+import { McpWorkflowNodesViewSchema, projectWorkflowGet } from "./projections/workflow-read"
 import { projectMcpError } from "./error-projection"
 import {
   compactWorkflowDiagnosis,
@@ -102,13 +102,14 @@ const ALWAYS_LOAD_META = { "anthropic/alwaysLoad": true } as const
  */
 const ADVERTISED_OUTPUT: ReadonlyMap<string, z.ZodTypeAny> = new Map<string, z.ZodTypeAny>([
   // `full` is the whole stored graph — everything but node internals stays
-  // typed. `outline` and `nodes` keep their exact schemas, so the partial-read
+  // typed. `outline` keeps its exact schema and `nodes` everything but its
+  // position-less nodes (see projections/workflow-read), so the partial-read
   // markers (`view`, `partial: true`) stay advertised and enforced.
   [
     "workflows_get",
     z.union([
       WorkflowOutlineViewSchema,
-      WorkflowNodesViewSchema,
+      McpWorkflowNodesViewSchema,
       WorkflowSchema.extend({ nodes: z.array(AdvertisedNodeSchema) }),
     ]),
   ],
@@ -319,6 +320,8 @@ function projectResult(spec: McpToolSpec, data: unknown, payload: Record<string,
       return projectRunToolResult(data, runToolReadOptions(spec, payload))
     case "workflowSearch":
       return projectWorkflowSearchPage(data)
+    case "workflowGet":
+      return projectWorkflowGet(data)
     case "runHistory":
       return projectRunHistoryPage(data)
     default:

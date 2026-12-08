@@ -501,6 +501,97 @@ describe("Phase 2 — outline and nodes views bound targeted edits", () => {
   })
 })
 
+describe("MCP read projections drop weight an agent never uses", () => {
+  async function callJson<T>(name: string, args: Record<string, unknown>): Promise<T> {
+    const client = await connectClient()
+    const result = await client.callTool({ name, arguments: args })
+    await client.close()
+    return JSON.parse(textOf(result as { content: Array<{ type: string; text?: string }> })) as T
+  }
+
+  async function seedBranch(): Promise<{ workspaceId: string; workflowId: string }> {
+    const workspaceId = await seedWorkspace()
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId,
+      name: "branch",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "call", type: "http-request", position: { x: 100, y: 0 }, config: { method: "GET", url: "https://example.test" } },
+        { nodeId: "check", type: "assertion", position: { x: 200, y: 0 }, config: { assertions: [] } },
+        { nodeId: "end", type: "end", position: { x: 300, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "call", sourceHandle: null, targetHandle: null },
+        { edgeId: "e2", source: "call", target: "check" },
+        { edgeId: "e3", source: "check", target: "end", sourceHandle: "pass", targetHandle: null },
+      ],
+    })
+    return { workspaceId, workflowId: workflow.workflowId }
+  }
+
+  it("outline edges carry only the handles that are set", async () => {
+    const { workspaceId, workflowId } = await seedBranch()
+    const outline = await callJson<{ edges: unknown[] }>("workflows_get", { workspaceId, workflowId })
+    expect(outline.edges).toEqual([
+      { edgeId: "e1", source: "start", target: "call" },
+      { edgeId: "e2", source: "call", target: "check" },
+      { edgeId: "e3", source: "check", target: "end", sourceHandle: "pass" },
+    ])
+  })
+
+  it("nodes view drops positions and empty edge fields, and a patch still keeps the stored position", async () => {
+    const { workspaceId, workflowId } = await seedBranch()
+    const view = await callJson<{ rev: number; nodes: Array<Record<string, unknown>>; edges: unknown[] }>("workflows_get", {
+      workspaceId,
+      workflowId,
+      view: "nodes",
+      nodeIds: ["check"],
+    })
+    expect(view.nodes).toHaveLength(1)
+    expect(view.nodes[0]).not.toHaveProperty("position")
+    expect(view.nodes[0]).toMatchObject({ nodeId: "check", type: "assertion", config: { assertions: [] } })
+    expect(view.edges).toEqual([
+      { edgeId: "e2", source: "call", target: "check" },
+      { edgeId: "e3", source: "check", target: "end", sourceHandle: "pass" },
+    ])
+
+    // An agent that edits the node as read, without a position, must not move it.
+    await callJson("workflows_patch", {
+      workspaceId,
+      workflowId,
+      expectedRevision: view.rev,
+      upsertNodes: [{ ...view.nodes[0], label: "Check" }],
+    })
+    const full = await dispatchOk<{ nodes: Array<{ nodeId: string; position: unknown }> }>("workflows", "get", { workspaceId, workflowId })
+    expect(full.nodes.find((node) => node.nodeId === "check")?.position).toEqual({ x: 200, y: 0 })
+  })
+
+  it("full view over MCP keeps the stored graph", async () => {
+    const { workspaceId, workflowId } = await seedBranch()
+    const full = await callJson<{ nodes: Array<Record<string, unknown>> }>("workflows_get", { workspaceId, workflowId, view: "full" })
+    expect(full.nodes[1]).toHaveProperty("position", { x: 100, y: 0 })
+  })
+
+  it("search cuts long descriptions and says so; short ones pass whole", async () => {
+    const workspaceId = await seedWorkspace()
+    const long = "Covers the whole invoice lifecycle. ".repeat(20).trim()
+    const longWorkflow = await dispatchOk<{ workflowId: string }>("workflows", "create", { workspaceId, name: "long", description: long })
+    await dispatchOk("workflows", "create", { workspaceId, name: "short", description: "Short one." })
+
+    const page = await callJson<SearchPage>("workflows_search", { workspaceId })
+    const byName = new Map(page.items.map((item) => [item["name"], item]))
+    const cut = byName.get("long")!
+    expect((cut["description"] as string).length).toBeLessThanOrEqual(161)
+    expect(long.startsWith((cut["description"] as string).slice(0, -1))).toBe(true)
+    expect(cut["descriptionTruncated"]).toBe(true)
+    expect(byName.get("short")).toMatchObject({ description: "Short one." })
+    expect(byName.get("short")).not.toHaveProperty("descriptionTruncated")
+
+    const outline = await callJson<{ description: string }>("workflows_get", { workspaceId, workflowId: longWorkflow.workflowId })
+    expect(outline.description).toBe(long)
+  })
+})
+
 describe("Phase 2 — node search over safe fields only", () => {
   async function seedOrders(): Promise<{ workspaceId: string; workflowId: string }> {
     const workspaceId = await seedWorkspace()
