@@ -336,13 +336,14 @@ describe("Phase 6 — advertised output schemas publish the node union once", ()
     return result?.anyOf ?? [result as Branch]
   }
 
-  it("keeps outline and nodes views typed and leaves the full graph's nodes opaque", async () => {
+  it("keeps outline node summaries typed and leaves the nodes and full views' nodes opaque", async () => {
     const [outline, nodesView, full] = await outputBranches("workflows_get")
 
     // outline: identity/structure branch, node summaries stay typed.
     expect(outline?.properties?.nodes?.items).toMatchObject({ properties: { nodeId: { type: "string" } } })
-    // nodes: the targeted-edit read keeps the authoritative per-type union.
-    expect(nodesView?.properties?.nodes?.items).toHaveProperty("oneOf")
+    // nodes: stored nodes without their canvas position, so not the stored
+    // union; per-type configs come from workflows_nodeSchema.
+    expect(nodesView?.properties?.nodes?.items).toEqual(OPAQUE_NODE)
     // full: whole-graph read, node internals not restated.
     expect(full?.properties?.nodes?.items).toEqual(OPAQUE_NODE)
   })

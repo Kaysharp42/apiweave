@@ -11,8 +11,21 @@ import type { JsonValue } from "@shared/types/JsonValue"
  * means unassigned).
  */
 
+/**
+ * Longest description a search row carries. Descriptions are prose a user can
+ * make as long as they like, and on a page of twenty rows they were most of
+ * the bytes; the opening is enough to pick a workflow, and `workflows_get`'s
+ * outline carries the whole text.
+ */
+export const SEARCH_DESCRIPTION_MAX_CHARS = 160
+
 /** Search rows drop `workspaceId`: the caller supplied it, so it repeats on every row. */
-const McpWorkflowSearchRowSchema = WorkflowSummarySchema.omit({ workspaceId: true })
+const McpWorkflowSearchRowSchema = WorkflowSummarySchema.omit({ workspaceId: true }).extend({
+  descriptionTruncated: z
+    .literal(true)
+    .optional()
+    .describe("Present when `description` was cut; workflows_get (outline) returns it whole."),
+})
 
 export const McpWorkflowSearchPageSchema = WorkflowSearchPageSchema.extend({
   items: z.array(McpWorkflowSearchRowSchema),
@@ -40,7 +53,10 @@ export const McpRunHistoryPageSchema = RunHistoryPageSchema.extend({
 export function projectWorkflowSearchPage(value: unknown): JsonValue {
   const page = WorkflowSearchPageSchema.parse(value)
   return {
-    items: page.items.map((row) => Object.fromEntries(Object.entries(row).filter(([key]) => key !== "workspaceId"))),
+    items: page.items.map(({ workspaceId: _workspaceId, description, ...row }) => {
+      if (description === null || description.length <= SEARCH_DESCRIPTION_MAX_CHARS) return { ...row, description }
+      return { ...row, description: `${description.slice(0, SEARCH_DESCRIPTION_MAX_CHARS).trimEnd()}…`, descriptionTruncated: true }
+    }),
     nextCursor: page.nextCursor,
   } as JsonValue
 }
