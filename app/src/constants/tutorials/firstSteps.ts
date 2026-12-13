@@ -81,7 +81,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Click Run in the canvas toolbar (or press Ctrl+R). An environment is optional here: this URL is hardcoded, so the run does not need one. If you already have an environment selected it is used for variable and secret resolution, but nothing in this workflow references either.",
           detail:
-            "Run always executes the full graph from the Start node; there is no resume-from-failure in this release.",
+            "Run always executes the full graph from the Start node. After a failed step, Rerun failed branches in the Run options menu beside Run runs only the steps that failed and what follows them.",
         },
         {
           title: "Inspect the result",

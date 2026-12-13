@@ -12,7 +12,7 @@
 A data-driven run is a series of ordinary runs, one per data row, run one after another. Each run is called an **iteration**. Every iteration:
 
 - reads its row's values as `{{data.<column>}}` placeholders, anywhere a placeholder works;
-- is a normal run with its own entry in the **Runs** tab, timeline and report, labelled **Iteration 3/10**;
+- is a normal run with its own entry in the [**Runs** tab](runs.md#the-run-list), timeline and report, labelled **Iteration 3/10**;
 - runs against the same environment, and starts from the workflow's own variables. Variables extracted in one iteration do not carry into the next.
 
 The data is supplied when the run starts. It is never saved with the workflow, and the row values are never stored in run history; an entry in the **Runs** tab records only which iteration it was.
@@ -59,7 +59,7 @@ A column the row does not have stays as literal `{{data.name}}` text and is list
 3. The canvas narrates each iteration in turn; the toolbar shows **Iteration 3/10** while one runs.
 4. When the last iteration ends, a notice says how many passed: `Data run finished: 9 of 10 iterations passed`.
 
-A failed iteration does not stop the next one. **Cancel** stops the iteration that is running and the ones after it. Each iteration appears in the **Runs** tab with its place, and exports its own JUnit or HTML report. Run history retention counts the whole data-driven run as one run, so a large data file pushes no more earlier runs out of the **Runs** tab than a single run would.
+A failed iteration does not stop the next one. **Cancel** stops the iteration that is running and the ones after it. Each iteration appears in the [**Runs** tab](runs.md) with its place, and exports its own JUnit or HTML report from that row's `⋯` menu. Run history retention counts the whole data-driven run as one run, so a large data file pushes no more earlier runs out of the **Runs** tab than a single run would.
 
 ## Run with data in CI
 
@@ -94,7 +94,7 @@ Masking applies only to declared secrets. Data values are sent as they are and c
 ## Related
 
 - [Load Runs](load-runs.md): the same iterations run in parallel, with latency percentiles.
-
+- [Runs and Run History](runs.md): the **Runs** tab, reruns and run reports.
 - [Placeholders](../reference/placeholders.md): every namespace and the substitution order.
 - [Run APIWeave Tests in CI](../guides/ci.md): `apiweave run` and its reports.
 - [Visualization and Debugging](visualization-and-debugging.md#5-run-reports-junit-and-html): what the reports contain.

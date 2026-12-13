@@ -20,6 +20,7 @@ These guides cover the canvas itself, the data that flows between steps on a run
 - [Browser Steps](browser-steps.md): drive a web page in a real Chrome or Edge as part of a workflow — recording, fixing one step, the thirteen actions, locators, secrets, the one-browser-per-run rule and the evidence every step leaves.
 - [Variables and Extractors](variables-and-extractors.md): pass data between steps with the four placeholder namespaces, pull values from responses with extractors written as dot paths, RFC 9535 JSONPath or XPath, and manage workflow-level variables.
 - [Scripting](scripting.md): pre-request and post-response JavaScript on an HTTP request node, run in a sandbox, to sign requests, transform values into variables and write custom tests.
+- [Runs and Run History](runs.md): run and cancel a workflow, read the **Runs** tab and its run view, rerun only the steps that failed, export a run as a JUnit or HTML report, and manage the run history kept on this machine.
 - [Load Runs](load-runs.md): run a workflow many times in parallel and report per-step latency percentiles, throughput and threshold gates, in the app or with `apiweave run --concurrency`.
 - [Data-Driven Runs](data-driven-runs.md): run a workflow once per row of a CSV or JSON file, in the app or with `apiweave run --iteration-data`, reading each row as `{{data.<column>}}`.
 - [Node Presets](node-presets.md): save a node's configuration under a name and drag it into any workflow in the workspace. Covers saving, renaming, deleting, and what a preset does and does not carry.
