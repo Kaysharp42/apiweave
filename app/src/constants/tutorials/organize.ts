@@ -15,9 +15,9 @@ export const organizeChapter: TutorialChapter = {
       chapterId: "organize",
       title: "Save and reuse node presets",
       summary:
-        "Save a node's configuration to a workspace library, drag it onto any canvas, and manage the library.",
+        "Save a node's configuration to a workspace library, add it to any canvas, and manage the library.",
       outcome:
-        "A standard auth header block or assertion set is one drag away in every workflow in the workspace.",
+        "A standard auth header block or assertion set is one click or drag away in every workflow in the workspace.",
       keywords: [
         "preset",
         "node preset",
@@ -39,19 +39,19 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Know which node types can be presets",
           instruction:
-            "HTTP request, SSE stream, Assertion, Delay, Merge and Call workflow nodes can become presets. Start and End cannot, because they carry no configuration.",
+            "HTTP request, SSE stream, WebSocket, gRPC call, Browser step, Assertion, Delay, Merge and Call workflow nodes can become presets. Start, End, Note and Frame cannot: Start and End carry no configuration, and Note and Frame are canvas-only.",
         },
         {
-          title: "Drag a preset onto a canvas",
+          title: "Add a preset to a canvas",
           instruction:
-            "Open the Add nodes panel and expand Saved presets. Drag a preset onto the canvas; it creates a normal node carrying the preset's configuration and name.",
+            "Open the Add nodes panel and expand Saved presets. Drag a preset onto the canvas or click its row; either way it creates a normal node carrying the preset's configuration and name.",
           detail:
             "Presets are ordered by name and labelled with their node type; HTTP presets also show a method badge.",
         },
         {
-          title: "Edit a dropped node freely",
+          title: "Edit an added node freely",
           instruction:
-            "Treat the dropped node as independent. Editing it does not change the preset, and editing the preset does not change nodes already dropped.",
+            "Treat the added node as independent. Editing it does not change the preset, and editing the preset does not change nodes already added.",
         },
         {
           title: "Rename or delete a preset",
@@ -66,20 +66,20 @@ export const organizeChapter: TutorialChapter = {
             "The config is canonicalised on write and validated against the node type it claims, so a preset can never hold a config its node type cannot load.",
         },
         {
-          title: "Understand the local-only boundary",
+          title: "Know where a preset lives",
           instruction:
-            "Remember that presets are stored in this machine's database and are never uploaded anywhere, so a preset never appears on another machine.",
+            "A preset is stored in the workspace's database, and when the workspace is tracked in git it is also written to the repository as a preset file, so it travels with the workspace to every machine that syncs it. A workspace that is not tracked keeps its presets on this machine only.",
           detail:
-            "{{secrets.NAME}} references in a preset stay references and resolve against each workflow's environment; a literal token typed into a header is stored literally, in the same database as the workflow.",
+            "{{secrets.NAME}} references in a preset stay references and resolve against each workflow's environment; a literal token typed into a header is stored literally in the database but withheld as <SECRET> in the repository copy.",
         },
       ],
       example: {
         caption: "The three ways to reuse, and how long each lasts",
         language: "text",
-        code: "Preset                SQLite, with your workflows   survives restart   whole workspace\nSwagger-imported group  React state in the window     session only       current window\nCopy/paste a node       sessionStorage                session only       current session",
+        code: "Preset                  SQLite, plus the workspace's git repository when tracked   survives restart   whole workspace, every machine that syncs it\nSwagger-imported group  React state in the window                                  session only       current window\nCopy/paste a node       sessionStorage                                             session only       current session",
       },
       expectedResult:
-        "The preset appears immediately under Saved presets in the Add nodes panel and drags into any workflow in the workspace.",
+        "The preset appears immediately under Saved presets in the Add nodes panel and can be dragged or clicked into any workflow in the workspace.",
       troubleshooting: [
         {
           title: "The Saved presets section is missing",
@@ -92,14 +92,14 @@ export const organizeChapter: TutorialChapter = {
             "The node is a Start or End node, which cannot be presets.",
         },
         {
-          title: "A dropped preset fails on an unresolved secret",
+          title: "An added preset fails on an unresolved secret",
           instruction:
             "The preset kept the {{secrets.NAME}} reference but the newly selected environment does not declare that key. Add it on the right scope.",
         },
         {
-          title: "A preset is missing after switching machines",
+          title: "A preset is missing on another machine",
           instruction:
-            "That is expected: presets do not sync. Put the configuration in a workflow or export a project instead.",
+            "The workspace there is not synced through git, or the preset has not been committed and pushed yet. Presets are written into the workspace repository, so sync the workspace on both machines.",
         },
       ],
       relatedLessonIds: ["http-requests", "call-workflow", "projects"],
