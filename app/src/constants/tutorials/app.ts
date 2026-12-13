@@ -389,5 +389,126 @@ export const appChapter: TutorialChapter = {
       relatedLessonIds: ["settings", "updates", "appearance"],
       destination: { label: "Open Background", path: "background" },
     },
+    {
+      id: "network",
+      chapterId: "app",
+      title: "Network: proxy, CAs and client certificates",
+      summary:
+        "Settings → Network: the proxy and its bypass list, trusting the operating system's certificates, adding a private CA, presenting a client certificate for mutual TLS, where the credentials are stored, and what the settings do not cover.",
+      outcome:
+        "You can send a run through a corporate proxy, trust an internal certificate authority, present a client certificate to one host, and say which surfaces use each setting.",
+      keywords: [
+        "network",
+        "proxy",
+        "no_proxy",
+        "bypass",
+        "certificate",
+        "ca",
+        "client certificate",
+        "mtls",
+        "mutual tls",
+        "pem",
+        "pfx",
+        "corporate",
+        "tls",
+      ],
+      durationMinutes: 7,
+      prerequisites: [
+        "The desktop app, where Settings → Network lives.",
+        "A proxy address, or a CA certificate file, or both.",
+      ],
+      steps: [
+        {
+          title: "Open the network settings",
+          instruction:
+            "Open Settings from the sidebar, then Network under the App group. The page has three cards, Proxy, Certificate authorities and Client certificates, with Save at the bottom.",
+          detail:
+            "The settings are machine-wide: every workspace and every run uses them. In the browser build, the page says the settings are only available in the desktop app.",
+        },
+        {
+          title: "Set the proxy",
+          instruction:
+            "In Proxy, enter the Proxy URL, such as http://proxy.corp.example:3128. Leave it empty to connect directly, and list hosts that skip it in Bypass the proxy for, comma-separated in NO_PROXY syntax.",
+          detail:
+            "The default bypass is localhost,127.0.0.1,[::1], and .corp.example covers its subdomains. Put the credentials in Username and Password, never in the URL: a URL with credentials in it is refused.",
+        },
+        {
+          title: "Trust the certificates you need",
+          instruction:
+            "In Certificate authorities, leave Trust the operating system's certificates on to accept a CA already installed in the system store. For a private CA, click Add CA certificate (PEM)… and choose the file.",
+          detail:
+            "The file is read on Save and again at startup, and one file may hold several certificates. The trash button beside an entry removes it.",
+        },
+        {
+          title: "Present a client certificate",
+          instruction:
+            "In Client certificates, click Add client certificate and fill in Host, such as api.example.com, *.example.com or api.example.com:8443, then choose Certificate (PEM) and Key (PEM), or an Or PFX / PKCS#12 file instead.",
+          detail:
+            "Type a Passphrase for an encrypted key or PFX. The first entry whose host matches a request is used, and the match is made again on each redirect hop. Remove deletes the entry, and its passphrase with it on Save.",
+        },
+        {
+          title: "Save and read the check",
+          instruction:
+            "Click Save. The app reads every file, parses each certificate, matches each key to its certificate and tries each passphrase before storing anything; a problem is shown above Save and nothing changes.",
+          detail:
+            "On success the toast reads Network settings saved. The new settings apply to the next request; the proxy password and passphrases then show Saved — type to replace.",
+        },
+        {
+          title: "Know what the settings cover",
+          instruction:
+            "Expect the proxy and the TLS settings on HTTP request, SSE and WebSocket nodes, OAuth 2.0 token requests and OpenAPI imports from a URL. gRPC calls and discovery use the CAs and client certificates but are not proxied, and browser steps use the proxy only.",
+          detail:
+            "Each node can still turn verification off for itself: SSL verify on an HTTP request node's Settings tab, or Verify TLS certificates on an SSE, WebSocket or gRPC node. There is no app-wide insecure switch.",
+        },
+        {
+          title: "Know what is not shared",
+          instruction:
+            "Treat the proxy password and passphrases as write-only: they are encrypted in the app's database and never sent back to the window. None of the settings travel in a workflow, bundle or export.",
+          detail:
+            "Only the desktop app's Settings page can change them. An agent over MCP can run a workflow but cannot set a proxy or trust another server, because the network settings have no MCP route.",
+        },
+      ],
+      example: {
+        caption: "A corporate proxy and an internal CA",
+        language: "text",
+        code: "Proxy\n  Proxy URL              http://proxy.corp.example:3128\n  Bypass the proxy for   localhost,127.0.0.1,.corp.example\n  Username               ada\n  Password               (typed once; then Saved — type to replace)\n\nCertificate authorities\n  Trust the operating system's certificates   on\n  Add CA certificate (PEM)…                    corp-root.pem\n\nCLI equivalent\n  NO_PROXY=\"localhost,127.0.0.1,.corp.example\" \\\n  apiweave run orders.aweproject \\\n    --proxy http://proxy.corp.example:3128 \\\n    --ca-cert corp-root.pem",
+      },
+      expectedResult:
+        "Requests to the vendor API go through the proxy and accept its private CA, internal hosts skip the proxy, and a host that needs mutual TLS receives the client certificate you configured.",
+      troubleshooting: [
+        {
+          title: "The proxy answers 407 Proxy Authentication Required",
+          instruction:
+            "Put the user name and password in Username and Password rather than in Proxy URL, then Save. A password is only sent when a user name is set.",
+        },
+        {
+          title: "A request fails with UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+          instruction:
+            "Add the CA that signed the server's certificate with Add CA certificate (PEM)…, or rely on Trust the operating system's certificates if the CA is in the system store. Adding the server's own certificate does not help.",
+        },
+        {
+          title: "Save refuses a certificate",
+          instruction:
+            "The path no longer resolves, the key does not match the certificate, or the passphrase is wrong. Choose the files again or retype the passphrase; nothing is stored until every check passes.",
+        },
+        {
+          title: "A host goes through the proxy when it should not",
+          instruction:
+            "Check Bypass the proxy for. .example.com covers its subdomains, and the default list already sends localhost, 127.0.0.1 and [::1] directly.",
+        },
+        {
+          title: "An HTTP request trusts a private CA but a browser step does not",
+          instruction:
+            "Browser steps take the proxy but use the browser's own certificate store, so add the CA there, or use apiweave run --insecure in CI.",
+        },
+        {
+          title: "Settings → Network says it is only available in the desktop app",
+          instruction:
+            "The page is open in the browser build. Change the settings in the desktop app, or pass the flags to apiweave run.",
+        },
+      ],
+      relatedLessonIds: ["settings", "http-requests", "protocols", "git-ci"],
+      destination: { label: "Open Network", path: "network" },
+    },
   ],
 };

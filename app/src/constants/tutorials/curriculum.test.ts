@@ -25,6 +25,7 @@ const EXPECTED_LESSON_IDS = [
   "placeholders-functions",
   "environments",
   "secrets",
+  "scripts",
   "assertions",
   "snapshots-contracts",
   "delay-merge",
@@ -59,6 +60,7 @@ const EXPECTED_LESSON_IDS = [
   "updates",
   "appearance",
   "background-and-about",
+  "network",
 ] as const;
 
 describe("tutorial curriculum", () => {
@@ -102,7 +104,8 @@ describe("tutorial curriculum", () => {
   it("walks forward through the course and stops at the end", () => {
     expect(nextTutorialLesson("first-workflow")?.id).toBe("workspaces");
     expect(nextTutorialLesson("updates")?.id).toBe("appearance");
-    expect(nextTutorialLesson("background-and-about")).toBeNull();
+    expect(nextTutorialLesson("background-and-about")?.id).toBe("network");
+    expect(nextTutorialLesson("network")).toBeNull();
   });
 
   it("finds the first incomplete lesson", () => {

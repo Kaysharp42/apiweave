@@ -12,6 +12,7 @@ export type TutorialLessonId =
   | "placeholders-functions"
   | "environments"
   | "secrets"
+  | "scripts"
   | "assertions"
   | "snapshots-contracts"
   | "delay-merge"
@@ -45,4 +46,5 @@ export type TutorialLessonId =
   | "settings"
   | "updates"
   | "appearance"
-  | "background-and-about";
+  | "background-and-about"
+  | "network";

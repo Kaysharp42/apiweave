@@ -599,5 +599,125 @@ export const requestsAndDataChapter: TutorialChapter = {
       relatedLessonIds: ["environments", "http-requests", "visual-debugging", "mcp"],
       destination: { label: "Manage secrets", path: "secrets" },
     },
+    {
+      id: "scripts",
+      chapterId: "requests-and-data",
+      title: "Scripts before and after a request",
+      summary:
+        "The Scripts tab: a pre-request script that signs or rewrites the request, a post-response script that sets variables and checks the response, the aw API, and the sandbox's sync-only limits.",
+      outcome:
+        "You can sign a request before it is sent, keep a computed value for the next node, fail a node on a custom check, and say what a script can and cannot touch.",
+      keywords: [
+        "script",
+        "scripts",
+        "pre-request",
+        "post-response",
+        "javascript",
+        "signature",
+        "hmac",
+        "sandbox",
+        "quickjs",
+        "test",
+        "aw.request",
+        "aw.response",
+      ],
+      durationMinutes: 8,
+      prerequisites: [
+        "An HTTP request node on the canvas.",
+        "A signing secret such as SIGNING_KEY, set on the Secrets page.",
+      ],
+      steps: [
+        {
+          title: "Open the Scripts tab",
+          instruction:
+            "Select an HTTP request node and open the Scripts tab, between Cookies and Settings. It has a Scripts card with a Pre-request script editor, a Post-response script editor and a Time limit, and a Script API card below that lists the aw API with a copyable example of each script.",
+          detail:
+            "Both editors highlight JavaScript and hold at most 100,000 characters each. Only an HTTP request node has this tab; stream, gRPC and browser nodes do not.",
+        },
+        {
+          title: "Sign the request before it is sent",
+          instruction:
+            "In Pre-request script, timestamp the request and add its signature to aw.request.headers with aw.crypto.hmacSha256 and aw.secrets.get(\"SIGNING_KEY\").",
+          detail:
+            "The script runs after placeholders are resolved and the request is built, so it signs exactly what goes out, and it runs again before every retry attempt. AWS Signature V4 is the exception: that request is signed after the script.",
+        },
+        {
+          title: "Keep a value for the next node",
+          instruction:
+            "In Post-response script, read aw.response.json() and pass a field on with aw.variables.set, then reference it in the next node as {{variables.name}}.",
+          detail:
+            "The post-response script runs once, after the last attempt's response and its extractors, and only when a response came back. A value you set is not available to the request that has already been sent.",
+        },
+        {
+          title: "Check the response from the script",
+          instruction:
+            "Call aw.test(name, fn) with an aw.expect check inside, such as aw.expect(aw.response.status).toBe(201). A test passes unless fn throws, and a failed test fails the node.",
+          detail:
+            "aw.expect has toBe, toEqual, toContain, toMatch, toBeGreaterThan, toBeLessThan, toBeTruthy and toBeDefined, plus .not. The callbacks must be synchronous: returning a promise fails the test.",
+        },
+        {
+          title: "Read the result in the output panel",
+          instruction:
+            "Run the node and open its output panel. Above the response, the Pre-request script and Post-response script sections show each run time, an x/y tests passed badge, any error, and the console output.",
+          detail:
+            "The same results travel into run history and reports, and a failed test is counted in the MCP run summary and named in JUnit output.",
+        },
+        {
+          title: "Know the sandbox",
+          instruction:
+            "Treat a script as synchronous JavaScript with no network, file system, timers or require. It may run for 1 second by default (up to 30,000 ms on Time limit) and use 32 MB; a runaway script fails the node, not the app.",
+          detail:
+            "Each script gets a fresh sandbox, so nothing left on globalThis reaches the next script. Secrets are readable only as aw.secrets.get(\"NAME\") with a literal name.",
+        },
+        {
+          title: "Read a secret safely",
+          instruction:
+            "Get the signing key with aw.secrets.get(\"SIGNING_KEY\") and never write the value into the script.",
+          detail:
+            "The run resolves the names it finds in the script before it starts, masks the value as <SECRET> in results, and lists it on the approval dialog if an agent starts the run.",
+        },
+      ],
+      example: {
+        caption: "Sign one request, then feed the next",
+        language: "text",
+        code: "Pre-request script\n  const timestamp = String(Date.now())\n  aw.request.headers[\"X-Timestamp\"] = timestamp\n  aw.request.headers[\"X-Signature\"] = aw.crypto.hmacSha256(\n    aw.secrets.get(\"SIGNING_KEY\"), timestamp + aw.request.url)\n\nPost-response script\n  aw.variables.set(\"orderId\", aw.response.json().id)\n\nNext node's URL\n  GET {{env.BASE_URL}}/orders/{{variables.orderId}}",
+      },
+      expectedResult:
+        "The signed request goes out with the timestamp and signature the target expects, the next node uses the id the response carried, and the node fails with a readable test name when a custom check does not hold.",
+      troubleshooting: [
+        {
+          title: "The node fails with Pre-request script failed",
+          instruction:
+            "Read the line and column in the error. The script must leave aw.request with a string method, a non-empty string URL, string header values, and a string or null body.",
+        },
+        {
+          title: "aw.secrets.get returns undefined",
+          instruction:
+            "The name is not a literal string in the script, or no scope holds it. Write aw.secrets.get(\"SIGNING_KEY\") with quotes, and set the secret on the Secrets page or in the node's environment.",
+        },
+        {
+          title: "A script times out",
+          instruction:
+            "Scripts cannot wait: there is no await, setTimeout or fetch. Cut the work down, or raise Time limit, which is capped at 30,000 ms.",
+        },
+        {
+          title: "A pre-request check fails and nothing is sent",
+          instruction:
+            "That is how a failed aw.test in a pre-request script behaves: the request is not sent and the changes to aw.request are discarded. Fix the test, or move a response check to the post-response script.",
+        },
+        {
+          title: "A variable set by the script is missing in the next node",
+          instruction:
+            "Check the name and that the node reads {{variables.name}}. The value must also be JSON, and a post-response script only passes it to nodes that run after this one.",
+        },
+      ],
+      relatedLessonIds: [
+        "http-requests",
+        "variables-extractors",
+        "secrets",
+        "assertions",
+        "runs-history",
+      ],
+    },
   ],
 };
