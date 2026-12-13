@@ -42,4 +42,6 @@ export type TutorialLessonId =
   | "agent-e2e"
   | "agent-approvals"
   | "settings"
-  | "updates";
+  | "updates"
+  | "appearance"
+  | "background-and-about";

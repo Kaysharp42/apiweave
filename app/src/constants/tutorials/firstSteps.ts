@@ -139,9 +139,9 @@ export const firstStepsChapter: TutorialChapter = {
       chapterId: "first-steps",
       title: "Workspaces and where your work lives",
       summary:
-        "How local workspaces scope workflows, environments, projects and presets, and how to switch or move between them.",
+        "How local workspaces scope workflows, environments, projects, secrets and presets, and how to switch, move and copy between them.",
       outcome:
-        "You can create a workspace, switch between workspaces, and move a workflow without duplicating it.",
+        "You can create a workspace, switch between workspaces, and move or copy a workflow, project, environment or secret without leaving a reference dangling.",
       keywords: [
         "workspace",
         "personal",
@@ -149,6 +149,10 @@ export const firstStepsChapter: TutorialChapter = {
         "scope",
         "local",
         "move workflow",
+        "move project",
+        "move environment",
+        "move secret",
+        "duplicate",
       ],
       durationMinutes: 4,
       prerequisites: ["The app is open with at least one workflow."],
@@ -177,9 +181,30 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Move a workflow between workspaces",
           instruction:
-            "Right-click a workflow in the sidebar and choose Move to workspace…, or use the workflow's row menu. Pick the destination workspace and confirm.",
+            "Right-click a workflow in the sidebar and choose Move to workspace…. Pick the destination workspace and, if you want, a project in the destination, then confirm.",
           detail:
-            "Moving clears the workflow's selected environment and drops any Call workflow target that was left behind, because a workspace is the scope those references resolve in.",
+            "Moving clears the workflow's selected environment, detaches it from the project it was in unless you picked one in the destination, and drops any Call workflow target that stays behind, because a workspace is the scope those references resolve in. The dialog lists what will be cleared before you confirm.",
+        },
+        {
+          title: "Move a project",
+          instruction:
+            "Right-click a project in the sidebar and choose Move to workspace…. Its workflows travel with it.",
+          detail:
+            "Each moved workflow still loses its selected environment. A Call workflow between two workflows in the same project survives the move; a call to a workflow outside the project loses its target.",
+        },
+        {
+          title: "Move or copy an environment",
+          instruction:
+            "Open Settings → Environments and use a row's Move <name> to another workspace or Duplicate <name> action.",
+          detail:
+            "A moved environment takes its variables and its environment-scoped secrets with it, and clears the workflows that had it selected, the siblings that extended it and its own base. A duplicated environment copies variables but never secrets, and is never the workspace default.",
+        },
+        {
+          title: "Move or copy a secret",
+          instruction:
+            "Open Settings → Secrets and use a secret row's Move to another workspace or Duplicate to another scope action.",
+          detail:
+            "The encrypted value moves with the secret, so a workflow in the workspace it leaves is refused before it runs until the secret is back or duplicated here. Duplicating copies the value, so the same credential works in both workspaces and deleting one does not revoke the other.",
         },
         {
           title: "Verify isolation",
@@ -190,10 +215,10 @@ export const firstStepsChapter: TutorialChapter = {
       example: {
         caption: "Workspace scoping at a glance",
         language: "text",
-        code: "Workspace: Personal\n  workflows      -> scoped here\n  environments   -> scoped here\n  projects       -> scoped here\n  node presets   -> scoped here, never synced\n  runs           -> owned by their workflow",
+        code: "Workspace: Personal\n  workflows      -> scoped here\n  environments   -> scoped here, secrets travel when one moves\n  projects       -> scoped here, workflows travel when one moves\n  secrets        -> scoped here, moved or duplicated by value\n  node presets   -> scoped here, never synced\n  runs           -> owned by their workflow",
       },
       expectedResult:
-        "The sidebar, project list and environment selector all reflect the workspace you selected, and the moved workflow opens cleanly in its new home.",
+        "The sidebar, project list and environment selector all reflect the workspace you selected, and the moved workflow opens cleanly in its new home with no reference left pointing at the workspace it left.",
       troubleshooting: [
         {
           title: "A workflow is missing after switching",
@@ -209,6 +234,11 @@ export const firstStepsChapter: TutorialChapter = {
           title: "Two workspaces have the same workflow",
           instruction:
             "Moving relocates a workflow; duplicating creates a second copy. If you see two, one was copied rather than moved.",
+        },
+        {
+          title: "A run is refused after moving a secret",
+          instruction:
+            "The run stopped on the Missing environment variables and secrets dialog. The secret moved with its value and no longer resolves here; move it back, or duplicate it into this workspace from Settings → Secrets.",
         },
       ],
       relatedLessonIds: ["canvas", "projects", "environments"],
@@ -244,7 +274,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Click the plus button at the bottom-right to open the Add nodes panel, then drag a node onto the canvas. You can also click a palette row to add it, or right-click the canvas for the node menu.",
           detail:
-            "Sections include HTTP requests, Streaming, Control flow, Validation, Annotations (Note) and Layout (Frame), plus Saved presets and imported groups when present.",
+            "Sections include HTTP requests (one row per method), Streaming (SSE stream, WebSocket), gRPC, Browser (Open a page, Click, Type into a field, Check text, Save a value), Control flow (Delay, Merge, Call workflow, End), Validation (Assertion), Annotations (Note) and Layout (Frame), plus Saved presets and imported groups when present.",
         },
         {
           title: "Connect with handles",
@@ -296,12 +326,14 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Open the command palette",
           instruction:
-            "Press Ctrl+K (or click the command icon in the toolbar) and start typing. Commands include save, run, history, auto-layout, JSON editor, import, undo, redo, grouping, camera lock, snap-to-grid, focus mode, and adding each node type.",
+            "Press Ctrl+K (or click the command icon in the toolbar) and start typing. Commands include Save workflow, Run workflow, Show runs, Auto-layout canvas, Open JSON editor, Import nodes, Undo, Redo, Group selected nodes, Ungroup selected nodes, Lock camera, Enable snap to grid, Edit selected node, Open tutorials, About APIWeave and Keyboard shortcuts, plus adding each node kind.",
+          detail:
+            "Type two characters or more and the palette also searches this workspace, listing matching workflows and nodes beside the commands.",
         },
         {
           title: "Read the shortcut sheet",
           instruction:
-            "Press ? to open Keyboard shortcuts, grouped into General, Tabs, Panels and Canvas.",
+            "Press ? to open Keyboard shortcuts, grouped into General, Tabs, Panels, Canvas and Node editor.",
         },
         {
           title: "Tune canvas behaviour",

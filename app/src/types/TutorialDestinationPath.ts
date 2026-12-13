@@ -13,4 +13,8 @@ export type TutorialDestinationPath =
   | "mcp-server"
   | "version-history"
   | "git-accounts"
-  | "updates";
+  | "updates"
+  | "appearance"
+  | "background"
+  | "about"
+  | "network";

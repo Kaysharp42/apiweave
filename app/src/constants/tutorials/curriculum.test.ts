@@ -56,6 +56,8 @@ const EXPECTED_LESSON_IDS = [
   "agent-approvals",
   "settings",
   "updates",
+  "appearance",
+  "background-and-about",
 ] as const;
 
 describe("tutorial curriculum", () => {
@@ -98,7 +100,8 @@ describe("tutorial curriculum", () => {
 
   it("walks forward through the course and stops at the end", () => {
     expect(nextTutorialLesson("first-workflow")?.id).toBe("workspaces");
-    expect(nextTutorialLesson("updates")).toBeNull();
+    expect(nextTutorialLesson("updates")?.id).toBe("appearance");
+    expect(nextTutorialLesson("background-and-about")).toBeNull();
   });
 
   it("finds the first incomplete lesson", () => {
@@ -228,6 +231,19 @@ describe("tutorial destinations", () => {
     expect(
       tutorialDestinationHref("browser-settings", "personal", "acme"),
     ).toBe("/personal/acme/settings/browser");
+  });
+
+  it("maps the App settings pages to their settings routes", () => {
+    for (const path of [
+      "appearance",
+      "background",
+      "about",
+      "network",
+    ] as const) {
+      expect(tutorialDestinationHref(path, "personal", "acme")).toBe(
+        `/personal/acme/settings/${path}`,
+      );
+    }
   });
 
   it("builds workspace, library and lesson hrefs", () => {

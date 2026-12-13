@@ -244,6 +244,14 @@ export function tutorialDestinationHref(
       return `${base}/settings/git-accounts`;
     case "updates":
       return `${base}/settings/updates`;
+    case "appearance":
+      return `${base}/settings/appearance`;
+    case "background":
+      return `${base}/settings/background`;
+    case "about":
+      return `${base}/settings/about`;
+    case "network":
+      return `${base}/settings/network`;
   }
 }
 

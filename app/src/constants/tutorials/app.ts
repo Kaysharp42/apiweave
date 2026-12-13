@@ -7,7 +7,7 @@ export const appChapter: TutorialChapter = {
   id: "app",
   title: "App",
   summary:
-    "Preferences and keeping the app up to date.",
+    "Preferences, appearance, background operation and keeping the app up to date.",
   lessons: [
     {
       id: "settings",
@@ -35,16 +35,16 @@ export const appChapter: TutorialChapter = {
         {
           title: "Find the two settings groups",
           instruction:
-            "Open Settings from the left navigation rail. The sidebar splits into Workspace (Projects, Environments, Secrets, Version history (git)) and App (Agents, Appearance, Background, Browser, Canvas, Git accounts, MCP server, Network, Updates, About).",
+            "Open Settings from the sidebar's navigation rows. The sidebar then lists Workspace (Projects, Environments, Secrets, Version history (git)) and App (Agents, Appearance, Background, Browser, Canvas, Git accounts, MCP server, Network, Updates, About).",
           detail:
-            "Workspace settings are scoped to the workspace you are in; app settings are per-machine.",
+            "Workspace settings are scoped to the workspace you are in; app settings are per-machine. In the collapsed sidebar, Settings is an icon-only row with a tooltip.",
         },
         {
           title: "Choose a theme",
           instruction:
-            "Open Settings → Appearance and pick a theme, or use the theme button in the sidebar footer for a quick switch.",
+            "Open Settings → Appearance and pick one of the eight theme tiles, or use the theme button in the sidebar footer for a quick switch.",
           detail:
-            "Follow system switches with your OS light or dark setting; a named theme stays put.",
+            "Each tile paints the theme it offers. Follow system switches with your OS light or dark setting and shows which one it resolved to; a named theme stays put.",
         },
         {
           title: "Choose the left-drag behaviour",
@@ -147,7 +147,7 @@ export const appChapter: TutorialChapter = {
         {
           title: "Notice the update indicator",
           instruction:
-            "Watch for a dot on the Settings icon in the left navigation rail when a release is available or a downloaded update is waiting.",
+            "Watch for a dot on the Settings row in the sidebar, and on the Updates row inside it, when a release is available or a downloaded update is waiting.",
         },
         {
           title: "Read the update log",
@@ -188,6 +188,206 @@ export const appChapter: TutorialChapter = {
       ],
       relatedLessonIds: ["settings"],
       destination: { label: "Open Updates", path: "updates" },
+    },
+    {
+      id: "appearance",
+      chapterId: "app",
+      title: "Pick a theme",
+      summary:
+        "The eight themes, the gallery on Settings › Appearance, the sidebar footer's theme menu, what Follow system does, and why status colours mean the same thing in every theme.",
+      outcome:
+        "You can choose the theme you want from either surface, understand which ones follow the operating system, and read the canvas the same way in all eight.",
+      keywords: [
+        "theme",
+        "appearance",
+        "dark",
+        "light",
+        "oled",
+        "mono",
+        "catppuccin",
+        "follow system",
+        "system theme",
+        "gallery",
+        "status colours",
+      ],
+      durationMinutes: 4,
+      prerequisites: ["The app is open."],
+      steps: [
+        {
+          title: "Open the appearance gallery",
+          instruction:
+            "Open Settings from the sidebar, then Appearance under the App group. The page has one card, Theme, holding eight tiles.",
+          detail:
+            "The App group also holds Background, Browser, Canvas, Git accounts, MCP server, Network, Updates and About; Appearance is the only page that changes how the whole app looks.",
+        },
+        {
+          title: "Compare the eight tiles",
+          instruction:
+            "Read the names: Follow system, Light, Dark, OLED, Mono, Catppuccin Frappé, Catppuccin Macchiato and Catppuccin Mocha. Each tile paints a miniature of the app in the theme it offers.",
+          detail:
+            "The Follow system tile is split light and dark and says Now Light or Now Dark for your current OS setting. The chosen tile carries a ring in the app's accent and a check beside its name.",
+        },
+        {
+          title: "Choose one",
+          instruction:
+            "Click a tile. The theme applies at once across the whole window; nothing is staged and there is no Apply button.",
+          detail:
+            "Arrow keys move and apply while the gallery has focus, Space selects and Tab leaves the group.",
+        },
+        {
+          title: "Switch from the sidebar footer",
+          instruction:
+            "Hover the theme button in the sidebar footer and read its tooltip, which names the current theme. Open it to get the same eight options as a compact list.",
+          detail:
+            "Both surfaces write the same preference, so a change in one shows in the other. In the collapsed sidebar the button keeps its tooltip in the icon column.",
+        },
+        {
+          title: "Follow the operating system",
+          instruction:
+            "Choose Follow system to let the OS light or dark setting decide, then flip that setting while the app is open.",
+          detail:
+            "Follow system is the default and follows the change live. Any named theme stays put whichever way the OS is set; only Light is a light theme, and the rest are dark-family.",
+        },
+        {
+          title: "Read the canvas in the new theme",
+          instruction:
+            "Run a workflow and watch a node and the status bar. Green means passed and red means failed in every theme, a run in flight is amber, and selection is a neutral ink rather than green.",
+          detail:
+            "Inside the canvas the theme's accent is swapped for the neutral selection colour, so a selected node can never be mistaken for a passed one. On the rest of the window the accent is the theme's own colour.",
+        },
+      ],
+      example: {
+        caption: "The eight choices, in gallery order",
+        language: "text",
+        code: "Follow system        light or dark, from the OS (default)\nLight                always light\nDark                 always dark\nOLED                 true-black surfaces\nMono                 neutral, low-chroma dark\nCatppuccin Frappé    lightest Catppuccin palette\nCatppuccin Macchiato middle Catppuccin palette\nCatppuccin Mocha     darkest Catppuccin palette",
+      },
+      expectedResult:
+        "The whole window — sidebar, canvas chrome, dialogs and the native window frame — is painted in the theme you chose, the choice survives a restart, and a passed node is green in every theme.",
+      troubleshooting: [
+        {
+          title: "The app opens light when you chose a dark theme",
+          instruction:
+            "The stored preference was missing or not recognised, so the app fell back to Follow system. Choose the theme again on Settings › Appearance.",
+        },
+        {
+          title: "The theme changes when the OS switches to dark mode",
+          instruction:
+            "The preference is Follow system. Pick a named theme such as Dark or Catppuccin Mocha to stop following the OS.",
+        },
+        {
+          title: "A selected node does not look green",
+          instruction:
+            "That is correct. Green on the canvas belongs to passed nodes; selection, handles and the connection line use a neutral ink in every theme.",
+        },
+      ],
+      relatedLessonIds: ["settings", "canvas"],
+      destination: { label: "Open Appearance", path: "appearance" },
+    },
+    {
+      id: "background-and-about",
+      chapterId: "app",
+      title: "Keep APIWeave in the tray, and find its data",
+      summary:
+        "Keep running in the tray, Open at login, the tray menu, and the About dialog and Settings › About page: versions, the data folder and Copy diagnostics.",
+      outcome:
+        "You can keep the app reachable while its window is closed, start it hidden when you sign in, and find the version and data-folder details to report a problem.",
+      keywords: [
+        "tray",
+        "background",
+        "open at login",
+        "start at login",
+        "autostart",
+        "quit",
+        "about",
+        "version",
+        "data folder",
+        "diagnostics",
+        "log",
+      ],
+      durationMinutes: 5,
+      prerequisites: ["The desktop app is running."],
+      steps: [
+        {
+          title: "Open the background settings",
+          instruction:
+            "Open Settings from the sidebar, then Background under the App group. The page has one card, When the window closes, with two switches.",
+          detail:
+            "Both settings are owned by the desktop app. In the browser build the card says they are only available in the desktop app.",
+        },
+        {
+          title: "Keep the app running in the tray",
+          instruction:
+            "Turn on Keep running in the tray, then close the window.",
+          detail:
+            "Closing hides the window to the system tray instead of quitting, so the MCP server and git sync stay reachable and an agent can keep working. Quit from the tray menu when you are done.",
+        },
+        {
+          title: "Use the tray menu",
+          instruction:
+            "Open the tray icon. The menu has Open APIWeave and Quit APIWeave.",
+          detail:
+            "Open APIWeave brings the hidden window back. Some Linux desktops, such as stock GNOME, show no tray icon at all; launching APIWeave again then brings the window back instead.",
+        },
+        {
+          title: "Start hidden when you sign in",
+          instruction:
+            "Turn on Open at login. The next sign-in starts APIWeave hidden in the tray.",
+          detail:
+            "Windows and macOS record this as a system login item. Linux writes an XDG autostart entry, ~/.config/autostart/apiweave.desktop; a compositor that reads neither, such as Hyprland or Sway without uwsm, needs exec-once = apiweave --hidden in its own config.",
+        },
+        {
+          title: "Open About",
+          instruction:
+            "Click the version button in the sidebar footer, or open Settings → About. Both show the same content.",
+          detail:
+            "The dialog is titled About APIWeave. Try it from the command palette too: press Ctrl+K and choose About APIWeave.",
+        },
+        {
+          title: "Read the versions and the data folder",
+          instruction:
+            "Read the version line, then the Electron, Chromium, Node and Platform rows. Under Data folder, use Reveal to open it in your file manager or Copy to put the path on the clipboard.",
+          detail:
+            "The data folder holds the local database and the secrets keyfile. The Platform row names the OS, architecture and kernel release, such as Windows (x64) · 10.0.22631.",
+        },
+        {
+          title: "Copy the diagnostics",
+          instruction:
+            "Click Copy diagnostics. The label flips to Copied, and the clipboard holds the version, runtime versions, platform and data folder as plain text.",
+          detail:
+            "The block carries nothing that could hold a credential, so it is safe to paste into a bug report. Logs are separate: Settings → Updates → Show update log opens today's log file.",
+        },
+      ],
+      example: {
+        caption: "What Copy diagnostics puts on the clipboard",
+        language: "text",
+        code: "APIWeave 1.4.2\nElectron <version>\nChromium <version>\nNode <version>\nPlatform Windows (x64) · <build>\nData folder C:\\Users\\you\\AppData\\Roaming\\APIWeave",
+      },
+      expectedResult:
+        "Closing the window leaves APIWeave running in the tray, a sign-in starts it hidden when you asked for that, and you can quote the exact version, platform and data-folder path from About.",
+      troubleshooting: [
+        {
+          title: "There is no tray icon",
+          instruction:
+            "Some Linux desktops show no tray at all. The window is still running: launch APIWeave again to bring it back, and quit with the app's own Quit command.",
+        },
+        {
+          title: "Closing the window quit the app",
+          instruction:
+            "Keep running in the tray is off. Turn it on under Settings › Background, then close the window again.",
+        },
+        {
+          title: "The Background switches are disabled",
+          instruction:
+            "The page is open in a browser rather than the desktop app. Tray and login settings need the desktop build.",
+        },
+        {
+          title: "About shows an error instead of the versions",
+          instruction:
+            "The app could not read its own details from the main process. Reopen the dialog, and if it keeps failing restart the app and report the message it shows.",
+        },
+      ],
+      relatedLessonIds: ["settings", "updates", "appearance"],
+      destination: { label: "Open Background", path: "background" },
     },
   ],
 };

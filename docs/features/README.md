@@ -1,6 +1,6 @@
 # Features
 
-*Detailed feature documentation for APIWeave. The pages in this category follow a natural user journey: build workflows on the canvas and pass data between steps, configure the environment and the project that groups the workflows, then integrate with local tooling through embedded coding agents, the MCP bridge, and OpenAPI or Swagger import.*
+*Detailed feature documentation for APIWeave. The pages in this category follow a natural user journey: build workflows on the canvas and pass data between steps, configure the environment and the project that groups the workflows, learn the window that holds them and how work moves between workspaces, then integrate with local tooling through embedded coding agents, the MCP bridge, and OpenAPI or Swagger import.*
 
 ## Prerequisites
 
@@ -11,6 +11,14 @@
 The in-app guide to the rest of the product, readable offline and independent of any workflow.
 
 - [In-App Tutorials](tutorials.md): open the bundled library, search lessons, track completion, and follow along while you build.
+
+## The app
+
+These pages cover the window that holds everything else: the sidebar and its footer, tabs and the canvas, the right panel, the command palette, the settings pages, what a workspace is and how work moves between workspaces.
+
+- [Tour of the App](app-tour.md): a map of the window — the sidebar and its row menus, tabs, the canvas area, the right panel, the status bar, the empty state, every command palette command, the full keyboard shortcut table, and every Settings page, including **Canvas**, **Background** and **About**.
+- [Appearance and Themes](appearance.md): the eight themes, the gallery on Settings › Appearance and the sidebar footer's theme menu, what Follow system does, where the choice is stored, and why canvas status colours keep their meaning in every theme.
+- [Workspaces](workspaces.md): what a workspace holds, the switcher, creating one, opening one from git, and moving or copying workflows, projects, environments and secrets between workspaces.
 
 ## Execution
 
