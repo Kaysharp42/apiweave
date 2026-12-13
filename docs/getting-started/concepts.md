@@ -96,7 +96,7 @@ Run  run_4f9c  workflow "Login flow"  env: Staging
 
 ## Variable
 
-A variable is a named value you can drop into any field of a request, header, or body. APIWeave resolves variables before the request goes out, using four namespaces plus dynamic functions.
+A variable is a named value you can drop into any field of a request, header, or body. APIWeave resolves variables before the request goes out, using five namespaces plus dynamic functions.
 
 | Namespace     | Example                       | Source                                                       |
 | ------------- | ----------------------------- | ------------------------------------------------------------ |
@@ -104,8 +104,11 @@ A variable is a named value you can drop into any field of a request, header, or
 | `env.*`       | `{{env.BASE_URL}}`            | the selected environment                                     |
 | `prev.*`      | `{{prev.response.body.field}}`| previous node result (`prev[0]` after a merge)               |
 | `secrets.*`   | `{{secrets.API_KEY}}`         | the scope chain (env > workspace)                             |
+| `data.*`      | `{{data.user}}`               | the current row of a data-driven run                          |
 
 Dynamic functions are also available: `{{uuid()}}`, `{{randomString(12)}}`, `{{timestamp()}}`, and similar helpers.
+
+In the app, before a run starts, APIWeave checks each `{{env.*}}` and `{{secrets.*}}` the workflow reads, in the workflow and the workflows its Call workflow nodes reach. A value that is not set stops the run before anything is sent and opens the **Missing environment variables and secrets** dialog. See [Before a run: missing variables and secrets](../features/environments-and-secrets.md#before-a-run-missing-variables-and-secrets).
 
 ## Extractor
 
@@ -113,8 +116,8 @@ An extractor is a rule on an HTTP request node that pulls a value out of the res
 
 ## Troubleshooting
 
-- **If a placeholder like `{{env.BASE_URL}}` comes back as plain text in the response**, the selected environment does not define that key. Open **Environments**, add the variable, and re-run.
-- **If `{{secrets.NAME}}` is not substituted**, no scope in the chain declared that key, or the stored ciphertext cannot be decrypted. Open **Secrets** and confirm the key exists on the right scope.
+- **If a run stops before anything is sent with the Missing environment variables and secrets dialog**, an `{{env.*}}` key the workflow reads is not defined in the selected environment or is `null`, or a `{{secrets.*}}` key has no value or an empty one. Use **Open environments** or **Edit “<name>”** to add the environment variable, or **Add secret**/**Set value** to save the secret, then run again.
+- **If a workflow variable or a `prev.*` value comes back as plain text**, the value was not set earlier in the run. Confirm the extractor that should write it and that the node reading it comes after that extractor. These namespaces resolve at run time and leave the reference as literal text.
 - **If a workflow is missing from the canvas**, it was deleted or lives in a different project. Use the sidebar to navigate to the right project.
 - **If a node never runs**, the canvas has no edge from an upstream node into it. Drag a connection from the previous node's output handle to this node's input handle.
 

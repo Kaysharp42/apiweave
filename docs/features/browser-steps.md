@@ -125,7 +125,7 @@ If a dialog follows a step that cannot answer one — a page load, typing, a che
 
 - **A typed value equal to a variable of the selected environment becomes `{{env.NAME}}`.** Typing the test email that `TEST_EMAIL` holds gives `{{env.TEST_EMAIL}}`, and a page address that starts with an environment variable's URL becomes `{{env.BASE_URL}}/login`.
 - **A typed value equal to a secret of the workspace or the selected environment becomes `{{secrets.NAME}}`**, and a secret inside longer text is replaced by its placeholder.
-- **Text typed into a password field (`<input type="password">`) that matches no secret becomes `{{secrets.UNSET_PASSWORD_1}}`**, numbered, never reusing a name already in scope or in the workflow. The typed value is discarded and is never sent to the canvas, not even partly typed. The node shows a **needs secret** badge, and its **Text to type** field says the secret is not set, with a **Save as secret** button that opens the workspace secret form with that name filled in; or type `{{` in the field to pick an existing secret. Until it is set, a run fails that step with `{{secrets.UNSET_PASSWORD_1}} is not set` rather than typing the placeholder.
+- **Text typed into a password field (`<input type="password">`) that matches no secret becomes `{{secrets.UNSET_PASSWORD_1}}`**, numbered, never reusing a name already in scope or in the workflow. The typed value is discarded and is never sent to the canvas, not even partly typed. The node shows a **needs secret** badge, and its **Text to type** field says the secret is not set, with a **Save as secret** button that opens the workspace secret form with that name filled in; or type `{{` in the field to pick an existing secret. Until it is set, a run that would read it is refused before its first step, and the **Missing environment variables and secrets** dialog lists it; save it there or with **Save as secret**.
 - **Text that ends in the beginning of a stored secret is held back** once it matches four characters or more, until it either completes the secret or stops matching. A recording that ends while text is still held back gives the step a placeholder secret, `{{secrets.UNSET_SECRET_n}}`.
 - **A page address that contains a secret is not recorded, and neither is a step whose element locator would show one, or the start of one.** Playwright shortens an element's name to a unique prefix when it builds a locator, so a locator that shows a secret or ends in the first four or more characters of one is not recorded. A toast says so.
 
@@ -259,7 +259,7 @@ Placeholders work in every text field of a step: the URL, a fill's value, expect
 | `{{secrets.*}}` | The local secret store. **Only in a fill's value** | `{{secrets.TEST_PASSWORD}}` |
 
 - **A secret anywhere else fails the step** before the page is touched: `{{secrets.*}} is only allowed in a fill step's value`. A page address, a locator or an expected text cannot reference one.
-- **An unresolved placeholder fails the step** instead of being typed or navigated to, whatever its namespace — an environment variable, a workflow variable, `{{prev.*}}`, a direct node reference such as `{{order.response.body.id}}`, or a function the run does not know: `{{env.TEST_EMAIL}} is not set`.
+- **An unresolved placeholder fails the step** instead of being typed or navigated to — a workflow variable, `{{prev.*}}`, a direct node reference such as `{{order.response.body.id}}`, or a function the run does not know. An unset `{{env.*}}` or `{{secrets.*}}` stops the run before its first step; see [Before a run: missing variables and secrets](environments-and-secrets.md#before-a-run-missing-variables-and-secrets).
 - **A password belongs in a secret.** A literal typed into a password field is masked in the run's stored results anyway, and password boxes are painted over in screenshots, but a literal in the node travels in `.aweproject` exports and git.
 - **`extract` is how a page value reaches the rest of the workflow.** `Save a value` writes `{{variables.<variable>}}`, which a later HTTP node, assertion or `expect-text` reads like any other variable. It also counts as that variable's producer, so the graph check does not report it missing.
 
@@ -383,7 +383,7 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 
 ## Troubleshooting
 
-- **If a step shows `needs secret`**, its typed password matched no secret. Set it with **Save as secret**, or type `{{` in **Text to type** to pick one; until then a run fails with `{{secrets.UNSET_PASSWORD_1}} is not set`.
+- **If a step shows `needs secret`**, its typed password matched no secret. Set it with **Save as secret**, or type `{{` in **Text to type** to pick one; until then, a run that would read it is refused before it starts and the **Missing environment variables and secrets** dialog lists it.
 - **If Record is disabled**, another workflow is being recorded, a run is in progress, or the workflow is loading. Stop the other recording or wait for the run to finish.
 - **If Re-pick element or Re-record from here is missing from a step's menu**, nothing leads to the step from Start, or no browser step on the way there opens a page; for **Re-pick element**, the step does not act on an element; for **Re-record from here**, the step is reached from a condition's branch or from a node that also leads elsewhere, two connections lead into it, or it has more than one way out; or a recording, a run or a re-pick is in progress.
 - **If Record after this step is missing from a step's menu**, nothing leads to the step from Start, neither the step nor a browser step on the way there opens a page, the step is Start or End, it has more than one way out or its way out is a condition's or an assertion's output, or a recording, a run or a re-pick is in progress.
@@ -395,7 +395,7 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 - **If a step fails with `no supported browser was found on this machine`**, install Google Chrome or Microsoft Edge, or run `npx playwright@1.64.1 install chromium` (the version must match the app's), then pick it in **Settings > Browser**.
 - **If a step fails with `… was not found on this machine`**, the chosen browser is not installed. Choose another one, **Automatic**, or pass `--browser` on the CLI.
 - **If a step fails with `matches N elements; add hasText, nth or within to pick one`**, the locator is not specific enough. Add the visible text with `hasText`, pick one with `nth`, or scope it to a parent with `within`.
-- **If a step fails with `{{…}} is not set`**, that placeholder could not be resolved: the run's environment or the workflow has no such variable, the node a direct reference names has not run yet, or the function is unknown. Check the spelling and the namespace it reads from.
+- **If a step fails with `{{…}} is not set`**, a workflow variable or a direct node reference could not be resolved: the value was not set earlier in the run, the node it names has not run yet, or the function is unknown. Check the spelling and the namespace it reads from. An unset `{{env.*}}` or `{{secrets.*}}` stops the run before its first step instead.
 - **If a step fails with `{{secrets.*}} is only allowed in a fill step's value`**, the secret is in a URL, a locator or a check. Move the value into a fill, or read the page's value with an `extract` step instead.
 - **If a click times out because another element covers it**, a banner, a cookie notice or a modal is on top. Add the step that dismisses it before the click.
 - **If `browser_parallel_branches` appears**, two things that act on the page — browser steps, or calls into workflows with browser steps — are on branches that never meet. Join them into one chain.
@@ -410,6 +410,6 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 
 - [Workflows and Nodes](workflows-and-nodes.md): the `browser` node beside the other node types, and how a run moves through a graph.
 - [Environments and Secrets](environments-and-secrets.md): the environment a step's `{{env.*}}` reads and the secret store behind `{{secrets.*}}`.
-- [Placeholders](../reference/placeholders.md): the four namespaces and the substitution order.
+- [Placeholders](../reference/placeholders.md): the namespaces and the substitution order.
 - [Known Limitations](../reference/known-limitations.md#browser-steps): the browser boundary, beside every other one.
 - [Run APIWeave Tests in CI](../guides/ci.md#browser-steps): `--browser` and `--headed` in a pipeline.

@@ -124,7 +124,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "A placeholder arrives as literal text",
           instruction:
-            "The referenced key does not exist in the selected scope. Confirm the name and namespace, and that an upstream node extracted it.",
+            "A workflow variable, a prev reference or a data column with no value stays as written. Confirm the name and namespace, and that an upstream node extracted it. An unset env or secret stops the run before it is sent instead.",
         },
         {
           title: "The body is rejected before it is sent",
@@ -252,7 +252,7 @@ export const requestsAndDataChapter: TutorialChapter = {
       chapterId: "requests-and-data",
       title: "Placeholders and dynamic functions",
       summary:
-        "The four namespaces, direct node references, substitution order, unresolved values, and every dynamic function.",
+        "The five namespaces, direct node references, substitution order, missing values, and every dynamic function.",
       outcome:
         "You can choose the right namespace for a value, predict which one wins, and generate fresh test data on every run.",
       keywords: [
@@ -272,9 +272,9 @@ export const requestsAndDataChapter: TutorialChapter = {
       prerequisites: ["At least one workflow with a variable or environment."],
       steps: [
         {
-          title: "Use the four namespaces",
+          title: "Use the five namespaces",
           instruction:
-            "Reference env values as {{env.NAME}}, workflow variables as {{variables.name}}, the previous node's result as {{prev.response.body.field}}, and secrets as {{secrets.NAME}}.",
+            "Reference env values as {{env.NAME}}, workflow variables as {{variables.name}}, the previous node's result as {{prev.response.body.field}}, secrets as {{secrets.NAME}}, and the current row of a data-driven run as {{data.column}}.",
           detail:
             "Placeholders work in URLs, query params, headers, cookies, bodies and assertion expected values. The HTTP method and timeout are taken literally, and an assertion's path is not templated.",
         },
@@ -288,14 +288,14 @@ export const requestsAndDataChapter: TutorialChapter = {
           instruction:
             "Each namespace is chosen by its prefix, so {{variables.token}} and {{secrets.token}} are two different references, not one name that resolves to whichever wins. There is no collision to reason about: write the prefix for the source you actually mean.",
           detail:
-            "The runner checks the prefix (secrets., env., variables., prev, then a node id) and resolves only that source. Nothing is tried in a fallback order, so a reference that does not exist stays literal rather than resolving to a same-named value from another namespace.",
+            "The runner checks the prefix (secrets., env., variables., prev, then a node id) and resolves only that source. Nothing is tried in a fallback order, so a reference whose key is missing reads nothing rather than a same-named value from another namespace.",
         },
         {
-          title: "Expect unresolved values to stay literal",
+          title: "Know which missing values stop a run",
           instruction:
-            "When a key is missing, the reference is left in place as literal text rather than erroring. The run records unresolved references per node so the misspelled key is visible.",
+            "A run that would read an unset {{env.NAME}} or {{secrets.NAME}} is refused before anything is sent. The Missing environment variables and secrets dialog lists each one, and you fix it there: Open environments or Edit for a variable, Add secret or Set value for a secret.",
           detail:
-            "In an assertion's expected value an unresolved template fails with a template-unresolved reason code rather than a value mismatch.",
+            "A workflow variable, prev or data value that is not there does not stop the run. The reference stays as literal text, and the run records it per node so the misspelled key is visible. In an assertion's expected value an unresolved template fails with a template-unresolved reason code rather than a value mismatch.",
         },
         {
           title: "Generate fresh data with functions",
@@ -330,8 +330,13 @@ export const requestsAndDataChapter: TutorialChapter = {
         code: "Request id:   {{uuid()}}\nRecipient:    user_{{randomNumber(4)}}@test.com\nEnv base:     {{env.BASE_URL}}/orders/{{variables.orderId}}\nPrior status: {{prev.response.statusCode}}\nCredential:   {{secrets.API_KEY}}",
       },
       expectedResult:
-        "Each placeholder is substituted before the request is sent, functions produce a fresh value on every run, and any unresolved reference remains visible as literal text in the field.",
+        "Each placeholder is substituted before the request is sent and functions produce a fresh value on every run. A missing environment variable or secret stops the run before it is sent; any other unresolved reference remains visible as literal text in the field.",
       troubleshooting: [
+        {
+          title: "A run stops with Missing environment variables and secrets",
+          instruction:
+            "An env or secret key the workflow reads has no value. Click Add secret or Set value to save the secret, or use Open environments or Edit to add the environment variable, then run again.",
+        },
         {
           title: "A function's output looks like the raw call",
           instruction:
@@ -443,9 +448,9 @@ export const requestsAndDataChapter: TutorialChapter = {
         "The same workflow targets different hosts by switching environments, and an environment with a base shows the merged effective set without running anything.",
       troubleshooting: [
         {
-          title: "{{env.BASE_URL}} arrives as plain text",
+          title: "A run stops with Missing environment variables and secrets",
           instruction:
-            "The selected environment does not define that key. Add it on the Environments page and re-run.",
+            "The selected environment does not define a key the workflow reads, or defines it as null. Click Open environments or Edit in the dialog, add the variable, and run again.",
         },
         {
           title: "An inherited variable does not reach the run",
@@ -522,7 +527,7 @@ export const requestsAndDataChapter: TutorialChapter = {
           instruction:
             "After a run, open the HTTP node's response panel and read the Secrets row, or the run view's Secrets used summary. Each badge reads NAME · environment, NAME · workspace, or NAME · missing.",
           detail:
-            "A green environment or workspace badge means it resolved; a red missing badge means no scope declared the key, so the placeholder was not substituted.",
+            "A green environment or workspace badge means it resolved; a red missing badge means no scope held the key when the run read it. A {{secrets.NAME}} placeholder is checked before the run instead.",
         },
         {
           title: "Know where secrets never travel",
@@ -541,9 +546,9 @@ export const requestsAndDataChapter: TutorialChapter = {
         "The upstream service receives the decrypted value, the value never appears in the canvas or run history, and the resolution badge reports which scope supplied it.",
       troubleshooting: [
         {
-          title: "{{secrets.NAME}} appears as plain text",
+          title: "A run stops with Missing environment variables and secrets",
           instruction:
-            "No scope in the chain declares that key. Add it on the right scope through the write flow.",
+            "No scope in the chain holds that key, or the value that wins is blank. Click Add secret or Set value on the dialog row, or add it on the right scope through the write flow.",
         },
         {
           title: "Secrets cannot be decrypted after restoring or moving the database",

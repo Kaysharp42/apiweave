@@ -687,7 +687,7 @@ The copy and paste shortcuts are context-aware. When the cursor is inside a text
 
 - **If a node never runs**, the canvas has no edge from an upstream node into its input handle. Drag a connection from the previous node's output handle to this node's input handle.
 - **If a run fails with "Workflow contains a cycle: A → B → A"**, the graph loops back on itself, usually from an edit in the JSON editor or by an agent. Remove one of the edges it names.
-- **If a `{{secrets.X}}` placeholder shows up as plain text in the request**, the key is not declared in the selected environment or the workspace scope. Open **Secrets**, add the key through the Libsodium write flow, and re-run.
+- **If a run stops before anything is sent with the Missing environment variables and secrets dialog**, a `{{secrets.X}}` key has no value in the selected environment or the workspace, or an `{{env.X}}` key is not defined there. Click **Add secret** or **Set value** to save the secret, or use **Edit “<name>”** to add the environment variable, and run again. See [Environments and Secrets](environments-and-secrets.md#before-a-run-missing-variables-and-secrets).
 - **If paste drops a node on top of the source**, copy and paste are canvas-only; click on the canvas first so the focus is not in a text field.
 - **If a Call workflow node fails with "no target workflow configured"**, the node was dropped but never pointed at a workflow. Open it and pick a target from the picker.
 - **If a Call workflow node fails with "Called workflow … not found"**, its target workflow was deleted. Open the node and pick another target.

@@ -170,6 +170,26 @@ After the write, the UI clears the in-memory value state, the modal closes, and 
 
 The canvas toolbar carries an environment selector. The selector lists every environment in the local database. Pick one before clicking **Run**. The selected environment is the one whose variables and secret overrides apply to the run.
 
+## Before a run: missing variables and secrets
+
+A run resolves `{{env.*}}` from its environment and `{{secrets.*}}` through the scope chain before the first request goes out. In the app and over MCP, when either has no usable value, APIWeave refuses the run and sends nothing. The refusal appears in the **Missing environment variables and secrets** dialog: for the canvas's **Run** button, for a project's **Run** (listing what each of its workflows lacks), and for a run an agent asked for over MCP. An agent cannot add a secret or read its value, so the dialog is how you see what its run could not use.
+
+What counts as missing:
+
+- **`{{env.NAME}}`**: no environment in the run's chain, including the ones it extends, defines `NAME`, or the value it defines is `null`. An empty string is a value and is sent as written.
+- **`{{secrets.NAME}}`**: no scope in the chain holds `NAME`, or the value in the scope that wins is blank.
+
+The check covers every `{{env.*}}` and `{{secrets.*}}` in the workflow and in every workflow its Call workflow nodes reach, because a sub-run uses the caller's environment and secrets. `{{variables.*}}`, `{{prev.*}}` and `{{data.*}}` are not checked: they resolve while the run proceeds.
+
+A worked example. A workflow sends `GET {{env.BASE_URL}}/orders` with the header `Authorization: Bearer {{secrets.API_TOKEN}}`. `BASE_URL` is set in **Staging**, and `API_TOKEN` is not stored in any scope. Clicking **Run** opens the dialog; the **Secrets** card lists `{{secrets.API_TOKEN}}`, marked **Not set**, and names the step that reads it. Click **Add secret**, enter the value in the form titled **Save API_TOKEN in the workspace**, and submit. The dialog checks again, closes when nothing is left, and shows the message "Every value is set — run it again." Run the workflow.
+
+Each card has its own action:
+
+- **Environment variables**: the card's button reads **Open environments** when the run has no environment, and **Edit “<name>”** when it has one. It opens the Environments page, or that environment's editor, where you add the variable.
+- **Secrets**: each row has **Add secret** for a key with no value, or **Set value** for one whose value is blank. The form saves it in the workspace, or in the environment that already holds the blank value.
+
+The CLI makes its own check before it sends anything: `apiweave run` exits `2` and names each missing secret. See [Secrets](../guides/ci.md#secrets).
+
 ## Deleting Environments
 
 Deleting an environment is immediate: the environment row is removed and the name leaves the selector. Deleting the environment marked as your default on this machine is refused — pick a different default first.
@@ -190,8 +210,8 @@ Set the URL during environment creation or edit it later. The URL must be reacha
 
 ## Troubleshooting
 
-- **If `{{env.BASE_URL}}` comes back as plain text in the response**, the selected environment does not define that key. Open the **Environments** page, add the variable, and run again.
-- **If `{{secrets.NAME}}` is not substituted and appears as literal text**, no scope in the chain declares that key. Open **Secrets** for the selected environment and the workspace store (in that order), and add the key through the Libsodium write flow.
+- **If a run stops with the Missing environment variables and secrets dialog and lists an environment variable**, the selected environment does not define that key, or defines it as `null`. Use **Open environments** or **Edit “<name>”** in the dialog, add the variable, and run again.
+- **If a run stops with the Missing environment variables and secrets dialog and lists a secret**, no scope in the chain declares that key, or the value that wins is blank. Click **Add secret** or **Set value** on its row, or open **Secrets** for the selected environment and the workspace store (in that order), and add the key through the Libsodium write flow.
 - **If an inherited variable does not reach the run**, check the chain in the environment editor: only variables shown in the muted **Inherited variables** rows are in the effective set, and a name you also define locally is overridden by your own value.
 - **If a base environment is missing from the picker**, it is either this environment itself or an environment whose own chain leads back here. Both would form a cycle and are excluded on purpose.
 - **If APIWeave says your stored secrets cannot be decrypted at startup**, `keyfile.json` is missing or the operating system keychain that seals it will not open it. Restore `keyfile.json` from the same backup as the database, or unlock the keychain. Secrets do not move to another machine: there, choose to delete them and re-enter them through the write flow.
