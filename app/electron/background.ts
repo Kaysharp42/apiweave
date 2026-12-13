@@ -69,9 +69,10 @@ export function launchedHidden(): boolean {
  * through `second-instance` — so hiding never strands the user.
  */
 export function createTray(iconPath: string, actions: { open: () => void; quit: () => void }): Tray {
-  // macOS draws menu-bar icons at 16pt; Windows and Linux scale the PNG themselves.
+  // `iconPath` is the 16px optical small mark; its `@2x` sibling (32px) is the
+  // retina representation, which nativeImage picks up from the file name alone.
   const image = nativeImage.createFromPath(iconPath)
-  const tray = new Tray(process.platform === "darwin" ? image.resize({ width: 16, height: 16 }) : image)
+  const tray = new Tray(image)
   tray.setToolTip("APIWeave")
   // Linux AppIndicator trays deliver no clicks, only this menu, so Open must be in it.
   tray.setContextMenu(
