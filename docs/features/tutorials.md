@@ -44,7 +44,7 @@ The library header shows the chapter outline, a search field, and the progress s
 ```text
 Tutorials
 Learn the workflow, one feature at a time.
-0 of 44 completed
+0 of 46 completed
 [ Search lessons... ]
 ```
 
@@ -52,19 +52,19 @@ Learn the workflow, one feature at a time.
 
 ### Library and reader layout
 
-The library groups its 44 lessons into nine chapters in reading order:
+The library groups its 46 lessons into nine chapters in reading order:
 
 | Chapter | Lessons |
 | --- | --- |
 | First steps | First workflow, workspaces, the canvas |
-| Requests and data | HTTP requests, OAuth 2.0 and AWS Signature V4, Digest and JWT auth, retries and the cookie jar, variables and extractors, placeholders and functions, environments, secrets |
+| Requests and data | HTTP requests, OAuth 2.0 and AWS Signature V4, Digest and JWT auth, retries and the cookie jar, variables and extractors, placeholders and functions, environments, secrets, scripts before and after a request |
 | Control flow | Assertions, snapshot and contract checks, delay and merge, SSE streams, gRPC, WebSocket, SOAP and JSON-RPC, calling another workflow (with For each) |
-| Debug and observe | Runs and history, visual debugging, load runs |
+| Debug and observe | Runs and history, runs with data, visual debugging, load runs, workflow version history |
 | Browser steps | Recording steps, running them with API requests and reading the evidence, fixing one step |
-| Organize and reuse | Presets, projects, import and export, OpenAPI, cURL and HAR |
+| Organize and reuse | Presets, projects, import and export, OpenAPI, cURL and HAR, Postman collections |
 | Version history and sync | Tracking, git accounts, remotes, opening a repository, merging, running a repository in CI |
-| Agents | Embedded agents, MCP |
-| App | Settings, updates |
+| Agents | Embedded agents, MCP, testing with `/apiweave:e2e`, approving an agent's run |
+| App | Settings, updates, appearance, the tray and About, network |
 
 Each lesson shows its status and estimated duration. When you open a lesson, the article presents the outcome, prerequisites, numbered steps, an example, the expected result, troubleshooting, and related lessons.
 
