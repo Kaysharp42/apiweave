@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- A workflow that runs on its own. See [Workflows and Nodes](workflows-and-nodes.md).
+- A workflow that runs on its own. See [The Canvas](canvas.md).
 - The placeholder syntax. See [Placeholders](../reference/placeholders.md).
 
 ## How it works

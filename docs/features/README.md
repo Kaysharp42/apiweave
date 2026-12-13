@@ -24,7 +24,8 @@ These pages cover the window that holds everything else: the sidebar and its foo
 
 These guides cover the canvas itself, the data that flows between steps on a run, and the tools for running and debugging it.
 
-- [Workflows and Nodes](workflows-and-nodes.md): build, edit, and run workflows on the canvas. Covers every node type — HTTP with GraphQL, JSON-RPC and SOAP bodies and WSDL import, SSE, WebSocket, gRPC (unary and server streaming), browser steps, and the Call workflow node with For each — the expected-status control for negative tests, contract checks against response schemas, snapshot assertions, canvas actions, and keyboard shortcuts.
+- [The Canvas](canvas.md): build, edit, and run workflows on the canvas. Covers the toolbar and its **More actions** menu, the Add nodes and quick-add palettes, connections, the node menu and per-kind editor tabs, the JSON editor, version history, minimap and canvas settings.
+- [Node Reference](nodes/README.md): every node kind, grouped as the Add nodes palette groups them. Covers HTTP with GraphQL, JSON-RPC and SOAP bodies and WSDL import, SSE, WebSocket, gRPC (unary and server streaming), browser steps, assertion sources and snapshots, control flow, the Call workflow node with For each, and Note and Frame.
 - [Browser Steps](browser-steps.md): drive a web page in a real Chrome or Edge as part of a workflow — recording, fixing one step, the thirteen actions, locators, secrets, the one-browser-per-run rule and the evidence every step leaves.
 - [Variables and Extractors](variables-and-extractors.md): pass data between steps with the four placeholder namespaces, pull values from responses with extractors written as dot paths, RFC 9535 JSONPath or XPath, and manage workflow-level variables.
 - [Scripting](scripting.md): pre-request and post-response JavaScript on an HTTP request node, run in a sandbox, to sign requests, transform values into variables and write custom tests.

@@ -70,4 +70,4 @@ This is a fixed product rule, not a theme option: no theme can turn selection gr
 ## Related
 
 - [Tour of the App](app-tour.md#settings): every settings page and what it controls, including the sidebar footer.
-- [Workflows and Nodes](workflows-and-nodes.md): what the canvas shows when a node passes or fails.
+- [The Canvas](canvas.md): what the canvas shows when a node passes or fails.

@@ -15,7 +15,7 @@ export const requestsAndDataChapter: TutorialChapter = {
       chapterId: "requests-and-data",
       title: "Configure an HTTP request",
       summary:
-        "Methods, URL and path variables, query params, headers, cookies, auth, bodies, timeouts, redirects, TLS, expected status and continue-on-failure.",
+        "Methods, URL and path variables, query params, headers, cookies, every auth scheme, bodies, timeouts, redirects, TLS, expected status and continue-on-failure.",
       outcome:
         "You can build any request the node supports, including negative tests and file uploads, and copy it out as a cURL command.",
       keywords: [
@@ -30,6 +30,13 @@ export const requestsAndDataChapter: TutorialChapter = {
         "bearer",
         "basic",
         "api key",
+        "oauth 2.0",
+        "oauth",
+        "aws signature v4",
+        "sigv4",
+        "digest",
+        "jwt",
+        "jwt bearer",
         "body",
         "json",
         "form-data",
@@ -63,9 +70,9 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Add path variables",
           instruction:
-            "In the node's expanded inline body, use the Path variables field with the hint Use :varName in URL. Set the URL to /users/:id and the row to id=42.",
+            "In the node's expanded inline body, use the Path variables field with the hint Use :varName in URL. Type the URL as /users/{id} and add the row id=42.",
           detail:
-            "Path variables substitute named segments in the URL path rather than appending a query string.",
+            "Path variables substitute named segments in the URL path rather than appending a query string. The field's hint shows the colon form, but the runner and the Postman importer both use the braced form, {id}.",
         },
         {
           title: "Add headers and cookies",
@@ -77,9 +84,9 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Configure authorization",
           instruction:
-            "Open the Auth tab and pick an auth type: “None”, “Bearer token”, “Basic auth” or “API key”. For “API key”, set the key name, its value, and where it is added.",
+            "Open the Auth tab and pick an Auth type: “None”, “Bearer token”, “Basic auth”, “API key”, “OAuth 2.0”, “AWS Signature V4”, “Digest” or “JWT Bearer”. Bearer, Basic and API key are the simple schemes; API key also sets where the key is added, Header or Query. The other four are covered in the Sign requests lesson.",
           detail:
-            "These credentials are stored with the workflow, so use a {{secrets.NAME}} reference for anything sensitive.",
+            "A secret field takes the name of a secret, stored as {{secrets.NAME}}, never the value itself. These credentials stay with the workflow.",
         },
         {
           title: "Set a request body",
@@ -93,7 +100,7 @@ export const requestsAndDataChapter: TutorialChapter = {
           instruction:
             "Open the Settings tab. Set Timeout (seconds, 1–300), and toggle Follow redirects and SSL verify.",
           detail:
-            "Both follow-redirects and SSL-verify are on by default. Timeout defaults to 30 seconds.",
+            "Both Follow redirects and SSL verify are on by default. Timeout defaults to 30 seconds. Use cookie jar is also on by default and is covered in the Retries, polling and cookie jar lesson.",
         },
         {
           title: "Assert a negative test with Expected status",
@@ -143,6 +150,255 @@ export const requestsAndDataChapter: TutorialChapter = {
         "protocols",
         "environments",
         "secrets",
+        "http-auth",
+        "http-retries",
+      ],
+    },
+    {
+      id: "http-auth",
+      chapterId: "requests-and-data",
+      title: "Sign requests: OAuth 2.0, AWS SigV4, Digest and JWT",
+      summary:
+        "Every auth scheme the HTTP request node offers, the fields each one needs, where secrets live, and what a run does when a token, challenge or signature needs to be produced.",
+      outcome:
+        "You can sign a request with OAuth 2.0, AWS Signature V4, Digest or JWT Bearer, and know which credentials are secret names rather than values.",
+      keywords: [
+        "auth",
+        "authorization",
+        "oauth 2.0",
+        "oauth",
+        "client credentials",
+        "authorization code",
+        "pkce",
+        "aws signature v4",
+        "sigv4",
+        "access key",
+        "digest",
+        "jwt",
+        "jwt bearer",
+        "hs256",
+        "rs256",
+        "es256",
+        "bearer",
+        "basic auth",
+        "api key",
+        "secret name",
+        "token",
+      ],
+      durationMinutes: 9,
+      prerequisites: [
+        "A workflow with an HTTP request node.",
+        "At least one workspace secret for any scheme whose field asks for a secret name.",
+      ],
+      steps: [
+        {
+          title: "Open the Auth tab",
+          instruction:
+            "Open the HTTP request node and switch to Auth. The Auth type picker offers None, Bearer token, Basic auth, API key, OAuth 2.0, AWS Signature V4, Digest and JWT Bearer.",
+          detail:
+            "Bearer, Basic and API key are the simple schemes. The other four build or fetch credentials at run time.",
+        },
+        {
+          title: "Use a secret name, never a value",
+          instruction:
+            "In any field that asks for a secret, type the secret's name. The node stores {{secrets.NAME}} and the secret store supplies the value at run time.",
+          detail:
+            "Characters a secret name cannot hold are dropped as you type, so the field cannot hold a literal credential. API key and Basic auth fields accept ordinary placeholders too, but a credential still belongs in a secret.",
+        },
+        {
+          title: "Configure OAuth 2.0 client credentials",
+          instruction:
+            "Choose OAuth 2.0, set Grant type to Client credentials, and fill Token URL, Client ID, Client secret, and optionally Scope and Audience. Under Client authentication, choose Basic auth header or Client ID and secret in body.",
+          detail:
+            "Client credentials is headless, so it runs in the app and in the CLI. A token is reused until 30 seconds before it expires, and a 401 makes the node fetch a fresh token and send the request once more.",
+        },
+        {
+          title: "Sign in with authorization code (PKCE)",
+          instruction:
+            "Switch Grant type to Authorization code (PKCE). Add the Authorization URL and name the secret in Store token in secret, then click Get token and sign in in the browser that opens. Clear token deletes the stored token.",
+          detail:
+            "Register http://127.0.0.1/callback as the provider's redirect URI. A run never opens a browser: when no token is stored, or it expired with no refresh token, the node fails and says to use Get token.",
+        },
+        {
+          title: "Sign with AWS Signature V4",
+          instruction:
+            "Choose AWS Signature V4 and fill Access key ID, Secret access key, Region and Service. Add Session token when the credentials are temporary.",
+          detail:
+            "The secret access key and session token are secret names; the access key ID, region and service accept placeholders. The request is signed last, over exactly what is sent, and again on every retry attempt. A signed request does not follow redirects.",
+        },
+        {
+          title: "Answer a Digest challenge",
+          instruction:
+            "Choose Digest, enter the Username and the Password secret name. The node sends the request, answers the server's 401 Digest challenge, and sends it once more with the Authorization header.",
+          detail:
+            "The second response is the node's, so a wrong password ends in the server's second 401. Digest does not follow redirects and is not available on SSE stream nodes.",
+        },
+        {
+          title: "Sign a JWT yourself",
+          instruction:
+            "Choose JWT Bearer, pick Algorithm HS256, RS256 or ES256, name the Shared secret or Private key, write the Payload claims, and optionally set Extra header fields, Expires in, Header and Prefix.",
+          detail:
+            "A fresh token is signed for every request and retry attempt, and masked in run results like a secret. A private key is PEM; lost line breaks, or \\n written literally, are read correctly.",
+        },
+      ],
+      example: {
+        caption: "Four ways to sign the same request",
+        language: "text",
+        code: "OAuth 2.0          grant=client_credentials  token URL + client ID + secret\nAWS Signature V4   region=eu-west-1  service=execute-api  secret name=AWS_SECRET_ACCESS_KEY\nDigest             username=alice  password={{secrets.API_PASSWORD}}\nJWT Bearer         alg=ES256  private key={{secrets.JWT_KEY}}  payload={\"sub\":\"{{variables.userId}}\"}",
+      },
+      expectedResult:
+        "The request arrives signed the way the API expects, the credential is never written into the workflow, and a missing secret or a failed token request fails the node before the request is sent.",
+      troubleshooting: [
+        {
+          title: "An OAuth 2.0 run fails and says to use Get token",
+          instruction:
+            "No token is stored for that secret, or it expired with no refresh token. Open the node, click Get token, sign in, and run again. A run never opens a browser.",
+        },
+        {
+          title: "A Digest request ends in a second 401",
+          instruction:
+            "The username or password is wrong, or the server offers only qop=auth-int, which is not supported. The second response is the real answer, so read its body.",
+        },
+        {
+          title: "AWS Signature V4 fails before sending",
+          instruction:
+            "A required secret name has no value, or the region or service is empty. The error names the missing piece, for example secret AWS_SECRET_ACCESS_KEY is not set.",
+        },
+        {
+          title: "JWT Bearer rejects the key",
+          instruction:
+            "The algorithm and the key kind must match. ES256 needs a P-256 EC private key, RS256 an RSA key, and HS256 a shared secret. Use PEM for a private key.",
+        },
+        {
+          title: "A secret field will not keep the value you typed",
+          instruction:
+            "The field takes a name, not a value. Add the credential on the Secrets page, then type its name here; the node stores the {{secrets.NAME}} reference.",
+        },
+      ],
+      relatedLessonIds: [
+        "http-requests",
+        "secrets",
+        "http-retries",
+        "placeholders-functions",
+      ],
+    },
+    {
+      id: "http-retries",
+      chapterId: "requests-and-data",
+      title: "Retries, polling and the cookie jar",
+      summary:
+        "Repeat a request until a condition holds, ride out network errors and 5xx, choose fixed or exponential backoff, and let the run's cookie jar carry a session between steps.",
+      outcome:
+        "You can poll an async API from a single node, tell a final failure from a retried one, and test a protected endpoint with or without the session cookie.",
+      keywords: [
+        "retry",
+        "poll",
+        "polling",
+        "until",
+        "max attempts",
+        "interval",
+        "backoff",
+        "exponential",
+        "cookie jar",
+        "cookies",
+        "session",
+        "login",
+        "set-cookie",
+        "202 accepted",
+      ],
+      durationMinutes: 7,
+      prerequisites: [
+        "The HTTP request lesson, or an HTTP request node that already runs.",
+        "For polling, an endpoint that reports a job's status in its body.",
+      ],
+      steps: [
+        {
+          title: "Turn retry on",
+          instruction:
+            "Open the request node's Settings tab and find the Retry card. Switch Retry this request on.",
+          detail:
+            "A new retry starts at Max attempts 5 and Interval 2000 ms. The card lives on Settings beside Contract check and Store response as variables.",
+        },
+        {
+          title: "Set the attempt budget and wait",
+          instruction:
+            "Set Max attempts from 1 to 100, the first request included, and Interval in milliseconds. Choose Backoff Fixed or Exponential; Exponential doubles the wait after each attempt.",
+          detail:
+            "With Exponential, Max interval caps a single wait. Fixed is the default and waits the same interval every time.",
+        },
+        {
+          title: "Add Until rules to poll",
+          instruction:
+            "Under Until, add assertion rules checked against this request's own response, for example status equals 200 and prev response.body.status equals done. The request stops repeating once every rule passes.",
+          detail:
+            "Until reads this node's response, not an upstream one. With rules, a response that does not satisfy them, a network error and a timeout are all retried. Without rules, only a network error, a timeout or a 5xx is retried; a 4xx is final.",
+        },
+        {
+          title: "Read the final verdict",
+          instruction:
+            "Open the node after the run. The output panel shows the attempt count and each attempt's status or error, and the canvas node shows a repeat icon with the number of sends once it took more than one (tooltip Sent N times).",
+          detail:
+            "Until decides when to stop, not whether the node passes. The final response still has to satisfy the 2xx rule or Expected status. A run that never satisfies the rules fails with Condition not met after N attempts.",
+        },
+        {
+          title: "Let a login sign in later requests",
+          instruction:
+            "Leave Use cookie jar on, the default, on the login request and on the requests after it. A Set-Cookie on any response is stored, and later requests send the matching cookies.",
+          detail:
+            "The jar starts empty with each run. A cookie row on a node wins over a jar cookie of the same name. A Call workflow node shares its caller's jar both ways, so a login sub-workflow leaves the caller signed in.",
+        },
+        {
+          title: "Test without the session",
+          instruction:
+            "Turn Use cookie jar off on one node to send only its own cookie rows and store nothing. That is how you check that an endpoint rejects an unauthenticated call.",
+          detail:
+            "Each workflow of a project run and each iteration of a data-driven run is its own run, with its own jar. Cookies do not leak between them.",
+        },
+        {
+          title: "Stop a retry that is still waiting",
+          instruction:
+            "Click Cancel while the run is in flight. Cancelling stops a retry mid-wait and records the node as skipped.",
+        },
+      ],
+      example: {
+        caption: "Poll a 202 until the job reports done",
+        language: "json",
+        code: "{\n  \"retry\": {\n    \"maxAttempts\": 20,\n    \"intervalMs\": 2000,\n    \"backoff\": \"exponential\",\n    \"maxIntervalMs\": 30000,\n    \"until\": [\n      { \"source\": \"status\", \"path\": \"\", \"operator\": \"equals\", \"expectedValue\": 200 },\n      { \"source\": \"prev\", \"path\": \"response.body.status\", \"operator\": \"equals\", \"expectedValue\": \"done\" }\n    ]\n  }\n}",
+      },
+      expectedResult:
+        "The request repeats until the job reports done, the node's result lists every attempt, the final response decides pass or fail, and later requests carry the session cookie a login response set.",
+      troubleshooting: [
+        {
+          title: "A retry fails with Condition not met after N attempts",
+          instruction:
+            "The Until rules never matched this request's own response. Check the path and expected value against the response in the output panel, and raise Max attempts if the job is simply slow.",
+        },
+        {
+          title: "A retry fails with Failed after N attempts: HTTP 503",
+          instruction:
+            "No Until rules were set and the server kept answering 5xx. Add a condition, raise the attempt budget, or fix the upstream.",
+        },
+        {
+          title: "A 4xx is not retried",
+          instruction:
+            "Without Until rules, a 4xx is final on purpose. Add Until rules if the 4xx is transient for your API, or use Expected status when the rejection is the result you want.",
+        },
+        {
+          title: "A session cookie is missing on a later request",
+          instruction:
+            "Check that Use cookie jar is on for both nodes, and that the cookie's domain and path match the later URL. A cookie row with the same name on the later node replaces the jar's value.",
+        },
+        {
+          title: "A login sub-workflow does not sign in the caller",
+          instruction:
+            "Call workflow shares the caller's jar, but each iteration of a data-driven run and each workflow of a project run has its own. A separate run does not inherit the earlier run's cookies.",
+        },
+      ],
+      relatedLessonIds: [
+        "http-requests",
+        "http-auth",
+        "variables-extractors",
+        "call-workflow",
       ],
     },
     {

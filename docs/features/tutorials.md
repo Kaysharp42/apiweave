@@ -44,7 +44,7 @@ The library header shows the chapter outline, a search field, and the progress s
 ```text
 Tutorials
 Learn the workflow, one feature at a time.
-0 of 35 completed
+0 of 44 completed
 [ Search lessons... ]
 ```
 
@@ -52,12 +52,12 @@ Learn the workflow, one feature at a time.
 
 ### Library and reader layout
 
-The library groups its 35 lessons into nine chapters in reading order:
+The library groups its 44 lessons into nine chapters in reading order:
 
 | Chapter | Lessons |
 | --- | --- |
 | First steps | First workflow, workspaces, the canvas |
-| Requests and data | HTTP requests, variables and extractors, placeholders and functions, environments, secrets |
+| Requests and data | HTTP requests, OAuth 2.0 and AWS Signature V4, Digest and JWT auth, retries and the cookie jar, variables and extractors, placeholders and functions, environments, secrets |
 | Control flow | Assertions, snapshot and contract checks, delay and merge, SSE streams, gRPC, WebSocket, SOAP and JSON-RPC, calling another workflow (with For each) |
 | Debug and observe | Runs and history, visual debugging, load runs |
 | Browser steps | Recording steps, running them with API requests and reading the evidence, fixing one step |
@@ -214,6 +214,6 @@ The Playwright flow boots the renderer on the mocked desktop IPC bridge and cove
 
 ## Related
 
-- [Workflows and Nodes](workflows-and-nodes.md)
+- [The Canvas](canvas.md)
 - [Variables and Extractors](variables-and-extractors.md)
 - [Documentation Hub](../README.md)

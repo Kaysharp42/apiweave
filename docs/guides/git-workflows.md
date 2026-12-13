@@ -319,7 +319,7 @@ A `.aweproject` bundle, a single workflow export and a Postman collection still 
 ## Not covered in this release
 
 - **Creating branches or opening pull requests is not done from the app.** Choose an existing branch to track; create one with your usual git tool. **Switch branch…** reads the remote's branches each time it opens, so a new branch appears there.
-- **Local history stays separate.** A workflow's [version history](../features/workflows-and-nodes.md#version-history) in the app is not the git history.
+- **Local history stays separate.** A workflow's [version history](../features/canvas.md#version-history) in the app is not the git history.
 
 ## Troubleshooting
 
@@ -354,4 +354,4 @@ A `.aweproject` bundle, a single workflow export and a Postman collection still 
 - [Run Tests in CI](ci.md): every `apiweave run` option and a GitHub Actions job.
 - [Projects](../features/projects.md): project runs and `.aweproject` bundles.
 - [Environments and Secrets](../features/environments-and-secrets.md): secrets and how references resolve.
-- [Workflows and Nodes: Version history](../features/workflows-and-nodes.md#version-history): a workflow's own saved versions.
+- [The Canvas: Version history](../features/canvas.md#version-history): a workflow's own saved versions.

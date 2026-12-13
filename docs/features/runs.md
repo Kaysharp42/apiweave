@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- A workflow that runs on its own. See [Workflows and Nodes](workflows-and-nodes.md).
+- A workflow that runs on its own. See [The Canvas](canvas.md).
 - For reports and reruns, at least one finished run of that workflow.
 
 ## Table of Contents
@@ -166,7 +166,7 @@ A project run is grouped on its project page, not in a workflow's **Runs** tab. 
 ## Related
 
 - [Visualization and Debugging](visualization-and-debugging.md): run reports, variable provenance, secret confidence and camera follow.
-- [Workflows and Nodes](workflows-and-nodes.md): the canvas, node types and the run camera.
+- [The Canvas](canvas.md): the canvas, node types and the run camera.
 - [Data-Driven Runs](data-driven-runs.md): one run per row of a CSV or JSON file.
 - [Load Runs](load-runs.md): many iterations at once, with latency percentiles.
 - [Projects](projects.md): project runs and their cards.

@@ -46,7 +46,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Click the plus button at the bottom-right of the canvas to open the Add nodes panel, then drag GET request onto the canvas.",
           detail:
-            "The palette groups nodes under HTTP requests, Streaming, Control flow, Validation, Annotations and Layout.",
+            "The palette groups nodes under HTTP requests, Streaming, gRPC, Browser, Control flow, Validation, Annotations and Layout.",
         },
         {
           title: "Add an Assertion node",
@@ -58,9 +58,9 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Connect the nodes and remove the direct edge",
           instruction:
-            "Drag from Start's output handle to the GET request's input handle, then from GET request's output to the Assertion's input, then from the Assertion's pass handle to the End node's input. Finally select the direct Start → End edge and press Delete.",
+            "Drag from Start's output handle to the GET request's input handle, then from GET request's output to the Assertion's input, then from the Assertion's Pass handle to the End node's input. Finally select the direct Start → End edge and press Delete.",
           detail:
-            "That leaves three edges: Start → GET, GET → Assertion, Assertion (pass) → End. The direct Start → End edge is what a new workflow starts with; leaving it in lets a run reach End without calling the API. The Assertion's fail handle can stay unwired — the run records the failure and ends that branch.",
+            "That leaves three edges: Start → GET, GET → Assertion, Assertion (Pass) → End. The direct Start → End edge is what a new workflow starts with; leaving it in lets a run reach End without calling the API. The Assertion's Fail handle can stay unwired — the run records the failure and ends that branch.",
         },
         {
           title: "Point the request at a public endpoint",
@@ -95,7 +95,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "Press Ctrl+S to flush immediately, or wait about 700 milliseconds after your last edit for the automatic save to persist the workflow.",
           detail:
-            "Auto-save is on by default. A dot on the workflow's tab means a change is still waiting to save; it clears when the save lands. Settings > App > Canvas turns the automatic save off, and Ctrl+S still flushes immediately.",
+            "Auto-save is on by default. A dot on the workflow's tab means a change is still waiting to save; it clears when the save lands. Settings > Canvas turns the automatic save off, and Ctrl+S still flushes immediately. The status bar at the bottom of the canvas shows Saved, Unsaved changes, Saving… or Save failed beside the run state.",
         },
       ],
       example: {

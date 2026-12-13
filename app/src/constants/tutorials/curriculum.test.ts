@@ -21,6 +21,8 @@ const EXPECTED_LESSON_IDS = [
   "workspaces",
   "canvas",
   "http-requests",
+  "http-auth",
+  "http-retries",
   "variables-extractors",
   "placeholders-functions",
   "environments",

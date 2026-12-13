@@ -217,5 +217,5 @@ reused, and what a masked value prevents are covered in
   namespaces and extractor model that provenance traces.
 - [Environments and Secrets](environments-and-secrets.md) — the encrypted secret
   store and scope chain that resolution confidence reports on.
-- [Workflows and Nodes](workflows-and-nodes.md) — the canvas and the run camera.
+- [The Canvas](canvas.md) — the canvas and the run camera.
 - [Documentation Hub](../README.md)

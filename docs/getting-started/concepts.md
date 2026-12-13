@@ -124,7 +124,7 @@ An extractor is a rule on an HTTP request node that pulls a value out of the res
 ## Related
 
 - [Installation](installation.md)
-- [Workflows and Nodes](../features/workflows-and-nodes.md)
+- [Node Reference](../features/nodes/README.md)
 - [Projects](../features/projects.md)
 - [Environments and Secrets](../features/environments-and-secrets.md)
 - [Placeholders Reference](../reference/placeholders.md)

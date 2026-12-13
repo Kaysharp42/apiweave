@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- A workflow that runs on its own. See [Workflows and Nodes](workflows-and-nodes.md).
+- A workflow that runs on its own. See [The Canvas](canvas.md).
 - Optional: a CSV or JSON data file. See [Data-Driven Runs](data-driven-runs.md).
 
 ## How it works

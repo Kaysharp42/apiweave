@@ -65,7 +65,7 @@ A Postman environment passed to `--env-file` becomes the collection's environmen
 | raw, language Text, JavaScript, HTML or XML | Body type Raw, with a `Content-Type` header of `text/plain`, `application/javascript`, `text/html` or `application/xml` unless the request already sets one. |
 | x-www-form-urlencoded | Body type `x-www-form-urlencoded`. Disabled fields are skipped. |
 | form-data | Body type form-data with its text fields. **File fields are skipped** with a warning: add the file on the node. |
-| GraphQL | A GraphQL body: the query and the variables carry over as written. A non-GET request is sent as `{"query": "...", "variables": {...}}`. See [GraphQL](../features/workflows-and-nodes.md#graphql). |
+| GraphQL | A GraphQL body: the query and the variables carry over as written. A non-GET request is sent as `{"query": "...", "variables": {...}}`. See [GraphQL](../features/nodes/http.md#graphql). |
 | binary (file) | Imported without a body, with a warning. |
 
 ### Auth
@@ -107,7 +107,7 @@ Postman's `{{name}}` becomes one of APIWeave's placeholder namespaces:
 
 Names are normalized to letters, digits and underscores (`base-url` becomes `base_url`), with a warning.
 
-**Variables do not pass between workflows.** In Postman, a token a login request stores in the environment is visible to every later request in the run. In APIWeave, an extracted variable lives in the workflow that extracted it. A request in another workflow that reads a variable a script in a different folder sets reads the environment or secret of that name instead, and the import warns. Either keep the login and the requests that need it in one folder, or turn on **One workflow per request** and connect them with a [Call workflow](../features/workflows-and-nodes.md) node.
+**Variables do not pass between workflows.** In Postman, a token a login request stores in the environment is visible to every later request in the run. In APIWeave, an extracted variable lives in the workflow that extracted it. A request in another workflow that reads a variable a script in a different folder sets reads the environment or secret of that name instead, and the import warns. Either keep the login and the requests that need it in one folder, or turn on **One workflow per request** and connect them with a [Call workflow](../features/nodes/call-workflow.md) node.
 
 ### Dynamic variables
 
@@ -134,7 +134,7 @@ The import does not convert scripts into APIWeave [scripts](../features/scriptin
 | `var jsonData = pm.response.json();` then `pm.environment.set("token", jsonData.data.token);` | An extractor `token` = `response.body.data.token`, so later requests in the workflow read `{{variables.token}}`. |
 | `pm.collectionVariables.set(...)`, `pm.variables.set(...)`, `pm.globals.set(...)` with `pm.response.json().path` | The same extractor. |
 
-A script made only of those patterns (wrapped in `pm.test(...)` or not) is fully converted and disappears. Anything else, a test script with other checks, every pre-request script, is kept word for word in a **Postman scripts** note on the workflow's canvas, with a warning, so you can rebuild it with [Assertion](../features/workflows-and-nodes.md) nodes and extractors, or port it by hand to the request's **Scripts** tab ([Coming from Postman](../features/scripting.md#coming-from-postman) maps the common `pm.*` calls). Collection-level scripts are kept in the project description and folder-level scripts in the folder's workflow description; neither is converted. A kept script that contains a bearer token, a JWT or a live API key is replaced by a line saying it was withheld, so a credential typed into a script does not reach APIWeave either.
+A script made only of those patterns (wrapped in `pm.test(...)` or not) is fully converted and disappears. Anything else, a test script with other checks, every pre-request script, is kept word for word in a **Postman scripts** note on the workflow's canvas, with a warning, so you can rebuild it with [Assertion](../features/nodes/assertion.md) nodes and extractors, or port it by hand to the request's **Scripts** tab ([Coming from Postman](../features/scripting.md#coming-from-postman) maps the common `pm.*` calls). Collection-level scripts are kept in the project description and folder-level scripts in the folder's workflow description; neither is converted. A kept script that contains a bearer token, a JWT or a live API key is replaced by a line saying it was withheld, so a credential typed into a script does not reach APIWeave either.
 
 ## Troubleshooting
 

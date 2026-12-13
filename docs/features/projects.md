@@ -4,8 +4,8 @@
 
 ## Prerequisites
 
-- At least one saved workflow. See [Workflows and Nodes](workflows-and-nodes.md).
-- Familiarity with the per-node **Continue on failure** toggle, covered in [Workflows and Nodes](workflows-and-nodes.md#canvas-actions).
+- At least one saved workflow. See [The Canvas](canvas.md).
+- Familiarity with the per-node **Continue on failure** toggle, covered in [The Canvas](canvas.md#failure-handling).
 
 ## Table of Contents
 
@@ -256,7 +256,7 @@ This is intentional. Each instance has its own Libsodium keypair and its own enc
 
 ## Related
 
-- [Workflows and Nodes](workflows-and-nodes.md)
+- [The Canvas](canvas.md)
 - [Run reports](visualization-and-debugging.md#5-run-reports-junit-and-html)
 - [Run Tests in CI](../guides/ci.md)
 - [Keep Tests in a Git Repository](../guides/git-workflows.md)

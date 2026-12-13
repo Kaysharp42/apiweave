@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- [Workflows and Nodes](workflows-and-nodes.md) for the node types a preset can hold.
+- [Node Reference](nodes/README.md) for the node types a preset can hold.
 - [Concepts](../getting-started/concepts.md) for the workspace vocabulary.
 - A workspace with at least one workflow. Presets are workspace-scoped, so the app needs to know which workspace you are in before the library appears.
 
@@ -140,7 +140,7 @@ One limitation matters. Every MCP read passes through the same blanket redaction
 
 ## Related
 
-- [Workflows and Nodes](workflows-and-nodes.md)
+- [Node Reference](nodes/README.md)
 - [Environments and Secrets](environments-and-secrets.md)
 - [MCP Integration](mcp-integration.md)
 - [Projects](projects.md)

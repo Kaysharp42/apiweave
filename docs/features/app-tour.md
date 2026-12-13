@@ -156,7 +156,7 @@ If a tab with unsaved changes is closed — by any of the above, by quitting, or
 
 The canvas fills the middle column under the tab bar. A floating toolbar at the top holds **Save**, undo and redo, grouping, the command palette, **Runs**, version history, **JSON**, **Import**, the environment picker, the agent launch button, recording, and **Run**. At narrower widths some of these fold into the **More actions** menu. The bottom-right corner has **Show panel** and the **Add nodes** button. The minimap sits in the bottom-right corner when **Show minimap** is on, and it is off by default.
 
-For nodes, handles, editing, frames, notes, run controls and the full toolbar, see [Workflows and Nodes](workflows-and-nodes.md).
+For nodes, handles, editing, frames, notes, run controls and the full toolbar, see [The Canvas](canvas.md). For the node kinds and their fields, see the [Node Reference](nodes/README.md).
 
 ## The right panel
 
@@ -177,7 +177,7 @@ A small display-only bar floats at the bottom centre of the canvas. It reports t
 - **Run state**: **Running…**, **Last run passed**, **Last run failed**, **Last run cancelled** or **Last run interrupted**, followed by the duration once the run has finished. The dot takes the run's status colour.
 - **Save state**: **Saved**, **Unsaved changes**, **Saving…** or **Save failed**. The save state shows only while the canvas is in front; a settings page or the tutorial library shows the run state alone.
 
-Saving is a 700ms debounce after your last edit, plus a **Save** button on the toolbar and `Ctrl+S`, which both flush immediately. Auto-save is on by default; **Settings › Canvas › Auto-save** turns the debounce off, and `Ctrl+S` still writes at once. See [Workflows and Nodes](workflows-and-nodes.md#unsaved-changes).
+Saving is a 700ms debounce after your last edit, plus a **Save** button on the toolbar and `Ctrl+S`, which both flush immediately. Auto-save is on by default; **Settings › Canvas › Auto-save** turns the debounce off, and `Ctrl+S` still writes at once. See [Saving and unsaved changes](canvas.md#saving-and-unsaved-changes).
 
 ## The empty state
 
@@ -327,7 +327,7 @@ The **Data folder** is where the local SQLite database and the secrets keyfile l
 
 ## Related
 
-- [Workflows and Nodes](workflows-and-nodes.md): the canvas, node types, run controls and the full toolbar.
+- [The Canvas](canvas.md): the canvas, node types, run controls and the full toolbar.
 - [Workspaces](workspaces.md): the workspace switcher and moving work between workspaces.
 - [Appearance and Themes](appearance.md): the eight themes and where the choice is stored.
 - [In-App Tutorials](tutorials.md): the lesson library behind the sidebar footer's Tutorials button.

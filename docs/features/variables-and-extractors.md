@@ -5,7 +5,7 @@
 ## Prerequisites
 
 - [Concepts](../getting-started/concepts.md) for the basic variable and extractor definitions.
-- [Workflows and Nodes](workflows-and-nodes.md) for the HTTP request node where extractors live.
+- [HTTP Request Node](nodes/http.md#extractors) for the HTTP request node where extractors live.
 - [Placeholders Reference](../reference/placeholders.md) for the full placeholder grammar, resolution order, and edge cases.
 - [Environments and Secrets](environments-and-secrets.md) for how the local secret store is set up.
 
@@ -199,7 +199,7 @@ The Variables panel is also where to confirm the exact placeholder syntax for a 
 ## Related
 
 - [Concepts](../getting-started/concepts.md)
-- [Workflows and Nodes](workflows-and-nodes.md)
+- [HTTP Request Node](nodes/http.md)
 - [Environments and Secrets](environments-and-secrets.md)
 - [Placeholders Reference](../reference/placeholders.md)
 - [Dynamic Functions Reference](../reference/dynamic-functions.md)

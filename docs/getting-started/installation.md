@@ -204,6 +204,6 @@ Move on to [Your First Workflow](first-workflow.md) for a 5-minute tour of the c
 
 - [Your First Workflow](first-workflow.md)
 - [Concepts](concepts.md)
-- [Workflows and Nodes](../features/workflows-and-nodes.md)
+- [The Canvas](../features/canvas.md)
 - [Environment Variables Reference](../reference/environment-variables.md)
 - [Changelog](../../CHANGELOG.md) for the desktop transition.

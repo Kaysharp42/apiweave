@@ -286,7 +286,7 @@ commit those, and an agent authors the same requests through the typed write
 tools.
 
 Every agent write keeps the workflow as it was just before it as a version
-(see [Version history](workflows-and-nodes.md#version-history)), so the user can
+(see [Version history](canvas.md#version-history)), so the user can
 undo it. `workflows_listRevisions` lists those versions, metadata only; reading
 a version's content and restoring one are not agent tools.
 
@@ -1079,5 +1079,5 @@ sentence in the `start-here` guide telling it to query `graphify-out/` with
 - [IPC API Reference](../reference/api.md)
 - [Environments and Secrets](environments-and-secrets.md)
 - [Node Presets](node-presets.md)
-- [Workflows and Nodes](workflows-and-nodes.md)
+- [Node Reference](nodes/README.md)
 - [Variables and Extractors](variables-and-extractors.md)

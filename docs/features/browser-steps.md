@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- [Workflows and Nodes](workflows-and-nodes.md) for the canvas, edges and running a graph.
+- [The Canvas](canvas.md) for the canvas, edges and running a graph.
 - An environment holding the addresses and the test account you use, such as `BASE_URL` and `TEST_EMAIL`, and the account's password in a secret. See [Environments and Secrets](environments-and-secrets.md).
 - Google Chrome, Microsoft Edge, or Playwright's own Chromium on the machine that runs the steps. [Settings > Browser](#settings--browser) says which one is used.
 
@@ -408,7 +408,7 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 
 ## Related
 
-- [Workflows and Nodes](workflows-and-nodes.md): the `browser` node beside the other node types, and how a run moves through a graph.
+- [Node Reference](nodes/README.md): the `browser` node beside the other node types, and how a run moves through a graph.
 - [Environments and Secrets](environments-and-secrets.md): the environment a step's `{{env.*}}` reads and the secret store behind `{{secrets.*}}`.
 - [Placeholders](../reference/placeholders.md): the namespaces and the substitution order.
 - [Known Limitations](../reference/known-limitations.md#browser-steps): the browser boundary, beside every other one.

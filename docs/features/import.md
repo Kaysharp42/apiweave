@@ -5,7 +5,7 @@
 ## Prerequisites
 
 - [Concepts](../getting-started/concepts.md) for the Environment, Workflow and Node terms used here.
-- [Workflows and Nodes](workflows-and-nodes.md) so the canvas toolbar and the **Add nodes** panel are familiar.
+- [The Canvas](canvas.md) so the canvas toolbar and the **Add nodes** panel are familiar.
 - [Environments and Secrets](environments-and-secrets.md), because the environment-linked refresh reads the **Swagger doc URL** field.
 - For a Postman collection, read [Migrate from Postman](../guides/migrating-from-postman.md) instead.
 
@@ -97,7 +97,7 @@ curl -X POST "https://api.example.com/users" \
 
 Each SOAP operation becomes one POST node that sends an envelope skeleton to the address its port declares. The operations land in the **WSDL operations** group. A document with no callable operation reports **No operations found** with the text `The WSDL declares no SOAP operation with an address`. There is no sanitize option on this tab.
 
-The WSDL tab imports WSDL 1.1. A SOAP body, its Content-Type and the action header are described in [Workflows and Nodes](workflows-and-nodes.md#http-request).
+The WSDL tab imports WSDL 1.1. A SOAP body, its Content-Type and the action header are described in [HTTP Request Node](nodes/http.md#soap).
 
 ## The Sidebar Import Menu
 
@@ -221,7 +221,7 @@ The comparison only covers nodes with OpenAPI metadata. Templates from the sideb
 
 An OpenAPI import attaches each operation's response contract when **Add schema assertions** is on, which is the default. For every documented status with a JSON body (`application/json`, or a `+json` type such as `application/problem+json`), the schema is stored on the node as `responseSchemas`, keyed `200`, `4XX` or `default` as the spec keys it.
 
-When the request runs, the body must match the schema for the status it got, in this order: exact code, then class, then `default`. The node's **Contract check → Mode** starts at **Default (fail for imported endpoints)**: on a node that carries OpenAPI metadata that means `fail`, and on a node without the metadata it means `off`. **Off**, **Warn** and **Fail** override it. A status the spec does not document is a contract violation too when the check is on. The full check is described under [Response schemas](workflows-and-nodes.md#response-schemas).
+When the request runs, the body must match the schema for the status it got, in this order: exact code, then class, then `default`. The node's **Contract check → Mode** starts at **Default (fail for imported endpoints)**: on a node that carries OpenAPI metadata that means `fail`, and on a node without the metadata it means `off`. **Off**, **Warn** and **Fail** override it. A status the spec does not document is a contract violation too when the check is on. The full check is described under [Response contract checks](nodes/http.md#response-contract-checks).
 
 The canvas **Import to add nodes** panel and the environment-linked refresh keep OpenAPI metadata on their templates, so a node dragged from either fails on a mismatch by default. The sidebar **Import OpenAPI** dialog attaches the schemas but drops the metadata, so a node dragged from its group starts at `off`; set **Contract check → Mode** to **Fail** or **Warn** on that node.
 
@@ -266,7 +266,7 @@ The canvas toolbar's **OpenAPI** tab accepts JSON and YAML. The sidebar **Import
 
 ## Related
 
-- [Workflows and Nodes](workflows-and-nodes.md) for the HTTP request node, SOAP bodies, `responseSchemas` and the **Add nodes** panel.
+- [HTTP Request Node](nodes/http.md) for the HTTP request node, SOAP bodies, `responseSchemas` and the **Add nodes** panel.
 - [Environments and Secrets](environments-and-secrets.md) for the **Swagger doc URL** field and environment management.
 - [Migrate from Postman](../guides/migrating-from-postman.md) for a Postman collection and its environment.
 - [Projects](projects.md) for `.aweproject` export and import.

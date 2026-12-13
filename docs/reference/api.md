@@ -75,7 +75,7 @@ The IPC channel is internal and unversioned. Handler names and payloads change w
 
 - [Documentation Hub](../README.md)
 - [Architecture Reference](architecture.md)
-- [Workflows and Nodes](../features/workflows-and-nodes.md)
+- [Node Reference](../features/nodes/README.md)
 - [Projects](../features/projects.md)
 - [Environments and Secrets](../features/environments-and-secrets.md)
 - [MCP Integration](../features/mcp-integration.md)

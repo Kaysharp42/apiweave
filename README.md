@@ -197,10 +197,11 @@ The full tool inventory, the guides served to agents and the security model are 
 
 ## Everything Else in the Box
 
-- **[Workflows and Nodes](docs/features/workflows-and-nodes.md)**: HTTP, SSE, WebSocket, gRPC, browser, assertion, delay, merge, call-workflow, start and end nodes, with notes and groups on a React Flow canvas.
-- **Protocols beyond REST**: GraphQL, JSON-RPC 2.0 and SOAP bodies with [WSDL import](docs/features/workflows-and-nodes.md#http-request); [WebSocket](docs/features/workflows-and-nodes.md#websocket) and [gRPC](docs/features/workflows-and-nodes.md#grpc-call) nodes, unary or server streaming, with **Discover** from server reflection or `.proto` files.
+- **[The Canvas](docs/features/canvas.md)**: the toolbar, Add nodes and quick-add palettes, connections, the node editor, the JSON editor, version history and saving.
+- **[Node Reference](docs/features/nodes/README.md)**: HTTP, SSE, WebSocket, gRPC, browser, assertion, delay, merge, call-workflow, start and end nodes, with notes and frames on a React Flow canvas.
+- **Protocols beyond REST**: GraphQL, JSON-RPC 2.0 and SOAP bodies with [WSDL import](docs/features/nodes/http.md#soap); [WebSocket](docs/features/nodes/streaming.md#websocket) and [gRPC](docs/features/nodes/grpc.md) nodes, unary or server streaming, with **Discover** from server reflection or `.proto` files.
 - **[Variables and Extractors](docs/features/variables-and-extractors.md)**: chain requests with `{{variables.x}}`, `{{env.x}}`, `{{prev.x}}`, `{{secrets.x}}` and [dynamic functions](docs/reference/dynamic-functions.md). Paths take dot notation, RFC 9535 JSONPath (`$..id`) or XPath (`xpath:`).
-- **Snapshot and contract checks**: a [`matchesSnapshot`](docs/features/workflows-and-nodes.md#snapshots) rule records a baseline and fails when the response changes, with `ignorePaths` for timestamps and ids. OpenAPI-imported requests are [checked against their response schemas](docs/features/workflows-and-nodes.md#response-schemas) (`off`, `warn` or `fail`).
+- **Snapshot and contract checks**: a [`matchesSnapshot`](docs/features/nodes/assertion.md#snapshots) rule records a baseline and fails when the response changes, with `ignorePaths` for timestamps and ids. OpenAPI-imported requests are [checked against their response schemas](docs/features/nodes/http.md#response-contract-checks) (`off`, `warn` or `fail`).
 - **[Scripting](docs/features/scripting.md)**: sandboxed pre-request and post-response JavaScript.
 - **[Data-Driven Runs](docs/features/data-driven-runs.md)**: run a workflow once per row of a CSV or JSON file, or call a workflow once per item of a list with **For each** on a Call workflow node.
 - **[Load Runs](docs/features/load-runs.md)**: run one workflow many times at once, with per-step latency percentiles, error rate and throughput, and thresholds such as `p95<500` that fail the build.

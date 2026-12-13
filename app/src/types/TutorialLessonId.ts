@@ -8,6 +8,8 @@ export type TutorialLessonId =
   | "workspaces"
   | "canvas"
   | "http-requests"
+  | "http-auth"
+  | "http-retries"
   | "variables-extractors"
   | "placeholders-functions"
   | "environments"

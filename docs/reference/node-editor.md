@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- [Stepping between nodes in the editor](../features/workflows-and-nodes.md#stepping-between-nodes-in-the-editor), for what the user sees.
+- [Stepping between nodes in the editor](../features/canvas.md#stepping-between-nodes-in-the-editor), for what the user sees.
 - [Architecture](architecture.md), for where the renderer sits.
 
 ## Table of Contents
@@ -135,6 +135,6 @@ npx vitest run src/components/NodeModal.keyboard.test.tsx src/components/NodeMod
 
 ## Related
 
-- [Workflows and Nodes](../features/workflows-and-nodes.md)
+- [The Canvas](../features/canvas.md)
 - [Browser Steps](../features/browser-steps.md)
 - [Architecture](architecture.md)
