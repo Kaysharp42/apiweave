@@ -123,7 +123,7 @@ The **Show panel** button beside the plus button opens the right panel's **Varia
 
 Right-click an empty part of the canvas to open the quick-add menu where the pointer is. It lists the same catalogue as the Add nodes panel, with one search field reading **Add node…**.
 
-Right-click, type `assert`, and press `Enter`: an Assertion node lands at the pointer.
+Right-click and type `assert`. The search also matches descriptions, so use `↓` to highlight **Assertion**, then press `Enter` to add it at the pointer.
 
 - Type to filter. Arrow keys move through the rows, `Enter` adds the highlighted node at the pointer, and `Escape` closes the menu.
 - The menu uses the same section headings in a single dense list, with no panel chrome.

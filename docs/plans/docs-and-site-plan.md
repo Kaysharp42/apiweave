@@ -88,7 +88,7 @@ Off a fresh branch from `origin/main` (the old checkout is on `feat/web-post-1.0
 | 3 Media | First workflow, Settings, canvas, runs, browser and protocol takes recorded; publication review pending |
 | 4 README | Draft with 70 media placements; awaiting published assets |
 | 5 Website (W1–W3 + D1–D3) | In review through D2; D3 in progress |
-| 6 Product gaps (§6) | G1–G2 in review; G3–G17 planned |
+| 6 Product gaps (§6) | G1–G2 in review; G3–G18 planned |
 
 ## 6. Product gaps found while writing the docs
 
@@ -118,5 +118,6 @@ Writing every page against the code turned up places where the app is missing a 
 | G15 | The HTTP node's path-variable hint reads "(Use :varName in URL)", but the runner (and the Postman importer) substitute `{name}`, so following the hint leaves the URL unchanged. | `HTTPRequestNode.tsx` hint vs `executor.ts` path substitution | Change the hint to `(Use {name} in URL)`, and the `http-requests` lesson that quotes it. | `nodes/http.md` (already documents `{name}`), lesson `http-requests` | ☐ |
 | G16 | Merge's **Wait for any** and **First completes** run the same code: continue when at least one branch has a result. Their editor tips promise different things ("fastest-success fallback" vs "response speed"). | `executor.ts` `executeMerge` (`mergeStrategy === "any" \|\| mergeStrategy === "first"`), `MergeConfigPanel.tsx` tips | Decide the two semantics: **Wait for any** = the first *successful* branch, and **First completes** = the first branch to settle, pass or fail. Implement them with tests, or merge them into one strategy and delete the other. | `nodes/control-flow.md` (Merge), lesson `delay-merge` | ☐ |
 | G17 | HTTP results show cookies received, but users cannot see which cookies the run sent after combining jar and node entries. | `ResponseInspector.tsx` reads `response.cookies`; the request editor shows configured rows only. | Show sent cookie names and source (jar or node) per request attempt, without recording values or raw headers. Test URL matching, overrides and jar-off behaviour. | `nodes/http.md` (The Cookie Jar), lesson `http-requests` | ☐ |
+| G18 | Quick-add highlights SSE for `assert` because a description match precedes the Assertion name. Pressing Enter adds the wrong node for that search. | `CanvasNodeContextMenu.tsx` resets `activeIndex` to zero on every query; verified in the quick-add recording. | Prefer an exact name or name prefix over description-only matches for the initial selection. Keep the matches and arrow navigation, and test `assert` followed by Enter. | `canvas.md` (The Quick-Add Menu), README canvas walkthrough | ☐ |
 
-Order: G1–G2 (in progress), then G7, G10, G14 and G15 (wrong or inconsistent behaviour), then G3, G4, G5, G9, G12, G13, G8, G11 and G17. G6 and G16 need an owner decision first.
+Order: G1–G2 (in progress), then G7, G10, G14 and G15 (wrong or inconsistent behaviour), then G3, G4, G5, G9, G12, G13, G8, G11, G17 and G18. G6 and G16 need an owner decision first.
