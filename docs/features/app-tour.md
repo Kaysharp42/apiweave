@@ -167,7 +167,7 @@ The right panel is a resizable column beside the canvas, opened with the **Show 
 | **Functions** | The dynamic functions you can write into any field, with syntax and examples |
 | **Runs** | This workflow's run history, and the run view for a selected run |
 
-Selecting a run in **Runs**, or a jump from the canvas, opens the panel on that tab. See [Visualization and Debugging](visualization-and-debugging.md) for the run view, timeline and variable provenance.
+Selecting a run in **Runs**, or a jump from the canvas, opens the panel on that tab. See [Runs and Run History](runs.md) for the run list, run view and reruns, and [Visualization and Debugging](visualization-and-debugging.md) for variable provenance.
 
 ## The status bar
 
