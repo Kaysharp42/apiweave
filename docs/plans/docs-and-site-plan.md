@@ -76,7 +76,8 @@ Off a fresh branch from `origin/main` (the old checkout is on `feat/web-post-1.0
 - **Catalogue:** `apps/web/public/media/README.md` lists every asset, its source take and every substitution. That rule exists today and stays.
 - **Content rule:** ShopFlow demo data only. No real endpoint, account or secret value.
 - **Local pipeline:** keep `video/`, `promo/` and `shopflow-demo/` untracked. Before editing any capture script, save a `.orig` copy beside it. Preserve existing backups.
-- **Capture checkout:** `apiweave-capture` is a worktree on `main`. Rebuild with `npm run build:app` in its `app/` folder after updating `main`. Capture project runs after #251 lands.
+- **Capture checkout:** `apiweave-capture` follows `main`. The isolated `apiweave-capture-preview` combines #256, #245 and #251 for early takes. Before publishing, verify against the merged UI and retake any changed screens, including old branding.
+- **Cookie demo:** ShopFlow login returns a bearer token. Use a disclosed local ShopFlow fixture that sets a currency cookie and reports the selected currency on the next request. Verify EUR with the jar on and the USD default with it off. Catalogue the fixture with the take.
 
 ## 5. Status
 
@@ -84,10 +85,10 @@ Off a fresh branch from `origin/main` (the old checkout is on `feat/web-post-1.0
 |---|---|
 | 1 Audit | ✅ [gap report](docs-and-site/01-gap-report.md). Its §5 is the D-stack PR list |
 | 2 Docs + tutorials | In review through D14; 46 lessons across nine chapters |
-| 3 Media | Capture worktree ready; first workflow in progress |
-| 4 README | ☐ |
-| 5 Website (W1–W3 + D1–D3) | W1, W2a, brand mark, W2b and D1 in review; D2 in progress |
-| 6 Product gaps (§6) | ☐ |
+| 3 Media | First workflow, Settings, canvas, runs, browser and protocol takes recorded; publication review pending |
+| 4 README | Draft with 70 media placements; awaiting published assets |
+| 5 Website (W1–W3 + D1–D3) | In review through D2; D3 in progress |
+| 6 Product gaps (§6) | G1–G2 in review; G3–G17 planned |
 
 ## 6. Product gaps found while writing the docs
 
@@ -111,11 +112,11 @@ Writing every page against the code turned up places where the app is missing a 
 | G9 | The "Swagger refresh partial: …" summary never fires, because the refresh result carries no `stats`. Two toasts in `useSwaggerRefresh.ts` (no environment selected / no Swagger URL) can't be reached, because the toolbar button is hidden in both cases. | `useSwaggerRefresh.ts`, `swaggerRefreshSummary.ts` | Return `stats` from the refresh so a partial failure is reported, and delete the two unreachable toasts. | `import.md` (Environment-linked OpenAPI) | ☐ |
 | G10 | The CLI refuses missing **secrets** (exit 2) but doesn't pre-check **environment** values. An unset `{{env.X}}` reaches the executor and is sent literally, while the app refuses the same run. | `cli.ts` `checkBeforeRun` | Run the same `run_input_check` the app uses and exit 2 listing missing env values and secrets. | `environments-and-secrets.md` (Before a run), `ci.md`, `placeholders.md` | ☐ |
 | G11 | There's no way to duplicate a whole workflow. Copy and paste of nodes, export and re-import is the only route. | no duplicate action in `rowContextMenus.ts` or the command registry | **Duplicate…** on the workflow row menu, creating `<name> (copy)` in the same project. | `app-tour.md` (row menus), `canvas.md` | ☐ |
-
 | G12 | gRPC calls and gRPC discovery ignore the proxy in Settings › Network. They use the custom CAs and client certificates, but a network that only allows traffic through a proxy can't reach a gRPC server. | `core/runner/grpc.ts` has no proxy path | Tunnel gRPC through the configured proxy with HTTP CONNECT, and apply the same bypass list. `@grpc/grpc-js` already has CONNECT-proxy support, driven by `grpc_proxy`/`https_proxy`. Check how to set it per channel before choosing the mechanism. | `network.md` (applicability table), `nodes/grpc.md` | ☐ |
 | G13 | Browser steps use the proxy but not the custom CAs or client certificates, so a page behind an internal CA or mTLS fails where the same host's HTTP nodes pass. | `cli.ts` `cliBrowserLaunch` ("Trusted CAs and client certificates do not reach the browser"); the app's browser launch likewise | Pass client certificates through Playwright's `clientCertificates` context option, and trust the custom CAs in the launched browser. | `network.md`, `browser-steps.md` | ☐ |
 | G14 | The CLI's `--insecure` turns off TLS verification for HTTP, SSE and browser steps, but not for WebSocket or gRPC. | `cli.ts` `networkConfig`, `CliHttp`, `cliBrowserLaunch` | Apply `--insecure` to WebSocket and gRPC too, so the flag means the same thing everywhere. | `network.md` (CLI), `ci.md` | ☐ |
 | G15 | The HTTP node's path-variable hint reads "(Use :varName in URL)", but the runner (and the Postman importer) substitute `{name}`, so following the hint leaves the URL unchanged. | `HTTPRequestNode.tsx` hint vs `executor.ts` path substitution | Change the hint to `(Use {name} in URL)`, and the `http-requests` lesson that quotes it. | `nodes/http.md` (already documents `{name}`), lesson `http-requests` | ☐ |
 | G16 | Merge's **Wait for any** and **First completes** run the same code: continue when at least one branch has a result. Their editor tips promise different things ("fastest-success fallback" vs "response speed"). | `executor.ts` `executeMerge` (`mergeStrategy === "any" \|\| mergeStrategy === "first"`), `MergeConfigPanel.tsx` tips | Decide the two semantics: **Wait for any** = the first *successful* branch, and **First completes** = the first branch to settle, pass or fail. Implement them with tests, or merge them into one strategy and delete the other. | `nodes/control-flow.md` (Merge), lesson `delay-merge` | ☐ |
+| G17 | HTTP results show cookies received, but users cannot see which cookies the run sent after combining jar and node entries. | `ResponseInspector.tsx` reads `response.cookies`; the request editor shows configured rows only. | Show sent cookie names and source (jar or node) per request attempt, without recording values or raw headers. Test URL matching, overrides and jar-off behaviour. | `nodes/http.md` (The Cookie Jar), lesson `http-requests` | ☐ |
 
-Order: G1–G2 (in progress), then G7, G10, G14 and G15 (wrong or inconsistent behaviour), then G3, G4, G5, G9, G12, G13, G8, G11. G6 and G16 need an owner decision first.
+Order: G1–G2 (in progress), then G7, G10, G14 and G15 (wrong or inconsistent behaviour), then G3, G4, G5, G9, G12, G13, G8, G11 and G17. G6 and G16 need an owner decision first.
