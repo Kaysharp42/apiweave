@@ -85,10 +85,10 @@ Off a fresh branch from `origin/main` (the old checkout is on `feat/web-post-1.0
 |---|---|
 | 1 Audit | ✅ [gap report](docs-and-site/01-gap-report.md). Its §5 is the D-stack PR list |
 | 2 Docs + tutorials | In review through D14; 46 lessons across nine chapters |
-| 3 Media | 32 stills and 34 of 35 loops captured. Live agent recording, trailer and narrated tour pending |
+| 3 Media | 32 stills and 35/35 loops captured. Live agent recording captured; trailer and narrated tour pending |
 | 4 README | Draft with 34 walkthroughs and 70 media placements; awaiting published assets |
 | 5 Website (W1–W3 + D1–D3) | In review through D3, download, tour and guides; comparison in progress |
-| 6 Product gaps (§6) | G1–G2 in review; G3–G18 planned. G19 is tracked separately as a capture issue. |
+| 6 Product gaps (§6) | G1–G2 in review; G3–G18 planned. G19 is tracked separately as a capture issue. G20 is in review. |
 
 ## 6. Product gaps found while writing the docs
 
@@ -119,8 +119,9 @@ Writing every page against the code turned up places where the app is missing a 
 | G16 | Merge's **Wait for any** and **First completes** run the same code: continue when at least one branch has a result. Their editor tips promise different things ("fastest-success fallback" vs "response speed"). | `executor.ts` `executeMerge` (`mergeStrategy === "any" \|\| mergeStrategy === "first"`), `MergeConfigPanel.tsx` tips | Decide the two semantics: **Wait for any** = the first *successful* branch, and **First completes** = the first branch to settle, pass or fail. Implement them with tests, or merge them into one strategy and delete the other. | `nodes/control-flow.md` (Merge), lesson `delay-merge` | ☐ |
 | G17 | HTTP results show cookies received, but users cannot see which cookies the run sent after combining jar and node entries. | `ResponseInspector.tsx` reads `response.cookies`; the request editor shows configured rows only. | Show sent cookie names and source (jar or node) per request attempt, without recording values or raw headers. Test URL matching, overrides and jar-off behaviour. | `nodes/http.md` (The Cookie Jar), lesson `http-requests` | ☐ |
 | G18 | Quick-add highlights SSE for `assert` because a description match precedes the Assertion name. Pressing Enter adds the wrong node for that search. | `CanvasNodeContextMenu.tsx` resets `activeIndex` to zero on every query; verified in the quick-add recording. | Prefer an exact name or name prefix over description-only matches for the initial selection. Keep the matches and arrow navigation, and test `assert` followed by Enter. | `canvas.md` (The Quick-Add Menu), README canvas walkthrough | ☐ |
+| G20 | The README, MCP integration page and the `agent-e2e` lesson give `/apiweave:e2e` as the one command, including for Claude Code. The Claude Code CLI v2.1.346 rejects it: its prompts run as `/mcp__<server>__<prompt>`, and `/apiweave:e2e` is only the slash-menu label. The same single spelling is used for `author_assertions`. | `video/apiweave.app/generator/out/tour-live/MANIFEST.md` (M1 live take: take 4 answered `Unknown command: /apiweave:e2e`; take 5 succeeded with `/mcp__apiweave__e2e`); Claude Code MCP docs ("Use MCP prompts as commands") and OpenCode MCP docs ("Names"). | Give each verified client its own command: OpenCode `/apiweave:e2e`, Claude Code `/mcp__apiweave__e2e`; do the same for `author_assertions`; call the Claude Code slash-menu label a label, not a command; keep the task quoted and keep plain-words guidance where prompts are absent. Do not claim every client or version shares one spelling. | `README.md`, `features/mcp-integration.md`, `features/tutorials.md`, lesson `agent-e2e` | 🔄 this branch |
 
-Order: G1–G2 (in progress), then G7, G10, G14 and G15 (wrong or inconsistent behaviour), then G3, G4, G5, G9, G12, G13, G8, G11, G17 and G18. G6 and G16 need an owner decision first.
+Order: G1–G2 (in progress), then G7, G10, G14 and G15 (wrong or inconsistent behaviour), then G3, G4, G5, G9, G12, G13, G8, G11, G17 and G18. G6 and G16 need an owner decision first. G20 is being fixed in the docs pass.
 
 ## 7. Capture issues
 

@@ -694,9 +694,19 @@ apply a transport rate limit.
 ## Prompts
 
 The bridge ships two MCP prompts, discoverable via the standard `prompts/list`
-request and readable via `prompts/get`. Clients that support prompts show them
-as slash commands: `/apiweave:e2e` in OpenCode and Claude Code. Codex does not
-show MCP prompts.
+request and readable via `prompts/get`. Clients that support prompts expose them
+as slash commands, but the spelling is the client's:
+
+| Client | e2e | author_assertions |
+| --- | --- | --- |
+| OpenCode | `/apiweave:e2e "task"` | `/apiweave:author_assertions` |
+| Claude Code | `/mcp__apiweave__e2e "task"` | `/mcp__apiweave__author_assertions` |
+
+OpenCode documents an MCP prompt command as `<server>:<prompt>`. Claude Code's
+`/` menu lists a prompt as `<server>:<prompt> (MCP)`, but the runnable command
+is `/mcp__<server>__<prompt>`. Verified with the Claude Code CLI v2.1.346: it
+answered `Unknown command: /apiweave:e2e` and ran `/mcp__apiweave__e2e`. Codex
+does not show MCP prompts; ask it in plain words.
 
 - `e2e` — the one command for testing with APIWeave, so you never have to tell
   the agent to use it. The agent finds the workspace (from
@@ -712,15 +722,18 @@ show MCP prompts.
   runs them, and repairs a failing step from its browser evidence.
 
   The one optional argument, `task`, is what to test. **Quote it**:
-  `/apiweave:e2e "invoice create and list"`. OpenCode 2.x and Claude Code
-  split what you type on spaces and pass only the first word otherwise; the
-  prompt tells the agent to ask when a one-word task looks cut short. With no
-  task the agent asks what to test.
+  `/apiweave:e2e "invoice create and list"` in OpenCode, or
+  `/mcp__apiweave__e2e "invoice create and list"` in Claude Code. OpenCode 2.x
+  and Claude Code split what you type on spaces and pass only the first word
+  otherwise; the prompt tells the agent to ask when a one-word task looks cut
+  short. With no task the agent asks what to test.
 
 - `author_assertions` — steers the connected agent to turn a natural-language
   assertion request into canonical rules, validate and preview them when a
   preview or evidence check is wanted, get the user's approval when one was
-  asked for, then apply them under a revision guard.
+  asked for, then apply them under a revision guard. Invoke it as
+  `/apiweave:author_assertions` in OpenCode or
+  `/mcp__apiweave__author_assertions` in Claude Code.
 
 APIWeave embeds no model. The prompt is pure instruction text: your agent does
 the language-to-rules translation, and APIWeave only validates and persists the
