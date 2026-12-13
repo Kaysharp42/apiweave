@@ -102,7 +102,7 @@ APIWeave ships several node types. Each does one job. Start and End mark flow bo
 | `expected status` | Optional expected status code or comma-separated list (see below) |
 | `continue on fail` | Whether a failed request lets the run continue down the outgoing edge |
 | `retry` | Optional: send the request again until a condition holds, or after a network error or 5xx (see [Retry and polling](#retry-and-polling)) |
-| `response schemas` | Optional JSON Schemas the response body must match, keyed by status (`200`, `2XX`, `default`) — see [Response schemas](#response-schemas). Filled by [OpenAPI import](swagger-import.md#response-schema-checks) |
+| `response schemas` | Optional JSON Schemas the response body must match, keyed by status (`200`, `2XX`, `default`) — see [Response schemas](#response-schemas). Filled by [OpenAPI import](import.md#response-schema-checks) |
 | `scripts` | Optional JavaScript, on the **Scripts** tab: a pre-request script that can sign or rewrite the request, and a post-response script that can set variables and run custom tests (see [Scripting](scripting.md)) |
 | `extractors` | List of `{name, path}` pairs that pull values from the response into workflow variables (see [Variables and Extractors](variables-and-extractors.md)) |
 
@@ -153,7 +153,7 @@ runs on negative tests too: a request expecting `404` is checked against the
 `apiweave run --contract <off|warn|fail>` overrides every node's setting for
 the run. This is the one validation path: there is no separate check beside it.
 
-[OpenAPI import](swagger-import.md#response-schema-checks) fills this from the
+[OpenAPI import](import.md#response-schema-checks) fills this from the
 spec. On the **Settings** tab, **Contract check** sets the mode and **Response schemas** lists the statuses and
 removes one; edit a schema itself in the workflow's JSON. To check a schema
 from an Assertion node instead, use the `matchesSchema` operator.

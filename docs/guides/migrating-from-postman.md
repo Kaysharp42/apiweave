@@ -11,13 +11,13 @@
 ## Import in the app
 
 1. In the sidebar, open **Projects**, click **Import** and choose **Postman**.
-2. Pick the collection file, and the environment file if you have one.
-3. Leave **One workflow per request** off to get one workflow per folder (the default), or turn it on to get one workflow per request.
-4. Click **Preview**. Nothing is written yet. The preview lists the workflows that will be created with their request counts, the environment, the **secrets to create**, and every warning about something that did not convert.
-5. Change the project name if you want, then click **Import as new project**.
-6. Create each listed secret in the workspace (see [Environments and Secrets](../features/environments-and-secrets.md)) with the value it had in Postman, then read the warnings and fix what they point at.
+2. Pick the collection file in **Postman collection (v2.1)**, and the environment file in **Postman environment (optional)** if you have one.
+3. Leave **One workflow per request (instead of one per folder)** off to get one workflow per folder (the default), or turn it on to get one workflow per request.
+4. Click **Preview**. Nothing is written yet. The preview lists the workflows that will be created with their request counts, the environment and its variable count when the import creates one, a **Secrets to create** card when the collection has credentials, and a collapsible warnings card for anything that did not convert.
+5. The **Project name** fills from the collection after the preview. Change it if you want, then click **Import as new project**. The button is disabled until a preview exists.
+6. The **Imported** card reports how many workflows the new project holds, and lists any secret still missing from the workspace. Create each listed secret in the workspace (see [Environments and Secrets](../features/environments-and-secrets.md)) with the value it had in Postman, then read the warnings and fix what they point at.
 
-The import always creates a new project, one environment, and new workflows; nothing existing is changed. It happens in one transaction: it lands whole or not at all.
+The import always creates a new project and new workflows; nothing existing is changed. It creates one environment, **Postman: \<name\>**, when the collection defines variables or you supply an environment file, and selects it on every imported workflow. The whole import happens in one transaction: it lands whole or not at all.
 
 ## Run a collection from the CLI
 
@@ -36,11 +36,11 @@ A Postman environment passed to `--env-file` becomes the collection's environmen
 
 | Postman | APIWeave |
 |---|---|
-| Collection | A project, named after the collection. The collection description becomes the project description. |
+| Collection | A project, named after the collection unless you change **Project name**. The collection description becomes the project description. |
 | Requests at the top level of the collection | One workflow named after the collection. |
 | Folder | One workflow named after the folder, holding the folder's own requests in their Postman order, chained Start → request 1 → request 2 → … → End. The folder description becomes the workflow description. |
 | Nested folder | Its own workflow, named with its path: `Orders / Admin`. A folder with no requests of its own makes no workflow. |
-| **One workflow per request** | Each request becomes its own workflow, named with its folder path: `Orders / Admin / Export orders`. |
+| **One workflow per request (instead of one per folder)** | Each request becomes its own workflow, named with its folder path: `Orders / Admin / Export orders`. |
 | Project order | Top-level requests first, then each folder followed by its subfolders, as they appear in Postman. |
 | Saved responses (examples) | Not imported. |
 
@@ -54,7 +54,7 @@ A Postman environment passed to `--env-file` becomes the collection's environmen
 | Query parameters | Query parameters. Disabled ones are skipped. |
 | Path variables (`/orders/:orderId`) | The segment becomes `/orders/{orderId}` and the value goes in the node's path variables. |
 | Headers | Headers. Disabled ones are skipped. |
-| Request description | Not imported. |
+| Request description | Not imported onto the node. With **One workflow per request** it becomes the workflow's description. |
 
 ### Bodies
 
@@ -65,8 +65,8 @@ A Postman environment passed to `--env-file` becomes the collection's environmen
 | raw, language Text, JavaScript, HTML or XML | Body type Raw, with a `Content-Type` header of `text/plain`, `application/javascript`, `text/html` or `application/xml` unless the request already sets one. |
 | x-www-form-urlencoded | Body type `x-www-form-urlencoded`. Disabled fields are skipped. |
 | form-data | Body type form-data with its text fields. **File fields are skipped** with a warning: add the file on the node. |
-| GraphQL | A GraphQL body: the query and the variables carry over as written, and the request is sent as `{"query": "...", "variables": {...}}`. See [GraphQL](../features/workflows-and-nodes.md#graphql). |
-| binary (file) | Skipped, with a warning. |
+| GraphQL | A GraphQL body: the query and the variables carry over as written. A non-GET request is sent as `{"query": "...", "variables": {...}}`. See [GraphQL](../features/workflows-and-nodes.md#graphql). |
+| binary (file) | Imported without a body, with a warning. |
 
 ### Auth
 
@@ -100,7 +100,7 @@ Postman's `{{name}}` becomes one of APIWeave's placeholder namespaces:
 
 | Postman variable | APIWeave |
 |---|---|
-| A collection variable, or an environment variable | `{{env.name}}`, in one environment the import creates: **Postman: \<environment name\>** when you import an environment file, **Postman: \<collection name\>** otherwise. It holds the collection variables overlaid with the environment's values (the environment wins, as in Postman). Every imported workflow selects it. Disabled variables are skipped. |
+| A collection variable, or an environment variable | `{{env.name}}`, in the environment the import creates: **Postman: \<environment name\>** when you import an environment file, **Postman: \<collection name\>** otherwise. It holds the collection variables overlaid with the environment's values (the environment wins, as in Postman). Every imported workflow selects it. Disabled variables are skipped. |
 | A variable a credential reads, or a secret one | `{{secrets.name}}`, see above. |
 | A variable a test script in the same workflow sets | `{{variables.name}}`, a workflow variable filled by an extractor (see Scripts). |
 | A variable used but defined nowhere (a Postman global, or from an environment you did not import) | `{{env.name}}`, added to the environment with an empty value and a warning, for you to fill. |
@@ -142,11 +142,11 @@ A script made only of those patterns (wrapped in `pm.test(...)` or not) is fully
 
 **A request fails with 401 after import.** Create the secrets the preview listed. The import result lists the ones still missing in the workspace.
 
-**A request sends `{{env.orderId}}` unresolved.** The variable had no value in the collection or the environment you imported. Set it in the **Postman: …** environment.
+**A request sends an empty `orderId`.** The variable had no value in the collection or the environment you imported, so the import added it with an empty value. Set it in the **Postman: …** environment.
 
 **A request that worked in Postman now reads an empty token.** The token is set by a script in another folder, and variables do not pass between workflows. See [Variables](#variables).
 
-**"Secret substitution not allowed in URL".** A credential variable is used in the request URL path. APIWeave keeps secrets out of URLs; move the value to a header or a query parameter.
+**"Secret substitution not allowed in URL/query/path contexts".** A credential variable is used in the request URL, query or path. APIWeave keeps secrets out of those places; move the value to a header or a body field.
 
 ## Related
 

@@ -31,6 +31,7 @@ export type TutorialLessonId =
   | "import-export"
   | "openapi"
   | "curl-har"
+  | "postman-import"
   | "git-track"
   | "git-accounts"
   | "git-remote"

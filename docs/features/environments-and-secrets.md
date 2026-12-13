@@ -318,7 +318,7 @@ The CLI makes its own check before it sends anything: `apiweave run` exits `2` a
 
 Each environment can pin an OpenAPI or Swagger document URL. The URL is a convenience for the **Import** flow on the canvas: when this environment is active, **Refresh from OpenAPI spec** in the canvas toolbar re-fetches the document and updates the available endpoint templates.
 
-Set the URL during environment creation or edit it later. The URL must be reachable from the APIWeave main process, and the OpenAPI or Swagger import guide covers which document formats are accepted (see [Swagger and OpenAPI Import](swagger-import.md) for the full importer behavior and reachability rules).
+Set the URL during environment creation or edit it later. The URL must be reachable from the APIWeave main process, and the OpenAPI or Swagger import guide covers which document formats are accepted (see [Import OpenAPI, HAR, cURL and WSDL](import.md) for the full importer behavior and reachability rules).
 
 ## Troubleshooting
 
@@ -335,6 +335,6 @@ Set the URL during environment creation or edit it later. The URL must be reacha
 - [Concepts](../getting-started/concepts.md)
 - [Variables and Extractors](variables-and-extractors.md)
 - [Placeholders Reference](../reference/placeholders.md)
-- [Swagger and OpenAPI Import](swagger-import.md)
+- [Import OpenAPI, HAR, cURL and WSDL](import.md)
 - [Git Workflows](../guides/git-workflows.md)
 - [Projects](projects.md)

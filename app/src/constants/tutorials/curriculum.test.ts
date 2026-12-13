@@ -44,6 +44,7 @@ const EXPECTED_LESSON_IDS = [
   "import-export",
   "openapi",
   "curl-har",
+  "postman-import",
   "git-track",
   "git-accounts",
   "git-remote",

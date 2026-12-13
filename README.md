@@ -209,7 +209,7 @@ The full tool inventory, the guides served to agents and the security model are 
 - **[Environments and Secrets](docs/features/environments-and-secrets.md)**: environments that inherit from a base environment, and an encrypted secret store.
 - **[Keep Tests in Git](docs/guides/git-workflows.md)**: sync a workspace with GitHub, GitLab or any remote, with built-in sign-in and branches. A new workspace, including one an agent creates, can start out with its own repository.
 - **[Run Tests in CI](docs/guides/ci.md)**: the headless `apiweave run` CLI, with no Electron and no window.
-- **[Swagger / OpenAPI Import](docs/features/swagger-import.md)** and **[Postman Import](docs/guides/migrating-from-postman.md)**.
+- **[Import OpenAPI, HAR, cURL and WSDL](docs/features/import.md)** and **[Postman Import](docs/guides/migrating-from-postman.md)**.
 - **[Network](docs/features/network.md)**: proxies, private certificate authorities and client certificates.
 - **[Node Presets](docs/features/node-presets.md)**: reusable node configurations across a workspace.
 

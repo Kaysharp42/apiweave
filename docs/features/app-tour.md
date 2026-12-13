@@ -89,7 +89,7 @@ The **Import** menu adapts to the section:
 | Workflows | **Workflow**, **HAR file**, **OpenAPI**, **cURL** |
 | Projects | **Project (.aweproject)**, **HAR file**, **OpenAPI**, **cURL**, **Postman** |
 
-The workflow import reads a workflow JSON file (the export dialog writes `<name>_<date>.json`); the project import reads a `.aweproject` bundle. For the specification-driven importers, see [Swagger and OpenAPI Import](swagger-import.md).
+The workflow import reads a workflow JSON file (the export dialog writes `<name>_<date>.json`); the project import reads a `.aweproject` bundle. For the specification-driven importers, see [Import OpenAPI, HAR, cURL and WSDL](import.md).
 
 ### Row menus and the hover strip
 

@@ -295,7 +295,7 @@ export const organizeChapter: TutorialChapter = {
       chapterId: "organize",
       title: "Import from OpenAPI or Swagger",
       summary:
-        "Environment-linked spec sync, one-time file import, reusable request templates, supported versions, and private-host refresh limits.",
+        "Environment-linked spec sync, both file-import surfaces, reusable request templates, supported versions, and refresh limits.",
       outcome:
         "You can turn a spec into reusable request templates and refresh them as the spec evolves.",
       keywords: [
@@ -307,6 +307,8 @@ export const organizeChapter: TutorialChapter = {
         "check api",
         "templates",
         "endpoints",
+        "preview",
+        "base url",
       ],
       durationMinutes: 7,
       prerequisites: [
@@ -327,18 +329,18 @@ export const organizeChapter: TutorialChapter = {
             "Both a direct spec URL and a Swagger UI landing URL are accepted. Putting the URL on the environment lets you swap specs per stage without touching the canvas.",
         },
         {
-          title: "Refresh on the canvas",
+          title: "Refresh from OpenAPI spec",
           instruction:
-            "Open the workflow, select that environment in the toolbar, and click Refresh. The importer fetches the document and adds a group labelled Swagger: <Environment Name> to the Add nodes panel.",
+            "Open the workflow and select that environment in the toolbar. The importer fetches the document and adds a group labelled Swagger: <Environment Name> to the Add nodes panel. When the environment has a Swagger doc URL, the toolbar also shows Refresh from OpenAPI spec; click it to fetch the document again.",
           detail:
-            "The group also refreshes automatically when you open a workflow against that environment.",
+            "The group also refreshes when you open the workflow against that environment or switch to it. The button is hidden when the selected environment has no Swagger doc URL.",
         },
         {
           title: "Drag a template onto the canvas",
           instruction:
-            "Open the Add nodes panel, find the Swagger group, and drag a template in. It arrives pre-filled with the method, URL, parameters and body shape from the operation.",
+            "Open the Add nodes panel, find the Swagger group, and drag a template in. It arrives with the method, path, parameters and example body from the operation, using the document's first server as the base URL.",
           detail:
-            "Placeholders like {{env.BASE_URL}} and {{secrets.API_KEY}} work in every field, so the imported request is usable against your selected environment.",
+            "Placeholders like {{env.BASE_URL}} and {{secrets.API_KEY}} work in every field, so you can point the request at your own environment.",
         },
         {
           title: "Heed the Check the API warning",
@@ -348,11 +350,18 @@ export const organizeChapter: TutorialChapter = {
             "A refresh never overwrites your edited body, headers or parameters. The warning is a drift signal; you decide how to reconcile it.",
         },
         {
-          title: "Import from a file instead",
+          title: "Import a file into this workflow",
           instruction:
-            "Open the Import panel from the canvas toolbar, choose OpenAPI, upload a .json or .yaml spec, click Preview, optionally pick a server URL, filter by tags or enable Sanitize sensitive headers, then click Add to nodes.",
+            "Click Import in the canvas toolbar (its tooltip reads Import nodes) to open Import to add nodes. Leave the OpenAPI tab selected, upload or paste a .json or .yaml document, leave Sanitize secrets on, and click Add to nodes.",
           detail:
-            "A file-imported group is local to the workflow, does not depend on an environment, does not refresh, and never produces Check the API warnings.",
+            "The requests appear in Add nodes as OpenAPI requests and are saved with this workflow, so they are still there when you reopen it. There is no preview in this panel.",
+        },
+        {
+          title: "Preview a file import from the sidebar",
+          instruction:
+            "Switch the sidebar to Workflows, click Import and choose OpenAPI. This dialog has Preview and the other import options. Base URL (server) and Filter by tags appear after a preview; Custom base URL, Sanitize sensitive headers, Add schema assertions and Palette group title are there once the file loads. Click Preview, and Preview again if you change a URL or tag, then Add to nodes.",
+          detail:
+            "This dialog accepts JSON only, while the canvas OpenAPI tab also accepts YAML. Its group belongs to this window and is not saved into a workflow.",
         },
         {
           title: "Know the supported versions and limits",
@@ -369,14 +378,9 @@ export const organizeChapter: TutorialChapter = {
         "The Add nodes panel gains a Swagger group full of ready-to-drag request templates, and nodes that drifted from the spec are flagged with a Check the API warning sign.",
       troubleshooting: [
         {
-          title: "Refresh reports Select an environment before refreshing Swagger",
+          title: "Refresh from OpenAPI spec is missing from the toolbar",
           instruction:
-            "Pick an environment in the canvas toolbar first; the importer reads the URL from the environment.",
-        },
-        {
-          title: "Refresh reports the environment has no Swagger/OpenAPI URL",
-          instruction:
-            "Open the Environment editor and paste the spec URL into the Swagger doc URL field.",
+            "The selected environment has no Swagger doc URL. Open Settings → Environments, paste the URL into the Swagger doc URL field, save, and select the environment again.",
         },
         {
           title: "Only some endpoints import from a multi-definition Swagger UI",
@@ -384,9 +388,14 @@ export const organizeChapter: TutorialChapter = {
             "One definition failed while the others succeeded. Point the environment's URL at the failing definition's direct spec URL to isolate it.",
         },
         {
-          title: "Preview shows zero operations",
+          title: "The sidebar import says OpenAPI spec contains no paths",
           instruction:
-            "The file is not a valid OpenAPI 3.x or Swagger 2.0 document. Confirm the top-level openapi or swagger key is present.",
+            "The document has no paths object with operations. Confirm the top-level openapi or swagger key and a paths object.",
+        },
+        {
+          title: "The sidebar OpenAPI group is gone after a restart",
+          instruction:
+            "A sidebar Import OpenAPI group belongs to the window. Use the canvas Import panel, which saves the requests into the workflow.",
         },
       ],
       relatedLessonIds: ["environments", "http-requests", "curl-har"],
@@ -396,47 +405,59 @@ export const organizeChapter: TutorialChapter = {
       chapterId: "organize",
       title: "Import cURL and HAR",
       summary:
-        "Paste or upload a cURL command or HAR capture, inspect the generated requests, and handle captured credentials before sharing.",
+        "Use the Import to add nodes tabs for OpenAPI, HAR, cURL and WSDL, find the sidebar dialogs that preview an import, and handle captured credentials.",
       outcome:
-        "You can turn a copied cURL command or a browser HAR capture into canvas nodes in seconds.",
+        "You can turn a copied cURL command, a browser HAR capture or a WSDL operation into request templates on the canvas.",
       keywords: [
         "curl",
         "har",
+        "wsdl",
+        "soap",
         "import",
         "capture",
         "browser",
         "devtools",
         "paste",
+        "preview",
       ],
-      durationMinutes: 5,
-      prerequisites: ["A cURL command or a HAR file from your browser's network tab."],
+      durationMinutes: 6,
+      prerequisites: [
+        "A cURL command, a HAR file from your browser's network tab, or a WSDL document.",
+      ],
       steps: [
         {
           title: "Open the import panel",
           instruction:
-            "Click Import in the canvas toolbar. The panel offers OpenAPI, HAR and Curl sources.",
+            "Click Import in the canvas toolbar (the tooltip reads Import nodes) to open Import to add nodes. The tabs are OpenAPI, HAR, cURL and WSDL. This panel has no preview: it parses your input when you click Add to nodes.",
         },
         {
           title: "Paste a cURL command",
           instruction:
-            "Switch to the Curl tab and paste one or more commands into Curl Commands; multiple commands can be separated by &&.",
+            "Switch to the cURL tab and paste one or more commands into cURL commands; separate commands with && or a new line. Keep Sanitize secrets on.",
           detail:
-            "The importer parses method, URL, headers, body and auth into a request node.",
+            "The importer parses method, URL, headers, body and auth into request templates. The canvas cURL tab does not create a workflow.",
         },
         {
           title: "Import a HAR capture",
           instruction:
-            "Switch to the HAR tab, upload or paste a HAR file, and review the requests the importer found.",
+            "Switch to the HAR tab, upload a .har or .json file or paste it into Or paste HAR content, keep Sanitize secrets on, and click Add to nodes.",
         },
         {
-          title: "Inspect before adding",
+          title: "Use a sidebar dialog when you want a preview",
           instruction:
-            "Read the generated request rows before adding them. Check the method, URL, headers and body for anything captured by accident.",
+            "In the sidebar's Workflows section, Import → HAR file shows the first requests with timings and takes a Palette group title. Import → cURL has Preview, Paste sample, a Destination workflow and Import as workflow, which creates a new workflow or appends to one.",
+          detail:
+            "The sidebar groups belong to this window. The canvas panel saves its templates into the workflow.",
         },
         {
           title: "Add to nodes",
           instruction:
-            "Click Add to nodes. The parsed requests are saved into a group in the Add nodes panel; open it and drag the ones you want onto the canvas, where they behave like any other HTTP request node.",
+            "Click Add to nodes. The requests appear in Add nodes as cURL requests or HAR requests, and are saved with this workflow; after you reopen it they are under Workflow templates. Drag the ones you want onto the canvas.",
+        },
+        {
+          title: "Add a WSDL operation",
+          instruction:
+            "Switch to the WSDL tab, upload a .wsdl or .xml file or paste a WSDL 1.1 document into WSDL, and click Add to nodes. Each SOAP operation becomes one POST node in the WSDL operations group.",
         },
         {
           title: "Scrub captured credentials",
@@ -452,25 +473,146 @@ export const organizeChapter: TutorialChapter = {
         code: "curl --request POST https://api.example.com/login \\\n  --header 'Content-Type: application/json' \\\n  --data '{\"user\":\"demo\",\"pass\":\"{{secrets.DEMO_PASS}}\"}'",
       },
       expectedResult:
-        "The pasted requests appear as a group in the Add nodes panel, ready to drag onto the canvas and connect.",
+        "The pasted requests appear as a cURL requests or HAR requests group and are saved as templates on the workflow; a WSDL adds one POST template per SOAP operation.",
       troubleshooting: [
         {
           title: "The paste produces no requests",
           instruction:
-            "Check the command is a valid cURL invocation and that multiple commands are separated by &&.",
+            "Check that each command starts with curl and that multiple commands are separated by && or a new line.",
         },
         {
           title: "A HAR import shows unexpected requests",
           instruction:
-            "A HAR captures every request the page made. Remove the ones you do not need before adding.",
+            "A HAR captures every request the page made. Drag only the rows you need onto the canvas; the rest stay in the palette group.",
         },
         {
           title: "A captured token ended up as a literal",
           instruction:
             "Replace it with a {{secrets.NAME}} reference and store the value through the Secrets write flow.",
         },
+        {
+          title: "Add to nodes says Please paste curl command(s)",
+          instruction:
+            "The cURL tab is empty. Paste at least one command into cURL commands before adding.",
+        },
+        {
+          title: "A HAR or cURL group is gone after a restart",
+          instruction:
+            "A group from the sidebar Import menu belongs to the window. Use Import to add nodes, which saves the templates into the workflow.",
+        },
       ],
       relatedLessonIds: ["http-requests", "openapi", "secrets", "import-export"],
+    },
+    {
+      id: "postman-import",
+      chapterId: "organize",
+      title: "Import a Postman collection",
+      summary:
+        "Bring a Collection v2.1 and its environment into APIWeave as a project, preview what becomes what, and create the secrets the import does not carry.",
+      outcome:
+        "You can turn a Postman collection into an APIWeave project whose requests, folders, variables and checks survived the move.",
+      keywords: [
+        "postman",
+        "collection",
+        "import",
+        "migrate",
+        "environment",
+        "secrets",
+        "folder",
+        "collection v2.1",
+      ],
+      durationMinutes: 6,
+      prerequisites: [
+        "A collection exported from Postman as Collection v2.1, and optionally its environment.",
+        "An APIWeave workspace to import into.",
+      ],
+      steps: [
+        {
+          title: "Export the collection from Postman",
+          instruction:
+            "In Postman, open the collection's ⋯ menu and choose Export → Collection v2.1. Version 1 and version 2.0 files are refused with a message asking you to re-export.",
+          detail:
+            "Export the environment separately from its own ⋯ menu if the collection reads environment variables.",
+        },
+        {
+          title: "Open the Postman import",
+          instruction:
+            "Switch the sidebar to Projects, click Import and choose Postman. The Import Postman collection dialog opens on the Postman tab.",
+        },
+        {
+          title: "Pick the collection and environment",
+          instruction:
+            "Choose the collection file in Postman collection (v2.1), and the environment file in Postman environment (optional) if you have one. The Project name fills from the collection after the preview and can be edited before the import.",
+        },
+        {
+          title: "Choose the workflow shape",
+          instruction:
+            "Leave One workflow per request (instead of one per folder) off to get one workflow per folder, or turn it on to get one workflow per request. Changing it clears the current preview.",
+          detail:
+            "Top-level requests become one workflow named after the collection. A folder becomes a workflow named with its path, such as Orders / Admin, chained Start → its requests in Postman order → End.",
+        },
+        {
+          title: "Read the preview",
+          instruction:
+            "Click Preview. Nothing is written. The preview lists every workflow and its request count, the environment and its variable count when one will be created, a Secrets to create card when the collection has credentials, and any warnings about what did not convert.",
+          detail:
+            "Credential values are never imported. Each credential literal or credential-reading variable becomes a {{secrets.NAME}} reference, and Secrets to create names the secret you must add.",
+        },
+        {
+          title: "Import the project",
+          instruction:
+            "Click Import as new project. The button is disabled until a preview exists. APIWeave creates a new project and its workflows, plus the Postman: <name> environment when the collection defines variables or you supply an environment file, and selects that environment on every imported workflow.",
+          detail:
+            "The import is one transaction: it lands whole or not at all. Saved responses are not imported. A binary body or form-data file field is skipped with a warning, and a script that cannot be converted is kept in a Postman scripts note.",
+        },
+        {
+          title: "Create the listed secrets and run it",
+          instruction:
+            "Create each name from Secrets to create in the workspace secret store with the value it had in Postman. Open the new project, open a workflow, and click Run. Requests run in Postman order, and the Postman: <name> environment supplies the collection's variables.",
+          detail:
+            "Variables do not pass between workflows. A token a login request stores is visible only inside the workflow that extracted it, so keep a login and the requests that need it in one folder or connect them with a Call workflow node.",
+        },
+      ],
+      example: {
+        caption: "A collection that becomes a project with two workflows",
+        language: "json",
+        code: "{\n  \"info\": {\n    \"name\": \"Shop API\",\n    \"schema\": \"https://schema.getpostman.com/json/collection/v2.1.0/collection.json\"\n  },\n  \"variable\": [{ \"key\": \"baseUrl\", \"value\": \"https://api.example.test\" }],\n  \"item\": [\n    {\n      \"name\": \"Health\",\n      \"request\": { \"method\": \"GET\", \"url\": \"{{baseUrl}}/health\" }\n    },\n    {\n      \"name\": \"Orders\",\n      \"item\": [\n        {\n          \"name\": \"List orders\",\n          \"request\": { \"method\": \"GET\", \"url\": \"{{baseUrl}}/orders\" }\n        }\n      ]\n    }\n  ]\n}",
+      },
+      expectedResult:
+        "The sidebar lists a new project named after the collection. Health and List orders are HTTP request nodes in the Shop API and Orders workflows, and the Postman: Shop API environment supplies {{env.baseUrl}}.",
+      troubleshooting: [
+        {
+          title: "The import says the collection is v1 or v2.0",
+          instruction:
+            "Re-export the collection from Postman as Collection v2.1.",
+        },
+        {
+          title: "Import as new project is disabled",
+          instruction:
+            "Click Preview first. The import button stays disabled until a preview has been produced.",
+        },
+        {
+          title: "A request returns 401 after the import",
+          instruction:
+            "Create the secrets listed in Secrets to create with the values from Postman, then run the workflow again.",
+        },
+        {
+          title: "A token set by a login request is empty later",
+          instruction:
+            "The token lives in the workflow that extracted it. Keep the login and the requests that read it in one folder, or connect the workflows with a Call workflow node.",
+        },
+        {
+          title: "A form-data file field is missing",
+          instruction:
+            "File fields are skipped with a warning. Open the request node and add the file on the node.",
+        },
+        {
+          title: "A Postman test script did not run",
+          instruction:
+            "Scripts are not converted. Status checks and simple response-variable writes become Expected status and extractors; anything else is kept in a Postman scripts note for you to rebuild as assertions or scripts.",
+        },
+      ],
+      relatedLessonIds: ["projects", "import-export", "openapi", "secrets"],
     },
   ],
 };

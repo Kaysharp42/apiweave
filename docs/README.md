@@ -47,7 +47,7 @@ Jump straight to the feature guide. Each one is self-contained: concepts, prereq
 - [Network](features/network.md): proxy, private certificate authorities and client certificates for every request.
 - [Coding Agents](features/coding-agents.md): launch an installed agent CLI beside the canvas, connected to the MCP bridge and briefed on the workflow.
 - [MCP Integration](features/mcp-integration.md): the local loopback HTTP bridge for AI agents on the same machine.
-- [Swagger and OpenAPI Import](features/swagger-import.md): turn a spec into reusable request templates.
+- [Import OpenAPI, HAR, cURL and WSDL](features/import.md): turn a spec, a browser capture or a copied command into request templates and workflows.
 - [Run Tests in CI](guides/ci.md): run exported workflows and projects headless with `apiweave run`, with exit codes and JUnit/HTML reports.
 - [Migrate from Postman](guides/migrating-from-postman.md): import a Postman Collection v2.1 and its environment as a project, and what each part becomes.
 
@@ -83,7 +83,7 @@ The feature guides cover everything you can do with APIWeave. Each is a self-con
 - [Environments and Secrets](features/environments-and-secrets.md): local environments, inheritance, the encrypted secret store, and the metadata-only display.
 - [Coding Agents](features/coding-agents.md): run an agent CLI beside the canvas, with busy/idle status and Resume.
 - [MCP Integration](features/mcp-integration.md): the loopback HTTP bridge for local AI agents.
-- [Swagger and OpenAPI Import](features/swagger-import.md): import endpoints from a spec.
+- [Import OpenAPI, HAR, cURL and WSDL](features/import.md): import endpoints from a spec, a capture or a command.
 
 ## Guides
 
