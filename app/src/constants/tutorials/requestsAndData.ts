@@ -370,9 +370,9 @@ export const requestsAndDataChapter: TutorialChapter = {
       chapterId: "requests-and-data",
       title: "Environments and inheritance",
       summary:
-        "Selecting and defaulting an environment, variable maps, base inheritance with overrides and cycle limits, and the per-environment spec URL.",
+        "Selecting an environment, the workspace default, variable maps, import and export, base inheritance with overrides and cycle limits, and the per-environment spec URL.",
       outcome:
-        "You can run one workflow against staging or production by switching environments, and share variables through a base environment.",
+        "You can run one workflow against staging or production by switching environments, share variables through a base environment, and move variables in and out as files.",
       keywords: [
         "environment",
         "env",
@@ -381,19 +381,21 @@ export const requestsAndDataChapter: TutorialChapter = {
         "inheritance",
         "base environment",
         "override",
+        "import variables",
+        "export .env",
         "swagger url",
         "staging",
         "production",
       ],
-      durationMinutes: 6,
+      durationMinutes: 8,
       prerequisites: ["A workflow with at least one {{env.*}} reference."],
       steps: [
         {
           title: "Create an environment",
           instruction:
-            "Open Settings → Environments and click New environment. Give it a name, an optional description, and add key/value variable rows.",
+            "Open Settings → Environments and click New environment. Give it a Name, an optional Description, an optional Swagger doc URL, and add variable rows.",
           detail:
-            "Variables are plain key/value strings or numbers. Common patterns are BASE_URL, API_VERSION, TIMEOUT_SECONDS and feature flags.",
+            "Variables are plain key/value strings or numbers. Type a Variable name and Value, then click Add variable. Common patterns are BASE_URL, API_VERSION, TIMEOUT_SECONDS and feature flags.",
         },
         {
           title: "Reference its variables",
@@ -403,23 +405,23 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Select the environment for a run",
           instruction:
-            "Open a workflow and pick an environment from the canvas toolbar selector before clicking Run.",
+            "Open a workflow and pick an environment from the canvas toolbar selector before clicking Run. Its first option is No environment.",
           detail:
-            "The selected environment is the one whose variables feed {{env.*}} and whose secret store wins the scope chain.",
+            "The selected environment is the one whose variables feed {{env.*}} and whose secret store wins the scope chain. The environment you pick is remembered on this machine and preselected for new workflows.",
         },
         {
-          title: "Set a default environment",
+          title: "Read the Default badge",
           instruction:
-            "Pick an environment from the canvas toolbar's environment selector. That choice is remembered as this machine's default, so it is preselected for new workflows.",
+            "An environment marked Default is the workspace default. A project run starts from it until you pick another environment for that run.",
           detail:
-            "The default is a per-machine convenience preference remembered locally. It is not the same thing as the environment a run uses, which is always the one chosen on the canvas.",
+            "The badge comes from the workspace's version-history repository, where one environment file carries isDefault. The app has no control that sets it, and the toolbar's remembered pick is a separate per-machine preference.",
         },
         {
           title: "Inherit from a base environment",
           instruction:
             "In the environment editor, set Base environment to another environment in the same workspace. Your environment then defines only what differs.",
           detail:
-            "At run time the whole chain merges from the root down, with each descendant overriding the names it redefines. The editor shows inherited rows muted and read-only, labelled with their source, and marks ones you override.",
+            "At run time the whole chain merges from the root down, with each descendant overriding the names it redefines. The editor lists the chain under Inherited variables, read-only and labelled from <name>, and marks a name you override as overridden below.",
         },
         {
           title: "Know the inheritance limits",
@@ -427,16 +429,30 @@ export const requestsAndDataChapter: TutorialChapter = {
             "Plain variables only: secrets are not inherited and still resolve environment → workspace. Loops are refused, and chains are followed at most 8 levels deep.",
         },
         {
+          title: "Import and export variables",
+          instruction:
+            "In the editor, use Import variables… to read a .env file, a flat JSON object or a Postman environment. Each row is marked New, Changed, Replaces secret or Unchanged, and a Secret toggle stores a value in the environment's secret store.",
+          detail:
+            "Changed and Replaces secret rows are written only with Overwrite existing values (otherwise they are kept) on. Secrets are stored at once; plain variables join the form, so click Save changes. Export .env downloads the plain variables and never a secret.",
+        },
+        {
+          title: "Copy or move an environment",
+          instruction:
+            "Use Duplicate Staging from the row's icon buttons to name a copy and pick its destination workspace, or Move Staging to another workspace to move it.",
+          detail:
+            "A copy keeps the variables and description but not the secrets, and is never the workspace default. A move clears the selections and base links that point at it in the workspace it leaves, and its environment-scoped secrets travel with it.",
+        },
+        {
           title: "Pin a Swagger doc URL",
           instruction:
-            "Paste a spec URL into the environment's Swagger doc URL field to enable Refresh in the canvas toolbar for that environment.",
+            "Paste a spec URL into the environment's Swagger doc URL field to enable Refresh from OpenAPI spec in the canvas toolbar for that environment.",
         },
         {
           title: "Delete safely",
           instruction:
-            "Deleting an environment is immediate, but deleting the environment marked as your default is refused until you pick a different default.",
+            "Deleting an environment is immediate and asks for confirmation, but the environment marked Default cannot be deleted.",
           detail:
-            "Environment-scoped secrets are keyed to the environment's id and are not automatically deleted with it.",
+            "Environment-scoped secrets are deleted with the environment; workspace secrets are untouched.",
         },
       ],
       example: {
@@ -462,6 +478,11 @@ export const requestsAndDataChapter: TutorialChapter = {
           instruction:
             "It is either this environment itself or one whose chain leads back here; both would form a cycle and are excluded on purpose.",
         },
+        {
+          title: "Delete is disabled on an environment",
+          instruction:
+            "It is the workspace default. Change isDefault in the workspace repository so another environment carries it, then open the workspace again.",
+        },
       ],
       relatedLessonIds: ["secrets", "openapi", "http-requests", "settings"],
       destination: { label: "Manage environments", path: "environments" },
@@ -471,7 +492,7 @@ export const requestsAndDataChapter: TutorialChapter = {
       chapterId: "requests-and-data",
       title: "Secrets and the encrypted store",
       summary:
-        "Workspace and environment scopes, the environment-first chain, write-only values, metadata-only display, masking, and resolution confidence.",
+        "Workspace and environment scopes, the environment-first chain, write-only values, the details card, duplicating and moving a secret, masking, and resolution confidence.",
       outcome:
         "You can store an API key without ever exposing it, reference it as {{secrets.NAME}}, and see whether it resolved.",
       keywords: [
@@ -486,15 +507,15 @@ export const requestsAndDataChapter: TutorialChapter = {
         "credential",
         "resolution",
       ],
-      durationMinutes: 7,
+      durationMinutes: 8,
       prerequisites: ["A workflow that needs an API key or token."],
       steps: [
         {
           title: "Add a secret",
           instruction:
-            "Open Settings → Secrets and click Add secret. Choose the Workspace scope, enter a name such as HTTPBIN_AUTH, and submit.",
+            "Open Settings → Secrets and click Add secret. In the Add workspace secret dialog, enter a Secret name such as HTTPBIN_AUTH and the Secret value, then click Add secret.",
           detail:
-            "The renderer encrypts the value against the install's public key with a Libsodium sealed box before the write request leaves. The main process never receives plaintext.",
+            "There is no scope picker: the secret is stored in the current workspace. The renderer encrypts the value against the install's public key with a Libsodium sealed box before the write request leaves, and the main process never receives plaintext.",
         },
         {
           title: "Reference it in a request",
@@ -513,14 +534,23 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Choose the right scope",
           instruction:
-            "Use Workspace for a key any workflow in the workspace can use, and Environment for a key only workflows selecting that environment should see.",
+            "Use the Secrets page for a key any workflow in the workspace can use. For a key only workflows selecting one environment should see, open that environment's editor and add the name with Import variables… and Secret on.",
           detail:
-            "The scope is fixed at creation time; delete and recreate to change it.",
+            "Manage in the environment's Secrets section lists its names with Set value and a remove button: it sets and removes values, but does not create names. Environment secrets resolve only for runs that select the environment, and are deleted with it.",
         },
         {
-          title: "Confirm metadata-only display",
+          title: "Read the details card",
           instruction:
-            "After saving, look at the secret row. It shows the name, scope, key id and timestamps — never the value or the ciphertext.",
+            "A secret row shows the name and Updated <date>. Select it for the details card: Workspace, Key name, Status Set · encrypted and write-only, Created, Updated and Key ID.",
+          detail:
+            "Neither the row nor the card shows the value or the ciphertext.",
+        },
+        {
+          title: "Duplicate or move a secret",
+          instruction:
+            "Use Duplicate to another scope to copy the value under a new name, or Move to another workspace to move it. A name already taken at the destination is refused rather than overwritten.",
+          detail:
+            "Both place the secret in the destination workspace's workspace scope. A duplicate carries the encrypted value, so deleting one copy does not revoke the other.",
         },
         {
           title: "Check resolution confidence",
@@ -540,7 +570,7 @@ export const requestsAndDataChapter: TutorialChapter = {
       example: {
         caption: "Write, reference, verify",
         language: "text",
-        code: "1. Add secret   scope=Workspace  name=HTTPBIN_AUTH\n2. Reference    Authorization: Bearer {{secrets.HTTPBIN_AUTH}}\n3. Run          request goes out with the decrypted value\n4. Verify       response panel shows: HTTPBIN_AUTH . workspace (green)",
+        code: "1. Add secret   Add workspace secret   name=HTTPBIN_AUTH\n2. Reference    Authorization: Bearer {{secrets.HTTPBIN_AUTH}}\n3. Run          request goes out with the decrypted value\n4. Verify       response panel shows: HTTPBIN_AUTH . workspace (green)",
       },
       expectedResult:
         "The upstream service receives the decrypted value, the value never appears in the canvas or run history, and the resolution badge reports which scope supplied it.",
@@ -548,7 +578,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "A run stops with Missing environment variables and secrets",
           instruction:
-            "No scope in the chain holds that key, or the value that wins is blank. Click Add secret or Set value on the dialog row, or add it on the right scope through the write flow.",
+            "No scope in the chain holds that key, or the value that wins is blank. Click Add secret or Set value on the dialog row, add the key on the Secrets page, or add it to the environment with Import variables… and Secret on.",
         },
         {
           title: "Secrets cannot be decrypted after restoring or moving the database",
@@ -556,9 +586,14 @@ export const requestsAndDataChapter: TutorialChapter = {
             "Restore keyfile.json from the same backup as the database. It is sealed by your OS keychain, so on another machine re-enter the secrets instead.",
         },
         {
-          title: "You want to paste an existing value into the UI",
+          title: "You need a stored value back",
           instruction:
-            "There is no paste field or plaintext read path by design. Re-enter the value through the write flow.",
+            "Values cannot be read back or shown. Enter the value again in Secret value through the write flow, or use Duplicate to another scope to reuse it without retyping it.",
+        },
+        {
+          title: "A secret is missing from the Secrets page",
+          instruction:
+            "It is environment-scoped. Open its environment's editor and click Manage in the Secrets section.",
         },
       ],
       relatedLessonIds: ["environments", "http-requests", "visual-debugging", "mcp"],

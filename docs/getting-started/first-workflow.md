@@ -14,7 +14,7 @@
 2. Open the **Add nodes** panel (the plus button at the bottom-right of the canvas) and drag a **GET request** from the HTTP requests section onto the canvas. Set its URL to `https://httpbin.org/get` (a public, auth-free endpoint that always returns 200). Drag from the Start node's output handle to the request's input handle to connect them.
 3. Drag an **Assertion** (Validation section) onto the canvas and connect the request's output to the Assertion's input. Configure a rule: source `status`, operator `equals`, expected value `200`.
 4. Connect the Assertion's **pass** output to the existing **End** node, then delete the direct Start → End edge (select it and press Delete) so a run has to go through the request.
-5. Click **Run**. This endpoint needs no environment, so you can leave the toolbar's environment selector empty. Within a second or two the request and the Assertion turn green. Click a node to see its response body and assertion result.
+5. Click **Run**. This endpoint needs no environment, so you can leave the toolbar's environment selector on **No environment**. Within a second or two the request and the Assertion turn green. Click a node to see its response body and assertion result.
 
 The app auto-saves your workflow about 700ms after the last edit, so the database already has the latest version when you run.
 
@@ -35,9 +35,9 @@ The finished workflow looks like this on the canvas:
 Once you have the happy path running, store a real API key in the local encrypted secret store and reference it in a second workflow. This is the canonical secret flow.
 
 1. Open **Settings → Secrets** in the sidebar.
-2. Click **Add secret**, pick the **Workspace** scope, and enter a name like `HTTPBIN_AUTH`.
-3. The renderer encrypts the value against the install's public key with a Libsodium sealed box before the write request leaves.
-4. Submit. The page now shows metadata only (name, scope, key id, last update), never the value or ciphertext.
+2. Click **Add secret**. In the **Add workspace secret** dialog, enter a **Secret name** such as `HTTPBIN_AUTH`, then enter the key in the **Secret value** field. There is no scope picker: the secret is stored in the workspace you are in.
+3. Click **Add secret**. The renderer encrypts the value against the install's public key with a Libsodium sealed box before the write request leaves.
+4. Click the new row. The details card shows **Workspace**, **Key name**, **Status** `Set · encrypted and write-only`, **Created**, **Updated**, and **Key ID** — never the value or the ciphertext.
 5. Drop a second HTTP request node on the canvas, point it at `https://httpbin.org/headers`, and add a header `Authorization: Bearer {{secrets.HTTPBIN_AUTH}}`. Type `{{` in the value field and an autocomplete list pops up with your variables, environment values, and secret names (secret values are never shown) — pick `secrets.HTTPBIN_AUTH` from it instead of typing the full path by hand. Run it. The header reaches the upstream service with the decrypted value, and the value never appears in the run history because the masking layer scrubs it before persistence.
 
 The full secret model lives in [Environments and Secrets](../features/environments-and-secrets.md).
@@ -48,7 +48,7 @@ The full secret model lives in [Environments and Secrets](../features/environmen
 - **If Run does nothing**, the main process is not responsive. Quit the app and relaunch. If the issue persists, look for stack traces in the log file: **Settings → Updates → Show update log** opens the folder with today's `apiweave-main-YYYY-MM-DD.log` selected (see [Where Things Live](installation.md#where-things-live) for the path).
 - **If the HTTP node turns red with a connection error**, your local network may have blocked the outbound call, or the endpoint may be unavailable. Check the URL and your proxy, then try again.
 - **If the Assertion node turns red**, the status code did not match. Click the node to see the actual status, then update the assertion or use a different endpoint.
-- **If the environment selector shows "no environment available"**, you have not created an environment. Open **Environments**, create one, then re-run. The environment you pick in the canvas toolbar is remembered on this machine and preselected for new workflows.
+- **If the environment selector reads No environment**, the workflow is not using an environment. Open **Environments**, create one if the workspace has none, then pick an environment in the toolbar. The environment you pick is remembered on this machine and preselected for new workflows.
 - **If a run stops before anything is sent with the Missing environment variables and secrets dialog**, a `{{secrets.X}}` key is not declared in any scope visible to the selected environment or the workspace, or an `{{env.X}}` key is not defined there. Click **Add secret** or **Set value** to save the secret, or use **Edit “<name>”** to add the environment variable, then run again.
 
 ## Related
