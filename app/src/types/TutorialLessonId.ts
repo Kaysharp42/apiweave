@@ -37,5 +37,7 @@ export type TutorialLessonId =
   | "git-ci"
   | "embedded-agents"
   | "mcp"
+  | "agent-e2e"
+  | "agent-approvals"
   | "settings"
   | "updates";

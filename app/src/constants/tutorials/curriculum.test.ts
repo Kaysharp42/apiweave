@@ -50,6 +50,8 @@ const EXPECTED_LESSON_IDS = [
   "git-ci",
   "embedded-agents",
   "mcp",
+  "agent-e2e",
+  "agent-approvals",
   "settings",
   "updates",
 ] as const;
