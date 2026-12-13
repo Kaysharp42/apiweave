@@ -40,9 +40,9 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Open the version history panel",
           instruction:
-            "Open Settings from the left navigation rail and choose Version history (git) under Workspace.",
+            "Click Settings in the sidebar and choose Version history (git) under Workspace.",
           detail:
-            "The settings row, the page header and the panel all read Version history (git).",
+            "The settings row and the page header both read Version history (git).",
         },
         {
           title: "Track the workspace",
@@ -73,7 +73,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Look at what a commit holds",
           instruction:
-            "Open the repository with any git tool: each commit is a tree of JSON files — workspace.json, projects/, workflows/ and environments/ — plus .apiweave/format.json marking the folder as a workspace repository.",
+            "Open the repository with any git tool: each commit is a tree of JSON files — workspace.json, projects/, workflows/, environments/ and presets/ — plus .apiweave/format.json marking the folder as a workspace repository.",
           detail:
             "Files are named <slug>--<id>.json, with sorted keys and lists, rounded positions, 2-space indent and LF line endings, so a change reviews as a small diff. A README or CI configuration you keep there is left alone.",
         },
@@ -82,12 +82,12 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "Reference secrets as {{secrets.NAME}}. The reference stays as written, so the repository says which secrets a workflow uses without holding a value.",
           detail:
-            "A credential typed straight into a request or variable is withheld as <SECRET>, or a secret-named header is left out. Secret values, their ciphertext and keys, user-scoped environments, run history, node presets, agents, workflow revisions and an environment's base environment are never written.",
+            "A credential typed straight into a request or variable is withheld as <SECRET>, or a secret-named header is left out. Secret values, their ciphertext and keys, user-scoped environments, run history, agents and workflow revisions are never written. An environment's base environment is written as its id, and a node preset's config is sanitized the same way a node's is.",
         },
         {
           title: "Know what Stop tracking does",
           instruction:
-            "Stop tracking asks first, then deletes the repository and every commit in it. The workspace itself is not changed.",
+            "Stop tracking is the card under the remote. Click Stop tracking… to delete the repository and every commit in it; it asks first, and the workspace itself is not changed.",
           detail:
             "Tracking again starts a new history, so a remote holding the old one no longer has anything in common with it. Connecting that remote again merges the two ways in the merge view; a fresh empty repository starts without the old copy.",
         },
@@ -95,7 +95,7 @@ export const versionHistoryChapter: TutorialChapter = {
       example: {
         caption: "What tracking gives you, and what it leaves out",
         language: "text",
-        code: "Settings → Workspace → Version history (git)\n\nRepository on this machine   <userData>/git/<workspace id>/\nCommit automatically on      a commit about 30 seconds after your last edit\nCommit automatically off     only Sync now (Commit now) commits\nIn a commit                  workspace.json, projects/, workflows/, environments/\nNever in a commit            secret values; {{secrets.NAME}} stays a reference",
+        code: "Settings → Workspace → Version history (git)\n\nRepository on this machine   <userData>/git/<workspace id>/\nCommit automatically on      a commit about 30 seconds after your last edit\nCommit automatically off     only Sync now (Commit now) commits\nIn a commit                  workspace.json, projects/, workflows/, environments/, presets/\nNever in a commit            secret values; {{secrets.NAME}} stays a reference",
       },
       expectedResult:
         "The workspace has a local git history you can browse with any git tool, each edit committed on the schedule you chose, and no secret value in any commit.",
@@ -160,14 +160,14 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Open the accounts menu",
           instruction:
-            "Open the account button in the sidebar footer, at the right end of the row that holds the Tutorials and theme buttons. It shows the picture (GitHub) or initials (GitLab) of the account the current workspace syncs as, or a plain person icon when it has none. The sync state is not repeated on it: the sync control below it says that.",
+            "Open the account button in the sidebar footer: the square button at the right end of the row that holds the Tutorials, theme and version buttons (in the collapsed rail, the icon under the sync control). It shows the picture (GitHub) or initials (GitLab) of the account the current workspace syncs as, or a plain person icon when it has none. The sync state is not repeated on it: the sync control says that.",
           detail:
             "The panel lists every account gh and glab hold, grouped by host, marks the one this workspace uses, and offers Add GitHub account, Add GitLab account and Settings > Git accounts. For a workspace that is not tracked, or has no remote, it also offers Set up sync for this workspace…, which opens its Version history. The accounts are read from the tools each time the menu opens.",
         },
         {
           title: "See what Settings > Git accounts says",
           instruction:
-            "Open Settings from the left navigation rail and choose Git accounts under App. It has a card for each tool: whether it is installed and its version, or where to get it; the accounts it holds; and the workspaces that sync as each one.",
+            "Click Settings in the sidebar and choose Git accounts under App. It has a card for each tool: whether it is installed and its version, or where to get it; the accounts it holds; and the workspaces that sync as each one.",
           detail:
             "Sign in… on a card opens the same sign-in dialog, and Refresh asks gh and glab again after a sign-in made in a terminal. A sign-in that has expired, or a tool that did not answer, is said on its card.",
         },
@@ -284,6 +284,7 @@ export const versionHistoryChapter: TutorialChapter = {
         "push",
         "pull",
         "branch",
+        "switch branch",
         "read-only",
         "five minutes",
         "sync status",
@@ -297,14 +298,14 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Pick a repository, or create one",
           instruction:
-            "In Version history (git), choose the Account to connect as, then the Repository from its list, and click Connect to remote.",
+            "In Version history (git), choose the Account to connect as, then the Repository from its list, choose a Branch with Choose branch… if the workspace lives on another one, and click Connect to remote.",
           detail:
-            "The list holds the account's repositories tagged apiweave-workspace, including ones with commits: connecting one follows the rules below — joined when it shares this workspace's history, a two-way merge when it holds this workspace without a shared commit. Create repository… under the list makes a new empty, tagged one on the host for you, and Use a URL instead takes any other repository's URL, or another host's, signed in with your own git credentials. With no account signed in, the form is the URL field alone.",
+            "The list holds the account's repositories tagged apiweave-workspace, including ones with commits: connecting one follows the rules below — joined when it shares this workspace's history, a two-way merge when it holds this workspace without a shared commit. Choose branch… lists the branches the remote has, and Default branch keeps the branch the workspace's history is on. Create repository… under the list makes a new empty, tagged one on the host for you, and Use a URL instead takes any other repository's URL, or another host's, signed in with your own git credentials. With no account signed in, the form is the URL field alone.",
         },
         {
           title: "Know what the connect does",
           instruction:
-            "An empty repository receives the workspace's history on main and becomes the sync target. One that already holds this workspace's history is joined as it is and syncs both ways. One that holds this same workspace but no commit in common — after Stop tracking, say — starts a two-way merge in the merge view; a repository holding a different workspace is refused, naming it.",
+            "An empty repository receives the workspace's history on the branch chosen — main unless another was picked — and becomes the sync target. One that already holds this workspace's history is joined as it is and syncs both ways. One that holds this same workspace but no commit in common — after Stop tracking, say — starts a two-way merge in the merge view; a repository holding a different workspace is refused, naming it.",
           detail:
             "A URL took directly must be one of https://host/owner/repo.git, ssh://git@host/owner/repo.git, git@host:owner/repo.git or file:///path/to/repo.git; plain http:// and git://, a bare path, and a URL carrying a user name or password are refused. A refused connection leaves the workspace unconnected and its history untouched.",
         },
@@ -326,7 +327,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Read the sync status in the sidebar footer",
           instruction:
-            "The sync control in the sidebar footer shows the workspace's state as an icon and a word. Click it for an explanation, when the workspace last synced, its last commit, and a link to Version history settings.",
+            "The sync control in the sidebar footer shows the workspace's state as an icon and a word; in the collapsed rail the word is dropped and the icon carries a tooltip. Click it for an explanation, when the workspace last synced, its last commit, and a link to Version history settings.",
           detail:
             "With a remote it reads Synced, Uncommitted changes, N to push when only commits are waiting, Unpushed changes when both are, Syncing, Incoming (N) when the remote has new commits in manual mode, Merge needed, Diverged, Read-only or Sync error. With no remote it reads Local history, Local history · uncommitted, Committing or Commit error. Commit now is offered only while edits are waiting, so a settled local history has nothing to commit and offers no action, and Commit error offers Retry.",
         },
@@ -338,11 +339,18 @@ export const versionHistoryChapter: TutorialChapter = {
             "Retry still attempts the push, in either mode. Only a push that sends commits and succeeds clears Read-only; one that sends nothing proves nothing, so the flag stays.",
         },
         {
+          title: "Switch to another branch",
+          instruction:
+            "With a remote connected, click Switch branch… under Remote in Version history (git). The dialog lists the remote's other branches; choose one and click Switch branch to load its files into the workspace.",
+          detail:
+            "The list is read from the remote when the dialog opens, so a branch made on another machine is there without reconnecting. Local edits are committed on the branch being left first, and the switch is refused while that branch has commits the remote does not — push or discard them, then switch — while a merge is waiting, or when the target branch holds commits of its own or another workspace. Nothing unpushed is lost either way.",
+        },
+        {
           title: "Disconnect or discard",
           instruction:
             "Disconnect removes the remote after you confirm and keeps every local commit. Discard local changes asks first, then throws away this device's commits and uncommitted edits for the remote's version.",
           detail:
-            "Discarding cannot be undone. The Branch field shows the branch and does not choose it.",
+            "Discarding cannot be undone.",
         },
       ],
       example: {
@@ -384,6 +392,11 @@ export const versionHistoryChapter: TutorialChapter = {
           instruction:
             "The repository belongs to another workspace. Open it from git to work on that one, or connect a repository that belongs to this workspace. If the message says the ids differ only in letter case, rename the workspace in the repository's workspace.json and connect again.",
         },
+        {
+          title: "Switch branch is refused",
+          instruction:
+            "The branch being left has commits the remote does not: Sync now pushes them, or Discard local changes drops them. The same refusal names a target branch that already exists here with commits of its own, and a switch also waits while a merge is open.",
+        },
       ],
       relatedLessonIds: ["git-track", "git-accounts", "git-merge", "git-open"],
       destination: { label: "Open Version history", path: "version-history" },
@@ -406,6 +419,7 @@ export const versionHistoryChapter: TutorialChapter = {
         "secrets",
         "already in apiweave",
         "default branch",
+        "choose branch",
       ],
       durationMinutes: 6,
       prerequisites: [
@@ -421,9 +435,9 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Pick the repository",
           instruction:
-            "Choose the Account to open it as, then the Repository from its list, and click Open workspace.",
+            "Choose the Account to open it as, then the Repository from its list, choose a Branch with Choose branch… if the workspace is on another one, and click Open workspace.",
           detail:
-            "The list holds the account's repositories tagged apiweave-workspace — the topic APIWeave gives the repositories it creates; Show all repositories lists the rest, and Use a URL instead takes any other repository's URL in the forms Connect to remote accepts. The last Account option, Your own git sign-in (credential manager or SSH key) — another host, is for other hosts; with no account signed in at all, the form is the URL field alone. Only the repository's default branch is opened.",
+            "The list holds the account's repositories tagged apiweave-workspace — the topic APIWeave gives the repositories it creates; Show all repositories lists the rest, and Use a URL instead takes any other repository's URL in the forms Connect to remote accepts. The last Account option, Your own git sign-in (credential manager or SSH key) — another host, is for other hosts; with no account signed in at all, the form is the URL field alone. Choose branch… lists the branches the remote has: Default branch opens the repository's default, and another choice clones that branch and syncs with it from then on.",
         },
         {
           title: "Know what is checked first",
@@ -465,7 +479,7 @@ export const versionHistoryChapter: TutorialChapter = {
       example: {
         caption: "What the open gesture is called at each step",
         language: "text",
-        code: "Sidebar workspace switcher   Open from git…\nModal                        Open workspace from git\nField                        Account, then Repository\nPrimary action               Open workspace\n\nCreated as   a new workspace, id from workspace.json\nTracked      auto mode, connected to the URL and its branch\nStarts with  no secrets",
+        code: "Sidebar workspace switcher   Open from git…\nModal                        Open workspace from git\nFields                       Account, Repository, Choose branch…\nPrimary action               Open workspace\n\nCreated as   a new workspace, id from workspace.json\nTracked      auto mode, connected to the URL and its branch\nStarts with  no secrets",
       },
       expectedResult:
         "The repository opens as a new workspace with its projects, workflows and environments in place, syncing with the same remote as the machine that pushed it, and only its secrets left to add.",
@@ -473,7 +487,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Opening says .apiweave/format.json is missing",
           instruction:
-            "The repository is empty or holds something other than a workspace. Check the URL, and that the workspace is on the repository's default branch.",
+            "The repository is empty or holds something other than a workspace. Check the URL, and choose the branch that holds the workspace with Choose branch….",
         },
         {
           title: "Opening says the repository was written by a newer APIWeave",
