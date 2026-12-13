@@ -204,7 +204,7 @@ export const controlFlowChapter: TutorialChapter = {
         code: "[\n  { \"source\": \"status\", \"path\": \"\", \"operator\": \"equals\", \"expectedValue\": 200 },\n  { \"source\": \"prev\", \"path\": \"response.body\", \"operator\": \"matchesSnapshot\", \"ignorePaths\": [\"$..updatedAt\", \"$..requestId\"] }\n]",
       },
       expectedResult:
-        "The first run records the baseline and passes; a later run with a changed body fails and names the differing locations, and Accept snapshot makes the new body the baseline.",
+        "The first run records the baseline and passes; a later run with a changed body fails and names the differing locations, and Accept snapshot #N makes the new body the baseline.",
       troubleshooting: [
         {
           title: "A snapshot fails on every run",
@@ -256,7 +256,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Add jitter",
           instruction:
-            "On the Random Jitter (optional) card, enable jitter and set Min (ms) and Max (ms).",
+            "On the Random jitter (optional) card, enable jitter and set Min (ms) and Max (ms).",
           detail:
             "With jitter on, the wait becomes a random duration between Min and Max and the base Delay (ms) value is not added on top, which spreads retries against a rate-limited API.",
         },
@@ -613,7 +613,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Understand how it runs",
           instruction:
-            "Know that the call runs in-process inside the current run. The child is recorded as its own run in the target workflow's history; open that workflow's History, or use the link on the calling node, to inspect it. The calling node's result carries only a summary: the target, its status, node and failure counts, and which outputs were mapped back.",
+            "Know that the call runs in-process inside the current run. The child is recorded as its own run in the target workflow's history; open that workflow's Runs tab, or use the link on the calling node, to inspect it. The calling node's result carries only a summary: the target, its status, node and failure counts, and which outputs were mapped back.",
         },
         {
           title: "Respect the recursion limit",

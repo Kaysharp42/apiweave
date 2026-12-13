@@ -33,7 +33,7 @@ A `browser` node is **one step in a web page**. It carries one `action` — open
 
 One node per step is deliberate. The canvas then reads as the list of things a person would do on the page, and each step has its own result, its own error and its own place to fix, instead of one opaque script to debug. A workflow can mix those steps with its HTTP nodes on one graph, so a single run can check the API and the page that uses it.
 
-Add one from the **Add Nodes** panel: the **Browser** section has presets for **Open a page**, **Click**, **Type into a field**, **Check text** and **Save a value**. The node editor's action picker offers all thirteen actions below.
+Add one from the **Add nodes** panel: the **Browser** section has presets for **Open a page**, **Click**, **Type into a field**, **Check text** and **Save a value**. The node editor's action picker offers all thirteen actions below.
 
 Browser steps check what a person sees, which an HTTP check cannot reach: that the form rendered, that the button is enabled, that the signed-in page shows the account's name. They are not a substitute for API tests — the same request sent through a page tells you less about the response than a request node does.
 
@@ -387,7 +387,7 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 - **If Record is disabled**, another workflow is being recorded, a run is in progress, or the workflow is loading. Stop the other recording or wait for the run to finish.
 - **If Re-pick element or Re-record from here is missing from a step's menu**, nothing leads to the step from Start, or no browser step on the way there opens a page; for **Re-pick element**, the step does not act on an element; for **Re-record from here**, the step is reached from a condition's branch or from a node that also leads elsewhere, two connections lead into it, or it has more than one way out; or a recording, a run or a re-pick is in progress.
 - **If Record after this step is missing from a step's menu**, nothing leads to the step from Start, neither the step nor a browser step on the way there opens a page, the step is Start or End, it has more than one way out or its way out is a condition's or an assertion's output, or a recording, a run or a re-pick is in progress.
-- **If the replay stops with "The steps before this one did not pass"**, open the run in history, fix the first failing step — a re-pick on it may be the fix — then try again.
+- **If the replay stops with "The steps before this one did not pass"**, open the run in the **Runs** tab, fix the first failing step — a re-pick on it may be the fix — then try again.
 - **If a recorded check was not recorded**, its expected text would have held a secret or a password field's value, or it was a checkbox-state or ARIA snapshot check, which has no step. Add an expect step by hand, reading the value from `{{env.*}}` or `{{variables.*}}`.
 - **If Turn into extract is missing from a step's menu**, the step has no element — a page load, or a key press without one — or is already an extract, or ticks or unticks a checkbox (its element has no text, and its value is not its state), or its element is half-filled in.
 - **If Make value a variable is missing from a step's menu**, the step holds no literal to move: every value field is empty or already a placeholder, or it is a fill whose element looks like a password field.

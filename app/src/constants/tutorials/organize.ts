@@ -443,7 +443,7 @@ export const organizeChapter: TutorialChapter = {
           instruction:
             "Before sharing a workflow or export that came from a HAR or cURL capture, replace literal tokens and cookies with {{secrets.NAME}} references.",
           detail:
-            "The JSON editor's AI Prompt copy redacts credential-shaped values, but a literal token stored in a node is stored in the same database as the workflow — treat it like a workflow node, no better or worse.",
+            "The JSON editor's AI prompt copy redacts credential-shaped values, but a literal token stored in a node is stored in the same database as the workflow — treat it like a workflow node, no better or worse.",
         },
       ],
       example: {

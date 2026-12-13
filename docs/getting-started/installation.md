@@ -96,7 +96,7 @@ The local MCP bridge is opt-in. To enable it for a local AI agent:
 
 1. Open **Settings → MCP server** in the sidebar.
 2. Turn on **Enable local MCP server**.
-3. The app binds a loopback HTTP server on `127.0.0.1` and writes a per-install token to a file in the data directory. **Regenerate token** in the MCP settings replaces it and closes sessions opened with the old one. The **Settings → MCP server** page shows the URL and the token; point your local agent at the URL with the token. See [MCP Integration](../features/mcp-integration.md) for setup recipes.
+3. The app binds a loopback HTTP server on `127.0.0.1` and writes a per-install token to a file in the data directory. **Regenerate token…** in the MCP settings replaces it and closes sessions opened with the old one. The **Settings → MCP server** page shows the URL and the token; point your local agent at the URL with the token. See [MCP Integration](../features/mcp-integration.md) for setup recipes.
 
 If you do not enable the MCP bridge, nothing is listening on any port. The desktop app has no exposed network surface by default.
 
@@ -170,7 +170,7 @@ A quick checklist after first launch:
 | Secret keyfile | `<userData>/keyfile.json` |
 | MCP token (when enabled) | `<userData>/mcp-token` |
 | Version history (git) repository of a tracked workspace | `<userData>/git/<workspace id>/`; see [Keep Tests in a Git Repository](../guides/git-workflows.md) |
-| Run reports (JUnit, HTML) | Not stored: built on demand from History or a project run, saved where you choose |
+| Run reports (JUnit, HTML) | Not stored: built on demand from the **Runs** tab or a project run, saved where you choose |
 | Log (main, renderer, updates, crashes) | `<logs>/apiweave-main-YYYY-MM-DD.log`, one file per day, kept 14 days |
 
 `<userData>` is the OS-standard user data path for the app:

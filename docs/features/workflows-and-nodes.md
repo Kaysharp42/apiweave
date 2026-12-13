@@ -40,8 +40,8 @@ Workflows are members of a project. A workflow can be inside one project at a ti
 ## Building a Workflow
 
 1. Open the workflows list from the sidebar.
-2. Click **New Workflow**. A **Start** node and an **End** node are placed and connected, so every new workflow is already a complete Start → End graph.
-3. Open the **Add Nodes** panel (the plus button at the bottom-right of the canvas) and drag nodes onto the canvas.
+2. Click **New workflow**. A **Start** node and an **End** node are placed and connected, so every new workflow is already a complete Start → End graph.
+3. Open the **Add nodes** panel (the plus button at the bottom-right of the canvas) and drag nodes onto the canvas.
 4. Connect nodes by dragging from the output handle of one node to the input handle of the next. A connection that leads back to an earlier node is refused: workflows have no loops. A new workflow's direct Start → End edge stays where it is, so delete it once you route nodes between them, or a run can reach End without passing through them.
 5. Double-click any node to open its editor, or use the inline body for quick edits. Changes auto-save after 700ms.
 6. Pick the environment for the run from the canvas toolbar.
@@ -108,7 +108,7 @@ APIWeave ships several node types. Each does one job. Start and End mark flow bo
 
 A request that never gets a response fails with its network cause, such as "Network error: could not resolve host api.example.com (ENOTFOUND)", "connection refused", or a TLS failure naming the certificate problem. The response body is kept up to 1 MiB: a larger body is cut there and marked truncated, with its full size when the server declared one. A body that is not UTF-8 text (an image, a PDF) is stored base64-encoded.
 
-**SOAP bodies.** Set `bodyType` to `soap` to send a SOAP envelope. `soap.version` (`1.1` default, `1.2`) decides the Content-Type: 1.1 sends `text/xml` with a quoted `SOAPAction` header, 1.2 sends `application/soap+xml` with the action in the Content-Type parameter. `soap.action` and `soap.envelope` are substituted, and the envelope is sent exactly as written. A SOAP Fault in the response fails the node (unless its status is the `expectedStatus`) with the fault's code and reason, and `response.fault` holds them; read other fields with XPath extractors (`xpath://*[local-name()="Total"]/text()`), which parse the XML body on demand. Import a WSDL 1.1 document from **Import to Add Nodes → WSDL** to get one POST node per operation, addressed from its port's `soap:address` and pre-filled with an envelope skeleton.
+**SOAP bodies.** Set `bodyType` to `soap` to send a SOAP envelope. `soap.version` (`1.1` default, `1.2`) decides the Content-Type: 1.1 sends `text/xml` with a quoted `SOAPAction` header, 1.2 sends `application/soap+xml` with the action in the Content-Type parameter. `soap.action` and `soap.envelope` are substituted, and the envelope is sent exactly as written. A SOAP Fault in the response fails the node (unless its status is the `expectedStatus`) with the fault's code and reason, and `response.fault` holds them; read other fields with XPath extractors (`xpath://*[local-name()="Total"]/text()`), which parse the XML body on demand. Import a WSDL 1.1 document from **Import to add nodes → WSDL** to get one POST node per operation, addressed from its port's `soap:address` and pre-filled with an envelope skeleton.
 
 **Handles:** one input, one output.
 
@@ -424,7 +424,7 @@ example `$..updatedAt` and `$..requestId`; a location one selects is equal on
 both sides, whatever it holds.
 
 The baseline belongs to the rule, so a node can snapshot several values
-separately. In the app, the node's response view offers **Accept snapshot** for
+separately. In the app, the node's response view offers **Accept snapshot #N** for
 each snapshot rule, which records the response just received as the new
 baseline. In the CLI, `--update-snapshots` records every baseline again instead
 of comparing, and `--snapshots <file>` (default `.apiweave-snapshots.json`)
@@ -549,7 +549,7 @@ The checkout flow then uses `{{variables.authToken}}` in its own request headers
 Two ways to avoid rebuilding the same node:
 
 - **Copy/paste** (`Ctrl+C` / `Ctrl+V`) duplicates a node inside the session you are working in. It does not survive a restart.
-- **Presets** save a node's configuration under a name, in the workspace, permanently. Use the `⋯` menu on any configured node, choose **Save as preset**, and it appears in the **Saved Presets** section of the Add Nodes panel, ready to drag into any workflow in that workspace. See [Node Presets](node-presets.md) for the full flow, including rename, delete, and what a preset does and does not carry.
+- **Presets** save a node's configuration under a name, in the workspace, permanently. Use the `⋯` menu on any configured node, choose **Save as preset**, and it appears in the **Saved presets** section of the Add nodes panel, ready to drag into any workflow in that workspace. See [Node Presets](node-presets.md) for the full flow, including rename, delete, and what a preset does and does not carry.
 
 ## Canvas Actions
 

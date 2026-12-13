@@ -111,7 +111,7 @@ stays cheap while you pan the canvas.
 
 - In a node's **response panel** (open an HTTP node after a run): a *Secrets*
   row lists every `{{secrets.NAME}}` the node referenced, each with a badge.
-- In the **run view's** detail card and the run-level *Resolved secrets*
+- In the **run view's** detail card and the run-level *Secrets used*
   summary at the top of the run view.
 
 ### What it shows
@@ -163,7 +163,7 @@ on large workflows.
 - **Any manual gesture takes over.** Zooming, panning, or using fit-view while
   the camera is moving stops the follow immediately, so your view is never
   stolen.
-- A **Follow run** pill appears at the top of the canvas whenever the camera is
+- A **Resume follow** pill appears at the top of the canvas whenever the camera is
   not currently following. Click it to hand control back and resume tracking
   the run.
 - The **minimap freezes** while the camera is in motion, so the moving
@@ -212,7 +212,7 @@ command line; see [Run Tests in CI](../guides/ci.md).
 - A run that failed, was cancelled or was interrupted without any failed node
   gets a failing `Run` test case, so CI never reads it as passing.
 - A workflow in a project run that never ran (skipped, or its run deleted from
-  History) is one skipped test case.
+  the **Runs** tab) is one skipped test case.
 - Times are in seconds.
 
 The HTML page has the same suites and steps, with each HTTP node's method, URL
@@ -248,7 +248,7 @@ earlier run stored for them.
   `resume: {}` (rerun failed steps), with `fromRunId` to pick the run to reuse.
   The usual approval prompt applies when the rerun would send secrets.
 
-A rerun is an ordinary run in History, marked **Rerun of <run>**, and the run
+A rerun is an ordinary run in the **Runs** tab, marked **Rerun of <run>**, and the run
 records the run it reused (`resumeFromRunId`). Its results are only the steps it
 ran; the canvas shows those. A rerun of a rerun works: it also reuses what its
 source run had itself reused.

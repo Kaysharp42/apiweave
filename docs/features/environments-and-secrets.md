@@ -23,9 +23,9 @@ Each environment holds four things:
 1. Open **Settings** in the sidebar; it opens on the **Environments** page.
 2. Click **New environment**.
 3. Fill in a name and optional description.
-4. Optionally pick a **Base Environment** to inherit plain variables from. The picker lists the other environments in the workspace; see [Environment Inheritance](#environment-inheritance).
+4. Optionally pick a **Base environment** to inherit plain variables from. The picker lists the other environments in the workspace; see [Environment Inheritance](#environment-inheritance).
 5. Add one or more variables in the key/value editor (one row per variable, key and value fields).
-6. Optionally paste a Swagger or OpenAPI document URL in the **Swagger Doc URL** field. See [Swagger and OpenAPI Import](swagger-import.md) for the importer behavior.
+6. Optionally paste a Swagger or OpenAPI document URL in the **Swagger doc URL** field. See [Swagger and OpenAPI Import](swagger-import.md) for the importer behavior.
 7. Save. The environment appears in the selector and is available to runs.
 
 Example variables for a typical staging environment:
@@ -92,7 +92,7 @@ entries of type `secret` start as secrets. A secret's value is not shown in the
 preview. On import it is sealed into this environment's secret store
 (`{{secrets.KEY}}`), never written as a plain variable, and never shown again.
 Secrets are stored at once; imported plain variables are added to the form, so
-click **Save Changes** to keep them.
+click **Save changes** to keep them.
 
 **Export .env** downloads the environment's plain variables as a `.env` file
 that imports back unchanged. Secrets are never exported. A key that is not a
@@ -116,7 +116,7 @@ Running against staging-eu resolves:
   TIMEOUT=30                     (from base)
 ```
 
-Set it from the environment editor's **Base Environment** picker. The editor then shows the inherited variables above your own, muted and read-only, each labelled with the environment it came from, and marks any that your environment overrides — so the effective set is visible without running anything.
+Set it from the environment editor's **Base environment** picker. The editor then shows the inherited variables above your own, muted and read-only, each labelled with the environment it came from, and marks any that your environment overrides — so the effective set is visible without running anything.
 
 Two things to know:
 
@@ -182,7 +182,7 @@ To delete an environment:
 
 Workflows that still have the deleted environment selected fall back to this machine's default environment on their next run. The environment's own secrets are deleted with it; workspace secrets are untouched.
 
-## OpenAPI/Swagger URL
+## Swagger doc URL
 
 Each environment can pin an OpenAPI or Swagger document URL. The URL is a convenience for the **Import** flow on the canvas: when this environment is active, **Refresh** in the canvas toolbar re-fetches the document and updates the available endpoint templates.
 
@@ -192,7 +192,7 @@ Set the URL during environment creation or edit it later. The URL must be reacha
 
 - **If `{{env.BASE_URL}}` comes back as plain text in the response**, the selected environment does not define that key. Open the **Environments** page, add the variable, and run again.
 - **If `{{secrets.NAME}}` is not substituted and appears as literal text**, no scope in the chain declares that key. Open **Secrets** for the selected environment and the workspace store (in that order), and add the key through the Libsodium write flow.
-- **If an inherited variable does not reach the run**, check the chain in the environment editor: only variables shown in the muted **Inherited Variables** rows are in the effective set, and a name you also define locally is overridden by your own value.
+- **If an inherited variable does not reach the run**, check the chain in the environment editor: only variables shown in the muted **Inherited variables** rows are in the effective set, and a name you also define locally is overridden by your own value.
 - **If a base environment is missing from the picker**, it is either this environment itself or an environment whose own chain leads back here. Both would form a cycle and are excluded on purpose.
 - **If APIWeave says your stored secrets cannot be decrypted at startup**, `keyfile.json` is missing or the operating system keychain that seals it will not open it. Restore `keyfile.json` from the same backup as the database, or unlock the keychain. Secrets do not move to another machine: there, choose to delete them and re-enter them through the write flow.
 

@@ -11,7 +11,7 @@
 - [Workflow](#workflow)
 - [Node](#node)
 - [Node Preset](#node-preset)
-- [Base Environment](#base-environment)
+- [Base environment](#base-environment)
 - [Edge](#edge)
 - [Project](#project)
 - [Workspace](#workspace)
@@ -26,20 +26,20 @@
 A workflow is a graph of connected nodes that you build on the canvas. Workflows start with a Start node, run through the nodes you added, and end at one or more End nodes. A new workflow is created already connected Start → End. A run selects exactly one environment; that environment is the source of the variables and the scope of the secret lookup.
 
 ```text
-[ Start ] -> [ HTTP Request ] -> [ Assertion ] -> [ End ]
+[ Start ] -> [ HTTP request ] -> [ Assertion ] -> [ End ]
 ```
 
 ## Node
 
 A node is a single-purpose step inside a workflow. Each node type does one job: call an API, listen to a Server-Sent Events stream, assert a value, wait, merge parallel branches, run another workflow, or mark a flow boundary. You drag nodes from the palette onto the canvas and configure them in their own panel or modal.
 
-APIWeave ships eleven node types: **HTTP Request**, **SSE Stream**, **WebSocket**, **gRPC**, **Browser step**, **Assertion**, **Delay**, **Merge**, **Call Workflow**, **Start**, and **End**. Notes and group frames annotate the canvas but do not run.
+APIWeave ships eleven node types: **HTTP request**, **SSE stream**, **WebSocket**, **gRPC call**, **Browser step**, **Assertion**, **Delay**, **Merge**, **Call workflow**, **Start**, and **End**. Notes and frames annotate the canvas but do not run.
 
 ## Node Preset
 
 A node preset is a node's configuration saved under a name and reusable across every workflow in the workspace — a standard auth header block, a house assertion set. Presets live in the local database, so they survive a restart, unlike copy/paste (session-only) and Swagger-imported palette groups (window-only). In a workspace tracked in git, presets are written to the repository too, so they travel with it to every machine that syncs it. See [Node Presets](../features/node-presets.md).
 
-## Base Environment
+## Base environment
 
 An environment can extend a **base environment** in the same workspace, inheriting its plain variables and overriding only the ones that differ (`base → staging → staging-eu`). Secrets are never inherited; they keep resolving through the fixed `environment > workspace` scope chain. In a workspace tracked in git, the link to the base environment is written to the repository with the environment. See [Environment Inheritance](../features/environments-and-secrets.md#environment-inheritance).
 
@@ -109,7 +109,7 @@ Dynamic functions are also available: `{{uuid()}}`, `{{randomString(12)}}`, `{{t
 
 ## Extractor
 
-An extractor is a rule on an HTTP Request node that pulls a value out of the response and stores it in a workflow variable. You give it a name and a dot path such as `response.body.token`; after the node runs, the value is available as `{{variables.name}}` in any later node. Extractors are how you chain requests, pass tokens between steps, and feed data into assertions.
+An extractor is a rule on an HTTP request node that pulls a value out of the response and stores it in a workflow variable. You give it a name and a dot path such as `response.body.token`; after the node runs, the value is available as `{{variables.name}}` in any later node. Extractors are how you chain requests, pass tokens between steps, and feed data into assertions.
 
 ## Troubleshooting
 

@@ -2,7 +2,7 @@
 
 *How a workspace is written as a git repository: the layout of its files, why they diff and merge well, what never reaches them, and how to run one in CI. For teams that want their API tests next to the code they test.*
 
-> **In this release.** APIWeave tracks a workspace in a local git repository and commits to it: **Settings → Workspace → Version history (git)** has **Track this workspace**, a **Commit automatically** switch, **Sync now**, **Connect to remote** and **Stop tracking**. That repository lives on your machine, in the app's data folder. Connect a remote and the workspace keeps itself in step with it: after each commit the app fetches the remote's branch, fast-forwards and imports it when the remote moved alone, merges the two field by field when both moved, and pushes your commits. The remote branch it tracks is chosen when you connect, and **Switch branch…** in Version history moves the workspace to another one without leaving unpushed commits behind. A second computer can [open the same workspace](#open-a-workspace-from-git) against the same remote, on the branch you choose, and sync with it. The sidebar footer shows [where the workspace stands](#the-sync-status-in-the-sidebar) — synced, pending, syncing, incoming, merge needed, diverged, read-only or an error — in words and an icon, never colour alone. Sign in to a [GitHub or GitLab account](#git-accounts) from the sidebar footer and a workspace can sync as that account, while APIWeave [creates the repository](#create-the-repository-from-apiweave) for you. When both sides changed, non-overlapping edits survive as a real merge commit; a field both sides changed differently waits for a decision, and nothing is overwritten. When the host refuses your push, the workspace becomes read-only and keeps committing locally. `apiweave run` runs a repository's files in CI, so a checkout of the connected repository is all a pipeline needs.
+> **In this release.** APIWeave tracks a workspace in a local git repository and commits to it: **Settings → Workspace → Version history (git)** has **Track this workspace**, a **Commit automatically** switch, **Sync now**, **Connect to remote** and **Stop tracking…**. That repository lives on your machine, in the app's data folder. Connect a remote and the workspace keeps itself in step with it: after each commit the app fetches the remote's branch, fast-forwards and imports it when the remote moved alone, merges the two field by field when both moved, and pushes your commits. The remote branch it tracks is chosen when you connect, and **Switch branch…** in Version history moves the workspace to another one without leaving unpushed commits behind. A second computer can [open the same workspace](#open-a-workspace-from-git) against the same remote, on the branch you choose, and sync with it. The sidebar footer shows [where the workspace stands](#the-sync-status-in-the-sidebar) — synced, pending, syncing, incoming, merge needed, diverged, read-only or an error — in words and an icon, never colour alone. Sign in to a [GitHub or GitLab account](#git-accounts) from the sidebar footer and a workspace can sync as that account, while APIWeave [creates the repository](#create-the-repository-from-apiweave) for you. When both sides changed, non-overlapping edits survive as a real merge commit; a field both sides changed differently waits for a decision, and nothing is overwritten. When the host refuses your push, the workspace becomes read-only and keeps committing locally. `apiweave run` runs a repository's files in CI, so a checkout of the connected repository is all a pipeline needs.
 
 ## Prerequisites
 
@@ -68,7 +68,7 @@ A request that sends `<SECRET>` comes from a withheld credential. Replace it wit
 
 If git does not know who you are, the panel asks for a name and email once and keeps them in this workspace's repository only; your global git configuration is not touched.
 
-The repository is an ordinary git repository at `<userData>/git/<workspace id>/`; see [Installation](../getting-started/installation.md) for where `<userData>` is. It is browsable with any git tool, and only APIWeave should write there. **Stop tracking** deletes that repository and its commits; the workspace itself is not changed.
+The repository is an ordinary git repository at `<userData>/git/<workspace id>/`; see [Installation](../getting-started/installation.md) for where `<userData>` is. It is browsable with any git tool, and only APIWeave should write there. **Stop tracking…** deletes that repository and its commits; the workspace itself is not changed.
 
 ## Connect a remote
 
@@ -125,11 +125,11 @@ A workspace has one remote. **Disconnect** removes it after you confirm: every l
 Two things to know about the history that is pushed:
 
 - The push creates the tracked branch (`main` unless another was chosen), but a new empty bare repository's own `HEAD` may name `master`. Someone cloning it then gets no checkout and must ask for the branch: `git clone --branch main <url>`.
-- **Stop tracking** deletes the app's repository, and tracking again starts a new history. A remote that holds the old one has nothing in common with the new one; connecting it starts a two-way merge rather than being refused. Connect a fresh empty repository instead if you want to start without the old copy.
+- **Stop tracking…** deletes the app's repository, and tracking again starts a new history. A remote that holds the old one has nothing in common with the new one; connecting it starts a two-way merge rather than being refused. Connect a fresh empty repository instead if you want to start without the old copy.
 
 ## Reconnecting a workspace whose history was restarted
 
-**Stop tracking** deletes this device's repository and its commits; **Track this workspace** starts a new history from the workspace's current content. The old repository still holds the same workspace (the same `workspaceId` in `workspace.json`) with a different first commit, so connecting it again has no ancestor to merge from.
+**Stop tracking…** deletes this device's repository and its commits; **Track this workspace** starts a new history from the workspace's current content. The old repository still holds the same workspace (the same `workspaceId` in `workspace.json`) with a different first commit, so connecting it again has no ancestor to merge from.
 
 That is not a refusal. **Connect to remote** with the old repository's URL — the list holds it only if it carries the `apiweave-workspace` topic, so use **Use a URL instead** when it does not — binds it and starts a **two-way merge**: the workspace becomes **merging** and the merge view opens as soon as the connect returns. **Review merge** in the sync status popover opens it again after closing.
 
@@ -261,7 +261,7 @@ The host in the message is the one in the remote's URL (`github.com` for `https:
 
 ### Where the settings are
 
-**Settings → Workspace → Version history (git)** holds the same state and actions as the sync status popover, plus the **Commit automatically** switch, the **Remote** and its **Branch** with **Switch branch…**, **Connect to remote** or **Disconnect**, and **Stop tracking**.
+**Settings → Workspace → Version history (git)** holds the same state and actions as the sync status popover, plus the **Commit automatically** switch, the **Remote** and its **Branch** with **Switch branch…**, **Connect to remote** or **Disconnect**, and **Stop tracking…**.
 
 ## Open a workspace from git
 

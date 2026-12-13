@@ -48,12 +48,12 @@ These node types can become a preset, because they carry configuration worth nam
 [ HTTP request: POST /login ]  ⋯ ▸ Save as preset  ▸  "Standard auth headers"
 ```
 
-The preset appears immediately in the **Saved Presets** section of the Add Nodes panel — you do not need to reopen the workflow.
+The preset appears immediately in the **Saved presets** section of the Add nodes panel — you do not need to reopen the workflow.
 
 ## Using a Preset
 
-1. Open the **Add Nodes** panel (the plus button at the bottom-right of the canvas).
-2. Expand **Saved Presets**. The section lists every preset in the workspace, ordered by name, each labelled with its node type and — for HTTP presets — its method badge.
+1. Open the **Add nodes** panel (the plus button at the bottom-right of the canvas).
+2. Expand **Saved presets**. The section lists every preset in the workspace, ordered by name, each labelled with its node type and — for HTTP presets — its method badge.
 3. Drag the preset onto the canvas.
 
 The drop creates a normal node carrying the preset's configuration and the preset's name as its label. From that moment the node is independent: editing it does not change the preset, and editing the preset does not change nodes already dropped. A preset is a starting point, not a live link.
@@ -120,7 +120,7 @@ One limitation matters. Every MCP read passes through the same blanket redaction
 
 ## Troubleshooting
 
-- **If the Saved Presets section is missing**, either the workspace has no presets yet or the app has not resolved a workspace for the canvas. Save one preset from a node's `⋯` menu; the section appears as soon as the library is non-empty.
+- **If the Saved presets section is missing**, either the workspace has no presets yet or the app has not resolved a workspace for the canvas. Save one preset from a node's `⋯` menu; the section appears as soon as the library is non-empty.
 - **If Save as preset is absent from a node's menu**, the node is a Start or End node. Those carry no config and cannot be saved.
 - **If a rename appears to do nothing**, you clicked away instead of pressing Enter. Clicking outside the input cancels; press Enter to commit.
 - **If a dropped preset's request fails with an unresolved `{{secrets.NAME}}`**, the preset kept the reference but the newly selected environment does not declare that key. Add the secret to the environment or workspace scope through the write flow described in [Environments and Secrets](environments-and-secrets.md).

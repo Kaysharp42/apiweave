@@ -48,7 +48,7 @@ A workflow can belong to at most one project at a time. If you need parallel gro
 ## Creating a Project
 
 1. Open the projects list from the sidebar.
-2. Click **Create project**.
+2. Click **New project**.
 3. Fill in a name, optional description, and choose a color tag.
 4. Save.
 
@@ -115,7 +115,7 @@ Project: "Checkout API"
   3. Pay         continueOnFail: false
 ```
 
-Change it row by row in **Manage Workflows**: each row's **Continue** / **Stop** button flips it. Click **Save order** to keep the change.
+Change it row by row in **Manage workflows**: each row's **Continue** / **Stop** button flips it. Click **Save order** to keep the change.
 
 ## Project Run Behavior
 
@@ -125,7 +125,7 @@ To run a project:
 2. In **Project runs**, pick the **Environment** every workflow runs against. The workspace default is preselected; **No environment** runs them with none.
 3. Click **Run project**.
 
-The project run executes the enabled workflows one at a time, in the saved order. Each workflow's run is an ordinary run: it appears in that workflow's History, masks secrets, and stops when cancelled, exactly like a run started from the canvas. The card lists every workflow of the run with its status (pending, running, passed, failed, cancelled, interrupted or skipped) and duration. **Open run** opens that workflow's canvas with History on its run.
+The project run executes the enabled workflows one at a time, in the saved order. Each workflow's run is an ordinary run: it appears in that workflow's **Runs** tab, masks secrets, and stops when cancelled, exactly like a run started from the canvas. The card lists every workflow of the run with its status (pending, running, passed, failed, cancelled, interrupted or skipped) and duration. **Open run** opens that workflow's canvas with the **Runs** tab open on its run.
 
 What happens when a workflow does not pass:
 
@@ -134,11 +134,11 @@ What happens when a workflow does not pass:
 - **Cancelled**: **Cancel** on the card (or cancelling the workflow's own run from its canvas) cancels the running workflow, skips the rest, and ends the project run **Cancelled**.
 - **Interrupted**: quitting APIWeave mid-run ends the project run **Interrupted**. It is not resumed on the next launch.
 
-The order comes from **Manage Workflows**. A workflow added to the project after the order was last saved runs after the ordered ones. Disabled workflows are not run and do not appear in the project run.
+The order comes from **Manage workflows**. A workflow added to the project after the order was last saved runs after the ordered ones. Disabled workflows are not run and do not appear in the project run.
 
 Once a project run has finished, **JUnit XML** and **HTML report** on the card export it, with one test suite per workflow; see [Run reports](visualization-and-debugging.md#5-run-reports-junit-and-html).
 
-The card also lists the project's earlier runs; click one to see its workflows. APIWeave keeps the newest 50 finished project runs per project. Each workflow's own run follows that workflow's History retention, so an old project run can point at a workflow run that has since been pruned.
+The card also lists the project's earlier runs; click one to see its workflows. APIWeave keeps the newest 50 finished project runs per project. Each workflow's own run follows that workflow's run history retention, so an old project run can point at a workflow run that has since been pruned.
 
 Variable and secret state does not pass between workflows: each workflow starts from its own variables and the chosen environment, as it would from the canvas. If a downstream workflow needs a value produced by an earlier one, extract it into a workflow variable, promote it to an environment variable, or duplicate the value into a static variable.
 

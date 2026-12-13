@@ -131,7 +131,7 @@ platform can self-install.
   `$ref` to another file is not fetched, and a converted response schema larger
   than 256 KB is not attached.
 - **cURL commands become nodes, not a workflow.** Pasting cURL commands in the
-  **Add Nodes** panel parses them into request nodes; it does not create a
+  **Add nodes** panel parses them into request nodes; it does not create a
   workflow.
 
 ## Network
@@ -319,7 +319,7 @@ which use the browser's own trust store.
 - **Load runs and snapshot acceptance are not agent tools.** A load run — one
   workflow fanned out as up to thousands of parallel iterations — is started
   from **Run options → Load run…** or with the CLI's `--concurrency`, and a
-  changed `matchesSnapshot` baseline is accepted with **Accept snapshot** in
+  changed `matchesSnapshot` baseline is accepted with **Accept snapshot #N** in
   the run inspector or the CLI's `--update-snapshots`. Neither has an MCP
   tool; an agent asked for either hands it back to you. A load run's
   iterations appear in `runs_history` with the `iteration` marker

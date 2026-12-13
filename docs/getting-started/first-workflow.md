@@ -10,8 +10,8 @@
 
 ## Build and Run in Five Steps
 
-1. Click **New Workflow** from the sidebar or the empty-state button. A **Start** node and an **End** node are placed and connected.
-2. Open the **Add Nodes** panel (the plus button at the bottom-right of the canvas) and drag a **GET Request** from the HTTP Requests section onto the canvas. Set its URL to `https://httpbin.org/get` (a public, auth-free endpoint that always returns 200). Drag from the Start node's output handle to the request's input handle to connect them.
+1. Click **New workflow** from the sidebar or the empty-state button. A **Start** node and an **End** node are placed and connected.
+2. Open the **Add nodes** panel (the plus button at the bottom-right of the canvas) and drag a **GET request** from the HTTP requests section onto the canvas. Set its URL to `https://httpbin.org/get` (a public, auth-free endpoint that always returns 200). Drag from the Start node's output handle to the request's input handle to connect them.
 3. Drag an **Assertion** (Validation section) onto the canvas and connect the request's output to the Assertion's input. Configure a rule: source `status`, operator `equals`, expected value `200`.
 4. Connect the Assertion's **pass** output to the existing **End** node, then delete the direct Start → End edge (select it and press Delete) so a run has to go through the request.
 5. Click **Run**. This endpoint needs no environment, so you can leave the toolbar's environment selector empty. Within a second or two the request and the Assertion turn green. Click a node to see its response body and assertion result.
@@ -38,13 +38,13 @@ Once you have the happy path running, store a real API key in the local encrypte
 2. Click **Add secret**, pick the **Workspace** scope, and enter a name like `HTTPBIN_AUTH`.
 3. The renderer encrypts the value against the install's public key with a Libsodium sealed box before the write request leaves.
 4. Submit. The page now shows metadata only (name, scope, key id, last update), never the value or ciphertext.
-5. Drop a second HTTP Request node on the canvas, point it at `https://httpbin.org/headers`, and add a header `Authorization: Bearer {{secrets.HTTPBIN_AUTH}}`. Type `{{` in the value field and an autocomplete list pops up with your variables, environment values, and secret names (secret values are never shown) — pick `secrets.HTTPBIN_AUTH` from it instead of typing the full path by hand. Run it. The header reaches the upstream service with the decrypted value, and the value never appears in the run history because the masking layer scrubs it before persistence.
+5. Drop a second HTTP request node on the canvas, point it at `https://httpbin.org/headers`, and add a header `Authorization: Bearer {{secrets.HTTPBIN_AUTH}}`. Type `{{` in the value field and an autocomplete list pops up with your variables, environment values, and secret names (secret values are never shown) — pick `secrets.HTTPBIN_AUTH` from it instead of typing the full path by hand. Run it. The header reaches the upstream service with the decrypted value, and the value never appears in the run history because the masking layer scrubs it before persistence.
 
 The full secret model lives in [Environments and Secrets](../features/environments-and-secrets.md).
 
 ## Troubleshooting
 
-- **If the workflows list is empty and you expected to see existing work**, you have not created any workflows yet. Click **New Workflow** to get started.
+- **If the workflows list is empty and you expected to see existing work**, you have not created any workflows yet. Click **New workflow** to get started.
 - **If Run does nothing**, the main process is not responsive. Quit the app and relaunch. If the issue persists, look for stack traces in the log file: **Settings → Updates → Show update log** opens the folder with today's `apiweave-main-YYYY-MM-DD.log` selected (see [Where Things Live](installation.md#where-things-live) for the path).
 - **If the HTTP node turns red with a connection error**, your local network may have blocked the outbound call, or the endpoint may be unavailable. Check the URL and your proxy, then try again.
 - **If the Assertion node turns red**, the status code did not match. Click the node to see the actual status, then update the assertion or use a different endpoint.

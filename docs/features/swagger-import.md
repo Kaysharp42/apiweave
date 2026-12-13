@@ -6,7 +6,7 @@
 
 - [Concepts](../getting-started/concepts.md), especially the Environment, Workflow definitions.
 - [Environments and Secrets](environments-and-secrets.md), because the Swagger URL lives on an environment document.
-- [Workflows and Nodes](workflows-and-nodes.md) so the HTTP request node and the Add Nodes panel are familiar.
+- [Workflows and Nodes](workflows-and-nodes.md) so the HTTP request node and the Add nodes panel are familiar.
 - A working APIWeave desktop app, with at least one environment. See [Installation](../getting-started/installation.md) if you have not set it up yet.
 
 ## Table of Contents
@@ -31,7 +31,7 @@ APIWeave gives you two ways to get endpoints from an OpenAPI or Swagger document
 | Path | Best when | What it does |
 | --- | --- | --- |
 | **Path A: Environment-Linked Sync** | The API definition changes often and you want the templates on the canvas to stay in step with the spec. | The Swagger URL is pinned on an environment. The canvas toolbar has a **Refresh** action that re-fetches the document and refreshes the imported group. |
-| **Path B: One-Time File Import** | You have a local `.json` or `.yaml` spec file and just want to drop a batch of templates onto the canvas for a one-off workflow. | The **Import** panel accepts a file, shows a preview, and adds the endpoints to the Add Nodes palette. There is no ongoing sync. |
+| **Path B: One-Time File Import** | You have a local `.json` or `.yaml` spec file and just want to drop a batch of templates onto the canvas for a one-off workflow. | The **Import** panel accepts a file, shows a preview, and adds the endpoints to the Add nodes palette. There is no ongoing sync. |
 
 Path A is the recommended default for any API you keep touching. Path B is the right tool for a quick prototype, a one-shot migration, or a spec that lives only on your laptop.
 
@@ -45,7 +45,7 @@ The Swagger URL is a field on an environment document, not a workflow setting. T
 
 1. Open **Settings** in the sidebar; it opens on the **Environments** page.
 2. Create a new environment or open the one you want to attach the spec to.
-3. Find the **OpenAPI/Swagger URL** field and paste the spec URL. Both of these URL shapes are accepted:
+3. Find the **Swagger doc URL** field and paste the spec URL. Both of these URL shapes are accepted:
 
    ```text
    Direct spec URL:        https://api.example.com/v3/api-docs
@@ -56,21 +56,21 @@ The Swagger URL is a field on an environment document, not a workflow setting. T
 
 4. Save the environment.
 
-The URL must be reachable from the desktop app's main process, not just from your browser. LAN and local services work without additional configuration. See [Environments and Secrets](environments-and-secrets.md#openapiswagger-url) for the field's full context.
+The URL must be reachable from the desktop app's main process, not just from your browser. LAN and local services work without additional configuration. See [Environments and Secrets](environments-and-secrets.md#swagger-doc-url) for the field's full context.
 
 ### Step 2: Select the Environment and Refresh
 
-Now switch to the canvas and pull the spec into the Add Nodes panel.
+Now switch to the canvas and pull the spec into the Add nodes panel.
 
 1. Open the workflow you want to add endpoints to (or create a new one).
 2. In the canvas toolbar, open the environment selector and pick the environment you just configured. The selector lists every environment in the local database.
-3. Click **Refresh** in the toolbar. The importer fetches the document, parses the operations, and adds an imported group to the Add Nodes panel.
+3. Click **Refresh** in the toolbar. The importer fetches the document, parses the operations, and adds an imported group to the Add nodes panel.
 
 The imported group is labeled `Swagger: <Environment Name>` so you can tell at a glance which spec the templates came from. The importer refreshes the group automatically when you open a workflow against that environment. Clicking **Refresh** at any time re-fetches the document and regenerates the group.
 
 ### Step 3: Drag Imported Requests to the Canvas
 
-1. Open the **Add Nodes** panel (the plus button at the bottom-right of the canvas).
+1. Open the **Add nodes** panel (the plus button at the bottom-right of the canvas).
 2. Find the `Swagger: <Environment Name>` group.
 3. Drag an HTTP request template onto the canvas. Each template comes pre-filled with the method, URL, parameters, and body shape from the operation in the spec.
 4. Double-click the node to adjust headers, body, timeouts, or extractors. Placeholders like `{{env.BASE_URL}}` and `{{secrets.API_KEY}}` work in every field, so the imported request is usable against your selected environment with no further wiring. The secret placeholder resolves through the local scope chain documented in [Placeholders Reference](../reference/placeholders.md#the-scope-chain).
@@ -81,7 +81,7 @@ Imported templates are a starting point, not a finished node. Treat them the sam
 
 When you refresh, the importer does two things:
 
-- It updates the templates in the Add Nodes panel so the latest spec is one drag away.
+- It updates the templates in the Add nodes panel so the latest spec is one drag away.
 - It scans the canvas for HTTP request nodes that were originally imported from the same spec and compares each one against the new operation.
 
 If a node no longer matches the refreshed spec, APIWeave pins a `Check API` badge on the node. Open the badge to see the mismatch reason, the timestamp of the last successful refresh, and the source Swagger URL the comparison ran against.
@@ -101,7 +101,7 @@ Use the file path when you have a spec on disk and do not need ongoing sync.
 3. Upload a `.json` or `.yaml` spec file from your computer.
 4. Click **Preview** to see the operations the importer extracted.
 5. Optionally pick a server URL, filter by tags, or enable sanitization for the request body. **Add schema assertions** (on by default) attaches each operation's response schemas; see [Response Schema Checks](#response-schema-checks).
-6. Click **Add to Nodes**. The endpoints are added to the Add Nodes panel as a new palette group.
+6. Click **Add to nodes**. The endpoints are added to the Add nodes panel as a new palette group.
 
 The group added by Path B is local to the workflow. It does not depend on any environment, does not refresh, and does not generate `Check API` badges. If the spec on disk changes, run the import again.
 
@@ -161,7 +161,7 @@ The importer also handles both `.json` and `.yaml` documents and accepts URLs th
 ## Troubleshooting
 
 - **If Refresh reports "Select an environment before refreshing Swagger"**, open the environment selector in the canvas toolbar and pick one. The importer needs an environment to read the Swagger URL from.
-- **If Refresh reports "Environment has no Swagger/OpenAPI URL"**, open the Environment Manager, edit the active environment, and paste the spec URL into the **OpenAPI/Swagger URL** field. See [Environments and Secrets](environments-and-secrets.md#openapiswagger-url) for the exact field.
+- **If Refresh reports "Environment has no Swagger/OpenAPI URL"**, open **Settings › Environments**, edit the active environment, and paste the spec URL into the **Swagger doc URL** field. See [Environments and Secrets](environments-and-secrets.md#swagger-doc-url) for the exact field.
 - **If Refresh reports "Failed to fetch Swagger URL"**, confirm the URL starts with `http://` or `https://` and that the desktop app can reach the host (not just your browser). If a Swagger UI URL fails, try the direct spec URL for the same service.
 - **If only some endpoints import from a multi-definition Swagger UI**, one of the definitions is failing while the others succeed. Keep the successful imports, then point the environment's URL at the failing definition's direct spec URL to isolate it.
 - **If a `Check API` badge stays on a node after a refresh**, the importer found a real drift between the node and the refreshed spec. Open the badge for the mismatch reason and either bring the node in line with the spec or accept the drift intentionally.
@@ -170,5 +170,5 @@ The importer also handles both `.json` and `.yaml` documents and accepts URLs th
 ## Related
 
 - [Environments and Secrets](environments-and-secrets.md) for the per-environment Swagger URL field and environment management.
-- [Workflows and Nodes](workflows-and-nodes.md) for the HTTP request node and the Add Nodes panel that imported requests land in.
+- [Workflows and Nodes](workflows-and-nodes.md) for the HTTP request node and the Add nodes panel that imported requests land in.
 - [Concepts](../getting-started/concepts.md) for the Environment, Variable, and Workflow terms used throughout this guide.

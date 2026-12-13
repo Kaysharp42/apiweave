@@ -88,7 +88,7 @@ export const firstStepsChapter: TutorialChapter = {
           instruction:
             "When the run finishes, double-click the GET node to open its editor and read the status code and JSON body in the Response pane. A single click only selects the node — it does not open the editor. The nodes turn green when the run passes.",
           detail:
-            "The run is written to History, reachable from the toolbar. The Variables panel shows values produced during the run.",
+            "The run appears in the Runs tab, opened with the toolbar's Runs button. The Variables panel shows values produced during the run.",
         },
         {
           title: "Confirm it saved",
@@ -177,7 +177,7 @@ export const firstStepsChapter: TutorialChapter = {
         {
           title: "Move a workflow between workspaces",
           instruction:
-            "Right-click a workflow in the sidebar and choose Move to workspace, or use the workflow's row menu. Pick the destination workspace and confirm.",
+            "Right-click a workflow in the sidebar and choose Move to workspace…, or use the workflow's row menu. Pick the destination workspace and confirm.",
           detail:
             "Moving clears the workflow's selected environment and drops any Call workflow target that was left behind, because a workspace is the scope those references resolve in.",
         },

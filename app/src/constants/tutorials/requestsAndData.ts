@@ -412,7 +412,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Inherit from a base environment",
           instruction:
-            "In the environment editor, set Base Environment to another environment in the same workspace. Your environment then defines only what differs.",
+            "In the environment editor, set Base environment to another environment in the same workspace. Your environment then defines only what differs.",
           detail:
             "At run time the whole chain merges from the root down, with each descendant overriding the names it redefines. The editor shows inherited rows muted and read-only, labelled with their source, and marks ones you override.",
         },
@@ -422,9 +422,9 @@ export const requestsAndDataChapter: TutorialChapter = {
             "Plain variables only: secrets are not inherited and still resolve environment → workspace. Loops are refused, and chains are followed at most 8 levels deep.",
         },
         {
-          title: "Pin an OpenAPI/Swagger URL",
+          title: "Pin a Swagger doc URL",
           instruction:
-            "Paste a spec URL into the environment's OpenAPI/Swagger URL field to enable Refresh in the canvas toolbar for that environment.",
+            "Paste a spec URL into the environment's Swagger doc URL field to enable Refresh in the canvas toolbar for that environment.",
         },
         {
           title: "Delete safely",
@@ -520,7 +520,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Check resolution confidence",
           instruction:
-            "After a run, open the HTTP node's response panel and read the Secrets row, or the run view's Resolved secrets summary. Each badge reads NAME · environment, NAME · workspace, or NAME · missing.",
+            "After a run, open the HTTP node's response panel and read the Secrets row, or the run view's Secrets used summary. Each badge reads NAME · environment, NAME · workspace, or NAME · missing.",
           detail:
             "A green environment or workspace badge means it resolved; a red missing badge means no scope declared the key, so the placeholder was not substituted.",
         },

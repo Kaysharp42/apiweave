@@ -170,7 +170,7 @@ export const debugAndObserveChapter: TutorialChapter = {
         {
           title: "Read secret resolution confidence",
           instruction:
-            "In the run view's detail card and the run-level Resolved secrets summary, read each badge: NAME · environment or NAME · workspace when resolved, NAME · missing when no scope declared it.",
+            "In the run view's detail card and the run-level Secrets used summary, read each badge: NAME · environment or NAME · workspace when resolved, NAME · missing when no scope declared it.",
           detail:
             "The value itself is never shown — only that a substitution happened and which scope won.",
         },
@@ -279,7 +279,7 @@ export const debugAndObserveChapter: TutorialChapter = {
           instruction:
             "Per step, a load run keeps the count, the error rate, latency min, mean, p50, p90, p95, p99 and max, the throughput, and the first failure. Every other iteration's results are folded into those numbers and dropped.",
           detail:
-            "Each iteration still appears in History, showing only its status and timing.",
+            "Each iteration still appears in the Runs tab, showing only its status and timing.",
         },
         {
           title: "Gate a build in CI",

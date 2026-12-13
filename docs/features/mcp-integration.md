@@ -143,7 +143,7 @@ SDK supports otherwise.
 
 The token is generated on first enable and stored with the selected port in the
 app's user-data directory as `mcp-token`. Re-enabling the bridge reuses that
-token. If it may have leaked, choose **Regenerate token** in the MCP settings:
+token. If it may have leaked, choose **Regenerate token…** in the MCP settings:
 the old token stops working at once, open MCP sessions are closed, and every
 client — including agents launched from APIWeave before the change — has to be
 given the new one.
@@ -421,7 +421,7 @@ is started by you from **Run options → Load run…** or with the CLI
 (`apiweave run <path> --workflow <name> --concurrency N --iteration-count N
 --threshold "p95<500"`); there is no `runs_createLoad`, and the load aggregate
 reads (`loadResult`, `loadReport`) are excluded with it. Accepting a changed
-`matchesSnapshot` baseline is also your call: click **Accept snapshot** on
+`matchesSnapshot` baseline is also your call: click **Accept snapshot #N** on
 the failed rule in the run inspector, or rerun the CLI with
 `--update-snapshots`. An agent asked for either should hand it back to you
 rather than work around it — replacing or deleting the rule to turn a run
@@ -637,7 +637,7 @@ written data catch up without the user touching anything:
 | `workflows`, `assertions` | The sidebar's workflow list (the open canvas is already covered by `apiweave:workflow-changed`) and an open project page. |
 | `projects` | The sidebar's projects list, and an open project page. |
 | `environments` | The environment store the run-time picker reads, and the workspace environments page. |
-| `nodePresets` | The preset store the Add Nodes palette reads. |
+| `nodePresets` | The preset store the Add nodes palette reads. |
 
 The event is deliberately coarse: it names a domain, not a row. These stores hold
 whole lists loaded by `useEffect` rather than a query cache, so a row would be
@@ -652,7 +652,7 @@ an import from the remote rewrites records underneath the renderer exactly as an
 agent does, so each import that commits announces `workspaces`, `projects`,
 `workflows`, `environments` and `nodePresets` with the action `gitImport` and
 the imported `workspaceId`. Presets synced from the remote therefore appear in
-the Add Nodes palette without a reload.
+the Add nodes palette without a reload.
 
 `secrets` is absent because MCP has no secret write tools, and run history is
 covered by the run channel above.
