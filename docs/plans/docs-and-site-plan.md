@@ -88,3 +88,29 @@ Off a fresh branch from `origin/main` (the old checkout is on `feat/web-post-1.0
 | 3 Media | ☐ |
 | 4 README | ☐ |
 | 5 Website (W1–W3 + D1–D3) | ☐ |
+| 6 Product gaps (§6) | ☐ |
+
+## 6. Product gaps found while writing the docs
+
+Writing every page against the code turned up places where the app is missing a control, says something untrue, or carries code that never runs. The docs describe the app **as it behaves today**, so each fix below also updates the page and lesson that currently document the gap, in the same PR.
+
+**How these PRs are made:**
+- One `fix/…` or `feat/…` PR per row, separate from stack D.
+- A fix that starts before stack D has merged branches from the top of stack D, so it can update the pages that describe the gap. Otherwise it branches from `main`.
+- Every row needs a unit test for the new behaviour, and `npm test`, typecheck, lint and `build:app` must pass.
+
+| # | Gap | Evidence | Fix | Docs to update | State |
+|---|---|---|---|---|---|
+| G1 | The project page can't be reached. Nothing navigates to `/:org/:ws/projects/:id`, so **Run project**, project run cards, reports and run history are unreachable in the UI. `WorkspaceEmptyState`'s `onOpenCollection` has no caller. | `App.tsx` route; no `navigate` to it anywhere in `app/src` | **Open project** as the first item of the project row menu and in the row's hover strip. Wire or delete `onOpenCollection`. | `projects.md`, `runs.md` (Agent and project runs), `app-tour.md` (row menus), lesson `projects` | 🔄 `fix/open-project-page` |
+| G2 | The delete-project confirmation says attached workflows "will be unassigned", but the service refuses to delete a project that still has workflows. | `collection_service.ts` ("Cannot delete collection…") | Make the confirmation and the refusal say the project has to be empty first. | `projects.md` | 🔄 with G1 |
+| G3 | **Add more workflows** (Manage workflows) saves a workflow into `workflowOrder` but never makes it a member, so it isn't in the project. | `CollectionManager.tsx` saves `workflowOrder` only | Picking an existing workflow assigns it to the project, the same as **Assign**, before saving the order. | `projects.md`, lesson `projects` | ☐ |
+| G4 | No UI chooses the workspace's **Default** environment. It is set only by `isDefault` in the workspace repository, so a workspace without git can never change it. | `isDefault` is written only in `workspace_repo_import.ts` | A **Set as default** row action on Settings › Environments, persisted through `environment_service` and written to the repository on sync. | `environments-and-secrets.md` (The Default Environment), lesson `environments` | ☐ |
+| G5 | An environment-scoped secret can't be created directly. The editor's **Manage** panel only sets or removes values on names that already exist, so new names come only through **Import variables…** with **Secret** on. | `SecretsPanel.tsx` (empty state: "Import variables … to add some") | An **Add secret** action in the **Manage** panel that opens the secret form scoped to that environment. | `environments-and-secrets.md` (Secret Scopes), lesson `secrets` | ☐ |
+| G6 | The **Allowed workspaces** card in the environment form never renders, because both callers pass `showAllowedWorkspaces={false}`. | `WorkspaceEnvironmentsPage.tsx`, `EnvironmentForm.tsx` | Decide whether the feature exists. If it does, ship it end to end. If it doesn't, delete the card, the prop and whatever backs them. | `environments-and-secrets.md` only if it ships | ☐ |
+| G7 | After a secret is moved, the Secrets page warns that a request "will go out with the placeholder unresolved". In fact the run is refused with **Missing environment variables and secrets**. | `WorkspaceSecretsPage.tsx` vs `run_input_check.ts` | Change the warning to say runs that use the secret will be refused until it exists in their scope. | none, the docs already describe the refusal | ☐ |
+| G8 | Postman import always creates a new project; it can't import into an existing one. `projects.importPostman` never takes a target project. | `PostmanImportPanel.tsx`, `core/ipc/handlers/projects.ts` | A **Create new project** / **Import to existing project** choice, like the `.aweproject` import. | `import.md`, `migrating-from-postman.md`, lesson `postman-import` | ☐ |
+| G9 | The "Swagger refresh partial: …" summary never fires, because the refresh result carries no `stats`. Two toasts in `useSwaggerRefresh.ts` (no environment selected / no Swagger URL) can't be reached, because the toolbar button is hidden in both cases. | `useSwaggerRefresh.ts`, `swaggerRefreshSummary.ts` | Return `stats` from the refresh so a partial failure is reported, and delete the two unreachable toasts. | `import.md` (Environment-linked OpenAPI) | ☐ |
+| G10 | The CLI refuses missing **secrets** (exit 2) but doesn't pre-check **environment** values. An unset `{{env.X}}` reaches the executor and is sent literally, while the app refuses the same run. | `cli.ts` `checkBeforeRun` | Run the same `run_input_check` the app uses and exit 2 listing missing env values and secrets. | `environments-and-secrets.md` (Before a run), `ci.md`, `placeholders.md` | ☐ |
+| G11 | There's no way to duplicate a whole workflow. Copy and paste of nodes, export and re-import is the only route. | no duplicate action in `rowContextMenus.ts` or the command registry | **Duplicate…** on the workflow row menu, creating `<name> (copy)` in the same project. | `app-tour.md` (row menus), `canvas.md` | ☐ |
+
+Order: G1–G2 (in progress), then G7 and G10 (wrong or inconsistent behaviour), then G3, G4, G5, G9, G8, G11. G6 needs an owner decision first.
