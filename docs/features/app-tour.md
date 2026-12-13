@@ -95,7 +95,7 @@ The workflow import reads a workflow JSON file (the export dialog writes `<name>
 
 Every workflow and project row has two sets of actions.
 
-The **hover strip** appears at the right end of the row on hover or keyboard focus. A workflow row offers **Export workflow**; a project row offers an agent launch button (desktop app only) and **Export project**.
+The **hover strip** appears at the right end of the row on hover or keyboard focus. A workflow row offers **Export workflow**; a project row offers an agent launch button (desktop app only), **Open project** and **Export project**. Clicking a project row only expands or collapses it; **Open project** opens the project page, where **Run project** lives.
 
 The **row menu** opens on right-click, or with `Shift+F10` or the ContextMenu key on a focused row.
 
@@ -109,11 +109,12 @@ The **row menu** opens on right-click, or with `Shift+F10` or the ContextMenu ke
 
 | Project row menu | What it does |
 | --- | --- |
+| **Open project** | Opens the project page: the run order, **Run project**, and its runs and reports; see [Projects](projects.md) |
 | **Rename…** | Opens a prompt for a new name |
 | **Move to workspace…** | Relocates the project, and its workflows, into another workspace |
 | **Add workflow…** | Creates a workflow already assigned to this project |
 | **Export…** | Opens the project export dialog |
-| **Delete project…** | Asks for confirmation; the workflows stay in the workspace without the project |
+| **Delete project…** | Asks for confirmation; only an empty project can be deleted, so move or remove its workflows first |
 
 Delete is only ever in the menu, never one click from the row.
 
