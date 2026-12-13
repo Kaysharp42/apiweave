@@ -107,92 +107,123 @@ export const organizeChapter: TutorialChapter = {
     {
       id: "projects",
       chapterId: "organize",
-      title: "Projects and workflow order",
+      title: "Projects: ordered runs and reports",
       summary:
-        "Create a project, attach and reorder workflows, use the enabled and continue-on-failure flags, and know the current execution limit.",
+        "Create a project, assign and order its workflows, set Enabled and Continue/Stop, then run the project against an environment and read its run cards.",
       outcome:
-        "You can group related workflows into an ordered project with colours and per-row failure intent.",
+        "You can run a project's workflows in one saved order, read each result, and export the run as a report.",
       keywords: [
         "project",
+        "run project",
+        "project run",
         "bundle",
         "order",
         "reorder",
         "enabled",
         "continue on fail",
-        "color",
+        "latest run",
+        "run history",
+        "junit",
+        "html report",
+        "environment",
         "group",
       ],
-      durationMinutes: 6,
+      durationMinutes: 7,
       prerequisites: ["At least one saved workflow."],
       steps: [
         {
           title: "Create a project",
           instruction:
-            "Switch the sidebar to Projects, then click New project (or Create project in the empty state). Fill in a name, optional description and a colour tag, then save.",
+            "Select Projects in the sidebar, then click New project in the sidebar header. In the Projects dialog, click New project, fill in Project name and the optional Description, pick a Project color, and click Create.",
         },
         {
-          title: "Attach workflows from the workflow side",
+          title: "Assign workflows",
           instruction:
-            "Open a workflow, open the ⋯ menu on the canvas toolbar and choose Move to project…. Pick a project, or No project to take it out of one, and click Move.",
+            "Expand the project in the sidebar and use Assign to pick an existing workflow, or Add workflow to create one inside the project. On the project's page, the Workflows card offers Assign existing… and New workflow….",
           detail:
-            "A workflow belongs to at most one project. Reassigning it to another project removes it from the first.",
+            "A workflow belongs to at most one project. The canvas ⋯ menu and the sidebar row's Move to project… dialog do the same move, and No project takes a workflow out.",
         },
         {
-          title: "Or attach an existing workflow from the sidebar",
+          title: "Order the workflows",
           instruction:
-            "In the sidebar's project list, expand the project and use the Assign control to pick a workflow that is not yet assigned. The Add workflow button instead creates a brand-new workflow in the project.",
+            "In the Projects dialog, click the numbered-list icon on the project's row (tooltip Manage workflow order). Drag the rows under Execution order (drag to reorder), then click Save order.",
           detail:
-            "Assigning only sets membership. The per-row enabled and continue-on-failure flags are recorded when you manage workflow order in the project's Manage workflow order view.",
-        },
-        {
-          title: "Reorder the workflows",
-          instruction:
-            "Open the Projects dialog (New project in the Projects section; it lists existing projects too) and click the list icon on the project row to manage workflow order. Drag a row by its grip handle into the new position, then click Save order to persist.",
-          detail:
-            "Order records the sequence the workflows are intended to run in.",
+            "The drag only changes the list in memory. Save order writes it; Cancel discards the change.",
         },
         {
           title: "Enable and disable rows",
           instruction:
-            "Use each row's eye control to mark it Enabled or Disabled. A disabled workflow stays in the list so the order remains stable.",
+            "Use each row's eye control to mark it Enabled or Disabled. A disabled workflow stays in the order but is skipped by a run and does not appear in the run's card.",
         },
         {
-          title: "Set the per-row continue-on-failure intent",
+          title: "Choose Continue or Stop",
           instruction:
-            "Use each row's Continue / Stop button to record intent: Continue means the next workflow should run after a failure, Stop means the sequence should halt.",
+            "Use each row's Continue / Stop button. Continue lets the next workflow run after a failure; Stop ends the project run there and leaves the rest Skipped.",
           detail:
-            "This flag is project metadata, independent of the workflow's own continue-on-failure setting, which governs nodes inside that workflow.",
+            "This is a per-row project setting, separate from the workflow's own Continue on failure setting, which governs nodes inside that workflow.",
         },
         {
-          title: "Know the current execution limit",
+          title: "Run the project",
           instruction:
-            "Remember that one-click ordered project runs are not available in this release: there is no runner that executes a whole project in order, so the order, Enabled and Continue flags are recorded intent rather than live execution settings. Run each workflow from its own canvas, in project order.",
+            "Right-click the project in the sidebar and choose Open project, or click Open project in the row's hover strip. Pick the Environment every workflow runs against (No environment is allowed), then click Run project.",
           detail:
-            "Variable and secret state does not pass between workflows. Promote a value to an environment variable or duplicate it if a downstream workflow needs it.",
+            "The enabled workflows run one at a time in the saved order. A workflow added after the order was saved runs last. If a workflow needs an unset environment variable or secret, the run is refused before anything is sent and the missing-inputs dialog says what to add.",
+        },
+        {
+          title: "Read the latest run",
+          instruction:
+            "Watch the Latest run card: its status badge, the figures for Workflows, Passed, Failed and Duration, then one row per workflow with its duration and status. While it runs, Cancel stops the current workflow and skips the rest.",
+        },
+        {
+          title: "Open a workflow's run",
+          instruction:
+            "Click Open run on a workflow's row. The workflow's canvas opens with its Runs tab on that run, where you can inspect nodes and output. A row that never started has no Open run button.",
+        },
+        {
+          title: "Export a report, or show an earlier run",
+          instruction:
+            "When the run is finished, open Report on the Latest run card and choose JUnit XML or HTML report. The Run history card lists earlier runs; select one to show it as Earlier run, then export its report.",
+          detail:
+            "The report has one test suite per workflow in run order; a workflow that never ran is a skipped test case. The newest 50 finished project runs are kept per project.",
         },
       ],
       example: {
-        caption: "A project with order, enabled state and failure intent",
+        caption: "A finished project run",
         language: "text",
-        code: "Project: \"Checkout API\"  color: green\n  1. [x] Auth          continue: true\n  2. [x] Add to cart   continue: true\n  3. [ ] Visual check  (disabled, kept in place)\n  4. [x] Pay           continue: false",
+        code: "Latest run                                      Failed\n  Nov 30, 2026, 11:00 · Staging\n  Workflows 4   Passed 2   Failed 1   Duration 4.1s\n  1  Auth         0.8s  Passed    Open run\n  2  Add to cart  1.2s  Passed    Open run\n  3  Pay          2.1s  Failed    Open run\n  4  Receipt       –     Skipped",
       },
       expectedResult:
-        "The project appears in the sidebar with its workflows in the order you saved, each row carrying its enabled state and failure intent.",
+        "Run project executes the enabled workflows in the saved order against the chosen environment, and the Latest run card and its report show each workflow's result.",
       troubleshooting: [
-        {
-          title: "A workflow row will not go away",
-          instruction:
-            "Open the workflow's ⋯ menu on the canvas toolbar (or its row menu in the sidebar), choose Move to project… and pick No project. The move is written at once; there is nothing to save.",
-        },
         {
           title: "The order reverted after a drag",
           instruction:
             "Drag-and-drop updates the list in memory only. Click Save order to persist it.",
         },
         {
-          title: "You expected the project to run end to end",
+          title: "Run project reports no enabled workflows",
           instruction:
-            "Ordered project runs are not shipped. Run each workflow from its canvas in the saved order.",
+            "Every row is disabled, or the project has no workflows. Enable a row in the Manage workflows view and click Save order.",
+        },
+        {
+          title: "A run stopped after the first failure",
+          instruction:
+            "That row is set to Stop. Change it to Continue in the Manage workflows view and save the order if the later workflows should still run.",
+        },
+        {
+          title: "The project still runs a workflow you removed from the order",
+          instruction:
+            "Remove only drops the row from the saved order; the workflow stays in the project and runs after the ordered ones. Use Move to project… and No project to detach it.",
+        },
+        {
+          title: "You cannot delete a project",
+          instruction:
+            "A project can only be deleted when it has no workflows. While any remain, the delete reports This project still has workflows. Move or remove them before deleting it; move them out with Move to project… and No project first.",
+        },
+        {
+          title: "An earlier run is missing from Run history",
+          instruction:
+            "The project keeps the newest 50 finished project runs. Export a report before a run is pruned.",
         },
       ],
       relatedLessonIds: ["workspaces", "import-export", "presets"],
@@ -201,15 +232,18 @@ export const organizeChapter: TutorialChapter = {
     {
       id: "import-export",
       chapterId: "organize",
-      title: "Workflow JSON and project export/import",
+      title: "Workflow JSON, the AI prompt and project export/import",
       summary:
-        "The raw JSON editor, workflow export/import, .aweproject bundles, references-only secrets, and dry-run validation.",
+        "The raw JSON editor and AI prompt, workflow and project export/import, references-only secrets, and dry-run validation.",
       outcome:
-        "You can edit a workflow as JSON and move a whole project to another machine without leaking secrets.",
+        "You can edit a workflow as JSON, copy a prompt that builds one, and move a workflow or a whole project without leaking secrets.",
       keywords: [
         "json editor",
+        "ai prompt",
         "export",
         "import",
+        "workflow export",
+        "project bundle",
         "aweproject",
         "bundle",
         "dry run",
@@ -217,49 +251,59 @@ export const organizeChapter: TutorialChapter = {
         "references only",
         "move",
       ],
-      durationMinutes: 7,
+      durationMinutes: 8,
       prerequisites: ["At least one workflow, and a project for the bundle flow."],
       steps: [
         {
           title: "Open the JSON editor",
           instruction:
-            "Click JSON in the canvas toolbar or press Ctrl+J. The editor shows the workflow's nodes, edges and variables as raw JSON.",
+            "Click JSON in the canvas toolbar (or JSON editor in the ⋯ menu), or press Ctrl+J. The Workflow editor opens on Edit JSON with the workflow's nodes, edges and variables.",
         },
         {
           title: "Edit and apply",
           instruction:
-            "Make a targeted edit and apply it. The editor validates against the workflow schema and reports field-level errors if the shape is wrong.",
+            "Make a targeted edit and click Apply. The editor validates against the workflow schema and reports field-level errors if the shape is wrong.",
           detail:
             "This is for precise edits the canvas does not expose directly; small edits are safer than large rewrites.",
         },
         {
+          title: "Copy an AI prompt",
+          instruction:
+            "Switch the editor's view to AI prompt and click Copy. Tick Include current workflow JSON (for updating) first if the AI should see and change the existing nodes. Paste the prompt into your AI tool, then paste its answer into Edit JSON and click Apply.",
+        },
+        {
           title: "Export a single workflow",
           instruction:
-            "Use the workflow's row menu to export it as a JSON bundle, and import one from the same surface to bring a workflow back.",
+            "Open the workflow row's menu in the sidebar on Export…, or click Export workflow in its hover strip. In Workflow export / import, tick Include referenced environment (if any) when the workflow's environment should travel with it, then click Download workflow bundle.",
         },
         {
           title: "Export a project as .aweproject",
           instruction:
-            "In the sidebar's project list, use the Download action on the project row (Export project), or the Export… item in its right-click menu. Save the .aweproject file.",
+            "With Projects selected, open the project row's menu on Export…, or click Export project in its hover strip. In Export project: <project name>, keep Include environments and click Download project bundle.",
           detail:
-            "The bundle carries project metadata and workflow order, every attached workflow with its nodes, edges, variables and settings, and environment references with their plain variables plus the secret references to re-create.",
+            "The bundle carries project metadata and workflow order, every attached workflow with its nodes, edges, variables and settings, the environments its workflows are saved with, and the secret references to re-create.",
         },
         {
           title: "Import a project",
           instruction:
-            "With the Projects section selected, use Import → Project (.aweproject) in the sidebar header, then pick or paste the .aweproject file. Click Validate for the dry-run report, then Import Project to commit.",
+            "With Projects selected, use Import → Project (.aweproject) in the sidebar header. Drop the file on Drag & drop project bundle or paste its JSON, choose Create new project or Import to existing project, click Validate, then Import project.",
+        },
+        {
+          title: "Import a single workflow",
+          instruction:
+            "With Workflows selected, use Import → Workflow in the sidebar header. Upload or paste the bundle on the Import tab, keep Create missing environments from bundle ticked if it carries one, click Validate, then Import workflow. The workflow lands in the workspace in no project; Move to project… assigns it.",
         },
         {
           title: "Read the dry-run report",
           instruction:
-            "The validation pass reports counts of the workflows and environments that will be created, counts any secret references that will be unresolved after import, and warns when the bundle's schema version differs from the one this app writes.",
+            "Validate opens the Validation results card: Valid project bundle or the errors, the Workflows, Environments, Secrets and Missing secrets counts, and a warning for each secret not in the destination workspace or a schema version that differs from the one this app writes.",
           detail:
             "Imports always create new workflow records; existing workflows are not overwritten. Every referenced environment is created fresh, and an existing environment with the same name is not reused or merged.",
         },
         {
           title: "Re-create secrets locally",
           instruction:
-            "After import, add each referenced secret through the write flow on the destination scope. Until then, every {{secrets.NAME}} placeholder resolves to nothing.",
+            "After import, add each referenced secret through the write flow on the destination scope. Until then, a run that reads one is refused and the missing-inputs dialog names it.",
           detail:
             "The bundle carries references only: no secret values, no sealed ciphertext, no private keys. Each install derives its own keypair from its local keyfile, so shipping ciphertext would not help anyway.",
         },
@@ -270,7 +314,7 @@ export const organizeChapter: TutorialChapter = {
         code: "{\n  \"schemaVersion\": \"2.0\",\n  \"type\": \"aweproject\",\n  \"secretReferences\": [\n    { \"name\": \"API_KEY\", \"scopeType\": \"workspace\", \"scopeId\": \"ws_123\" }\n  ]\n}",
       },
       expectedResult:
-        "The JSON editor round-trips a valid workflow, and an exported project imports on another machine with its structure intact and a clear list of secrets to re-enter.",
+        "The JSON editor round-trips a valid workflow, the AI prompt copies, and an exported project imports on another machine with its structure intact and a clear list of secrets to re-enter.",
       troubleshooting: [
         {
           title: "The JSON editor rejects an edit",
@@ -283,9 +327,14 @@ export const organizeChapter: TutorialChapter = {
             "Bundles reference secret names and scopes but never values. Add each key on the destination scope through the write flow.",
         },
         {
-          title: "An imported workflow reports workflow not found",
+          title: "An imported workflow's Call workflow node lost its target",
           instruction:
-            "A Call workflow node points at an id from the source workspace. Import does not remap those targets, so open the node in the imported workflow and pick the target again from the picker, then save.",
+            "A single-workflow export keeps a Call workflow target only when that workflow already exists in this workspace; otherwise the target is cleared. Import the project that holds both workflows, or pick a target again in the node.",
+        },
+        {
+          title: "An exported project has no environments",
+          instruction:
+            "Include environments was off, or its workflows had no environment selected when it was exported. Export again with Include environments ticked, or create the environment on the destination.",
         },
       ],
       relatedLessonIds: ["projects", "openapi", "curl-har", "secrets"],
