@@ -640,14 +640,6 @@ describe("WorkspaceEmptyState", () => {
     expect(onImport).toHaveBeenCalledTimes(1);
   });
 
-  it("invokes onOpenCollection when the Open project button is clicked", async () => {
-    const onOpenCollection = vi.fn();
-    const user = userEvent.setup();
-    render(<WorkspaceEmptyState onOpenCollection={onOpenCollection} />);
-    await user.click(screen.getByRole("button", { name: /Open project/i }));
-    expect(onOpenCollection).toHaveBeenCalledTimes(1);
-  });
-
   it("invokes onOpenFromGit when the Open from git button is clicked", async () => {
     const onOpenFromGit = vi.fn();
     const user = userEvent.setup();
@@ -660,9 +652,6 @@ describe("WorkspaceEmptyState", () => {
     render(<WorkspaceEmptyState onNewWorkflow={() => {}} />);
     expect(
       screen.queryByRole("button", { name: /Import workflow/i }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: /Open project/i }),
     ).toBeNull();
     expect(
       screen.queryByRole("button", { name: /Open from git/i }),

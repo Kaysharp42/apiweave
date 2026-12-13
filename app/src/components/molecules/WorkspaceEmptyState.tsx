@@ -2,7 +2,6 @@ import {
   GitBranch,
   Plus,
   Upload,
-  FolderOpen,
   ArrowRight,
   BookOpen,
   FileText,
@@ -23,7 +22,6 @@ const EMPTY_STATE_SHORTCUTS: ReadonlyArray<[ShortcutAction, string]> = [
 export function WorkspaceEmptyState({
   onNewWorkflow,
   onImport,
-  onOpenCollection,
   onOpenFromGit,
   onOpenTutorials,
   tutorialsLabel = "Start tutorial",
@@ -112,18 +110,6 @@ export function WorkspaceEmptyState({
             icon={<Upload className="w-4 h-4" />}
           >
             Import workflow
-          </Button>
-        )}
-
-        {onOpenCollection && (
-          <Button
-            variant="secondary"
-            size="sm"
-            fullWidth
-            onClick={onOpenCollection}
-            icon={<FolderOpen className="w-4 h-4" />}
-          >
-            Open project
           </Button>
         )}
 
