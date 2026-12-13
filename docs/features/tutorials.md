@@ -39,13 +39,13 @@ When no workflow tab is open, the canvas shows the workspace empty state. Its se
 
 Open the command palette with **Ctrl+K** (the **Open command palette** control in the canvas toolbar also opens it). Search for any of `learn`, `guide`, `tour`, or `help`, or choose **Open tutorials** in the **Help** group. The command appears once the workflow has finished hydrating.
 
-The library header shows the chapter outline, a search field, and the progress summary:
+The library header shows the title, the completion summary and a search field; the resume card and the chapter outline follow below them:
 
 ```text
 Tutorials
 Learn the workflow, one feature at a time.
 0 of 46 completed
-[ Search lessons... ]
+[ Search lessons… ]
 ```
 
 ## Read and Search Lessons
@@ -70,7 +70,7 @@ Each lesson shows its status and estimated duration. When you open a lesson, the
 
 The split between the outline and the article is based on the width of the tutorial container, not the viewport:
 
-- At roughly 768px of available tutorial width or more, the outline stays beside the article.
+- At 968px of available tutorial width or more, the outline stays beside the article.
 - Below that, the article fills the view; the **All lessons** action returns to the outline, and the search query is preserved across the round trip.
 
 Open a specific lesson directly by URL:
@@ -84,10 +84,11 @@ Open a specific lesson directly by URL:
 Search is case-insensitive and matches across titles, summaries, feature keywords, outcomes, prerequisites, steps, examples, expected results, and troubleshooting entries. Results keep their chapter context so a match is still placed in the curriculum.
 
 ```text
-Search: sse
-1 lesson match "sse".
+Search: jitter
+1 lesson match “jitter”.
+Delay and Merge
+Pause with optional jitter, then synchronise parallel branches with all, any, first or conditional merges.
 Control flow
-  Listen to an SSE stream
 ```
 
 When nothing matches, the library shows a no-results state with a **Clear search** action. Searching does not change which lessons are complete.
@@ -104,7 +105,7 @@ A worked round trip:
 2. Choose **Mark complete**; the badge reads **Completed**.
 3. Restart the app; the badge still reads **Completed** and the header count still includes the lesson.
 
-The library shows a resume card once you have opened a lesson: **Start here** for the first incomplete lesson, **Continue where you left off** for the lesson you last read, and **You've finished every lesson** with a **Revisit lesson** action once all lessons are complete.
+The library shows a card for the next lesson: **Start here** for the first incomplete lesson before you have read one, **Continue where you left off** for the lesson you last read, and **You've finished every lesson** with a **Revisit lesson** action once all lessons are complete.
 
 ### Reset progress
 

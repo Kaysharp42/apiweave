@@ -14,7 +14,7 @@ In a packaged app, set a variable on the host before launching the app. In a dev
 
 ## Renderer (Frontend)
 
-There are no renderer environment variables. The renderer always talks to the bundled main process over the typed IPC channel, in development and in packaged builds. The app version shown in the footer is not an environment variable either: `app/vite.config.js` injects it at build time from `app/package.json`.
+There are no renderer environment variables. The renderer always talks to the bundled main process over the typed IPC channel, in development and in packaged builds. The app version shown in the sidebar footer's version button, in the **About APIWeave** dialog and on **Settings › About** is not an environment variable either: `app/vite.config.js` injects it at build time from `app/package.json`; **Settings › Updates** reads the running version from the app itself as **Installed**.
 
 ## Main Process (Desktop)
 
@@ -37,11 +37,16 @@ Most main-process behavior is not environment-driven: the SQLite database path (
 
 ## Read From the Host
 
-Standard variables APIWeave consults because they describe the user's machine. You normally do not set them for APIWeave; they are listed so their effect is not a surprise.
+Standard variables APIWeave consults because they describe the user's machine or the tools installed beside it. You normally do not set them for APIWeave; they are listed so their effect is not a surprise.
 
 | Variable | Platform | What APIWeave does with it |
 | --- | --- | --- |
-| `XDG_CONFIG_HOME` | Linux | **Open at login** writes its autostart entry to `$XDG_CONFIG_HOME/autostart/apiweave.desktop`, or `~/.config/autostart/apiweave.desktop` when it is unset. |
+| `XDG_CONFIG_HOME` | Linux; OpenCode everywhere | **Open at login** writes its autostart entry to `$XDG_CONFIG_HOME/autostart/apiweave.desktop`, or `~/.config/autostart/apiweave.desktop` when it is unset. **Connect your agents** looks for OpenCode's global config in `$OPENCODE_CONFIG_DIR`, else `$XDG_CONFIG_HOME/opencode`. |
+| `APPDATA` | Windows | **Connect your agents** finds VS Code's user folder at `%APPDATA%\Code\User` and Claude Desktop's config at `%APPDATA%\Claude\claude_desktop_config.json`. Falls back to `<home>\AppData\Roaming`. |
+| `LOCALAPPDATA` | Windows | A Claude Desktop installed as an MSIX package keeps its config under `%LOCALAPPDATA%\Packages\<Claude package>\LocalCache\Roaming\Claude`, and that copy wins over `%APPDATA%\Claude`. Falls back to `<home>\AppData\Local`. |
+| `CLAUDE_CONFIG_DIR` | All | Where Claude Code keeps its own state: **Connect your agents** reads `$CLAUDE_CONFIG_DIR/.claude.json` when it is set, and `~/.claude.json` otherwise. The file is only read; the connection itself is written with `claude mcp`. |
+| `CODEX_HOME` | All | Where Codex keeps `config.toml`: **Connect your agents** reads `$CODEX_HOME/config.toml` when it is set, and `~/.codex/config.toml` otherwise. The write goes through `codex mcp`. |
+| `OPENCODE_CONFIG_DIR` | All | Where OpenCode keeps its global `opencode.jsonc` or `opencode.json`: that folder when set, `$XDG_CONFIG_HOME/opencode` otherwise. When both files exist, the `.jsonc` one is edited. |
 | `SHELL` | Linux, macOS | At startup the app asks this login shell (falling back to the account's shell from the user database) for its `PATH`, because an app launched from a desktop entry or the Finder does not inherit it. That `PATH` is what agent detection and launching use. Not used on Windows. |
 | `TERMINAL` | Linux, macOS | The emulator to prefer when an agent is opened in an external terminal. May be a name or a path. On Linux an emulator APIWeave does not know is tried last. |
 | `TERM_PROGRAM` | Linux, macOS, Windows | Set by the terminal that started APIWeave; used to prefer that emulator for external terminals when `TERMINAL` is not set. |

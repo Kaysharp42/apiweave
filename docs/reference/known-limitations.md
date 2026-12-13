@@ -148,6 +148,7 @@ Private certificate authorities, the operating system certificate store and
 client certificates (mTLS) are supported for requests, and configured in the
 same settings page or through the CLI flags. They do not apply to browser steps,
 which use the browser's own trust store.
+
 - **Snapshot baselines do not travel in `.aweproject` exports.** The app keeps
   them in its local database; the CLI keeps them in `.apiweave-snapshots.json`,
   which is meant to be committed beside the workflows it runs.

@@ -75,19 +75,18 @@ Off a fresh branch from `origin/main` (the old checkout is on `feat/web-post-1.0
   - `readme/<id>.webp` (animated, ≤ ~3 MB, 3–8 s loop), used in the README and docs
 - **Catalogue:** `apps/web/public/media/README.md` lists every asset, its source take and every substitution. That rule exists today and stays.
 - **Content rule:** ShopFlow demo data only. No real endpoint, account or secret value.
-- **Prerequisites still open:**
-  - `video/`, `promo/` and `shopflow-demo/` are not under version control.
-  - The `apiweave-capture` worktree the harness launches no longer exists. It has to be recreated on `main` before any take.
+- **Local pipeline:** keep `video/`, `promo/` and `shopflow-demo/` untracked. Before editing any capture script, save a `.orig` copy beside it. Preserve existing backups.
+- **Capture checkout:** `apiweave-capture` is a worktree on `main`. Rebuild with `npm run build:app` in its `app/` folder after updating `main`. Capture project runs after #251 lands.
 
 ## 5. Status
 
 | Phase | State |
 |---|---|
 | 1 Audit | ✅ [gap report](docs-and-site/01-gap-report.md). Its §5 is the D-stack PR list |
-| 2 Docs + tutorials | ☐ |
-| 3 Media | ☐ |
+| 2 Docs + tutorials | In review through D14; 46 lessons across nine chapters |
+| 3 Media | Capture worktree ready; first workflow in progress |
 | 4 README | ☐ |
-| 5 Website (W1–W3 + D1–D3) | ☐ |
+| 5 Website (W1–W3 + D1–D3) | W1, W2a, brand mark, W2b and D1 in review; D2 in progress |
 | 6 Product gaps (§6) | ☐ |
 
 ## 6. Product gaps found while writing the docs

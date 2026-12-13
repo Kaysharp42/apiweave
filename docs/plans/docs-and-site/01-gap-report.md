@@ -121,7 +121,7 @@
 | # | Branch | Scope |
 |---|---|---|
 | D0 | `docs/readme-docs-site-plan` | This report and the plan |
-| D1 | `docs/media-and-nav` | `.template.md` allows `apiweave.app/media` embeds (rules: alt text, poster, size caps). Adds `meta.json` sidebar order per folder for the site. |
+| D1 | `docs/media-conventions` | `.template.md` allows `apiweave.app/media` embeds (rules: alt text, poster, size caps). |
 | D2 | `docs/label-sweep` | Sentence-case labels and History → Runs, docs and lessons. Mechanical. Extend `phase5Labels.test.ts` to forbid the old spellings |
 | D3 | `docs/missing-inputs` | Pre-run check across 5 pages + `placeholders-functions` lesson |
 | D4 | `docs/app-shell` | New pages `features/app-tour.md` (sidebar/rail, status bar, tabs, right panel, empty state, command palette and shortcuts, Settings map incl. Canvas/Background/About) and `features/appearance.md` and `features/workspaces.md`; lessons `canvas`, `workspaces`, `settings`; new lessons Appearance and Tray/About; curriculum destinations |
@@ -134,7 +134,7 @@
 | D11 | `docs/scripting-and-network` | New lessons Scripts and Network |
 | D12 | `docs/git` | Git guide; lessons `git-remote`, `git-open`, `git-track` |
 | D13 | `docs/agents-and-mcp` | Coding agents page; lesson `embedded-agents`; new lessons `/apiweave:e2e` and Approvals |
-| D14 | `docs/install-and-reference` | installation, reference pages, hub and index lists, `tutorials.md` counts |
+| D14 | `docs/install-and-reference` | Installation, reference pages, hub and index lists, `tutorials.md` counts, and sidebar order in `docs/meta.json` and `docs/features/nodes/meta.json` after the page splits. |
 
 ## 6. Site navigation (carbonmod-style groups)
 

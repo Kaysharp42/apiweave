@@ -27,7 +27,7 @@ These guides cover the canvas itself, the data that flows between steps on a run
 - [The Canvas](canvas.md): build, edit, and run workflows on the canvas. Covers the toolbar and its **More actions** menu, the Add nodes and quick-add palettes, connections, the node menu and per-kind editor tabs, the JSON editor, version history, minimap and canvas settings.
 - [Node Reference](nodes/README.md): every node kind, grouped as the Add nodes palette groups them. Covers HTTP with GraphQL, JSON-RPC and SOAP bodies and WSDL import, SSE, WebSocket, gRPC (unary and server streaming), browser steps, assertion sources and snapshots, control flow, the Call workflow node with For each, and Note and Frame.
 - [Browser Steps](browser-steps.md): drive a web page in a real Chrome or Edge as part of a workflow — recording, fixing one step, the thirteen actions, locators, secrets, the one-browser-per-run rule and the evidence every step leaves.
-- [Variables and Extractors](variables-and-extractors.md): pass data between steps with the four placeholder namespaces, pull values from responses with extractors written as dot paths, RFC 9535 JSONPath or XPath, and manage workflow-level variables.
+- [Variables and Extractors](variables-and-extractors.md): pass data between steps with the five placeholder namespaces, pull values from responses with extractors written as dot paths, RFC 9535 JSONPath or XPath, and manage workflow-level variables.
 - [Scripting](scripting.md): pre-request and post-response JavaScript on an HTTP request node, run in a sandbox, to sign requests, transform values into variables and write custom tests.
 - [Runs and Run History](runs.md): run and cancel a workflow, read the **Runs** tab and its run view, rerun only the steps that failed, export a run as a JUnit or HTML report, and manage the run history kept on this machine.
 - [Load Runs](load-runs.md): run a workflow many times in parallel and report per-step latency percentiles, throughput and threshold gates, in the app or with `apiweave run --concurrency`.
@@ -40,7 +40,7 @@ These guides cover the canvas itself, the data that flows between steps on a run
 These pages cover the per-environment values a workflow reads at run time, the project that groups workflows, and the secret store that holds the values `{{secrets.NAME}}` resolves to.
 
 - [Environments and Secrets](environments-and-secrets.md): local environments, environment inheritance for shared variables, the encrypted secret store, and the metadata-only display.
-- [Network](network.md): Settings > Network — a proxy, trusted certificate authorities (including the operating system's store) and client certificates for mutual TLS, for every request.
+- [Network](network.md): configure a proxy, trusted certificate authorities and client certificates in **Settings › Network**. Check which settings apply to each protocol.
 - [Projects](projects.md): ordered groups of workflows. Covers project lifecycle, `.aweproject` export and import, and the references-only behavior of the bundle.
 
 ## Integration
