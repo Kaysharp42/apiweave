@@ -172,6 +172,10 @@ Contributing      Architecture · IPC API · Node editor internals
 | Checks | **G** snapshot fails → Accept snapshot #N → green · **S** contract violations · **G** drift: Refresh from OpenAPI spec → Check the API icon |
 | Agents | **C/G** agent dock: `/apiweave:e2e` builds and runs while the canvas lights up · **S** Settings › MCP server Connect your agents · **S** approval dialog (window capture can't see it: a still from a desktop screenshot) · **S** Settings › Agents roster · **S** agent launch menu |
 | Organize | **S** project page (Run project, Latest run) · **G** Manage workflows reorder · **G** ⋯ → Move to project… · **S** Postman import preview · **S** workspace switcher |
-| Git | **S** Version history (git) with a remote · **G** merge view resolve · **G** Add GitHub account device code · **S** sync status (Merge needed) |
+| Git | **S** Version history (git) with a remote · **G** merge view resolve · **G** Add GitHub account (mask account and device code) · **S** sync status (Merge needed) |
 | App | **S** theme gallery (8 tiles) · **G** theme cycling (dark → light → Catppuccin) · **S** Settings › Network · **S** Settings › Updates · **S** About |
-| CI | **C** `apiweave run` terminal output + HTML report (re-take) |
+| CI | **C** `apiweave run` terminal output + HTML report (re-take) · **G** passing terminal run → JUnit report → exit 0 |
+| Import and reuse | **G** Import OpenAPI → Add to nodes → drag a template · **G** Save as preset → reuse it in another workflow |
+| HTTP settings | **G** post-response script sets a variable and checks the response · **G** Retry this request → Until → Sent N times · **G** toggle Use cookie jar between requests |
+| Sub-workflows | **G** Call workflow → For each → output array |
+| Tutorials | **G** search the library → open a lesson → Follow along on the canvas |
