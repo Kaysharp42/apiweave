@@ -18,6 +18,7 @@ export function WorkflowList({
   onExportWorkflow,
   onDeleteWorkflow,
   onRenameWorkflow,
+  onDuplicateWorkflow,
   onMoveWorkflowToProject,
   onMoveWorkflowToWorkspace,
   onCreateWorkflow,
@@ -62,6 +63,7 @@ export function WorkflowList({
             onExportWorkflow={onExportWorkflow}
             onDeleteWorkflow={onDeleteWorkflow}
             onRenameWorkflow={onRenameWorkflow}
+            onDuplicateWorkflow={onDuplicateWorkflow}
             onMoveWorkflowToProject={onMoveWorkflowToProject}
             onMoveWorkflowToWorkspace={onMoveWorkflowToWorkspace}
           />

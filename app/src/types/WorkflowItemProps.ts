@@ -9,6 +9,7 @@ export interface WorkflowItemProps {
   onExportWorkflow: (workflow: Workflow) => void;
   onDeleteWorkflow: (workflowId: string, name: string) => void;
   onRenameWorkflow: (workflow: Workflow) => void;
+  onDuplicateWorkflow: (workflow: Workflow) => void;
   onMoveWorkflowToProject: (workflow: Workflow) => void;
   onMoveWorkflowToWorkspace: (workflow: Workflow) => void;
 }

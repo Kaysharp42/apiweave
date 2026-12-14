@@ -11,6 +11,7 @@ export interface ProjectWorkflowListProps
     | "onExportWorkflow"
     | "onDeleteWorkflow"
     | "onRenameWorkflow"
+    | "onDuplicateWorkflow"
     | "onMoveWorkflowToProject"
     | "onMoveWorkflowToWorkspace"
     | "onAddWorkflowToProject"

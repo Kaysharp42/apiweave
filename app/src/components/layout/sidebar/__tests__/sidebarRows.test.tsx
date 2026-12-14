@@ -87,6 +87,7 @@ function renderProjectItem(
       onExportWorkflow={noop}
       onDeleteWorkflow={noop}
       onRenameWorkflow={noop}
+      onDuplicateWorkflow={noop}
       onMoveWorkflowToProject={noop}
       onMoveWorkflowToWorkspace={noop}
       onAddWorkflowToProject={noop}
@@ -95,7 +96,10 @@ function renderProjectItem(
   );
 }
 
-function renderWorkflowItem(isActive = false): void {
+function renderWorkflowItem(
+  isActive = false,
+  onDuplicateWorkflow: (workflow: Workflow) => void = noop,
+): void {
   render(
     <WorkflowItem
       workflow={WORKFLOW}
@@ -105,6 +109,7 @@ function renderWorkflowItem(isActive = false): void {
       onExportWorkflow={noop}
       onDeleteWorkflow={noop}
       onRenameWorkflow={noop}
+      onDuplicateWorkflow={onDuplicateWorkflow}
       onMoveWorkflowToProject={noop}
       onMoveWorkflowToWorkspace={noop}
     />,
@@ -115,6 +120,7 @@ describe("sidebar row context menus", () => {
   it("ends each menu with a separated destructive delete", () => {
     const workflowItems = workflowRowMenuItems(WORKFLOW, {
       onRenameWorkflow: noop,
+      onDuplicateWorkflow: noop,
       onMoveWorkflowToProject: noop,
       onMoveWorkflowToWorkspace: noop,
       onExportWorkflow: noop,
@@ -139,6 +145,44 @@ describe("sidebar row context menus", () => {
       destructive: true,
       separated: true,
     });
+  });
+});
+
+describe("workflow row Duplicate action", () => {
+  it("sits after Rename, labelled without an ellipsis because no dialog follows", () => {
+    const items = workflowRowMenuItems(WORKFLOW, {
+      onRenameWorkflow: noop,
+      onDuplicateWorkflow: noop,
+      onMoveWorkflowToProject: noop,
+      onMoveWorkflowToWorkspace: noop,
+      onExportWorkflow: noop,
+      onDeleteWorkflow: noop,
+    });
+
+    expect(items.map((item) => item.label)).toEqual([
+      "Rename…",
+      "Duplicate",
+      "Move to project…",
+      "Move to workspace…",
+      "Export…",
+      "Delete workflow…",
+    ]);
+    expect(items[1]).toMatchObject({ key: "duplicate" });
+    expect(items[1]?.destructive).toBeUndefined();
+  });
+
+  it("duplicates the row's workflow when chosen from its menu", async () => {
+    const onDuplicateWorkflow = vi.fn();
+    const user = userEvent.setup();
+    renderWorkflowItem(false, onDuplicateWorkflow);
+
+    fireEvent.keyDown(screen.getByRole("button", { name: /Place order/ }), {
+      key: "ContextMenu",
+    });
+    await user.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+
+    expect(onDuplicateWorkflow).toHaveBeenCalledTimes(1);
+    expect(onDuplicateWorkflow).toHaveBeenCalledWith(WORKFLOW);
   });
 });
 

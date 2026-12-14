@@ -293,6 +293,21 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
   })
 
   /**
+   * A workflow duplicate is a server-side copy, which is what makes it worth a
+   * tool: an agent's own read-then-create would carry `<SECRET>` placeholders
+   * (every MCP read redacts) and cannot read a graph over 64 KiB. It only adds a
+   * row, so it is not destructive; calling it twice makes two copies, so it is
+   * not idempotent either.
+   */
+  it("publishes workflows_duplicate as a non-destructive, non-idempotent write", () => {
+    const duplicate = MCP_TOOLS.find((spec) => toolName(spec) === "workflows_duplicate")
+    expect(duplicate).toMatchObject({ domain: "workflows", action: "duplicate", intent: "write" })
+    expect(duplicate?.destructive ?? false).toBe(false)
+    expect(duplicate?.idempotent ?? false).toBe(false)
+    expect(duplicate?.resultProjection).toBe("workflowWrite")
+  })
+
+  /**
    * The agents surface spawns processes with a caller-influenced working
    * directory. The MCP bridge is a second transport over the same router, so
    * anything reachable there is reachable by a local agent over loopback HTTP —
@@ -2964,6 +2979,43 @@ describe("MCP bridge — reuse primitives reach agents (presets, sub-workflows, 
     })) as { isError?: boolean; content: Array<{ type: string; text?: string }> }
     expect(rejected.isError).toBe(true)
     expect(textOf(rejected)).toContain("cannot call its own workflow")
+    await client.close()
+  })
+
+  it("workflows_duplicate copies a graph with its credential-shaped values intact, which a read-then-create cannot", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const source = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "Checkout",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "map", type: "workflow", position: { x: 120, y: 0 }, config: { targetWorkflowId: null, outputMapping: { token: "accessToken" } } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "map" }],
+    })
+
+    const client = await connectClient()
+    const response = (await client.callTool({
+      name: "workflows_duplicate",
+      arguments: { workspaceId: workspace.workspaceId, workflowId: source.workflowId },
+    })) as { isError?: boolean; content: Array<{ type: string; text?: string }> }
+    expect(response.isError).not.toBe(true)
+    const { result, diagnosis } = JSON.parse(textOf(response)) as {
+      result: { workflowId: string; nodeCount: number; edgeCount: number }
+      diagnosis: { status: string }
+    }
+    expect(result).toMatchObject({ nodeCount: 2, edgeCount: 1 })
+    expect(result.workflowId).not.toBe(source.workflowId)
+    expect(diagnosis.status).toBeDefined()
+
+    // The copy holds the stored value, not the `<SECRET>` an MCP read shows.
+    const stored = await dispatchOk<{ name: string; nodes: Array<{ nodeId: string; config?: Record<string, unknown> }> }>(
+      "workflows",
+      "get",
+      { workspaceId: workspace.workspaceId, workflowId: result.workflowId },
+    )
+    expect(stored.name).toBe("Checkout (copy)")
+    expect(stored.nodes.find((node) => node.nodeId === "map")?.config?.["outputMapping"]).toEqual({ token: "accessToken" })
     await client.close()
   })
 })

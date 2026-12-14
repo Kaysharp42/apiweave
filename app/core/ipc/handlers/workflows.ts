@@ -421,6 +421,12 @@ export function registerWorkflowHandlers(router: IpcRouter, deps: HandlerDeps): 
     },
   })
 
+  router.register("workflows", "duplicate", {
+    input: idInput,
+    output: WorkflowSchema,
+    handle: (i) => workflows.duplicate(i.workspaceId, i.workflowId),
+  })
+
   router.register("workflows", "attachToCollection", {
     input: z
       .object({ workspaceId: ws, workflowId: z.string().min(1), collectionId: z.string().min(1).nullable() })
