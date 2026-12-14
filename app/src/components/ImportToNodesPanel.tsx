@@ -13,6 +13,7 @@ import { ImportMessageNotice } from "./molecules/ImportMessageNotice";
 import { Notice } from "./molecules/Notice";
 import { apiweave } from "../utils/apiweaveClient";
 import { useScopeContext } from "../hooks/useScopeContext";
+import { isWorkflowBoundaryNode } from "@shared/graph/boundaries";
 import { getLogger } from "../utils/logger";
 import type { JsonValue } from "@shared/types/JsonValue";
 import type { Workflow } from "@shared/types/Workflow";
@@ -33,6 +34,7 @@ interface NodeConfig {
 }
 
 interface Node {
+  type?: string;
   label?: string;
   config?: NodeConfig;
 }
@@ -343,9 +345,13 @@ export function ImportToNodesPanel({
         importInput,
         sanitize,
       )) as { nodes?: Node[] };
-      const nodes = result.nodes || [];
+      // Every importer answers a workflow-shaped graph, Start and End included.
+      // Only the request nodes belong in the palette and in the saved templates.
+      const requestNodes = (result.nodes || []).filter(
+        (node) => !isWorkflowBoundaryNode(node),
+      );
 
-      if (nodes.length === 0) {
+      if (requestNodes.length === 0) {
         setMessage({
           type: "error",
           title: source.noResultsTitle,
@@ -354,17 +360,17 @@ export function ImportToNodesPanel({
         return;
       }
 
-      await saveTemplatesToWorkflow(nodes);
+      await saveTemplatesToWorkflow(requestNodes);
       addImportedGroup({
         title: source.groupTitle,
         id: `${activeTab}-${workflowId}`,
-        items: nodesToPaletteItems(nodes),
+        items: nodesToPaletteItems(requestNodes),
       } as ImportedGroupPayload);
 
       setMessage({
         type: "success",
         title: "Import successful",
-        text: `${nodes.length} ${source.noun} saved and added to Add nodes panel`,
+        text: `${requestNodes.length} ${source.noun} saved and added to Add nodes panel`,
       });
 
       setTimeout(() => {

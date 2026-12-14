@@ -1,7 +1,7 @@
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import { StrictMode, useState } from "react";
 import { describe, expect, it } from "vitest";
-import { PaletteProvider } from "./PaletteContext";
+import { PaletteProvider, usePalette } from "./PaletteContext";
 import WorkflowContext, { WorkflowProvider, useWorkflow } from "./WorkflowContext";
 
 type Captured = NonNullable<React.ContextType<typeof WorkflowContext>>;
@@ -88,5 +88,52 @@ describe("WorkflowProvider", () => {
     });
 
     expect(seen.at(-1)?.variables).toEqual({ manual: "kept", a: 1, b: 2 });
+  });
+
+  it("lists only request templates in the palette, not Start and End stored by an import", async () => {
+    const groups: ReturnType<typeof usePalette>["importedGroups"][] = [];
+
+    function PaletteProbe() {
+      groups.push(usePalette().importedGroups);
+      return null;
+    }
+
+    render(
+      <PaletteProvider>
+        <WorkflowProvider
+          workflowId="wf-templates"
+          initialWorkflow={{
+            variables: {},
+            nodeTemplates: [
+              { type: "start", label: "Start", config: {} },
+              {
+                type: "http-request",
+                label: "List users",
+                config: { method: "GET", url: "https://api.example.com/users" },
+              },
+              {
+                type: "http-request",
+                label: "Create user",
+                config: {
+                  method: "POST",
+                  url: "https://api.example.com/users",
+                },
+              },
+              { type: "end", label: "End", config: {} },
+            ],
+          }}
+        >
+          <PaletteProbe />
+        </WorkflowProvider>
+      </PaletteProvider>,
+    );
+
+    await waitFor(() => expect(groups.at(-1)).toHaveLength(1));
+    const group = groups.at(-1)![0] as { title: string; items: { label: string }[] };
+    expect(group.title).toBe("Workflow templates");
+    expect(group.items.map((item) => item.label)).toEqual([
+      "List users",
+      "Create user",
+    ]);
   });
 });

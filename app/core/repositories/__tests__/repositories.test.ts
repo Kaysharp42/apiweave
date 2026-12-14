@@ -172,6 +172,46 @@ describe("WorkflowRepository", () => {
     expect(described?.description).toBe("new")
   })
 
+  it("drops Start and End from node templates on create and on update", () => {
+    const workspaceId = seedWorkspace()
+    const start = { nodeId: "t-start", type: "start", label: "Start", position: { x: 0, y: 0 }, config: {} }
+    const request = {
+      nodeId: "t-list",
+      type: "http-request",
+      label: "List users",
+      position: { x: 0, y: 0 },
+      config: { method: "GET", url: "https://api.test/users", headers: [], queryParams: [], cookies: [], timeout: 30, followRedirects: true, extractors: {} },
+    }
+    const end = { nodeId: "t-end", type: "end", label: "End", position: { x: 0, y: 0 }, config: {} }
+
+    const created = workflows.create({
+      workspaceId,
+      name: "templates",
+      nodeTemplates: [start, request, end],
+    })
+    expect(created.nodeTemplates).toEqual([request])
+
+    const updated = workflows.update(created.workflowId, {
+      nodeTemplates: [start, request, end],
+    })
+    expect(updated?.nodeTemplates).toEqual([request])
+  })
+
+  it("keeps a template with no type through create and update", () => {
+    const workspaceId = seedWorkspace()
+    const bare = { name: "Login request", config: { method: "GET", url: "https://api.test/login" } }
+
+    const created = workflows.create({
+      workspaceId,
+      name: "templates",
+      nodeTemplates: [bare],
+    })
+    expect(created.nodeTemplates).toEqual([bare])
+
+    const updated = workflows.update(created.workflowId, { name: "renamed" })
+    expect(updated?.nodeTemplates).toEqual([bare])
+  })
+
   it("treats an update whose content is already stored as a no-op: same rev, no revision kept, no notification", () => {
     const workspaceId = seedWorkspace()
     const changes: string[] = []

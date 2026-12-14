@@ -133,7 +133,6 @@ const ENVIRONMENT: ScopedEnvironment = {
   scopeType: "workspace",
   scopeId: "ws1",
   isDefault: true,
-  allowedWorkspaceIds: [],
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
