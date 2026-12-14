@@ -37,6 +37,7 @@ import type { ContractMode } from "@shared/types/ContractMode"
 import type { ExtractorOutcome } from "@shared/types/ExtractorOutcome"
 import type { ExtractorResolution } from "@shared/types/ExtractorResolution"
 import type { HttpAttempt } from "@shared/types/HttpAttempt"
+import type { SentCookie } from "@shared/types/SentCookie"
 import type { HttpRetryConfig } from "@shared/types/HttpRetryConfig"
 import type { OAuth2AuthConfig } from "@shared/types/OAuth2AuthConfig"
 import type { AwsSigV4AuthConfig } from "@shared/types/AwsSigV4AuthConfig"
@@ -462,6 +463,8 @@ export interface NodeResult {
   readonly completedAt?: string
   readonly secretRefs?: readonly string[]
   readonly unresolvedPlaceholders?: readonly string[]
+  /** http-request: the cookies the request carried (names and source, never values). */
+  readonly sentCookies?: readonly SentCookie[]
   readonly assertionEvaluations?: readonly AssertionEvaluation[]
   readonly extractorOutcomes?: readonly ExtractorOutcome[]
   /** Every request a retrying http-request node sent; the rest of the result is the last one's. */
@@ -529,6 +532,35 @@ function waitFor(ms: number, signal: AbortSignal | undefined): Promise<boolean> 
     }, ms)
     signal?.addEventListener("abort", onAbort, { once: true })
   })
+}
+
+/** Adds the node's cookie rows to the request's Cookie header, after any `Cookie` header row it already has. */
+function addCookieRows(headers: Record<string, string>, cookies: Readonly<Record<string, string>>): void {
+  if (Object.keys(cookies).length === 0) return
+  const cookieHeader = Object.entries(cookies)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("; ")
+  const existingCookie = headers["Cookie"] ?? headers["cookie"]
+  headers["Cookie"] = existingCookie ? `${existingCookie}; ${cookieHeader}` : cookieHeader
+}
+
+/**
+ * The cookie names one request attempt sent, over every hop and a Digest
+ * answer: a name the request itself sent on any hop is `node` (it beats the
+ * jar's), else `jar`. Names only, never values.
+ */
+class SentCookieLog {
+  private readonly sources = new Map<string, SentCookie["source"]>()
+
+  public readonly record = (cookies: readonly SentCookie[]): void => {
+    for (const { name, source } of cookies) {
+      if (this.sources.get(name) !== "node") this.sources.set(name, source)
+    }
+  }
+
+  public field(): Pick<NodeResult, "sentCookies"> {
+    return { sentCookies: [...this.sources].map(([name, source]) => ({ name, source })) }
+  }
 }
 
 /** One attempt as `attempts` lists it. */
@@ -1444,15 +1476,7 @@ export class WorkflowExecutor {
 
     let headers = this.normalizeKeyValueField(headersField)
     const queryParams = this.normalizeKeyValueField(config["queryParams"] as KVField)
-    const cookies = this.normalizeKeyValueField(config["cookies"] as KVField)
-
-    if (Object.keys(cookies).length > 0) {
-      const cookieHeader = Object.entries(cookies)
-        .map(([key, value]) => `${key}=${value}`)
-        .join("; ")
-      const existingCookie = headers["Cookie"] ?? headers["cookie"]
-      headers["Cookie"] = existingCookie ? `${existingCookie}; ${cookieHeader}` : cookieHeader
-    }
+    addCookieRows(headers, this.normalizeKeyValueField(config["cookies"] as KVField))
 
     let digest: { readonly username: string; readonly password: string } | undefined
     try {
@@ -1530,6 +1554,7 @@ export class WorkflowExecutor {
       ...(typeof fetchBody === "string" ? [fetchBody] : []),
     ])
 
+    const sentCookies = new SentCookieLog()
     const startTime = Date.now()
 
     try {
@@ -1550,6 +1575,7 @@ export class WorkflowExecutor {
         followRedirects,
         rejectUnauthorized: sslVerify,
         timeoutMs: timeout * 1000,
+        onCookiesSent: sentCookies.record,
         ...(useCookieJar ? { cookieJar: this.cookieJar } : {}),
       }
       let response = await this.deps.http.safeFetch(url, fetchInit, fetchOptions)
@@ -1645,6 +1671,7 @@ export class WorkflowExecutor {
           ...(soapFault === undefined ? {} : { fault: soapFault }),
         },
         ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
+        ...sentCookies.field(),
       }
 
       return withScripts(result)
@@ -1658,10 +1685,12 @@ export class WorkflowExecutor {
           duration: 0,
           ...(expectedStatus !== undefined ? { expectedStatus } : {}),
           ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
+          ...sentCookies.field(),
         })
       }
       return withScripts({
         status: "error",
+        ...sentCookies.field(),
         // Sent but unanswered (refused, reset, timed out): a retry may get through.
         networkError: true,
         error: cancelSignal?.aborted
@@ -4009,7 +4038,7 @@ function buildRunResultResponse(result: NodeResult): JsonValue {
 }
 
 type RunResultDiagnostics = Partial<
-  Pick<RunResult, "secretRefs" | "unresolvedPlaceholders" | "extractorOutcomes" | "subWorkflow" | "scripts">
+  Pick<RunResult, "secretRefs" | "unresolvedPlaceholders" | "sentCookies" | "extractorOutcomes" | "subWorkflow" | "scripts">
 >
 
 function copySubWorkflow(sub: NonNullable<NodeResult["subWorkflow"]>): NonNullable<RunResult["subWorkflow"]> {
@@ -4027,6 +4056,8 @@ function buildRunResultDiagnostics(result: NodeResult): RunResultDiagnostics {
     ...(result.unresolvedPlaceholders && result.unresolvedPlaceholders.length > 0
       ? { unresolvedPlaceholders: [...result.unresolvedPlaceholders] }
       : {}),
+    // Kept when empty: "none were sent" is a finding, unlike an absent field.
+    ...(result.sentCookies ? { sentCookies: result.sentCookies.map((cookie) => ({ ...cookie })) } : {}),
     ...(result.extractorOutcomes ? { extractorOutcomes: [...result.extractorOutcomes] } : {}),
     ...(result.scripts
       ? { scripts: result.scripts.map((script) => ({ ...script, logs: [...script.logs], tests: script.tests.map((test) => ({ ...test })) })) }

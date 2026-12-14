@@ -816,6 +816,66 @@ describe("MCP bridge — second transport, parity by construction", () => {
     await client.close()
   })
 
+  it("runs_getNodeResult names the cookies a request sent (even secret-named ones), never a value, and runs_get leaves them out", async () => {
+    const cookieValue = "opaque-cookie-value-that-must-never-cross-mcp"
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "sent-cookies",
+    })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    runRepository.update(run.runId, {
+      results: [
+        {
+          nodeId: "me",
+          status: "failed",
+          duration: 4,
+          sentCookies: [
+            { name: "session", source: "jar" },
+            { name: "theme", source: "node" },
+          ],
+          request: { method: "GET", url: "https://example.test/me" },
+          response: { statusCode: 401, headers: { "set-cookie": `session=${cookieValue}; Path=/` }, body: {} },
+          error: "Request failed",
+        },
+      ],
+    })
+
+    const client = await connectClient()
+    const evidenceText = textOf(
+      (await client.callTool({
+        name: "runs_getNodeResult",
+        arguments: { workspaceId: workspace.workspaceId, runId: run.runId, nodeIds: ["me"] },
+      })) as { content: Array<{ type: string; text?: string }> },
+    )
+    const parsed = JSON.parse(evidenceText) as { items: Array<{ request: { sentCookies: unknown } }> }
+    expect(parsed.items[0]!.request.sentCookies).toEqual([
+      { name: "session", source: "jar" },
+      { name: "theme", source: "node" },
+    ])
+    expect(evidenceText).not.toContain(cookieValue)
+
+    // A caller that did not ask for the request section does not get them.
+    const responseOnly = textOf(
+      (await client.callTool({
+        name: "runs_getNodeResult",
+        arguments: { workspaceId: workspace.workspaceId, runId: run.runId, nodeIds: ["me"], sections: ["response"] },
+      })) as { content: Array<{ type: string; text?: string }> },
+    )
+    expect(responseOnly).not.toContain("sentCookies")
+
+    // The run summary stays free of cookie names, as it is of headers and URLs.
+    const summary = textOf(
+      (await client.callTool({
+        name: "runs_get",
+        arguments: { workspaceId: workspace.workspaceId, runId: run.runId },
+      })) as { content: Array<{ type: string; text?: string }> },
+    )
+    expect(summary).not.toContain("sentCookies")
+    expect(summary).not.toContain("session")
+    await client.close()
+  })
+
   it("runs_getNodeResult reports unknown node ids as missing instead of not_found", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
