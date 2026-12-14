@@ -76,7 +76,6 @@ export type { ResponseCookie } from "./ResponseCookie";
 export type { AssertionConfig } from "./AssertionConfig";
 export type { AssertionOperator } from "./AssertionOperator";
 export type { DelayConfig } from "./DelayConfig";
-export type { MergeConfig } from "./MergeConfig";
 export type { Variable } from "./Variable";
 export type { Run } from "./Run";
 export type { RunStatus } from "./RunStatus";

@@ -60,11 +60,13 @@ let db: InitializedDatabase
 let router: IpcRouter
 let secretStore: FakeSecretStore
 let workspaces: WorkspaceRepository
+let workflowRepo: WorkflowRepository
 
 beforeEach(() => {
   db = initDatabase({ databasePath: ":memory:" })
   workspaces = new WorkspaceRepository(db.kvStore)
   const workflows = new WorkflowRepository(db.kvStore)
+  workflowRepo = workflows
   const runs = new RunRepository(db.kvStore)
   const environments = new EnvironmentRepository(db.kvStore)
   const nodePresets = new NodePresetRepository(db.kvStore)
@@ -169,6 +171,28 @@ describe("IPC handlers — dispatch envelope + scope check + validate (QA: task-
   it("returns not_found for a missing domain.action", async () => {
     const res = await router.dispatch({ domain: "workflows", action: "teleport", payload: {} })
     expect(res).toMatchObject({ ok: false, error: { code: "not_found" } })
+  })
+
+  it("fails the whole workflow read when a stored node's config no longer validates", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    // A row an older build saved: on disk it is not checked against the node
+    // schema, so it survives there; every full read validates its output.
+    const stored = workflowRepo.create({
+      workspaceId: workspace.workspaceId,
+      name: "legacy",
+      nodes: [
+        { nodeId: "m", type: "merge", position: { x: 0, y: 0 }, config: { mergeStrategy: "any" } },
+      ] as never,
+      edges: [],
+    })
+
+    await expect(
+      router.dispatch({
+        domain: "workflows",
+        action: "get",
+        payload: { workspaceId: workspace.workspaceId, workflowId: stored.workflowId },
+      }),
+    ).rejects.toThrow(/mergeStrategy/)
   })
 
   it("returns validation for a malformed payload", async () => {
