@@ -13,6 +13,7 @@ import { SettingsContent } from "./sidebar/SettingsContent";
 import WorkflowExportImport from "../WorkflowExportImport";
 import CollectionExportImport from "../CollectionExportImport";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
+import { ProjectDeleteDialog } from "../molecules/ProjectDeleteDialog";
 import { PromptDialog } from "../molecules/PromptDialog";
 import { SidebarRowDialogs } from "./sidebar/SidebarRowDialogs";
 import { SidebarScrollPanel } from "./sidebar/SidebarScrollPanel";
@@ -25,6 +26,8 @@ import type { Workflow } from "../../types/Workflow";
 import type { Project } from "../../types/Project";
 import { noteLocalWorkflowRemoval } from "../../utils/localWorkflowRemovals";
 import { projectInWorkspace } from "../../utils/projectInWorkspace";
+import { projectPagePath } from "../../utils/projectPagePath";
+import { projectDeleteFailureMessage } from "../../utils/projectDeletion";
 import useNavigationStore from "../../stores/NavigationStore";
 import { useScopeContext } from "../../hooks/useScopeContext";
 import { focusMainColumn } from "../../hooks/useSidebarChrome";
@@ -95,7 +98,7 @@ export function Sidebar({
   const navigate = useNavigate();
 
   // Workspace context — scope sidebar data to the active workspace
-  const { workspaceId, isReady: isScopeReady } = useScopeContext();
+  const { workspaceId, workspaceSlug, isReady: isScopeReady } = useScopeContext();
 
   // Sync workspace ID to the sidebar store so fetches are workspace-scoped
   useEffect(() => {
@@ -301,7 +304,7 @@ export function Sidebar({
       await refreshAll(selectedNav);
     } catch (error) {
       sidebarLog.error("Error deleting project:", error);
-      toast.error((error as Error).message || "Error deleting project");
+      toast.error(projectDeleteFailureMessage(error));
     } finally {
       setDeleteProjectTarget(null);
     }
@@ -458,6 +461,10 @@ export function Sidebar({
                 searchQuery={searchQuery}
                 expandedProjects={expandedProjects}
                 onToggleProject={toggleProject}
+                onOpenProject={(projectId) => {
+                  if (!workspaceSlug) return;
+                  navigate(projectPagePath(workspaceSlug, projectId));
+                }}
                 onWorkflowClick={handleWorkflowClick}
                 onExportWorkflow={handleExportWorkflow}
                 onDeleteWorkflow={(workflowId: string, name: string) =>
@@ -551,23 +558,11 @@ export function Sidebar({
         intent="error"
       />
 
-      <ConfirmDialog
+      <ProjectDeleteDialog
         open={!!deleteProjectTarget}
+        projectName={deleteProjectTarget?.name}
         onClose={() => setDeleteProjectTarget(null)}
         onConfirm={handleDeleteProject}
-        title="Delete project permanently"
-        message={
-          <span>
-            Permanently delete project{" "}
-            <strong className="text-text-primary">
-              &quot;{deleteProjectTarget?.name ?? "Untitled project"}&quot;
-            </strong>
-            ? Workflows will stay in your workspace but lose this project
-            assignment. This cannot be undone.
-          </span>
-        }
-        confirmLabel="Delete permanently"
-        intent="error"
       />
 
       <PromptDialog

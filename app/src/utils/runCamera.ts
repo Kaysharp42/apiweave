@@ -1,4 +1,4 @@
-import type { Viewport } from "@xyflow/react";
+import type { Rect, Viewport } from "@xyflow/react";
 import type { AttentionPoint } from "../types/AttentionPoint";
 import type { CameraFocus } from "../types/CameraFocus";
 import type { CameraFraming } from "../types/CameraFraming";
@@ -21,8 +21,10 @@ import type { CameraViewport } from "../types/CameraViewport";
  *     concurrent branches: any locality rule re-picks a winner each time a
  *     different branch reports, which measured out as 2.8 hard cuts per second
  *     for a whole minute. So the subject is *one branch* — chosen in `runFronts`,
- *     held for as long as it has something to show — and within it the aim is an
- *     attention-weighted mean that moves only as fast as its weights decay.
+ *     held for as long as it has something to show — and within it the aim is the
+ *     live edge only (work in progress plus the one result behind it), weighted
+ *     by age and distance. History is not part of the aim: on a fast run it is
+ *     the whole row, and an aim that wide buys a zoom that reads nothing.
  *  2. **Zoom must not be able to cycle.** Zoom used to be re-derived per move,
  *     and the floor it could choose sat *below* the threshold at which it judged
  *     a zoom readable, so it picked zooms it would reject on the next hop. Here
@@ -48,8 +50,16 @@ import type { CameraViewport } from "../types/CameraViewport";
  */
 
 /**
- * Below this a node stops being readable — fit-view on a large workflow lands
- * near 0.08, which is the view this feature exists to escape.
+ * Below this a node stops being readable, and it is the floor the camera will
+ * not zoom past while following a run.
+ *
+ * A node's title is 15px (`text-heading` on `BaseNode`), the label that names it,
+ * and ReactFlow scales it by the zoom, so at 0.7 it is 10.5px. Ten pixels is the
+ * smallest a semibold label still resolves as a word, which puts the floor at two
+ * thirds; 0.7 is also where the camera already considers itself comfortable — a
+ * camera with no reason to sit further out than that has no reason to offer it
+ * either. Fit-view on a long workflow lands near 0.08, which is the view this
+ * feature exists to escape.
  *
  * This is one constant doing two jobs on purpose: it is both the lowest zoom the
  * camera will choose for itself and the test for "the zoom you are already at is
@@ -58,11 +68,12 @@ import type { CameraViewport } from "../types/CameraViewport";
  * rejected as unreadable the next time it looked.
  */
 // fallow-ignore-next-line code-duplication -- the "clone" here is one run of documented tuning constants matching another: `export const NAME = <number>;` under a paragraph explaining the number. There is no behaviour in common to extract, and collapsing them into a table would cost each constant the explanation that is the reason it can be trusted.
-export const MIN_READABLE_ZOOM = 0.45;
+export const MIN_READABLE_ZOOM = 0.7;
 
 /** Where the camera zooms to when it has to choose for itself, because the view
  * it inherited was too far out to read. Not a ceiling: a viewport the user set
- * closer than this is kept as it is. */
+ * closer than this is kept as it is. Equal to the floor on purpose — a view
+ * further out than this is the one thing the camera will not watch a run in. */
 export const COMFORT_ZOOM = 0.7;
 
 /** Breathing room around the focus, in screen pixels so it looks the same at
@@ -337,9 +348,10 @@ export function attentionRadius(
  * Where the subject branch's attention is, as a weighted mean over what the
  * camera has been shown of it.
  *
- * `points` are one branch's nodes — the choice of branch is `runFronts`' job, and
- * it is what makes this function's answer a place rather than an average of
- * places. Within the branch, two weights apply:
+ * `points` are the live edge of one branch — the choice of branch and of which
+ * of its nodes are still news are `runFronts`' and `useRunCamera`'s job, and they
+ * are what make this function's answer a place rather than an average of places.
+ * Within that set, two weights apply:
  *
  * - **age**, halving every `ATTENTION_HALFLIFE_MS`, except that anything still
  *   running counts as brand new however long it has been working. So a slow node
@@ -349,10 +361,8 @@ export function attentionRadius(
  *   whichever node had reported last — is what stops the aim teleporting: the gate
  *   now moves as smoothly as the camera does instead of re-centring itself on
  *   every event. What the gate earns is a bounded shot. It sheds the tail a join
- *   folds in from forty columns away, and it keeps a long branch's trailing
- *   history from asking the zoom to cover everything the run has touched in the
- *   last four seconds — without it, a fast branch demands about a third of the
- *   zoom it should and the run bottoms out at `MIN_READABLE_ZOOM` for good.
+ *   folds in from forty columns away, so a camera following the story does not get
+ *   dragged back along a branch it has already left.
  *
  * The two weights multiply, and neither of them branches on whether a node is
  * running: `running` only feeds the *age*, as an age of zero. So a node's weight
@@ -465,6 +475,156 @@ export function framingFor(
     x: focus.x,
     y: focus.y - centreShiftPx(viewport) / Math.max(zoom, 1e-6),
     zoom,
+  };
+}
+
+/**
+ * How a run's last frame is composed, once nothing is working any more.
+ *
+ * While following, the aim leads: it puts the subject left of centre so the
+ * canvas the run is heading into is in view. At the end there is nothing ahead —
+ * the graph continues behind — and the same lead leaves the right of the frame
+ * empty past the last node, which is the one thing a viewer has just finished
+ * waiting to see. So the closing shot is composed as a still:
+ *
+ * - a graph that fits the free area at this zoom is centred, because there is
+ *   nothing to scroll to and no reason to sit off-centre. Fitting means fitting
+ *   *without* the follow padding: a graph 1 px narrower than the canvas is still
+ *   a graph to centre, and its padding is whatever is left, split evenly;
+ * - a result with nothing after it is right-aligned inside the free area, less
+ *   the same padding a following pan keeps, so the nodes leading up to it fill
+ *   the frame;
+ * - a result that still has steps after it (a run that stopped mid-graph) is
+ *   centred instead, so those steps stay visible on its right.
+ *
+ * The zoom is returned unchanged: this composes the view the run was watched at,
+ * and neither a wider nor a closer one.
+ */
+export function restingFraming(
+  newest: CameraFocus,
+  continues: boolean,
+  graph: Rect,
+  viewport: CameraViewport,
+  zoom: number,
+): CameraFraming {
+  const scale = Math.max(zoom, 1e-6);
+  const usable = usableSize(viewport);
+  const fits =
+    graph.width * scale <= usable.width &&
+    graph.height * scale <= usable.height;
+
+  if (fits) {
+    return framingFor(
+      {
+        x: graph.x + graph.width / 2,
+        y: graph.y + graph.height / 2,
+        width: graph.width,
+        height: graph.height,
+      },
+      viewport,
+      scale,
+    );
+  }
+
+  if (continues) return framingFor(newest, viewport, scale);
+
+  // The node's right edge lands one padding inside the free area's right edge.
+  // Measured from the container's centre, which is what `framingFor` reverses.
+  const rightEdge = newest.x + newest.width / 2;
+  return {
+    x:
+      rightEdge -
+      (usable.width - FOLLOW_PADDING_PX - viewport.width / 2) / scale,
+    y: newest.y - centreShiftPx(viewport) / scale,
+    zoom: scale,
+  };
+}
+
+/**
+ * How long a closing move is allowed to take, whatever the distance. The follow
+ * pan's speed limit is deliberately gentle — a viewer is reading the canvas as it
+ * moves — but nobody is reading during the closing shot, and a 4,200 px glide at
+ * that pace was six seconds of empty catch-up after the run had finished.
+ */
+export const CLOSING_SECONDS = 1.5;
+
+/** The shortest a closing move runs.
+ *
+ * Not just a guard against a snap: the close often reverses the direction the
+ * follow was travelling (a right-aligned end after a left-to-right run), and a
+ * move that starts at full speed and stops in under three frames reads as a
+ * whip. Half a second is long enough for the ease-in to be visible. */
+const CLOSING_MIN_SECONDS = 0.5;
+
+/**
+ * Smoothstep's larger sibling: zero velocity at both ends and a peak of 1.875×
+ * the average, so a closing move accelerates visibly out of the follow and
+ * decelerates into the mark.
+ *
+ * The critically damped curve this replaced accelerated instantly; that is fine
+ * for a follow correction, which starts from rest, but a closing shot often
+ * reverses direction, and arriving at full speed on the first frame is what the
+ * QA saw as a whip (24 → 48 → 54 px per frame).
+ */
+function closingEase(s: number): number {
+  return s * s * s * (s * (s * 6 - 15) + 10);
+}
+
+/**
+ * One frame of the closing shot.
+ *
+ * A follow move may stop within its deadzone; a closing shot has to arrive, and
+ * within a time that does not depend on how far away the run stopped. So this is
+ * the one place the model is not integrated: it interpolates from `from` to
+ * `target` along the symmetric closing ease, over a duration that is the follow
+ * pace for short trips and `CLOSING_SECONDS` for long ones. At the deadline the
+ * camera is exactly on the mark with no velocity, which is what lets `isAtRest`
+ * finish the run.
+ *
+ * Reduced motion is the caller's cue to pass an elapsed time at or past the
+ * deadline, which lands on the shot without a glide.
+ */
+export function closingMotion(
+  from: CameraMotion,
+  target: CameraFraming,
+  viewport: CameraViewport,
+  elapsedMs: number,
+): CameraMotion {
+  const travelPx =
+    Math.hypot(target.x - from.x, target.y - from.y) * target.zoom;
+  const pacePxPerS = MAX_PAN_SCREENS_PER_S * screenDiagonalPx(viewport);
+  const durationMs =
+    1000 *
+    Math.min(
+      CLOSING_SECONDS,
+      Math.max(CLOSING_MIN_SECONDS, travelPx / Math.max(pacePxPerS, 1)),
+    );
+
+  const s = Math.min(1, Math.max(0, elapsedMs / durationMs));
+  const progress = closingEase(s);
+
+  // Zoom travels in octaves, as it does everywhere else in this model, so a
+  // closing shot that interrupts a crossing pulls back in at a steady rate.
+  const zoom = Math.pow(
+    2,
+    Math.log2(from.zoom) +
+      (Math.log2(target.zoom) - Math.log2(from.zoom)) * progress,
+  );
+
+  return {
+    x: from.x + (target.x - from.x) * progress,
+    y: from.y + (target.y - from.y) * progress,
+    zoom,
+    vx: 0,
+    vy: 0,
+    vZoom: 0,
+    engagedX: s < 1,
+    engagedY: s < 1,
+    workZoom: target.zoom,
+    crossing: null,
+    crampedMs: 0,
+    aimBiasX: 0,
+    aimBiasY: 0,
   };
 }
 
@@ -610,11 +770,16 @@ export function criticallyDamped(
 /**
  * The next zoom rung outward, or the current zoom if it still works.
  *
- * Only ever outward, and only in whole rungs. Monotonicity is the guarantee that
- * matters: a run can zoom out at most a handful of times and can never zoom back
- * in, so the round trips that made the old camera unwatchable cannot occur, and
- * the cost is that a workflow which fans out wide once stays framed wide — which
- * for a wide workflow is the right answer anyway.
+ * Only ever outward, and only in whole rungs, and never past
+ * `MIN_READABLE_ZOOM`. Monotonicity is the guarantee that matters: a run can
+ * zoom out at most a handful of times and can never zoom back in, so the round
+ * trips that made the old camera unwatchable cannot occur, and the cost is that
+ * a workflow which fans out wide once stays framed wide — which for a wide
+ * workflow is the right answer anyway.
+ *
+ * The floor may lower a step, never invert one: the result is clamped to stay at
+ * or below `current`, so a view already at the floor is held there rather than
+ * pulled in — zooming in is the one move this function exists to rule out.
  */
 export function stepZoomTarget(current: number, required: number): number {
   if (required * ZOOM_OUT_SLACK >= current) return current;
@@ -622,9 +787,12 @@ export function stepZoomTarget(current: number, required: number): number {
   const octaves = Math.log2(current / required);
   const rungs = Math.ceil(octaves / ZOOM_STEP_OCTAVES);
 
-  return Math.max(
-    MIN_READABLE_ZOOM,
-    current * Math.pow(2, -rungs * ZOOM_STEP_OCTAVES),
+  return Math.min(
+    current,
+    Math.max(
+      MIN_READABLE_ZOOM,
+      current * Math.pow(2, -rungs * ZOOM_STEP_OCTAVES),
+    ),
   );
 }
 

@@ -13,7 +13,9 @@ import { nodeInputClass } from "../atoms/flow/nodeControlClasses";
 import { useTemplateAutocomplete } from "../molecules/TemplateAutocomplete";
 import { ASSERTION_SOURCES } from "../../constants/assertionSources";
 import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
-import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
+// The same words the node modal and a CI report use. It reads the recorded
+// types, never the values, so a response body cannot reach the canvas.
+import { assertionFailureMessage } from "@shared/analysis/assertion_failure";
 import {
   assertionEvaluations,
   evaluationsForRules,
@@ -87,37 +89,6 @@ function assertionPath(assertion: AssertionItem): string {
       return `Header: ${assertion.path}`;
     case "status":
       return "status";
-  }
-}
-
-/**
- * Why one rule did not pass, in the runner's own words where it has them.
- *
- * The evaluation records the compared types, never the values themselves, so
- * a message built here can never echo a response body (or a token) onto the
- * canvas. A rule that failed a plain comparison has no `detail`; its
- * `actualState` still says whether the value was missing or wrong.
- */
-function assertionFailureMessage(rule: AssertionEvaluation): string {
-  if (rule.detail) return rule.detail;
-
-  switch (rule.reasonCode) {
-    case "source-unavailable":
-      return "No upstream response to check";
-    case "ambiguous-source":
-      return "More than one upstream response to check";
-    case "template-unresolved":
-      return "Expected value still contains a template";
-    case "comparison-error":
-      return "The comparison could not run";
-    case "skipped-after-failure":
-      return "Not checked: an earlier rule failed";
-    case "legacy-result":
-      return "Recorded by an older run";
-    default:
-      return rule.actualState === "missing"
-        ? "Value is missing"
-        : "Value does not match";
   }
 }
 

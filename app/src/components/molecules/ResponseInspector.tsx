@@ -23,11 +23,13 @@ import {
   HardDriveDownload,
   ListFilter,
   Network,
+  Send,
   TableProperties,
   Variable,
   type LucideIcon,
 } from "lucide-react";
 import { buildBodyExtractorPath } from "@shared/extractors/extractorPath";
+import type { SentCookie } from "@shared/types/SentCookie";
 import type {
   ApiResponse,
   NodeResultMetadata,
@@ -84,8 +86,26 @@ const GaugeCardIcon = createCardIcon(Gauge);
 const HardDriveDownloadCardIcon = createCardIcon(HardDriveDownload);
 const ListFilterCardIcon = createCardIcon(ListFilter);
 const NetworkCardIcon = createCardIcon(Network);
+const SendCardIcon = createCardIcon(Send);
 
 const PREVIEW_TREE_CUSTOM_BUTTONS = [JSON_TREE_COPY_BUTTON];
+
+const SENT_COOKIE_SOURCES: Record<
+  SentCookie["source"],
+  { label: string; description: string; variant: "secondary" | "info" }
+> = {
+  jar: {
+    label: "Jar",
+    description: "Sent from this run's cookie jar",
+    variant: "secondary",
+  },
+  node: {
+    label: "Node",
+    description:
+      "Set on this request, so it replaced any jar cookie of the same name",
+    variant: "info",
+  },
+};
 
 const RESPONSE_TABS: TabItem[] = [
   { key: "tree", icon: Braces, label: "Tree" },
@@ -478,6 +498,7 @@ export function ResponseInspector({
   metadata,
   rawBody,
   filterQuery = "",
+  sentCookies,
   extractors,
   onAddExtractor,
   onRemoveExtractor,
@@ -724,76 +745,120 @@ export function ResponseInspector({
     </div>
   );
 
-  const renderCookies = () => (
+  const renderSentCookies = (cookies: readonly SentCookie[]) => (
     <Card
-      title={`Cookies (${cookieRows.length})`}
-      icon={CookieCardIcon}
+      title={`Sent cookies (${cookies.length})`}
+      icon={SendCardIcon}
       headingLevel={3}
     >
-      <div className="overflow-auto rounded-(--aw-radius-md)">
-        <table className="min-w-full divide-y divide-border text-body">
-          <thead className="bg-surface-overlay text-left text-xs text-text-secondary">
-            <tr>
-              <th className="px-3 py-2 font-semibold">Name</th>
-              <th className="px-3 py-2 font-semibold">Value</th>
-              <th className="px-3 py-2 font-semibold">Attributes</th>
-              <th className="px-3 py-2 font-semibold">Path</th>
-              <th className="px-3 py-2 font-semibold">Domain</th>
-              <th className="px-3 py-2 font-semibold">Expires</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border text-text-primary">
-            {cookieRows.map((cookieRow) => (
-              <tr
-                key={`${cookieRow.name}-${cookieRow.domain ?? ""}-${cookieRow.path ?? ""}`}
+      {cookies.length === 0 ? (
+        <EmptyState
+          icon={
+            <Cookie className="h-6 w-6 text-text-muted" strokeWidth={1.75} />
+          }
+          title="No cookies were sent"
+          description="Neither the cookie jar nor this request's own cookies applied to this URL."
+          className="py-4"
+        />
+      ) : (
+        <ul className="flex flex-wrap gap-2">
+          {cookies.map((cookie) => (
+            <li
+              key={cookie.name}
+              className="inline-flex items-center gap-1.5 rounded-(--aw-radius-sm) bg-well py-1 pr-1 pl-2"
+            >
+              <span className="font-mono text-xs font-semibold text-text-primary">
+                {cookie.name}
+              </span>
+              <Badge
+                variant={SENT_COOKIE_SOURCES[cookie.source].variant}
+                size="xs"
+                title={SENT_COOKIE_SOURCES[cookie.source].description}
               >
-                <td className="px-3 py-2 align-top font-mono text-xs font-semibold text-text-primary truncate max-w-[150px]">
-                  {cookieRow.name}
-                </td>
-                <td className="px-3 py-2 align-top font-mono text-xs break-all">
-                  {cookieRow.value}
-                </td>
-                <td className="px-3 py-2 align-top">
-                  <div className="flex flex-wrap gap-1.5">
-                    {cookieRow.attributes.map((attribute) => (
-                      <Badge
-                        key={`${cookieRow.name}-${attribute}`}
-                        variant="secondary"
-                        size="xs"
-                      >
-                        {attribute}
-                      </Badge>
-                    ))}
-                    {cookieRow.attributes.length === 0 && (
-                      <span className="text-xs text-text-secondary">None</span>
-                    )}
-                  </div>
-                </td>
-                <td className="px-3 py-2 align-top font-mono text-xs truncate max-w-[100px]">
-                  {cookieRow.path ?? "--"}
-                </td>
-                <td className="px-3 py-2 align-top font-mono text-xs truncate max-w-[150px]">
-                  {cookieRow.domain ?? "--"}
-                </td>
-                <td className="px-3 py-2 align-top font-mono text-xs truncate max-w-[150px]">
-                  {cookieRow.expires ?? "--"}
-                </td>
-              </tr>
-            ))}
-            {cookieRows.length === 0 && (
-              <tr>
-                <td
-                  colSpan={6}
-                  className="px-3 py-6 text-center text-body text-text-secondary"
-                >
-                  No cookies were returned.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+                {SENT_COOKIE_SOURCES[cookie.source].label}
+              </Badge>
+            </li>
+          ))}
+        </ul>
+      )}
     </Card>
+  );
+
+  const renderCookies = () => (
+    <div className="space-y-4">
+      {sentCookies !== undefined && renderSentCookies(sentCookies)}
+      <Card
+        title={`Received cookies (${cookieRows.length})`}
+        icon={CookieCardIcon}
+        headingLevel={3}
+      >
+        <div className="overflow-auto rounded-(--aw-radius-md)">
+          <table className="min-w-full divide-y divide-border text-body">
+            <thead className="bg-surface-overlay text-left text-xs text-text-secondary">
+              <tr>
+                <th className="px-3 py-2 font-semibold">Name</th>
+                <th className="px-3 py-2 font-semibold">Value</th>
+                <th className="px-3 py-2 font-semibold">Attributes</th>
+                <th className="px-3 py-2 font-semibold">Path</th>
+                <th className="px-3 py-2 font-semibold">Domain</th>
+                <th className="px-3 py-2 font-semibold">Expires</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border text-text-primary">
+              {cookieRows.map((cookieRow) => (
+                <tr
+                  key={`${cookieRow.name}-${cookieRow.domain ?? ""}-${cookieRow.path ?? ""}`}
+                >
+                  <td className="px-3 py-2 align-top font-mono text-xs font-semibold text-text-primary truncate max-w-[150px]">
+                    {cookieRow.name}
+                  </td>
+                  <td className="px-3 py-2 align-top font-mono text-xs break-all">
+                    {cookieRow.value}
+                  </td>
+                  <td className="px-3 py-2 align-top">
+                    <div className="flex flex-wrap gap-1.5">
+                      {cookieRow.attributes.map((attribute) => (
+                        <Badge
+                          key={`${cookieRow.name}-${attribute}`}
+                          variant="secondary"
+                          size="xs"
+                        >
+                          {attribute}
+                        </Badge>
+                      ))}
+                      {cookieRow.attributes.length === 0 && (
+                        <span className="text-xs text-text-secondary">
+                          None
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 align-top font-mono text-xs truncate max-w-[100px]">
+                    {cookieRow.path ?? "--"}
+                  </td>
+                  <td className="px-3 py-2 align-top font-mono text-xs truncate max-w-[150px]">
+                    {cookieRow.domain ?? "--"}
+                  </td>
+                  <td className="px-3 py-2 align-top font-mono text-xs truncate max-w-[150px]">
+                    {cookieRow.expires ?? "--"}
+                  </td>
+                </tr>
+              ))}
+              {cookieRows.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="px-3 py-6 text-center text-body text-text-secondary"
+                  >
+                    No cookies were returned.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+    </div>
   );
 
   const renderPreview = () => {

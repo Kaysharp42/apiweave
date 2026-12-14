@@ -340,6 +340,12 @@ export class RunScheduler {
       : { session: replay.session, stopBeforeNodeId: replay.stop.beforeNodeId }
   }
 
+  /** A run's browser: headless when an agent started it, whatever the setting says. */
+  private browserSettings(agent: string | undefined): BrowserLaunchSettings {
+    const settings = this.deps.browser?.() ?? { headless: true }
+    return agent === undefined ? settings : { ...settings, headless: true }
+  }
+
   /** A finished run's per-node results, for a load run to fold before clearing them. */
   // fallow-ignore-next-line unused-class-member -- implements LoadScheduler; load runs call it through the interface.
   public resultsOf(runId: string): readonly RunResult[] {
@@ -442,8 +448,17 @@ export class RunScheduler {
     this.deps.runs.updateStatus(runId, "running")
     this.deps.emitProgress?.(runId, { kind: "run.started", runId })
     const inspection = this.runInspections.get(runId)
+    const agent = this.agentRuns.get(runId)
     // The run's browser outlives the executor when someone reads its page afterwards.
     const { inspectSession, session: callerSession, stopBeforeNodeId, stopAfterNodeId } = this.pageHandOff(runId)
+    // A replay's page is the caller's and stays open for them. Every other run's
+    // browser is created and closed here, not by the executor: closing one means
+    // waiting out Chrome's shutdown and its temporary-profile cleanup, which is
+    // not part of the run and can take tens of seconds on a busy machine.
+    const ownedSession = this.runReplays.has(runId)
+      ? undefined
+      : inspectSession ?? new BrowserSession(this.browserSettings(agent))
+    const browserSession = ownedSession ?? callerSession
 
     try {
       const run = this.deps.runs.getById(runId)
@@ -492,7 +507,6 @@ export class RunScheduler {
       // started may use secrets only once the user has seen which ones and
       // where they go. Runs without secrets proceed as before.
       // ponytail: the waiting run holds its concurrency slot until answered or timed out.
-      const agent = this.agentRuns.get(runId)
       const data = this.runData.get(runId)
       const secretNames = Object.keys(secretResolution.secrets ?? {})
       let http = this.deps.http
@@ -553,10 +567,7 @@ export class RunScheduler {
         oauthTokens: this.deps.oauthTokens ?? new Map(),
         maskValue,
         maskedValues: () => [...maskedValues],
-        ...(callerSession !== undefined ? { browserSession: callerSession } : {}),
-        ...(this.deps.browser !== undefined
-          ? { browser: agent !== undefined ? { ...this.deps.browser(), headless: true } : this.deps.browser() }
-          : {}),
+        ...(browserSession !== undefined ? { browserSession } : {}),
         ...(this.deps.saveArtifact !== undefined ? { saveArtifact: this.deps.saveArtifact } : {}),
         ...(saveSecret
           ? {
@@ -649,7 +660,14 @@ export class RunScheduler {
         this.emitFinished(runId, "failed")
       }
     } finally {
-      await inspectSession?.close()
+      // The browser's shutdown is not part of the run. Closing a launched Chrome
+      // waits for its temporary profile to be deleted, which can take tens of
+      // seconds on a busy machine, and nothing the run promises is written then
+      // (every screenshot and result is already stored). So the run's terminal
+      // state above is never held open by it, and this run's slot is released
+      // now rather than after Chrome's cleanup. Playwright's exit handler kills a
+      // browser still shutting down when the process ends anyway.
+      void ownedSession?.close()
       this.activeRuns.delete(runId)
       this.agentRuns.delete(runId)
       this.runData.delete(runId)

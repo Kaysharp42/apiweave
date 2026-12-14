@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { Modal } from "./molecules/Modal";
 import { Select } from "./atoms/Select";
-import { ConfirmDialog } from "./molecules/ConfirmDialog";
+import { ProjectDeleteDialog } from "./molecules/ProjectDeleteDialog";
 import { EmptyState } from "./molecules/EmptyState";
 import { Notice } from "./molecules/Notice";
 import { PromptDialog } from "./molecules/PromptDialog";
@@ -37,6 +37,7 @@ import {
 } from "../constants/CollectionColors";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { projectInWorkspace } from "../utils/projectInWorkspace";
+import { projectDeleteFailureMessage } from "../utils/projectDeletion";
 import type { Project } from "../types/Project";
 import type { Workflow } from "../types/Workflow";
 import { apiweave } from "../utils/apiweaveClient";
@@ -190,15 +191,6 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
     }));
   }, []);
 
-  const resetManageState = useCallback(() => {
-    setState((prev) => ({
-      ...prev,
-      isManagingWorkflows: false,
-      selectedProject: null,
-      workflowOrder: [],
-    }));
-  }, []);
-
   const updateFormData = useCallback((patch: Partial<ProjectFormData>) => {
     setState((prev) => ({
       ...prev,
@@ -289,7 +281,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
       useSidebarStore.getState().signalProjectsRefresh();
     } catch (err: unknown) {
       collectionLog.error("Error deleting project:", err);
-      toast.error(err instanceof Error && err.message ? err.message : "Error deleting project");
+      toast.error(projectDeleteFailureMessage(err));
     } finally {
       setState((prev) => ({ ...prev, deleteTarget: null }));
     }
@@ -347,8 +339,17 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
     }
   };
 
-  const handleBackFromWorkflows = () => {
-    resetManageState();
+  const handleBackFromWorkflows = async () => {
+    // Picking under "Add more workflows" writes membership at once, so a
+    // Back before Save order still changed projects' workflow counts.
+    const nextProjects = await fetchProjects();
+    setState((prev) => ({
+      ...prev,
+      projects: nextProjects,
+      isManagingWorkflows: false,
+      selectedProject: null,
+      workflowOrder: [],
+    }));
   };
 
   const handleSaveWorkflowOrder = async () => {
@@ -468,22 +469,60 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
     }
   };
 
-  const addWorkflowToOrder = (workflowId: string) => {
+  const addWorkflowToOrder = (workflow: Workflow) => {
+    setState((prev) =>
+      prev.workflowOrder.some((item) => item.workflowId === workflow.workflowId)
+        ? prev
+        : {
+            ...prev,
+            workflowOrder: [
+              ...prev.workflowOrder,
+              {
+                workflowId: workflow.workflowId,
+                order: prev.workflowOrder.length,
+                enabled: true,
+                continueOnFail: true,
+                workflow,
+              },
+            ],
+          },
+    );
+  };
+
+  /**
+   * An order row is not membership: `planProjectRun` reads its members from
+   * `workflows.listByCollection`, so a workflow that only reached
+   * `workflowOrder` would show in this dialog and never run. Picking one here
+   * therefore goes through the same `projects.addWorkflow` the sidebar's
+   * Assign control uses — which reassigns a workflow that belongs to another
+   * project rather than refusing it — and only then joins the order.
+   */
+  const assignExistingWorkflow = async (workflowId: string): Promise<void> => {
     const workflow = workflows.find((w) => w.workflowId === workflowId);
-    if (!workflow) return;
-    setState((prev) => ({
-      ...prev,
-      workflowOrder: [
-        ...workflowOrder,
-        {
-          workflowId: workflow.workflowId,
-          order: workflowOrder.length,
-          enabled: true,
-          continueOnFail: true,
-          workflow,
-        },
-      ],
-    }));
+    if (!workflow || !workspaceId || !selectedProject) return;
+    try {
+      const assigned = await apiweave.projects.addWorkflow(
+        workspaceId,
+        getProjectId(selectedProject),
+        workflowId,
+      );
+      setState((prev) => ({
+        ...prev,
+        workflows: prev.workflows.map((w) =>
+          w.workflowId === assigned.workflowId ? assigned : w,
+        ),
+      }));
+      addWorkflowToOrder(assigned);
+      useSidebarStore.getState().signalWorkflowsRefresh();
+      useSidebarStore.getState().signalProjectsRefresh();
+    } catch (err: unknown) {
+      collectionLog.error("Error assigning workflow to project:", err);
+      toast.error(
+        err instanceof Error && err.message
+          ? err.message
+          : "Failed to assign workflow to project",
+      );
+    }
   };
 
   const handleSelectChange = (e: ChangeEvent<HTMLSelectElement>) => {
@@ -494,8 +533,8 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
       return;
     }
     if (value) {
-      addWorkflowToOrder(value);
       e.target.value = "";
+      void assignExistingWorkflow(value);
     }
   };
 
@@ -513,7 +552,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
         ...initialWorkflowGraph(),
         variables: {},
       });
-      addWorkflowToOrder(workflow.workflowId);
+      addWorkflowToOrder(workflow);
       useSidebarStore.getState().signalWorkflowsRefresh();
       toast.success(`Workflow "${name}" created and added to project`);
     } catch (err: unknown) {
@@ -831,14 +870,10 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
         </div>
       </Modal>
 
-      <ConfirmDialog
+      <ProjectDeleteDialog
         open={!!deleteTarget}
         onClose={() => setState((prev) => ({ ...prev, deleteTarget: null }))}
         onConfirm={handleDeleteConfirm}
-        title="Delete project"
-        message="Are you sure you want to delete this project? All workflows will be unassigned. This action cannot be undone."
-        confirmLabel="Delete"
-        intent="error"
       />
 
       <PromptDialog

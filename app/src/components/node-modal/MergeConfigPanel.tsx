@@ -4,7 +4,6 @@ import {
   Clock,
   Filter,
   Info,
-  Sparkles,
   X,
   type LucideIcon,
 } from "lucide-react";
@@ -54,9 +53,8 @@ const InfoCardIcon = createCardIcon(Info);
 
 const STRATEGY_TIPS: Record<NodeModalMergeStrategy, string> = {
   all: "Tip: Use “Wait for all” when downstream nodes need every branch result.",
-  any: "Tip: Use “Wait for any” for fastest-success fallback flows.",
   first:
-    "Tip: “First completes” is useful when branch order is less important than response speed.",
+    "Tip: “First completes” continues as soon as the first branch reaches the merge — whether it passed or was allowed to continue on failure — and does not wait for the branches still running.",
   conditional:
     "Tip: Conditional merge evaluates branch fields before allowing the workflow to continue.",
 };
@@ -74,15 +72,9 @@ const STRATEGY_OPTIONS: Array<{
     icon: Clock,
   },
   {
-    key: "any",
-    title: MERGE_STRATEGY_NAMES.any,
-    description: "Continue after first successful branch",
-    icon: Sparkles,
-  },
-  {
     key: "first",
     title: MERGE_STRATEGY_NAMES.first,
-    description: "Use the first branch result",
+    description: "Continue as soon as the first branch finishes",
     icon: ArrowRight,
   },
   {

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CollectionExportImport } from "../components/CollectionExportImport";
+import useSidebarStore from "../stores/SidebarStore";
 import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview";
 import type { PostmanImportResult } from "@shared/types/PostmanImportResult";
 import type { ScopeContext } from "../types";
@@ -70,6 +71,7 @@ function installBridge(): ReturnType<typeof vi.fn<TestIpcBridge["invoke"]>> {
 describe("Postman import tab", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    useSidebarStore.setState({ projects: [] });
   });
 
   it("previews a collection, lists workflows, secrets and warnings, then imports it as a new project", async () => {
@@ -111,6 +113,85 @@ describe("Postman import tab", () => {
     });
     expect(await screen.findByText(/created a project with 2 workflow/i)).toBeInTheDocument();
     expect(screen.getByText(/create these secrets before running it: LOGIN_PASSWORD/i)).toBeInTheDocument();
+  });
+
+  it("imports into an existing project picked from the workspace's projects", async () => {
+    const user = userEvent.setup();
+    const invoke = installBridge();
+    useSidebarStore.setState({
+      projects: ["proj-1", "proj-2"].map((collectionId, index) => ({
+        id: collectionId,
+        collectionId,
+        name: `Project ${index + 1}`,
+        workflowCount: 0,
+        createdAt: "2026-06-18T00:00:00Z",
+        updatedAt: "2026-06-18T00:00:00Z",
+      })),
+    });
+    render(
+      <CollectionExportImport isOpen onClose={vi.fn()} mode="import-postman" />,
+    );
+
+    expect(screen.getByRole("button", { name: /create new project/i })).toHaveAttribute("aria-pressed", "true");
+    await user.click(screen.getByRole("button", { name: /import to existing project/i }));
+    expect(screen.queryByLabelText(/project name/i)).not.toBeInTheDocument();
+    const picker = screen.getByLabelText(/target project/i);
+    expect(within(picker).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Select project…",
+      "Project 1",
+      "Project 2",
+    ]);
+
+    await user.upload(
+      screen.getByLabelText(/postman collection \(v2\.1\)/i),
+      new File([JSON.stringify(collection)], "shop.postman_collection.json", { type: "application/json" }),
+    );
+    await user.click(screen.getByRole("button", { name: /preview/i }));
+    await screen.findByText("Orders / Admin");
+    expect(invoke).toHaveBeenCalledWith("projects", "previewPostman", {
+      workspaceId: "ws-1",
+      collection,
+      mode: "folder",
+    });
+
+    const importButton = screen.getByRole("button", { name: /import to project/i });
+    expect(importButton).toBeDisabled();
+    await user.selectOptions(picker, "proj-2");
+    expect(importButton).toBeEnabled();
+    await user.click(importButton);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("projects", "importPostman", {
+        workspaceId: "ws-1",
+        collection,
+        mode: "folder",
+        targetProjectId: "proj-2",
+      });
+    });
+    expect(await screen.findByText(/added 2 workflow\(s\) to the project and its environment/i)).toBeInTheDocument();
+  });
+
+  it("pre-selects the project the dialog was opened from", async () => {
+    const user = userEvent.setup();
+    installBridge();
+    useSidebarStore.setState({
+      projects: [
+        {
+          id: "proj-1",
+          collectionId: "proj-1",
+          name: "Project 1",
+          workflowCount: 0,
+          createdAt: "2026-06-18T00:00:00Z",
+          updatedAt: "2026-06-18T00:00:00Z",
+        },
+      ],
+    });
+    render(
+      <CollectionExportImport isOpen projectId="proj-1" onClose={vi.fn()} mode="import-postman" />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /import to existing project/i }));
+    expect(screen.getByLabelText(/target project/i)).toHaveValue("proj-1");
   });
 
   it("says so when the picked file is not JSON, without calling the import", async () => {

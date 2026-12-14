@@ -92,7 +92,7 @@ export const organizeChapter: TutorialChapter = {
             "The node is a Start or End node, which cannot be presets.",
         },
         {
-          title: "A dropped preset fails on an unresolved secret",
+          title: "A dropped preset's run is refused for an unset secret",
           instruction:
             "The preset kept the {{secrets.NAME}} reference but the newly selected environment does not declare that key. Add it on the right scope.",
         },
@@ -147,9 +147,9 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Reorder the workflows",
           instruction:
-            "Open the Projects dialog (New project in the Projects section; it lists existing projects too) and click the list icon on the project row to manage workflow order. Drag a row by its grip handle into the new position, then click Save order to persist.",
+            "Open the Projects dialog (New project in the Projects section; it lists existing projects too) and click the list icon on the project row to manage workflow order. Drag a row by its grip handle into the new position, then click Save order to persist. If a workflow is missing from the list, pick it under Add more workflows: that assigns it to the project — the same membership write as Assign — and appends it to the end of the order.",
           detail:
-            "Order records the sequence the workflows are intended to run in.",
+            "Order records the sequence the workflows are intended to run in. Picking under Add more workflows is an assignment, so it is written immediately and is not undone by cancelling the dialog; an order row on its own never makes a workflow part of the project.",
         },
         {
           title: "Enable and disable rows",
@@ -164,11 +164,11 @@ export const organizeChapter: TutorialChapter = {
             "This flag is project metadata, independent of the workflow's own continue-on-failure setting, which governs nodes inside that workflow.",
         },
         {
-          title: "Know the current execution limit",
+          title: "Run the project in order",
           instruction:
-            "Remember that one-click ordered project runs are not available in this release: there is no runner that executes a whole project in order, so the order, Enabled and Continue flags are recorded intent rather than live execution settings. Run each workflow from its own canvas, in project order.",
+            "Open the project's page, choose an environment (or No environment) and click Run project. The enabled workflows run one after another in the saved order, each as an ordinary run with its own history; a workflow the project owns but the saved order does not list is appended and still runs.",
           detail:
-            "Variable and secret state does not pass between workflows. Promote a value to an environment variable or duplicate it if a downstream workflow needs it.",
+            "A disabled row is skipped. A failure stops the remaining workflows unless that row is set to Continue. Variable and secret state does not pass between workflows: promote a value to an environment variable or duplicate it if a downstream workflow needs it.",
         },
       ],
       example: {
@@ -190,9 +190,9 @@ export const organizeChapter: TutorialChapter = {
             "Drag-and-drop updates the list in memory only. Click Save order to persist it.",
         },
         {
-          title: "You expected the project to run end to end",
+          title: "A workflow did not run with the project",
           instruction:
-            "Ordered project runs are not shipped. Run each workflow from its canvas in the saved order.",
+            "Check that its row is not Disabled, and that the workflow is still a member: a workflow moved to another project leaves the order behind and is ignored. Re-add it under Add more workflows in the project's Manage workflow order view, which assigns it and appends it to the order.",
         },
       ],
       relatedLessonIds: ["workspaces", "import-export", "presets"],
@@ -259,7 +259,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Re-create secrets locally",
           instruction:
-            "After import, add each referenced secret through the write flow on the destination scope. Until then, every {{secrets.NAME}} placeholder resolves to nothing.",
+            "After import, add each referenced secret through the write flow on the destination scope. Until then, a run that reads {{secrets.NAME}} is refused before it sends, and names the missing secret.",
           detail:
             "The bundle carries references only: no secret values, no sealed ciphertext, no private keys. Each install derives its own keypair from its local keyfile, so shipping ciphertext would not help anyway.",
         },
@@ -368,16 +368,6 @@ export const organizeChapter: TutorialChapter = {
       expectedResult:
         "The Add nodes panel gains a Swagger group full of ready-to-drag request templates, and nodes that drifted from the spec are flagged with a Check the API warning sign.",
       troubleshooting: [
-        {
-          title: "Refresh reports Select an environment before refreshing Swagger",
-          instruction:
-            "Pick an environment in the canvas toolbar first; the importer reads the URL from the environment.",
-        },
-        {
-          title: "Refresh reports the environment has no Swagger/OpenAPI URL",
-          instruction:
-            "Open the Environment editor and paste the spec URL into the Swagger doc URL field.",
-        },
         {
           title: "Only some endpoints import from a multi-definition Swagger UI",
           instruction:

@@ -7,6 +7,7 @@ import { BrowserStepResultSchema } from "./BrowserStepResultSchema"
 import { ExtractorOutcomeSchema } from "./ExtractorOutcomeSchema"
 import { HttpAttemptSchema } from "./HttpAttemptSchema"
 import { ScriptOutcomeSchema } from "./ScriptOutcomeSchema"
+import { SentCookieSchema } from "./SentCookieSchema"
 
 export const RunResultSchema = z
   .object({
@@ -26,6 +27,11 @@ export const RunResultSchema = z
     // resolved. Names only, per node — a request leaving with a literal
     // {{env.EMAIL}} commonly surfaces as a 401 that looks like bad credentials.
     unresolvedPlaceholders: z.array(z.string()).optional(),
+    // An http-request node's Cookie header as sent: each cookie's name and
+    // whether the cookie jar or the node supplied it. Names only, never values.
+    // Empty means none were sent; absent means nothing was recorded (a request
+    // that never left, or a run recorded before this field existed).
+    sentCookies: z.array(SentCookieSchema).optional(),
     request: JsonValueSchema.nullable().optional(),
     response: JsonValueSchema.nullable().optional(),
     error: z.string().nullable().optional(),

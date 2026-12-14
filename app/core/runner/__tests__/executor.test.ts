@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { WorkflowExecutor, type ResolvedSubWorkflow, type WorkflowGraph } from "../executor"
+import { WorkflowExecutor, type ExecutorProgressEvent, type ResolvedSubWorkflow, type WorkflowGraph } from "../executor"
 import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
@@ -1082,6 +1082,107 @@ describe("WorkflowExecutor", () => {
 
     it("no conditions means no gating", () => {
       expect(gate([], "AND", [{ statusCode: 500 }])).not.toThrow()
+    })
+  })
+
+  describe("merge strategy first", () => {
+    it("continues on the first branch to finish, without waiting for the others", async () => {
+      // Two branches leave Start together. `fast` answers in 10 ms, `slow` in
+      // 300 ms; the merge is `first`, so it takes whichever branch reaches it
+      // first instead of waiting for both.
+      const calls: Array<{ url: string; at: number }> = []
+      const fetchImpl = (url: string): Promise<Response> => {
+        calls.push({ url, at: Date.now() })
+        const delay = url.endsWith("/slow") ? 300 : 10
+        return new Promise((resolve) => setTimeout(() => resolve(new Response("{}", { status: 200 })), delay))
+      }
+      const http = new SafeHttp({ fetchImpl: fetchImpl as never })
+      const workflow: WorkflowGraph = {
+        nodes: [
+          { nodeId: "start", type: "start" },
+          { nodeId: "fast", type: "http-request", config: { method: "GET", url: "http://localhost/fast" } },
+          { nodeId: "slow", type: "http-request", config: { method: "GET", url: "http://localhost/slow" } },
+          { nodeId: "join", type: "merge", config: { mergeStrategy: "first" } },
+          { nodeId: "after", type: "http-request", config: { method: "GET", url: "http://localhost/after" } },
+        ],
+        edges: [
+          { edgeId: "e1", source: "start", target: "fast" },
+          { edgeId: "e2", source: "start", target: "slow" },
+          { edgeId: "e3", source: "fast", target: "join" },
+          { edgeId: "e4", source: "slow", target: "join" },
+          { edgeId: "e5", source: "join", target: "after" },
+        ],
+      }
+
+      const started = Date.now()
+      const events: ExecutorProgressEvent[] = []
+      const output = await new WorkflowExecutor({
+        ...makeDeps(),
+        http,
+        emitProgress: (event) => events.push(event),
+      }).executeWorkflow(workflow)
+
+      expect(output.status).toBe("passed")
+      // Only the branch that had settled by then was merged; `slow` had not.
+      expect(output.outputs["join"]).toEqual({ branches: ["fast"], status: "joined" })
+      // The late branch joins the finished merge instead of re-running it, and
+      // leaves the node as it was: not running.
+      expect(output.nodeStatuses["join"]).toBe("passed")
+      // One result for the merge, from the branch that completed it — the late
+      // arrival restores the status only, so nothing records the node twice.
+      expect(
+        events.filter((event) => event.kind === "node.result" && event.nodeId === "join"),
+      ).toHaveLength(1)
+      // Downstream ran while the slow branch was still waiting: this merge
+      // continues on the first branch to finish, not on the first to succeed.
+      const after = calls.find((call) => call.url.endsWith("/after"))
+      expect(after).toBeDefined()
+      expect(after!.at - started).toBeLessThan(300)
+      expect(calls.some((call) => call.url.endsWith("/slow"))).toBe(true)
+    })
+
+    it("continues on a failed branch the run was told to continue past", async () => {
+      // `fast` fails, but its node has continueOnFail, so it still reaches the
+      // merge — and being first, it is the branch the merge continues on. The
+      // slow branch passes, but the merge is not waiting for a success.
+      const done: string[] = []
+      const fetchImpl = (url: string): Promise<Response> => {
+        const failed = url.endsWith("/fast")
+        const delay = url.endsWith("/slow") ? 200 : 10
+        return new Promise((resolve) =>
+          setTimeout(() => {
+            done.push(url)
+            resolve(new Response("{}", { status: failed ? 500 : 200 }))
+          }, delay),
+        )
+      }
+      const http = new SafeHttp({ fetchImpl: fetchImpl as never })
+      const workflow: WorkflowGraph = {
+        nodes: [
+          { nodeId: "start", type: "start" },
+          { nodeId: "fast", type: "http-request", config: { method: "GET", url: "http://localhost/fast", continueOnFail: true } },
+          { nodeId: "slow", type: "http-request", config: { method: "GET", url: "http://localhost/slow" } },
+          { nodeId: "join", type: "merge", config: { mergeStrategy: "first" } },
+          { nodeId: "after", type: "http-request", config: { method: "GET", url: "http://localhost/after" } },
+        ],
+        edges: [
+          { edgeId: "e1", source: "start", target: "fast" },
+          { edgeId: "e2", source: "start", target: "slow" },
+          { edgeId: "e3", source: "fast", target: "join" },
+          { edgeId: "e4", source: "slow", target: "join" },
+          { edgeId: "e5", source: "join", target: "after" },
+        ],
+      }
+
+      const output = await new WorkflowExecutor({ ...makeDeps(), http }).executeWorkflow(workflow)
+
+      expect(output.nodeStatuses["fast"]).toBe("failed")
+      expect(output.nodeStatuses["join"]).toBe("passed")
+      expect(output.nodeStatuses["after"]).toBe("passed")
+      expect(done).toContain("http://localhost/after")
+      // The run itself still reports the branch's failure.
+      expect(output.status).toBe("failed")
+      expect(output.failedNodes).toEqual(["fast"])
     })
   })
 

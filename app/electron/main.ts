@@ -101,7 +101,7 @@ import { initLogging, ipcLog, logFilePath, revealLogFile } from "./logging"
 import { startupFailureMessage } from "./startup_failure"
 import { runSmokeTest, SMOKE_TEST_SWITCH } from "./smoke_test"
 import { loadBrowserDriver, type BrowserLaunchSettings } from "../core/runner/browser/session"
-import { browserProxy } from "../core/runner/browser/proxy"
+import { browserNetwork } from "../core/runner/browser/network"
 import type { NetworkConfig } from "../core/runner/network"
 import {
   AGENT_RUN_APPROVAL_BUTTONS,
@@ -326,7 +326,7 @@ function showMainWindow(): void {
 /** The tray exists while something can put the window there. */
 function syncTray(startedHidden: boolean): void {
   if (closeToTray || startedHidden) {
-    tray ??= createTray(path.join(__dirname, "icon.png"), { open: showMainWindow, quit: () => app.quit() })
+    tray ??= createTray(path.join(__dirname, "tray.png"), { open: showMainWindow, quit: () => app.quit() })
     return
   }
   tray?.destroy()
@@ -672,7 +672,8 @@ if (!hasSingleInstanceLock) {
     // setting that no longer loads (a certificate file moved) leaves the
     // defaults in place; the Network page shows the problem.
     const networkSettings = new NetworkSettingsService(appSettings, keyfile.masterKek)
-    // What requests use now, kept for the browser: a page goes through the same proxy.
+    // What requests use now, kept for the browser: a page goes through the same
+    // proxy and presents the same client certificates.
     let networkConfig: NetworkConfig = {}
     const applyNetwork = (config: NetworkConfig): void => {
       http.configure(config)
@@ -682,11 +683,10 @@ if (!hasSingleInstanceLock) {
     // Settings > Browser: which installed browser a run drives and whether it
     // is visible. Read on every launch, so a change applies to the next run.
     const browserSettings = new BrowserSettingsService(appSettings)
-    /** The browser and proxy every run, recording and replay starts with; each decides whether it is shown. */
+    /** The browser, proxy and client certificates every run, recording and replay starts with; each decides whether it is shown. */
     const browserLaunch = (): Omit<BrowserLaunchSettings, "headless"> => {
       const { channel } = browserSettings.get()
-      const proxy = browserProxy(networkConfig)
-      return { ...(channel === undefined ? {} : { channel }), ...(proxy === undefined ? {} : { proxy }) }
+      return { ...(channel === undefined ? {} : { channel }), ...browserNetwork(networkConfig) }
     }
     const functions = new DynamicFunctions(clock, rng)
     // Single run-event broker: the scheduler publishes raw transitions; the

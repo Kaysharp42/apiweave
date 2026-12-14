@@ -39,13 +39,27 @@ describe("Task 10: Secret write-only route", () => {
     expect(setCall?.[0]).not.toMatch(/\bvalue:/);
   });
 
-  it("SecretForm.tsx encrypts before storing through the scoped helpers", () => {
-    const formPath = path.join(SRC_DIR, "components", "SecretForm.tsx");
-    const content = fs.readFileSync(formPath, "utf-8");
+  it("SecretForm.tsx stores only through sealAndStoreSecret, which encrypts before storing", () => {
+    const form = fs.readFileSync(
+      path.join(SRC_DIR, "components", "SecretForm.tsx"),
+      "utf-8",
+    );
+    const helper = fs.readFileSync(
+      path.join(SRC_DIR, "utils", "sealAndStoreSecret.ts"),
+      "utf-8",
+    );
 
-    expect(content).toContain("fetchScopedPublicKey(");
-    expect(content).toContain("postScopedEncryptedSecret(");
-    expect(content).toContain("encryptSecretValue(");
+    expect(form).toContain("sealAndStoreSecret(");
+    // The form itself never touches the write helpers or the plaintext path.
+    expect(form).not.toContain("postScopedEncryptedSecret(");
+    expect(form).not.toContain("apiweave.secrets");
+
+    expect(helper).toContain("fetchScopedPublicKey(");
+    expect(helper).toContain("encryptSecretValue(");
+    expect(helper).toContain("postScopedEncryptedSecret(");
+    expect(helper.indexOf("encryptSecretValue(")).toBeLessThan(
+      helper.indexOf("postScopedEncryptedSecret("),
+    );
   });
 });
 

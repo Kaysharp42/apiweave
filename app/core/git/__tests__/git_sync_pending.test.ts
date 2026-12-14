@@ -2,6 +2,8 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
+import { EnvironmentService } from "../../services/environment_service"
+import { ScopeResolver } from "../../services/scope_resolver"
 import { GitSyncService, type GitSyncGit } from "../git_sync_service"
 import type { GitService } from "../git_service"
 import { openHarness, passthrough, type Harness, type HarnessOptions } from "./git_sync_harness"
@@ -86,6 +88,33 @@ describe("GitSyncService pending changes", () => {
       { kind: "environment", change: "added", name: "QA", path: `environments/qa--${qa.environmentId}.json` },
       { kind: "environment", change: "deleted", name: "Staging (old)", path: `environments/staging-old--${base.staging.environmentId}.json` },
     ])
+  })
+
+  it("writes a newly chosen default environment to the repository on the next commit", async () => {
+    const base = await committedBase()
+    const { harness, workspaces, environments, prod, staging } = base
+    const { workspaceId } = harness
+    const service = new EnvironmentService(
+      environments,
+      new ScopeResolver({
+        workspaceExists: (id) => workspaces.getById(id) !== undefined,
+        environmentExists: (id) => environments.getById(id) !== undefined,
+      }),
+    )
+    const prodPath = `environments/prod--${prod.environmentId}.json`
+    const stagingPath = `environments/staging-old--${staging.environmentId}.json`
+    const flagIn = (path: string): unknown => (JSON.parse(readTree(harness.dir).get(path) ?? "null") as { isDefault?: unknown }).isDefault
+    expect([flagIn(prodPath), flagIn(stagingPath)]).toEqual([true, false])
+
+    await service.setDefault(workspaceId, staging.environmentId)
+
+    // Both files change: the new default gains the flag and the old one loses it.
+    expect(await harness.sync.pendingChanges(workspaceId)).toEqual([
+      { kind: "environment", change: "changed", name: "Prod", path: prodPath },
+      { kind: "environment", change: "changed", name: "Staging (old)", path: stagingPath },
+    ])
+    await harness.sync.commitLocal(workspaceId)
+    expect([flagIn(prodPath), flagIn(stagingPath)]).toEqual([false, true])
   })
 
   it("reports a renamed record once, as changed, whether or not git would detect the rename", async () => {

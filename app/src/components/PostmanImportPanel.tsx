@@ -7,45 +7,39 @@ import { Input } from "./atoms/Input";
 import { Toggle } from "./atoms/Toggle";
 import { Card } from "./molecules/Card";
 import { Notice } from "./molecules/Notice";
+import { PostmanImportTarget } from "./PostmanImportTarget";
+import { PostmanImportedCard } from "./PostmanImportedCard";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { apiweave } from "../utils/apiweaveClient";
+import {
+  errorText,
+  existingProjectTarget,
+  importBlocked,
+  importLabel,
+  loadJsonFile,
+  newProjectName,
+} from "../utils/postmanImport";
 import type { LoadedJsonFile, PostmanImportPanelProps } from "../types";
 
-const errorText = (error: unknown, fallback: string): string =>
-  error instanceof Error && error.message ? error.message : fallback;
-
-function readText(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error ?? new Error(`Cannot read ${file.name}`));
-    reader.readAsText(file);
-  });
-}
-
-/** Reads a picked JSON file, or explains why it is not one. */
-async function readJsonFile(file: File): Promise<Record<string, unknown>> {
-  const parsed: unknown = JSON.parse(await readText(file));
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`${file.name} is not a JSON object`);
-  }
-  return parsed as Record<string, unknown>;
-}
-
 /**
- * Postman Collection v2.1 → a new project. Picks the collection (and an
- * optional Postman environment), previews what the import creates without
- * writing anything, then imports. Secret values are never imported: the
- * preview lists the secrets to create instead.
+ * Postman Collection v2.1 → a new project, or the workflows and environment
+ * added to an existing one. Picks the collection (and an optional Postman
+ * environment), previews what the import creates without writing anything,
+ * then imports. Secret values are never imported: the preview lists the
+ * secrets to create instead.
  */
-export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
+export function PostmanImportPanel(props: PostmanImportPanelProps) {
+  const { projectId, onImported } = props;
   const { workspaceId } = useScopeContext();
+  const [createNewProject, setCreateNewProject] = useState(true);
+  const [targetProjectId, setTargetProjectId] = useState(projectId ?? "");
   const [collection, setCollection] = useState<LoadedJsonFile | null>(null);
   const [environment, setEnvironment] = useState<LoadedJsonFile | null>(null);
   const [perRequest, setPerRequest] = useState(false);
   const [projectName, setProjectName] = useState("");
   const [preview, setPreview] = useState<PostmanImportPreview | null>(null);
   const [result, setResult] = useState<PostmanImportResult | null>(null);
+  const [importedToExisting, setImportedToExisting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -58,14 +52,10 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
       setError(null);
       if (!file) return set(null);
       try {
-        set({ name: file.name, json: await readJsonFile(file) });
+        set(await loadJsonFile(file));
       } catch (readError: unknown) {
         set(null);
-        setError(
-          readError instanceof SyntaxError
-            ? `${file.name} is not valid JSON`
-            : errorText(readError, `Cannot read ${file.name}`),
-        );
+        setError(errorText(readError, `Cannot read ${file.name}`));
       }
     };
 
@@ -74,7 +64,7 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
     collection: collection?.json ?? {},
     ...(environment ? { environment: environment.json } : {}),
     mode: perRequest ? ("request" as const) : ("folder" as const),
-    ...(projectName.trim() ? { projectName: projectName.trim() } : {}),
+    ...newProjectName(createNewProject, projectName),
   });
 
   const run = async (action: () => Promise<void>): Promise<void> => {
@@ -99,8 +89,12 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
 
   const handleImport = () =>
     run(async () => {
-      const imported = await apiweave.projects.importPostman(request());
+      const imported = await apiweave.projects.importPostman({
+        ...request(),
+        ...existingProjectTarget(createNewProject, targetProjectId),
+      });
       setResult(imported);
+      setImportedToExisting(!createNewProject);
       onImported(imported.projectId);
     });
 
@@ -118,11 +112,13 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
         accept=".json"
         onChange={(event) => void pick(setEnvironment)(event)}
       />
-      <Input
-        label="Project name"
-        value={projectName}
-        placeholder="Defaults to the collection name"
-        onChange={(event) => setProjectName(event.target.value)}
+      <PostmanImportTarget
+        createNew={createNewProject}
+        onCreateNewChange={setCreateNewProject}
+        projectName={projectName}
+        onProjectNameChange={setProjectName}
+        targetProjectId={targetProjectId}
+        onTargetProjectIdChange={setTargetProjectId}
       />
       <Toggle
         label="One workflow per request (instead of one per folder)"
@@ -138,18 +134,7 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
       {preview && !result && <PostmanPreview preview={preview} />}
 
       {result && (
-        <Card title="Imported">
-          <p className="text-body text-text-primary">
-            Created a project with {result.workflowCount} workflow(s)
-            {result.environmentCount > 0 ? " and its environment" : ""}.
-          </p>
-          {result.missingSecrets.length > 0 && (
-            <p className="mt-2 text-body text-text-secondary">
-              Create these secrets before running it:{" "}
-              {result.missingSecrets.join(", ")}
-            </p>
-          )}
-        </Card>
+        <PostmanImportedCard result={result} toExisting={importedToExisting} />
       )}
 
       <div className="flex gap-2">
@@ -166,16 +151,19 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
           variant="primary"
           className="flex-1"
           icon={<Upload size={16} />}
-          disabled={busy || !preview || result !== null}
+          disabled={importBlocked(
+            busy || !preview || result !== null,
+            createNewProject,
+            targetProjectId,
+          )}
           onClick={() => void handleImport()}
         >
-          {busy ? "Working…" : "Import as new project"}
+          {importLabel(busy, createNewProject)}
         </Button>
       </div>
     </div>
   );
 }
-
 function PostmanPreview({ preview }: { readonly preview: PostmanImportPreview }) {
   return (
     <div className="space-y-3">

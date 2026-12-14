@@ -3,12 +3,15 @@ import { AssertionEvaluationSchema } from "./AssertionEvaluationSchema"
 import { AppliedAriaScopeSchema } from "./AriaScopeSchema"
 import { ExtractorOutcomeSchema } from "./ExtractorOutcomeSchema"
 import { RunnerNodeStatusSchema } from "./RunnerNodeStatusSchema"
+import { SentCookieSchema } from "./SentCookieSchema"
 import { TimestampSchema } from "./TimestampSchema"
 
 const EvidenceRequestSchema = z
   .object({
     method: z.string().nullable(),
     url: z.string().nullable(),
+    // Cookie names (never values) the request carried, and whether the jar or the node supplied each.
+    sentCookies: z.array(SentCookieSchema).optional(),
     preview: z.string().optional(),
     previewTruncated: z.boolean().optional(),
     totalBytes: z.number().int().nonnegative().optional(),

@@ -16,8 +16,8 @@ import type { ScopedEnvironmentListProps } from "../../types";
 /**
  * One workspace's environments as a `RowList` inside a `Card flush`.
  *
- * Only the active workspace's environments can be edited or deleted, so a
- * read-only group offers copy and move and nothing else. Every row action names
+ * Only the active workspace's environments can be edited, deleted or made the
+ * default, so a read-only group offers copy and move and nothing else. Every row action names
  * its row, so a keyboard or screen-reader user can tell four "Delete" buttons
  * apart.
  */
@@ -27,6 +27,7 @@ export function ScopedEnvironmentList({
   onCreate,
   onEdit,
   onDelete,
+  onSetDefault,
   onDuplicate,
   onMove,
   readOnly = false,
@@ -83,6 +84,15 @@ export function ScopedEnvironmentList({
                   onClick={() => onEdit(env)}
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                </IconButton>
+              )}
+              {!readOnly && !env.isDefault && onSetDefault !== undefined && (
+                <IconButton
+                  tooltip={`Set ${env.name} as default`}
+                  size="xs"
+                  onClick={() => onSetDefault(env)}
+                >
+                  <Star className="h-3.5 w-3.5" aria-hidden="true" />
                 </IconButton>
               )}
               {onDuplicate !== undefined && (

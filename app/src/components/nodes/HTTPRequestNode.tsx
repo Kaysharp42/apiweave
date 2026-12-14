@@ -69,7 +69,7 @@ const KEY_VALUE_FIELDS = [
   {
     configKey: "pathVariables",
     label: "Path variables",
-    hint: "(Use :varName in URL)",
+    hint: "(Use {name} in URL)",
     ariaLabel: "Path variables",
     placeholder: "userId={{prev.response.body.id}}",
   },

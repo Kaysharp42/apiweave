@@ -412,7 +412,7 @@ Synchronizes parallel branches back into a single flow.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| mergeStrategy | string | \`"all"\` (wait for every branch), \`"any"\` (first to finish), \`"first"\`, \`"conditional"\` |
+| mergeStrategy | string | \`"all"\` (wait for every branch), \`"first"\` (continue as soon as the first branch finishes, without waiting for the rest), \`"conditional"\` |
 
 ### 7. Condition Node (\`type: "condition"\`)
 Conditional branching based on expressions.
