@@ -11,6 +11,8 @@ export interface ScopedEnvironmentListProps {
   onEdit: (env: ScopedEnvironment) => void;
   /** Called when the user wants to delete an environment. */
   onDelete: (env: ScopedEnvironment) => void;
+  /** Called when the user wants to make an environment the workspace default. */
+  onSetDefault?: (env: ScopedEnvironment) => void;
   /** Called when the user wants to duplicate an environment. */
   onDuplicate?: (env: ScopedEnvironment) => void;
   /** Called when the user wants to move an environment to another workspace. */

@@ -285,6 +285,13 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
     })
   })
 
+  /** Choosing the workspace default is a reversible, repeatable write: idempotent, not destructive. */
+  it("publishes environments_setDefault as an idempotent, non-destructive write", () => {
+    const setDefault = MCP_TOOLS.find((spec) => toolName(spec) === "environments_setDefault")
+    expect(setDefault).toMatchObject({ intent: "write", idempotent: true })
+    expect(setDefault?.destructive ?? false).toBe(false)
+  })
+
   /**
    * The agents surface spawns processes with a caller-influenced working
    * directory. The MCP bridge is a second transport over the same router, so

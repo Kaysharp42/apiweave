@@ -517,6 +517,46 @@ describe("IPC handlers — no secret plaintext in read responses (QA: task-13-ha
     })
     expect(listed.items.every((item) => Object.keys(item.secrets).length === 0)).toBe(true)
   })
+
+  it("environments.setDefault moves the workspace default, returns the environment, and rejects a foreign or unknown one", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const other = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Other" })
+    const first = await ok<{ environmentId: string }>("environments", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "First",
+      isDefault: true,
+    })
+    const second = await ok<{ environmentId: string }>("environments", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "Second",
+    })
+
+    const result = await ok<{ environmentId: string; isDefault: boolean; secrets: Record<string, unknown> }>(
+      "environments",
+      "setDefault",
+      { workspaceId: workspace.workspaceId, environmentId: second.environmentId },
+    )
+    expect(result).toMatchObject({ environmentId: second.environmentId, isDefault: true, secrets: {} })
+
+    const listed = await ok<{ items: { environmentId: string; isDefault: boolean }[] }>("environments", "list", {
+      workspaceId: workspace.workspaceId,
+    })
+    expect(listed.items.filter((item) => item.isDefault).map((item) => item.environmentId)).toEqual([second.environmentId])
+    expect(listed.items.find((item) => item.environmentId === first.environmentId)?.isDefault).toBe(false)
+
+    const foreign = await router.dispatch({
+      domain: "environments",
+      action: "setDefault",
+      payload: { workspaceId: other.workspaceId, environmentId: first.environmentId },
+    })
+    expect(foreign).toMatchObject({ ok: false, error: { code: "not_found" } })
+    const extra = await router.dispatch({
+      domain: "environments",
+      action: "setDefault",
+      payload: { workspaceId: workspace.workspaceId, environmentId: first.environmentId, isDefault: false },
+    })
+    expect(extra.ok).toBe(false)
+  })
 })
 
 describe("workflows.diagnose — variables a calling workflow passes in", () => {
