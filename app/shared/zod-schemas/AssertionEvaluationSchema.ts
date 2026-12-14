@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { ASSERTION_VALUE_TYPES } from "../analysis/assertion_expected"
 import { AssertionOperatorSchema } from "./AssertionOperatorSchema"
 import { AssertionSourceSchema } from "./AssertionSourceSchema"
 import { JsonValueTypeSchema } from "./JsonValueTypeSchema"
@@ -12,7 +13,9 @@ export const AssertionEvaluationSchema = z
     operator: AssertionOperatorSchema,
     sourceNodeId: z.string().min(1).nullable(),
     expectedState: z.enum(["not-required", "literal", "resolved-template", "unresolved-template", "legacy"]),
-    expectedType: JsonValueTypeSchema.nullable(),
+    // The type the rule expects: for "type" the asserted name (which also allows
+    // "integer"), otherwise the expected value's own JSON type.
+    expectedType: z.enum(ASSERTION_VALUE_TYPES).nullable(),
     actualState: z.enum(["present", "missing", "source-unavailable", "ambiguous-source", "not-evaluated"]),
     actualType: JsonValueTypeSchema.nullable(),
     outcome: z.enum(["pass", "fail", "skipped"]),

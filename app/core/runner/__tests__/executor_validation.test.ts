@@ -90,6 +90,23 @@ describe("assertion operators: matches, notMatches, type", () => {
     expect(outcomes.map((o) => o.outcome)).toEqual(["pass", "pass", "pass", "fail", "pass", "pass", "pass", "pass", "fail", "fail"])
   })
 
+  it("records the asserted type name, so a failed type rule can say what it wanted", async () => {
+    const [mismatch, match] = await evaluate([
+      rule("response.body.id", "type", "integer"),
+      rule("response.body.total", "type", "integer"),
+    ])
+    // `id` is a string: the rule wanted an integer, and the evaluation says so
+    // rather than recording "string" (the type of the name it was written as).
+    expect(mismatch).toMatchObject({
+      outcome: "fail",
+      expectedState: "literal",
+      expectedType: "integer",
+      actualState: "present",
+      actualType: "string",
+    })
+    expect(match).toMatchObject({ outcome: "pass", expectedType: "integer", actualType: "number" })
+  })
+
   it("reports a bad pattern or type name as a comparison error that says why", async () => {
     const [badPattern, badType] = await evaluate([
       rule("response.body.id", "matches", "(unclosed"),

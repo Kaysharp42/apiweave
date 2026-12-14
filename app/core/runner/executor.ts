@@ -2413,7 +2413,7 @@ export class WorkflowExecutor {
       path,
       operator,
       expectedState: expected.state,
-      expectedType: jsonValueType(expected.value),
+      expectedType: expectedAssertionType(operator, expected.value),
     } as const
 
     if (expected.state === "unresolved-template") {
@@ -2611,7 +2611,7 @@ export class WorkflowExecutor {
       operator,
       sourceNodeId: null,
       expectedState: expected.state,
-      expectedType: jsonValueType(expected.value),
+      expectedType: expectedAssertionType(operator, expected.value),
       actualState: "not-evaluated",
       actualType: null,
       outcome: "skipped",
@@ -4145,6 +4145,20 @@ function valueHasType(actual: unknown, expected: unknown): boolean {
   if (actual === undefined) return false
   if (expected === "integer") return Number.isInteger(actual)
   return jsonValueType(actual) === expected
+}
+
+/**
+ * The type a rule expects. A "type" rule names the type it asserts as its
+ * expected value — a string, so `jsonValueType` would always record "string"
+ * and the failure could never say what was wanted; it is recorded as the name
+ * itself (including "integer", which no JSON value has). Every other operator
+ * expects a value, and its own JSON type is what a failure compares.
+ */
+function expectedAssertionType(operator: AssertionOperator, expected: unknown): AssertionEvaluation["expectedType"] {
+  if (operator === "type" && (ASSERTION_VALUE_TYPES as readonly unknown[]).includes(expected)) {
+    return expected as AssertionEvaluation["expectedType"]
+  }
+  return jsonValueType(expected)
 }
 
 function jsonValueType(value: unknown): JsonValueType | null {

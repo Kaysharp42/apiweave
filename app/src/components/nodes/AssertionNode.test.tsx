@@ -215,11 +215,62 @@ describe("AssertionNode", () => {
       executionResult: { assertions: [FAIL_0, SKIPPED] },
     });
     expand();
-    expect(screen.getByText("Value does not match")).toBeTruthy();
+    // The failed rule's recorded types differ, so the row says which.
+    expect(screen.getByText("Expected string, found number")).toBeTruthy();
     expect(screen.getByText("Skipped")).toBeTruthy();
     // The skipped rule is neither a pass nor a failure; only the first rule
     // failed.
     expect(screen.getAllByText("Failed")).toHaveLength(1);
+  });
+
+  it("says which type a failed rule wanted and which it found", () => {
+    renderNode({
+      config: {
+        assertions: [
+          {
+            source: "prev",
+            path: "body.price",
+            operator: "type",
+            expectedValue: "integer",
+          },
+        ],
+      },
+      executionStatus: "error",
+      executionResult: {
+        assertions: [
+          evaluation({
+            operator: "type",
+            path: "body.price",
+            expectedType: "integer",
+            actualType: "string",
+            outcome: "fail",
+            reasonCode: "comparison-failed",
+          }),
+        ],
+      },
+    });
+    expand();
+    // `body.price type integer` read "89.00": a string, not an integer.
+    expect(screen.getByText("Expected integer, found string")).toBeTruthy();
+  });
+
+  it("keeps the generic sentence when the compared types agree", () => {
+    renderNode({
+      config: { assertions: [OUTCOME_ASSERTIONS[0]!] },
+      executionStatus: "error",
+      executionResult: {
+        assertions: [
+          evaluation({
+            expectedType: "string",
+            actualType: "string",
+            outcome: "fail",
+            reasonCode: "comparison-failed",
+          }),
+        ],
+      },
+    });
+    expand();
+    expect(screen.getByText("Value does not match")).toBeTruthy();
   });
 
   it.each([
