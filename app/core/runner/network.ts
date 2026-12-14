@@ -18,6 +18,12 @@ export interface NetworkConfig {
   readonly ca?: readonly string[]
   /** Also trust the operating system's certificate store. */
   readonly useSystemCa?: boolean
+  /**
+   * Verify TLS certificates for every connection (default true). `false` accepts
+   * any server certificate, on top of each node's own verify toggle: the CLI's
+   * `--insecure`. Plaintext is never substituted for TLS.
+   */
+  readonly rejectUnauthorized?: boolean
   /** The first certificate whose `host` matches a request's URL is presented to it. */
   readonly clientCertificates?: readonly ClientCertificate[]
 }
@@ -69,13 +75,14 @@ export class NetworkDispatchers {
 
   /** The dispatcher for a request to `url`, or undefined for undici's global agent. */
   public dispatcherFor(url: string, rejectUnauthorized: boolean): Dispatcher | undefined {
+    const verify = this.verify(rejectUnauthorized)
     const certificates = this.config.clientCertificates ?? []
     const index = certificates.findIndex((certificate) => hostMatches(certificate.host, url))
-    if (index < 0 && rejectUnauthorized && !this.config.proxy && !this.ca) return undefined
-    const key = `${index}:${rejectUnauthorized}`
+    if (index < 0 && verify && !this.config.proxy && !this.ca) return undefined
+    const key = `${index}:${verify}`
     let agent = this.agents.get(key)
     if (!agent) {
-      agent = this.createAgent(certificates[index], rejectUnauthorized)
+      agent = this.createAgent(certificates[index], verify)
       this.agents.set(key, agent)
     }
     return agent
@@ -104,7 +111,12 @@ export class NetworkDispatchers {
    */
   public tlsOptionsFor(url: string, rejectUnauthorized: boolean): TlsClientOptions {
     const certificate = (this.config.clientCertificates ?? []).find((candidate) => hostMatches(candidate.host, url))
-    return this.tlsOptions(certificate, rejectUnauthorized)
+    return this.tlsOptions(certificate, this.verify(rejectUnauthorized))
+  }
+
+  /** A connection verifies certificates only if both the node and the network config ask it to. */
+  private verify(rejectUnauthorized: boolean): boolean {
+    return rejectUnauthorized && this.config.rejectUnauthorized !== false
   }
 
   private tlsOptions(certificate: ClientCertificate | undefined, rejectUnauthorized: boolean): TlsClientOptions {

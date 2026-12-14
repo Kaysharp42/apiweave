@@ -155,6 +155,28 @@ describe("proxy", () => {
   })
 })
 
+describe("network-wide TLS verification", () => {
+  it("accepts an untrusted certificate when the network config turns verification off", async () => {
+    expect(await get({ rejectUnauthorized: false }, `${tlsServer.url}/`)).toEqual({ status: "ok", client: null })
+  })
+
+  it("turns verification off for every dispatcher, whatever the caller passed", async () => {
+    const dispatchers = new NetworkDispatchers({ rejectUnauthorized: false })
+    // One insecure pool for every host: a caller asking to verify cannot get a verifying one.
+    const insecure = dispatchers.dispatcherFor("https://a.example.com/", true)
+    expect(insecure).toBeDefined()
+    expect(dispatchers.dispatcherFor("https://b.example.com/", true)).toBe(insecure)
+    await dispatchers.close()
+  })
+
+  it("carries the setting into the TLS options gRPC builds its secure context from", async () => {
+    const dispatchers = new NetworkDispatchers({ rejectUnauthorized: false })
+    expect(dispatchers.tlsOptionsFor("https://h.example.com/", true).rejectUnauthorized).toBe(false)
+    expect(new NetworkDispatchers({}).tlsOptionsFor("https://h.example.com/", true).rejectUnauthorized).toBe(true)
+    await dispatchers.close()
+  })
+})
+
 describe("SafeHttp.configure", () => {
   it("switches config for the next request", async () => {
     const http = new SafeHttp({ network: { proxy: proxy.url, ca: ca() } })

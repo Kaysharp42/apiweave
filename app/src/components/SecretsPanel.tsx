@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
-import { Lock, Trash2, KeyRound } from "lucide-react";
+import { Lock, Trash2, KeyRound, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Modal } from "./molecules/Modal";
 import { Button } from "./atoms/Button";
@@ -9,6 +9,7 @@ import { EmptyState } from "./molecules/EmptyState";
 import { ListRow } from "./molecules/ListRow";
 import { Notice } from "./molecules/Notice";
 import { RowList } from "./molecules/RowList";
+import { AddSecretModal } from "./AddSecretModal";
 import SecretValueEditor from "./SecretValueEditor";
 import { deleteScopedSecret, listScopedSecrets } from "../hooks/useSecretValues";
 import type { SecretsPanelProps, SecretScopeType } from "../types";
@@ -19,10 +20,12 @@ export default function SecretsPanel({
   onClose,
 }: SecretsPanelProps) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [unsetting, setUnsetting] = useState<string | null>(null);
   const [secretKeys, setSecretKeys] = useState<string[]>([]);
 
   const environmentId = environment?.environmentId ?? "";
+  const environmentName = environment?.name ?? "";
   const scopeType: SecretScopeType = "environment";
   const scopeId = environmentId;
   const workspaceId = environment?.scopeType === "workspace" ? environment.scopeId : undefined;
@@ -62,12 +65,23 @@ export default function SecretsPanel({
 
   const hasKeys = secretKeys.length > 0;
 
+  const addSecretButton = (
+    <Button
+      variant="primary"
+      size="sm"
+      icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+      onClick={() => setAdding(true)}
+    >
+      Add secret
+    </Button>
+  );
+
   return (
     <>
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title={`Secrets: ${environment?.name ?? ""}`}
+        title={`Secrets: ${environmentName}`}
         size="md"
         footer={() => (
           <Button onClick={onClose} variant="ghost" fullWidth>
@@ -91,10 +105,16 @@ export default function SecretsPanel({
                 />
               }
               title="No secrets in this environment"
-              description="Import variables from a .env, JSON or Postman file to add some."
+              description="Add a secret here, or import variables from a .env, JSON or Postman file."
+              action={addSecretButton}
             />
           ) : (
-            <Card flush headingLevel={3}>
+            <Card
+              flush
+              headingLevel={3}
+              title="Secrets"
+              headerActions={addSecretButton}
+            >
               <RowList ariaLabel="Secrets in this environment">
                 {secretKeys.map((key) => (
                   <ListRow
@@ -143,6 +163,16 @@ export default function SecretsPanel({
           </Notice>
         </div>
       </Modal>
+
+      <AddSecretModal
+        isOpen={adding}
+        onClose={() => setAdding(false)}
+        environmentId={environmentId}
+        environmentName={environmentName}
+        workspaceId={workspaceId}
+        existingNames={secretKeys}
+        onCreated={refreshKeys}
+      />
 
       {editingKey && (
         <SecretValueEditor

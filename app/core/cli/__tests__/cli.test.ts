@@ -400,6 +400,40 @@ describe("apiweave run", () => {
     expect(received).toEqual([`Bearer ${TOKEN}`])
   })
 
+  it("exits 2 for a value a called workflow reads, before anything is sent", async () => {
+    type WorkflowJson = { workflowId: string; nodes: { nodeId: string; config?: { url?: string } }[]; [field: string]: unknown }
+    const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as { workflows: WorkflowJson[] }
+    project.workflows.find((workflow) => workflow.workflowId === "wf_health")!.nodes.find((node) => node.nodeId === "get-health")!.config!.url =
+      "{{env.CALLED_BASE}}/health.json"
+    project.workflows.push({
+      workflowId: "wf_caller",
+      name: "Caller",
+      description: "",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "call", type: "workflow", label: "Call health", position: { x: 240, y: 0 }, config: { targetWorkflowId: "wf_health" } },
+        { nodeId: "end", type: "end", position: { x: 480, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "call" },
+        { edgeId: "e2", source: "call", target: "end" },
+      ],
+      variables: {},
+      tags: [],
+      selectedEnvironmentId: "env_ci",
+    })
+    fs.writeFileSync(path.join(dir, "calls-env.aweproject"), JSON.stringify(project))
+
+    const result = await run(
+      ["run", "calls-env.aweproject", "--workflow", "Caller", "--var", `baseUrl=${baseUrl}`],
+      { APIWEAVE_SECRET_API_TOKEN: TOKEN },
+    )
+
+    expect(result.code).toBe(EXIT_USAGE)
+    expect(result.stderr).toContain("environment variables {{env.CALLED_BASE}} are not set")
+    expect(received).toEqual([])
+  })
+
   it("runs http-request scripts: a secret they read is required and masked, and their tests and output reach the reports", async () => {
     const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as { workflows: { nodes: { nodeId: string; config?: object }[] }[] }
     const workflow = project.workflows[0]!
@@ -484,7 +518,8 @@ describe("apiweave run", () => {
     const result = await run(["run", FIXTURE, "--env", "CI", "--var", `baseUrl=${baseUrl}`])
 
     expect(result.code).toBe(EXIT_USAGE)
-    expect(result.stderr).toContain("missing secret API_TOKEN")
+    expect(result.stderr).toContain("Nothing was sent")
+    expect(result.stderr).toContain("secrets {{secrets.API_TOKEN}} have no value")
     expect(result.stderr).toContain("APIWEAVE_SECRET_API_TOKEN")
     expect(received).toEqual([])
   })
@@ -495,7 +530,48 @@ describe("apiweave run", () => {
     const result = await run(["run", spaced, "--env", "CI", "--var", `baseUrl=${baseUrl}`])
 
     expect(result.code).toBe(EXIT_USAGE)
-    expect(result.stderr).toContain("missing secret API_TOKEN")
+    expect(result.stderr).toContain("secrets {{secrets.API_TOKEN}} have no value")
+    expect(received).toEqual([])
+  })
+
+  it("stops with exit 2 naming an environment variable that is not set, before sending anything", async () => {
+    const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as {
+      workflows: { nodes: { nodeId: string; config?: { url?: string } }[] }[]
+    }
+    project.workflows[0]!.nodes.find((node) => node.nodeId === "get-health")!.config!.url = "{{env.API_BASE}}/health.json"
+    fs.writeFileSync(path.join(dir, "unset-env.aweproject"), JSON.stringify(project))
+
+    const result = await run(["run", "unset-env.aweproject", "--env", "CI"], { APIWEAVE_SECRET_API_TOKEN: TOKEN })
+
+    expect(result.code).toBe(EXIT_USAGE)
+    expect(result.stderr).toContain("Nothing was sent")
+    expect(result.stderr).toContain("environment variables {{env.API_BASE}} are not set")
+    expect(result.stderr).toContain("environment 'CI'")
+    expect(result.stderr).toContain("--var NAME=value or --env-file")
+    expect(result.stderr).not.toContain("{{secrets.API_TOKEN}}")
+    expect(received).toEqual([])
+  })
+
+  it("stops with exit 2 when a run needs an environment and has none", async () => {
+    const workflow = {
+      workflowId: "wf_env",
+      name: "Needs an environment",
+      description: "",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "get", type: "http-request", position: { x: 240, y: 0 }, config: { method: "GET", url: "{{env.BASE_URL}}/health.json" } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "get" }],
+      variables: {},
+      tags: [],
+      selectedEnvironmentId: null,
+    }
+    fs.writeFileSync(path.join(dir, "no-environment.json"), JSON.stringify({ workflow }))
+
+    const result = await run(["run", "no-environment.json"])
+
+    expect(result.code).toBe(EXIT_USAGE)
+    expect(result.stderr).toContain("environment variables {{env.BASE_URL}} need an environment, and this run has none")
     expect(received).toEqual([])
   })
 
@@ -772,7 +848,7 @@ describe("apiweave run — workspace repository", () => {
   it("exits 2 naming the missing secret before sending anything, but only for what would run", async () => {
     const result = await run(["run", REPOSITORY, ...withUrl()])
     expect(result.code).toBe(EXIT_USAGE)
-    expect(result.stderr).toContain("missing secret API_TOKEN")
+    expect(result.stderr).toContain("secrets {{secrets.API_TOKEN}} have no value")
     expect(result.stderr).toContain("APIWEAVE_SECRET_API_TOKEN")
     expect(received).toEqual([])
   })

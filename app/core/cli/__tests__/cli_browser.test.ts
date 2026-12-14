@@ -4,10 +4,11 @@ import https from "node:https"
 import os from "node:os"
 import path from "node:path"
 import type { AddressInfo } from "node:net"
+import type { TLSSocket } from "node:tls"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, runCli } from "../cli"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../runner/__tests__/browser_test_channel"
-import { fixture, startConnectProxy } from "../../runner/__tests__/network_test_servers"
+import { fixture, fixturePath, startConnectProxy } from "../../runner/__tests__/network_test_servers"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 
 const PASSWORD = "cli-pass-4821"
@@ -158,6 +159,61 @@ describe("apiweave run with browser steps", () => {
       expect(proxy.tunnels).toContain(new URL(secureUrl).host)
     } finally {
       await proxy.close()
+    }
+  })
+
+  it("presents --client-cert to a server that requires one", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
+    if (channel === undefined) context.skip()
+    // The server's certificate is signed by the test CA, which no browser
+    // trusts: --insecure stands in for the CA trust the browser cannot be
+    // given (see core/runner/browser/network.ts), so the client certificate is
+    // the only thing that differs between the two runs.
+    const mtls = https.createServer(
+      { cert: fixture("server.pem"), key: fixture("server.key"), ca: fixture("ca.pem"), requestCert: true, rejectUnauthorized: true },
+      (request, response) => {
+        const peer = (request.socket as TLSSocket).getPeerCertificate()
+        const client = peer && "subject" in peer && peer.subject ? peer.subject.CN : "anonymous"
+        response.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>mTLS</title><h1>${client}</h1>`)
+      },
+    )
+    const port = await listen(mtls)
+    const url = `https://127.0.0.1:${port}/`
+    const nodes = [
+      { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+      { nodeId: "b1", type: "browser", label: "open the page", position: { x: 0, y: 0 }, config: { action: "navigate", url: "{{env.MTLS_URL}}" } },
+      {
+        nodeId: "b2",
+        type: "browser",
+        label: "the client certificate is accepted",
+        position: { x: 0, y: 0 },
+        config: { action: "expect-text", locator: { kind: "role", role: "heading" }, text: "apiweave-client", match: "equals" },
+      },
+      { nodeId: "end", type: "end", position: { x: 0, y: 0 } },
+    ]
+    const workflow = {
+      workflowId: "wf_mtls",
+      name: "mTLS",
+      description: "",
+      nodes,
+      edges: nodes.slice(1).map((next, index) => ({ edgeId: `e${index}`, source: nodes[index]!.nodeId, target: next.nodeId })),
+      variables: {},
+      tags: [],
+      selectedEnvironmentId: null,
+    }
+    fs.writeFileSync(path.join(dir, "mtls.json"), JSON.stringify({ workflow }))
+    const argv = ["run", "mtls.json", "--browser", channel!, "--insecure", "--var", `MTLS_URL=${url}`]
+    try {
+      const withCertificate = await run([...argv, "--client-cert", `127.0.0.1:${port}=${fixturePath("client.pem")},${fixturePath("client.key")}`])
+      expect(withCertificate.stderr).toBe("")
+      expect(withCertificate.stdout).toContain("✔ the client certificate is accepted")
+      expect(withCertificate.code).toBe(EXIT_PASSED)
+
+      const withoutCertificate = await run(argv)
+      expect(withoutCertificate.code).toBe(EXIT_FAILED)
+      expect(withoutCertificate.stdout).toMatch(/✖ open the page/)
+    } finally {
+      mtls.closeAllConnections()
+      await new Promise<void>((resolve) => mtls.close(() => resolve()))
     }
   })
 })

@@ -85,7 +85,7 @@ vi.mock("../../../hooks/useAgentWriteRefresh", () => ({
 vi.mock("../../../utils/apiweaveClient", () => ({
   apiweave: {
     workspaces: { list: vi.fn() },
-    environments: { list: vi.fn(), delete: vi.fn() },
+    environments: { list: vi.fn(), delete: vi.fn(), setDefault: vi.fn() },
     workflows: { list: vi.fn() },
   },
 }));
@@ -97,7 +97,6 @@ const staging: ScopedEnvironment = {
   scopeType: "workspace",
   scopeId: "ws-1",
   isDefault: false,
-  allowedWorkspaceIds: [],
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
 };
@@ -199,5 +198,108 @@ describe("WorkspaceEnvironmentsPage — deleting an environment", () => {
 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(apiweave.environments.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorkspaceEnvironmentsPage — setting the default environment", () => {
+  const production: ScopedEnvironment = {
+    ...staging,
+    environmentId: "env-prod",
+    name: "Production",
+    isDefault: true,
+  };
+
+  beforeEach(() => {
+    vi.mocked(apiweave.workspaces.list).mockResolvedValue([
+      {
+        workspaceId: "ws-1",
+        slug: "personal",
+        name: "Personal",
+        description: null,
+        isPersonal: true,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    ]);
+    vi.mocked(apiweave.environments.list).mockResolvedValue({
+      items: [production, staging],
+      total: 2,
+    });
+    vi.mocked(apiweave.environments.setDefault).mockReset();
+    useEnvironmentStore.setState({
+      environments: [production, staging],
+      loadedWorkspaceId: "ws-1",
+      isLoading: false,
+      fetchEnvironments: async () => undefined,
+    });
+  });
+
+  it("offers Set as default on every environment except the current default", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByRole("button", { name: "Set Staging as default" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Set Production as default" }),
+    ).toBeNull();
+  });
+
+  it("makes the chosen environment the default in the active workspace and reloads the list", async () => {
+    // The server's state moves with the call, so the reload reads the new flag.
+    let moved = false;
+    vi.mocked(apiweave.environments.setDefault).mockImplementation(() => {
+      moved = true;
+      return Promise.resolve({ ...staging, isDefault: true } as never);
+    });
+    vi.mocked(apiweave.environments.list).mockImplementation(() =>
+      Promise.resolve({
+        items: [
+          { ...production, isDefault: !moved },
+          { ...staging, isDefault: moved },
+        ],
+        total: 2,
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Set Staging as default" }),
+    );
+
+    await waitFor(() =>
+      expect(apiweave.environments.setDefault).toHaveBeenCalledWith(
+        "ws-1",
+        "env-staging",
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Set Production as default" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Set Staging as default" }),
+    ).toBeNull();
+  });
+
+  it("shows the server's refusal instead of moving the badge", async () => {
+    vi.mocked(apiweave.environments.setDefault).mockRejectedValue(
+      new Error("environment env-staging not found"),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(
+      await screen.findByRole("button", { name: "Set Staging as default" }),
+    );
+
+    expect(
+      await screen.findByText("environment env-staging not found"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Set Production as default" }),
+    ).toBeNull();
   });
 });

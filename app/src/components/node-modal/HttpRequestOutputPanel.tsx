@@ -19,6 +19,7 @@ import { buildCurlCommand, buildFetchCommand } from "./copyAsCurl";
 import { ScriptOutcomes } from "./ScriptOutcomes";
 import type { HttpAttempt } from "@shared/types/HttpAttempt";
 import type { ScriptOutcome } from "@shared/types/ScriptOutcome";
+import type { SentCookie } from "@shared/types/SentCookie";
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo";
 import type { HttpRequestOutputPanelProps } from "../../types";
@@ -74,6 +75,10 @@ export function HttpRequestOutputPanel({
   // Set only on a node with Retry: every request it sent; the response shown is the last one's.
   const attempts = Array.isArray(outputRecord?.attempts)
     ? (outputRecord!.attempts as readonly HttpAttempt[])
+    : undefined;
+  // Cookie names and sources the request carried; absent on a run that did not record them.
+  const sentCookies = Array.isArray(outputRecord?.sentCookies)
+    ? (outputRecord!.sentCookies as readonly SentCookie[])
     : undefined;
 
   // Set only on a node with scripts: what each one did on this run.
@@ -232,6 +237,7 @@ export function HttpRequestOutputPanel({
             filterQuery={filterQuery}
             {...(metadata ? { metadata } : {})}
             {...(rawBody !== undefined ? { rawBody } : {})}
+            {...(sentCookies ? { sentCookies } : {})}
             {...(extractors ? { extractors } : {})}
             {...(onAddExtractor ? { onAddExtractor } : {})}
             {...(onRemoveExtractor ? { onRemoveExtractor } : {})}

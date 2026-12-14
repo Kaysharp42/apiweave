@@ -11,6 +11,21 @@ export interface BrowserLaunchSettings {
   readonly proxy?: BrowserProxy
   /** Accept any TLS certificate, as `apiweave run --insecure` does for requests. */
   readonly ignoreHttpsErrors?: boolean
+  /** The client certificates a page presents, per exact origin (`browserClientCertificates`). */
+  readonly clientCertificates?: readonly BrowserClientCertificate[]
+}
+
+/**
+ * One client certificate as Playwright takes it: the origin it is presented
+ * to and the certificate on its own (PEM) or in a PFX/PKCS#12 file. Values
+ * rather than paths, so nothing has to sit on disk for a run.
+ */
+export interface BrowserClientCertificate {
+  readonly origin: string
+  readonly cert?: Buffer
+  readonly key?: Buffer
+  readonly pfx?: Buffer
+  readonly passphrase?: string
 }
 
 /** Playwright's proxy option: the server without credentials, and the hosts that bypass it. */
@@ -132,9 +147,15 @@ export class BrowserSession {
 /** Every page a run or a recording opens has this size, so a recording sees the layout its run will. */
 export const PAGE_VIEWPORT = { width: 1280, height: 720 } as const
 
-/** A run's or a recording's one context: the shared viewport, and certificate errors accepted when asked. */
+/** A run's or a recording's one context: the shared viewport, certificate errors accepted when asked, and the client certificates. */
 export function contextOptions(settings: BrowserLaunchSettings): BrowserContextOptions {
-  return { viewport: PAGE_VIEWPORT, ...(settings.ignoreHttpsErrors === true ? { ignoreHTTPSErrors: true } : {}) }
+  return {
+    viewport: PAGE_VIEWPORT,
+    ...(settings.ignoreHttpsErrors === true ? { ignoreHTTPSErrors: true } : {}),
+    ...(settings.clientCertificates === undefined
+      ? {}
+      : { clientCertificates: settings.clientCertificates.map((certificate) => ({ ...certificate })) }),
+  }
 }
 
 /**

@@ -159,6 +159,17 @@ describe("WorkflowExecutor — gRPC node", () => {
     }
   })
 
+  it("accepts an untrusted server certificate with the network config's verification off, without downgrading to plaintext", async () => {
+    server = await startGrpcServer({ tls: { requireClientCert: false } })
+    const refused = await executor().executeWorkflow(workflow({ target: server.target, tls: true, message: '{"order_id": "o1"}' }))
+    expect(resultOf(refused).error).toMatch(/certificate/i)
+
+    const insecure = new SafeHttp({ network: { rejectUnauthorized: false } })
+    const output = await executor({ http: insecure }).executeWorkflow(workflow({ target: server.target, tls: true, message: '{"order_id": "o1"}' }))
+    expect(output.status).toBe("passed")
+    expect(resultOf(output).response.body.order_id).toBe("o1")
+  })
+
   it("fails with a readable error for bad config", async () => {
     server = await startGrpcServer()
     const error = async (config: Record<string, unknown>): Promise<string> => resultOf(await executor().executeWorkflow(workflow(config))).error

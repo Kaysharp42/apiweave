@@ -11,6 +11,7 @@ interface WorkspaceEnvironmentGroupsProps {
   readonly onCreate: () => void;
   readonly onEdit: (env: ScopedEnvironment) => void;
   readonly onDelete: (env: ScopedEnvironment) => void;
+  readonly onSetDefault: (env: ScopedEnvironment) => void;
   readonly onDuplicate: (env: ScopedEnvironment, workspaceId: string) => void;
   readonly onMove: (env: ScopedEnvironment, workspaceId: string) => void;
 }
@@ -24,7 +25,8 @@ interface WorkspaceEnvironmentGroupsProps {
  * workspace is the whole point, so a name can appear twice without it being a
  * duplicate, and so it is obvious which "Staging" is about to run.
  *
- * Only the active workspace's environments can be edited or deleted here.
+ * Only the active workspace's environments can be edited, deleted or made the
+ * default here.
  * Everything else is listed so the user can see where it lives and copy or move
  * it, which are the two operations that legitimately cross the border.
  */
@@ -36,6 +38,7 @@ export function WorkspaceEnvironmentGroups({
   onCreate,
   onEdit,
   onDelete,
+  onSetDefault,
   onDuplicate,
   onMove,
 }: WorkspaceEnvironmentGroupsProps) {
@@ -59,6 +62,7 @@ export function WorkspaceEnvironmentGroups({
               {...(isActive ? { onCreate } : {})}
               onEdit={onEdit}
               onDelete={onDelete}
+              onSetDefault={onSetDefault}
               onDuplicate={(env) => onDuplicate(env, group.workspaceId)}
               onMove={(env) => onMove(env, group.workspaceId)}
               selectedId={selectedId}

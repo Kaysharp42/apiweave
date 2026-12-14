@@ -559,6 +559,11 @@ export const apiweave = {
       }),
     delete: (workspaceId: string, environmentId: string) =>
       invoke<null>("environments", "delete", { workspaceId, environmentId }),
+    setDefault: (workspaceId: string, environmentId: string) =>
+      invoke<Environment>("environments", "setDefault", {
+        workspaceId,
+        environmentId,
+      }),
     duplicate: (
       workspaceId: string,
       environmentId: string,
@@ -906,6 +911,7 @@ export const apiweave = {
       readonly environment?: Record<string, unknown>;
       readonly mode?: "folder" | "request";
       readonly projectName?: string;
+      readonly targetProjectId?: string;
     }) => invoke<PostmanImportResult>("projects", "importPostman", input),
   },
 } as const;

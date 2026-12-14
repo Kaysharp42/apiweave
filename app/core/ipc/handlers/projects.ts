@@ -300,7 +300,7 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
   })
 
   // A Postman Collection v2.1 (and optionally a Postman environment) into a new
-  // project. The converter builds an ordinary project bundle, so validation,
+  // or an existing project. The converter builds an ordinary project bundle, so validation,
   // the single transaction and the missing-secret check are the bundle import's.
   const postmanInput = z.object({
     workspaceId: ws,
@@ -324,12 +324,17 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
     },
   })
 
+  // With `targetProjectId` the converted workflows and environment join that
+  // project instead of a new one, by the `.aweproject` existing-project rule.
   router.register("projects", "importPostman", {
-    input: postmanInput,
+    input: postmanInput.extend({ targetProjectId: z.string().min(1).optional() }).strict(),
     output: PostmanImportResultSchema,
     handle: async (i) => {
       const { bundle, preview } = convertPostman(i)
-      const result = await projects.importProject(i.workspaceId, bundle, i.projectName?.trim() ? { projectName: i.projectName } : {})
+      const result = await projects.importProject(i.workspaceId, bundle, {
+        ...(i.targetProjectId !== undefined ? { targetProjectId: i.targetProjectId } : {}),
+        ...(i.projectName?.trim() ? { projectName: i.projectName } : {}),
+      })
       return {
         projectId: result.projectId,
         workflowCount: result.workflowCount,

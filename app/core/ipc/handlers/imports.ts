@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { WorkflowSchema, KeyValuePairSchema, JsonValueSchema, OpenApiNodeMetaSchema } from "@shared/zod-schemas"
+import { WorkflowSchema, KeyValuePairSchema, JsonValueSchema, OpenApiNodeMetaSchema, SwaggerRefreshStatsSchema } from "@shared/zod-schemas"
 import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
 import { AppError, ValidationError } from "../errors"
@@ -105,7 +105,7 @@ const ImportedEdgeSchema: z.ZodType<ImportedEdge> = z.object({
  * never a saved workflow. The renderer previews it in the import dialog; an
  * agent passes `nodes`/`edges` on to `workflows.create` / `workflows.patch`.
  */
-const ParsedWorkflowSchema: z.ZodType<ParsedWorkflow> = z.object({
+const ParsedWorkflowFields = {
   name: z.string(),
   description: z.string(),
   nodes: z.array(ImportedNodeSchema),
@@ -113,6 +113,19 @@ const ParsedWorkflowSchema: z.ZodType<ParsedWorkflow> = z.object({
   // The parsers seed no variables; a never-valued record accepts only `{}`.
   variables: z.record(z.string(), z.never()),
   tags: z.array(z.string()),
+} as const
+
+const ParsedWorkflowSchema: z.ZodType<ParsedWorkflow> = z.object(ParsedWorkflowFields).strict()
+
+/**
+ * `workflows.importOpenapiUrl` without `dryRun`: the merged workflow plus what
+ * the refresh did to each definition it discovered. A Swagger UI page can
+ * advertise several definitions, so this is how the renderer tells a complete
+ * refresh from a partial one.
+ */
+const OpenApiUrlResultSchema = z.object({
+  ...ParsedWorkflowFields,
+  stats: SwaggerRefreshStatsSchema,
 }).strict()
 
 /**
@@ -250,7 +263,7 @@ export function registerImportHandlers(router: IpcRouter, deps: HandlerDeps): vo
       schemaAssertions: z.boolean().optional(),
       dryRun: z.boolean().optional(),
     }).strict(),
-    output: z.unknown(),
+    output: z.union([OpenApiUrlResultSchema, OpenApiPreviewDataSchema]),
     handle: async (i) => {
       await deps.workspaces.get(i.workspaceId)
       const opts = { url: i.url, ...buildOpenApiOpts(i) }

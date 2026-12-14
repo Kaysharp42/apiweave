@@ -29,8 +29,9 @@ export function TitleBar() {
           screens wear the same chrome as the app instead of a differently
           styled bar. Those screens have no app controls to put between the
           two, which is the only difference. */}
+      {/* 28px, below the master's 32px floor: the small mark. */}
       <img
-        src="/apiweave.png"
+        src="/apiweave-small.svg"
         alt=""
         className="h-7 w-7 rounded-(--aw-radius-sm) object-cover pointer-events-none"
       />

@@ -7,20 +7,23 @@ import {
   type MutableRefObject,
   type RefObject,
 } from "react";
-import type { Edge, Node, Viewport } from "@xyflow/react";
+import type { Edge, Node, Rect, Viewport } from "@xyflow/react";
 import {
   CanvasToolbarBand,
   canvasActionsBottom,
 } from "../constants/CanvasChrome";
 import { NODE_FALLBACK_HEIGHT, NODE_FALLBACK_WIDTH } from "../utils/autoLayout";
+import { nodeBounds } from "../utils/nodeBounds";
 import { isTerminalStatus } from "../utils/runChoreography";
 import {
   adoptCamera,
   attentionFocus,
   attentionRadius,
+  closingMotion,
   isAtRest,
   lookingAt,
   planCrossing,
+  restingFraming,
   snapTransform,
   stepCamera,
   transformOf,
@@ -36,8 +39,11 @@ import {
   noteNode,
 } from "../utils/runFronts";
 import type { AttentionPoint } from "../types/AttentionPoint";
+import type { CameraFocus } from "../types/CameraFocus";
+import type { CameraFraming } from "../types/CameraFraming";
 import type { CameraMotion } from "../types/CameraMotion";
 import type { CameraViewport } from "../types/CameraViewport";
+import type { ClosingMove } from "../types/ClosingMove";
 import type { RunCameraHandle } from "../types/RunCameraHandle";
 import type { RunFrontsState } from "../types/RunFrontsState";
 import type { SeenRunNode } from "../types/SeenRunNode";
@@ -172,6 +178,7 @@ function attentionPointFor(
 
   const { width, height } = nodeSize(node);
   return {
+    nodeId: node.id,
     x: position.x,
     y: position.y,
     width,
@@ -181,14 +188,157 @@ function attentionPointFor(
   };
 }
 
+/** How close together two results have to land to be one closing moment. The
+ * choreography paces distinct beats at least a dwell apart (180 ms), so results
+ * inside this window arrived in the same release — a join and an End, say, or two
+ * branch ends. */
+const SETTLE_MOMENT_MS = 100;
+
+/** A point in the camera's terms: centre and size. */
+function focusOfPoint(point: AttentionPoint): CameraFocus {
+  return {
+    x: point.x + point.width / 2,
+    y: point.y + point.height / 2,
+    width: point.width,
+    height: point.height,
+  };
+}
+
+/** The sinks that finished in the run's last moment, on this canvas. */
+function lastSinks(
+  fronts: RunFrontsState,
+  nodes: readonly Node[],
+  at: number,
+): { focus: CameraFocus; isEnd: boolean }[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const sinks: { focus: CameraFocus; isEnd: boolean }[] = [];
+
+  for (const [nodeId, record] of fronts.nodes) {
+    if (record.running || at - record.since > SETTLE_MOMENT_MS) continue;
+    if ((fronts.successors.get(nodeId)?.length ?? 0) > 0) continue;
+
+    const node = byId.get(nodeId);
+    const point = attentionPointFor(node, record);
+    if (!point) continue;
+
+    sinks.push({ focus: focusOfPoint(point), isEnd: node?.type === "end" });
+  }
+
+  return sinks;
+}
+
+/**
+ * What a right-aligned closing shot is anchored on.
+ *
+ * The newest result is not enough. Two branch ends can finish in the same frame,
+ * and anchoring on whichever reported last pushed the other off the right of the
+ * frame — on a real run, anchoring a branch end left the workflow's End 179 px
+ * outside it. So the anchor is the right-most sink of that moment, which keeps
+ * everything that landed together on screen.
+ *
+ * When they cannot all fit, the workflow's End matters more than a branch end:
+ * the shot is the end of the story, not the end of a side quest.
+ */
+function closingAnchor(
+  sinks: readonly { focus: CameraFocus; isEnd: boolean }[],
+  fallback: CameraFocus,
+  box: CameraViewport,
+  zoom: number,
+): CameraFocus {
+  const first = sinks[0];
+  if (!first) return fallback;
+
+  let rightMost = first;
+  let left = Infinity;
+  let right = -Infinity;
+
+  for (const sink of sinks) {
+    const sinkLeft = sink.focus.x - sink.focus.width / 2;
+    const sinkRight = sink.focus.x + sink.focus.width / 2;
+    if (sinkRight > rightMost.focus.x + rightMost.focus.width / 2) {
+      rightMost = sink;
+    }
+    left = Math.min(left, sinkLeft);
+    right = Math.max(right, sinkRight);
+  }
+
+  const allFit = (right - left) * Math.max(zoom, 1e-6) <= box.width;
+  if (!allFit) {
+    const end = sinks.find((sink) => sink.isEnd);
+    if (end) return end.focus;
+  }
+
+  return rightMost.focus;
+}
+
+/**
+ * The composition a run ends on, or null while there is still something to watch.
+ *
+ * `shown` is the aim's live edge, which is the whole answer to "is anything
+ * running": every working node is in it, so a single point that is not running
+ * means the run has stopped on that result. `fronts` says whether the graph has
+ * steps after that result — the difference between a run that ended (right-align
+ * the last node) and one that stopped mid-graph (centre it, with what did not run
+ * still in view). Everything else belongs to `restingFraming`.
+ */
+function closingShot(
+  shown: readonly AttentionPoint[],
+  focus: CameraFocus | null,
+  fronts: RunFrontsState,
+  nodes: readonly Node[],
+  bounds: Rect,
+  box: CameraViewport,
+  zoom: number,
+  ending: boolean,
+): CameraFraming | null {
+  const only = shown[0];
+  if (!ending || !focus || !only || only.running || shown.length > 1) {
+    return null;
+  }
+
+  const continues = (fronts.successors.get(only.nodeId)?.length ?? 0) > 0;
+  const anchor = continues
+    ? focus
+    : closingAnchor(lastSinks(fronts, nodes, only.since), focus, box, zoom);
+
+  return restingFraming(anchor, continues, bounds, box, zoom);
+}
+
+/**
+ * The live edge of a front: every node still working, and the one result behind
+ * them, in the order the aim wants them.
+ *
+ * `ordered` arrives newest-first with live work ahead of finished work, so the
+ * edge is a prefix of it. One result, not the attention window's worth: a run
+ * that finishes inside that window — a fast run — would otherwise offer its whole
+ * row, and an aim that wide buys a zoom that reads nothing. One step of history
+ * is all it takes to cross the instant a node finishes smoothly.
+ *
+ * With nothing working there is no edge to put a result behind, and the newest
+ * result is where the run stopped: the aim rests on it rather than holding the
+ * two of them level.
+ */
+function liveEdge(
+  ordered: readonly { nodeId: string; record: SeenRunNode }[],
+): readonly { nodeId: string; record: SeenRunNode }[] {
+  const firstFinished = ordered.findIndex(({ record }) => !record.running);
+  if (firstFinished < 0) return ordered;
+
+  // `firstFinished` is how many running nodes lead the list, so it is also the
+  // index of the newest result: one slot past it, not two.
+  return ordered.slice(0, firstFinished + 1);
+}
+
 /**
  * What the camera is attending to on the subject branch, newest first.
  *
  * Only the subject's nodes. That restriction is the fix for the defect this
  * replaced: with every branch in here, any weighting scheme re-picked a winner
  * whenever a different branch reported, and the aim jumped between them at the
- * event rate. Live work outranks finished work, and within each the most recent
- * news comes first, so `points[0]` is where the branch is now.
+ * event rate.
+ *
+ * Within the branch it is the live edge — see `liveEdge` — so `points[0]` is
+ * where the branch is now and the only history is the result it has just left.
  */
 function attentionPoints(
   fronts: RunFrontsState,
@@ -202,7 +352,9 @@ function attentionPoints(
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const points: AttentionPoint[] = [];
 
-  for (const { nodeId, record } of orderedSeen(fronts, front.nodeIds)) {
+  for (const { nodeId, record } of liveEdge(
+    orderedSeen(fronts, front.nodeIds),
+  )) {
     if (points.length >= ATTENTION_POINTS_MAX) break;
 
     // Long finished and far outweighed by anything live: keeping it would only
@@ -275,7 +427,7 @@ function frameMotion(
 }
 
 /** One frame of camera: choose the branch, aim at it, plan a crane move if the
- * branch changed, and step the springs. */
+ * branch changed, and then either step the springs or fly the closing shot. */
 function integrateFrame(
   motion: CameraMotion,
   box: CameraViewport,
@@ -284,10 +436,17 @@ function integrateFrame(
   elapsed: number,
   points: (subject: number | null, now: number) => AttentionPoint[],
   subjectRef: MutableRefObject<number | null>,
+  settle: {
+    readonly ending: boolean;
+    readonly bounds: Rect;
+    readonly nodes: readonly Node[];
+    readonly closing: MutableRefObject<ClosingMove | null>;
+  },
 ): CameraMotion {
   const subject = chooseSubject(fronts, now);
+  const shown = points(subject, now);
   const focus = attentionFocus(
-    points(subject, now),
+    shown,
     now,
     attentionRadius(box, motion.zoom),
     lookingAt(motion, box),
@@ -302,7 +461,35 @@ function integrateFrame(
     aimed = planCrossing(motion, focus, box);
   }
 
-  return stepCamera(aimed, focus, box, elapsed, prefersReducedMotion());
+  const target = closingShot(
+    shown,
+    focus,
+    fronts,
+    settle.nodes,
+    settle.bounds,
+    box,
+    aimed.workZoom,
+    settle.ending,
+  );
+  if (!target) {
+    settle.closing.current = null;
+    return stepCamera(aimed, focus, box, elapsed, prefersReducedMotion());
+  }
+
+  // The run is over and the shot is composed: from here the camera is a timed
+  // move to a mark, not a spring following anything. The timeline starts on the
+  // first frame that has a mark; reduced motion lands on it at once.
+  const move = settle.closing.current ?? {
+    startedAt: now,
+    from: aimed,
+    target,
+  };
+  settle.closing.current = move;
+
+  const elapsedMs = prefersReducedMotion()
+    ? Number.POSITIVE_INFINITY
+    : now - move.startedAt;
+  return closingMotion(move.from, move.target, box, elapsedMs);
 }
 
 /**
@@ -438,15 +625,28 @@ export default function useRunCamera({
    * Which branch each node belongs to, which branch is being followed, and every
    * node the camera has been shown lately.
    *
-   * Finished nodes stay in here and fade. That is deliberate and it is most of
-   * why the motion is smooth: if a node were removed the moment it completed,
-   * the aim would change discontinuously in that one frame, and no amount of
-   * smoothing downstream recovers from a target that teleports.
+   * Every shown node stays here for the length of the run, because the branch
+   * grammar asks about all of them: a front's frontier, what a join is waiting
+   * for, where the newest news is. It is not the aim. The aim reads only the live
+   * edge of the subject branch plus one result behind it — keeping history in
+   * this state costs a map lookup, while keeping it in the aim costs the zoom,
+   * which is what a fast run used to lose.
    */
   const frontsRef = useRef<RunFrontsState | null>(null);
   /** The subject as of the last frame, so a change of branch can be recognised —
    * that, and only that, is what plans a crane move. */
   const subjectRef = useRef<number | null>(null);
+  /**
+   * The graph's box, snapshotted when the run starts.
+   *
+   * Only the closing composition reads it: a graph that fits is centred, and one
+   * that does not is framed with its last node at the right edge. The graph cannot
+   * change under a run, so this is one pass over the nodes per run rather than
+   * every frame.
+   */
+  const boundsRef = useRef<Rect>({ x: 0, y: 0, width: 0, height: 0 });
+  /** The closing move in flight: where it started, when, and its mark. */
+  const closingRef = useRef<ClosingMove | null>(null);
 
   const motionRef = useRef<CameraMotion | null>(null);
   /** Set when the camera should recentre even though the focus is technically
@@ -502,6 +702,8 @@ export default function useRunCamera({
     writtenRef.current = [];
     frontsRef.current = null;
     subjectRef.current = null;
+    boundsRef.current = { x: 0, y: 0, width: 0, height: 0 };
+    closingRef.current = null;
     movingRef.current = false;
     setIsFollowing(false);
     setIsSuspended(false);
@@ -574,6 +776,12 @@ export default function useRunCamera({
       elapsed,
       collectPoints,
       subjectRef,
+      {
+        ending: endingRef.current,
+        bounds: boundsRef.current,
+        nodes: nodesRef.current,
+        closing: closingRef,
+      },
     );
     motionRef.current = motion;
     noteMoving(motion, movingRef, setIsCameraMoving);
@@ -643,6 +851,8 @@ export default function useRunCamera({
         const fronts = createFronts(edgesRef.current, nodesRef.current);
         frontsRef.current = fronts;
         subjectRef.current = null;
+        boundsRef.current = nodeBounds(nodesRef.current);
+        closingRef.current = null;
 
         // Entry points are the opening target but are never shown working: they
         // are released as `success`, so they are something to look at rather than

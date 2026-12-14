@@ -50,7 +50,7 @@ describe("AboutSettingsPanel", () => {
       screen.getByRole("heading", { name: "APIWeave" }),
     ).toBeInTheDocument();
     expect(screen.getAllByText("APIWeave")).toHaveLength(1);
-    expect(container.querySelector('img[src="/apiweave.png"]')).toBeNull();
+    expect(container.querySelector('img[src^="/apiweave"]')).toBeNull();
     // The version line stays: it is the only place the page shows a version.
     expect(screen.getByText(/v1\.0\.0 · local-first API workflows/)).toBeInTheDocument();
   });

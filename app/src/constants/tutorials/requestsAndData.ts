@@ -63,7 +63,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Add path variables",
           instruction:
-            "In the node's expanded inline body, use the Path variables field with the hint Use :varName in URL. Set the URL to /users/:id and the row to id=42.",
+            "In the node's expanded inline body, use the Path variables field with the hint Use {name} in URL. Set the URL to /users/{id} and the row to id=42.",
           detail:
             "Path variables substitute named segments in the URL path rather than appending a query string.",
         },
@@ -288,12 +288,12 @@ export const requestsAndDataChapter: TutorialChapter = {
           instruction:
             "Each namespace is chosen by its prefix, so {{variables.token}} and {{secrets.token}} are two different references, not one name that resolves to whichever wins. There is no collision to reason about: write the prefix for the source you actually mean.",
           detail:
-            "The runner checks the prefix (secrets., env., variables., prev, then a node id) and resolves only that source. Nothing is tried in a fallback order, so a reference that does not exist stays literal rather than resolving to a same-named value from another namespace.",
+            "The runner checks the prefix (secrets., env., variables., prev, then a node id) and resolves only that source. Nothing is tried in a fallback order: a {{variables.*}}, {{prev…}} or node reference that does not exist stays literal rather than resolving to a same-named value from another namespace, while a {{env.*}} or {{secrets.*}} with no value refuses the run before it sends.",
         },
         {
-          title: "Expect unresolved values to stay literal",
+          title: "Expect unresolved variables to stay literal",
           instruction:
-            "When a key is missing, the reference is left in place as literal text rather than erroring. The run records unresolved references per node so the misspelled key is visible.",
+            "A {{variables.*}}, {{prev…}} or node reference that does not exist is left in place as literal text rather than erroring, and the run records it per node so the misspelled key is visible. A {{env.*}} or {{secrets.*}} with no value is different: the run is refused before it sends.",
           detail:
             "In an assertion's expected value an unresolved template fails with a template-unresolved reason code rather than a value mismatch.",
         },
@@ -330,7 +330,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         code: "Request id:   {{uuid()}}\nRecipient:    user_{{randomNumber(4)}}@test.com\nEnv base:     {{env.BASE_URL}}/orders/{{variables.orderId}}\nPrior status: {{prev.response.statusCode}}\nCredential:   {{secrets.API_KEY}}",
       },
       expectedResult:
-        "Each placeholder is substituted before the request is sent, functions produce a fresh value on every run, and any unresolved reference remains visible as literal text in the field.",
+        "Each placeholder is substituted before the request is sent, functions produce a fresh value on every run, and a {{variables.*}}, {{prev…}} or node reference that does not exist remains visible as literal text in the field.",
       troubleshooting: [
         {
           title: "A function's output looks like the raw call",
@@ -405,9 +405,9 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Set a default environment",
           instruction:
-            "Pick an environment from the canvas toolbar's environment selector. That choice is remembered as this machine's default, so it is preselected for new workflows.",
+            "In Settings → Environments, click Set as default (the star) on an environment's row. The workspace's default carries a Default badge, and setting another one moves it.",
           detail:
-            "The default is a per-machine convenience preference remembered locally. It is not the same thing as the environment a run uses, which is always the one chosen on the canvas.",
+            "Project runs preselect the workspace default, and it is saved with the workspace when it syncs to a Git repository. A workflow run still uses the environment chosen on the canvas toolbar, or none. Picking an environment there is also remembered on this machine and preselected for new workflows.",
         },
         {
           title: "Inherit from a base environment",
@@ -429,7 +429,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Delete safely",
           instruction:
-            "Deleting an environment is immediate, but deleting the environment marked as your default is refused until you pick a different default.",
+            "Deleting an environment is immediate, but deleting the workspace default is refused until you set a different environment as the default.",
           detail:
             "Environment-scoped secrets are keyed to the environment's id and are not automatically deleted with it.",
         },
@@ -508,7 +508,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Choose the right scope",
           instruction:
-            "Use Workspace for a key any workflow in the workspace can use, and Environment for a key only workflows selecting that environment should see.",
+            "Use Workspace for a key any workflow in the workspace can use, and Environment for a key only workflows selecting that environment should see. Add an environment secret by editing the environment, clicking Manage under Secrets, and choosing Add secret.",
           detail:
             "The scope is fixed at creation time; delete and recreate to change it.",
         },

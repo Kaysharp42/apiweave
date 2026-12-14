@@ -141,6 +141,22 @@ export function environmentMoveWarnings(
   return warnings;
 }
 
+/**
+ * Warnings for moving a workspace secret out of its workspace.
+ *
+ * Restates the run-input refusal in `core/services/run_service.ts`
+ * (`refuseMissingInputs`) and `core/services/run_input_check.ts`
+ * (`RunInputChecker`): a run whose scope no longer holds a value for a
+ * referenced secret is refused before anything is sent, never sent with the
+ * placeholder in it.
+ */
+export function secretMoveWarnings(secretName: string): string[] {
+  return [
+    "The encrypted value moves with it — it stops resolving in the workspace it leaves.",
+    `Runs there that use {{secrets.${secretName}}} are refused until a secret named ${secretName} has a value in their scope again.`,
+  ];
+}
+
 /** Warnings for moving a project, and the workflows in it, out of its workspace. */
 export function projectMoveWarnings(
   members: readonly Workflow[],

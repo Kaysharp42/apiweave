@@ -197,9 +197,9 @@ describe("the type bar follows the draft as it is edited", () => {
 
     expect(within(bar).getByText("Wait for all")).toBeInTheDocument();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Wait for any" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "First completes" }));
 
-    expect(within(bar).getByText("Wait for any")).toBeInTheDocument();
+    expect(within(bar).getByText("First completes")).toBeInTheDocument();
     expect(within(bar).queryByText("Wait for all")).toBeNull();
     expect(onSave).not.toHaveBeenCalled();
   });
@@ -267,13 +267,13 @@ describe("the type bar follows the draft as it is edited", () => {
     });
     const { rerender } = render(editor(mergeNode("merge-a", "all")));
     const dialog = screen.getByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Wait for any" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Conditional" }));
 
     rerender(editor(mergeNode("merge-b", "first")));
 
     const bar = requestBar(screen.getByRole("dialog"));
     expect(within(bar).getByText("First completes")).toBeInTheDocument();
-    expect(within(bar).queryByText("Wait for any")).toBeNull();
+    expect(within(bar).queryByText("Conditional")).toBeNull();
   });
 
   it("repaints the Call workflow target when another is picked", async () => {

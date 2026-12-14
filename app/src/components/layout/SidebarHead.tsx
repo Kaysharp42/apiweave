@@ -21,8 +21,9 @@ export function SidebarHead({ collapsed }: SidebarHeadProps) {
           : "aw-sidebar-head-expanded gap-2.5 px-3",
       ].join(" ")}
     >
+      {/* 24px: the optical small mark, never the master (it turns to mush). */}
       <img
-        src="/apiweave.png"
+        src="/apiweave-small.svg"
         alt=""
         aria-hidden="true"
         className={[

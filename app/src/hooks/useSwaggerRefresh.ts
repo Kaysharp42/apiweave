@@ -9,11 +9,12 @@ import type { WorkflowCanvasNodeData } from "../types/WorkflowCanvasNodeData";
 import type { ScopedEnvironment } from "../types/ScopedEnvironment";
 import type { ImportedItem } from "../types/ImportedItem";
 import type { SwaggerRefreshResult } from "../types/SwaggerRefreshResult";
+import type { SwaggerRefreshStats } from "@shared/types/SwaggerRefreshStats";
 import type { JsonValue } from "@shared/types/JsonValue";
 
 interface SwaggerImportPayload {
   nodes?: Array<{ label?: string; config?: Record<string, unknown> }>;
-  stats?: Record<string, unknown>;
+  stats: SwaggerRefreshStats;
 }
 
 // Every open workflow gets its own useSwaggerRefresh instance, but a Swagger
@@ -210,20 +211,12 @@ export function useSwaggerRefresh({
       if (!selectedEnvId) {
         removeImportedGroup(envSwaggerGroupId);
         clearSwaggerWarningOnCanvas();
-        if (showSuccessToast) {
-          toast.error("Select an environment before refreshing Swagger.");
-        }
         return { skipped: true, reason: "missing-environment" };
       }
 
       if (!swaggerDocUrl) {
         removeImportedGroup(envSwaggerGroupId);
         clearSwaggerWarningOnCanvas();
-        if (showSuccessToast) {
-          toast.error(
-            `Environment "${selectedEnvObject?.name || "Selected"}" has no Swagger/OpenAPI URL.`,
-          );
-        }
         return { skipped: true, reason: "missing-swagger-url" };
       }
 
@@ -417,10 +410,7 @@ export function useSwaggerRefresh({
         });
 
         if (showSuccessToast) {
-          const summary = buildSwaggerRefreshSummary(
-            result?.stats || {},
-            items.length,
-          );
+          const summary = buildSwaggerRefreshSummary(result.stats);
           toast.success(summary.successMessage);
 
           if (summary.warningMessage) {
@@ -428,7 +418,7 @@ export function useSwaggerRefresh({
           }
         }
 
-        return { endpointCount: items.length };
+        return { endpointCount: result.stats.totalEndpoints };
       } catch (error) {
         if (requestId === swaggerRefreshRequestIdRef.current) {
           removeImportedGroup(envSwaggerGroupId);
