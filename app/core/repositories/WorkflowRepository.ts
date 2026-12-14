@@ -6,6 +6,7 @@ import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { AssertionItem } from "@shared/types/AssertionItem"
 import { slugify } from "@shared/text/slugify"
+import { isWorkflowBoundaryNode } from "@shared/graph/boundaries"
 import { generateId } from "../id"
 import { getLogger } from "../logging/logger"
 import {
@@ -144,7 +145,7 @@ export class WorkflowRepository {
       tags: input.tags ?? [],
       collectionId: input.collectionId ?? null,
       selectedEnvironmentId: input.selectedEnvironmentId ?? null,
-      nodeTemplates: input.nodeTemplates ?? [],
+      nodeTemplates: requestTemplates(input.nodeTemplates),
     }
     const created = insertAndRead(
       this.store,
@@ -306,7 +307,7 @@ export class WorkflowRepository {
         tags: merged.tags,
         collectionId: merged.collectionId ?? null,
         selectedEnvironmentId: merged.selectedEnvironmentId ?? null,
-        nodeTemplates: merged.nodeTemplates,
+        nodeTemplates: requestTemplates(merged.nodeTemplates),
       }
       const name = merged.name
       const slug = slugify(merged.name, workflowId)
@@ -516,6 +517,18 @@ function rowToSummary(row: WorkflowDiscoveryRow): WorkflowSummaryRow {
 // schema or scatter tolerant reads through the runner.
 function canonicalWorkflow(graph: WorkflowGraph): WorkflowGraph {
   return canonicalizeWorkflowGraph(graph as unknown as JsonValue) as unknown as WorkflowGraph
+}
+
+/**
+ * The palette's template list holds imported requests. A parsed workflow also
+ * carries its synthetic Start and End, and every template write — the palette
+ * import, `workflows.create`, a project or workspace import, a revision
+ * restore — reaches storage through this repository, so the invariant lives
+ * here: Start and End are never persisted as templates. A template without a
+ * `type` predates the typed shape and is still a request, so it is kept.
+ */
+function requestTemplates(templates: readonly JsonValue[] | undefined): readonly JsonValue[] {
+  return (templates ?? []).filter((template) => !isWorkflowBoundaryNode(template))
 }
 
 function rowToWorkflow(row: WorkflowRow): Workflow {

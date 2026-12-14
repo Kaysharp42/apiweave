@@ -34,6 +34,7 @@ import { TextArea } from "./atoms/TextArea";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { apiweave } from "../utils/apiweaveClient";
 import { downloadTextFile } from "../utils/downloadFile";
+import { isWorkflowBoundaryNode } from "@shared/graph/boundaries";
 import { PostmanImportPanel } from "./PostmanImportPanel";
 import type { Workflow } from "../types/Workflow";
 import type { ProjectImportDryRunResult } from "../types/ProjectImportDryRunResult";
@@ -381,7 +382,11 @@ export function CollectionExportImport({
                 sanitize,
               })
         ) as { nodes?: Workflow["nodeTemplates"] };
-        const nodeTemplates = parseResult.nodes ?? [];
+        // The parse answers a workflow-shaped graph; Start and End are not
+        // requests and do not belong in the palette's template list.
+        const nodeTemplates = (parseResult.nodes ?? []).filter(
+          (node) => !isWorkflowBoundaryNode(node),
+        );
 
         await apiweave.workflows.create({
           workspaceId,

@@ -8,6 +8,7 @@ import {
   useRef,
 } from "react";
 import { usePalette } from "./PaletteContext";
+import { isWorkflowBoundaryNode } from "@shared/graph/boundaries";
 import type { JsonValue } from "@shared/types/JsonValue";
 import type {
   WorkflowAction,
@@ -100,6 +101,7 @@ export const WorkflowProvider = ({
     | {
         variables?: WorkflowVariables;
         nodeTemplates?: {
+          type?: string;
           label?: string;
           config?: {
             url?: string;
@@ -143,11 +145,17 @@ export const WorkflowProvider = ({
   }, [workflowId, removeImportedGroup]);
 
   useEffect(() => {
-    if (!wf?.nodeTemplates || wf.nodeTemplates.length === 0) {
+    // A template is an imported request. Start/End nodes a previous import
+    // stored as templates are not: they would return as a GET "Start". A
+    // template without a `type` stays — the palette can still drop it.
+    const templateNodes = (wf?.nodeTemplates ?? []).filter(
+      (node) => !isWorkflowBoundaryNode(node),
+    );
+    if (templateNodes.length === 0) {
       return;
     }
 
-    const templateItems = wf.nodeTemplates.map((node) => ({
+    const templateItems = templateNodes.map((node) => ({
       label: node.label ?? node.config?.url ?? "Request",
       url: node.config?.url ?? "",
       method: node.config?.method ?? "GET",

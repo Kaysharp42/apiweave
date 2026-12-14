@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { usePalette } from "../contexts/PaletteContext";
 import { apiweave } from "../utils/apiweaveClient";
 import { buildSwaggerRefreshSummary } from "../utils/swaggerRefreshSummary";
+import { isWorkflowBoundaryNode } from "@shared/graph/boundaries";
 import { useScopeContext } from "../hooks/useScopeContext";
 import type { Node } from "@xyflow/react";
 import type { WorkflowCanvasNodeData } from "../types/WorkflowCanvasNodeData";
@@ -12,7 +13,7 @@ import type { SwaggerRefreshResult } from "../types/SwaggerRefreshResult";
 import type { JsonValue } from "@shared/types/JsonValue";
 
 interface SwaggerImportPayload {
-  nodes?: Array<{ label?: string; config?: Record<string, unknown> }>;
+  nodes?: Array<{ type?: string; label?: string; config?: Record<string, unknown> }>;
   stats?: Record<string, unknown>;
 }
 
@@ -243,7 +244,13 @@ export function useSwaggerRefresh({
         }
 
         const apiNodes = result.nodes || [];
-        const items: ImportedItem[] = apiNodes.map((node) => {
+        // The imported workflow also carries the synthetic Start and End
+        // nodes. They are not requests: listing them in the palette group would
+        // offer a GET "Start" with no URL.
+        const requestNodes = apiNodes.filter(
+          (node) => !isWorkflowBoundaryNode(node),
+        );
+        const items: ImportedItem[] = requestNodes.map((node) => {
           const config = node.config || {};
           return {
             label: node.label || (config.url as string) || "Request",
