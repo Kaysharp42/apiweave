@@ -283,7 +283,7 @@ export const agentsChapter: TutorialChapter = {
     {
       id: "agent-e2e",
       chapterId: "agents",
-      title: "Test end to end with /apiweave:e2e",
+      title: "Test end to end with the e2e prompt",
       summary:
         "Hand a connected agent one task and let it build, run and debug the workflows that prove your API works.",
       outcome:
@@ -292,6 +292,7 @@ export const agentsChapter: TutorialChapter = {
         "e2e",
         "end to end",
         "apiweave:e2e",
+        "mcp__apiweave__e2e",
         "prompt",
         "mcp prompt",
         "slash command",
@@ -318,9 +319,9 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Type the command",
           instruction:
-            'Type /apiweave:e2e "orders: create, list, cancel" in the agent\'s own chat. Quote the task: Claude Code and OpenCode pass only its first word otherwise.',
+            'In OpenCode, type /apiweave:e2e "orders: create, list, cancel" in the agent\'s own chat. In Claude Code, type /mcp__apiweave__e2e "orders: create, list, cancel". Quote the task: both pass only its first word otherwise.',
           detail:
-            "With no task the agent asks what to test. A one-word task that reads cut short also gets a question before anything is built.",
+            "Claude Code's slash menu lists the prompt as /apiweave:e2e (MCP), but /mcp__apiweave__e2e is the runnable form; that spelling was verified with the Claude Code CLI v2.1.346. With no task the agent asks what to test. A one-word task that reads cut short also gets a question before anything is built.",
         },
         {
           title: "Watch it find the scope",
@@ -346,7 +347,7 @@ export const agentsChapter: TutorialChapter = {
         {
           title: "Tighten assertions",
           instruction:
-            "After a green run, type /apiweave:author_assertions. The agent turns what you ask for in words into rules, validates and previews them, asks for your approval when the request calls for it, and applies them under a revision guard.",
+            "After a green run, type /apiweave:author_assertions in OpenCode or /mcp__apiweave__author_assertions in Claude Code. The agent turns what you ask for in words into rules, validates and previews them, asks for your approval when the request calls for it, and applies them under a revision guard.",
           detail:
             "The prompt is instruction text only. Your agent does the language-to-rules translation, and APIWeave validates and saves the result.",
         },
@@ -359,7 +360,7 @@ export const agentsChapter: TutorialChapter = {
         },
       ],
       example: {
-        caption: "Hand the agent a task",
+        caption: "Hand the agent a task in OpenCode",
         language: "text",
         code: '/apiweave:e2e "orders: create, list, cancel"',
       },
@@ -372,9 +373,9 @@ export const agentsChapter: TutorialChapter = {
             "Quote the whole task after the command. An unquoted task can arrive as its first word only, and no task at all makes the agent ask for one.",
         },
         {
-          title: "No /apiweave command appears",
+          title: "The e2e command does not appear",
           instruction:
-            "That client does not show MCP prompts, or is not connected. Connect it under Settings → MCP server → Connect your agents and restart it, or ask for the test in plain words.",
+            "In Claude Code, type /mcp__apiweave__e2e even if the slash menu shows /apiweave:e2e (MCP); the menu label is not the runnable command. Otherwise the client does not show MCP prompts, or is not connected. Connect it under Settings → MCP server → Connect your agents and restart it, or ask for the test in plain words.",
         },
         {
           title: "The run waits for approval",

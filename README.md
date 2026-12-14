@@ -17,7 +17,7 @@
 
 Your coding agent just wrote an endpoint. Does it work? Does the whole journey work: sign up, log in, create an order, read it back, delete it, and get a 404 afterwards?
 
-APIWeave answers that. It is a local-first desktop app where API tests are **workflows on a visual canvas**: requests, assertions, extracted variables and branches you can see. It ships an **MCP server** that Claude Code, Codex, OpenCode, Cursor, VS Code and Claude Desktop connect to in one click. Type `/apiweave:e2e "checkout flow"` in your agent. It reads your code, builds the workflows, runs them against your environment and fixes its own mistakes. It reports the real API bugs it finds, with evidence. You watch the nodes light up on the canvas while it works.
+APIWeave answers that. It is a local-first desktop app where API tests are **workflows on a visual canvas**: requests, assertions, extracted variables and branches you can see. It ships an **MCP server** that Claude Code, Codex, OpenCode, Cursor, VS Code and Claude Desktop connect to in one click. In OpenCode, type `/apiweave:e2e "checkout flow"`; in Claude Code, type `/mcp__apiweave__e2e "checkout flow"`. It reads your code, builds the workflows, runs them against your environment and fixes its own mistakes. It reports the real API bugs it finds, with evidence. You watch the nodes light up on the canvas while it works.
 
 No cloud account. No server to deploy. No test scripts to maintain. Everything stays on your machine.
 
@@ -25,7 +25,7 @@ No cloud account. No server to deploy. No test scripts to maintain. Everything s
 
 - **AI-native E2E testing.** One slash command takes an agent from "test the invoice API" to tested user journeys, with assertions after every request and negative cases included.
 - **You can see what the agent built.** Agent-written tests are a graph on a canvas, not 400 lines of generated test code. Agent runs animate live, and every agent edit is a version you can undo.
-- **It keeps agents honest.** The `/apiweave:e2e` prompt tells the agent to separate a broken test from a broken API, and never to weaken an assertion to turn a run green. Static diagnosis catches graph mistakes before any HTTP is sent.
+- **It keeps agents honest.** The e2e prompt tells the agent to separate a broken test from a broken API, and never to weaken an assertion to turn a run green. Static diagnosis catches graph mistakes before any HTTP is sent.
 - **Secrets stay secret.** Agents see secret *names*, never values. A run an agent starts that would use a secret waits for your approval in a native dialog, and can reach only the hosts the dialog lists.
 - **It also helps your coding agent.** While it builds features, your agent has a real test harness it can drive: reuse existing workflows, rerun only the failed branch, read one node's response, and confirm the fix, without leaving the conversation.
 - **From canvas to CI.** Track a workspace in git and run it in any pipeline with `apiweave run`, with JUnit and HTML reports and exit codes that fail the build.
@@ -40,7 +40,7 @@ sequenceDiagram
     participant AW as APIWeave<br/>(MCP server + canvas)
     participant API as Your API
 
-    You->>Agent: /apiweave:e2e "orders: create, list, cancel"
+    You->>Agent: OpenCode /apiweave:e2e "orders: create, list, cancel"<br/>Claude Code /mcp__apiweave__e2e "orders: create, list, cancel"
     Agent->>Agent: Reads your routes, handlers and OpenAPI spec
     Agent->>AW: Finds the workspace, reuses existing workflows
     Agent->>AW: Builds journey workflows (extract ids, assert every step)
@@ -133,16 +133,19 @@ Open a workflow, click **Set folder** in the canvas toolbar and pick your API's 
 
 ## Test With One Command: `/apiweave:e2e`
 
-APIWeave publishes MCP prompts, which agents that support them show as slash commands. The main one is:
+APIWeave publishes MCP prompts, and a client that supports them exposes each one as a slash command. The spelling is the client's own:
 
-```text
-/apiweave:e2e "what to test"
-```
+| Client | e2e command |
+| --- | --- |
+| OpenCode | `/apiweave:e2e "what to test"` |
+| Claude Code | `/mcp__apiweave__e2e "what to test"` |
+
+OpenCode documents an MCP prompt command as `<server>:<prompt>`. Claude Code's docs list a prompt in the `/` menu as `<server>:<prompt> (MCP)`, but the runnable command is `/mcp__<server>__<prompt>`: type `/mcp__apiweave__e2e`. That was verified with the Claude Code CLI v2.1.346, which rejected `/apiweave:e2e` as an unknown command.
 
 > [!IMPORTANT]
-> **Quote the task.** Claude Code and OpenCode pass only the first word to the command otherwise.
+> **Quote the task.** OpenCode and Claude Code pass only the first word to the command otherwise.
 
-Examples:
+OpenCode examples:
 
 ```text
 /apiweave:e2e "signup, login and password reset"
@@ -150,6 +153,12 @@ Examples:
 /apiweave:e2e "the endpoints I changed on this branch"
 /apiweave:e2e "run the existing tests and fix what broke"
 /apiweave:e2e
+```
+
+For example, in Claude Code:
+
+```text
+/mcp__apiweave__e2e "signup, login and password reset"
 ```
 
 With no task, the agent asks what to test and suggests something based on your workspace and repository.
@@ -166,10 +175,10 @@ What the agent then does:
 
 | Command | What it does |
 | --- | --- |
-| `/apiweave:e2e "task"` | Find or build, run, debug and report end-to-end API tests. |
-| `/apiweave:author_assertions` | Turn plain language ("it should return 200 and a token within 500 ms") into validated assertion rules. The agent shows a preview, then applies the rules after you approve. |
+| `/apiweave:e2e "task"` (OpenCode)<br>`/mcp__apiweave__e2e "task"` (Claude Code) | Find or build, run, debug and report end-to-end API tests. |
+| `/apiweave:author_assertions` (OpenCode)<br>`/mcp__apiweave__author_assertions` (Claude Code) | Turn plain language ("it should return 200 and a token within 500 ms") into validated assertion rules. The agent shows a preview, then applies the rules after you approve. |
 
-**Codex doesn't show MCP prompts**, and some other clients don't either. There you can just ask: *"Use APIWeave to test the checkout flow end to end."* Every connected agent receives APIWeave's instructions when it connects, so it knows how to work with the tools.
+**Codex doesn't show MCP prompts**, and some other clients don't either. If your client shows prompts, its own menu or docs name the command; the OpenCode and Claude Code spellings above are the two verified here. Where there is no prompt command, just ask: *"Use APIWeave to test the checkout flow end to end."* Every connected agent receives APIWeave's instructions when it connects, so it knows how to work with the tools.
 
 ### What else your agent can do
 

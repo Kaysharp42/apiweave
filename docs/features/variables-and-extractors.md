@@ -1,6 +1,6 @@
 # Variables and Extractors
 
-*How to pass data between steps in a workflow: the four placeholder namespaces, how to extract values from responses, and how to manage workflow-level variables. This guide also explains how `{{secrets.NAME}}` resolves through the local scope chain.*
+*How to pass data between steps in a workflow: the five placeholder namespaces, how to extract values from responses, and how to manage workflow-level variables. This guide also explains how `{{secrets.NAME}}` resolves through the local scope chain.*
 
 ## Prerequisites
 
