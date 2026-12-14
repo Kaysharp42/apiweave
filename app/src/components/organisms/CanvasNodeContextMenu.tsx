@@ -12,6 +12,7 @@ import type {
   CanvasNodeContextMenuProps,
   CanvasNodeMenuListProps,
   NodePaletteItem,
+  NodePaletteSection,
 } from "../../types";
 
 const VIEWPORT_MARGIN = 8;
@@ -31,6 +32,53 @@ function fitAxis(
     ),
     flipped,
   };
+}
+
+/**
+ * How well an item's own name matches the query: an exact name, then a name
+ * that starts with it, then a word inside the name, then the middle of a word.
+ * Anything that only matched a method or a description ranks last, because the
+ * row's name is what a search is asking for — the SSE row matching `assert`
+ * through "…then trigger and assert" must not outrank the Assertion node.
+ */
+function labelMatchRank(label: string, needle: string): number {
+  const name = label.toLowerCase();
+  if (name === needle) return 0;
+  const at = name.indexOf(needle);
+  if (at === 0) return 1;
+  if (at === -1) return 4;
+  return /[^a-z0-9]/.test(name[at - 1]!) ? 2 : 3;
+}
+
+/**
+ * The matches, best first: each section's nodes by match quality, then the
+ * sections by their best match. Ties keep catalogue order, and an empty query
+ * is handed back untouched. The list below renders these sections in order, so
+ * reordering them here keeps the highlighted row (index 0) and the first row
+ * the same row — which the arrow keys then move from.
+ */
+function rankNodeSections(
+  sections: readonly NodePaletteSection[],
+  query: string,
+): NodePaletteSection[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [...sections];
+  const ranked = sections.map((section) => {
+    const nodes = section.nodes
+      .map((node, order) => ({
+        node,
+        order,
+        rank: labelMatchRank(node.label, needle),
+      }))
+      .sort((left, right) => left.rank - right.rank || left.order - right.order);
+    return {
+      section,
+      nodes: nodes.map((entry) => entry.node),
+      best: nodes[0]?.rank ?? Number.MAX_SAFE_INTEGER,
+    };
+  });
+  ranked.sort((left, right) => left.best - right.best);
+  return ranked.map(({ section, nodes }) => ({ ...section, nodes }));
 }
 
 /** The quick-add menu's scrolling list: the sections that match, or a note that none do. */
@@ -166,7 +214,7 @@ export function CanvasNodeContextMenu({
 
   const sections = useNodePaletteSections(workspaceId);
   const visibleSections = useMemo(
-    () => filterNodeSections(sections, query),
+    () => rankNodeSections(filterNodeSections(sections, query), query),
     [sections, query],
   );
   // One flat ordering so the arrow keys walk across section boundaries.
