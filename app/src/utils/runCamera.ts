@@ -21,8 +21,10 @@ import type { CameraViewport } from "../types/CameraViewport";
  *     concurrent branches: any locality rule re-picks a winner each time a
  *     different branch reports, which measured out as 2.8 hard cuts per second
  *     for a whole minute. So the subject is *one branch* — chosen in `runFronts`,
- *     held for as long as it has something to show — and within it the aim is an
- *     attention-weighted mean that moves only as fast as its weights decay.
+ *     held for as long as it has something to show — and within it the aim is the
+ *     live edge only (work in progress plus the one result behind it), weighted
+ *     by age and distance. History is not part of the aim: on a fast run it is
+ *     the whole row, and an aim that wide buys a zoom that reads nothing.
  *  2. **Zoom must not be able to cycle.** Zoom used to be re-derived per move,
  *     and the floor it could choose sat *below* the threshold at which it judged
  *     a zoom readable, so it picked zooms it would reject on the next hop. Here
@@ -48,8 +50,16 @@ import type { CameraViewport } from "../types/CameraViewport";
  */
 
 /**
- * Below this a node stops being readable — fit-view on a large workflow lands
- * near 0.08, which is the view this feature exists to escape.
+ * Below this a node stops being readable, and it is the floor the camera will
+ * not zoom past while following a run.
+ *
+ * A node's title is 15px (`text-heading` on `BaseNode`), the label that names it,
+ * and ReactFlow scales it by the zoom, so at 0.7 it is 10.5px. Ten pixels is the
+ * smallest a semibold label still resolves as a word, which puts the floor at two
+ * thirds; 0.7 is also where the camera already considers itself comfortable — a
+ * camera with no reason to sit further out than that has no reason to offer it
+ * either. Fit-view on a long workflow lands near 0.08, which is the view this
+ * feature exists to escape.
  *
  * This is one constant doing two jobs on purpose: it is both the lowest zoom the
  * camera will choose for itself and the test for "the zoom you are already at is
@@ -58,11 +68,12 @@ import type { CameraViewport } from "../types/CameraViewport";
  * rejected as unreadable the next time it looked.
  */
 // fallow-ignore-next-line code-duplication -- the "clone" here is one run of documented tuning constants matching another: `export const NAME = <number>;` under a paragraph explaining the number. There is no behaviour in common to extract, and collapsing them into a table would cost each constant the explanation that is the reason it can be trusted.
-export const MIN_READABLE_ZOOM = 0.45;
+export const MIN_READABLE_ZOOM = 0.7;
 
 /** Where the camera zooms to when it has to choose for itself, because the view
  * it inherited was too far out to read. Not a ceiling: a viewport the user set
- * closer than this is kept as it is. */
+ * closer than this is kept as it is. Equal to the floor on purpose — a view
+ * further out than this is the one thing the camera will not watch a run in. */
 export const COMFORT_ZOOM = 0.7;
 
 /** Breathing room around the focus, in screen pixels so it looks the same at
@@ -337,9 +348,10 @@ export function attentionRadius(
  * Where the subject branch's attention is, as a weighted mean over what the
  * camera has been shown of it.
  *
- * `points` are one branch's nodes — the choice of branch is `runFronts`' job, and
- * it is what makes this function's answer a place rather than an average of
- * places. Within the branch, two weights apply:
+ * `points` are the live edge of one branch — the choice of branch and of which
+ * of its nodes are still news are `runFronts`' and `useRunCamera`'s job, and they
+ * are what make this function's answer a place rather than an average of places.
+ * Within that set, two weights apply:
  *
  * - **age**, halving every `ATTENTION_HALFLIFE_MS`, except that anything still
  *   running counts as brand new however long it has been working. So a slow node
@@ -349,10 +361,8 @@ export function attentionRadius(
  *   whichever node had reported last — is what stops the aim teleporting: the gate
  *   now moves as smoothly as the camera does instead of re-centring itself on
  *   every event. What the gate earns is a bounded shot. It sheds the tail a join
- *   folds in from forty columns away, and it keeps a long branch's trailing
- *   history from asking the zoom to cover everything the run has touched in the
- *   last four seconds — without it, a fast branch demands about a third of the
- *   zoom it should and the run bottoms out at `MIN_READABLE_ZOOM` for good.
+ *   folds in from forty columns away, so a camera following the story does not get
+ *   dragged back along a branch it has already left.
  *
  * The two weights multiply, and neither of them branches on whether a node is
  * running: `running` only feeds the *age*, as an age of zero. So a node's weight
@@ -610,11 +620,16 @@ export function criticallyDamped(
 /**
  * The next zoom rung outward, or the current zoom if it still works.
  *
- * Only ever outward, and only in whole rungs. Monotonicity is the guarantee that
- * matters: a run can zoom out at most a handful of times and can never zoom back
- * in, so the round trips that made the old camera unwatchable cannot occur, and
- * the cost is that a workflow which fans out wide once stays framed wide — which
- * for a wide workflow is the right answer anyway.
+ * Only ever outward, and only in whole rungs, and never past
+ * `MIN_READABLE_ZOOM`. Monotonicity is the guarantee that matters: a run can
+ * zoom out at most a handful of times and can never zoom back in, so the round
+ * trips that made the old camera unwatchable cannot occur, and the cost is that
+ * a workflow which fans out wide once stays framed wide — which for a wide
+ * workflow is the right answer anyway.
+ *
+ * The floor may lower a step, never invert one: the result is clamped to stay at
+ * or below `current`, so a view already at the floor is held there rather than
+ * pulled in — zooming in is the one move this function exists to rule out.
  */
 export function stepZoomTarget(current: number, required: number): number {
   if (required * ZOOM_OUT_SLACK >= current) return current;
@@ -622,9 +637,12 @@ export function stepZoomTarget(current: number, required: number): number {
   const octaves = Math.log2(current / required);
   const rungs = Math.ceil(octaves / ZOOM_STEP_OCTAVES);
 
-  return Math.max(
-    MIN_READABLE_ZOOM,
-    current * Math.pow(2, -rungs * ZOOM_STEP_OCTAVES),
+  return Math.min(
+    current,
+    Math.max(
+      MIN_READABLE_ZOOM,
+      current * Math.pow(2, -rungs * ZOOM_STEP_OCTAVES),
+    ),
   );
 }
 

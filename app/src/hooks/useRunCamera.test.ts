@@ -36,8 +36,9 @@ const cameraBox: CameraViewport = {
 /** Far enough out that a node is a speck — the view the camera exists to fix. */
 const OVERVIEW_ZOOM = 0.08;
 
-/** Somewhere a person might reasonably have left the canvas, node text legible. */
-const WORKING_ZOOM = 0.68;
+/** Somewhere a person might reasonably have left the canvas, node text legible:
+ * the zoom the canvas itself opens at. */
+const WORKING_ZOOM = 0.8;
 
 /** Node pitch of a real auto-layout, so "the next node along" means what it means
  * on the canvas rather than an arbitrary distance. */
@@ -127,6 +128,21 @@ function looking(instance: Instance) {
 /** How far right of the free area's centre a point currently appears. */
 function offsetPx(instance: Instance, flowX: number): number {
   return (flowX - looking(instance).x) * instance.current.zoom;
+}
+
+/** How far below the free area's centre a point currently appears. */
+function verticalOffsetPx(instance: Instance, flowY: number): number {
+  return (flowY - looking(instance).y) * instance.current.zoom;
+}
+
+/** Half of the canvas the chrome leaves free — the band a node has to be in to
+ * count as visible. */
+const freeHalfHeightPx =
+  (cameraBox.height - cameraBox.insetTop - cameraBox.insetBottom) / 2;
+
+/** The centre of a node on the y axis, which `centreX` is for the x axis. */
+function centreY(node: Node): number {
+  return node.position.y + 60;
 }
 
 /** Every distinct zoom the viewport was ever put at. */
@@ -588,6 +604,179 @@ describe("useRunCamera", () => {
         CANVAS.width / 2,
       );
       expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+    });
+  });
+
+  /**
+   * A run whose whole event stream lands inside one blink.
+   *
+   * The choreography paces events for the eye, but a workflow of local tools can
+   * finish before the camera has moved a screen. Every node the run touched is
+   * then inside the attention window at once, so an aim built from "everything
+   * still fading" is the whole row — 4,200 px of it — and the zoom pulls back to
+   * fit it. Nothing on the canvas is readable for the rest of the run.
+   */
+  describe("a run that finishes in a blink", () => {
+    const COUNT = 11;
+    const nodes = Array.from({ length: COUNT }, (_, index) =>
+      makeNode(`n${index}`, index * PITCH),
+    );
+    const edges = Array.from({ length: COUNT - 1 }, (_, index) =>
+      link(`n${index}`, `n${index + 1}`),
+    );
+
+    it("never pulls back to frame the row, and rests on the last node", () => {
+      const { result, instance } = setup(nodes, WORKING_ZOOM, edges);
+
+      act(() => {
+        result.current.camera.onRunStart(["n0"]);
+      });
+      // Eleven nodes, start and finish, inside 100 ms of the run.
+      for (let index = 1; index < COUNT; index += 1) {
+        act(() => {
+          result.current.camera.onNodeShown(`n${index}`, "running");
+          result.current.camera.onNodeShown(`n${index}`, "success");
+        });
+        frames(8);
+      }
+      act(() => {
+        result.current.camera.onRunSettled();
+      });
+      settle();
+
+      // The bug was reaching fit-view over the row. The camera may not go
+      // further out than the zoom a node can be read at, at any point.
+      expect(Math.min(...zoomsSeen(instance))).toBeGreaterThanOrEqual(
+        MIN_READABLE_ZOOM,
+      );
+      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+
+      // Where the run finished, not where it started: the last node is at the
+      // centre of the frame (the aim is what the camera rests on), and the start
+      // of the row is off screen — the whole difference from the overview.
+      const last = nodes[COUNT - 1]!;
+      const first = nodes[0]!;
+      expect(Math.abs(offsetPx(instance, centreX(last)))).toBeLessThan(200);
+      expect(Math.abs(offsetPx(instance, centreX(first)))).toBeGreaterThan(
+        CANVAS.width / 2,
+      );
+      expect(result.current.isFollowing).toBe(false);
+    });
+  });
+
+  /**
+   * A fan-out, which is the graph shape the camera has to keep watchable.
+   *
+   * The camera follows one branch at a time (`runFronts`), so "keeps both in
+   * view" can only mean geometry: the sibling starts on the same rank and one
+   * row away, and at the readable floor it is still inside the frame. A floor
+   * tight enough to hide it would make every fan-out a mystery.
+   */
+  describe("a fan-out whose branches are both live", () => {
+    const ROW_PITCH = 460;
+    const top = makeNode("top", PITCH, 0);
+    const bottom = makeNode("bottom", PITCH, ROW_PITCH);
+    const branchNodes = [start, top, bottom];
+    const branchEdges = [link("start", "top"), link("start", "bottom")];
+
+    it("keeps the branch it is not following in view above the floor", () => {
+      const { result, instance } = setup(
+        branchNodes,
+        WORKING_ZOOM,
+        branchEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["start"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("top", "running");
+        result.current.camera.onNodeShown("bottom", "running");
+      });
+      settle();
+
+      expect(instance.current.zoom).toBeGreaterThanOrEqual(MIN_READABLE_ZOOM);
+      for (const node of [top, bottom]) {
+        expect(Math.abs(offsetPx(instance, centreX(node)))).toBeLessThan(
+          CANVAS.width / 2,
+        );
+        expect(
+          Math.abs(verticalOffsetPx(instance, centreY(node))),
+        ).toBeLessThan(freeHalfHeightPx);
+      }
+    });
+  });
+
+  /**
+   * The aim's history, at the size the design says it is.
+   *
+   * A front that has just been joined and moved on carries a branch that ran on
+   * another row. That branch is the *second* newest result — exactly the one an
+   * off-by-one in `liveEdge` would keep — and it is thousands of pixels away, so
+   * keeping it is not a subtle bias: the focus grows until the zoom pulls back to
+   * the floor and the row being watched stops being readable.
+   */
+  describe("the aim's history", () => {
+    const entry = makeNode("entry", 0, 0);
+    const join = makeNode("join", PITCH, 0);
+    const afterOne = makeNode("afterOne", PITCH * 2, 0);
+    const afterTwo = makeNode("afterTwo", PITCH * 3, 0);
+    /** The branch that ran on another row and joined the watched one. */
+    const otherRow = makeNode("otherRow", 0, 2000);
+    const graphNodes = [entry, join, afterOne, afterTwo, otherRow];
+    const graphEdges = [
+      link("entry", "join"),
+      link("entry", "otherRow"),
+      link("otherRow", "join"),
+      link("join", "afterOne"),
+      link("afterOne", "afterTwo"),
+    ];
+
+    it("keeps the two running nodes and one result, not the older branch", () => {
+      const { result, instance } = setup(
+        graphNodes,
+        WORKING_ZOOM,
+        graphEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["entry"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("otherRow", "running");
+      });
+      settle();
+      // The other row finishes and its join lands in the same beat, folding that
+      // branch into the watched one. Held only for this beat: the aim is briefly
+      // the join plus the branch that just finished, which is what a handoff
+      // looks like, and it is not long enough to commit to a wider view.
+      act(() => {
+        result.current.camera.onNodeShown("otherRow", "success");
+        result.current.camera.onNodeShown("join", "running");
+      });
+      frames(80);
+      // The run moves on to two nodes at once. Three results are behind them:
+      // the join, which is beside them, and the other row and the entry, which
+      // are not.
+      act(() => {
+        result.current.camera.onNodeShown("join", "success");
+        result.current.camera.onNodeShown("afterOne", "running");
+        result.current.camera.onNodeShown("afterTwo", "running");
+      });
+      settle();
+
+      // The one result the aim is allowed keeps the shot tight: the two live
+      // nodes and the join are a screenful already, so the working zoom survives.
+      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+      // And the aim is among them, not out over the row that finished earlier.
+      const at = looking(instance);
+      expect(at.x).toBeGreaterThan(centreX(join) - 200);
+      expect(at.x).toBeLessThan(centreX(afterTwo) + 200);
+      expect(Math.abs(verticalOffsetPx(instance, centreY(join)))).toBeLessThan(
+        200,
+      );
     });
   });
 

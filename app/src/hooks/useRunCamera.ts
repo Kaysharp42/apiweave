@@ -182,13 +182,40 @@ function attentionPointFor(
 }
 
 /**
+ * The live edge of a front: every node still working, and the one result behind
+ * them, in the order the aim wants them.
+ *
+ * `ordered` arrives newest-first with live work ahead of finished work, so the
+ * edge is a prefix of it. One result, not the attention window's worth: a run
+ * that finishes inside that window — a fast run — would otherwise offer its whole
+ * row, and an aim that wide buys a zoom that reads nothing. One step of history
+ * is all it takes to cross the instant a node finishes smoothly.
+ *
+ * With nothing working there is no edge to put a result behind, and the newest
+ * result is where the run stopped: the aim rests on it rather than holding the
+ * two of them level.
+ */
+function liveEdge(
+  ordered: readonly { nodeId: string; record: SeenRunNode }[],
+): readonly { nodeId: string; record: SeenRunNode }[] {
+  const firstFinished = ordered.findIndex(({ record }) => !record.running);
+  if (firstFinished < 0) return ordered;
+
+  // `firstFinished` is how many running nodes lead the list, so it is also the
+  // index of the newest result: one slot past it, not two.
+  return ordered.slice(0, firstFinished + 1);
+}
+
+/**
  * What the camera is attending to on the subject branch, newest first.
  *
  * Only the subject's nodes. That restriction is the fix for the defect this
  * replaced: with every branch in here, any weighting scheme re-picked a winner
  * whenever a different branch reported, and the aim jumped between them at the
- * event rate. Live work outranks finished work, and within each the most recent
- * news comes first, so `points[0]` is where the branch is now.
+ * event rate.
+ *
+ * Within the branch it is the live edge — see `liveEdge` — so `points[0]` is
+ * where the branch is now and the only history is the result it has just left.
  */
 function attentionPoints(
   fronts: RunFrontsState,
@@ -202,7 +229,9 @@ function attentionPoints(
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const points: AttentionPoint[] = [];
 
-  for (const { nodeId, record } of orderedSeen(fronts, front.nodeIds)) {
+  for (const { nodeId, record } of liveEdge(
+    orderedSeen(fronts, front.nodeIds),
+  )) {
     if (points.length >= ATTENTION_POINTS_MAX) break;
 
     // Long finished and far outweighed by anything live: keeping it would only
@@ -438,10 +467,12 @@ export default function useRunCamera({
    * Which branch each node belongs to, which branch is being followed, and every
    * node the camera has been shown lately.
    *
-   * Finished nodes stay in here and fade. That is deliberate and it is most of
-   * why the motion is smooth: if a node were removed the moment it completed,
-   * the aim would change discontinuously in that one frame, and no amount of
-   * smoothing downstream recovers from a target that teleports.
+   * Every shown node stays here for the length of the run, because the branch
+   * grammar asks about all of them: a front's frontier, what a join is waiting
+   * for, where the newest news is. It is not the aim. The aim reads only the live
+   * edge of the subject branch plus one result behind it — keeping history in
+   * this state costs a map lookup, while keeping it in the aim costs the zoom,
+   * which is what a fast run used to lose.
    */
   const frontsRef = useRef<RunFrontsState | null>(null);
   /** The subject as of the last frame, so a change of branch can be recognised —

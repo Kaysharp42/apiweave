@@ -310,18 +310,25 @@ describe("stepZoomTarget", () => {
   });
 
   it("steps out in whole rungs", () => {
-    const stepped = stepZoomTarget(0.8, 0.7);
-    expect(stepped).toBeCloseTo(0.8 * Math.pow(2, -ZOOM_STEP_OCTAVES), 6);
-    expect(stepped).toBeLessThan(0.7);
+    const stepped = stepZoomTarget(0.9, 0.72);
+    expect(stepped).toBeCloseTo(0.9 * Math.pow(2, -ZOOM_STEP_OCTAVES), 6);
+    expect(stepped).toBeLessThan(0.72);
   });
 
   it("takes as many rungs as it needs in one go", () => {
-    const stepped = stepZoomTarget(1, 0.5);
-    expect(stepped).toBeCloseTo(Math.pow(2, -3 * ZOOM_STEP_OCTAVES), 6);
+    const stepped = stepZoomTarget(1.4, 0.7);
+    expect(stepped).toBeCloseTo(1.4 * Math.pow(2, -3 * ZOOM_STEP_OCTAVES), 6);
   });
 
   it("never goes below the point of being readable", () => {
-    expect(stepZoomTarget(0.5, 0.01)).toBe(MIN_READABLE_ZOOM);
+    expect(stepZoomTarget(0.9, 0.01)).toBe(MIN_READABLE_ZOOM);
+  });
+
+  it("holds a view already at the floor instead of zooming it in", () => {
+    // The floor lowers a step; it must never invert one. A working zoom at the
+    // floor has nowhere left to go, and the wrong side of the clamp would zoom
+    // the run *in*.
+    expect(stepZoomTarget(0.5, 0.01)).toBe(0.5);
   });
 
   it("only ever goes outward", () => {
@@ -555,8 +562,8 @@ describe("stepCamera", () => {
 
     it("waits before committing the run to a wider view", () => {
       const wide = focusOf(0, 0, 4000, 120);
-      let motion = settled(focusOf(0, 0), 0.7);
-      expect(fitZoomFor(wide, box)).toBeLessThan(0.7);
+      let motion = settled(focusOf(0, 0), 0.9);
+      expect(fitZoomFor(wide, box)).toBeLessThan(0.9);
 
       for (
         let elapsed = 0;
@@ -564,10 +571,10 @@ describe("stepCamera", () => {
         elapsed += FRAME
       ) {
         motion = stepCamera(motion, wide, box, FRAME, false);
-        expect(motion.workZoom).toBe(0.7);
+        expect(motion.workZoom).toBe(0.9);
       }
       motion = stepCamera(motion, wide, box, FRAME * 2, false);
-      expect(motion.workZoom).toBeLessThan(0.7);
+      expect(motion.workZoom).toBeLessThan(0.9);
     });
 
     it("forgets a spread that did not last", () => {
