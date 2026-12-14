@@ -1169,8 +1169,18 @@ export class WorkflowExecutor {
         if (!this.firstErrorMessage) this.firstErrorMessage = result.message ?? "Assertion failed"
       }
 
-      // Check if merge was completed by another branch
+      // A branch that arrives at a merge already completed by another branch
+      // marked it running on the way in. Restore the status the branch that
+      // merged recorded — its result is already stored and emitted, so pass
+      // none here, or the run would record the merge node twice — and this
+      // branch goes no further.
       if (result.mergedByOther) {
+        const merged = this.results.get(nodeId)
+        if (merged !== undefined) {
+          const mergedStatus: RunnerNodeStatus =
+            merged.status === "success" || merged.status === "warning" ? "passed" : "failed"
+          this.updateNodeStatus(nodeId, mergedStatus)
+        }
         return { shouldContinue: false }
       }
 
@@ -2403,7 +2413,7 @@ export class WorkflowExecutor {
       path,
       operator,
       expectedState: expected.state,
-      expectedType: jsonValueType(expected.value),
+      expectedType: expectedAssertionType(operator, expected.value),
     } as const
 
     if (expected.state === "unresolved-template") {
@@ -2601,7 +2611,7 @@ export class WorkflowExecutor {
       operator,
       sourceNodeId: null,
       expectedState: expected.state,
-      expectedType: jsonValueType(expected.value),
+      expectedType: expectedAssertionType(operator, expected.value),
       actualState: "not-evaluated",
       actualType: null,
       outcome: "skipped",
@@ -2803,7 +2813,14 @@ export class WorkflowExecutor {
       if (failed.length > 0) {
         throw new Error(`Cannot merge: ${failed.length} predecessor(s) failed`)
       }
-    } else if (mergeStrategy === "any" || mergeStrategy === "first") {
+    } else if (mergeStrategy === "first") {
+      // The first branch to finish reaches the merge first, because branches
+      // run concurrently and a merge is entered by the branch that arrives.
+      // Nothing is awaited here: a predecessor that already settled — pass or
+      // a failure it was allowed to continue past — is enough, so this
+      // continues on the first branch to complete rather than on the first to
+      // succeed. The other branches keep running; their later arrivals take
+      // the `mergedByOther` return above.
       const completed = predecessorNodeIds.filter((id) => this.results.has(id))
       if (completed.length === 0) {
         throw new Error(`All ${predecessorNodeIds.length} branches failed or timed out`)
@@ -4128,6 +4145,20 @@ function valueHasType(actual: unknown, expected: unknown): boolean {
   if (actual === undefined) return false
   if (expected === "integer") return Number.isInteger(actual)
   return jsonValueType(actual) === expected
+}
+
+/**
+ * The type a rule expects. A "type" rule names the type it asserts as its
+ * expected value — a string, so `jsonValueType` would always record "string"
+ * and the failure could never say what was wanted; it is recorded as the name
+ * itself (including "integer", which no JSON value has). Every other operator
+ * expects a value, and its own JSON type is what a failure compares.
+ */
+function expectedAssertionType(operator: AssertionOperator, expected: unknown): AssertionEvaluation["expectedType"] {
+  if (operator === "type" && (ASSERTION_VALUE_TYPES as readonly unknown[]).includes(expected)) {
+    return expected as AssertionEvaluation["expectedType"]
+  }
+  return jsonValueType(expected)
 }
 
 function jsonValueType(value: unknown): JsonValueType | null {

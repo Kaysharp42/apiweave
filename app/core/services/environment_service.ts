@@ -30,7 +30,10 @@ export class EnvironmentService {
     if (input.baseEnvironmentId) {
       this.validateBaseEnvironment(workspaceId, undefined, input.baseEnvironmentId)
     }
-    return this.environments.create({ ...input, workspaceId })
+    return this.environments.transaction(() => {
+      if (input.isDefault === true) this.clearDefaults(workspaceId)
+      return this.environments.create({ ...input, workspaceId })
+    })
   }
 
   async get(workspaceId: string, environmentId: string): Promise<Environment> {
@@ -49,7 +52,28 @@ export class EnvironmentService {
     if (patch.baseEnvironmentId) {
       this.validateBaseEnvironment(workspaceId, environmentId, patch.baseEnvironmentId)
     }
-    return this.requireUpdated(this.environments.update(environmentId, patch), environmentId)
+    return this.environments.transaction(() => {
+      if (patch.isDefault === true) this.clearDefaults(workspaceId, environmentId)
+      return this.requireUpdated(this.environments.update(environmentId, patch), environmentId)
+    })
+  }
+
+  /**
+   * Make one environment the workspace default, and no other.
+   *
+   * A workspace has at most one default, so the flag is cleared on every sibling
+   * in the same transaction that sets it here. The default is what a project run
+   * preselects, what the Environments page badges, and what the workspace
+   * repository records in the environment's file on the next sync. Setting the
+   * default that is already set is a no-op write, so the call is idempotent.
+   */
+  async setDefault(workspaceId: string, environmentId: string): Promise<Environment> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    this.mustGet(workspaceId, environmentId)
+    return this.environments.transaction(() => {
+      this.clearDefaults(workspaceId, environmentId)
+      return this.requireUpdated(this.environments.update(environmentId, { isDefault: true }), environmentId)
+    })
   }
 
   async delete(workspaceId: string, environmentId: string): Promise<void> {
@@ -203,6 +227,18 @@ export class EnvironmentService {
     for (const sibling of this.environments.listByWorkspace(workspaceId).items) {
       if (sibling.environmentId === environmentId || sibling.baseEnvironmentId !== environmentId) continue
       this.environments.update(sibling.environmentId, { baseEnvironmentId: null })
+    }
+  }
+
+  /**
+   * Clear the default flag on every workspace-scoped environment of `workspaceId`
+   * except `keepEnvironmentId`. Must run inside the caller's transaction. Only
+   * workspace-scoped rows are touched, as the repository import does.
+   */
+  private clearDefaults(workspaceId: string, keepEnvironmentId?: string): void {
+    for (const sibling of this.environments.listByWorkspace(workspaceId).items) {
+      if (sibling.scopeType !== "workspace" || !sibling.isDefault || sibling.environmentId === keepEnvironmentId) continue
+      this.environments.update(sibling.environmentId, { isDefault: false })
     }
   }
 

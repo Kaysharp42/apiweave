@@ -23,16 +23,22 @@ function copyMigrations(outDir = "desktop") {
 
 // BrowserWindow's `icon` option is read at runtime (see electron/main.ts) so the
 // taskbar/dock icon is correct even in dev and on Linux, where the packaged
-// executable's embedded icon resource doesn't cover it. Ship it next to
-// main.cjs the same way migrations are shipped above.
-function copyIcon() {
-  const src = path.join(__dirname, "build", "icon.png")
-  const dest = path.join(__dirname, "dist", "desktop", "icon.png")
-  try {
-    fs.copyFileSync(src, dest)
-  } catch {
-    // Windows file locking: dest may be held open by a running dev instance.
-    console.log("[copyIcon] dest locked, skipping copy")
+// executable's embedded icon resource doesn't cover it. The tray reads its own
+// 16px mark from here too; `tray@2x.png` is the retina representation Electron
+// pairs with it by file name. Ship them next to main.cjs the same way
+// migrations are shipped above.
+const WINDOW_ART = ["icon.png", "tray.png", "tray@2x.png"]
+
+function copyWindowArt() {
+  for (const name of WINDOW_ART) {
+    const src = path.join(__dirname, "build", name)
+    const dest = path.join(__dirname, "dist", "desktop", name)
+    try {
+      fs.copyFileSync(src, dest)
+    } catch {
+      // Windows file locking: dest may be held open by a running dev instance.
+      console.log(`[copyWindowArt] ${name} dest locked, skipping copy`)
+    }
   }
 }
 
@@ -130,7 +136,7 @@ const buildDesktop = () => Promise.all([
     entryPoints: ["core/mcp/launcher/bin.ts"],
     outfile: "dist/desktop/apiweave-mcp.cjs",
   }),
-]).then(() => copyMigrations()).then(copyIcon)
+]).then(() => copyMigrations()).then(copyWindowArt)
 
 // The CLI leaves only the packages it cannot bundle (see the file's reasons)
 // as plain requires; every other dependency is bundled into the one file. That

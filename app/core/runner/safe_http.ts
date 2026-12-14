@@ -86,7 +86,7 @@ export class SafeHttp {
     }
   }
 
-  /** TLS settings (CAs, client certificate) for a connection to `url` made outside undici, such as gRPC. */
+  /** TLS settings (CAs, client certificate, and verification after the network-wide setting) for a connection to `url` made outside undici, such as gRPC. */
   public tlsOptionsFor(url: string, rejectUnauthorized: boolean): TlsClientOptions {
     return this.network.tlsOptionsFor(url, rejectUnauthorized)
   }
@@ -111,6 +111,8 @@ export class SafeHttp {
    * The dispatcher (proxy, trusted CAs, client certificate) for a request to
    * `url` (an http(s) URL), or undefined for undici's global agent. Exposed so
    * a non-fetch protocol (WebSocket) can reuse the same network settings.
+   * A network-wide `rejectUnauthorized: false` turns verification off for
+   * every caller, whatever it passed.
    */
   public dispatcherFor(url: string, rejectUnauthorized: boolean): Dispatcher | undefined {
     return this.network.dispatcherFor(url, rejectUnauthorized)

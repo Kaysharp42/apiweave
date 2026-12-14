@@ -491,7 +491,7 @@ export const versionHistoryChapter: TutorialChapter = {
             "Git's own message follows: an unreachable host, a repository that does not exist, or a sign-in git could not complete without asking. Sign in once with your usual git tool.",
         },
         {
-          title: "Secret references resolve to nothing",
+          title: "Secret references have no value",
           instruction:
             "The repository holds references, never values. Add each one in Settings → Secrets for the workspace before running.",
         },

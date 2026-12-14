@@ -4,5 +4,4 @@ export interface EnvironmentFormData {
   swaggerDocUrl: string;
   baseEnvironmentId: string | null;
   variables: Record<string, string>;
-  allowedWorkspaceIds?: string[];
 }

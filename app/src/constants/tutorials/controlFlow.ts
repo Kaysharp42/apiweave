@@ -229,7 +229,7 @@ export const controlFlowChapter: TutorialChapter = {
       chapterId: "control-flow",
       title: "Delay and Merge",
       summary:
-        "Pause with optional jitter, then synchronise parallel branches with all, any, first or conditional merges.",
+        "Pause with optional jitter, then synchronise parallel branches with all, first or conditional merges.",
       outcome:
         "You can pace rate-limited calls and fan out work, then bring branches back together predictably.",
       keywords: [
@@ -240,7 +240,6 @@ export const controlFlowChapter: TutorialChapter = {
         "branch",
         "fan-out",
         "all",
-        "any",
         "first",
         "conditional",
         "wait",
@@ -268,9 +267,9 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Bring branches together with a Merge",
           instruction:
-            "Drag a Merge node from Control flow and connect each branch's output into it. On the Strategy tab, choose one of “Wait for all”, “Wait for any”, “First completes” or “Conditional”.",
+            "Drag a Merge node from Control flow and connect each branch's output into it. On the Strategy tab, choose one of “Wait for all”, “First completes” or “Conditional”.",
           detail:
-            "“Wait for all” needs every branch; “Wait for any” continues after the first successful branch; “First completes” uses the first branch result.",
+            "“Wait for all” needs every branch to finish. “First completes” continues as soon as the first branch reaches the merge, without waiting for the branches still running.",
         },
         {
           title: "Configure a conditional merge",

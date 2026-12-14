@@ -127,7 +127,7 @@ describe("SecretForm", () => {
     await waitFor(() => {
       expect(mockOnCreated).toHaveBeenCalled();
     });
-    expect(mockPublicKey).toHaveBeenCalledWith("workspace", "ws-1");
+    expect(mockPublicKey).toHaveBeenCalledWith("workspace", "ws-1", undefined);
     expect(mockStoreSecret).toHaveBeenCalledWith({
       scopeType: "workspace",
       scopeId: "ws-1",
@@ -135,6 +135,35 @@ describe("SecretForm", () => {
       sealed,
       keyId: "key-1",
     });
+  });
+
+  it("authorizes an environment scope against its workspace", async () => {
+    const user = userEvent.setup();
+
+    renderForm({ scopeType: "environment", scopeId: "env-1", workspaceId: "ws-1" });
+
+    await user.type(screen.getByPlaceholderText("API_TOKEN"), "MY_SECRET");
+    await user.type(screen.getByPlaceholderText("Enter secret value"), "v");
+    await user.click(screen.getByText("Add secret"));
+
+    await waitFor(() => expect(mockOnCreated).toHaveBeenCalled());
+    expect(mockPublicKey).toHaveBeenCalledWith("environment", "env-1", "ws-1");
+    expect(mockStoreSecret).toHaveBeenCalledWith(
+      expect.objectContaining({ scopeType: "environment", scopeId: "env-1", workspaceId: "ws-1" }),
+    );
+  });
+
+  it("refuses a name the scope already holds", async () => {
+    const user = userEvent.setup();
+
+    renderForm({ existingNames: ["MY_SECRET"] });
+
+    await user.type(screen.getByPlaceholderText("API_TOKEN"), "MY_SECRET");
+    await user.type(screen.getByPlaceholderText("Enter secret value"), "v");
+    await user.click(screen.getByText("Add secret"));
+
+    expect(await screen.findByText(/already exists here/)).toBeInTheDocument();
+    expect(mockStoreSecret).not.toHaveBeenCalled();
   });
 
   it("CRITICAL: secret value is NOT in DOM after successful save", async () => {

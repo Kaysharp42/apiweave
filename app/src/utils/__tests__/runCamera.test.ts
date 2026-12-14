@@ -4,23 +4,27 @@ import {
   attentionFocus,
   attentionRadius,
   centreOf,
+  closingMotion,
   criticallyDamped,
   fitZoomFor,
   framingFor,
   isAtRest,
   lookingAt,
   planCrossing,
+  restingFraming,
   screenDiagonalPx,
   snapTransform,
   stepCamera,
   stepZoomTarget,
   transformOf,
   ATTENTION_HALFLIFE_MS,
+  CLOSING_SECONDS,
   COMFORT_ZOOM,
   CROSS_MIN_TRAVEL_SCREENS,
   CROSS_MIN_ZOOM,
   CROSS_PAN_SCREENS_PER_S,
   DEADZONE_FLOOR,
+  FOLLOW_PADDING_PX,
   MAX_FRAME_MS,
   MAX_PAN_SCREENS_PER_S,
   MAX_ZOOM_OCTAVES_PER_S,
@@ -50,7 +54,15 @@ function point(
   y = 0,
   extra: Partial<AttentionPoint> = {},
 ): AttentionPoint {
-  return { x, y, ...NODE, running: true, since: 0, ...extra };
+  return {
+    nodeId: `n${x}`,
+    x,
+    y,
+    ...NODE,
+    running: true,
+    since: 0,
+    ...extra,
+  };
 }
 
 function focusOf(x: number, y = 0, width = 280, height = 120): CameraFocus {
@@ -310,18 +322,25 @@ describe("stepZoomTarget", () => {
   });
 
   it("steps out in whole rungs", () => {
-    const stepped = stepZoomTarget(0.8, 0.7);
-    expect(stepped).toBeCloseTo(0.8 * Math.pow(2, -ZOOM_STEP_OCTAVES), 6);
-    expect(stepped).toBeLessThan(0.7);
+    const stepped = stepZoomTarget(0.9, 0.72);
+    expect(stepped).toBeCloseTo(0.9 * Math.pow(2, -ZOOM_STEP_OCTAVES), 6);
+    expect(stepped).toBeLessThan(0.72);
   });
 
   it("takes as many rungs as it needs in one go", () => {
-    const stepped = stepZoomTarget(1, 0.5);
-    expect(stepped).toBeCloseTo(Math.pow(2, -3 * ZOOM_STEP_OCTAVES), 6);
+    const stepped = stepZoomTarget(1.4, 0.7);
+    expect(stepped).toBeCloseTo(1.4 * Math.pow(2, -3 * ZOOM_STEP_OCTAVES), 6);
   });
 
   it("never goes below the point of being readable", () => {
-    expect(stepZoomTarget(0.5, 0.01)).toBe(MIN_READABLE_ZOOM);
+    expect(stepZoomTarget(0.9, 0.01)).toBe(MIN_READABLE_ZOOM);
+  });
+
+  it("holds a view already at the floor instead of zooming it in", () => {
+    // The floor lowers a step; it must never invert one. A working zoom at the
+    // floor has nowhere left to go, and the wrong side of the clamp would zoom
+    // the run *in*.
+    expect(stepZoomTarget(0.5, 0.01)).toBe(0.5);
   });
 
   it("only ever goes outward", () => {
@@ -370,6 +389,48 @@ describe("lookingAt", () => {
     const at = lookingAt(motion, box);
     expect(at.x).toBeCloseTo(focus.x, 6);
     expect(at.y).toBeCloseTo(focus.y, 6);
+  });
+});
+
+describe("restingFraming", () => {
+  it("centres a graph that fits the frame without the follow padding", () => {
+    // 1900 * 0.8 = 1520 px: it fits the 1600 px free area, but not with 96 px of
+    // padding either side. It is still a graph to centre — the padding is
+    // whatever is left, split evenly.
+    const graph = { x: 0, y: 0, width: 1900, height: 120 };
+
+    expect(restingFraming(focusOf(1800, 60), false, graph, box, 0.8)).toEqual(
+      framingFor({ x: 950, y: 60, width: 1900, height: 120 }, box, 0.8),
+    );
+  });
+
+  it("right-aligns the newest result when the graph is wider than the frame", () => {
+    const graph = { x: 0, y: 0, width: 4480, height: 120 };
+    const framing = restingFraming(focusOf(4340, 60), false, graph, box, 0.8);
+    const view = transformOf(framing, box);
+
+    // The node's right edge (4340 + half of 280) lands one padding inside the
+    // free area's right edge.
+    expect((4340 + 140) * 0.8 + view.x).toBeCloseTo(
+      box.width - FOLLOW_PADDING_PX,
+      6,
+    );
+  });
+
+  it("centres a result that still has steps after it", () => {
+    // A run that stopped mid-graph: the steps that did not run stay visible on
+    // its right, so the result is not pushed to the edge.
+    const graph = { x: 0, y: 0, width: 12_880, height: 120 };
+    expect(restingFraming(focusOf(560, 60), true, graph, box, 0.8)).toEqual(
+      framingFor(focusOf(560, 60), box, 0.8),
+    );
+  });
+
+  it("leaves the zoom exactly as it found it", () => {
+    const graph = { x: 0, y: 0, width: 4480, height: 120 };
+    expect(
+      restingFraming(focusOf(4340, 60), false, graph, box, 0.65).zoom,
+    ).toBe(0.65);
   });
 });
 
@@ -555,8 +616,8 @@ describe("stepCamera", () => {
 
     it("waits before committing the run to a wider view", () => {
       const wide = focusOf(0, 0, 4000, 120);
-      let motion = settled(focusOf(0, 0), 0.7);
-      expect(fitZoomFor(wide, box)).toBeLessThan(0.7);
+      let motion = settled(focusOf(0, 0), 0.9);
+      expect(fitZoomFor(wide, box)).toBeLessThan(0.9);
 
       for (
         let elapsed = 0;
@@ -564,10 +625,10 @@ describe("stepCamera", () => {
         elapsed += FRAME
       ) {
         motion = stepCamera(motion, wide, box, FRAME, false);
-        expect(motion.workZoom).toBe(0.7);
+        expect(motion.workZoom).toBe(0.9);
       }
       motion = stepCamera(motion, wide, box, FRAME * 2, false);
-      expect(motion.workZoom).toBeLessThan(0.7);
+      expect(motion.workZoom).toBeLessThan(0.9);
     });
 
     it("forgets a spread that did not last", () => {
@@ -632,6 +693,78 @@ describe("stepCamera", () => {
     expect(next.y).toBe(motion.y);
     expect(next.engagedX).toBe(false);
     expect(next.engagedY).toBe(false);
+  });
+});
+
+describe("closingMotion", () => {
+  const from = settled(focusOf(0, 0), 0.8);
+
+  it("lands exactly on the composition, at its deadline", () => {
+    // A follow move stops within its deadzone; a closing shot has to arrive. The
+    // move is timed, so the mark is reached at the deadline rather than
+    // approached forever — a thousand flow units out, far outside any deadzone.
+    const target = { x: 1000, y: 0, zoom: 0.8 };
+
+    const midway = closingMotion(from, target, box, CLOSING_SECONDS * 500);
+    expect(midway.x).toBeGreaterThan(from.x);
+    expect(midway.x).toBeLessThan(target.x);
+    expect(isAtRest(midway)).toBe(false);
+
+    const arrived = closingMotion(from, target, box, CLOSING_SECONDS * 1000);
+    expect(arrived.x).toBe(target.x);
+    expect(arrived.y).toBe(target.y);
+    expect(arrived.zoom).toBe(target.zoom);
+    expect(isAtRest(arrived)).toBe(true);
+  });
+
+  it("eases in and out, and never peaks past 1.9× its average speed", () => {
+    // The whip this replaced: a close that reverses the follow direction started
+    // at full speed, so the first frames moved 24 → 48 → 54 px. A symmetric ease
+    // has to be still at both ends and no faster than a step and a bit in the
+    // middle.
+    const target = { x: 5000, y: 0, zoom: 0.8 };
+    const durationMs = CLOSING_SECONDS * 1000;
+    const stepMs = 1;
+    const averageStep = (target.x - from.x) / (durationMs / stepMs);
+
+    let previous = from.x;
+    let firstStep = 0;
+    let lastStep = 0;
+    let peakStep = 0;
+    for (let t = stepMs; t <= durationMs; t += stepMs) {
+      const at = closingMotion(from, target, box, t).x;
+      const step = at - previous;
+      if (firstStep === 0) firstStep = step;
+      lastStep = step;
+      peakStep = Math.max(peakStep, step);
+      previous = at;
+    }
+
+    expect(firstStep).toBeLessThan(averageStep * 0.1);
+    expect(lastStep).toBeLessThan(averageStep * 0.1);
+    expect(peakStep).toBeLessThanOrEqual(averageStep * 1.9);
+    expect(peakStep).toBeGreaterThan(averageStep * 1.5);
+  });
+
+  it("gives even a short move half a second to get going", () => {
+    const target = { x: 20, y: 0, zoom: 0.8 };
+
+    expect(isAtRest(closingMotion(from, target, box, 250))).toBe(false);
+    expect(closingMotion(from, target, box, 500).x).toBe(target.x);
+  });
+
+  it("cuts straight to the composition under reduced motion", () => {
+    const target = { x: 1000, y: 0, zoom: 0.8 };
+    const next = closingMotion(
+      from,
+      target,
+      box,
+      Number.POSITIVE_INFINITY,
+    );
+
+    expect(next.x).toBe(target.x);
+    expect(next.zoom).toBe(0.8);
+    expect(isAtRest(next)).toBe(true);
   });
 });
 

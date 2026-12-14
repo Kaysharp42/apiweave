@@ -63,7 +63,7 @@ function AboutHeader({
     <div className="flex items-center gap-4">
       {showIdentity && (
         <img
-          src="/apiweave.png"
+          src="/apiweave.svg"
           alt=""
           className="h-12 w-12 rounded-(--aw-radius-md) object-cover"
         />

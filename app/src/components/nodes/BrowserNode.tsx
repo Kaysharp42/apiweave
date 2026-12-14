@@ -76,7 +76,7 @@ function BrowserNode({ id, data, selected }: BrowserNodeProps) {
       typeChip={
         <>
           {secret !== "" && (
-            <NodeChip tone="warning" title={`The secret ${secret} is not set: a run fails this step`}>
+            <NodeChip tone="warning" title={`The secret ${secret} is not set: runs are refused until it is`}>
               needs secret
             </NodeChip>
           )}

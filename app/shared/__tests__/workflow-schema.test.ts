@@ -149,6 +149,25 @@ describe("WorkflowSchema", () => {
     }).success).toBe(true)
   })
 
+  // A merge has one strategy for "continue on the first branch to finish"
+  // (`first`); the old `any` spelling meant the same code and is gone, so a
+  // workflow carrying it is refused rather than loaded into a node that shows
+  // no strategy at all.
+  it("accepts the merge strategy `first` and refuses the deleted `any`", () => {
+    const merge = (mergeStrategy: string) => ({
+      nodeId: "merge-1",
+      type: "merge",
+      position: { x: 0, y: 0 },
+      config: { mergeStrategy },
+    })
+
+    expect(WorkflowNodeSchema.safeParse(merge("first")).success).toBe(true)
+    const rejected = WorkflowNodeSchema.safeParse(merge("any"))
+    expect(rejected.success).toBe(false)
+    if (rejected.success) return
+    expect(rejected.error.issues[0]?.path).toEqual(["config", "mergeStrategy"])
+  })
+
   it("accepts bounded SSE finish triggers and requires one for an unlimited timeout", () => {
     const base = {
       nodeId: "sse-1",

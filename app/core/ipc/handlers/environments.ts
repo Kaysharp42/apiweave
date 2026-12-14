@@ -73,6 +73,12 @@ export function registerEnvironmentHandlers(router: IpcRouter, deps: HandlerDeps
     },
   })
 
+  router.register("environments", "setDefault", {
+    input: idInput,
+    output: EnvironmentSchema,
+    handle: async (i) => stripSecrets(await environments.setDefault(i.workspaceId, i.environmentId)),
+  })
+
   router.register("environments", "duplicate", {
     input: z
       .object({

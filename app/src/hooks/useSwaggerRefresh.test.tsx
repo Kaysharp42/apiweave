@@ -1,7 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { Dispatch, SetStateAction } from "react";
-import type { Node } from "@xyflow/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   __clearSwaggerCacheForTests,
   MAX_SWAGGER_CACHE_ENTRIES,
@@ -10,27 +9,30 @@ import {
   useSwaggerRefresh,
 } from "./useSwaggerRefresh";
 import { apiweave } from "../utils/apiweaveClient";
+import { PaletteProvider } from "../contexts/PaletteContext";
 import type { ScopedEnvironment } from "../types/ScopedEnvironment";
-import type { WorkflowCanvasNodeData } from "../types/WorkflowCanvasNodeData";
 
-const palette = vi.hoisted(() => ({
-  addImportedGroup: vi.fn(),
-  removeImportedGroup: vi.fn(),
+/** A refresh with nothing in it; the caching tests never read the stats. */
+const EMPTY_STATS = {
+  totalEndpoints: 0,
+  definitionCount: 0,
+  failedDefinitionCount: 0,
+};
+
+const toastSuccess = vi.hoisted(() => vi.fn());
+const toastWarning = vi.hoisted(() => vi.fn());
+const toastError = vi.hoisted(() => vi.fn());
+
+vi.mock("sonner", () => ({
+  toast: { success: toastSuccess, warning: toastWarning, error: toastError },
 }));
 
-vi.mock("../contexts/PaletteContext", () => ({
-  usePalette: () => ({
-    importedGroups: [],
-    addImportedGroup: palette.addImportedGroup,
-    removeImportedGroup: palette.removeImportedGroup,
-    clearImportedGroups: vi.fn(),
-  }),
-}));
-
+// The refresh hook reads the workspace off WorkspaceContext; the summary tests
+// only need it ready.
 vi.mock("./useScopeContext", () => ({
   useScopeContext: () => ({
     workspaceId: "ws1",
-    workspaceSlug: "ws-one",
+    workspaceSlug: "ws",
     orgId: null,
     orgSlug: null,
     isReady: true,
@@ -46,7 +48,7 @@ describe("fetchSwaggerNodes caching", () => {
   it("reuses the cached result across calls for the same key instead of refetching", async () => {
     const fetchSpy = vi
       .spyOn(apiweave.workflows, "importOpenapiUrl")
-      .mockResolvedValue({ nodes: [], stats: {} });
+      .mockResolvedValue({ nodes: [], stats: EMPTY_STATS });
 
     const doc = "https://api.example.com/swagger.json";
     await fetchSwaggerNodes("ws1", doc, false);
@@ -69,7 +71,7 @@ describe("fetchSwaggerNodes caching", () => {
     const first = fetchSwaggerNodes("ws1", doc, false);
     const second = fetchSwaggerNodes("ws1", doc, false);
 
-    resolveResponse!({ nodes: [], stats: {} });
+    resolveResponse!({ nodes: [], stats: EMPTY_STATS });
 
     await Promise.all([first, second]);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -78,7 +80,7 @@ describe("fetchSwaggerNodes caching", () => {
   it("bypasses the cache when force=true", async () => {
     const fetchSpy = vi
       .spyOn(apiweave.workflows, "importOpenapiUrl")
-      .mockResolvedValue({ nodes: [], stats: {} });
+      .mockResolvedValue({ nodes: [], stats: EMPTY_STATS });
 
     const doc = "https://api.example.com/swagger.json";
     await fetchSwaggerNodes("ws1", doc, false);
@@ -90,7 +92,7 @@ describe("fetchSwaggerNodes caching", () => {
   it("drops expired entries instead of returning stale results", async () => {
     const fetchSpy = vi
       .spyOn(apiweave.workflows, "importOpenapiUrl")
-      .mockResolvedValue({ nodes: [], stats: {} });
+      .mockResolvedValue({ nodes: [], stats: EMPTY_STATS });
 
     const doc = "https://api.example.com/swagger.json";
     await fetchSwaggerNodes("ws1", doc, false);
@@ -110,7 +112,7 @@ describe("fetchSwaggerNodes caching", () => {
   it("evicts the oldest entry once the cache exceeds its max size", async () => {
     const fetchSpy = vi
       .spyOn(apiweave.workflows, "importOpenapiUrl")
-      .mockResolvedValue({ nodes: [], stats: {} });
+      .mockResolvedValue({ nodes: [], stats: EMPTY_STATS });
 
     for (let i = 0; i < MAX_SWAGGER_CACHE_ENTRIES + 1; i++) {
       await fetchSwaggerNodes("ws1", `https://api.example.com/${i}.json`, false);
@@ -123,84 +125,79 @@ describe("fetchSwaggerNodes caching", () => {
   });
 });
 
-function swaggerEnvironment(): ScopedEnvironment {
-  return {
-    environmentId: "env-1",
-    name: "Production",
-    swaggerDocUrl: "https://api.example.com/swagger.json",
-    variables: {},
-    scopeType: "workspace",
-    scopeId: "ws1",
-    isDefault: true,
-    allowedWorkspaceIds: ["ws1"],
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  };
-}
+const ENVIRONMENT: ScopedEnvironment = {
+  environmentId: "env-1",
+  name: "Staging",
+  swaggerDocUrl: "https://api.example.com/swagger.json",
+  variables: {},
+  scopeType: "workspace",
+  scopeId: "ws1",
+  isDefault: true,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+};
 
-describe("useSwaggerRefresh palette items", () => {
-  const environments = [swaggerEnvironment()];
-  const setNodes = (() => {}) as Dispatch<
-    SetStateAction<Node<WorkflowCanvasNodeData>[]>
-  >;
+describe("useSwaggerRefresh — the manual refresh summary", () => {
+  function renderRefresh() {
+    return renderHook(
+      () =>
+        useSwaggerRefresh({
+          workflowId: "wf1",
+          selectedEnvironment: ENVIRONMENT.environmentId,
+          environments: [ENVIRONMENT],
+          setNodes: vi.fn(),
+        }),
+      {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <PaletteProvider>{children}</PaletteProvider>
+        ),
+      },
+    );
+  }
 
   afterEach(() => {
     __clearSwaggerCacheForTests();
-    palette.addImportedGroup.mockClear();
-    palette.removeImportedGroup.mockClear();
     vi.restoreAllMocks();
+    toastSuccess.mockReset();
+    toastWarning.mockReset();
+    toastError.mockReset();
   });
 
-  it("lists only the request nodes of the merged workflow, not its Start and End", async () => {
+  it("reports a complete refresh with the endpoint count and no warning", async () => {
     vi.spyOn(apiweave.workflows, "importOpenapiUrl").mockResolvedValue({
-      nodes: [
-        { type: "start", label: "Start", config: {} },
-        {
-          type: "http-request",
-          label: "List users",
-          config: {
-            method: "GET",
-            url: "https://api.example.com/users",
-          },
-        },
-        {
-          type: "http-request",
-          label: "Create user",
-          config: {
-            method: "POST",
-            url: "https://api.example.com/users",
-          },
-        },
-        { type: "end", label: "End", config: {} },
-      ],
-      stats: { totalEndpoints: 2 },
+      nodes: [],
+      stats: { totalEndpoints: 1, definitionCount: 1, failedDefinitionCount: 0 },
     });
-
-    const { result } = renderHook(() =>
-      useSwaggerRefresh({
-        workflowId: "wf-palette",
-        selectedEnvironment: "env-1",
-        environments,
-        setNodes,
-      }),
-    );
-
-    await waitFor(() => expect(palette.addImportedGroup).toHaveBeenCalled());
-
-    const group = palette.addImportedGroup.mock.calls.at(-1)![0] as {
-      items: Array<{ label: string; method: string }>;
-    };
-    expect(group.items.map((item) => item.label)).toEqual([
-      "List users",
-      "Create user",
-    ]);
-    expect(group.items.map((item) => item.method)).toEqual(["GET", "POST"]);
+    const { result } = renderRefresh();
 
     await act(async () => {
-      const refreshed = await result.current.refreshSwaggerTemplates({
-        force: true,
-      });
-      expect(refreshed.endpointCount).toBe(2);
+      result.current.handleManualSwaggerRefresh();
     });
+
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith("Swagger refreshed: 1 endpoint."),
+    );
+    expect(toastWarning).not.toHaveBeenCalled();
+  });
+
+  it("reports a partial refresh when a definition failed to import", async () => {
+    vi.spyOn(apiweave.workflows, "importOpenapiUrl").mockResolvedValue({
+      nodes: [],
+      stats: { totalEndpoints: 88, definitionCount: 4, failedDefinitionCount: 1 },
+    });
+    const { result } = renderRefresh();
+
+    await act(async () => {
+      result.current.handleManualSwaggerRefresh();
+    });
+
+    await waitFor(() =>
+      expect(toastWarning).toHaveBeenCalledWith(
+        "Swagger refresh partial: 1 definition failed to import.",
+      ),
+    );
+    expect(toastSuccess).toHaveBeenCalledWith(
+      "Swagger refreshed: 88 endpoints from 4 definitions.",
+    );
   });
 });

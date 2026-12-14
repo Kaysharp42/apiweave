@@ -27,6 +27,15 @@ describe("Phase 5 node labels in the tutorials", () => {
     expect(copy).toContain("Path variables");
     expect(copy).not.toContain("Path Variables");
   });
+
+  it("quotes the path-variable hint and URL syntax the node uses", () => {
+    const copy = lessonCopy("http-requests");
+    // The runner fills `{id}` from the row; a colon segment is left in the URL.
+    expect(copy).toContain("Use {name} in URL");
+    expect(copy).toContain("/users/{id}");
+    expect(copy).not.toContain(":varName");
+    expect(copy).not.toContain("/users/:id");
+  });
 });
 
 /**
