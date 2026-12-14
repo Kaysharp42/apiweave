@@ -170,6 +170,34 @@ describe("RunInputChecker", () => {
     ])
   })
 
+  it("scans a browser Fill step, so an unset secret refuses the run instead of failing that step", async () => {
+    const id = workflow("Checkout", [
+      {
+        nodeId: "type",
+        type: "browser",
+        label: "Type password",
+        position: { x: 0, y: 0 },
+        config: {
+          action: "fill",
+          locator: { kind: "label", value: "Password" },
+          value: "{{secrets.UNSET_PASSWORD_1}}",
+        },
+      },
+    ])
+
+    const check = await checker().check(workspaceId, id, null)
+
+    expect(check.missing).toEqual([
+      {
+        kind: "secret",
+        name: "UNSET_PASSWORD_1",
+        reason: "unset",
+        storedIn: null,
+        usedBy: [{ workflowId: id, workflowName: "Checkout", nodeId: "type", nodeLabel: "Type password" }],
+      },
+    ])
+  })
+
   it("reads an indexed env path as its root variable, as the runner resolves it", async () => {
     const env = environments.create({ workspaceId, name: "Dev", variables: { HOSTS: ["http://a", "http://b"] } })
     const id = workflow("w", [http("a", { url: "{{env.HOSTS[1]}}/x", body: "{{ env.MISSING[0].url }}" })])

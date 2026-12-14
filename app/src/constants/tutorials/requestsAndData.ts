@@ -288,12 +288,12 @@ export const requestsAndDataChapter: TutorialChapter = {
           instruction:
             "Each namespace is chosen by its prefix, so {{variables.token}} and {{secrets.token}} are two different references, not one name that resolves to whichever wins. There is no collision to reason about: write the prefix for the source you actually mean.",
           detail:
-            "The runner checks the prefix (secrets., env., variables., prev, then a node id) and resolves only that source. Nothing is tried in a fallback order, so a reference that does not exist stays literal rather than resolving to a same-named value from another namespace.",
+            "The runner checks the prefix (secrets., env., variables., prev, then a node id) and resolves only that source. Nothing is tried in a fallback order: a {{variables.*}}, {{prev…}} or node reference that does not exist stays literal rather than resolving to a same-named value from another namespace, while a {{env.*}} or {{secrets.*}} with no value refuses the run before it sends.",
         },
         {
-          title: "Expect unresolved values to stay literal",
+          title: "Expect unresolved variables to stay literal",
           instruction:
-            "When a key is missing, the reference is left in place as literal text rather than erroring. The run records unresolved references per node so the misspelled key is visible.",
+            "A {{variables.*}}, {{prev…}} or node reference that does not exist is left in place as literal text rather than erroring, and the run records it per node so the misspelled key is visible. A {{env.*}} or {{secrets.*}} with no value is different: the run is refused before it sends.",
           detail:
             "In an assertion's expected value an unresolved template fails with a template-unresolved reason code rather than a value mismatch.",
         },
@@ -330,7 +330,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         code: "Request id:   {{uuid()}}\nRecipient:    user_{{randomNumber(4)}}@test.com\nEnv base:     {{env.BASE_URL}}/orders/{{variables.orderId}}\nPrior status: {{prev.response.statusCode}}\nCredential:   {{secrets.API_KEY}}",
       },
       expectedResult:
-        "Each placeholder is substituted before the request is sent, functions produce a fresh value on every run, and any unresolved reference remains visible as literal text in the field.",
+        "Each placeholder is substituted before the request is sent, functions produce a fresh value on every run, and a {{variables.*}}, {{prev…}} or node reference that does not exist remains visible as literal text in the field.",
       troubleshooting: [
         {
           title: "A function's output looks like the raw call",
