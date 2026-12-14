@@ -54,6 +54,8 @@ These node types can become a preset, because they carry configuration worth nam
 
 The preset appears immediately in the **Saved presets** section of the Add nodes panel — you do not need to reopen the workflow.
 
+![Save as preset on a node, the preset appearing under Saved presets, then dropping into another workflow](https://apiweave.app/media/docs/presets-save-as-preset.webp)
+
 ## Using a Preset
 
 1. Open the **Add nodes** panel (the plus button at the bottom-right of the canvas).
@@ -133,7 +135,7 @@ One limitation matters. Every MCP read passes through the same blanket redaction
 - **If the Saved presets section is missing**, either the workspace has no presets yet or the app has not resolved a workspace for the canvas. Save one preset from a node's `⋯` menu; the section appears as soon as the library is non-empty.
 - **If Save as preset is absent from a node's menu**, the node is a Start or End node. Those carry no config and cannot be saved.
 - **If a rename appears to do nothing**, you clicked away instead of pressing Enter. Clicking outside the input cancels; press Enter to commit.
-- **If a dropped preset's request fails with an unresolved `{{secrets.NAME}}`**, the preset kept the reference but the newly selected environment does not declare that key. Add the secret to the environment or workspace scope through the write flow described in [Environments and Secrets](environments-and-secrets.md).
+- **If a dropped preset's run is refused with the Missing environment variables and secrets dialog**, the preset kept the `{{secrets.NAME}}` reference but the newly selected environment does not declare that key. Add the secret to the environment or workspace scope through the write flow described in [Environments and Secrets](environments-and-secrets.md).
 - **If `nodePresets_update` returns a validation error**, the config does not match the node type — most often a `nodeType` change that strands the existing config. Send the matching config in the same call.
 - **If a preset arrives on another machine with `<SECRET>` in a header or body**, the preset held a literal credential, which a repository withholds. Replace the placeholder with a `{{secrets.NAME}}` reference and set the secret on that machine. See [Secrets in a Preset](#secrets-in-a-preset).
 - **If a preset is missing on another machine**, the workspace there is not synced through git, or the preset has not been committed and pushed yet. Presets are written into the workspace repository, so sync the workspace on both machines; see [Presets Travel with the Workspace Repository](#presets-travel-with-the-workspace-repository).

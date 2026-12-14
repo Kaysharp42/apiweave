@@ -126,6 +126,8 @@ A two-node workflow places an order and then fetches it. The first node is `POST
 
 4. Run the workflow and open the first node's output panel. Above the response, the **Pre-request script** and **Post-response script** sections show each script's run time, the `1/1 tests passed` badge, any error, and the console output.
 
+![A post-response script reading the response body, setting a variable and passing its tests](https://apiweave.app/media/docs/scripting-post-response.webp)
+
 ## When a script fails the node
 
 The node fails, like a request that failed, when:

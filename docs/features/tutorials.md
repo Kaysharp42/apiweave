@@ -66,6 +66,8 @@ The library groups its 46 lessons into nine chapters in reading order:
 | Agents | Embedded agents, MCP, testing with the e2e prompt (`/apiweave:e2e` in OpenCode, `/mcp__apiweave__e2e` in Claude Code), approving an agent's run |
 | App | Settings, updates, appearance, the tray and About, network |
 
+![Searching the Tutorials library, opening a lesson and using its follow-along companion beside the canvas](https://apiweave.app/media/docs/tutorials-read-lesson.webp)
+
 Each lesson shows its status and estimated duration. When you open a lesson, the article presents the outcome, prerequisites, numbered steps, an example, the expected result, troubleshooting, and related lessons.
 
 The split between the outline and the article is based on the width of the tutorial container, not the viewport:

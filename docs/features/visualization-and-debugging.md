@@ -40,6 +40,8 @@ detail card and **Secrets used**.
 In the **Variables** panel, each variable card has a **Trace variable provenance**
 button. Click it to open the provenance modal.
 
+![Trace variable provenance showing a variable's producer and the nodes that consume it](https://apiweave.app/media/screens/variables-provenance.webp)
+
 ### What it shows
 
 - **Produced by** — the node(s) whose *Store response as variables* extractor
@@ -125,6 +127,8 @@ on large workflows.
   the run.
 - The **minimap freezes** while the camera is in motion, so the moving viewport
   does not smear the minimap; it unfreezes the moment you take over.
+
+![The run camera following the active node, then Resume follow handing control back after a manual pan](https://apiweave.app/media/docs/runs-camera-follow.webp)
 
 ### Privacy and safety
 

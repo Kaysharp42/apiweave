@@ -19,6 +19,8 @@ A load run is a set of **iterations**, as in a data-driven run: each is an ordin
 | Ramp-up | Optional. Grow from 1 to the concurrency over this long, instead of starting a full batch at once. |
 | Thresholds | Optional gates, described below. |
 
+![The Load run dialog with iterations, concurrency and latency thresholds](https://apiweave.app/media/screens/runs-load-dialog.webp)
+
 Every iteration is still a run with its own entry in the [**Runs** tab](runs.md#the-run-list); run history retention counts the whole load run as one. Cancelling the running iteration stops the load run from starting more iterations; the iterations already in flight finish.
 
 ## What it records
@@ -43,6 +45,8 @@ Each is checked against every step, so one slow step breaches `p95<500` for the 
 2. Fill in the iterations or pick a data file, the concurrency and any duration, ramp-up and thresholds (one per line).
 3. Click **Start load run**. The canvas follows the first iteration.
 4. When the load run ends, a notice says how it went and offers **Save report**, an HTML report with the latency table.
+
+![The saved HTML report with its per-step latency table and breached thresholds](https://apiweave.app/media/screens/runs-html-report.webp)
 
 The result is kept until the app closes, for the last 20 load runs.
 

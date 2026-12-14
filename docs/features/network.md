@@ -21,7 +21,7 @@
 
 ## What the settings apply to
 
-The settings are machine-wide: every HTTP request, SSE stream and WebSocket in every workspace, OAuth 2.0 token requests, an OpenAPI document imported from a URL, and gRPC schema discovery. A gRPC call node uses the trusted CAs, client certificates and TLS verification, but it is not sent through the proxy. Browser steps use the proxy, but not the CAs or client certificates. The table below has the details.
+The settings are machine-wide: every HTTP request, SSE stream and WebSocket in every workspace, gRPC calls and schema discovery, OAuth 2.0 token requests, an OpenAPI document imported from a URL, and browser steps. A gRPC call node uses the trusted CAs, client certificates and TLS verification, and goes through the proxy when one is configured, provided it is an `http://` one. Browser steps use the proxy and present a client certificate, but not the trusted CAs. The table below has the details.
 
 They are not part of any workflow, project bundle or export, so a bundle runs anywhere with that machine's network settings.
 
@@ -33,14 +33,14 @@ If a saved file later disappears or stops loading, a certificate moved or a key 
 |---|---|---|
 | HTTP request node | Yes | Yes, plus the node's own **SSL verify** switch |
 | SSE and WebSocket nodes | Yes | Yes, plus each node's **Verify TLS certificates** switch |
-| gRPC call node | No: gRPC is not proxied | Yes, plus the node's **Verify TLS certificates** switch |
+| gRPC call node | Yes, through an `http://` proxy only | Yes, plus the node's **Verify TLS certificates** switch |
 | OAuth 2.0 token requests | Yes | Yes |
 | OpenAPI import from a URL | Yes | Yes |
-| gRPC discovery | No: gRPC is not proxied | Yes |
-| Browser steps, recording and replay | The proxy, and only the proxy | No: the browser uses its own certificate store |
+| gRPC discovery | Yes, through an `http://` proxy only | Yes |
+| Browser steps, recording and replay | Yes | Client certificates, for an exact host; no CAs: the browser uses its own certificate store |
 | `apiweave run` | `--proxy`, or `HTTPS_PROXY` / `HTTP_PROXY` | `--ca-cert`, `--use-system-ca`, `--client-cert` |
 
-There is no app-wide "ignore certificates" switch. Each node's own switch turns verification off for that node alone. On the CLI, `--insecure` turns it off for HTTP requests, SSE streams and browser steps; WebSocket and gRPC nodes keep their own **Verify TLS certificates** setting.
+There is no app-wide "ignore certificates" switch. Each node's own switch turns verification off for that node alone. On the CLI, `--insecure` (`-k`) turns verification off for every node type — HTTP, SSE, WebSocket and gRPC — and for browser steps. TLS is still used; a `wss://` or TLS gRPC target is never downgraded to plaintext.
 
 ## Proxy
 
@@ -50,7 +50,7 @@ There is no app-wide "ignore certificates" switch. Each node's own switch turns 
 | **Bypass the proxy for** | Hosts sent directly, comma-separated in `NO_PROXY` syntax: `localhost`, `.example.com` (and its subdomains), `10.0.0.1`. Defaults to `localhost,127.0.0.1,[::1]`. |
 | **Username** / **Password** | Sent to the proxy as Basic `Proxy-Authorization`. Put them in these fields, not in the URL; a URL with credentials in it is refused. |
 
-HTTPS requests are tunnelled through the proxy with `CONNECT`; plain HTTP requests are forwarded to it. Proxy authentication is Basic only: NTLM and Kerberos are not supported. There is no PAC file or automatic proxy option, and in the app the runner does not read the `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY` variables of its own process; only these settings decide. Browser steps are the exception: with **Proxy URL** empty they fall back to the browser's own system proxy.
+HTTPS requests are tunnelled through the proxy with `CONNECT`; plain HTTP requests are forwarded to it. gRPC calls and schema discovery go through the same proxy, but only one with an `http://` URL: an `https://` proxy cannot carry gRPC, and the node fails saying so. A gRPC tunnel keeps TLS to the target end to end. Proxy authentication is Basic only: NTLM and Kerberos are not supported. There is no PAC file or automatic proxy option, and in the app the runner does not read the `HTTP_PROXY`, `HTTPS_PROXY` or `NO_PROXY` variables of its own process; only these settings decide. Browser steps are the exception: with **Proxy URL** empty they fall back to the browser's own system proxy.
 
 The **Password** is write-only. After it is saved the field shows `Saved — type to replace`, and a new value replaces the old one on **Save**. Saving an empty **Username** deletes the stored password, because a password is never sent without one.
 
@@ -60,7 +60,7 @@ The **Password** is write-only. After it is saved the field shows `Saved — typ
 
 **Add CA certificate (PEM)…** trusts one more CA from a file, for a private CA that is not installed in the system store. The file is read when the settings are saved and again at startup, so replacing it in place takes effect on the next **Save** or the next launch. A file can hold several certificates. The trash button beside an entry removes it.
 
-These CAs are used for every TLS connection the runner makes. A node's own switch still turns verification off for that node alone.
+These CAs are used for every TLS connection the runner makes itself — HTTP, SSE, WebSocket, gRPC and OAuth 2.0 token requests. A browser step is the exception, because the page uses the browser's own trust store. A node's own switch still turns verification off for that node alone.
 
 ## Client certificates (mTLS)
 
@@ -74,6 +74,10 @@ Each entry presents a certificate to the hosts it names:
 | **Passphrase** | For an encrypted key or PFX. Write-only, like the proxy password: after it is saved the field shows `Saved — type to replace`. |
 
 **Add client certificate** adds an empty entry; **Remove** deletes it, and its passphrase with it on **Save**. The first entry whose host matches the request's URL is used, and the match is made again for every redirect hop.
+
+Browser steps present the same certificates too, with one difference in how a host is read. Playwright takes a certificate for an exact origin, so an entry is given to the browser for `https://host` — or `https://host:port` when it names a port. An entry without a port therefore covers port 443 only in the browser, and an entry with a wildcard host (`*.example.com`) is skipped there: narrow it to the host you need. Requests still match wildcards and every port. A client certificate does not make the browser trust the server: a private CA still needs `--insecure` on the CLI, or that CA in the browser's or the operating system's store.
+
+![Settings › Network with a proxy and a client certificate configured](https://apiweave.app/media/screens/app-network.webp)
 
 Files are referenced by path; the contents are read when the settings are saved and again at startup. They are never copied into a workflow, a project bundle or an export, and a certificate or key is never written into the app's database.
 
@@ -121,7 +125,7 @@ A vendor API at `https://api.vendor.example` is reachable only through the corpo
 | `--ca-cert <file>` | Also trust this CA certificate, PEM. Repeatable. |
 | `--use-system-ca` | Also trust the operating system's store. Off unless given. |
 | `--client-cert <spec>` | Present a client certificate to a host: `host=cert.pem,key.pem[,PASSPHRASE_SECRET]` or `host=client.pfx[,PASSPHRASE_SECRET]`. Repeatable. |
-| `-k`, `--insecure` | Do not verify TLS certificates for HTTP requests, SSE streams and browser steps. WebSocket and gRPC nodes are not affected; each keeps its own setting. |
+| `-k`, `--insecure` | Do not verify TLS certificates, for HTTP, SSE, WebSocket and gRPC nodes and for browser steps. TLS is still used. |
 
 The client-certificate passphrase is a secret name: supply its value with `APIWEAVE_SECRET_<NAME>` or `--secret`, as with any other secret. Without `--ca-cert`, plain Node also reads `NODE_EXTRA_CA_CERTS`, so a CA named there is trusted too.
 
@@ -131,8 +135,8 @@ The client-certificate passphrase is a secret name: supply its value with `APIWE
 - **If the proxy answers `407 Proxy Authentication Required`**, put the user name and password in the **Username** and **Password** fields rather than in **Proxy URL**, then **Save**. A password is only sent when a user name is set.
 - **If Save reports a certificate problem above the button**, the path no longer resolves, the key does not match the certificate, or the passphrase is wrong. Rechoose the files or retype the passphrase; nothing is stored until the check passes.
 - **If a host unexpectedly goes through the proxy**, or unexpectedly does not, read **Bypass the proxy for**: `.example.com` covers its subdomains, and the default list already sends `localhost`, `127.0.0.1` and `[::1]` directly.
-- **If an HTTP request accepts a private CA but a browser step does not**, that is expected: browser steps take the proxy but use the browser's own certificate store. Install the CA there, or use `apiweave run --insecure` in CI.
-- **If gRPC traffic does not appear at the proxy**, that is expected: gRPC call nodes are not proxied. They still use the CAs, client certificates and TLS verification.
+- **If an HTTP request accepts a private CA but a browser step does not**, that is expected: browser steps use the browser's own certificate store, and a client certificate does not change that. Install the CA there, or use `apiweave run --insecure` in CI.
+- **If gRPC traffic fails saying it can only go through an `http://` proxy**, the proxy is an `https://` one. Use an `http://` proxy; gRPC is tunnelled through it with `CONNECT`, and TLS to the target stays end to end.
 - **If the Network page says the settings are only available in the desktop app**, it is open in the browser build. Change them in the desktop app, or use the CLI flags.
 
 ## Related

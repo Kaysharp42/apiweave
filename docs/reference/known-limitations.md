@@ -146,15 +146,19 @@ platform can self-install.
 
 Private certificate authorities, the operating system certificate store and
 client certificates (mTLS) are supported for requests, and configured in the
-same settings page or through the CLI flags. They do not apply to browser steps,
-which use the browser's own trust store.
+same settings page or through the CLI flags. Client certificates also reach
+browser steps, for the exact hosts they name; trusted CAs do not, because the
+browser uses its own trust store. A portless entry covers port 443 only in the
+browser, and a wildcard host entry is skipped there.
 
 - **Snapshot baselines do not travel in `.aweproject` exports.** The app keeps
   them in its local database; the CLI keeps them in `.apiweave-snapshots.json`,
   which is meant to be committed beside the workflows it runs.
-- **gRPC calls are not proxied.** The gRPC node uses the CA, client certificate
-  and TLS verification settings, but connects directly: the proxy does not apply
-  to it.
+- **gRPC only goes through an `http://` proxy.** gRPC calls and schema discovery
+  use the configured proxy, but an `https://` one cannot carry them, and the
+  node fails saying so. TLS to the target stays end to end inside the tunnel,
+  `NO_PROXY` applies, and the CA, client certificate and TLS verification
+  settings are used as before.
 - **gRPC is unary or server streaming.** A client-streaming or bidirectional
   method is refused, and a server stream is a bounded probe: it captures at most
   1 MiB of decoded responses and closes on the finish rules, the response limit,
@@ -167,7 +171,8 @@ which use the browser's own trust store.
   children included, and the run closes it at the end. Because the steps share a
   page they must form a single ordered chain: steps on parallel branches are
   reported as `browser_parallel_branches`, and a load run refuses a workflow with
-  browser steps.
+  browser steps. The run is recorded complete before the browser finishes
+  closing, so a headed window can linger briefly after the run reads finished.
 - **Chromium family only.** Runs drive an installed Chrome or Edge, or
   Playwright's own Chromium. Firefox and WebKit are not supported.
 - **One page at a time.** Popups and new tabs are not supported: a step that opens
@@ -185,13 +190,15 @@ which use the browser's own trust store.
   new sign-in, two runs that sign in with the same account (up to four run at
   once) can sign each other out mid-run. Wait for one run to finish before
   starting another that shares its login, or give each its own test account.
-- **Only the proxy reaches the browser.** The proxy configured in
-  **Settings → Network** — or `--proxy`, `HTTPS_PROXY` and `NO_PROXY` on the CLI
-  — is used by browser steps, recording, re-pick and re-record as well as by
-  HTTP nodes. Trusted CAs and client certificates do not apply to browser steps:
-  the browser uses its own trust store, so a dev server with a
-  private CA needs that CA installed there, or `--insecure` on the CLI to skip
-  verification.
+- **The proxy and client certificates reach the browser; trusted CAs do not.**
+  The proxy configured in **Settings → Network** — or `--proxy`, `HTTPS_PROXY`
+  and `NO_PROXY` on the CLI — is used by browser steps, recording, re-pick and
+  re-record as well as by HTTP nodes. A configured client certificate is
+  presented to the exact host it names (port 443 when it names none; a wildcard
+  entry is skipped). Trusted CAs are not passed to the browser, which uses its
+  own trust store, so a dev server with a private CA needs that CA installed
+  there, or `--insecure` on the CLI to skip verification. A client certificate
+  does not make the browser trust that CA.
 - **A screenshot covers only part of what the page displays.** Password fields
   are painted over, in every frame, and so is every field a secret was typed into
   and every element whose text or field value contains a value the run masks — a

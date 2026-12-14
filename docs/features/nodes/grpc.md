@@ -32,6 +32,8 @@ The **Endpoint** tab holds the address and the schema source.
 
 Click **Discover** after setting the target and source. With **Server reflection** it queries the server (`grpc.reflection.v1`, falling back to `v1alpha`); with **Proto files** it reads the files you chose or pasted, where imports resolve among the files and Google's well-known types are built in. Pick a service and a method from the lists and the message is filled with a skeleton generated from the request type; **Reset to skeleton** restores it. Before discovery, **Service** and **Method** are free-text fields; run **Discover** to pick from a list.
 
+![Running Discover against server reflection, choosing a method, then reading a server-streaming call](https://apiweave.app/media/docs/node-grpc-discover.webp)
+
 Because the `.proto` text is saved in the workflow, it travels in `.aweproject` exports and git; reflection needs the server to be reachable.
 
 ## The Call
@@ -91,7 +93,7 @@ Extractors and assertions use the same paths as for HTTP, including `$` JSONPath
 
 ## Limits
 
-- A gRPC channel is not proxied: the proxy in **Settings › Network** does not apply.
+- When a proxy is configured, a gRPC channel goes through it, but only an `http://` proxy can carry it: an `https://` proxy is refused. `NO_PROXY` applies, and TLS to the target stays end to end.
 - A unary response is bounded by the gRPC library's default 4 MiB message size.
 - A server stream captures at most 1 MiB of decoded responses, then fails with a capture-limit error.
 - Reflection reads at most 500 files.
@@ -104,6 +106,7 @@ Extractors and assertions use the same paths as for HTTP, including `$` JSONPath
 - **If the call fails with DEADLINE_EXCEEDED**, raise **Deadline (seconds)** or make the server answer sooner. On a server stream the deadline is also the listener's timeout.
 - **If a message fails to parse**, field names must match the `.proto` and the body must be a JSON object. A placeholder that resolves to the wrong type is a common cause.
 - **If a server stream never fires complete**, no finish rule matched and the stream has not ended. Add a finish trigger, lower **Max responses**, or raise the deadline only if the stream should genuinely run longer.
+- **If the call fails on the proxy**, gRPC can only go through an `http://` proxy. Change **Proxy URL** in **Settings › Network**, or the CLI's `--proxy` / `HTTPS_PROXY`, to an `http://` one; check **Bypass the proxy for** if the server should instead be reached directly.
 - **If the server sees no credentials**, put them in **Metadata** or choose **Bearer token** / **API key (metadata)**; there is no query-string auth for gRPC.
 
 ## Related

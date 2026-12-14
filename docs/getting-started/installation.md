@@ -156,6 +156,8 @@ When there is something to act on, a dot appears on the **Settings** row in the 
 
 **Later** dismisses the banner until the session ends or the state changes again; the dot and **Settings → Updates** keep the update. A background download under **Automatic** starts without a banner. **What's new** opens the release page.
 
+![Settings › Updates with the installed version and the update behaviour switch](https://apiweave.app/media/screens/app-updates.webp)
+
 **Settings → Updates** is the full panel. Its **This version** card reads **Installed**, and adds **Latest** and **Last checked** when it knows them; the actions are **Check for updates**, **Download vX** where the build can install it, **Restart & install** once downloaded, **Open release page** and **Show update log**. The **Update behaviour** card holds the policy switch. See [Releases and the Update Channel](../reference/release-and-updates.md).
 
 If an update does not behave, **Settings → Updates → Show update log** opens the file manager with today's log file (`apiweave-main-YYYY-MM-DD.log`) selected — every check, download and error the updater recorded. Attach it to a bug report.

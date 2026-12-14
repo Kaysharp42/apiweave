@@ -82,6 +82,8 @@ A run against staging is two controls: pick **Staging** in the environment picke
 | **Run** / **Cancel** | Runs the full workflow from Start, or cancels the run in flight. See [Runs and Run History](runs.md#run-and-cancel). |
 | **Run options** (chevron) | Opens **Load run…**, **Rerun failed branches**, and **Run from <node>** for a failed run. |
 
+![The canvas toolbar and the More actions (⋯) menu that holds the controls that do not fit](https://apiweave.app/media/screens/canvas-toolbar.webp)
+
 Two more controls sit at the right end of the bar:
 
 - The camera lock (**Lock camera** / **Unlock camera**) freezes the viewport during a run. A manual zoom or pan also pauses following; a **Resume follow** pill hands control back to the run camera.
@@ -123,7 +125,9 @@ The **Show panel** button beside the plus button opens the right panel's **Varia
 
 Right-click an empty part of the canvas to open the quick-add menu where the pointer is. It lists the same catalogue as the Add nodes panel, with one search field reading **Add node…**.
 
-Right-click and type `assert`. The search also matches descriptions, so use `↓` to highlight **Assertion**, then press `Enter` to add it at the pointer.
+Right-click and type `assert`. The matches are ranked by how well the node's own name matches: an exact name first, then a name that starts with what you typed, then a word inside the name, then the middle of a word, and last a row that only matched through its method or description. So **Assertion** is the first row and the highlighted one, and `Enter` adds it at the pointer. A description-only match, such as **SSE stream** for "assert", stays in the list below it.
+
+![Right-clicking empty canvas, typing "assert", pressing the down arrow to highlight Assertion and Enter to add it from the quick-add menu](https://apiweave.app/media/docs/canvas-quick-add.webp)
 
 - Type to filter. Arrow keys move through the rows, `Enter` adds the highlighted node at the pointer, and `Escape` closes the menu.
 - The menu uses the same section headings in a single dense list, with no panel chrome.
@@ -160,6 +164,8 @@ Undo (`Ctrl+Z`) and redo (`Ctrl+Shift+Z` or `Ctrl+Y`) cover the edits made on th
 ### Frames and notes
 
 A **Frame** groups related nodes and moves as a unit; a **Note** holds context without running. Both are canvas objects rather than steps, so they have no run result and no editor dialog: click a note's title or body to edit it in place, and double-click a frame's name to rename it. Frame colour swatches appear when a frame is selected. See [Notes and Frames](nodes/note-and-frame.md).
+
+![Selecting two nodes, framing them with Frame selection, then adding a Note inside the frame](https://apiweave.app/media/docs/canvas-frame-note.webp)
 
 ## The Node Menu
 
@@ -200,6 +206,8 @@ Each kind keeps the tab you last chose for it while you step through a workflow.
 
 The title bar's **Previous** and **Next** walk a workflow without closing one node to open the next. Hover a button to see where it goes: the node's name and what it does, such as `Next: Click · click getByRole('button', { name: 'Save' })` or `Next: Get user · GET /users/{{variables.id}}`.
 
+![Stepping Previous and Next through the node editor, then choosing a branch at an Assertion](https://apiweave.app/media/docs/node-editor-step-branch.webp)
+
 - **Next** follows the node's outgoing edges. When there are several (an Assertion's **Pass** and **Fail**, a fan-out), the button shows a branch icon and a count, and pressing it opens a numbered picker. Pass and ready branches are listed first, fail branches last, and the branch the last run took is highlighted, so pressing **Next** again takes it. Following a run through the editor is `→ → → …`.
 - **Previous** goes back the way you came. With nothing to go back through (you opened the editor on this node), it follows the incoming edges, and a Merge offers each of its inputs.
 - Start, End, frames and notes are never stepped to.
@@ -233,6 +241,8 @@ The editor is the precise path for a change the canvas cannot express, such as e
 
 Undo covers the edits on the canvas since it opened. **Version history**, the clock-with-arrow button on the toolbar, goes further back and covers changes that did not come from the canvas: a bad auto-save, an agent's edit over MCP, an import into the workflow.
 
+![The Version history dialog showing a version's Restore preview with its node changes](https://apiweave.app/media/screens/canvas-version-history.webp)
+
 Each version is the workflow as it was just **before** a change replaced it, labelled with that change: *Before canvas edits*, *Before agent Claude Code*, *Before import*, *Before restore*. A version is kept:
 
 - while you edit on the canvas, at most once every 10 minutes, because auto-save runs every 700 ms and a version per save would bury the useful ones;
@@ -260,6 +270,8 @@ Turn it on, then drag inside it to pan the canvas and use the wheel over it to z
 ## Search and Shortcuts
 
 `Ctrl+K` opens the command palette, which also searches this workspace's workflows and nodes once you type two characters. The command list, the search behaviour and the full keyboard shortcut table live in the [Tour of the App](app-tour.md#the-command-palette) and [Keyboard shortcuts](app-tour.md#keyboard-shortcuts). Press `?` on the canvas for the same list in the keys your platform uses.
+
+![Opening the command palette with Ctrl+K, searching for a node and jumping to it on the canvas](https://apiweave.app/media/docs/canvas-palette-jump.webp)
 
 Search matches names, labels, node types, methods, URL paths and extractor names. It never inspects request bodies, headers, auth, query strings or variable values, so it cannot match a secret.
 

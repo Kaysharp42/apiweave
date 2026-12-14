@@ -101,6 +101,8 @@ The quickest way is to pick the value straight out of a response you already hav
 
 The value is now stored. The row keeps a `{{name}}` chip so the mapping stays visible in the response, and clicking that chip removes the variable again. The **Settings** tab counts what the node stores and lists each entry with what it captured from the last response.
 
+![Choosing Save as variable in the response Tree, then reading the value as {{variables.name}} in the next node](https://apiweave.app/media/docs/variables-save-as-variable.webp)
+
 To write a path by hand — for a field the current response does not contain, for instance — use **Settings -> Store response as variables -> Add manually**:
 
 1. Enter a variable name (for example `token`).

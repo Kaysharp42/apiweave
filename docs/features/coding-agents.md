@@ -53,6 +53,8 @@ Open **Settings → Agents** to see the roster. Each row carries a status badge:
 | **Broken** | The command was found but `--version` failed. The error is shown in full under the agent's name. |
 | **Unsupported** | The agent does not run on this operating system. |
 
+![Settings › Agents with its roster and Ready and Not installed badges](https://apiweave.app/media/screens/agents-roster.webp)
+
 Above the roster, the **Give your agent a map of your code** card offers a prompt to install graphify, a tool an agent queries instead of grepping your repository. It can be dismissed. The same material is in [Giving the agent a map of your code](mcp-integration.md#giving-the-agent-a-map-of-your-code).
 
 The actions on the page:
@@ -98,6 +100,8 @@ C:\src\shop-api
   Change folder…
   Clear folder
 ```
+
+![Agent options with the folder, the task field, the agent list and Open in my terminal](https://apiweave.app/media/screens/agents-launch-menu.webp)
 
 - The header names the folder and its source: **Folder**, or **Folder — inherited from project** when a workflow uses its project's folder.
 - **Task for the agent (optional)** is an opening prompt. Press Enter to start the default agent with it, or pick an agent from the list.

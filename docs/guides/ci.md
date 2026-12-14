@@ -18,6 +18,8 @@
 | `1` | A test failed: a node or assertion failed, or the run was cancelled. |
 | `2` | Usage or configuration error. Nothing was run. |
 
+![apiweave run passing its steps in a terminal, writing JUnit XML and exiting 0](https://apiweave.app/media/docs/ci-loop.webp)
+
 A Postman collection is converted exactly as the app's [Postman import](migrating-from-postman.md) converts it, then runs as a project; a Postman environment passed to `--env-file` becomes its environment, named `Postman: <environment name>`.
 
 A project bundle runs as a project run: its enabled workflows, one after another, in the project's order. A workflow that fails stops the project unless its row is set to **Continue**. A workflow export runs that one workflow.
@@ -96,7 +98,7 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--contract <off\|warn\|fail>` | Override every node's contract check against its `responseSchemas` (default: each node's own setting, `fail` for OpenAPI-imported nodes). |
 | `--snapshots <file>` | Where `matchesSnapshot` baselines live (default `.apiweave-snapshots.json`). Commit it so CI compares against the accepted responses. Baselines are keyed by workflow id, and the CLI gives a file the same id on every run (the declared `workflowId`, or one derived from the workflow's name when the file has none), so renaming an id-less workflow orphans its baselines. |
 | `--update-snapshots` | Record every snapshot baseline again instead of comparing. Use it when a response change is intended, then commit the updated file. |
-| `-k, --insecure` | Do not verify TLS certificates (self-signed test servers). |
+| `-k, --insecure` | Do not verify TLS certificates, for HTTP, SSE, WebSocket and gRPC nodes and for browser steps (self-signed test servers). TLS is still used. |
 | `--proxy <url>` | Send every request through this proxy. Default: the `HTTPS_PROXY` (or `HTTP_PROXY`) variable. See [Network](#network-proxy-and-certificates). |
 | `--ca-cert <file>` | Also trust this CA certificate (PEM). Repeatable. |
 | `--use-system-ca` | Also trust the operating system's certificate store. |
@@ -108,6 +110,10 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 `--env-file`, `--var` and secret values stay in memory for the run. Nothing is written to disk except the reports and evidence files you ask for.
 
 The console report lists each workflow, a line per step with its time, and the failure message and failed assertion rules under a failed step, then a summary table. It uses colour only on a terminal, and never when `NO_COLOR` is set. The JUnit and HTML files are the same reports the app exports; see [Run reports](../features/visualization-and-debugging.md#5-run-reports-junit-and-html).
+
+This recording is from `apiweave run` in a terminal, not the desktop app: the terminal output is the command's own, followed by its HTML report.
+
+[![The apiweave run terminal output followed by the HTML report](https://apiweave.app/media/posters/ci-run-terminal.webp)](https://apiweave.app/media/video/ci-run-terminal.mp4)
 
 ## Data-driven runs
 
@@ -146,11 +152,17 @@ export APIWEAVE_SECRET_API_TOKEN="$TOKEN"
 apiweave run api.aweproject --env Staging
 ```
 
-Before anything is sent, the CLI checks every secret the workflows that will run reference, Call workflow targets included. If one is missing it exits `2` and names it:
+Before anything is sent, the CLI checks every `{{env.NAME}}` and `{{secrets.NAME}}` the workflows that will run reference — Call workflow targets included — and every secret a script reads with `aw.secrets.get("NAME")`. An environment variable counts as missing when no environment in the run's chain defines it, including the ones it extends, or its value is `null`; an empty string is a value and is sent as written. A secret counts as missing when no scope holds it, or the value in the scope that wins is blank. If any are missing the run is refused with exit code `2`, and nothing is sent:
 
 ```text
-apiweave: missing secret API_TOKEN. Set APIWEAVE_SECRET_API_TOKEN, or pass --secret NAME=value or --secrets-file.
+apiweave: Run not started: it reads environment variables that are not set, or secrets that are not set or are empty. Nothing was sent. environment variables {{env.API_BASE}} are not set (missing, or null) in environment 'CI' (env_ci). Set environment variables in the environment, or pass --var NAME=value or --env-file.
 ```
+
+```text
+apiweave: Run not started: it reads environment variables that are not set, or secrets that are not set or are empty. Nothing was sent. secrets {{secrets.API_TOKEN}} have no value in environment 'CI' or the workspace. Set APIWEAVE_SECRET_API_TOKEN, or pass --secret NAME=value or --secrets-file.
+```
+
+A run with no environment says so instead: `environment variables {{env.NAME}} need an environment, and this run has none.` Pass `--env <name>`, or supply the value with `--var` or `--env-file`.
 
 Secret values are masked in everything the CLI writes: console output, error messages and report files. As in the app, values shorter than four characters are not masked.
 
@@ -199,9 +211,9 @@ apiweave run api.aweproject --env Staging \
   --client-cert "*.partner.example=partner.pfx,CLIENT_PFX_PASSPHRASE"
 ```
 
-- **Proxy.** `--proxy <url>`, or else the `HTTPS_PROXY` / `https_proxy` variable, or else `HTTP_PROXY` / `http_proxy`, carries every request, http and https, through an http(s) proxy with `CONNECT`. Credentials go in the URL. `NO_PROXY` lists the hosts sent directly.
+- **Proxy.** `--proxy <url>`, or else the `HTTPS_PROXY` / `https_proxy` variable, or else `HTTP_PROXY` / `http_proxy`, carries every request, http and https, through an http(s) proxy with `CONNECT`. Credentials go in the URL. `NO_PROXY` lists the hosts sent directly. gRPC calls and schema discovery go through it too; for those, only an `http://` proxy can carry them, and an `https://` one is refused.
 - **CAs.** `--ca-cert` adds a PEM CA certificate to the bundled roots; `--use-system-ca` adds the operating system's store, which is where a CI image usually installs a corporate root. `NODE_EXTRA_CA_CERTS` works too, as it does for any Node program.
-- **Client certificates.** `--client-cert host=cert.pem,key.pem[,SECRET]` or `--client-cert host=client.pfx[,SECRET]`. The host may be `*.example.com` and may end in `:port`; the first matching flag is used. `SECRET` names the secret holding the key's or PFX's passphrase, supplied like any other secret (`APIWEAVE_SECRET_<NAME>`, `--secret`, `--secrets-file`), so it is masked in the output.
+- **Client certificates.** `--client-cert host=cert.pem,key.pem[,SECRET]` or `--client-cert host=client.pfx[,SECRET]`. The host may be `*.example.com` and may end in `:port`; the first matching flag is used. `SECRET` names the secret holding the key's or PFX's passphrase, supplied like any other secret (`APIWEAVE_SECRET_<NAME>`, `--secret`, `--secrets-file`), so it is masked in the output. Browser steps present the same certificates, with two exceptions: a certificate is given to the browser only for the exact origin it names (a host without a port covers 443, and a wildcard host is skipped there).
 
 A file that cannot be read, a key that does not match its certificate or a wrong passphrase exits `2` before any request is sent.
 
@@ -241,7 +253,7 @@ apiweave run api.aweproject --env Dev --var TEST_EMAIL="$TEST_EMAIL"
 export APIWEAVE_SECRET_TEST_PASSWORD="$TEST_PASSWORD"
 ```
 
-The workflow reads the password as `{{secrets.TEST_PASSWORD}}`. A missing secret exits `2` before anything runs, as for any other node (see [Secrets](#secrets)).
+The workflow reads the password as `{{secrets.TEST_PASSWORD}}`. A missing secret, or an environment variable the workflow reads and the environment does not set, exits `2` before anything runs, as for any other node (see [Secrets](#secrets)).
 
 ### Evidence
 
@@ -273,9 +285,9 @@ Every report, the app's own report export included, also shows `Expected: "…"`
 
 ### Network
 
-The proxy reaches browser steps too: `--proxy`, or else `HTTPS_PROXY` / `HTTP_PROXY`, is the browser's proxy, and `NO_PROXY` lists the hosts that bypass it. `--insecure` (`-k`) also makes the browser accept an untrusted TLS certificate, which is what a dev server with a self-signed certificate needs. In the desktop app, the proxy in **Settings > Network** applies to browser steps, recording, re-pick and re-record.
+The proxy and the client certificates reach browser steps too: `--proxy`, or else `HTTPS_PROXY` / `HTTP_PROXY`, is the browser's proxy, and `NO_PROXY` lists the hosts that bypass it; `--client-cert` presents a certificate to the exact host it names (port 443 when it names none; a wildcard entry is skipped); `--insecure` (`-k`) also makes the browser accept an untrusted TLS certificate, which is what a dev server with a self-signed certificate needs. In the desktop app, the proxy and client certificates in **Settings > Network** apply to browser steps, recording, re-pick and re-record.
 
-`--ca-cert`, `--use-system-ca` and `--client-cert` are not passed to the browser, and neither are the app's trusted CAs and client certificates. For a dev server with a private CA in CI, use `--insecure`, or install the CA into the browser's or the operating system's store yourself.
+`--ca-cert` and `--use-system-ca` are not passed to the browser, and neither are the app's trusted CAs: the page uses the browser's own trust store. A client certificate does not change that, because Playwright verifies the server in Node against Node's roots even while presenting one. For a dev server with a private CA in CI, use `--insecure`, or install the CA into the browser's or the operating system's store yourself.
 
 ### A GitHub Actions job
 
@@ -409,7 +421,7 @@ The run step fails the job on exit code `1` or `2`. `if: always()` keeps the rep
 
 ## Troubleshooting
 
-- **If every request fails with an unresolved `{{env.…}}` placeholder**, the run had no environment holding that variable. Pass `--env <name>`, or supply the value with `--var` or `--env-file`.
+- **If `apiweave run` exits `2` saying the run was not started and names an `{{env.…}}` or `{{secrets.…}}`**, the run reads a value that is not set: pass `--env <name>` for an environment that defines it, or supply it with `--var`/`--env-file` or `--secret`/`--secrets-file`. Nothing was sent.
 - **If you get `environment 'X' is not in the file` (or `in the repository`)**, the message lists the environments it has. A workflow export only carries the environment it was saved with, and only when it was exported with its environment.
 - **If the CLI exits `2` with `workflow 'X' is saved with environment '…', which is not in the repository`**, the workflow was saved with an environment a repository does not hold (a user-scoped one is never written). Pass `--env <name>` to run it against one of the repository's.
 - **If the CLI exits `2` naming a file as `must be a plain file` or `must be a plain folder`**, a link or something that is not a regular file stands where the format expects a file or folder; the CLI never follows a link out of the repository. A file it does not know under `projects/`, `workflows/` or `environments/` (a subfolder, `x.json.orig`, `X.JSON`) is refused by name the same way, so a test that cannot run never passes silently.
@@ -418,7 +430,7 @@ The run step fails the job on exit code `1` or `2`. `if: always()` keeps the rep
 - **If the CLI exits `2` with `Unknown option`**, check the spelling against `apiweave --help`.
 - **If a browser step fails with `no supported browser was found on this machine`**, the machine has no Chrome, Edge or Playwright Chromium the CLI can start. GitHub Actions' `ubuntu-latest` image has Chrome already; a container needs the version the CLI uses, `npx playwright@1.64.1 install --with-deps chromium`, because a different version is not found.
 - **If a browser step fails on a dev server's certificate**, the browser does not trust the server's CA. Pass `--insecure`.
-- **If pages fail to load behind a corporate proxy**, pass `--proxy`, or set `HTTPS_PROXY`, and list the hosts that bypass it in `NO_PROXY`. `--ca-cert`, `--use-system-ca` and `--client-cert` do not reach the browser: use `--insecure` for a private CA, or install the CA in the browser's or the operating system's store.
+- **If pages fail to load behind a corporate proxy**, pass `--proxy`, or set `HTTPS_PROXY`, and list the hosts that bypass it in `NO_PROXY`. `--ca-cert` and `--use-system-ca` do not reach the browser: use `--insecure` for a private CA, or install the CA in the browser's or the operating system's store. `--client-cert` does reach the browser, for the exact host it names, but it does not make the browser trust a private CA.
 - **If a Call workflow node fails with `Call workflow node has no target workflow configured`**, its target was not in the file. A workflow export carries none of its Call workflow targets: export the project that holds both workflows instead, and run the caller with `--workflow`.
 
 ## Related

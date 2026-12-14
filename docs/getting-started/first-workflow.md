@@ -18,11 +18,19 @@
 
 The app auto-saves your workflow about 700ms after the last edit, so the database already has the latest version when you run. **Save** on the toolbar, or `Ctrl+S`, flushes immediately.
 
+![Clicking New workflow, dragging GET request from Add nodes and connecting it to Start on the canvas](https://apiweave.app/media/docs/first-workflow-add.webp)
+
+![Clicking Run, watching the request and Assertion turn green and the status bar report the result](https://apiweave.app/media/docs/first-workflow-run.webp)
+
+The captures show the ShopFlow demo workspace used for the product's screenshots. The steps above use the public `https://httpbin.org/get` endpoint, so your request URL and response will look different.
+
 The finished workflow looks like this on the canvas:
 
 ```text
 [ Start ] -> [ GET https://httpbin.org/get ] -> [ Assertion: status equals 200 ] --pass--> [ End ]
 ```
+
+![The Assertion node's Rules tab with Source set to Status code and Expected value 200](https://apiweave.app/media/screens/first-workflow-assertion.webp)
 
 ## What Just Happened
 
@@ -39,6 +47,8 @@ Once you have the happy path running, store a real API key in the local encrypte
 3. Click **Add secret**. The renderer encrypts the value against the install's public key with a Libsodium sealed box before the write request leaves.
 4. Click the new row. The details card shows **Workspace**, **Key name**, **Status** `Set · encrypted and write-only`, **Created**, **Updated**, and **Key ID** — never the value or the ciphertext.
 5. Drop a second HTTP request node on the canvas, point it at `https://httpbin.org/headers`, and add a header `Authorization: Bearer {{secrets.HTTPBIN_AUTH}}`. Type `{{` in the value field and an autocomplete list pops up with your variables, environment values, and secret names (secret values are never shown) — pick `secrets.HTTPBIN_AUTH` from it instead of typing the full path by hand. Run it. The header reaches the upstream service with the decrypted value, and the value never appears in the run history because the masking layer scrubs it before persistence.
+
+![Typing {{ in a header value opens the autocomplete list of variables, environment values and secret names](https://apiweave.app/media/docs/first-workflow-autocomplete.webp)
 
 The full secret model lives in [Environments and Secrets](../features/environments-and-secrets.md).
 

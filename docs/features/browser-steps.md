@@ -74,6 +74,8 @@ The canvas toolbar has a **Record** button beside the Run controls, marked with 
 
 **Start recording.** The button opens a window in the browser chosen in [Settings > Browser](#settings--browser), with a fresh, empty profile and the same 1280×720 page a run uses. Recording is not a run: the steps are added to the workflow on the canvas, and nothing is executed until you run them.
 
+![Recording browser steps: each click and typed value lands in the Recording frame on the canvas](https://apiweave.app/media/docs/browser-record-loop.webp)
+
 **While it records.** The canvas toolbar reads **Recording — N steps** and carries a **Stop** button. One recording runs at a time in the whole app, so **Record** is disabled while another workflow is being recorded, while a run is in progress, and while the workflow is loading.
 
 **What becomes a step.** Each action becomes one node, live, as it happens:
@@ -131,6 +133,8 @@ If a dialog follows a step that cannot answer one — a page load, typing, a che
 
 The element the recorder picked becomes the same structured locator the node editor edits: role and name, label, placeholder, text, alt, title, test id, CSS, with **inside** parents, `nth` and iframe. When it has no structured equivalent it is kept as a raw `selector` locator (see [Finding an Element](#finding-an-element)).
 
+![A recorded password step marked needs secret, with its Save as secret action](https://apiweave.app/media/screens/browser-needs-secret.webp)
+
 **Not recorded.** Each shows a warning toast once per recording:
 
 - Actions in a popup or a new tab. Browser steps drive one page.
@@ -151,7 +155,11 @@ A page changes: a button is renamed, a field moves. A single step can then be fi
 
 **Re-pick element.** Offered on a step that acts on an element, when a browser step before it opens a page. After the replay the toolbar reads **Click the element in the browser**, with **Cancel**. In the browser window, moving the pointer highlights elements and shows their locator; clicking picks an element **without clicking it**, so picking a Delete button deletes nothing. The step's element is replaced by the one picked. Its action, its value, its options, its description and its timeout stay, no other step changes, the window closes, and a toast says "The step now uses the element you picked". **Undo** takes it back, and **Cancel** or closing the window changes nothing. An element is not saved when its locator would show a secret or the start of one (toast: "The element you picked shows a secret value, so its locator was not saved. Pick an element near it instead."), or when Playwright cannot describe it as a locator (the toast says to pick another one or edit the step's element by hand). Re-pick changes only the element: to change what a step does, edit it, or use **Re-record from here**.
 
+![Re-pick element replaying the earlier steps, then picking the renamed button in the live browser window](https://apiweave.app/media/docs/browser-repick-loop.webp)
+
 **Re-record from here.** Offered on a step when a browser step before it opens a page, the step has exactly one incoming connection, that connection comes from a node that leads only to this step — not from one of a condition's branches — and the step has at most one outgoing connection. After the replay, recording starts on the page exactly as the replay left it, without reloading it, so the first step recorded is your first action. The toolbar reads **Recording — N steps** with **Stop**, and everything in [Recording Steps](#recording-steps) applies: checks, dialogs, typed values and secrets.
+
+![Re-record from here replaying the earlier steps, then recording the changed actions into a Re-recorded frame](https://apiweave.app/media/docs/browser-rerecord-loop.webp)
 
 **What is replaced.** When the first new step arrives, it takes the place of the step and every browser step after it in a straight line, in one edit, so **Undo** puts the old steps back. The line stops at:
 
@@ -269,7 +277,7 @@ Placeholders work in every text field of a step: the URL, a fill's value, expect
 
 ## How a Run Uses the Browser
 
-- **One browser per run.** The first browser step launches it, every later browser step of the run uses its page, and the run closes it at the end, whether the run passed, failed or was cancelled. A workflow with no browser steps never starts one.
+- **One browser per run.** The first browser step launches it, every later browser step of the run uses its page, and the run closes it at the end, whether the run passed, failed or was cancelled. A workflow with no browser steps never starts one. The run is recorded complete before the browser finishes closing, so a headed window can linger for a few seconds after the run reads finished; `apiweave run` waits for the close before it exits.
 - **One step at a time.** Steps run in graph order on one page, so each acts on what the earlier ones left behind. Two steps cannot run at the same time (see [Graph Rules](#graph-rules)).
 - **A fresh, empty profile.** The browser starts with no cookies and no signed-in account: your own profile, logins and extensions are never touched, so each run starts signed out.
 - **Call workflow shares the page.** A sub-workflow's browser steps run on the caller's page, so a login sub-workflow leaves the caller signed in. A call therefore belongs to the browser chain: two calls with browser steps must not sit on parallel branches (see [Graph Rules](#graph-rules)). A **For each** with a `concurrency` above 1 refuses a target that has browser steps, because its iterations would fight over one page; `concurrency: 1` shares the page like any other call.
@@ -313,6 +321,8 @@ The step's result pane carries the evidence, kept for every step, pass or fail, 
 | Page structure | The page's ARIA (accessibility) tree, capped at 64 KB — what the page offered to a locator, role by role |
 | Screenshot | A JPEG of the viewport, with password fields, every field a secret was typed into and every element showing a masked value painted over. Click it to open it full size, fitted to the window; Escape closes it and returns to the editor |
 | Note | Present when part of the evidence could not be captured, for example when the page was gone before the screenshot |
+
+![A failed step's evidence: expected €80.10, found €72.09, the page address and the screenshot with sensitive fields covered](https://apiweave.app/media/screens/browser-evidence.webp)
 
 The page is read once it settles after the step, so a click that starts a transition stores the page it produced. While the page finishes loading, the step keeps the best snapshot and page address it has captured instead of replacing them with an empty read.
 
@@ -360,7 +370,7 @@ apiweave run api.aweproject --env Staging --headed
 | `--headed` | Show the browser window while the steps run |
 | `--evidence-dir <dir>` | Write each step's screenshot and ARIA snapshot to this folder, which the reports link |
 
-The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chromium at the version the CLI uses (`npx playwright@1.64.1 install --with-deps chromium`). A missing browser exits with an error naming it. The console, JUnit and HTML reports carry the step's error like any other node's, and every report shows what a failed step expected, what it found and the page's address. With `--evidence-dir` the CLI also writes each step's screenshot and ARIA snapshot to disk, and the reports link them. The proxy reaches the browser too: `--proxy` or `HTTPS_PROXY`, with `NO_PROXY` for the hosts that bypass it, and `--insecure` makes the browser accept an untrusted certificate; in the app, the proxy in **Settings > Network** applies to browser steps, recording, re-pick and re-record. See [Run APIWeave Tests in CI](../guides/ci.md#browser-steps) for the flags, the evidence layout, a GitHub Actions job and a GitLab CI job.
+The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chromium at the version the CLI uses (`npx playwright@1.64.1 install --with-deps chromium`). A missing browser exits with an error naming it. The console, JUnit and HTML reports carry the step's error like any other node's, and every report shows what a failed step expected, what it found and the page's address. With `--evidence-dir` the CLI also writes each step's screenshot and ARIA snapshot to disk, and the reports link them. The network settings reach the browser too: `--proxy` or `HTTPS_PROXY` is its proxy, with `NO_PROXY` for the hosts that bypass it; `--client-cert` presents a client certificate to the exact host it names; and `--insecure` accepts an untrusted certificate. Trusted CAs (`--ca-cert`, `--use-system-ca`) do not reach it. In the app, **Settings > Network**'s proxy and client certificates apply to browser steps, recording, re-pick and re-record. See [Run APIWeave Tests in CI](../guides/ci.md#browser-steps) for the flags, the evidence layout, a GitHub Actions job and a GitLab CI job.
 
 ## Limitations
 
@@ -369,7 +379,7 @@ The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chr
 - **No files.** Uploading and downloading files, and drag and drop, are not supported.
 - **No visual diffs.** Steps compare text, values and visibility, not pixels.
 - **No saved login state.** Every run starts signed out, so sign in with steps, ideally once, in a sub-workflow called through **Call workflow**.
-- **Only the proxy reaches the browser.** `Settings > Network`'s proxy is used by browser steps, recording, re-pick and re-record. Its CA certificates and client certificates are not: the browser uses its own trust store, so a dev server with a private CA needs that CA installed there, or `--insecure` on the CLI.
+- **The proxy and client certificates reach the browser; trusted CAs do not.** `Settings > Network`'s proxy and client certificates are used by browser steps, recording, re-pick and re-record. A certificate is presented only to the exact host it names: without a port it covers port 443, and a wildcard host entry is skipped, so narrow one to its host. Trusted CAs are not passed to the browser, which uses its own trust store, so a dev server with a private CA needs that CA installed there, or `--insecure` on the CLI. A client certificate does not make the browser trust that CA either.
 - **Recording covers one page.** Actions in a popup or a new tab, the toolbar's checkbox-state and ARIA snapshot checks, and file uploads are not recorded yet; each shows a warning toast once per recording.
 - **A recording always clicks OK on a dialog.** Record the flow, then set the step that opened the dialog to **Click Cancel** and re-record or edit the steps after it.
 - **Re-record replaces a straight line of browser steps.** It stops at another kind of step, a branch or a merge; the steps after that are kept. The new steps go back into the recording frame the replaced step was in; a step in a group you made gets a fresh `Re-recorded …` frame, and the group goes if the replacement leaves it empty.

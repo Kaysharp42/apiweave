@@ -11,8 +11,26 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+> **Upgrade note: the Merge node's "Wait for any" strategy is gone.** "First completes" is now the one strategy that continues as soon as the first branch finishes, with the same runtime behaviour "Wait for any" had. A workflow saved with a Merge node on "Wait for any" no longer opens after upgrading — the app reports **Unable to open workflow** — and importing one is refused as invalid, naming the node's `mergeStrategy`. Before upgrading, open each such workflow and switch its Merge node to **First completes**.
+
+### Added
+
+- **A workflow can be duplicated from its row menu.** **Duplicate** copies the graph, variables, tags, node templates and selected environment into `<name> (copy)` — `(copy 2)`, `(copy 3)` … when that name is taken — in the same project, and opens the copy. Run history, version history, snapshot baselines and the source's run approvals are not copied. Agents have `workflows_duplicate`, which keeps credential-shaped values that a read-then-create would lose.
+- **A workspace default environment can be chosen in the app.** Each environment row that is not already the default carries a star, **Set \<name\> as default**; choosing one clears the flag on the others, a project run preselects it, and the choice is written to the workspace repository on the next commit. `environments_setDefault` does the same over MCP.
+- **A Postman collection can be imported into an existing project.** The import's **Import target** offers **Create new project** or **Import to existing project**; the second adds the collection's workflows to that project's run order. Its environment is always created fresh rather than merged.
+- **A request's sent cookies are visible in its Cookies tab.** The run records the name of each cookie the request carried and whether the cookie jar or the node supplied it — never its value — above the response's own list, now **Received cookies**.
+- **An environment's secret panel can add a name.** **Add secret** opens the same encrypted write form, so a secret can be created there instead of only through **Import variables…**.
+
 ### Changed
 
+- **The Merge node no longer offers "Wait for any".** The remaining strategies are **Wait for all**, **First completes** and **Conditional**. **First completes** continues on the first branch to reach the merge — passed, or failed with **Continue on failure** — without waiting for the branches still running.
+- **`--insecure` covers every protocol the CLI can run.** It now turns off certificate verification for WebSocket and gRPC nodes as well as HTTP, SSE and browser steps; TLS is still used. In the app each node keeps its own verification switch.
+- **gRPC calls go through the network proxy.** Calls and schema discovery use the configured proxy, or `--proxy` / `HTTPS_PROXY`, but only an `http://` proxy can carry them; `NO_PROXY` applies and TLS to the target stays end to end.
+- **Browser steps present configured client certificates.** A certificate is presented to the exact host it names, for port 443 when it names none; a wildcard host entry is skipped. Trusted CAs still do not reach the browser.
+- **Quick-add ranks name matches above description matches.** A node whose own name matches — exactly, then by prefix, word start or mid-word — comes before one that only matched through its description.
+- **A failed `equals` or `type` assertion says which types it compared.** The report reads `Expected integer, found string` when the two recorded types differ, in the node, the run reports and the CLI console.
+- **A Swagger refresh reports a partial import.** A complete refresh reads `Swagger refreshed: N endpoints.` (or `… from M definitions.`); a skipped definition adds `Swagger refresh partial: N definition(s) failed to import.`
+- **A run is recorded complete before its browser closes.** The browser's shutdown and temporary-profile cleanup no longer hold the run open; a headed window may linger briefly after the run reads finished, and `apiweave run` still waits for the close before it exits.
 - **Agents' workflow reads are smaller.** `workflows_search` cuts a description
   longer than 160 characters and marks the row `descriptionTruncated: true`;
   `workflows_get` still returns it whole. The outline and nodes views of
@@ -23,6 +41,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **`apiweave run` refuses a run that reads an unset environment variable.** It already refused a missing secret; `{{env.NAME}}` was sent as written. It now runs the app's own check on every workflow it starts, called workflows included, exits `2` naming each missing value and sends nothing.
+- **A secret a script reads by name is checked before a run.** A run whose script calls `aw.secrets.get("NAME")` for a secret with no value is now refused with **Missing environment variables and secrets**, in the app and in `apiweave run`, like a `{{secrets.NAME}}` placeholder.
+- **The app no longer says a missing secret is sent as a placeholder.** The warning after moving a secret, the browser step's missing-secret notice and its **needs secret** chip now say that runs using the secret are refused until it has a value.
+- **Path variables use the braced form the runner substitutes.** The **Path variables** hint now reads **(Use {name} in URL)** and the tutorials write `/users/{id}`, matching the runner and the Postman importer; a `:name` segment stays in the URL.
+- **Remove in Manage workflows takes the workflow out of the project.** The unassign is written immediately rather than on **Save order**, and the workflow reappears under **Add more workflows**.
+- **Add more workflows assigns the workflow it adds.** It now writes project membership before appending the order, so the workflow runs; before, an order-only row appeared in the dialog but was never run.
+- **A workflow import no longer adds Start and End to the Add nodes palette.** Only the imported requests become templates.
 - **Patching a whole node no longer moves it to the canvas origin.** When
   `workflows.patch` was sent a complete node (type and valid config) for an
   existing id without a `position`, the node's default position `{x: 0, y: 0}`
@@ -286,7 +311,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **New workflows start as Start → End.** Every creation path now places the
   two boundary nodes and the edge between them, so a new workflow is already a
   complete graph and whatever you add after Start lands before End. See
-  [Workflows and Nodes](docs/features/workflows-and-nodes.md#building-a-workflow).
+  [The Canvas](docs/features/canvas.md#building-a-workflow).
 
 ### Changed
 

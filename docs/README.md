@@ -93,7 +93,7 @@ None for this page. This is the navigation hub. If you have not installed APIWea
 - [Workspaces](features/workspaces.md): the container for everything, the switcher, and moving work between workspaces.
 - [Projects](features/projects.md): ordered groups of workflows, project runs, and `.aweproject` bundles.
 - [Import OpenAPI, HAR, cURL and WSDL](features/import.md): turn a spec, a capture or a command into request templates.
-- [Migrate from Postman](guides/migrating-from-postman.md): import a Collection v2.1 and its environment as a project.
+- [Migrate from Postman](guides/migrating-from-postman.md): import a Collection v2.1 and its environment into a new or an existing project.
 - [Keep Tests in a Git Repository](guides/git-workflows.md): the workspace repository, branches, remotes, merges, and CI.
 
 ## CI

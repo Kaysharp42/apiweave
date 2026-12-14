@@ -16,6 +16,8 @@ Every function returns a string. Arguments are separated by commas, and surround
 
 In the app, open the canvas's right panel and choose **Functions** for the same list grouped by category, each with its syntax, an example and the result it produces; choosing one copies `{{function(...)}}` to the clipboard. The panel's search box filters by name, syntax or description. See [The right panel](../features/app-tour.md#the-right-panel).
 
+![The right panel's Functions tab listing dynamic functions with their signatures and examples](https://apiweave.app/media/screens/variables-functions-tab.webp)
+
 ## Table of Contents
 
 - [String Generators](#string-generators)
