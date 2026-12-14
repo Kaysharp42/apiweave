@@ -70,9 +70,9 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Add path variables",
           instruction:
-            "In the node's expanded inline body, use the Path variables field with the hint Use :varName in URL. Type the URL as /users/{id} and add the row id=42.",
+            "In the node's expanded inline body, use the Path variables field with the hint Use {name} in URL. Set the URL to /users/{id} and the row to id=42.",
           detail:
-            "Path variables substitute named segments in the URL path rather than appending a query string. The field's hint shows the colon form, but the runner and the Postman importer both use the braced form, {id}.",
+            "Path variables substitute named segments in the URL path rather than appending a query string. The runner and the Postman importer both use this braced form, {id}.",
         },
         {
           title: "Add headers and cookies",
@@ -666,11 +666,11 @@ export const requestsAndDataChapter: TutorialChapter = {
             "The selected environment is the one whose variables feed {{env.*}} and whose secret store wins the scope chain. The environment you pick is remembered on this machine and preselected for new workflows.",
         },
         {
-          title: "Read the Default badge",
+          title: "Set a default environment",
           instruction:
-            "An environment marked Default is the workspace default. A project run starts from it until you pick another environment for that run.",
+            "In Settings → Environments, click Set as default (the star) on an environment's row. The workspace's default carries a Default badge, and setting another one moves it.",
           detail:
-            "The badge comes from the workspace's version-history repository, where one environment file carries isDefault. The app has no control that sets it, and the toolbar's remembered pick is a separate per-machine preference.",
+            "Project runs preselect the workspace default, and it is saved with the workspace when it syncs to a Git repository. A workflow run still uses the environment chosen on the canvas toolbar, or none. Picking an environment there is also remembered on this machine and preselected for new workflows.",
         },
         {
           title: "Inherit from a base environment",
@@ -706,7 +706,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Delete safely",
           instruction:
-            "Deleting an environment is immediate and asks for confirmation, but the environment marked Default cannot be deleted.",
+            "Deleting an environment is immediate, but deleting the workspace default is refused until you set a different environment as the default.",
           detail:
             "Environment-scoped secrets are deleted with the environment; workspace secrets are untouched.",
         },
@@ -790,9 +790,9 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Choose the right scope",
           instruction:
-            "Use the Secrets page for a key any workflow in the workspace can use. For a key only workflows selecting one environment should see, open that environment's editor and add the name with Import variables… and Secret on.",
+            "Use the Secrets page for a key any workflow in the workspace can use. For a key only workflows selecting one environment should see, open that environment's editor, click Manage under Secrets and choose Add secret.",
           detail:
-            "Manage in the environment's Secrets section lists its names with Set value and a remove button: it sets and removes values, but does not create names. Environment secrets resolve only for runs that select the environment, and are deleted with it.",
+            "Manage in the environment's Secrets section lists its names with Set value and a remove button, and Add secret creates a new one. Environment secrets resolve only for runs that select the environment, and are deleted with it.",
         },
         {
           title: "Read the details card",
@@ -834,7 +834,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "A run stops with Missing environment variables and secrets",
           instruction:
-            "No scope in the chain holds that key, or the value that wins is blank. Click Add secret or Set value on the dialog row, add the key on the Secrets page, or add it to the environment with Import variables… and Secret on.",
+            "No scope in the chain holds that key, or the value that wins is blank. Click Add secret or Set value on the dialog row, add the key on the Secrets page, or add it to the environment with Add secret under Manage in its Secrets section.",
         },
         {
           title: "Secrets cannot be decrypted after restoring or moving the database",

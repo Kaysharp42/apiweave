@@ -25,7 +25,9 @@ describe("MissingSecretNotice", () => {
 
   it("names a missing secret and opens the secret form with that name", async () => {
     render(<MissingSecretNotice name="UNSET_PASSWORD_1" />);
-    expect(screen.getByRole("status")).toHaveTextContent("The secret UNSET_PASSWORD_1 is not set");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The secret UNSET_PASSWORD_1 is not set, so runs are refused until it is",
+    );
     await userEvent.setup().click(screen.getByRole("button", { name: "Save as secret" }));
     expect(await screen.findByDisplayValue("UNSET_PASSWORD_1")).toBeInTheDocument();
   });

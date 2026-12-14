@@ -130,6 +130,25 @@ describe("planProjectRun", () => {
     expect(new Set(plan.slice(2).map((item) => item.workflowId))).toEqual(new Set([d, e]))
     expect(plan[0]).toEqual({ workflowId: c, workflowName: "c", continueOnFail: false, runId: null, status: "pending", durationMs: null })
   })
+
+  it("never runs a workflow that is only in the saved order, not a member", () => {
+    // What "Add more workflows" used to save: it wrote workflowOrder and no
+    // membership. Plan reads members from listByCollection, so an order row
+    // for a workflow outside the project can only ever be ignored.
+    const projectId = collections.create({ workspaceId, name: "P" }).collectionId
+    const member = seedWorkflow("member", "pass", projectId)
+    const outsider = seedWorkflow("outsider", "pass")
+    collections.update(projectId, {
+      workflowOrder: [
+        { workflowId: outsider, order: 0, enabled: true, continueOnFail: true },
+        { workflowId: member, order: 1, enabled: true, continueOnFail: true },
+      ],
+    })
+    const project = collections.getById(projectId)!
+    expect(planProjectRun(project, workflows.listByCollection(workspaceId, projectId).items).map((item) => item.workflowId)).toEqual([
+      member,
+    ])
+  })
 })
 
 describe("ProjectRunner", () => {

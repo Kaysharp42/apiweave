@@ -92,7 +92,7 @@ export const organizeChapter: TutorialChapter = {
             "The node is a Start or End node, which cannot be presets.",
         },
         {
-          title: "An added preset fails on an unresolved secret",
+          title: "A dropped preset's run is refused for an unset secret",
           instruction:
             "The preset kept the {{secrets.NAME}} reference but the newly selected environment does not declare that key. Add it on the right scope.",
         },
@@ -148,7 +148,7 @@ export const organizeChapter: TutorialChapter = {
           instruction:
             "In the Projects dialog, click the numbered-list icon on the project's row (tooltip Manage workflow order). Drag the rows under Execution order (drag to reorder), then click Save order.",
           detail:
-            "The drag only changes the list in memory. Save order writes it; Cancel discards the change.",
+            "The drag only changes the list in memory. Save order writes it; Cancel discards the change. Adding and removing are different: picking a workflow under Add more workflows assigns it to the project at once and appends it to the order, and Remove takes it out of the project at once. Cancel does not undo either.",
         },
         {
           title: "Enable and disable rows",
@@ -211,9 +211,9 @@ export const organizeChapter: TutorialChapter = {
             "That row is set to Stop. Change it to Continue in the Manage workflows view and save the order if the later workflows should still run.",
         },
         {
-          title: "The project still runs a workflow you removed from the order",
+          title: "A workflow did not run with the project",
           instruction:
-            "Remove only drops the row from the saved order; the workflow stays in the project and runs after the ordered ones. Use Move to project… and No project to detach it.",
+            "Check that its row is not Disabled, and that the workflow is still in the project: one moved to another project leaves its row behind and is ignored. Pick it under Add more workflows in the Manage workflows view, which assigns it and appends it to the order.",
         },
         {
           title: "You cannot delete a project",

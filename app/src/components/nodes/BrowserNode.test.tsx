@@ -62,6 +62,7 @@ describe("BrowserNode", () => {
 
     const chip = screen.getByText("needs secret");
     expect(chip).toHaveAttribute("title", expect.stringContaining("UNSET_PASSWORD_1"));
+    expect(chip).toHaveAttribute("title", expect.stringContaining("runs are refused until it is"));
   });
 
   it("caps the node width and truncates the locator with the full text in its title", () => {

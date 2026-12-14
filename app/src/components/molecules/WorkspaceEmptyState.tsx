@@ -2,7 +2,6 @@ import {
   GitBranch,
   Plus,
   Upload,
-  FolderOpen,
   ArrowRight,
   BookOpen,
   FileText,
@@ -23,7 +22,6 @@ const EMPTY_STATE_SHORTCUTS: ReadonlyArray<[ShortcutAction, string]> = [
 export function WorkspaceEmptyState({
   onNewWorkflow,
   onImport,
-  onOpenCollection,
   onOpenFromGit,
   onOpenTutorials,
   tutorialsLabel = "Start tutorial",
@@ -32,8 +30,9 @@ export function WorkspaceEmptyState({
 }: WorkspaceEmptyStateProps) {
   return (
     <div className="flex h-full select-none flex-col items-center justify-center-safe gap-6 overflow-y-auto px-6 py-8 motion-reduce:animate-none">
+      {/* 64px: the master mark. */}
       <img
-        src="/apiweave.png"
+        src="/apiweave.svg"
         alt=""
         aria-hidden="true"
         className="h-16 w-16 rounded-(--aw-radius-sm) object-cover"
@@ -112,18 +111,6 @@ export function WorkspaceEmptyState({
             icon={<Upload className="w-4 h-4" />}
           >
             Import workflow
-          </Button>
-        )}
-
-        {onOpenCollection && (
-          <Button
-            variant="secondary"
-            size="sm"
-            fullWidth
-            onClick={onOpenCollection}
-            icon={<FolderOpen className="w-4 h-4" />}
-          >
-            Open project
           </Button>
         )}
 

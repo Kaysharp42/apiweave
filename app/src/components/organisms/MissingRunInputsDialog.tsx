@@ -263,6 +263,7 @@ export function MissingRunInputsDialog() {
               <SecretForm
                 scopeType={settingSecret.scopeType}
                 scopeId={settingSecret.scopeId}
+                workspaceId={workspaceId}
                 defaultName={settingSecret.name}
                 onCreated={() => {
                   toast.success(`Saved secret ${settingSecret.name}`);

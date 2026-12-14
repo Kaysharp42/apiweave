@@ -59,28 +59,28 @@ describe("MergeNode", () => {
 
   it("reports a failed merge as failed, not as its strategy sentence", () => {
     // The runner's result carries the reason beside the merge fields.
-    const result = { mergeStrategy: "any", error: "No branch completed" };
+    const result = { mergeStrategy: "first", error: "No branch completed" };
     const { rerender } = mount({
-      config: { mergeStrategy: "any" },
+      config: { mergeStrategy: "first" },
       executionStatus: "error",
       executionResult: result,
     });
 
     expect(screen.getByText("failed")).toBeInTheDocument();
     expect(screen.getByText("No branch completed")).toBeInTheDocument();
-    expect(screen.queryByText("Continues when any completes")).toBeNull();
+    expect(screen.queryByText("Continues when the first completes")).toBeNull();
 
     // No reason given: it still says it failed.
     rerender(
       <ReactFlowProvider>
         <MergeNode
           id="merge-1"
-          data={{ config: { mergeStrategy: "any" }, executionStatus: "error" }}
+          data={{ config: { mergeStrategy: "first" }, executionStatus: "error" }}
         />
       </ReactFlowProvider>,
     );
     expect(screen.getByText("failed")).toBeInTheDocument();
-    expect(screen.queryByText("Continues when any completes")).toBeNull();
+    expect(screen.queryByText("Continues when the first completes")).toBeNull();
   });
 
   it("states the incoming count once and the merged count once", () => {

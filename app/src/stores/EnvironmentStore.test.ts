@@ -26,7 +26,6 @@ function makeEnv(overrides: Partial<ScopedEnvironment> = {}): ScopedEnvironment 
     scopeType: "workspace",
     scopeId: "ws1",
     isDefault: false,
-    allowedWorkspaceIds: [],
     createdAt: "2026-01-01T00:00:00.000Z",
     updatedAt: "2026-01-01T00:00:00.000Z",
     ...overrides,

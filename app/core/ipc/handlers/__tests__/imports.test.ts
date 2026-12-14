@@ -108,6 +108,34 @@ describe("IPC import handlers — workflow bundle", () => {
     expect(result.name).toBe("Test Bundle")
   })
 
+  it("refuses an imported workflow whose node config no longer validates, before writing it", async () => {
+    const before = await ok<{ total: number }>("workflows", "list", { workspaceId: wsId })
+    // The deleted `any` merge strategy: the bundle is read from a file, so it
+    // is the import that must reject it — nothing is written.
+    const res = await router.dispatch({
+      domain: "workflows",
+      action: "import",
+      payload: {
+        workspaceId: wsId,
+        bundle: {
+          workflow: {
+            name: "Legacy merge",
+            nodes: [{ nodeId: "m", type: "merge", label: "Merge", position: { x: 0, y: 0 }, config: { mergeStrategy: "any" } }],
+            edges: [],
+            variables: {},
+          },
+          environments: [],
+          secretReferences: [],
+          metadata: { exportedAt: "", workflowCount: 1, environmentCount: 0, secretReferenceCount: 0 },
+        },
+      },
+    })
+
+    expect(res).toMatchObject({ ok: false, error: { code: "validation" } })
+    const after = await ok<{ total: number }>("workflows", "list", { workspaceId: wsId })
+    expect(after.total).toBe(before.total)
+  })
+
   it("dryRun validates without creating", async () => {
     const result = await ok<{ valid: boolean; stats: { nodes: number } }>("workflows", "dryRun", {
       workspaceId: wsId,

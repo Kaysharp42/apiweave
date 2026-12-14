@@ -8,7 +8,6 @@ import type { NodeModalMergeStrategy } from "../types/NodeModalMergeStrategy";
  */
 export const MERGE_STRATEGY_NAMES: Record<NodeModalMergeStrategy, string> = {
   all: "Wait for all",
-  any: "Wait for any",
   first: "First completes",
   conditional: "Conditional",
 };

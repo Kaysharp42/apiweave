@@ -326,7 +326,7 @@ function showMainWindow(): void {
 /** The tray exists while something can put the window there. */
 function syncTray(startedHidden: boolean): void {
   if (closeToTray || startedHidden) {
-    tray ??= createTray(path.join(__dirname, "icon.png"), { open: showMainWindow, quit: () => app.quit() })
+    tray ??= createTray(path.join(__dirname, "tray.png"), { open: showMainWindow, quit: () => app.quit() })
     return
   }
   tray?.destroy()

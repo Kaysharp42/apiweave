@@ -559,6 +559,11 @@ export const apiweave = {
       }),
     delete: (workspaceId: string, environmentId: string) =>
       invoke<null>("environments", "delete", { workspaceId, environmentId }),
+    setDefault: (workspaceId: string, environmentId: string) =>
+      invoke<Environment>("environments", "setDefault", {
+        workspaceId,
+        environmentId,
+      }),
     duplicate: (
       workspaceId: string,
       environmentId: string,

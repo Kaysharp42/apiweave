@@ -1,4 +1,5 @@
 import fs from "node:fs"
+import { assertionTypeMismatch } from "@shared/analysis/assertion_failure"
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation"
 import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { ReportFormat } from "@shared/types/ReportFormat"
@@ -436,11 +437,18 @@ function failureMessage(result: RunResult | undefined, entry: unknown): string {
   return typeof message === "string" && message !== "" ? message : "Node failed"
 }
 
-/** The rule, then why it could not be compared or each schema violation, indented under it. */
+/**
+ * The rule, then why it failed or each schema violation, indented under it.
+ * `detail` is the runner's own account; a plain comparison has none, and the
+ * shared `assertionTypeMismatch` adds the one fact its reason code cannot say
+ * when the recorded types differ — the same sentence the canvas shows. It is
+ * never a value, so it is safe in a report that leaves the app.
+ */
 function describeRule(rule: AssertionEvaluation): string[] {
   const subject = rule.path === "" ? rule.source : `${rule.source} ${rule.path}`
+  const reason = rule.detail ?? assertionTypeMismatch(rule) ?? undefined
   return [
-    `Rule ${rule.ruleIndex + 1}: ${subject} ${rule.operator} — ${rule.outcome} (${rule.reasonCode}${rule.detail ? `: ${rule.detail}` : ""})`,
+    `Rule ${rule.ruleIndex + 1}: ${subject} ${rule.operator} — ${rule.outcome} (${rule.reasonCode}${reason ? `: ${reason}` : ""})`,
     ...(rule.schemaErrors ?? []).map((violation) => `  ${violation.path === "" ? "(root)" : violation.path}: ${violation.message}`),
   ]
 }
