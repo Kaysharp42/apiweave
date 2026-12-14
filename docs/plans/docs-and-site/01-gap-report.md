@@ -121,7 +121,7 @@
 | # | Branch | Scope |
 |---|---|---|
 | D0 | `docs/readme-docs-site-plan` | This report and the plan |
-| D1 | `docs/media-and-nav` | `.template.md` allows `apiweave.app/media` embeds (rules: alt text, poster, size caps). Adds `meta.json` sidebar order per folder for the site. |
+| D1 | `docs/media-conventions` | `.template.md` allows `apiweave.app/media` embeds (rules: alt text, poster, size caps). |
 | D2 | `docs/label-sweep` | Sentence-case labels and History → Runs, docs and lessons. Mechanical. Extend `phase5Labels.test.ts` to forbid the old spellings |
 | D3 | `docs/missing-inputs` | Pre-run check across 5 pages + `placeholders-functions` lesson |
 | D4 | `docs/app-shell` | New pages `features/app-tour.md` (sidebar/rail, status bar, tabs, right panel, empty state, command palette and shortcuts, Settings map incl. Canvas/Background/About) and `features/appearance.md` and `features/workspaces.md`; lessons `canvas`, `workspaces`, `settings`; new lessons Appearance and Tray/About; curriculum destinations |
@@ -134,7 +134,7 @@
 | D11 | `docs/scripting-and-network` | New lessons Scripts and Network |
 | D12 | `docs/git` | Git guide; lessons `git-remote`, `git-open`, `git-track` |
 | D13 | `docs/agents-and-mcp` | Coding agents page; lesson `embedded-agents`; new lessons `/apiweave:e2e` and Approvals |
-| D14 | `docs/install-and-reference` | installation, reference pages, hub and index lists, `tutorials.md` counts |
+| D14 | `docs/install-and-reference` | Installation, reference pages, hub and index lists, `tutorials.md` counts, and sidebar order in `docs/meta.json` and `docs/features/nodes/meta.json` after the page splits. |
 
 ## 6. Site navigation (carbonmod-style groups)
 
@@ -172,6 +172,10 @@ Contributing      Architecture · IPC API · Node editor internals
 | Checks | **G** snapshot fails → Accept snapshot #N → green · **S** contract violations · **G** drift: Refresh from OpenAPI spec → Check the API icon |
 | Agents | **C/G** agent dock: `/apiweave:e2e` builds and runs while the canvas lights up · **S** Settings › MCP server Connect your agents · **S** approval dialog (window capture can't see it: a still from a desktop screenshot) · **S** Settings › Agents roster · **S** agent launch menu |
 | Organize | **S** project page (Run project, Latest run) · **G** Manage workflows reorder · **G** ⋯ → Move to project… · **S** Postman import preview · **S** workspace switcher |
-| Git | **S** Version history (git) with a remote · **G** merge view resolve · **G** Add GitHub account device code · **S** sync status (Merge needed) |
+| Git | **S** Version history (git) with a remote · **G** merge view resolve · **G** Add GitHub account (mask account and device code) · **S** sync status (Merge needed) |
 | App | **S** theme gallery (8 tiles) · **G** theme cycling (dark → light → Catppuccin) · **S** Settings › Network · **S** Settings › Updates · **S** About |
-| CI | **C** `apiweave run` terminal output + HTML report (re-take) |
+| CI | **C** `apiweave run` terminal output + HTML report (re-take) · **G** passing terminal run → JUnit report → exit 0 |
+| Import and reuse | **G** Import OpenAPI → Add to nodes → drag a template · **G** Save as preset → reuse it in another workflow |
+| HTTP settings | **G** post-response script sets a variable and checks the response · **G** Retry this request → Until → Sent N times · **G** toggle Use cookie jar between requests |
+| Sub-workflows | **G** Call workflow → For each → output array |
+| Tutorials | **G** search the library → open a lesson → Follow along on the canvas |

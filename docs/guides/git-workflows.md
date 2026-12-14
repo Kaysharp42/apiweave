@@ -228,7 +228,7 @@ In manual mode, **Sync now** with edits waiting opens a dialog before anything i
 
 **Review merge** opens the merge view over whatever you were doing — from the sync status popover, from **Version history settings**, or on its own when a connect or a sync starts a two-way merge. Closing it leaves the merge waiting; every valid choice is saved, so reopening starts from them. A value that is not valid JSON settles nothing and is not saved, and closing with one asks first.
 
-The left list groups the conflicts under **Workspace**, **Projects**, **Workflows**, **Environments** and **Files**. Each entry shows the record's name, its number of conflicts and either **Resolved** or **N left**; the open one is highlighted, Tab reaches each, and the arrow keys move between them. The pane beside it names the item's kind and name, the author, short commit and date of the commit each copy last made to it (*Commit details unavailable* when those cannot be read), and offers **Accept yours** / **Accept remote** for the whole item.
+The left list groups the conflicts under **Workspace**, **Projects**, **Workflows**, **Environments**, **Node presets** and **Files**. Each entry shows the record's name, its number of conflicts and either **Resolved** or **N left**; the open one is highlighted, Tab reaches each, and the arrow keys move between them. The pane beside it names the item's kind and name, the author, short commit and date of the commit each copy last made to it (*Commit details unavailable* when those cannot be read), and offers **Accept yours** / **Accept remote** for the whole item.
 
 Each conflicted place is a row headed by the field's name, or **Whole record** / **Whole file** at the record's root, with **Yours**, **Result** and **Remote** side by side. The result is what the merge would write — the remote copy's value until you decide — and reads **Unresolved** until something settles it. On the widest layout, **»** beside **Yours** and **«** beside **Remote** carry that copy into the result; when the columns stack on a narrower window, the same choice is **Use yours** and **Use remote** under each copy. A copy that side deleted or never had says *Not present*. A whole-record or whole-file conflict, or a record whose two copies cannot make a valid record, is a choice of copies only, and says so.
 
@@ -319,7 +319,7 @@ A `.aweproject` bundle, a single workflow export and a Postman collection still 
 ## Not covered in this release
 
 - **Creating branches or opening pull requests is not done from the app.** Choose an existing branch to track; create one with your usual git tool. **Switch branch…** reads the remote's branches each time it opens, so a new branch appears there.
-- **Local history stays separate.** A workflow's [version history](../features/workflows-and-nodes.md#version-history) in the app is not the git history.
+- **Local history stays separate.** A workflow's [version history](../features/canvas.md#version-history) in the app is not the git history.
 
 ## Troubleshooting
 
@@ -354,4 +354,4 @@ A `.aweproject` bundle, a single workflow export and a Postman collection still 
 - [Run Tests in CI](ci.md): every `apiweave run` option and a GitHub Actions job.
 - [Projects](../features/projects.md): project runs and `.aweproject` bundles.
 - [Environments and Secrets](../features/environments-and-secrets.md): secrets and how references resolve.
-- [Workflows and Nodes: Version history](../features/workflows-and-nodes.md#version-history): a workflow's own saved versions.
+- [The Canvas: Version history](../features/canvas.md#version-history): a workflow's own saved versions.

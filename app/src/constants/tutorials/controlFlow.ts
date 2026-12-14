@@ -256,7 +256,7 @@ export const controlFlowChapter: TutorialChapter = {
         {
           title: "Add jitter",
           instruction:
-            "On the Random jitter (optional) card, enable jitter and set Min (ms) and Max (ms).",
+            "On the Random jitter card, enable the switch and set Min (ms) and Max (ms).",
           detail:
             "With jitter on, the wait becomes a random duration between Min and Max and the base Delay (ms) value is not added on top, which spreads retries against a rate-limited API.",
         },
@@ -270,7 +270,7 @@ export const controlFlowChapter: TutorialChapter = {
           instruction:
             "Drag a Merge node from Control flow and connect each branch's output into it. On the Strategy tab, choose one of “Wait for all”, “Wait for any”, “First completes” or “Conditional”.",
           detail:
-            "“Wait for all” needs every branch; “Wait for any” continues after the first successful branch; “First completes” uses the first branch result.",
+            "“Wait for all” needs every branch; “Wait for any” continues after the first successful branch; “First completes” uses the first branch result; “Conditional” waits for every branch and then gates on its conditions. In the runner, Wait for any and First completes take the same path: both continue once at least one incoming branch has a result, and the branches still running are not cancelled.",
         },
         {
           title: "Configure a conditional merge",
@@ -307,6 +307,11 @@ export const controlFlowChapter: TutorialChapter = {
           title: "prev.* after a merge is empty",
           instruction:
             "The index does not match a completed branch. Branch indices start at 0 and follow the order of the edges arriving at the merge (the same order as the Branch index field in the Conditions tab).",
+        },
+        {
+          title: "Wait for any and First completes behave the same",
+          instruction:
+            "They do. Both continue as soon as one incoming branch has a result, and neither cancels the rest. Choose Wait for all when downstream steps need every branch result.",
         },
         {
           title: "A conditional merge behaves unexpectedly",

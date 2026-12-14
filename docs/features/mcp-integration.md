@@ -20,18 +20,21 @@ desktop UI — see [Runs in the Desktop UI](#runs-in-the-desktop-ui) and
 - Secret tools expose names, scopes, and resolution metadata only. They never
   return plaintext or ciphertext and do not allow secret mutation over MCP.
 - A run an agent starts that would send stored secrets does not proceed until
-  you approve it. APIWeave shows a native dialog naming the agent (as it
-  reports itself), the workflow, each secret, and where the requests go —
+  you approve it. APIWeave shows a native dialog,
+  **Allow an agent to use your secrets?**, naming the agent (as it reports
+  itself), the workflow, each secret, and where the requests go —
   the host when the URL is known before the run, the URL as written when it is
-  built during the run. **Allow once** lets that one run continue; **Allow for
+  built during the run. **Deny** is the default and refuses the run;
+  **Allow once** lets that one run continue; **Allow for
   this session** and **Never ask again** also answer for later runs of the same
   workflow from the same agent — in memory until the app restarts, and
   persisted across restarts, respectively — and both ask again the moment the
-  secrets, destinations or scripts change. Remembered answers are listed, with
-  a revoke action, under Settings > MCP server. That page also has a persistent
-  **Skip secret approval for agent runs** switch — off by default — which removes
-  the question for every client at once; the destination and script limits
-  still apply to each allowed run. **Deny**, or no answer within
+  secrets, destinations or scripts change. Remembered answers are listed in
+  the **Agent runs** card of **Settings → MCP server**, each with a
+  **Revoke** action; the same card has a persistent
+  **Skip secret approval for agent runs** switch — off by default — which
+  removes the question for every client at once, while the destination and
+  script limits still apply to each allowed run. Refusing, or no answer within
   two minutes, fails the run before any request is sent, and the agent sees
   `deniedByUser: true`. The run executes the workflows as they were
   when you were asked: an edit made while the dialog is open does not change
@@ -144,9 +147,11 @@ SDK supports otherwise.
 The token is generated on first enable and stored with the selected port in the
 app's user-data directory as `mcp-token`. Re-enabling the bridge reuses that
 token. If it may have leaked, choose **Regenerate token…** in the MCP settings:
-the old token stops working at once, open MCP sessions are closed, and every
-client — including agents launched from APIWeave before the change — has to be
-given the new one.
+the old token stops working at once and open MCP sessions are closed. A client
+configured with the stdio launcher reads the new token from the user-data folder
+when it reconnects. A direct HTTP config embeds the old one and must be updated,
+and an agent launched from APIWeave keeps the old token in its per-session
+config, so relaunch it.
 
 ## Authoring Guides
 
@@ -281,7 +286,7 @@ commit those, and an agent authors the same requests through the typed write
 tools.
 
 Every agent write keeps the workflow as it was just before it as a version
-(see [Version history](workflows-and-nodes.md#version-history)), so the user can
+(see [Version history](canvas.md#version-history)), so the user can
 undo it. `workflows_listRevisions` lists those versions, metadata only; reading
 a version's content and restoring one are not agent tools.
 
@@ -689,9 +694,19 @@ apply a transport rate limit.
 ## Prompts
 
 The bridge ships two MCP prompts, discoverable via the standard `prompts/list`
-request and readable via `prompts/get`. Clients that support prompts show them
-as slash commands: `/apiweave:e2e` in OpenCode and Claude Code. Codex does not
-show MCP prompts.
+request and readable via `prompts/get`. Clients that support prompts expose them
+as slash commands, but the spelling is the client's:
+
+| Client | e2e | author_assertions |
+| --- | --- | --- |
+| OpenCode | `/apiweave:e2e "task"` | `/apiweave:author_assertions` |
+| Claude Code | `/mcp__apiweave__e2e "task"` | `/mcp__apiweave__author_assertions` |
+
+OpenCode documents an MCP prompt command as `<server>:<prompt>`. Claude Code's
+`/` menu lists a prompt as `<server>:<prompt> (MCP)`, but the runnable command
+is `/mcp__<server>__<prompt>`. Verified with the Claude Code CLI v2.1.346: it
+answered `Unknown command: /apiweave:e2e` and ran `/mcp__apiweave__e2e`. Codex
+does not show MCP prompts; ask it in plain words.
 
 - `e2e` — the one command for testing with APIWeave, so you never have to tell
   the agent to use it. The agent finds the workspace (from
@@ -707,14 +722,18 @@ show MCP prompts.
   runs them, and repairs a failing step from its browser evidence.
 
   The one optional argument, `task`, is what to test. **Quote it**:
-  `/apiweave:e2e "invoice create and list"`. OpenCode 2.x and Claude Code
-  split what you type on spaces and pass only the first word otherwise; the
-  prompt tells the agent to ask when a one-word task looks cut short. With no
-  task the agent asks what to test.
+  `/apiweave:e2e "invoice create and list"` in OpenCode, or
+  `/mcp__apiweave__e2e "invoice create and list"` in Claude Code. OpenCode 2.x
+  and Claude Code split what you type on spaces and pass only the first word
+  otherwise; the prompt tells the agent to ask when a one-word task looks cut
+  short. With no task the agent asks what to test.
 
 - `author_assertions` — steers the connected agent to turn a natural-language
-  assertion request into canonical rules, validate and preview them, get the
-  user's approval, then apply them under a revision guard.
+  assertion request into canonical rules, validate and preview them when a
+  preview or evidence check is wanted, get the user's approval when one was
+  asked for, then apply them under a revision guard. Invoke it as
+  `/apiweave:author_assertions` in OpenCode or
+  `/mcp__apiweave__author_assertions` in Claude Code.
 
 APIWeave embeds no model. The prompt is pure instruction text: your agent does
 the language-to-rules translation, and APIWeave only validates and persists the
@@ -725,12 +744,15 @@ embedded until you pass them.
 
 `author_assertions` directs the agent through this flow:
 
-1. Inspect with `workflows_get`, and (if a run exists) `runs_get`,
-   `workflow_diagnose`, and `assertion_suggest`.
+1. Inspect with `workflows_get` (`view: "outline"`), and (if a run exists)
+   `runs_get`, `workflow_diagnose`, and `assertion_suggest`.
 2. Translate the user's intent into canonical `{ source, path, operator,
    expectedValue? }` rules.
-3. Call `assertion_validate` and show the returned preview and issues.
-4. Ask the user to approve the previewed rules.
+3. Call `assertion_validate` when approval, a preview or an evidence check is
+   needed, and show the returned preview and issues. Skip it when the user
+   already named the exact rules: `assertion_apply` validates the shape and can
+   check a run in the same call.
+4. Ask the user to approve the previewed rules when approval was requested.
 5. Call `assertion_apply` with `expectedRevision` from the workflow's current
    `rev`. A stale revision returns a conflict; re-read and retry.
 
@@ -1070,5 +1092,5 @@ sentence in the `start-here` guide telling it to query `graphify-out/` with
 - [IPC API Reference](../reference/api.md)
 - [Environments and Secrets](environments-and-secrets.md)
 - [Node Presets](node-presets.md)
-- [Workflows and Nodes](workflows-and-nodes.md)
+- [Node Reference](nodes/README.md)
 - [Variables and Extractors](variables-and-extractors.md)

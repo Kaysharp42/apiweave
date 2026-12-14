@@ -4,12 +4,14 @@
 
 ## Prerequisites
 
-- [Stepping between nodes in the editor](../features/workflows-and-nodes.md#stepping-between-nodes-in-the-editor), for what the user sees.
+- [Stepping between nodes in the editor](../features/canvas.md#stepping-between-nodes-in-the-editor), for what the user sees.
 - [Architecture](architecture.md), for where the renderer sits.
 
 ## Table of Contents
 
 - [Component Layers](#component-layers)
+- [The Band Under the Title Bar](#the-band-under-the-title-bar)
+- [Per-kind Tab Strips](#per-kind-tab-strips)
 - [Rendering Rules for a Step](#rendering-rules-for-a-step)
 - [Where Previous and Next Go](#where-previous-and-next-go)
 - [Keyboard and Focus](#keyboard-and-focus)
@@ -34,13 +36,46 @@ WorkflowCanvas           renders <NodeModal> while a node is open: no `key`
 
 | File | Role |
 | --- | --- |
-| `components/NodeModal.tsx` | `NodeModal` owns the dialog; the inner `NodeEditor` owns the draft, the HTTP config and the tab states, and exposes `close()` through `useImperativeHandle` so the dialog's Escape and outside-click apply the draft |
-| `components/node-modal/NodeModalShell.tsx` | The layout. Takes `nodeId` and keys every per-node area with it |
-| `components/node-modal/NodeModalTitleBar.tsx` | Previous, the node name, the type badge, Next, close |
+| `components/NodeModal.tsx` | `NodeModal` owns the dialog; the inner `NodeEditor` owns the draft, the HTTP config and the tab states, and exposes `close()` through `useImperativeHandle` so the dialog's Escape and outside-click apply the draft. It chooses the band under the title bar: `HttpRequestBar` for an HTTP request, `renderTypeBar` for every other kind |
+| `components/node-modal/NodeModalShell.tsx` | The layout. Takes `nodeId` and keys every per-node area with it; also owns the response pane's collapsed state and the **Show response** strip |
+| `components/node-modal/NodeModalTitleBar.tsx` | Previous, the node name, the kind badge, Next, close |
+| `components/node-modal/NodeTypeBar.tsx` | The one-fact band for a non-HTTP node, and `useWorkflowTargetLabel`. Reads the draft, so an unsaved edit already shows |
+| `components/node-modal/HttpRequestBar.tsx` | The method picker and URL field for an HTTP request |
+| `components/node-modal/nodeEditorTabs.ts` | The tab strip per node kind and which tab each kind opens on (`useNodeEditorTabs`) |
+| `components/node-modal/NodeConfigPanel.tsx` | Picks the form for a node kind and hands it the active tab |
+| `components/node-modal/*ConfigPanel.tsx` | One form per kind: `HTTPRequestConfigPanel`, `SseConfigPanel`, `WebsocketConfigPanel`, `GrpcConfigPanel`, `BrowserConfigPanel`, `AssertionConfigPanel`, `DelayConfigPanel`, `MergeConfigPanel`, `WorkflowCallConfigPanel` |
+| `components/node-modal/NodeResponsePane.tsx`, `NodeOutputPanel.tsx` | The response half of the split, and the per-kind output body |
+| `components/node-modal/useNodeDraft.ts`, `writeDraftConfig.ts` | The draft object the forms write to, and the write-back into the node config |
 | `components/molecules/NodeStepButton.tsx`, `NodeStepMenu.tsx`, `NodeStepMenuItem.tsx` | The step buttons and the branch picker |
 | `hooks/useNodeEditorWalk.ts` | Which node is open, the walked trail, and which way the last step went (`arrivedBy`) |
 | `hooks/useNodeStepPicker.ts`, `hooks/usePopoverDismiss.ts`, `utils/nodeStepPickerIntent.ts` | Picker keyboard and dismiss handling |
 | `utils/nodeNavigation.ts` | Pure graph logic: `nextNodeSteps`, `previousStepsFor`, `trailAfterStep`, `isEditableNode`, `toNodeStep` |
+
+## The Band Under the Title Bar
+
+`NodeModalShell` has one slot between the title bar and the tab strip, and what goes in it depends on the kind:
+
+- An **HTTP request** gets `HttpRequestBar`: the method picker and the URL field.
+- **Assertion**, **Delay**, **Merge** and **Call workflow** get one fact rendered by `renderTypeBar`, read from the *draft*: the rule count (`2 rules`), the pause (`~1.5s`), the merge strategy's name, or the target workflow's name. A Call workflow node with no target reads **No target**; while the name is being read it reads **Loading target workflow**, and **Target workflow unavailable** when the record is gone.
+- Every other kind (SSE, WebSocket, gRPC, Browser, Start, End) gets `null`, so no band is drawn: the tabs, where the kind has any, sit directly under the title bar.
+
+## Per-kind Tab Strips
+
+`nodeEditorTabs.ts` maps each kind to its tabs, and each kind remembers its own active tab across a step (`tabs["grpc"]`, not one shared index):
+
+| Kind | Tabs |
+| --- | --- |
+| HTTP request | **Params**, **Auth**, **Headers**, **Body**, **Cookies**, **Scripts**, **Settings** — **Settings** carries a badge with the extractor count when it is above zero |
+| SSE | **Endpoint**, **Headers**, **Finish**, **Settings** |
+| WebSocket | **Endpoint**, **Headers**, **Messages**, **Finish**, **Settings** |
+| gRPC | **Endpoint**, **Message**, **Metadata**, **Finish**, **Settings** |
+| Browser | **Step**, **Settings** |
+| Assertion | **Rules**, **Settings** |
+| Delay | **Duration**, **Settings** |
+| Merge | **Strategy**, **Conditions**, **Settings** |
+| Call workflow, Start, End | None; the form is the whole body |
+
+A kind with no tabs gets no strip at all, and the tab state is deliberately not reset on a step.
 
 ## Rendering Rules for a Step
 
@@ -135,6 +170,6 @@ npx vitest run src/components/NodeModal.keyboard.test.tsx src/components/NodeMod
 
 ## Related
 
-- [Workflows and Nodes](../features/workflows-and-nodes.md)
+- [The Canvas](../features/canvas.md)
 - [Browser Steps](../features/browser-steps.md)
 - [Architecture](architecture.md)

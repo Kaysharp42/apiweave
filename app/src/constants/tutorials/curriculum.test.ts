@@ -21,10 +21,13 @@ const EXPECTED_LESSON_IDS = [
   "workspaces",
   "canvas",
   "http-requests",
+  "http-auth",
+  "http-retries",
   "variables-extractors",
   "placeholders-functions",
   "environments",
   "secrets",
+  "scripts",
   "assertions",
   "snapshots-contracts",
   "delay-merge",
@@ -32,8 +35,10 @@ const EXPECTED_LESSON_IDS = [
   "protocols",
   "call-workflow",
   "runs-history",
+  "data-runs",
   "visual-debugging",
   "load-runs",
+  "version-history",
   "browser-record",
   "browser-run",
   "browser-fix",
@@ -42,6 +47,7 @@ const EXPECTED_LESSON_IDS = [
   "import-export",
   "openapi",
   "curl-har",
+  "postman-import",
   "git-track",
   "git-accounts",
   "git-remote",
@@ -50,8 +56,13 @@ const EXPECTED_LESSON_IDS = [
   "git-ci",
   "embedded-agents",
   "mcp",
+  "agent-e2e",
+  "agent-approvals",
   "settings",
   "updates",
+  "appearance",
+  "background-and-about",
+  "network",
 ] as const;
 
 describe("tutorial curriculum", () => {
@@ -94,7 +105,9 @@ describe("tutorial curriculum", () => {
 
   it("walks forward through the course and stops at the end", () => {
     expect(nextTutorialLesson("first-workflow")?.id).toBe("workspaces");
-    expect(nextTutorialLesson("updates")).toBeNull();
+    expect(nextTutorialLesson("updates")?.id).toBe("appearance");
+    expect(nextTutorialLesson("background-and-about")?.id).toBe("network");
+    expect(nextTutorialLesson("network")).toBeNull();
   });
 
   it("finds the first incomplete lesson", () => {
@@ -224,6 +237,19 @@ describe("tutorial destinations", () => {
     expect(
       tutorialDestinationHref("browser-settings", "personal", "acme"),
     ).toBe("/personal/acme/settings/browser");
+  });
+
+  it("maps the App settings pages to their settings routes", () => {
+    for (const path of [
+      "appearance",
+      "background",
+      "about",
+      "network",
+    ] as const) {
+      expect(tutorialDestinationHref(path, "personal", "acme")).toBe(
+        `/personal/acme/settings/${path}`,
+      );
+    }
   });
 
   it("builds workspace, library and lesson hrefs", () => {
