@@ -9,6 +9,12 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] — 2026-12-14
+
+### Fixed
+
+- **Opening a workflow from a project's page or from the sidebar puts it on the canvas.** Clicking a workflow on a project's page landed on the welcome screen, and clicking one in the sidebar while a project's page was open appeared to do nothing; both now open the workflow's tab and return to the canvas. **New workflow**, **Duplicate**, a project run's **Open run** and an agent run notification's **Show run** do the same from a page that covers the canvas.
+
 ## [1.5.0] — 2026-12-14
 
 > **Upgrade note: the Merge node's "Wait for any" strategy is gone.** "First completes" is now the one strategy that continues as soon as the first branch finishes, with the same runtime behaviour "Wait for any" had. A workflow saved with a Merge node on "Wait for any" no longer opens after upgrading — the app reports **Unable to open workflow** — and importing one is refused as invalid, naming the node's `mergeStrategy`. Before upgrading, open each such workflow and switch its Merge node to **First completes**.
@@ -2273,6 +2279,7 @@ clean install. There is no automatic upgrade path from the retired stack. See
 [Installation](docs/getting-started/installation.md) and
 [Architecture](docs/reference/architecture.md) for the current product.
 
+[1.5.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.5.1
 [1.5.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.5.0
 [1.4.2]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.2
 [1.4.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.0
