@@ -1,5 +1,6 @@
 import {
   Building2,
+  Copy,
   Download,
   FolderInput,
   Pencil,
@@ -25,7 +26,8 @@ import type {
  *
  * Rename and the two moves lead because they are the actions that need
  * something typed or picked, which is exactly what a hover button cannot offer.
- * Export repeats the hover button so a user who has found the menu need not
+ * Duplicate sits after Rename and, with no dialog to follow, carries no
+ * ellipsis: it acts at once and opens the copy. Export repeats the hover button so a user who has found the menu need not
  * leave it to finish. Delete is menu-only: the one-click hover strip keeps to
  * non-destructive actions, so the destructive one is separated at the end and
  * reached deliberately.
@@ -34,6 +36,7 @@ import type {
 type WorkflowActions = Pick<
   WorkflowItemProps,
   | "onRenameWorkflow"
+  | "onDuplicateWorkflow"
   | "onMoveWorkflowToProject"
   | "onMoveWorkflowToWorkspace"
   | "onExportWorkflow"
@@ -87,6 +90,12 @@ export function workflowRowMenuItems(
 ): ContextMenuItem[] {
   return [
     renameItem(() => actions.onRenameWorkflow(workflow)),
+    {
+      key: "duplicate",
+      icon: Copy,
+      label: "Duplicate",
+      onSelect: () => actions.onDuplicateWorkflow(workflow),
+    },
     {
       key: "move-project",
       icon: FolderInput,

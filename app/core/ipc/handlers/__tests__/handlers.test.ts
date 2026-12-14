@@ -241,6 +241,67 @@ describe("IPC handlers — dispatch envelope + scope check + validate (QA: task-
     expect(res).toMatchObject({ ok: false, error: { code: "not_found" } })
   })
 
+  it("duplicates a workflow in place, keeping its project and graph", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const project = await ok<{ collectionId: string }>("projects", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "Checkout",
+    })
+    const source = await ok<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "Login",
+      collectionId: project.collectionId,
+      variables: { token: "abc" },
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "end", type: "end", position: { x: 100, y: 0 } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "end" }],
+    })
+
+    const copy = await ok<{
+      workflowId: string
+      name: string
+      collectionId: string | null
+      variables: Record<string, unknown>
+      nodes: unknown[]
+      edges: unknown[]
+    }>("workflows", "duplicate", { workspaceId: workspace.workspaceId, workflowId: source.workflowId })
+
+    expect(copy.workflowId).not.toBe(source.workflowId)
+    expect(copy).toMatchObject({
+      name: "Login (copy)",
+      collectionId: project.collectionId,
+      variables: { token: "abc" },
+    })
+    expect(copy.nodes).toHaveLength(2)
+    expect(copy.edges).toHaveLength(1)
+  })
+
+  it("answers a duplicate of a workflow outside the workspace as not_found, and rejects stray keys", async () => {
+    const mine = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Mine", isPersonal: false })
+    const theirs = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Theirs", isPersonal: false })
+    const foreign = await ok<{ workflowId: string }>("workflows", "create", {
+      workspaceId: theirs.workspaceId,
+      name: "Foreign",
+    })
+
+    const missing = await router.dispatch({
+      domain: "workflows",
+      action: "duplicate",
+      payload: { workspaceId: mine.workspaceId, workflowId: foreign.workflowId },
+    })
+    expect(missing).toMatchObject({ ok: false, error: { code: "not_found" } })
+
+    // The copy's name is never the caller's to choose: a `name` is not accepted.
+    const stray = await router.dispatch({
+      domain: "workflows",
+      action: "duplicate",
+      payload: { workspaceId: theirs.workspaceId, workflowId: foreign.workflowId, name: "Mine now" },
+    })
+    expect(stray).toMatchObject({ ok: false, error: { code: "validation" } })
+  })
+
   it("requires targetCollectionId on a workflow move — omitting it is not the same as null", async () => {
     const source = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Source", isPersonal: false })
     const target = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Target", isPersonal: false })

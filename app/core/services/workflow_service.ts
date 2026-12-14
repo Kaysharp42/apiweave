@@ -781,6 +781,50 @@ export class WorkflowService {
     this.workflows.delete(workflowId)
   }
 
+  /**
+   * Copy a workflow into its own workspace and project, as "<name> (copy)" (or
+   * "(copy 2)", "(copy 3)" … when that name is taken: see {@link nextCopyName}).
+   *
+   * Copied as stored: the graph, variables, tags, node templates, description,
+   * project membership and selected environment. Node and edge ids are kept,
+   * not regenerated: they are scoped to the workflow, and everything that
+   * refers to a node does so by that id — edges, branch handles, group
+   * `parentId`, assertion and extractor sources, `{{<nodeId>.response…}}`
+   * templates. Minting new ids would mean rewriting each of those references
+   * and silently breaking the copy wherever one is missed. A Call Workflow
+   * target stays pointed at the same other workflow (a workflow cannot call
+   * itself, so no target ever refers to the source).
+   *
+   * Not copied, because each is keyed by the source's workflow id and so is
+   * simply absent on the new one: run history and run artifacts, version
+   * history, `matchesSnapshot` baselines (the copy records its own on its first
+   * run) and the agent run-approvals of the source. Secrets are not part of a
+   * workflow row at all — it holds `{{secrets.NAME}}` references, which resolve
+   * from the same workspace or environment scope for the copy.
+   *
+   * Written straight through the repository rather than {@link create}: the
+   * source is already stored and valid, and `create`'s edge check would refuse a
+   * stored graph that predates it, so a workflow that opens on the canvas could
+   * not be duplicated.
+   */
+  async duplicate(workspaceId: string, workflowId: string): Promise<Workflow> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const source = this.mustGet(workspaceId, workflowId)
+    const taken = new Set(this.workflows.listByWorkspace(workspaceId, true).items.map((workflow) => workflow.name))
+    return this.workflows.create({
+      workspaceId,
+      name: nextCopyName(source.name, taken),
+      description: source.description ?? null,
+      nodes: source.nodes,
+      edges: source.edges,
+      variables: source.variables,
+      tags: [...source.tags],
+      collectionId: source.collectionId ?? null,
+      selectedEnvironmentId: source.selectedEnvironmentId ?? null,
+      nodeTemplates: source.nodeTemplates,
+    })
+  }
+
   /** Attach/detach a workflow to a collection (project). `collectionId=null` detaches. */
   async attachToCollection(
     workspaceId: string,
@@ -925,6 +969,21 @@ export class WorkflowService {
       }
     }
   }
+}
+
+const COPY_SUFFIX = / \(copy(?: \d+)?\)$/
+
+/**
+ * The name a duplicate is given: "<name> (copy)", then "(copy 2)", "(copy 3)" …
+ * until one is free in the workspace. A trailing copy marker on the source is
+ * dropped first, so duplicating "Login (copy)" yields "Login (copy 2)" rather
+ * than "Login (copy) (copy)".
+ */
+function nextCopyName(name: string, taken: ReadonlySet<string>): string {
+  const base = name.replace(COPY_SUFFIX, "")
+  let candidate = `${base} (copy)`
+  for (let n = 2; taken.has(candidate); n++) candidate = `${base} (copy ${n})`
+  return candidate
 }
 
 /** A compare-and-swap precondition: `expectedRevision`, when given, must be the stored `rev`. */

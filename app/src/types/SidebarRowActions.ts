@@ -9,6 +9,11 @@ import type { Workflow } from "./Workflow";
  * it, and the rows only ever need `open`.
  */
 export interface SidebarRowActions {
+  /**
+   * Copy a workflow as "<name> (copy)" and open the copy. It needs no dialog,
+   * so it sits beside `targets`/`open`/`close`/`submit` rather than in them.
+   */
+  readonly duplicateWorkflow: (workflow: Workflow) => Promise<void>;
   readonly targets: {
     readonly renameProject: Project | null;
     readonly renameWorkflow: Workflow | null;

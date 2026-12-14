@@ -34,7 +34,7 @@ function reportFailure(context: string, error: unknown, fallback: string): void 
 }
 
 /**
- * The rename and move actions behind a sidebar row's context menu.
+ * The rename, move and duplicate actions behind a sidebar row's context menu.
  *
  * Each action owns which row it is aimed at, so the sidebar itself only mounts
  * the dialogs (`SidebarRowDialogs`) and hands `open` to the rows. Keeping the
@@ -102,6 +102,28 @@ export function useSidebarRowActions(
         "Error renaming workflow:",
         error,
         "Failed to rename workflow",
+      );
+    }
+  };
+
+  const duplicateWorkflow = async (workflow: Workflow): Promise<void> => {
+    const scope = scoped("Select a workspace before duplicating workflows.");
+    if (!scope) return;
+    try {
+      const copy = await apiweave.workflows.duplicate(
+        scope,
+        workflow.workflowId,
+      );
+      // Opened the way a newly created workflow is: the user asked for a copy
+      // to work on, not just a new row to find in the list.
+      void refreshAll(selectedNav);
+      useTabStore.getState().openTab(copy);
+      toast.success(`Duplicated as "${copy.name}"`);
+    } catch (error) {
+      reportFailure(
+        "Error duplicating workflow:",
+        error,
+        "Failed to duplicate workflow",
       );
     }
   };
@@ -205,6 +227,7 @@ export function useSidebarRowActions(
   };
 
   return {
+    duplicateWorkflow,
     targets: {
       renameProject,
       renameWorkflow,

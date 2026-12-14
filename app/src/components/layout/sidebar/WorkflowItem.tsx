@@ -18,8 +18,8 @@ import type { WorkflowItemProps } from "../../../types";
  * Renders a single workflow item in the sidebar list.
  * Shows workflow name, node count, environment badge, an
  * export button visible on hover/focus, and a right-click menu carrying the
- * actions that need a name or a target picked (rename, move) plus the
- * destructive delete, which is deliberately not one click away.
+ * actions that need a name or a target picked (rename, move), duplicate, plus
+ * the destructive delete, which is deliberately not one click away.
  */
 export function WorkflowItem({
   workflow,
@@ -29,6 +29,7 @@ export function WorkflowItem({
   onExportWorkflow,
   onDeleteWorkflow,
   onRenameWorkflow,
+  onDuplicateWorkflow,
   onMoveWorkflowToProject,
   onMoveWorkflowToWorkspace,
 }: WorkflowItemProps) {
@@ -109,6 +110,7 @@ export function WorkflowItem({
           label={`Workflow "${workflow.name}"`}
           items={workflowRowMenuItems(workflow, {
             onRenameWorkflow,
+            onDuplicateWorkflow,
             onMoveWorkflowToProject,
             onMoveWorkflowToWorkspace,
             onExportWorkflow,

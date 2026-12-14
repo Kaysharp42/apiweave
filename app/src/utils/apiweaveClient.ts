@@ -394,6 +394,9 @@ export const apiweave = {
         workflowId,
         environmentId,
       }),
+    /** Copy a workflow in place as "<name> (copy)"; the copy keeps the source's project. */
+    duplicate: (workspaceId: string, workflowId: string) =>
+      invoke<Workflow>("workflows", "duplicate", { workspaceId, workflowId }),
     /**
      * Move a workflow to another workspace. `targetCollectionId` names a project
      * in the TARGET workspace (or null for unassigned); the selected environment

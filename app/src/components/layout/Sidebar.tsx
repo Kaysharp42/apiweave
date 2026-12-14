@@ -437,6 +437,7 @@ export function Sidebar({
                   setDeleteWorkflowTarget({ workflowId, name })
                 }
                 onRenameWorkflow={rowActions.open.renameWorkflow}
+                onDuplicateWorkflow={rowActions.duplicateWorkflow}
                 onMoveWorkflowToProject={rowActions.open.moveWorkflowToProject}
                 onMoveWorkflowToWorkspace={
                   rowActions.open.moveWorkflowToWorkspace
@@ -472,6 +473,7 @@ export function Sidebar({
                   rowActions.open.moveProjectToWorkspace
                 }
                 onRenameWorkflow={rowActions.open.renameWorkflow}
+                onDuplicateWorkflow={rowActions.duplicateWorkflow}
                 onMoveWorkflowToProject={rowActions.open.moveWorkflowToProject}
                 onMoveWorkflowToWorkspace={
                   rowActions.open.moveWorkflowToWorkspace

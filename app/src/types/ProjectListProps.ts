@@ -19,6 +19,7 @@ export interface ProjectListProps {
   onRenameProject: (project: Project) => void;
   onMoveProjectToWorkspace: (project: Project) => void;
   onRenameWorkflow: (workflow: Workflow) => void;
+  onDuplicateWorkflow: (workflow: Workflow) => void;
   onMoveWorkflowToProject: (workflow: Workflow) => void;
   onMoveWorkflowToWorkspace: (workflow: Workflow) => void;
   onCreateProject: () => void;
