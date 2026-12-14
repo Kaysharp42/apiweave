@@ -188,6 +188,89 @@ function attentionPointFor(
   };
 }
 
+/** How close together two results have to land to be one closing moment. The
+ * choreography paces distinct beats at least a dwell apart (180 ms), so results
+ * inside this window arrived in the same release — a join and an End, say, or two
+ * branch ends. */
+const SETTLE_MOMENT_MS = 100;
+
+/** A point in the camera's terms: centre and size. */
+function focusOfPoint(point: AttentionPoint): CameraFocus {
+  return {
+    x: point.x + point.width / 2,
+    y: point.y + point.height / 2,
+    width: point.width,
+    height: point.height,
+  };
+}
+
+/** The sinks that finished in the run's last moment, on this canvas. */
+function lastSinks(
+  fronts: RunFrontsState,
+  nodes: readonly Node[],
+  at: number,
+): { focus: CameraFocus; isEnd: boolean }[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const sinks: { focus: CameraFocus; isEnd: boolean }[] = [];
+
+  for (const [nodeId, record] of fronts.nodes) {
+    if (record.running || at - record.since > SETTLE_MOMENT_MS) continue;
+    if ((fronts.successors.get(nodeId)?.length ?? 0) > 0) continue;
+
+    const node = byId.get(nodeId);
+    const point = attentionPointFor(node, record);
+    if (!point) continue;
+
+    sinks.push({ focus: focusOfPoint(point), isEnd: node?.type === "end" });
+  }
+
+  return sinks;
+}
+
+/**
+ * What a right-aligned closing shot is anchored on.
+ *
+ * The newest result is not enough. Two branch ends can finish in the same frame,
+ * and anchoring on whichever reported last pushed the other off the right of the
+ * frame — on a real run, anchoring a branch end left the workflow's End 179 px
+ * outside it. So the anchor is the right-most sink of that moment, which keeps
+ * everything that landed together on screen.
+ *
+ * When they cannot all fit, the workflow's End matters more than a branch end:
+ * the shot is the end of the story, not the end of a side quest.
+ */
+function closingAnchor(
+  sinks: readonly { focus: CameraFocus; isEnd: boolean }[],
+  fallback: CameraFocus,
+  box: CameraViewport,
+  zoom: number,
+): CameraFocus {
+  const first = sinks[0];
+  if (!first) return fallback;
+
+  let rightMost = first;
+  let left = Infinity;
+  let right = -Infinity;
+
+  for (const sink of sinks) {
+    const sinkLeft = sink.focus.x - sink.focus.width / 2;
+    const sinkRight = sink.focus.x + sink.focus.width / 2;
+    if (sinkRight > rightMost.focus.x + rightMost.focus.width / 2) {
+      rightMost = sink;
+    }
+    left = Math.min(left, sinkLeft);
+    right = Math.max(right, sinkRight);
+  }
+
+  const allFit = (right - left) * Math.max(zoom, 1e-6) <= box.width;
+  if (!allFit) {
+    const end = sinks.find((sink) => sink.isEnd);
+    if (end) return end.focus;
+  }
+
+  return rightMost.focus;
+}
+
 /**
  * The composition a run ends on, or null while there is still something to watch.
  *
@@ -202,6 +285,7 @@ function closingShot(
   shown: readonly AttentionPoint[],
   focus: CameraFocus | null,
   fronts: RunFrontsState,
+  nodes: readonly Node[],
   bounds: Rect,
   box: CameraViewport,
   zoom: number,
@@ -213,7 +297,11 @@ function closingShot(
   }
 
   const continues = (fronts.successors.get(only.nodeId)?.length ?? 0) > 0;
-  return restingFraming(focus, continues, bounds, box, zoom);
+  const anchor = continues
+    ? focus
+    : closingAnchor(lastSinks(fronts, nodes, only.since), focus, box, zoom);
+
+  return restingFraming(anchor, continues, bounds, box, zoom);
 }
 
 /**
@@ -351,6 +439,7 @@ function integrateFrame(
   settle: {
     readonly ending: boolean;
     readonly bounds: Rect;
+    readonly nodes: readonly Node[];
     readonly closing: MutableRefObject<ClosingMove | null>;
   },
 ): CameraMotion {
@@ -376,6 +465,7 @@ function integrateFrame(
     shown,
     focus,
     fronts,
+    settle.nodes,
     settle.bounds,
     box,
     aimed.workZoom,
@@ -686,7 +776,12 @@ export default function useRunCamera({
       elapsed,
       collectPoints,
       subjectRef,
-      { ending: endingRef.current, bounds: boundsRef.current, closing: closingRef },
+      {
+        ending: endingRef.current,
+        bounds: boundsRef.current,
+        nodes: nodesRef.current,
+        closing: closingRef,
+      },
     );
     motionRef.current = motion;
     noteMoving(motion, movingRef, setIsCameraMoving);

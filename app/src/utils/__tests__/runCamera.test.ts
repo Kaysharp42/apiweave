@@ -393,11 +393,14 @@ describe("lookingAt", () => {
 });
 
 describe("restingFraming", () => {
-  it("centres a graph that fits, padding and all", () => {
-    const graph = { x: 0, y: 0, width: 1120, height: 120 };
+  it("centres a graph that fits the frame without the follow padding", () => {
+    // 1900 * 0.8 = 1520 px: it fits the 1600 px free area, but not with 96 px of
+    // padding either side. It is still a graph to centre — the padding is
+    // whatever is left, split evenly.
+    const graph = { x: 0, y: 0, width: 1900, height: 120 };
 
-    expect(restingFraming(focusOf(980, 60), false, graph, box, 0.8)).toEqual(
-      framingFor({ x: 560, y: 60, width: 1120, height: 120 }, box, 0.8),
+    expect(restingFraming(focusOf(1800, 60), false, graph, box, 0.8)).toEqual(
+      framingFor({ x: 950, y: 60, width: 1900, height: 120 }, box, 0.8),
     );
   });
 
@@ -683,11 +686,23 @@ describe("stepCamera", () => {
     });
   });
 
-  it("lands exactly on a closing composition, at its deadline", () => {
+  it("holds its ground when there is nothing to look at", () => {
+    const motion = settled(focusOf(500, 300), 0.7);
+    const next = stepCamera(motion, null, box, FRAME, false);
+    expect(next.x).toBe(motion.x);
+    expect(next.y).toBe(motion.y);
+    expect(next.engagedX).toBe(false);
+    expect(next.engagedY).toBe(false);
+  });
+});
+
+describe("closingMotion", () => {
+  const from = settled(focusOf(0, 0), 0.8);
+
+  it("lands exactly on the composition, at its deadline", () => {
     // A follow move stops within its deadzone; a closing shot has to arrive. The
     // move is timed, so the mark is reached at the deadline rather than
     // approached forever — a thousand flow units out, far outside any deadzone.
-    const from = settled(focusOf(0, 0), 0.8);
     const target = { x: 1000, y: 0, zoom: 0.8 };
 
     const midway = closingMotion(from, target, box, CLOSING_SECONDS * 500);
@@ -702,28 +717,54 @@ describe("stepCamera", () => {
     expect(isAtRest(arrived)).toBe(true);
   });
 
-  it("cuts straight to the closing composition under reduced motion", () => {
-    const from = settled(focusOf(0, 0), 0.8);
-    const target = { x: 1000, y: 0, zoom: 0.8 };
+  it("eases in and out, and never peaks past 1.9× its average speed", () => {
+    // The whip this replaced: a close that reverses the follow direction started
+    // at full speed, so the first frames moved 24 → 48 → 54 px. A symmetric ease
+    // has to be still at both ends and no faster than a step and a bit in the
+    // middle.
+    const target = { x: 5000, y: 0, zoom: 0.8 };
+    const durationMs = CLOSING_SECONDS * 1000;
+    const stepMs = 1;
+    const averageStep = (target.x - from.x) / (durationMs / stepMs);
 
+    let previous = from.x;
+    let firstStep = 0;
+    let lastStep = 0;
+    let peakStep = 0;
+    for (let t = stepMs; t <= durationMs; t += stepMs) {
+      const at = closingMotion(from, target, box, t).x;
+      const step = at - previous;
+      if (firstStep === 0) firstStep = step;
+      lastStep = step;
+      peakStep = Math.max(peakStep, step);
+      previous = at;
+    }
+
+    expect(firstStep).toBeLessThan(averageStep * 0.1);
+    expect(lastStep).toBeLessThan(averageStep * 0.1);
+    expect(peakStep).toBeLessThanOrEqual(averageStep * 1.9);
+    expect(peakStep).toBeGreaterThan(averageStep * 1.5);
+  });
+
+  it("gives even a short move half a second to get going", () => {
+    const target = { x: 20, y: 0, zoom: 0.8 };
+
+    expect(isAtRest(closingMotion(from, target, box, 250))).toBe(false);
+    expect(closingMotion(from, target, box, 500).x).toBe(target.x);
+  });
+
+  it("cuts straight to the composition under reduced motion", () => {
+    const target = { x: 1000, y: 0, zoom: 0.8 };
     const next = closingMotion(
       from,
       target,
       box,
       Number.POSITIVE_INFINITY,
     );
+
     expect(next.x).toBe(target.x);
     expect(next.zoom).toBe(0.8);
     expect(isAtRest(next)).toBe(true);
-  });
-
-  it("holds its ground when there is nothing to look at", () => {
-    const motion = settled(focusOf(500, 300), 0.7);
-    const next = stepCamera(motion, null, box, FRAME, false);
-    expect(next.x).toBe(motion.x);
-    expect(next.y).toBe(motion.y);
-    expect(next.engagedX).toBe(false);
-    expect(next.engagedY).toBe(false);
   });
 });
 

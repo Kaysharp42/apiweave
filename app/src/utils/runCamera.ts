@@ -487,8 +487,10 @@ export function framingFor(
  * empty past the last node, which is the one thing a viewer has just finished
  * waiting to see. So the closing shot is composed as a still:
  *
- * - a graph that fits at this zoom is centred, because there is nothing to
- *   scroll to and no reason to sit off-centre;
+ * - a graph that fits the free area at this zoom is centred, because there is
+ *   nothing to scroll to and no reason to sit off-centre. Fitting means fitting
+ *   *without* the follow padding: a graph 1 px narrower than the canvas is still
+ *   a graph to centre, and its padding is whatever is left, split evenly;
  * - a result with nothing after it is right-aligned inside the free area, less
  *   the same padding a following pan keeps, so the nodes leading up to it fill
  *   the frame;
@@ -508,8 +510,8 @@ export function restingFraming(
   const scale = Math.max(zoom, 1e-6);
   const usable = usableSize(viewport);
   const fits =
-    graph.width * scale + FOLLOW_PADDING_PX * 2 <= usable.width &&
-    graph.height * scale + FOLLOW_PADDING_PX * 2 <= usable.height;
+    graph.width * scale <= usable.width &&
+    graph.height * scale <= usable.height;
 
   if (fits) {
     return framingFor(
@@ -546,15 +548,27 @@ export function restingFraming(
  */
 export const CLOSING_SECONDS = 1.5;
 
-/** The shortest a closing move runs, so a shot that is already all but in place
- * settles instead of snapping. */
-const CLOSING_MIN_SECONDS = 0.3;
+/** The shortest a closing move runs.
+ *
+ * Not just a guard against a snap: the close often reverses the direction the
+ * follow was travelling (a right-aligned end after a left-to-right run), and a
+ * move that starts at full speed and stops in under three frames reads as a
+ * whip. Half a second is long enough for the ease-in to be visible. */
+const CLOSING_MIN_SECONDS = 0.5;
 
-/** The closing ease's stiffness. The move is the critically damped step response
- * — the same shape as a pan spring, so nothing new is introduced — sampled over
- * the deadline and normalised to land exactly on the mark. 6 is where a spring
- * has all but finished after six time constants, which is one deadline. */
-const CLOSING_EASE = 6;
+/**
+ * Smoothstep's larger sibling: zero velocity at both ends and a peak of 1.875×
+ * the average, so a closing move accelerates visibly out of the follow and
+ * decelerates into the mark.
+ *
+ * The critically damped curve this replaced accelerated instantly; that is fine
+ * for a follow correction, which starts from rest, but a closing shot often
+ * reverses direction, and arriving at full speed on the first frame is what the
+ * QA saw as a whip (24 → 48 → 54 px per frame).
+ */
+function closingEase(s: number): number {
+  return s * s * s * (s * (s * 6 - 15) + 10);
+}
 
 /**
  * One frame of the closing shot.
@@ -562,7 +576,7 @@ const CLOSING_EASE = 6;
  * A follow move may stop within its deadzone; a closing shot has to arrive, and
  * within a time that does not depend on how far away the run stopped. So this is
  * the one place the model is not integrated: it interpolates from `from` to
- * `target` along the normalised spring curve, over a duration that is the follow
+ * `target` along the symmetric closing ease, over a duration that is the follow
  * pace for short trips and `CLOSING_SECONDS` for long ones. At the deadline the
  * camera is exactly on the mark with no velocity, which is what lets `isAtRest`
  * finish the run.
@@ -587,9 +601,7 @@ export function closingMotion(
     );
 
   const s = Math.min(1, Math.max(0, elapsedMs / durationMs));
-  const landed = 1 - (1 + CLOSING_EASE) * Math.exp(-CLOSING_EASE);
-  const progress =
-    (1 - (1 + CLOSING_EASE * s) * Math.exp(-CLOSING_EASE * s)) / landed;
+  const progress = closingEase(s);
 
   // Zoom travels in octaves, as it does everywhere else in this model, so a
   // closing shot that interrupts a crossing pulls back in at a steady rate.

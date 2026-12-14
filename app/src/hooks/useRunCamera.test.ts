@@ -830,6 +830,112 @@ describe("useRunCamera", () => {
         CANVAS.width / 2,
       );
     });
+
+    it("centres a graph that fills the frame without the follow padding", () => {
+      // Two branch sinks. On screen the graph is 1900 * 0.8 = 1520 px, inside the
+      // 1600 px free area but not inside it less 96 px either side. Fitting means
+      // fitting the frame, so this is centred, with the padding split evenly.
+      const restock = makeNode("restock", PITCH * 2 + 60);
+      const end = makeNode("end", PITCH * 3 + 360);
+      const graphNodes = [start, restock, end];
+      const graphEdges = [link("start", "restock"), link("start", "end")];
+      const { result, instance } = setup(
+        graphNodes,
+        WORKING_ZOOM,
+        graphEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["start"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("restock", "running");
+        result.current.camera.onNodeShown("restock", "success");
+        result.current.camera.onNodeShown("end", "running");
+        result.current.camera.onNodeShown("end", "success");
+        result.current.camera.onRunSettled();
+      });
+      frames(1600);
+
+      expect(looking(instance).x).toBeCloseTo(950, -1);
+      for (const sink of [restock, end]) {
+        expect(Math.abs(offsetPx(instance, centreX(sink)))).toBeLessThan(
+          CANVAS.width / 2,
+        );
+      }
+    });
+
+    it("anchors on the right-most of the sinks that finish together", () => {
+      // `end` is to the right of `restock` but reports first, so anchoring on the
+      // newest result would push the workflow's End off the right of the frame.
+      const restock = makeNode("restock", PITCH);
+      const end = { ...makeNode("end", PITCH * 2), type: "end" };
+      const faraway = makeNode("after", PITCH * 30);
+      const graphNodes = [start, restock, end, faraway];
+      const graphEdges = [link("start", "restock"), link("start", "end")];
+      const { result, instance } = setup(
+        graphNodes,
+        WORKING_ZOOM,
+        graphEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["start"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("end", "running");
+        result.current.camera.onNodeShown("end", "success");
+        result.current.camera.onNodeShown("restock", "running");
+        result.current.camera.onNodeShown("restock", "success");
+        result.current.camera.onRunSettled();
+      });
+      frames(1600);
+
+      const gap = rightGapPx(instance, end);
+      expect(gap).toBeGreaterThanOrEqual(FOLLOW_PADDING_PX - 2);
+      expect(gap).toBeLessThanOrEqual(FOLLOW_PADDING_PX + 2);
+      for (const sink of [restock, end]) {
+        expect(Math.abs(offsetPx(instance, centreX(sink)))).toBeLessThan(
+          CANVAS.width / 2,
+        );
+      }
+    });
+
+    it("prefers the workflow's End when the last sinks cannot share the frame", () => {
+      const end = { ...makeNode("end", PITCH), type: "end" };
+      const restock = makeNode("restock", PITCH * 6);
+      const faraway = makeNode("after", PITCH * 30);
+      const graphNodes = [start, end, restock, faraway];
+      const graphEdges = [link("start", "end"), link("start", "restock")];
+      const { result, instance } = setup(
+        graphNodes,
+        WORKING_ZOOM,
+        graphEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["start"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("end", "running");
+        result.current.camera.onNodeShown("end", "success");
+        result.current.camera.onNodeShown("restock", "running");
+        result.current.camera.onNodeShown("restock", "success");
+        result.current.camera.onRunSettled();
+      });
+      frames(1600);
+
+      // The End is framed; the branch end further right does not fit and goes.
+      expect(rightGapPx(instance, end)).toBeLessThanOrEqual(
+        FOLLOW_PADDING_PX + 2,
+      );
+      expect(offsetPx(instance, centreX(restock))).toBeGreaterThan(
+        CANVAS.width / 2,
+      );
+    });
   });
 
   /**
