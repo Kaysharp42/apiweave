@@ -33,6 +33,7 @@ import { useScopeContext } from "../../hooks/useScopeContext";
 import { focusMainColumn } from "../../hooks/useSidebarChrome";
 import { useNavigationSelection } from "../../hooks/useNavigationControls";
 import { useSidebarRowActions } from "../../hooks/useSidebarRowActions";
+import { useShowWorkflow } from "../../hooks/useShowWorkflow";
 import { getLogger } from "../../utils/logger";
 import type { SidebarProps } from "../../types";
 import { SIDEBAR_LABEL_ID } from "../../constants/SidebarNav";
@@ -96,6 +97,7 @@ export function Sidebar({
   const refreshAll = useSidebarStore((s) => s.refreshAll);
   const setActiveWorkspaceId = useSidebarStore((s) => s.setActiveWorkspaceId);
   const navigate = useNavigate();
+  const showWorkflow = useShowWorkflow();
 
   // Workspace context — scope sidebar data to the active workspace
   const { workspaceId, workspaceSlug, isReady: isScopeReady } = useScopeContext();
@@ -159,7 +161,7 @@ export function Sidebar({
     try {
       const workflow = await createBlankWorkflow(workspaceId, name);
       void refreshAll(selectedNav);
-      useTabStore.getState().openTab(workflow);
+      showWorkflow(workflow);
     } catch (error) {
       sidebarLog.error("Error creating workflow:", error);
     }
@@ -174,7 +176,7 @@ export function Sidebar({
     try {
       const workflow = await createBlankWorkflow(workspaceId, name, addWorkflowToProjectTarget);
       void refreshAll("projects");
-      useTabStore.getState().openTab(workflow);
+      showWorkflow(workflow);
       toast.success(`Workflow "${name}" created and added to project`);
     } catch (error) {
       sidebarLog.error("Error creating workflow in project:", error);
@@ -222,15 +224,7 @@ export function Sidebar({
     setSelectedWorkflowId(workflow.workflowId);
 
     try {
-      const fullWorkflow = await apiweave.workflows.get(
-        workspaceId,
-        workflow.workflowId,
-      );
-      if (selectedNav === "settings") {
-        setNavState("workflows");
-        navigate("/");
-      }
-      useTabStore.getState().openTab(fullWorkflow);
+      showWorkflow(await apiweave.workflows.get(workspaceId, workflow.workflowId));
     } catch (error) {
       toast.error("Unable to open workflow. Please retry.");
       sidebarLog.error("Error fetching full workflow payload:", error);

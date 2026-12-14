@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { apiweave, onRunStarted } from "../utils/apiweaveClient";
-import useTabStore from "../stores/TabStore";
 import useWorkspaceTabs from "./useWorkspaceTabs";
+import { useShowWorkflow } from "./useShowWorkflow";
 import type { Workflow } from "../types/Workflow";
 
 /**
@@ -31,6 +31,9 @@ export function useAgentRunNotice(): void {
   // closed over.
   const activeTabIdRef = useRef(activeTabId);
   activeTabIdRef.current = activeTabId;
+  const showWorkflow = useShowWorkflow();
+  const showWorkflowRef = useRef(showWorkflow);
+  showWorkflowRef.current = showWorkflow;
 
   useEffect(() => {
     if (workspaceId === null) return;
@@ -61,7 +64,7 @@ export function useAgentRunNotice(): void {
           id: `agent-run:${event.workflowId}`,
           action: {
             label: "Show run",
-            onClick: () => useTabStore.getState().openTab(workflow),
+            onClick: () => showWorkflowRef.current(workflow),
           },
         });
       })();
