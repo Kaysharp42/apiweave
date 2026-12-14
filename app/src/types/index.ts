@@ -507,6 +507,8 @@ export type { OAuth2Field } from "./OAuth2Field";
 export type { OAuth2TokenControlsProps } from "./OAuth2TokenControlsProps";
 export type { OAuth2AuthFieldsProps } from "./OAuth2AuthFieldsProps";
 export type { PostmanImportPanelProps } from "./PostmanImportPanelProps";
+export type { PostmanImportTargetProps } from "./PostmanImportTargetProps";
+export type { PostmanImportedCardProps } from "./PostmanImportedCardProps";
 export type { LoadedJsonFile } from "./LoadedJsonFile";
 export type { SecretNameFieldProps } from "./SecretNameFieldProps";
 export type { SecretFieldErrors } from "./SecretFieldErrors";

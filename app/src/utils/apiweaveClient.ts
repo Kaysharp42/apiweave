@@ -911,6 +911,7 @@ export const apiweave = {
       readonly environment?: Record<string, unknown>;
       readonly mode?: "folder" | "request";
       readonly projectName?: string;
+      readonly targetProjectId?: string;
     }) => invoke<PostmanImportResult>("projects", "importPostman", input),
   },
 } as const;
