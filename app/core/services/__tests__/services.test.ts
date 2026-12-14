@@ -158,6 +158,27 @@ describe("WorkflowService — Call Workflow node target validation", () => {
 })
 
 describe("CollectionService — membership + delete conflict", () => {
+  it("moves a workflow that already belongs to another project, rather than refusing", async () => {
+    // The sidebar's Assign control and the projects dialog's "Add more
+    // workflows" both land here: a workflow has at most one project, so
+    // assigning it is a move.
+    const ws = seedWorkspace("a")
+    const collectionService = new CollectionService(collections, workflows, scopeResolver)
+    const workflowService = new WorkflowService(workflows, scopeResolver, collections, environments)
+
+    const first = await collectionService.create(ws, { name: "First" })
+    const second = await collectionService.create(ws, { name: "Second" })
+    const workflow = await workflowService.create(ws, { name: "wf", collectionId: first.collectionId })
+
+    const assigned = await collectionService.addWorkflow(ws, second.collectionId, workflow.workflowId)
+
+    expect(assigned.collectionId).toBe(second.collectionId)
+    expect(await collectionService.listWorkflows(ws, first.collectionId)).toHaveLength(0)
+    expect((await collectionService.listWorkflows(ws, second.collectionId)).map((member) => member.workflowId)).toEqual([
+      workflow.workflowId,
+    ])
+  })
+
   it("refuses to delete a collection while workflows are still attached", async () => {
     const ws = seedWorkspace("a")
     const collectionService = new CollectionService(collections, workflows, scopeResolver)
