@@ -1,16 +1,18 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { createServer, type IncomingMessage, type Server } from "node:http"
+import { createServer as createHttpsServer } from "node:https"
 import type { AddressInfo } from "node:net"
 import { WebSocketServer, type WebSocket as ServerSocket } from "ws"
 import { WorkflowExecutor, type WorkflowGraph } from "../executor"
 import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
+import { fixture } from "./network_test_servers"
 
-function makeExecutor(secrets?: Record<string, string>): WorkflowExecutor {
+function makeExecutor(options: { http?: SafeHttp; secrets?: Record<string, string> } = {}): WorkflowExecutor {
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
-  return new WorkflowExecutor({ clock, rng, http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), ...(secrets ? { secrets } : {}) })
+  return new WorkflowExecutor({ clock, rng, http: options.http ?? new SafeHttp(), functions: new DynamicFunctions(clock, rng), ...(options.secrets ? { secrets: options.secrets } : {}) })
 }
 
 function socketWorkflow(config: Record<string, unknown>): WorkflowGraph {
@@ -45,6 +47,22 @@ async function startServer(onConnection: (socket: ServerSocket, harness: Harness
   await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve))
   servers.push({ http, wss })
   const harness: Harness = { url: `ws://127.0.0.1:${(http.address() as AddressInfo).port}`, requests: [], received: [], sockets: [] }
+  wss.on("connection", (socket, request) => {
+    harness.requests.push(request)
+    harness.sockets.push(socket)
+    socket.on("message", (data, isBinary) => harness.received.push(isBinary ? (data as Buffer) : data.toString()))
+    onConnection(socket, harness)
+  })
+  return harness
+}
+
+/** A wss server signed by the test CA, which no client trusts: a self-signed dev server. */
+async function startTlsServer(onConnection: (socket: ServerSocket, harness: Harness) => void): Promise<Harness> {
+  const https = createHttpsServer({ cert: fixture("server.pem"), key: fixture("server.key") })
+  const wss = new WebSocketServer({ server: https })
+  await new Promise<void>((resolve) => https.listen(0, "127.0.0.1", resolve))
+  servers.push({ http: https, wss })
+  const harness: Harness = { url: `wss://127.0.0.1:${(https.address() as AddressInfo).port}`, requests: [], received: [], sockets: [] }
   wss.on("connection", (socket, request) => {
     harness.requests.push(request)
     harness.sockets.push(socket)
@@ -107,7 +125,7 @@ describe("WorkflowExecutor — WebSocket node", () => {
 
   it("sends handshake headers, query parameters, subprotocols and auth", async () => {
     const server = await startServer((socket) => socket.send("hi"), true)
-    const output = await makeExecutor({ TOKEN: "s3cret-token" }).executeWorkflow(socketWorkflow({
+    const output = await makeExecutor({ secrets: { TOKEN: "s3cret-token" } }).executeWorkflow(socketWorkflow({
       url: server.url,
       headers: [{ key: "X-Trace", value: "abc" }],
       queryParams: [{ key: "topic", value: "orders" }],
@@ -181,6 +199,21 @@ describe("WorkflowExecutor — WebSocket node", () => {
     const output = await makeExecutor().executeWorkflow(socketWorkflow({ url, continueOnFail: true }))
     expect(output.status).toBe("failed")
     expect(resultOf(output)?.error).toMatch(/WebSocket/)
+  })
+
+  it("connects to a server whose certificate is untrusted only when the network config turns verification off", async () => {
+    const server = await startTlsServer((socket) => socket.send("secure"))
+    const refused = await makeExecutor().executeWorkflow(socketWorkflow({ url: server.url, maxMessages: 1, continueOnFail: true }))
+    expect(refused.failedNodes).toContain("socket")
+
+    // The same call passes once that CA is trusted, so the certificate is the only obstacle.
+    const trusted = makeExecutor({ http: new SafeHttp({ network: { ca: [fixture("ca.pem").toString()] } }) })
+    expect((await trusted.executeWorkflow(socketWorkflow({ url: server.url, maxMessages: 1 }))).status).toBe("passed")
+
+    const insecure = makeExecutor({ http: new SafeHttp({ network: { rejectUnauthorized: false } }) })
+    const output = await insecure.executeWorkflow(socketWorkflow({ url: server.url, maxMessages: 1 }))
+    expect(output.status).toBe("passed")
+    expect(resultOf(output)?.response).toMatchObject({ body: { messages: [{ type: "text", data: "secure" }] } })
   })
 
   it("signals ready before the trigger, then completes through the Complete path to an assertion", async () => {

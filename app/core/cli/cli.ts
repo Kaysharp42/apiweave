@@ -344,8 +344,9 @@ function parseContract(raw: string | undefined): ContractMode | undefined {
 
 /**
  * `--proxy` (or the HTTPS_PROXY / HTTP_PROXY variables, with NO_PROXY),
- * `--ca-cert`, `--use-system-ca` and `--client-cert`, loaded. A client
- * certificate's passphrase is a secret name, read like any other secret.
+ * `--ca-cert`, `--use-system-ca`, `--client-cert` and `--insecure`, loaded. A
+ * client certificate's passphrase is a secret name, read like any other secret.
+ * Verification lives here, not in the HTTP client, so WebSocket and gRPC get it too.
  */
 function networkConfig(options: CliOptions, secrets: ReadonlyMap<string, string>, env: CliIo["env"], cwd: string): NetworkConfig {
   const proxy = options.proxy ?? env["HTTPS_PROXY"] ?? env["https_proxy"] ?? env["HTTP_PROXY"] ?? env["http_proxy"]
@@ -384,6 +385,7 @@ function networkConfig(options: CliOptions, secrets: ReadonlyMap<string, string>
     ...(noProxy ? { noProxy } : {}),
     ca: loadCaCertificates(options.caCerts),
     useSystemCa: options.useSystemCa,
+    ...(options.insecure ? { rejectUnauthorized: false } : {}),
     clientCertificates,
   }
 }
@@ -482,10 +484,7 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     // -------- Run --------
     const network = networkConfig(options, secrets, io.env, io.cwd)
     http = new CliHttp(
-      {
-        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-        ...(options.insecure ? { rejectUnauthorized: false } : {}),
-      },
+      options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs },
       network,
     )
     const browserLaunch = cliBrowserLaunch(options, network)
@@ -887,7 +886,7 @@ function cliBrowserLaunch(options: CliOptions, network: NetworkConfig): BrowserL
   }
 }
 
-/** `--timeout-request` and `--insecure` apply to every request, over each node's own setting. */
+/** `--timeout-request` applies to every request, over each node's own setting. `--insecure` is in the network config, so WebSocket and gRPC honour it too. */
 class CliHttp extends SafeHttp {
   public constructor(private readonly overrides: SafeFetchOptions, network: NetworkConfig) {
     super({ network })
