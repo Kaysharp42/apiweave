@@ -52,7 +52,8 @@ export function createClient(connection: GrpcConnection): grpc.Client {
 
 function channelCredentials(connection: GrpcConnection): grpc.ChannelCredentials {
   if (!connection.tls) return grpc.credentials.createInsecure()
-  const { ca, cert, key, pfx, passphrase } = connection.tlsOptionsFor(`https://${connection.target}`, connection.sslVerify)
+  // `tlsOptionsFor` already combined the node's toggle with the network config's.
+  const { ca, cert, key, pfx, passphrase, rejectUnauthorized } = connection.tlsOptionsFor(`https://${connection.target}`, connection.sslVerify)
   const context = createSecureContext({
     ...(ca === undefined ? {} : { ca }),
     ...(cert === undefined ? {} : { cert }),
@@ -60,7 +61,7 @@ function channelCredentials(connection: GrpcConnection): grpc.ChannelCredentials
     ...(pfx === undefined ? {} : { pfx }),
     ...(passphrase === undefined ? {} : { passphrase }),
   })
-  return grpc.credentials.createFromSecureContext(context, { rejectUnauthorized: connection.sslVerify })
+  return grpc.credentials.createFromSecureContext(context, { rejectUnauthorized })
 }
 
 /** The schema a node's source describes: parsed in memory for `proto`, fetched from the server for `reflection`. */
