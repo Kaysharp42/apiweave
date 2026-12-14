@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { Modal } from "./molecules/Modal";
 import { Select } from "./atoms/Select";
-import { ConfirmDialog } from "./molecules/ConfirmDialog";
+import { ProjectDeleteDialog } from "./molecules/ProjectDeleteDialog";
 import { EmptyState } from "./molecules/EmptyState";
 import { Notice } from "./molecules/Notice";
 import { PromptDialog } from "./molecules/PromptDialog";
@@ -37,6 +37,7 @@ import {
 } from "../constants/CollectionColors";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { projectInWorkspace } from "../utils/projectInWorkspace";
+import { projectDeleteFailureMessage } from "../utils/projectDeletion";
 import type { Project } from "../types/Project";
 import type { Workflow } from "../types/Workflow";
 import { apiweave } from "../utils/apiweaveClient";
@@ -288,7 +289,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
       useSidebarStore.getState().signalProjectsRefresh();
     } catch (err: unknown) {
       collectionLog.error("Error deleting project:", err);
-      toast.error(err instanceof Error && err.message ? err.message : "Error deleting project");
+      toast.error(projectDeleteFailureMessage(err));
     } finally {
       setState((prev) => ({ ...prev, deleteTarget: null }));
     }
@@ -793,14 +794,10 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
         </div>
       </Modal>
 
-      <ConfirmDialog
+      <ProjectDeleteDialog
         open={!!deleteTarget}
         onClose={() => setState((prev) => ({ ...prev, deleteTarget: null }))}
         onConfirm={handleDeleteConfirm}
-        title="Delete project"
-        message="Are you sure you want to delete this project? All workflows will be unassigned. This action cannot be undone."
-        confirmLabel="Delete"
-        intent="error"
       />
 
       <PromptDialog

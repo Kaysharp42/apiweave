@@ -5,7 +5,12 @@ import { ProjectItem } from "../ProjectItem";
 import { WorkflowItem } from "../WorkflowItem";
 import { WorkflowItemBadges } from "../WorkflowItemBadges";
 import { projectRowMenuItems, workflowRowMenuItems } from "../rowContextMenus";
-import type { Project, Workflow, WorkflowRowLabels } from "../../../../types";
+import type {
+  Project,
+  ProjectItemProps,
+  Workflow,
+  WorkflowRowLabels,
+} from "../../../../types";
 
 // jsdom has no ResizeObserver, and the anchored Headless UI menu observes its
 // anchor while open.
@@ -59,7 +64,12 @@ const LABELS: WorkflowRowLabels = {
   environment: null,
 };
 
-function renderProjectItem(workflows: Workflow[] = []): void {
+function renderProjectItem(
+  workflows: Workflow[] = [],
+  handlers: Partial<
+    Pick<ProjectItemProps, "onOpenProject" | "onExportProject" | "onToggle">
+  > = {},
+): void {
   render(
     <ProjectItem
       project={PROJECT}
@@ -67,9 +77,10 @@ function renderProjectItem(workflows: Workflow[] = []): void {
       workflows={workflows}
       environments={[]}
       selectedWorkflowId={null}
-      onToggle={noop}
+      onToggle={handlers.onToggle ?? noop}
+      onOpenProject={handlers.onOpenProject ?? noop}
       onWorkflowClick={noop}
-      onExportProject={noop}
+      onExportProject={handlers.onExportProject ?? noop}
       onDeleteProject={noop}
       onRenameProject={noop}
       onMoveProjectToWorkspace={noop}
@@ -110,6 +121,7 @@ describe("sidebar row context menus", () => {
       onDeleteWorkflow: noop,
     });
     const projectItems = projectRowMenuItems(PROJECT, PROJECT.collectionId, {
+      onOpenProject: noop,
       onRenameProject: noop,
       onMoveProjectToWorkspace: noop,
       onAddWorkflowToProject: noop,
@@ -127,6 +139,50 @@ describe("sidebar row context menus", () => {
       destructive: true,
       separated: true,
     });
+  });
+});
+
+describe("project row open action", () => {
+  it("leads the project's context menu and opens the project by id", () => {
+    const onOpenProject = vi.fn();
+    const items = projectRowMenuItems(PROJECT, PROJECT.collectionId, {
+      onOpenProject,
+      onRenameProject: noop,
+      onMoveProjectToWorkspace: noop,
+      onAddWorkflowToProject: noop,
+      onExportProject: noop,
+      onDeleteProject: noop,
+    });
+
+    const first = items[0];
+    expect(items).toHaveLength(6);
+    expect(first).toMatchObject({ key: "open", label: "Open project" });
+    first?.onSelect();
+    expect(onOpenProject).toHaveBeenCalledWith(PROJECT.collectionId);
+  });
+
+  it("opens from the hover strip without toggling the row", () => {
+    const onOpenProject = vi.fn();
+    const onToggle = vi.fn();
+    renderProjectItem([], { onOpenProject, onToggle });
+
+    // `fireEvent`: the strip is `pointer-events-none` until the row is hovered,
+    // and jsdom applies no hover state for user-event's pointer checks.
+    fireEvent.click(screen.getByRole("button", { name: "Open project" }));
+
+    expect(onOpenProject).toHaveBeenCalledWith(PROJECT.collectionId);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it("leaves the row's own click toggling expansion", () => {
+    const onOpenProject = vi.fn();
+    const onToggle = vi.fn();
+    renderProjectItem([], { onOpenProject, onToggle });
+
+    fireEvent.click(screen.getByRole("button", { name: /Checkout/ }));
+
+    expect(onToggle).toHaveBeenCalledWith(PROJECT.collectionId);
+    expect(onOpenProject).not.toHaveBeenCalled();
   });
 });
 
@@ -150,6 +206,9 @@ describe("sidebar row inline actions", () => {
     ).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Export project" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Open project" }),
     ).toBeInTheDocument();
     expect(screen.getByTestId("agent-launch")).toBeInTheDocument();
   });

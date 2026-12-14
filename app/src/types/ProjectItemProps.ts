@@ -9,6 +9,8 @@ export interface ProjectItemProps {
   environments: ScopedEnvironment[];
   selectedWorkflowId: string | null;
   onToggle: (projectId: string) => void;
+  /** Opens the project's page — Run project, its run cards and history. */
+  onOpenProject: (projectId: string) => void;
   onWorkflowClick: (workflow: Workflow) => void;
   onExportProject: (project: Project) => void;
   onDeleteProject: (projectId: string, name: string) => void;

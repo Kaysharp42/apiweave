@@ -193,6 +193,7 @@ export type { WorkflowItemProps } from "./WorkflowItemProps";
 export type { WorkflowItemBadgesProps } from "./WorkflowItemBadgesProps";
 export type { WorkflowRowLabels } from "./WorkflowRowLabels";
 export type { WorkflowListProps } from "./WorkflowListProps";
+export type { ProjectDeleteDialogProps } from "./ProjectDeleteDialogProps";
 export type { ProjectItemProps } from "./ProjectItemProps";
 export type { ProjectListProps } from "./ProjectListProps";
 export type { SidebarListEmptyStateProps } from "./SidebarListEmptyStateProps";
