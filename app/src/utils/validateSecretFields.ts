@@ -1,3 +1,5 @@
+import type { SecretFieldErrors } from "../types/SecretFieldErrors";
+
 const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
@@ -27,12 +29,6 @@ export function validateSecretName(
     return `A secret named "${trimmed}" already exists here`;
   }
   return null;
-}
-
-/** The message under each field of the secret form; `null` where the field is fine. */
-export interface SecretFieldErrors {
-  name: string | null;
-  value: string | null;
 }
 
 /**
