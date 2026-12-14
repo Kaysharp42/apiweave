@@ -20,6 +20,7 @@ import {
   WorkspaceRepository,
 } from "../repositories"
 import { ScopeResolver } from "../services/scope_resolver"
+import { RunInputChecker, missingRunInputsSummary, secretStateOf } from "../services/run_input_check"
 import { ImportService, WorkflowBundleSchema } from "../services/import_service"
 import { ProjectExportService, type ProjectBundle } from "../services/project_export_service"
 import { parseWorkspace, type WorkspaceSnapshot } from "../services/workspace_repo_format"
@@ -27,7 +28,6 @@ import { WorkspaceRepoImporter } from "../services/workspace_repo_import"
 import { readWorkspaceTree } from "../git/workspace_tree"
 import { convertPostmanCollection, isPostmanCollection } from "../services/postman_import"
 import { isPostmanEnvironment, parseDotenv } from "@shared/env-file/envFile"
-import { extractSecretRefsFromString } from "../services/secret_utils"
 import { DynamicFunctions } from "../runner/dynamic_functions"
 import { SafeHttp, type SafeFetchOptions } from "../runner/safe_http"
 import { loadCaCertificates, loadClientCertificate, type NetworkConfig } from "../runner/network"
@@ -475,8 +475,8 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
       repos,
     )
 
-    // -------- Secrets: refuse to start a run that would send a placeholder --------
-    checkBeforeRun(targets, options.env === undefined, where, workspaceId, secrets, repos)
+    // -------- Inputs: refuse to start a run that would send a placeholder --------
+    await checkBeforeRun(targets, options.env === undefined, where, workspaceId, environmentId, secrets, repos)
     if (options.bail) stopProjectsAtFirstFailure(targets, repos.collections)
 
     // -------- Run --------
@@ -743,18 +743,47 @@ function layerOverrides(
   }
 }
 
-/** Everything that is a configuration error rather than a failed test, found before anything is sent. */
-function checkBeforeRun(
+/**
+ * Everything that is a configuration error rather than a failed test, found
+ * before anything is sent: the environments the run needs, and every value it
+ * would read that has none. It is the check the app makes, with this run's
+ * sources — environments from the imported workspace, secrets from the process
+ * environment and the flags.
+ */
+async function checkBeforeRun(
   targets: readonly CliTarget[],
   savedEnvironments: boolean,
   where: string,
   workspaceId: string,
+  environmentId: string | undefined,
   secrets: ReadonlyMap<string, string>,
   repos: CliRepositories,
-): void {
+): Promise<void> {
   const roots = rootWorkflowIds(targets, workspaceId, repos)
   if (savedEnvironments) requireSavedEnvironments(roots, where, repos)
-  requireSecrets(roots, workspaceId, secrets, repos)
+  const checker = new RunInputChecker({
+    workflows: repos.workflows,
+    environments: repos.environments,
+    // A file carries secrets by name only: the CLI's are the workspace's,
+    // resolved the way the scheduler resolves them.
+    secretState: async (name) => {
+      const plaintext = secrets.get(name)
+      return secretStateOf(plaintext === undefined ? { plaintext: null, scopeType: null } : { plaintext, scopeType: "workspace" })
+    },
+  })
+  const checks = await Promise.all([...new Set(roots)].map((workflowId) => checker.check(workspaceId, workflowId, environmentId)))
+  const lacking = checks.filter((check) => check.missing.length > 0)
+  if (lacking.length === 0) return
+  const missing = lacking.flatMap((check) => check.missing)
+  const secretsMissing = [...new Set(missing.flatMap((item) => (item.kind === "secret" ? [item.name] : [])))]
+  const fix = [
+    missing.some((item) => item.kind === "env") ? "Set environment variables in the environment, or pass --var NAME=value or --env-file." : "",
+    secretsMissing.length === 0
+      ? ""
+      : `Set ${secretsMissing.map((name) => SECRET_ENV_PREFIX + name).join(", ")}, or pass --secret NAME=value or --secrets-file.`,
+  ].filter((sentence) => sentence !== "")
+  const summary = missingRunInputsSummary({ target: { kind: "workflow", name: lacking[0]!.workflowName }, checks: lacking })
+  throw new UsageError(fix.length === 0 ? summary : `${summary} ${fix.join(" ")}`)
 }
 
 /** The workflows a run starts: the targets themselves, and the enabled members of a project target in its order. */
@@ -781,15 +810,6 @@ function requireSavedEnvironments(roots: readonly string[], where: string, { wor
   }
 }
 
-function requireSecrets(roots: readonly string[], workspaceId: string, secrets: ReadonlyMap<string, string>, { workflows }: CliRepositories): void {
-  const missing = referencedSecrets(roots, workspaceId, workflows).filter((name) => !secrets.has(name))
-  if (missing.length > 0) {
-    throw new UsageError(
-      `missing secret${missing.length === 1 ? "" : "s"} ${missing.join(", ")}. ` +
-        `Set ${missing.map((name) => SECRET_ENV_PREFIX + name).join(", ")}, or pass --secret NAME=value or --secrets-file.`,
-    )
-  }
-}
 /** One run of the target: a workflow run, or a project run. `data` is the iteration's row. */
 async function runOnce(
   scheduler: RunScheduler,
@@ -934,24 +954,6 @@ function pickWorkflow(imported: readonly Workflow[], bundle: ProjectBundle, want
 function projectWorkflowIds(projectId: string, workspaceId: string, collections: CollectionRepository, workflows: WorkflowRepository): string[] {
   const members = workflows.listByCollection(workspaceId, projectId).items
   return planProjectRun(collections.getById(projectId)!, members).map((item) => item.workflowId)
-}
-
-/** Every `{{secrets.NAME}}` in the workflows that will run, Call Workflow targets included. */
-function referencedSecrets(roots: readonly string[], workspaceId: string, workflows: WorkflowRepository): string[] {
-  const names = new Set<string>()
-  const seen = new Set<string>()
-  const pending = [...roots]
-  for (let workflowId = pending.pop(); workflowId !== undefined; workflowId = pending.pop()) {
-    if (seen.has(workflowId)) continue
-    seen.add(workflowId)
-    const workflow = workflows.getByIdInWorkspace(workflowId, workspaceId)
-    for (const node of workflow?.nodes ?? []) {
-      for (const name of extractSecretRefsFromString(JSON.stringify(node.config ?? {}))) names.add(name)
-      const callTarget: unknown = node.type === "workflow" ? node.config?.targetWorkflowId : undefined
-      if (typeof callTarget === "string") pending.push(callTarget)
-    }
-  }
-  return [...names].sort()
 }
 
 function isDirectory(filePath: string): boolean {
