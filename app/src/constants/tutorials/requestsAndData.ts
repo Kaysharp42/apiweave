@@ -405,9 +405,9 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Set a default environment",
           instruction:
-            "Pick an environment from the canvas toolbar's environment selector. That choice is remembered as this machine's default, so it is preselected for new workflows.",
+            "In Settings → Environments, click Set as default (the star) on an environment's row. The workspace's default carries a Default badge, and setting another one moves it.",
           detail:
-            "The default is a per-machine convenience preference remembered locally. It is not the same thing as the environment a run uses, which is always the one chosen on the canvas.",
+            "Project runs preselect the workspace default, and it is saved with the workspace when it syncs to a Git repository. A workflow run still uses the environment chosen on the canvas toolbar, or none. Picking an environment there is also remembered on this machine and preselected for new workflows.",
         },
         {
           title: "Inherit from a base environment",
@@ -429,7 +429,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Delete safely",
           instruction:
-            "Deleting an environment is immediate, but deleting the environment marked as your default is refused until you pick a different default.",
+            "Deleting an environment is immediate, but deleting the workspace default is refused until you set a different environment as the default.",
           detail:
             "Environment-scoped secrets are keyed to the environment's id and are not automatically deleted with it.",
         },

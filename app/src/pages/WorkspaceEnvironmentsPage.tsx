@@ -244,6 +244,19 @@ export default function WorkspaceEnvironmentsPage() {
     await handleDeleteEnv(target);
   }
 
+  async function handleSetDefault(env: ScopedEnvironment) {
+    if (!workspaceId) return;
+    try {
+      await apiweave.environments.setDefault(workspaceId, env.environmentId);
+      await refreshEnvironments();
+      toast.success(`"${env.name}" is now the default environment`);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to set default environment",
+      );
+    }
+  }
+
   async function handleDuplicateEnv(name: string, targetWorkspaceId: string) {
     if (!duplicating) return;
     try {
@@ -430,6 +443,7 @@ export default function WorkspaceEnvironmentsPage() {
               setViewMode("edit");
             }}
             onDelete={setDeleteTarget}
+            onSetDefault={(env) => void handleSetDefault(env)}
             onDuplicate={(env, envWorkspaceId) =>
               setDuplicating({
                 environment: env,

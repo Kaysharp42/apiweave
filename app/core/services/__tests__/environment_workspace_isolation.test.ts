@@ -254,6 +254,75 @@ describe("EnvironmentService.moveToWorkspace", () => {
   })
 })
 
+describe("EnvironmentService — the workspace default", () => {
+  const defaultsOf = (ws: string): string[] =>
+    environments.listByWorkspace(ws).items.filter((env) => env.isDefault).map((env) => env.name)
+
+  it("setDefault leaves exactly one default, and leaves another workspace's alone", async () => {
+    const wsA = seedWorkspace("a")
+    const wsB = seedWorkspace("b")
+    const prod = await service.create(wsA, { name: "Prod", isDefault: true })
+    const staging = await service.create(wsA, { name: "Staging" })
+    await service.create(wsA, { name: "Dev" })
+    await service.create(wsB, { name: "B prod", isDefault: true })
+
+    const result = await service.setDefault(wsA, staging.environmentId)
+
+    expect(result.isDefault).toBe(true)
+    expect(defaultsOf(wsA)).toEqual(["Staging"])
+    expect(environments.getById(prod.environmentId)?.isDefault).toBe(false)
+    expect(defaultsOf(wsB)).toEqual(["B prod"])
+  })
+
+  it("sets the default in a workspace that has none, and is idempotent", async () => {
+    const ws = seedWorkspace("a")
+    const env = await service.create(ws, { name: "Staging" })
+
+    await service.setDefault(ws, env.environmentId)
+    await service.setDefault(ws, env.environmentId)
+
+    expect(defaultsOf(ws)).toEqual(["Staging"])
+  })
+
+  it("changes nothing when the environment belongs to another workspace", async () => {
+    const wsA = seedWorkspace("a")
+    const wsB = seedWorkspace("b")
+    await service.create(wsA, { name: "Prod", isDefault: true })
+    const foreign = await service.create(wsB, { name: "Foreign" })
+
+    await expect(service.setDefault(wsA, foreign.environmentId)).rejects.toMatchObject({ code: "not_found" })
+
+    expect(defaultsOf(wsA)).toEqual(["Prod"])
+    expect(defaultsOf(wsB)).toEqual([])
+  })
+
+  it("keeps the single-default rule when isDefault is written through create or update", async () => {
+    const ws = seedWorkspace("a")
+    await service.create(ws, { name: "Prod", isDefault: true })
+    const staging = await service.create(ws, { name: "Staging" })
+    await service.create(ws, { name: "QA", isDefault: true })
+    expect(defaultsOf(ws)).toEqual(["QA"])
+
+    await service.update(ws, staging.environmentId, { isDefault: true })
+    expect(defaultsOf(ws)).toEqual(["Staging"])
+
+    // Clearing the flag is allowed: a workspace may have no default.
+    await service.update(ws, staging.environmentId, { isDefault: false })
+    expect(defaultsOf(ws)).toEqual([])
+  })
+
+  it("lets the old default be deleted once another environment is the default", async () => {
+    const ws = seedWorkspace("a")
+    const prod = await service.create(ws, { name: "Prod", isDefault: true })
+    const staging = await service.create(ws, { name: "Staging" })
+
+    await service.setDefault(ws, staging.environmentId)
+    await service.delete(ws, prod.environmentId)
+
+    expect(defaultsOf(ws)).toEqual(["Staging"])
+  })
+})
+
 describe("EnvironmentService.delete — reference detachment", () => {
   it("clears the workflows and base links that pointed at the deleted environment", async () => {
     const ws = seedWorkspace("a")
