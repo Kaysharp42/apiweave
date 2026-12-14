@@ -323,7 +323,7 @@ apiweave run ./tests --workflow "Login" --env Staging    # one workflow
 - `--project <name|id>` runs one project. An unknown or ambiguous name exits `2` and lists the projects.
 - `--workflow <name|id>` runs one workflow, of the `--project` when given and of the whole repository otherwise, so it can reach a workflow that is in no project.
 - `--env` picks one of the repository's environments by name; without it each workflow runs against the environment it was saved with.
-- Exit code `0` when everything passed, `1` when a test failed, `2` for a usage or configuration error, such as a missing secret or an invalid file (the message names the file).
+- Exit code `0` when everything passed, `1` when a test failed, `2` for a usage or configuration error, such as a missing environment variable or secret, or an invalid file (the message names the file).
 - `--bail` also stops the sequence at the first project that did not complete.
 
 A `.aweproject` bundle, a single workflow export and a Postman collection still run with the same command. Every option, the reports and a GitHub Actions job are in [Run Tests in CI](ci.md).

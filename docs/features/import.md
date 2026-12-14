@@ -189,7 +189,7 @@ The URL must be reachable from the desktop app, not only from your browser. See 
 1. Open a workflow and pick the environment in the canvas toolbar.
 2. APIWeave fetches the document and adds a group named `Swagger: <Environment Name>` to **Add nodes**.
 3. The toolbar shows **Refresh from OpenAPI spec** only when the selected environment has a non-empty **Swagger doc URL**. Click it to fetch the document again.
-4. A manual refresh shows a `Swagger refreshed: …` toast when it finishes.
+4. A manual refresh shows a `Swagger refreshed: N endpoints.` toast when it finishes, or `Swagger refreshed: N endpoints from M definitions.` when it imported from several definitions. If a definition could not be read while others imported, a warning toast follows: `Swagger refresh partial: N definition(s) failed to import.`
 
 The automatic fetch on selecting an environment can reuse a result fetched in the last five minutes. The **Refresh from OpenAPI spec** button always fetches. Switching to an environment without a URL removes the group.
 
@@ -239,7 +239,7 @@ A Swagger UI page can advertise several API definitions, as a gateway often does
 
 - All readable definitions are imported into the one `Swagger: <Environment Name>` group.
 - A merged import prefixes each template label with the definition name in brackets, such as `[Orders] [GET] List orders`, and the **Swagger warning** uses the same name as a prefix.
-- A definition that cannot be read is skipped while the others import. When every definition fails, the refresh shows the parser's error instead.
+- A definition that cannot be read is skipped while the others import, and the refresh says so: the `Swagger refreshed: …` toast reports what did import, followed by `Swagger refresh partial: 1 definition failed to import.` When every definition fails, the refresh shows the parser's error instead.
 
 If one definition keeps failing, paste its direct document URL into **Swagger doc URL** instead of the Swagger UI page. A direct URL skips discovery.
 
@@ -258,7 +258,7 @@ The canvas toolbar's **OpenAPI** tab accepts JSON and YAML. The sidebar **Import
 - **If Refresh from OpenAPI spec is missing from the canvas toolbar**, the selected environment has no **Swagger doc URL**. Open **Settings › Environments**, paste the URL into the field, save, and select the environment again. The button appears only when that field is filled.
 - **If a refresh reports `Failed to fetch …`**, confirm the URL starts with `http://` or `https://` and that the desktop app can reach the host. If a Swagger UI page fails, try the direct document URL for the same service.
 - **If a refresh finds no document**, it reports `No OpenAPI/Swagger spec found at URL and no spec URLs discovered`. Point **Swagger doc URL** at the document itself, such as `/v3/api-docs`, or at a Swagger UI page that exposes its config.
-- **If only some definitions import**, one definition is failing while the others succeed. The refresh has no per-definition report, so point the environment at the failing definition's direct URL to isolate it.
+- **If only some definitions import**, one definition is failing while the others succeed. The warning toast says how many failed; point the environment at the failing definition's direct URL to isolate it.
 - **If a Check the API warning stays on a node**, the node really differs from the refreshed document. Open the warning for the reason, then update the node or accept the drift.
 - **If a schema check fails after import**, the response body does not match the documented status. Read the violation in the node output, or set **Contract check → Mode** to **Warn** while you fix the response.
 - **If the canvas OpenAPI tab reports `OpenAPI spec contains no paths`**, the file is not a document with operations. Check that it has a top-level `openapi` or `swagger` key and a `paths` object.

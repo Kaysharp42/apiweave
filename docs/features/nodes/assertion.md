@@ -98,7 +98,7 @@ The **Settings** tab holds two controls:
 
 ## How Failures Show
 
-A failed rule turns the node red and reports the rule, the expected value and the value it found in the node's result. The run view names the failing node and carries the same detail; **Runs** and the run view are described in [Runs and Run History](../runs.md#the-run-view). In an HTML or JUnit report, the failed rule is the test's failure message.
+A failed rule turns the node red and reports the rule, the expected value and the value it found in the node's result. When a failed `equals` or `type` rule compares two different types, the sentence says which: `Expected integer, found string`, `Expected number, found string`. Only the type names are read, never the compared values, so the same sentence appears in the HTML and JUnit reports. The run view names the failing node and carries the same detail; **Runs** and the run view are described in [Runs and Run History](../runs.md#the-run-view). In an HTML or JUnit report, the failed rule is the test's failure message.
 
 A template that does not resolve in **Expected value** fails with a `template-unresolved` reason code rather than a value mismatch.
 

@@ -72,17 +72,19 @@ The form has no workspace picker: an environment stays in the workspace it was c
 
 ## Environment Rows and Actions
 
-Each row has icon buttons, and every tooltip names its row: **Edit \<name\>**, **Duplicate \<name\>**, **Move \<name\> to another workspace**, and **Delete \<name\>**. **Edit** and **Delete** are offered only in the active workspace's card; **Duplicate** and **Move** are offered everywhere, because those are the two operations that legitimately cross the workspace border.
+Each row has icon buttons, and every tooltip names its row: **Edit \<name\>**, **Set \<name\> as default**, **Duplicate \<name\>**, **Move \<name\> to another workspace**, and **Delete \<name\>**. **Edit**, the star and **Delete** are offered only in the active workspace's card; **Duplicate** and **Move** are offered everywhere, because those are the two operations that legitimately cross the workspace border.
 
 ### The Default Environment
 
-An environment that is the workspace's default wears a **Default** badge with a star.
+An environment that is the workspace's default wears a **Default** badge with a star. Choosing another clears the flag on the previous one.
 
-The app has no control that sets the default. It comes from the workspace's version-history repository: the environment file marked `isDefault: true` in `environments/` is the default. If more than one claims it, the first by id wins and the others are cleared; if none claims it, opening the workspace picks one by id and reports the choice. See [Git Workflows](../guides/git-workflows.md#repository-layout).
+Every environment that is not the default carries a star button in the active workspace's card, with the tooltip **Set \<name\> as default**. Click it to move the badge: the flag is cleared on every other environment in the workspace, and a toast reads `"<name>" is now the default environment`. The environment form has no field for it, and a **Copy or move only** card offers no star.
 
-A project run starts from the workspace default until you pick another environment for that run. This is not the toolbar's remembered selection: the toolbar remembers the last environment you chose on this machine and preselects it for new workflows, whether or not it is the **Default**.
+A project run preselects the workspace default until you pick another environment for that run; with no default, it preselects **No environment**. A workflow run still uses the environment chosen in the canvas toolbar, or none. That toolbar choice is also remembered on this machine and preselected for new workflows, whether or not it is the **Default**.
 
-The default cannot be deleted. Its **Delete** button is disabled, and the tooltip reads **\<name\> is the default environment and cannot be deleted**.
+The default is saved with the workspace. The environment's file in the version-history repository carries `isDefault: true`, so the next commit or sync writes the new choice, and another machine that opens the repository reads it. A repository that marks no environment as the default has one chosen by id, and the import reports the choice.
+
+The default cannot be deleted. Its **Delete** button is disabled, and the tooltip reads **\<name\> is the default environment and cannot be deleted**. Set another environment as the default first.
 
 ### Duplicate an Environment
 
@@ -246,7 +248,7 @@ A stored secret cannot be re-scoped in place. From the Secrets page, a workspace
 
 1. Open the environment's editor and find the **Secrets** section.
 2. Click **Manage**. The panel **Secrets: \<name\>** lists each stored name with **Set value** and a remove button.
-3. To add a name, close the panel and use **Import variables…** with **Secret** on for its row. The panel sets and removes values for names that exist; it does not create names.
+3. To add a name, click **Add secret** in the panel's **Secrets** card, or in its empty state. The form **Add secret to \<name\>** saves the name and value straight into this environment. A name the environment already holds is refused with `A secret named "NAME" already exists here`; use **Set value** on that row to replace its value. The empty state reads "Add a secret here, or import variables from a .env, JSON or Postman file."
 
 An environment's secrets resolve only for runs that select it, and they are deleted with the environment.
 
@@ -255,7 +257,7 @@ An environment's secrets resolve only for runs that select it, and they are dele
 Each row's icon buttons read **Duplicate to another scope**, **Move to another workspace**, and **Delete \<name\>**.
 
 - **Duplicate to another scope** opens **Duplicate secret "\<name\>"**. **Name of the copy** starts as `<name>_COPY`, and **Destination workspace** starts on the workspace the secret is already in. The notice **The value is copied** says the copy holds the same credential, that a name already taken in the destination is refused rather than overwritten, and, for another workspace, that deleting one copy does not revoke the other.
-- **Move to another workspace** opens **Move secret "\<name\>" to another workspace** and warns that the encrypted value stops resolving in the workspace it leaves, so requests there that reference `{{secrets.\<name\>}}` go out with the placeholder unresolved.
+- **Move to another workspace** opens **Move secret "\<name\>" to another workspace** and warns that the encrypted value stops resolving in the workspace it leaves, so runs there that use `{{secrets.\<name\>}}` are refused before anything is sent, until a secret of that name has a value in their scope again.
 - **Delete \<name\>** opens **Delete secret** with 'Are you sure you want to delete "\<name\>"? This action cannot be undone.'
 
 Both duplicate and move place the secret in the destination workspace's workspace scope.
@@ -322,7 +324,7 @@ Each card has its own action:
 - **Environment variables**: the card's button reads **Open environments** when the run has no environment, and **Edit “\<name\>”** when it has one. It opens the Environments page, or that environment's editor, where you add the variable.
 - **Secrets**: each row has **Add secret** for a key with no value, or **Set value** for one whose value is blank. The form saves it in the workspace, or in the environment that already holds the blank value.
 
-The CLI makes its own check before it sends anything: `apiweave run` exits `2` and names each missing secret. See [Secrets](../guides/ci.md#secrets).
+The CLI makes its own check before it sends anything: `apiweave run` exits `2` and names each missing `{{env.NAME}}` or `{{secrets.NAME}}`, with the flag that supplies it. See [Secrets](../guides/ci.md#secrets).
 
 ## Swagger Doc URL
 
@@ -336,7 +338,7 @@ Set the URL during environment creation or edit it later. The URL must be reacha
 - **If a run stops with the Missing environment variables and secrets dialog and lists a secret**, no scope in the chain declares that key, or the value that wins is blank. Click **Add secret** or **Set value** on its row, or add it on the **Secrets** page as a workspace secret, or in the environment's editor with **Import variables…** and **Secret** on.
 - **If an inherited variable does not reach the run**, check the chain in the environment editor: only rows under **Inherited variables** are in the inherited set, and a name you also define locally overrides the inherited value.
 - **If a base environment is missing from the picker**, it is either this environment itself or an environment whose own chain leads back here. Both would form a cycle and are excluded on purpose.
-- **If Delete is disabled on an environment**, it is the workspace default. Change `isDefault` in the workspace repository so another environment carries it, then open the workspace again.
+- **If Delete is disabled on an environment**, it is the workspace default. Click the star on another environment's row to make it the default, then delete this one.
 - **If a secret you stored is not on the Secrets page**, it is environment-scoped. Open the environment's editor and click **Manage** in its **Secrets** section.
 - **If APIWeave says your stored secrets cannot be decrypted at startup**, `keyfile.json` is missing or the operating system keychain that seals it will not open it. Restore `keyfile.json` from the same backup as the database, or unlock the keychain. Secrets do not move to another machine: there, choose to delete them and re-enter them through the write flow.
 

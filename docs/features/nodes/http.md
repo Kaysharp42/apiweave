@@ -63,13 +63,15 @@ userId=42
 postId={{prev.response.body.id}}
 ```
 
-The runner substitutes each `{name}` with its row. The field's hint says `:varName`; the substitution and the Postman importer both use the braced form, so `{userId}` is what takes effect.
+The runner substitutes each `{name}` with its row. The field's hint reads **(Use {name} in URL)**, and the Postman importer writes the same braced form. A `:name` segment is left in the URL untouched, so `{userId}` is what takes effect.
 
 ## Headers and Cookies
 
 The **Headers** tab holds key/value rows, each with an active toggle. A non-empty JSON body is sent with `Content-Type: application/json` unless you set a `Content-Type` header yourself. The **Cookies** tab holds single-line key/value cookie rows, also with active toggles.
 
 A cookie row wins over a cookie of the same name already in the run's cookie jar. The **Use cookie jar** switch in **Settings** decides whether the jar is consulted at all.
+
+The response's **Cookies** tab reports both sides. **Sent cookies** lists the name of every cookie the request carried, with a **Jar** or **Node** badge for where it came from — a **Node** cookie replaced any jar cookie of the same name. The names are recorded over every redirect hop, and for a retried request they are the last attempt's; values are never stored. **Received cookies** below it lists what the response's `Set-Cookie` headers returned, values included, as before.
 
 ## Auth
 

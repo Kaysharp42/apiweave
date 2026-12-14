@@ -26,21 +26,21 @@ For the local MCP bridge, the per-tool schema is in the running server's `tools/
 
 ## Surface Shape
 
-The surface is grouped by domain. A handler is registered as `router.register("<domain>", "<action>", …)`, so its channel is `<domain>.<action>`. There are 99 handlers in 12 domains. In the table, `*` marks a handler that `MCP_TOOLS` publishes as an MCP tool; the rest are renderer-only.
+The surface is grouped by domain. A handler is registered as `router.register("<domain>", "<action>", …)`, so its channel is `<domain>.<action>`. There are 101 handlers in 12 domains. In the table, `*` marks a handler that `MCP_TOOLS` publishes as an MCP tool; the rest are renderer-only.
 
 | Domain | Handlers |
 |--------|----------|
 | `app` | `info`, `revealDataFolder` |
 | `assertions` | `suggest`\*, `validate`\*, `apply`\* |
 | `browser` | `inspect`\* |
-| `environments` | `create`\*, `get`\*, `list`\*, `update`\*, `delete`\*, `duplicate`\*, `moveToWorkspace`\*, `setVariable`\*, `deleteVariable`\* |
+| `environments` | `create`\*, `get`\*, `list`\*, `update`\*, `setDefault`\*, `delete`\*, `duplicate`\*, `moveToWorkspace`\*, `setVariable`\*, `deleteVariable`\* |
 | `grpc` | `discover`\* |
 | `guides` | `get`\* |
 | `nodePresets` | `create`\*, `list`\*, `update`\*, `delete`\* |
 | `projects` | `create`\*, `get`\*, `list`\*, `update`\*, `delete`\*, `moveToWorkspace`\*, `addWorkflow`, `listWorkflows`, `run`\*, `getRun`\*, `listRuns`\*, `runReport`, `cancelRun`\*, `export`\*, `import`\*, `dryRun`\*, `previewPostman`, `importPostman` |
 | `runs` | `create`\*, `checkInputs`\*, `createIterations`, `createLoad`, `loadResult`, `loadReport`, `wait`\*, `get`\*, `getArtifact`, `getNodeResult`\*, `acceptSnapshot`, `history`\*, `listByWorkflow`, `listByWorkspace`, `getLatest`, `getLatestFailed`, `cancel`\*, `delete`, `clearHistory`, `report` |
 | `secrets` | `set`, `publicKey`, `list`\*, `delete`, `duplicate`, `moveToScope`, `resolve`\* |
-| `workflows` | `create`\*, `get`\*, `nodeSchema`\*, `diagnose`\*, `debugContext`\*, `list`, `search`\*, `searchNodes`\*, `update`, `patch`\*, `layout`\*, `listRevisions`\*, `getRevision`, `restoreRevision`, `delete`\*, `attachToCollection`\*, `moveToWorkspace`\*, `setEnvironment`\*, `export`, `import`, `dryRun`, `importOpenapi`\*, `importOpenapiUrl`, `importHar`, `importCurl`, `importWsdl`\*, `saveTemplates` |
+| `workflows` | `create`\*, `get`\*, `nodeSchema`\*, `diagnose`\*, `debugContext`\*, `list`, `search`\*, `searchNodes`\*, `update`, `patch`\*, `duplicate`\*, `layout`\*, `listRevisions`\*, `getRevision`, `restoreRevision`, `delete`\*, `attachToCollection`\*, `moveToWorkspace`\*, `setEnvironment`\*, `export`, `import`, `dryRun`, `importOpenapi`\*, `importOpenapiUrl`, `importHar`, `importCurl`, `importWsdl`\*, `saveTemplates` |
 | `workspaces` | `list`\*, `create`\*, `get`\*, `map`\*, `update`\*, `delete`\* |
 
 The renderer never calls services directly. Every renderer call routes through a handler in `app/core/ipc/handlers/`, and the handler delegates to a service. The MCP bridge follows the same rule: every tool call maps to a handler, and the handler delegates to the same service.
@@ -76,11 +76,11 @@ Everything a local agent must never invoke at all is off the router and lives in
 
 | Domain | Path | What it covers |
 |-------|------|----------------|
-| Workflows | `app/core/ipc/handlers/workflows.ts` | CRUD, search, node schema, diagnose, debug context, patch, layout, revisions, project attachment, workspace move, selected environment |
+| Workflows | `app/core/ipc/handlers/workflows.ts` | CRUD, search, node schema, diagnose, debug context, patch, duplicate, layout, revisions, project attachment, workspace move, selected environment |
 | Imports | `app/core/ipc/handlers/imports.ts` | OpenAPI/Swagger/HAR/cURL/WSDL import, `.aweproject` and workflow export/import/dry-run, template saving |
 | Runs | `app/core/ipc/handlers/runs.ts` | Create, input check, iterations, load, wait, get, node results, artifact, accept snapshot, history, latest, cancel, delete, clear history, report |
 | Projects | `app/core/ipc/handlers/projects.ts` | CRUD, membership, project runs, run report, `.aweproject` export/import/dry run, Postman preview/import |
-| Environments | `app/core/ipc/handlers/environments.ts` | CRUD, duplicate, workspace move, variable set/delete |
+| Environments | `app/core/ipc/handlers/environments.ts` | CRUD, default, duplicate, workspace move, variable set/delete |
 | Node presets | `app/core/ipc/handlers/node-presets.ts` | Create, list, update, delete; config canonicalised and validated per node type |
 | Secrets | `app/core/ipc/handlers/secrets.ts` | Metadata list/resolve, sealed-box set, delete, duplicate, scope move, public key |
 | Assertions | `app/core/ipc/handlers/assertions.ts` | Suggest, validate, and apply assertion rules |

@@ -125,7 +125,7 @@ The **Show panel** button beside the plus button opens the right panel's **Varia
 
 Right-click an empty part of the canvas to open the quick-add menu where the pointer is. It lists the same catalogue as the Add nodes panel, with one search field reading **Add node…**.
 
-Right-click and type `assert`. The search also matches descriptions, so use `↓` to highlight **Assertion**, then press `Enter` to add it at the pointer.
+Right-click and type `assert`. The matches are ranked by how well the node's own name matches: an exact name first, then a name that starts with what you typed, then a word inside the name, then the middle of a word, and last a row that only matched through its method or description. So **Assertion** is the first row and the highlighted one, and `Enter` adds it at the pointer. A description-only match, such as **SSE stream** for "assert", stays in the list below it.
 
 ![Right-clicking empty canvas, typing "assert", pressing the down arrow to highlight Assertion and Enter to add it from the quick-add menu](https://apiweave.app/media/docs/canvas-quick-add.webp)
 

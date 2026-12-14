@@ -58,8 +58,8 @@ Variables the headless CLI reads. See [Run APIWeave Tests in CI](../guides/ci.md
 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
-| `APIWEAVE_SECRET_<NAME>` | For each secret a run references | unset | The value of `{{secrets.<NAME>}}`. Wins over `--secrets-file` and loses to `--secret NAME=value`. A missing secret exits `2` before any request is sent. |
-| `HTTPS_PROXY` / `https_proxy` | No | unset | Proxy for every request, http and https, when `--proxy` is not given. Checked first. |
+| `APIWEAVE_SECRET_<NAME>` | For each secret a run references | unset | The value of `{{secrets.<NAME>}}`. Wins over `--secrets-file` and loses to `--secret NAME=value`. A missing secret exits `2` before any request is sent, and so does an environment variable the run reads that the environment, `--var` and `--env-file` do not set. |
+| `HTTPS_PROXY` / `https_proxy` | No | unset | Proxy for every request, http and https, when `--proxy` is not given. Checked first. gRPC calls and schema discovery use it too, but only an `http://` proxy can carry them. |
 | `HTTP_PROXY` / `http_proxy` | No | unset | Proxy used when neither `--proxy` nor `HTTPS_PROXY` is set. |
 | `NO_PROXY` / `no_proxy` | No | unset | Hosts sent directly rather than through the proxy. |
 | `NO_COLOR` | No | unset | When set to any value, the console report uses no colour. Colour is also off whenever stdout is not a terminal. |

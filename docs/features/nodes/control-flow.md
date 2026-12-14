@@ -52,11 +52,10 @@ The **Settings** tab holds **Continue on failure**. A delay that is cancelled or
 | Strategy | What it does |
 | --- | --- |
 | **Wait for all** | Waits for every incoming branch to finish, then continues. A failed branch fails the merge |
-| **Wait for any** | Continues as soon as at least one incoming branch has a result. If none has one when the merge runs, it fails |
-| **First completes** | Also continues as soon as one incoming branch has a result, and uses that branch's result |
+| **First completes** | Continues as soon as one incoming branch finishes — whether it passed or failed with **Continue on failure** — without waiting for the branches still running, and uses that branch's result |
 | **Conditional** | Waits for every incoming branch, then continues only if the configured branch conditions match |
 
-**Wait for any** and **First completes** take the same path in the runner: both continue once at least one predecessor has produced a result, and both fail with "All N branches failed or timed out" when none has one. Neither cancels the branches still running. Pick **First completes** when the first branch result is the one downstream steps should read; the choice records that intent, and the result is the same.
+**First completes** does not cancel the branches still running: their results are recorded, but the merge has already continued. It fails with "All N branches failed or timed out" when no branch has produced a result by the time the merge runs.
 
 **Wait for all** and **Conditional** wait for every predecessor, up to 30 seconds. A predecessor that failed fails the merge with "Cannot merge: N predecessor(s) failed"; if the wait runs out, the merge fails with "Timeout waiting for predecessors: <node>".
 
@@ -101,7 +100,7 @@ An unwired **Fail** handle is valid: the run records the failed assertion and en
 - **If a merge never continues under Wait for all**, one branch has not completed or has failed. Open the run view and find the branch that stalled; a failed branch fails the merge.
 - **If a merge fails with "Timeout waiting for predecessors"**, a branch did not finish within 30 seconds. Look for a stream or request still waiting, or a branch that was never reached.
 - **If prev.* after a merge is empty**, the index does not match a completed branch. Branch indices start at 0 and follow the order of the edges arriving at the merge.
-- **If Wait for any and First completes seem to behave the same**, they do: both continue on the first branch result. Use **Wait for all** when downstream steps need every branch.
+- **If a First completes merge continues before a slow branch finishes**, that is the strategy: it continues on the first branch to reach it, pass or an allowed failure, and does not wait for the rest. Use **Wait for all** when downstream steps need every branch result.
 - **If a conditional merge behaves unexpectedly**, check whether **Evaluate with** is **AND** or **OR**, and confirm the branch index points at the branch you mean.
 - **If a Delay runs longer than expected**, **Random jitter** is on. The wait is chosen between **Min (ms)** and **Max (ms)**, and the fixed **Delay (ms)** value is not added.
 

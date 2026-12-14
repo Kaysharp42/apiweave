@@ -104,6 +104,7 @@ The **row menu** opens on right-click, or with `Shift+F10` or the ContextMenu ke
 | Workflow row menu | What it does |
 | --- | --- |
 | **Rename…** | Opens a prompt for a new name |
+| **Duplicate** | Copies the workflow as `<name> (copy)` — `(copy 2)`, `(copy 3)` … when that name is taken — in the same workspace and project, and opens the copy. Run history, version history and snapshot baselines are not copied |
 | **Move to project…** | Attaches the workflow to one of this workspace's projects |
 | **Move to workspace…** | Relocates the workflow into another workspace; see [Workspaces](workspaces.md) |
 | **Export…** | Opens the export dialog |

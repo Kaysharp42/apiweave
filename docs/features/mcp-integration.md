@@ -246,6 +246,7 @@ config value, and the latest runs for a page come from a single query.
 - `workflows_importWsdl`
 - `workflows_create`
 - `workflows_patch`
+- `workflows_duplicate`
 - `workflows_layout`
 - `workflows_delete`
 - `workflows_listRevisions`
@@ -289,6 +290,15 @@ The remaining importers (remote URL fetch, curl, HAR, Postman, and the bundle
 import/export trio) stay renderer-only: the desktop import dialogs preview and
 commit those, and an agent authors the same requests through the typed write
 tools.
+
+`workflows_duplicate` copies a workflow in place, as `<name> (copy)` — or
+`(copy 2)`, `(copy 3)` … when that name is taken — in the same workspace and
+project, and returns the copy's `workflowId` for `workflows_patch` to edit. It
+copies the graph, variables, tags, description, selected environment and node
+templates exactly as stored, including credential values that `workflows_get`
+shows as `<SECRET>` and a read-then-create would lose. Run history, version
+history, snapshot baselines and the source's run approvals are not copied.
+Calling it twice makes two copies.
 
 Every agent write keeps the workflow as it was just before it as a version
 (see [Version history](canvas.md#version-history)), so the user can
@@ -355,6 +365,7 @@ membership itself is read with `workflows_search` and written with
 - `environments_get`
 - `environments_create`
 - `environments_update`
+- `environments_setDefault`
 - `environments_delete`
 - `environments_setVariable`
 - `environments_deleteVariable`
@@ -364,6 +375,14 @@ membership itself is read with `workflows_search` and written with
 `environments_create` and `environments_update` accept `baseEnvironmentId`, the
 environment this one inherits plain variables from; `null` clears it. See
 [Reuse Primitives for Agents](#reuse-primitives-for-agents).
+
+`environments_setDefault` makes one environment the workspace default and clears
+the flag on every other environment in that workspace. It is a repeatable write,
+and setting the current default changes nothing. The default is what a project
+run preselects and what the workspace repository records on its next sync; a
+workflow run with no environment selected still uses none. Writing
+`isDefault: true` through `environments_create` or `environments_update` does the
+same.
 
 ### Node Presets
 
@@ -393,25 +412,26 @@ environment this one inherits plain variables from; `null` clears it. See
 - `runs_cancel`
 
 Before a run starts, APIWeave checks every `{{env.NAME}}` and
-`{{secrets.NAME}}` it would read, in the workflow and every workflow it calls.
-It checks them against the run's environment (including environments it
-extends) and the environment and workspace secrets. An environment variable
-counts as missing when no environment in the chain defines it or its value is
-null; any other value, an empty string included, is sent as written. A secret
-counts as missing when no scope holds it or the one that wins holds blank
-text. If any are missing, the run is refused with a validation error that
-names each one and says whether it is unset or empty. This applies to `runs_create`,
-`projects_run` (every workflow the project would run is checked first) and
-`browser_inspect`. Nothing is sent, and the app shows you a dialog listing
-what is missing, which steps read it, and where to fix it. An agent that keeps
-retrying raises that dialog again for the same workflow or project at most once
-every 30 seconds; the agent still gets the error every time. A run that names
-an environment that does not exist is refused as not found. An agent can set a
-missing environment variable with `environments_setVariable`. It cannot add or
-change a secret: you do that from the dialog, which saves an empty secret in
-the scope it already sits in. `runs_checkInputs` asks the same question for
-one workflow without starting a run. The canvas's Run button and the project
-page's Run make the same check and show the same dialog.
+`{{secrets.NAME}}` it would read, in the workflow and every workflow it calls,
+and every secret a script names with `aw.secrets.get("NAME")`. It checks them
+against the run's environment (including environments it extends) and the
+environment and workspace secrets. An environment variable counts as missing
+when no environment in the chain defines it or its value is null; any other
+value, an empty string included, is sent as written. A secret counts as missing
+when no scope holds it or the one that wins holds blank text. If any are
+missing, the run is refused with a validation error that names each one and says
+whether it is unset or empty. This applies to `runs_create`, `projects_run`
+(every workflow the project would run is checked first) and `browser_inspect`.
+Nothing is sent, and the app shows you a dialog listing what is missing, which
+steps read it, and where to fix it. An agent that keeps retrying raises that
+dialog again for the same workflow or project at most once every 30 seconds; the
+agent still gets the error every time. A run that names an environment that does
+not exist is refused as not found. An agent can set a missing environment
+variable with `environments_setVariable`. It cannot add or change a secret: you
+do that from the dialog, which saves an empty secret in the scope it already
+sits in. `runs_checkInputs` asks the same question for one workflow without
+starting a run. The canvas's Run button, the project page's Run and
+`apiweave run` make the same check; the CLI exits `2` and names what is missing.
 
 `runs_history` is the one run query: filter by workflow or status, newest
 first; the latest run is `limit: 1`, the latest failure adds `status: "failed"`.
@@ -448,7 +468,9 @@ masked is refused. See
 node's stored request and response from a run, body included, after the same
 secret-redaction pass every MCP read gets. Use it to inspect a single node's
 payload without leaving the agent; secret-shaped values still come back
-withheld. A `browser` node's evidence is its `browser` section: the action,
+withheld. A `request` section also carries `sentCookies`: the name of each cookie
+the request carried and whether it came from the jar or the node, never a value.
+A `browser` node's evidence is its `browser` section: the action,
 page address and title, the expected and actual values, Playwright's message,
 the masked accessibility (ARIA) snapshot as a windowable preview, and
 `hasScreenshot`. The snapshot is scoped at read time with `scope` (`auto` by

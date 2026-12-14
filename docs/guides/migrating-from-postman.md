@@ -1,6 +1,6 @@
 # Migrate from Postman
 
-*How to bring a Postman collection, and its environment, into APIWeave as a project, and exactly what each part of the collection becomes. For anyone moving their API tests off Postman.*
+*How to bring a Postman collection, and its environment, into APIWeave as a project — new, or one you already have — and exactly what each part of the collection becomes. For anyone moving their API tests off Postman.*
 
 ## Prerequisites
 
@@ -14,14 +14,14 @@
 2. Pick the collection file in **Postman collection (v2.1)**, and the environment file in **Postman environment (optional)** if you have one.
 3. Leave **One workflow per request (instead of one per folder)** off to get one workflow per folder (the default), or turn it on to get one workflow per request.
 4. Click **Preview**. Nothing is written yet. The preview lists the workflows that will be created with their request counts, the environment and its variable count when the import creates one, a **Secrets to create** card when the collection has credentials, and a collapsible warnings card for anything that did not convert.
-5. The **Project name** fills from the collection after the preview. Change it if you want, then click **Import as new project**. The button is disabled until a preview exists.
-6. The **Imported** card reports how many workflows the new project holds, and lists any secret still missing from the workspace. Create each listed secret in the workspace (see [Environments and Secrets](../features/environments-and-secrets.md)) with the value it had in Postman, then read the warnings and fix what they point at.
+5. Choose the target under **Import target**: **Create new project** fills **Project name** from the collection after the preview (change it if you want), or **Import to existing project** shows a **Target project** picker. Opened from a project's page, that project is preselected, but **Create new project** is still the chosen target until you click **Import to existing project**. The button reads **Import as new project** or **Import to project**, and is disabled until a preview exists.
+6. The **Imported** card reports `Created a project with N workflow(s)` or `Added N workflow(s) to the project`, plus ` and its environment` when one was created, and lists any secret still missing from the workspace. Create each listed secret in the workspace (see [Environments and Secrets](../features/environments-and-secrets.md)) with the value it had in Postman, then read the warnings and fix what they point at.
 
 The preview uses a small sample Postman collection with two folders; no credential value is imported.
 
 ![The Postman import preview listing the workflows, request counts and Secrets to create](https://apiweave.app/media/screens/organize-postman-preview.webp)
 
-The import always creates a new project and new workflows; nothing existing is changed. It creates one environment, **Postman: \<name\>**, when the collection defines variables or you supply an environment file, and selects it on every imported workflow. The whole import happens in one transaction: it lands whole or not at all.
+The import always creates new workflows, and one environment, **Postman: \<name\>**, when the collection defines variables or you supply an environment file, selected on every imported workflow. With **Create new project** it makes the project; with **Import to existing project** it adds the workflows to that project and appends them to its run order. Nothing existing is merged or overwritten: importing the same collection twice adds its workflows again and creates another environment of the same name. The whole import happens in one transaction: it lands whole or not at all.
 
 ## Run a collection from the CLI
 
@@ -32,7 +32,7 @@ apiweave run shop.postman_collection.json \
   --env-file staging.postman_environment.json --env "Postman: Staging"
 ```
 
-A Postman environment passed to `--env-file` becomes the collection's environment. Secrets come from `APIWEAVE_SECRET_<NAME>` variables, `--secret` or `--secrets-file`, named as the app's preview lists them. The run refuses to start, exit code 2, and names any secret that is missing. See [Run Tests in CI](ci.md).
+A Postman environment passed to `--env-file` becomes the collection's environment. Secrets come from `APIWEAVE_SECRET_<NAME>` variables, `--secret` or `--secrets-file`, named as the app's preview lists them. The run refuses to start, exit code 2, and names any secret or environment variable that is missing. See [Run Tests in CI](ci.md).
 
 ## What each part becomes
 
@@ -40,7 +40,7 @@ A Postman environment passed to `--env-file` becomes the collection's environmen
 
 | Postman | APIWeave |
 |---|---|
-| Collection | A project, named after the collection unless you change **Project name**. The collection description becomes the project description. |
+| Collection | A project, named after the collection unless you change **Project name** — or the existing project you pick. The collection description becomes the project description when the project is created. |
 | Requests at the top level of the collection | One workflow named after the collection. |
 | Folder | One workflow named after the folder, holding the folder's own requests in their Postman order, chained Start → request 1 → request 2 → … → End. The folder description becomes the workflow description. |
 | Nested folder | Its own workflow, named with its path: `Orders / Admin`. A folder with no requests of its own makes no workflow. |

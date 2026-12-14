@@ -105,7 +105,7 @@ Calls between two workflows that move together survive. Everything else is clear
 
 ## Move or copy an environment
 
-**Settings › Environments** lists environments by workspace. In the active workspace's group each row offers edit, **Duplicate <name>**, **Move <name> to another workspace** and delete; the other workspaces' rows list their environments with the two transfer actions only.
+**Settings › Environments** lists environments by workspace. In the active workspace's group each row offers edit, **Set \<name\> as default**, **Duplicate \<name\>**, **Move \<name\> to another workspace** and delete; the other workspaces' rows list their environments with the two transfer actions only.
 
 Moving an environment:
 

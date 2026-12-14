@@ -80,7 +80,7 @@ A workflow is attached from either side. The attach actions write immediately; t
 **From the sidebar**:
 
 1. Select **Projects** and expand the project.
-2. **Add workflow** creates a new workflow in the project. **Assign** lists the workflows that are not in it yet.
+2. **Add workflow** creates a new workflow in the project. **Assign** lists the workflows that are not in this project; assigning one that belongs to another project moves it.
 
 **From the workflow**:
 
@@ -91,7 +91,7 @@ A workflow is attached from either side. The attach actions write immediately; t
 
 The workflow row in the sidebar offers the same **Move to project…** item. The project row's **Add workflow…** also creates a new workflow in that project.
 
-To take a workflow out of a project, use **Move to project…** and pick **No project**. Removing a row in the **Manage workflows** view and saving only drops it from the saved order; the workflow stays in the project and runs after the ordered ones.
+To take a workflow out of a project, use **Move to project…** and pick **No project**, or click **Remove** in the **Manage workflows** view. **Remove** writes the unassign immediately — it does not wait for **Save order** — and the workflow reappears under **Add more workflows**, ready to be assigned again.
 
 ## Ordering Workflows
 
@@ -101,13 +101,13 @@ The run order is saved per project. New workflows join at the end.
 2. On the project's row, click the numbered-list icon (tooltip **Manage workflow order**). The view is titled **Manage workflows: <project name>**.
 3. Under **Execution order (drag to reorder)**, drag a row by its grip handle to a new position.
 4. To add a row, pick a workflow in **Add more workflows**, or choose **New workflow…** to create one in the project.
-5. Click **Save order**. **Cancel** discards the changes and returns to the project list.
+5. Click **Save order** to save the new order and each row's Enabled/Continue setting. **Cancel** closes without saving the order; a workflow created or assigned under **Add more workflows**, and a **Remove**, are already written and stay.
 
 ![Manage workflows: dragging a row to reorder it, setting Continue or Stop, then saving the order](https://apiweave.app/media/docs/projects-manage-order.webp)
 
-Each row also carries its enabled toggle and its Continue/Stop button, described next, and a **Remove** icon that drops the row from the order being edited.
+Each row also carries its enabled toggle and its Continue/Stop button, described next, and a **Remove** icon that takes the workflow out of the project at once.
 
-**Add more workflows** lists workflows that are not in this project and adds the one you pick to the order, not to the project. Attach an existing workflow with **Assign** or **Move to project…**; only a workflow that belongs to the project runs.
+**Add more workflows** lists workflows that are not in this project. Picking one assigns it — the same membership write as **Assign existing…**, so one that belongs to another project moves — and appends it to the order. A workflow that is only in an old saved order never runs; membership is what counts.
 
 ```text
 Execution order (drag to reorder)
@@ -117,7 +117,7 @@ Execution order (drag to reorder)
   4  Pay           6 nodes   [eye]  Stop      [x]
 ```
 
-Rows dragged in the view are only reordered in memory until **Save order**.
+Rows dragged in the view are only reordered in memory until **Save order**. **Remove** is different: it unassigns the workflow at once, as the bullet above describes.
 
 ## Enabled and Continue/Stop
 
@@ -196,7 +196,7 @@ Imports always create new workflow records; existing workflows are not overwritt
 
 A Call workflow node follows its target into the import: when the target is in the same bundle, the node points at the imported copy. A target outside the bundle is kept when it already exists in the destination workspace, and cleared otherwise; the node then needs a target again.
 
-The same **Import** menu offers **Postman**, which turns a Postman Collection v2.1 into a new project after a preview. See [Migrate from Postman](../guides/migrating-from-postman.md).
+The same **Import** menu offers **Postman**, which turns a Postman Collection v2.1 into a new project, or adds it to an existing one, after a preview. See [Migrate from Postman](../guides/migrating-from-postman.md).
 
 A `.aweproject` file is the way to hand someone a copy of one project. To keep a whole workspace under version control instead, track it in a local git repository (one JSON file per project, workflow and environment) that `apiweave run` also reads. See [Keep Tests in a Git Repository](../guides/git-workflows.md).
 
@@ -251,7 +251,7 @@ This is intentional. Each instance has its own Libsodium keypair and its own enc
 
 - **If a workflow will not leave a project**, open its **Move to project…** dialog (the ⋯ menu on the canvas toolbar, or the workflow's row menu in the sidebar) and pick **No project**. The move is written immediately.
 - **If deleting a project reports `This project still has workflows. Move or remove them before deleting it.`**, move those workflows out with **Move to project…** and **No project**, then delete the empty project.
-- **If a workflow removed from the order still runs**, that is expected: **Remove** and **Save order** drop the row from the saved order but keep the workflow in the project, so it runs after the ordered ones. Use **Move to project…** and **No project** to detach it.
+- **If a workflow you do not want in the project still runs**, it is still a member. Open **Manage workflows** and click **Remove**, or use **Move to project…** and **No project**; either unassigns it at once. A workflow that is only named in the saved order never runs.
 - **If the order reverts after a drag**, click **Save order**. Drag-and-drop updates the list in memory only.
 - **If Run project reports `This project has no enabled workflows to run`**, every row is disabled or the project has no workflows. Enable a row in the **Manage workflows** view and click **Save order**.
 - **If a project run stops earlier than expected**, the failed workflow's row is set to **Stop**. Open the **Manage workflows** view and change it to **Continue** if the rest should still run.

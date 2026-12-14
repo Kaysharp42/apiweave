@@ -508,7 +508,7 @@ A workspace holds every project, workflow, environment and secret. Create one fr
 
 1. Open **Projects**, click **Import → Postman**.
 2. Pick the **Postman collection (v2.1)** and, if you have one, the **Postman environment (optional)**.
-3. Click **Preview**, check the workflows and **Secrets to create**, name the **Project name**, then **Import as new project**.
+3. Click **Preview**, check the workflows and **Secrets to create**, then choose **Create new project** and fill **Project name**, or **Import to existing project** and pick a **Target project**, and click **Import as new project** or **Import to project**.
 4. Create each listed secret in the workspace; no credential value is imported.
 
 ![The Postman import preview listing the workflows, request counts and Secrets to create](https://apiweave.app/media/screens/organize-postman-preview.webp)
@@ -545,7 +545,7 @@ The git images show a simulation: a placeholder remote rewritten to a local repo
 2. Point it at a workspace repository, a workflow export or an `.aweproject` bundle: `apiweave run ./tests --env Staging`, with `--project` or `--workflow` to narrow it.
 3. Add `--reporter cli,junit,html` for reports, and `--evidence-dir` to keep each browser step's screenshot and ARIA snapshot.
 4. Gate the build with `--contract fail` or `--threshold "p95<500"`; use `--update-snapshots` only when a response change is intended.
-5. Supply a secret only when a workflow references one, as `APIWEAVE_SECRET_<NAME>` in the job environment; the CLI exits `2` and names any missing one.
+5. Supply a secret only when a workflow references one, as `APIWEAVE_SECRET_<NAME>` in the job environment; the CLI exits `2` and names any missing secret or unset environment variable, sending nothing.
 
 ![The apiweave run command passing its steps in a terminal, writing JUnit XML and exiting 0](https://apiweave.app/media/docs/ci-loop.webp)
 

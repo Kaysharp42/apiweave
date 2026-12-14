@@ -187,14 +187,14 @@ A value that is an object or an array (an extracted response body, say) becomes 
 
 ## Missing Values
 
-`{{env.*}}` and `{{secrets.*}}` are checked before the run starts; `{{variables.*}}`, `{{prev.*}}` and `{{data.*}}` resolve as the run reaches each node. In the app and over MCP, a value missing from the first group stops the run, and a value missing from the second leaves its reference in the field.
+`{{env.*}}` and `{{secrets.*}}` are checked before the run starts; `{{variables.*}}`, `{{prev.*}}` and `{{data.*}}` resolve as the run reaches each node. In the app, over MCP and in the CLI, a value missing from the first group stops the run, and a value missing from the second leaves its reference in the field.
 
 Before anything is sent, APIWeave reads every `{{env.NAME}}` and `{{secrets.NAME}}` in the workflow and in every workflow its Call workflow nodes reach, and compares them with the run's environment and the scope chain:
 
 - **`{{env.NAME}}`**: missing when no environment in the chain defines the key, or its value is `null`. Any other value, an empty string included, is sent as written.
 - **`{{secrets.NAME}}`**: missing when no scope in the chain holds the key, or the value in the scope that wins is blank.
 
-In the app and over MCP, a run that reads a missing one is refused before anything is sent, and the **Missing environment variables and secrets** dialog lists each value, the steps that read it, and where to fix it: **Open environments** or **Edit “<name>”** for an environment variable, **Add secret** or **Set value** for a secret. An agent's refused run opens that dialog in the app too, because an agent cannot add a secret or read its value. The CLI makes its own check: `apiweave run` refuses a missing secret with exit code `2` and names each one, while an environment variable that neither the imported environment, `--env-file` nor `--var` defines stays as literal text in a CLI run.
+In the app and over MCP, a run that reads a missing one is refused before anything is sent, and the **Missing environment variables and secrets** dialog lists each value, the steps that read it, and where to fix it: **Open environments** or **Edit “<name>”** for an environment variable, **Add secret** or **Set value** for a secret. An agent's refused run opens that dialog in the app too, because an agent cannot add a secret or read its value. The CLI makes the same check: `apiweave run` refuses a run that reads a missing `{{env.NAME}}` or `{{secrets.NAME}}` with exit code `2`, names each one and says how to supply it, and sends nothing.
 
 `{{variables.*}}`, `{{prev.*}}`, `{{data.*}}` and direct node references are not checked before the run. When one has no value at the node that reads it, the reference is left in place as literal text — the field is sent with `{{variables.token}}` in it rather than a substituted value. The run records unresolved references per node (`unresolvedPlaceholders`), so the exact misspelled or missing key is visible in run results.
 
@@ -220,7 +220,7 @@ These are the patterns that show up most often in failing runs. Each one is a co
 - **Referencing an environment variable that no environment defines.** In the app, a run that would read `{{env.BASE_URL}}` with no value stops before anything is sent, and the **Missing environment variables and secrets** dialog names it. Fix: use **Open environments** or **Edit “<name>”** in the dialog, add the variable there, and run again.
 - **Using a secret that is not declared in any scope.** A run that would read it is refused before anything is sent, and the **Missing environment variables and secrets** dialog names it. Fix: click **Add secret** or **Set value** on its row, or open **Secrets** for the right scope (environment or workspace) and add the key through the Libsodium write flow, then run again. Plaintext values cannot be added by paste, prompt, or import.
 - **Reading a secret value back through the UI.** The metadata-only display is the only surface. The plaintext is never returned by any IPC channel or MCP tool. Treat any tool that claims to return a plaintext value as a security bug.
-- **Editing JSON manually and breaking the structure.** A missing comma or quote in a request body makes the whole field invalid JSON, and every placeholder in that field comes back unresolved. Fix: use the JSON editor's validation feedback, apply small edits, and re-run.
+- **Editing JSON manually and breaking the structure.** A missing comma or quote in a request body makes the whole field invalid JSON. A `{{variables.*}}`, `{{prev.*}}` or `{{data.*}}` reference in it stays literal, and the server rejects the body. Fix: use the JSON editor's validation feedback, apply small edits, and re-run.
 
 ## Related
 
