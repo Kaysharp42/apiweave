@@ -92,7 +92,7 @@ export const organizeChapter: TutorialChapter = {
             "The node is a Start or End node, which cannot be presets.",
         },
         {
-          title: "A dropped preset fails on an unresolved secret",
+          title: "A dropped preset's run is refused for an unset secret",
           instruction:
             "The preset kept the {{secrets.NAME}} reference but the newly selected environment does not declare that key. Add it on the right scope.",
         },
@@ -259,7 +259,7 @@ export const organizeChapter: TutorialChapter = {
         {
           title: "Re-create secrets locally",
           instruction:
-            "After import, add each referenced secret through the write flow on the destination scope. Until then, every {{secrets.NAME}} placeholder resolves to nothing.",
+            "After import, add each referenced secret through the write flow on the destination scope. Until then, a run that reads {{secrets.NAME}} is refused before it sends, and names the missing secret.",
           detail:
             "The bundle carries references only: no secret values, no sealed ciphertext, no private keys. Each install derives its own keypair from its local keyfile, so shipping ciphertext would not help anyway.",
         },
