@@ -210,6 +210,16 @@ describe("RunInputChecker", () => {
     expect((await checker().check(workspaceId, id, null)).missing).toEqual([])
   })
 
+  it("counts a secret a script reads by literal name, as the scheduler resolves it", async () => {
+    const id = workflow("w", [
+      http("a", { url: "http://x", scripts: { preRequest: 'aw.request.headers.Authorization = aw.secrets.get("SCRIPT_KEY")' } }),
+    ])
+
+    expect((await checker().check(workspaceId, id, null)).missing).toEqual([
+      { kind: "secret", name: "SCRIPT_KEY", reason: "unset", storedIn: null, usedBy: [{ workflowId: id, workflowName: "w", nodeId: "a", nodeLabel: "a" }] },
+    ])
+  })
+
   it("says who can fix what, for a reader that sees only the message", async () => {
     const env = environments.create({ workspaceId, name: "Dev", variables: { EMPTY: "", NULLED: null } })
     stored.set(`BLANK@${workspaceId}`, " ")
