@@ -369,16 +369,6 @@ export const organizeChapter: TutorialChapter = {
         "The Add nodes panel gains a Swagger group full of ready-to-drag request templates, and nodes that drifted from the spec are flagged with a Check the API warning sign.",
       troubleshooting: [
         {
-          title: "Refresh reports Select an environment before refreshing Swagger",
-          instruction:
-            "Pick an environment in the canvas toolbar first; the importer reads the URL from the environment.",
-        },
-        {
-          title: "Refresh reports the environment has no Swagger/OpenAPI URL",
-          instruction:
-            "Open the Environment editor and paste the spec URL into the Swagger doc URL field.",
-        },
-        {
           title: "Only some endpoints import from a multi-definition Swagger UI",
           instruction:
             "One definition failed while the others succeeded. Point the environment's URL at the failing definition's direct spec URL to isolate it.",

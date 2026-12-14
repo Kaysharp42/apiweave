@@ -3,6 +3,7 @@ import type { Workflow } from "@shared/types/Workflow"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
+import type { SwaggerRefreshStats } from "@shared/types/SwaggerRefreshStats"
 import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
 import { WorkflowEdgeSchema } from "@shared/zod-schemas/WorkflowEdgeSchema"
 import { WorkflowNodeSchema } from "@shared/zod-schemas/WorkflowNodeSchema"
@@ -152,6 +153,15 @@ export interface RemoteOpenApiOptions {
   readonly tagFilter?: readonly string[]
   readonly sanitize?: boolean
   readonly schemaAssertions?: boolean
+}
+
+/**
+ * A merged workflow plus the per-definition outcome of the refresh. The graph
+ * alone cannot say whether anything was skipped: a Swagger UI page that
+ * advertises three definitions and serves two still produces a valid graph.
+ */
+export interface RemoteOpenApiResult extends ParsedWorkflow {
+  readonly stats: SwaggerRefreshStats
 }
 
 export class ImportService {
@@ -395,10 +405,18 @@ export class ImportService {
     return openApiPreview(spec, opts)
   }
 
-  async fetchRemoteOpenApi(opts: RemoteOpenApiOptions): Promise<ParsedWorkflow> {
-    const { definitions, warnings } = await this.discoverDefinitions(opts.url)
+  async fetchRemoteOpenApi(opts: RemoteOpenApiOptions): Promise<RemoteOpenApiResult> {
+    const { definitions, warnings, discovered } = await this.discoverDefinitions(opts.url)
     const parts = this.perDefinition(definitions, warnings, opts, (spec, parseOpts) => parseOpenApiSpec(spec, parseOpts))
-    return mergeParsedWorkflows(parts.map((p) => ({ name: p.name, workflow: p.value })))
+    const workflow = mergeParsedWorkflows(parts.map((p) => ({ name: p.name, workflow: p.value })))
+    return {
+      ...workflow,
+      stats: {
+        totalEndpoints: workflow.nodes.filter((n) => n.type === "http-request").length,
+        definitionCount: parts.length,
+        failedDefinitionCount: Math.max(0, discovered - parts.length),
+      },
+    }
   }
 
   async fetchRemoteOpenApiPreview(opts: RemoteOpenApiOptions): Promise<OpenApiPreviewData> {
