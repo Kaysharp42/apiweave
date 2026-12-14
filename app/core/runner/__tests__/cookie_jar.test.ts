@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 import { CookieJar } from "tough-cookie"
 import { Headers as UndiciHeaders, type RequestInit } from "undici"
+import type { RunResult } from "@shared/types/RunResult"
+import type { SentCookie } from "@shared/types/SentCookie"
 import { SafeHttp } from "../safe_http"
 import { WorkflowExecutor, type WorkflowGraph } from "../executor"
 import { DynamicFunctions } from "../dynamic_functions"
@@ -95,6 +97,62 @@ describe("SafeHttp cookie jar", () => {
   })
 })
 
+describe("SafeHttp onCookiesSent", () => {
+  /** The cookies each hop reported through `onCookiesSent`. */
+  async function reported(http: SafeHttp, url: string, init: RequestInit, jar?: CookieJar): Promise<SentCookie[][]> {
+    const hops: SentCookie[][] = []
+    await http.safeFetch(url, init, { ...(jar ? { cookieJar: jar } : {}), onCookiesSent: (cookies) => hops.push([...cookies]) })
+    return hops
+  }
+
+  it("names the jar's cookies the request carries, and the request's own, with where each came from", async () => {
+    const jar = new CookieJar()
+    jar.setCookieSync("sid=fromJar; Path=/", "https://example.com/")
+    jar.setCookieSync("theme=dark; Path=/", "https://example.com/")
+    const { http, sent } = fakeHttp(ok)
+    const hops = await reported(http, "https://example.com/", { headers: { Cookie: "sid=manual; lang=fr" } }, jar)
+    // The request's `sid` replaced the jar's: it is listed once, as the request's.
+    expect(hops).toEqual([
+      [
+        { name: "theme", source: "jar" },
+        { name: "sid", source: "node" },
+        { name: "lang", source: "node" },
+      ],
+    ])
+    expect(sent[0]!.cookie).toBe("theme=dark; sid=manual; lang=fr")
+  })
+
+  it("lists only the request's own cookies when there is no jar, and nothing when it sends none", async () => {
+    const { http } = fakeHttp(ok)
+    expect(await reported(http, "https://example.com/", { headers: { Cookie: "a=1" } })).toEqual([[{ name: "a", source: "node" }]])
+    expect(await reported(http, "https://example.com/", {})).toEqual([[]])
+  })
+
+  it("leaves out jar cookies whose domain, path, Secure flag or expiry do not match the URL", async () => {
+    const jar = new CookieJar()
+    const base = "https://example.com/api/login"
+    jar.setCookieSync("hostOnly=1; Path=/", base)
+    jar.setCookieSync("apiOnly=1; Path=/api", base)
+    jar.setCookieSync("secure=1; Secure; Path=/", base)
+    jar.setCookieSync("expired=1; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT", base)
+    jar.setCookieSync("theirs=1", "https://other.example.org/")
+    const { http } = fakeHttp(ok)
+    const names = async (url: string): Promise<string[]> => (await reported(http, url, {}, jar))[0]!.map((cookie) => cookie.name).sort()
+
+    expect(await names("https://example.com/api/users")).toEqual(["apiOnly", "hostOnly", "secure"])
+    expect(await names("https://example.com/other")).toEqual(["hostOnly", "secure"])
+    expect(await names("http://example.com/other")).toEqual(["hostOnly"])
+    expect(await names("https://sub.example.com/")).toEqual([])
+  })
+
+  it("reports every hop of a redirect chain, including a cookie the redirect set", async () => {
+    const { http } = fakeHttp((url) =>
+      url.endsWith("/login") ? new Response("", { status: 302, headers: { location: "/home", "set-cookie": "sid=abc; Path=/" } }) : ok(),
+    )
+    expect(await reported(http, "https://app.example.com/login", {}, new CookieJar())).toEqual([[], [{ name: "sid", source: "jar" }]])
+  })
+})
+
 describe("WorkflowExecutor cookie jar", () => {
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
@@ -157,5 +215,123 @@ describe("WorkflowExecutor cookie jar", () => {
     await new WorkflowExecutor(deps).executeWorkflow(chain({ nodeId: "login", config: { url: "https://api.example.com/login" } }))
     await new WorkflowExecutor(deps).executeWorkflow(chain({ nodeId: "me", config: { url: "https://api.example.com/me" } }))
     expect(sent.map((s) => s.cookie)).toEqual([null, null])
+  })
+
+  describe("records the cookie names a request sent, never their values", () => {
+    const sentCookiesOf = async (
+      route: (url: string) => Response,
+      ...nodes: Parameters<typeof chain>
+    ): Promise<{ readonly byNode: Record<string, RunResult["sentCookies"]>; readonly all: string }> => {
+      const { executor } = executorFor(route)
+      const output = await executor.executeWorkflow(chain(...nodes))
+      return {
+        byNode: Object.fromEntries(output.results.map((result) => [result.nodeId, result.sentCookies])),
+        // Only the recorded field: a response's own Set-Cookie header is stored as received.
+        all: JSON.stringify(output.results.map((result) => result.sentCookies)),
+      }
+    }
+    const login = { nodeId: "login", config: { method: "POST", url: "https://api.example.com/login" } }
+
+    it("jar only: a cookie an earlier node's response set", async () => {
+      const { byNode, all } = await sentCookiesOf(loginRoute, login, { nodeId: "me", config: { url: "https://api.example.com/me" } })
+      expect(byNode["login"]).toEqual([])
+      expect(byNode["me"]).toEqual([{ name: "sid", source: "jar" }])
+      expect(all).not.toContain("s3cr3t")
+    })
+
+    it("node only: the Cookies rows, and a Cookie header row, with the jar off", async () => {
+      const { byNode, all } = await sentCookiesOf(
+        loginRoute,
+        login,
+        {
+          nodeId: "mine",
+          config: {
+            url: "https://api.example.com/me",
+            useCookieJar: false,
+            cookies: [{ key: "lang", value: "private-lang", active: true }, { key: "off", value: "x", active: false }],
+            headers: [{ key: "Cookie", value: "legacy=private-legacy", active: true }],
+          },
+        },
+      )
+      // The jar holds `sid`, but the node turned it off: only its own cookies went out.
+      expect(byNode["mine"]).toEqual([{ name: "legacy", source: "node" }, { name: "lang", source: "node" }])
+      expect(all).not.toContain("private-lang")
+      expect(all).not.toContain("private-legacy")
+    })
+
+    it("node overriding jar: a cookie of the same name is listed once, as the node's", async () => {
+      const { executor, sent } = executorFor(loginRoute)
+      const output = await executor.executeWorkflow(
+        chain(login, { nodeId: "me", config: { url: "https://api.example.com/me", cookies: [{ key: "sid", value: "manual", active: true }, { key: "lang", value: "fr", active: true }] } }),
+      )
+      expect(sent[1]!.cookie).toBe("sid=manual; lang=fr")
+      expect(output.results.find((result) => result.nodeId === "me")?.sentCookies).toEqual([
+        { name: "sid", source: "node" },
+        { name: "lang", source: "node" },
+      ])
+    })
+
+    it("lists jar and node cookies together, in the order they were sent", async () => {
+      const { byNode } = await sentCookiesOf(
+        (url) => (url.endsWith("/login") ? setting("sid=s3cr3t; Path=/", "csrf=t0k3n; Path=/") : ok()),
+        login,
+        { nodeId: "me", config: { url: "https://api.example.com/me", cookies: [{ key: "lang", value: "fr", active: true }] } },
+      )
+      expect(byNode["me"]).toEqual([
+        { name: "sid", source: "jar" },
+        { name: "csrf", source: "jar" },
+        { name: "lang", source: "node" },
+      ])
+    })
+
+    it("leaves out a jar cookie whose path or domain does not match the request", async () => {
+      const { byNode } = await sentCookiesOf(
+        (url) => (url.endsWith("/login") ? setting("apiOnly=1; Path=/api", "hostOnly=1; Path=/") : ok()),
+        { nodeId: "login", config: { url: "https://api.example.com/api/login" } },
+        { nodeId: "inPath", config: { url: "https://api.example.com/api/me" } },
+        { nodeId: "otherPath", config: { url: "https://api.example.com/other" } },
+        { nodeId: "otherHost", config: { url: "https://www.example.com/api/me" } },
+      )
+      expect(byNode["inPath"]?.map((cookie) => cookie.name).sort()).toEqual(["apiOnly", "hostOnly"])
+      expect(byNode["otherPath"]).toEqual([{ name: "hostOnly", source: "jar" }])
+      expect(byNode["otherHost"]).toEqual([])
+    })
+
+    it("jar off: a node's result names no jar cookie, and nothing it stored is sent later either", async () => {
+      const { byNode } = await sentCookiesOf(
+        loginRoute,
+        { nodeId: "login", config: { url: "https://api.example.com/login", useCookieJar: false } },
+        { nodeId: "me", config: { url: "https://api.example.com/me" } },
+      )
+      expect(byNode["login"]).toEqual([])
+      expect(byNode["me"]).toEqual([])
+    })
+
+    it("a request that failed to send still names what it carried", async () => {
+      const { executor } = executorFor(() => {
+        throw new TypeError("fetch failed")
+      })
+      const output = await executor.executeWorkflow(
+        chain({ nodeId: "down", config: { url: "https://api.example.com/me", cookies: [{ key: "lang", value: "fr", active: true }] } }),
+      )
+      expect(output.results.find((result) => result.nodeId === "down")?.sentCookies).toEqual([{ name: "lang", source: "node" }])
+    })
+
+    it("a request that never left (no URL) records nothing", async () => {
+      const { byNode } = await sentCookiesOf(loginRoute, { nodeId: "blank", config: {} })
+      expect(byNode["blank"]).toBeUndefined()
+    })
+
+    it("a retrying node reports the last attempt's cookies: one a failed attempt's response set is sent next", async () => {
+      let calls = 0
+      const { executor } = executorFor(() => {
+        calls += 1
+        return calls === 1 ? new Response("{}", { status: 503, headers: { "set-cookie": "retry=1; Path=/" } }) : ok()
+      })
+      const output = await executor.executeWorkflow(
+        chain({ nodeId: "poll", config: { url: "https://api.example.com/me", retry: { maxAttempts: 2, intervalMs: 1 } } }),
+      )
+      expect(output.results.find((result) => result.nodeId === "poll")?.sentCookies).toEqual([{ name: "retry", source: "jar" }])
+    })
   })
 })
