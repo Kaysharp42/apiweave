@@ -21,7 +21,7 @@ const { apiMock, listeners, workspaceFixture } = vi.hoisted(() => ({
       cancelRun: vi.fn(),
       runReport: vi.fn(),
     },
-    workflows: { list: vi.fn(), create: vi.fn() },
+    workflows: { list: vi.fn(), create: vi.fn(), get: vi.fn() },
     environments: { list: vi.fn() },
   },
   listeners: [] as ((run: ProjectRun) => void)[],
@@ -55,6 +55,8 @@ vi.mock("../../contexts/WorkspaceContext", () => ({
 import { WorkspaceProjectPage } from "../WorkspaceProjectPage";
 import useCanvasStore from "../../stores/CanvasStore";
 import useEnvironmentStore from "../../stores/EnvironmentStore";
+import useTabStore from "../../stores/TabStore";
+import useCanvasSurfaceStore from "../../stores/CanvasSurfaceStore";
 import { downloadReport } from "../../utils/downloadFile";
 import { useProjectRun } from "../../hooks/useProjectRun";
 
@@ -135,12 +137,8 @@ function renderPage() {
           element={<WorkspaceProjectPage />}
         />
         <Route
-          path="/:orgSlug/:workspaceSlug/workflows/:workflowId"
-          element={<div>workflow canvas</div>}
-        />
-        <Route
           path="/:orgSlug/:workspaceSlug/workflows"
-          element={<div>workflows page</div>}
+          element={<div>workflow canvas</div>}
         />
       </Routes>
     </MemoryRouter>,
@@ -150,6 +148,14 @@ function renderPage() {
 beforeEach(() => {
   listeners.length = 0;
   useCanvasStore.setState({ pendingRun: null });
+  useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
+  // In the app the page's route covers the canvas; this is what tells opening
+  // a workflow to leave the page.
+  useCanvasSurfaceStore.setState({ isCovered: true });
+  apiMock.workflows.get.mockImplementation(
+    async (_workspaceId: string, workflowId: string) =>
+      workflow(workflowId, "Fetched", "p-1"),
+  );
   useEnvironmentStore.setState({
     environments: [
       environment("env-dev", "dev", false),
@@ -255,7 +261,25 @@ describe("WorkspaceProjectPage", () => {
       workflowId: "wf-auth",
       runId: "run-auth",
     });
-    expect(screen.getByText("workflow canvas")).toBeInTheDocument();
+    expect(await screen.findByText("workflow canvas")).toBeInTheDocument();
+    expect(apiMock.workflows.get).toHaveBeenCalledWith("ws-1", "wf-auth");
+    expect(useTabStore.getState().activeTabIdByWorkspace["ws-1"]).toBe("wf-auth");
+  });
+
+  it("opens a workflow row in a tab and leaves the page for the canvas", async () => {
+    renderPage();
+    const list = await screen.findByRole("list", {
+      name: "Workflows in this project",
+    });
+
+    await userEvent.click(within(list).getByText("Auth"));
+
+    expect(await screen.findByText("workflow canvas")).toBeInTheDocument();
+    expect(apiMock.workflows.get).toHaveBeenCalledWith("ws-1", "wf-1");
+    expect(useTabStore.getState().tabs.map((tab) => tab.workflowId)).toEqual([
+      "wf-1",
+    ]);
+    expect(useTabStore.getState().activeTabIdByWorkspace["ws-1"]).toBe("wf-1");
   });
 
   it("exports a finished project run's report from the Report menu", async () => {

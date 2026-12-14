@@ -5,6 +5,7 @@ import { moveWorkflowToProject as moveToProject } from "../utils/moveWorkflowToP
 import { getLogger } from "../utils/logger";
 import { noteLocalWorkflowRemoval } from "../utils/localWorkflowRemovals";
 import useTabStore from "../stores/TabStore";
+import { useShowWorkflow } from "./useShowWorkflow";
 import type { Project } from "../types/Project";
 import type { SidebarRowActions } from "../types/SidebarRowActions";
 import type { SidebarRowActionsParams } from "../types/SidebarRowActionsParams";
@@ -53,6 +54,7 @@ export function useSidebarRowActions(
     onWorkflowLeft,
     onProjectLeft,
   } = params;
+  const showWorkflow = useShowWorkflow();
   const [renameProject, setRenameProject] = useState<Project | null>(null);
   const [renameWorkflow, setRenameWorkflow] = useState<Workflow | null>(null);
   const [moveWorkflowToProject, setMoveWorkflowToProject] =
@@ -117,7 +119,7 @@ export function useSidebarRowActions(
       // Opened the way a newly created workflow is: the user asked for a copy
       // to work on, not just a new row to find in the list.
       void refreshAll(selectedNav);
-      useTabStore.getState().openTab(copy);
+      showWorkflow(copy);
       toast.success(`Duplicated as "${copy.name}"`);
     } catch (error) {
       reportFailure(

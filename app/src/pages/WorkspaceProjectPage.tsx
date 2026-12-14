@@ -20,6 +20,7 @@ import { NO_ENVIRONMENT, useProjectRun } from "../hooks/useProjectRun";
 import { noDragStyle } from "../utils/windowDragStyles";
 import { apiweave } from "../utils/apiweaveClient";
 import useAgentWriteRefresh from "../hooks/useAgentWriteRefresh";
+import { useShowWorkflow } from "../hooks/useShowWorkflow";
 import { toast } from "sonner";
 import type { Project } from "../types/Project";
 import type { Workflow } from "../types/Workflow";
@@ -45,6 +46,7 @@ export function WorkspaceProjectPage() {
     projectId: string;
   }>();
   const navigate = useNavigate();
+  const showWorkflow = useShowWorkflow();
   const {
     currentWorkspace,
     currentOrg,
@@ -210,9 +212,7 @@ export function WorkspaceProjectPage() {
         variables: {},
       });
       toast.success(`Workflow "${name}" created and added to project`);
-      navigate(
-        `/${orgSlugValue}/${wsSlugValue}/workflows/${workflow.workflowId}`,
-      );
+      showWorkflow(workflow);
     } catch (err: unknown) {
       toast.error(
         err instanceof Error && err.message
@@ -221,6 +221,17 @@ export function WorkspaceProjectPage() {
       );
     } finally {
       setShowCreatePrompt(false);
+    }
+  };
+
+  const openWorkflow = async (workflowId: string): Promise<boolean> => {
+    if (!wsId) return false;
+    try {
+      showWorkflow(await apiweave.workflows.get(wsId, workflowId));
+      return true;
+    } catch {
+      toast.error("Unable to open workflow. Please retry.");
+      return false;
     }
   };
 
@@ -321,11 +332,13 @@ export function WorkspaceProjectPage() {
         <ProjectRunCards
           run={projectRun}
           onOpenRun={(workflowId, runId) => {
-            // The workflow's canvas mounts on navigation and opens Runs on this run.
+            // Parked before the tab opens: the workflow's canvas reads it on
+            // mount and opens Runs on this run. Cleared again if the workflow
+            // cannot be opened, so a stale request does not fire later.
             useCanvasStore.getState().openWorkflowRun(workflowId, runId);
-            navigate(
-              `/${orgSlugValue}/${wsSlugValue}/workflows/${workflowId}`,
-            );
+            void openWorkflow(workflowId).then((opened) => {
+              if (!opened) useCanvasStore.getState().clearPendingRun();
+            });
           }}
         />
 
@@ -374,11 +387,7 @@ export function WorkspaceProjectPage() {
               {workflows.map((workflow) => (
                 <ListRow
                   key={workflow.workflowId}
-                  onSelect={() =>
-                    navigate(
-                      `/${orgSlugValue}/${wsSlugValue}/workflows/${workflow.workflowId}`,
-                    )
-                  }
+                  onSelect={() => void openWorkflow(workflow.workflowId)}
                   leading={<FileText className="h-4 w-4 text-text-secondary" />}
                   title={workflow.name}
                   meta={workflow.description ?? undefined}

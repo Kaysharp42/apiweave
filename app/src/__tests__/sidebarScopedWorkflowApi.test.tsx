@@ -9,6 +9,7 @@ import {
 import { Sidebar } from "../components/layout/Sidebar";
 import useSidebarStore from "../stores/SidebarStore";
 import useTabStore from "../stores/TabStore";
+import useCanvasSurfaceStore from "../stores/CanvasSurfaceStore";
 import type {
   ConfirmDialogProps,
   PromptDialogProps,
@@ -172,6 +173,7 @@ function resetStores(): void {
     activeWorkspaceId: null,
   });
   useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
+  useCanvasSurfaceStore.setState({ isCovered: false });
 }
 
 function installBridge(
@@ -278,6 +280,48 @@ describe("sidebar workflow IPC calls", () => {
         workflowId: "wf-open",
       });
     });
+  });
+
+  it("leaves a page covering the canvas when a workflow is opened", async () => {
+    installBridge();
+    // A project's page (or Settings) is over the canvas.
+    useCanvasSurfaceStore.setState({ isCovered: true });
+
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByText("open workflow"));
+
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith("/personal/personal/workflows"),
+    );
+    expect(useTabStore.getState().activeTabIdByWorkspace["ws-personal"]).toBe(
+      "wf-open",
+    );
+  });
+
+  it("stays on the canvas when nothing covers it", async () => {
+    installBridge();
+
+    render(
+      <Sidebar
+        collapsed={false}
+        onToggleCollapsed={() => undefined}
+        onRevealSection={() => undefined}
+      />,
+    );
+    fireEvent.click(screen.getByText("open workflow"));
+
+    await waitFor(() =>
+      expect(useTabStore.getState().tabs.map((tab) => tab.workflowId)).toEqual([
+        "wf-open",
+      ]),
+    );
+    expect(mocks.navigate).not.toHaveBeenCalled();
   });
 
   it("duplicates a workflow in the scoped workspace and opens the copy", async () => {
