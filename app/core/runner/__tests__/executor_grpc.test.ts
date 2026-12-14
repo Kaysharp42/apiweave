@@ -5,7 +5,7 @@ import { SafeHttp } from "../safe_http"
 import { createSecretMasker } from "../secret_masker"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { startGrpcServer, TEST_PROTO_FILES, type TestGrpcServer } from "./grpc_test_server"
-import { fixture } from "./network_test_servers"
+import { fixture, startConnectProxy } from "./network_test_servers"
 
 let server: TestGrpcServer | undefined
 afterEach(async () => {
@@ -138,6 +138,25 @@ describe("WorkflowExecutor — gRPC node", () => {
     expect((await executor({ http: trusted }).executeWorkflow(workflow({ target: server.target, tls: true, message: '{"order_id": "o1"}' }))).status).toBe("passed")
     expect((await executor().executeWorkflow(workflow({ target: server.target, tls: true, message: '{"order_id": "o1"}' }))).status).toBe("failed")
     expect((await executor().executeWorkflow(workflow({ target: server.target, tls: true, sslVerify: false, message: '{"order_id": "o1"}' }))).status).toBe("passed")
+  })
+
+  it("goes through the network settings' proxy, and directly to a bypassed host", async () => {
+    server = await startGrpcServer()
+    const proxy = await startConnectProxy()
+    const throughProxy = new SafeHttp({ network: { proxy: proxy.url } })
+    const bypassed = new SafeHttp({ network: { proxy: proxy.url, noProxy: "127.0.0.1" } })
+    try {
+      const call = (http: SafeHttp): Promise<ExecutorOutput> => executor({ http }).executeWorkflow(workflow({ target: server!.target, message: '{"order_id": "o1"}' }))
+
+      expect((await call(throughProxy)).status).toBe("passed")
+      expect(proxy.tunnels).toEqual([server.target])
+
+      proxy.tunnels.length = 0
+      expect((await call(bypassed)).status).toBe("passed")
+      expect(proxy.tunnels).toEqual([])
+    } finally {
+      await Promise.all([proxy.close(), throughProxy.close(), bypassed.close()])
+    }
   })
 
   it("fails with a readable error for bad config", async () => {

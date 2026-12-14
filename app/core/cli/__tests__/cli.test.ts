@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, USAGE, runCli } from "../cli"
 import { startFakeOAuthServer } from "../../runner/__tests__/oauth_fake_server"
+import { startGrpcServer, TEST_PROTO_FILES } from "../../runner/__tests__/grpc_test_server"
 import {
   AWS_ACCESS_KEY_ID,
   AWS_SECRET,
@@ -1003,6 +1004,52 @@ describe("apiweave run — network flags", () => {
 
     expect((await run(against(tlsServer, ...ca), { ...secretEnv, HTTPS_PROXY: proxy.url, NO_PROXY: "127.0.0.1" })).code).toBe(EXIT_PASSED)
     expect(proxy.tunnels).toHaveLength(2)
+  })
+
+  it("sends a gRPC node through --proxy, or HTTPS_PROXY, and honours NO_PROXY", async () => {
+    const grpcServer = await startGrpcServer()
+    const workflow = {
+      name: "gRPC through the network",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        {
+          nodeId: "rpc", type: "grpc", label: "shop.Orders/GetOrder", position: { x: 240, y: 0 },
+          config: {
+            target: grpcServer.target,
+            service: "shop.Orders",
+            method: "GetOrder",
+            schemaSource: "proto",
+            protoFiles: TEST_PROTO_FILES,
+            message: '{"order_id": "o1"}',
+          },
+        },
+        { nodeId: "end", type: "end", position: { x: 480, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "rpc" },
+        { edgeId: "e2", source: "rpc", target: "end" },
+      ],
+      variables: {},
+      tags: [],
+    }
+    fs.writeFileSync(path.join(dir, "grpc.json"), JSON.stringify({ workflow }))
+    try {
+      const grpcRun = (...flags: string[]): Promise<{ code: number; stdout: string; stderr: string }> => run(["run", "grpc.json", ...flags])
+
+      expect((await grpcRun("--proxy", proxy.url)).code).toBe(EXIT_PASSED)
+      expect(proxy.tunnels).toEqual([grpcServer.target])
+
+      expect((await grpcRun()).code).toBe(EXIT_PASSED)
+      expect(proxy.tunnels).toHaveLength(1)
+
+      expect((await run(["run", "grpc.json"], { HTTPS_PROXY: proxy.url })).code).toBe(EXIT_PASSED)
+      expect(proxy.tunnels).toHaveLength(2)
+
+      expect((await run(["run", "grpc.json"], { HTTPS_PROXY: proxy.url, NO_PROXY: "127.0.0.1" })).code).toBe(EXIT_PASSED)
+      expect(proxy.tunnels).toHaveLength(2)
+    } finally {
+      await grpcServer.close()
+    }
   })
 })
 

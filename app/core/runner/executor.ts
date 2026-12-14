@@ -1937,6 +1937,7 @@ export class WorkflowExecutor {
       tls: (config["tls"] as boolean | undefined) ?? false,
       sslVerify,
       tlsOptionsFor: (url, verify) => this.deps.http.tlsOptionsFor(url, verify),
+      proxyFor: (hostPort) => this.deps.http.proxyFor(hostPort),
     }
     return {
       call: { connection, source, service, method, message, metadata, deadlineMs: deadline * 1000, target, rpc, unresolvedPlaceholders },
