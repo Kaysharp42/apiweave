@@ -509,6 +509,7 @@ export type { OAuth2AuthFieldsProps } from "./OAuth2AuthFieldsProps";
 export type { PostmanImportPanelProps } from "./PostmanImportPanelProps";
 export type { LoadedJsonFile } from "./LoadedJsonFile";
 export type { SecretNameFieldProps } from "./SecretNameFieldProps";
+export type { SecretFieldErrors } from "./SecretFieldErrors";
 export type { GitSyncKind } from "./GitSyncKind";
 export type { GitSyncIntent } from "./GitSyncIntent";
 export type { GitSyncIndicator } from "./GitSyncIndicator";
