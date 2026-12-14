@@ -400,8 +400,6 @@ export default function WorkspaceEnvironmentsPage() {
           onSubmit={handleCreateEnv}
           onCancel={() => setViewMode("list")}
           submitting={saving}
-          availableWorkspaces={orgWorkspaces}
-          showAllowedWorkspaces={false}
           availableEnvironments={environments}
         />
       )}
@@ -413,8 +411,6 @@ export default function WorkspaceEnvironmentsPage() {
           onSubmit={handleUpdateEnv}
           onCancel={() => setViewMode("list")}
           submitting={saving}
-          availableWorkspaces={orgWorkspaces}
-          showAllowedWorkspaces={false}
           availableEnvironments={environments}
         />
       )}
