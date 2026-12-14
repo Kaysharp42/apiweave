@@ -1,32 +1,125 @@
 # Environments and Secrets
 
-*How APIWeave scopes environments and secrets on your local machine. Covers the encrypted secret store, the metadata-only display, and the scope chain that resolves `{{secrets.NAME}}`.*
+*How APIWeave stores environments and secrets on your local machine. Covers the two pages under Settings, variable import and export, inheritance, the encrypted secret store, and the scope chain that resolves `{{secrets.NAME}}`.*
 
 ## Prerequisites
 
 - [Concepts](../getting-started/concepts.md), especially the Environment and Secret definitions.
 - A working APIWeave desktop app. See [Installation](../getting-started/installation.md) if you have not set it up yet.
 
+## Table of Contents
+
+- [What Is an Environment](#what-is-an-environment)
+- [The Environments Page](#the-environments-page)
+- [Creating and Editing an Environment](#creating-and-editing-an-environment)
+- [Environment Rows and Actions](#environment-rows-and-actions)
+- [Environment Variables](#environment-variables)
+- [Import and Export Variables](#import-and-export-variables)
+- [Environment Inheritance](#environment-inheritance)
+- [The Secrets Page](#the-secrets-page)
+- [Secret Scopes](#secret-scopes)
+- [The Scope Chain](#the-scope-chain)
+- [Metadata-Only Display](#metadata-only-display)
+- [Libsodium Write-Only Ingress](#libsodium-write-only-ingress)
+- [Selecting an Environment for a Run](#selecting-an-environment-for-a-run)
+- [Before a run: missing variables and secrets](#before-a-run-missing-variables-and-secrets)
+- [Swagger Doc URL](#swagger-doc-url)
+- [Troubleshooting](#troubleshooting)
+- [Related](#related)
+
 ## What Is an Environment
 
-An environment is a named bundle of variables on your local machine. Every environment lives in the SQLite database under your user data directory. A run uses the environment you select for that workflow. The canvas toolbar's environment selector doubles as a per-machine convenience: the environment you last picked there is remembered on this machine and preselected for new workflows. The effective environment is the one whose variables feed `{{env.*}}` and whose secret store wins the scope chain for `{{secrets.*}}`.
+An environment is a named bundle of variables on your local machine. Every environment lives in the SQLite database under your user data directory and belongs to exactly one workspace. A run uses the environment you select for that workflow. The canvas toolbar's environment selector doubles as a per-machine convenience: the environment you last picked there is remembered on this machine and preselected for new workflows. The effective environment is the one whose variables feed `{{env.*}}` and whose secret store wins the scope chain for `{{secrets.*}}`.
 
-Each environment holds four things:
+Each environment holds:
 
-- **Name and description** for display in the selector and manager.
+- **Name and description** for display on the Environments page and in the toolbar selector.
 - **Variables**, a flat key/value map that resolves into `{{env.NAME}}` placeholders at run time.
 - **An optional base environment** it inherits plain variables from. See [Environment Inheritance](#environment-inheritance).
 - **An optional Swagger or OpenAPI URL** used by the importer when this environment is active.
 
-## Creating an Environment
+## The Environments Page
 
-1. Open **Settings** in the sidebar; it opens on the **Environments** page.
-2. Click **New environment**.
-3. Fill in a name and optional description.
-4. Optionally pick a **Base environment** to inherit plain variables from. The picker lists the other environments in the workspace; see [Environment Inheritance](#environment-inheritance).
-5. Add one or more variables in the key/value editor (one row per variable, key and value fields).
-6. Optionally paste a Swagger or OpenAPI document URL in the **Swagger doc URL** field. See [Swagger and OpenAPI Import](swagger-import.md) for the importer behavior.
-7. Save. The environment appears in the selector and is available to runs.
+Both pages live under **Settings** in the sidebar, in the **Workspace** group: **Environments** and **Secrets**. **Settings** opens on **Environments**.
+
+The Environments page lists one collapsible card per workspace. The card for the workspace you are in is expanded and reads **Active · editable here**; every other card is collapsed and reads **Copy or move only**. An environment in a **Copy or move only** card can be copied or moved, but not edited or deleted from here.
+
+Each row is one environment, and selecting it shows its details in the card on the right: **Workspace**, **Description** (when set), **Variables** (the count and the first five names), and **Base environment** (when one is set).
+
+## Creating and Editing an Environment
+
+1. Open **Settings → Environments**.
+2. Click **New environment** in the page header, or in the empty state.
+3. Fill in the form. **Name** is required.
+4. Click **Create environment**. The environment appears in its workspace's card and in the canvas toolbar selector.
+
+Selecting **Edit** on an existing row opens the same form, whose Details card reads **Editing \<name\>**; **Save changes** writes the changes, **Cancel** leaves without writing.
+
+### Environment form fields
+
+- **Name**: shown on the page, in the details card, and in the toolbar selector.
+- **Swagger doc URL**: optional. A document URL used by the canvas **Refresh from OpenAPI spec** action when this environment is active. See [Swagger Doc URL](#swagger-doc-url).
+- **Description**: optional text shown under the environment's name.
+- **Base environment**: another environment in the same workspace whose plain variables this one inherits. Defaults to **None**.
+- **Inherited variables**: read-only rows from the base chain, each labelled `from <name>` and marked `overridden below` when this environment defines the same name.
+- **Environment variables**: the key/value editor. Type a **Variable name** and **Value**, then click **Add variable** or press Enter. Double-click a row, or click its pencil button, to edit; Enter saves and Escape cancels. The X removes a row. A name that already exists is refused with "Variable already exists".
+- **Secrets**: only in the editor for an existing environment. The **Manage** button opens the environment's secret panel. See [Secret Scopes](#secret-scopes).
+- **Import variables…** and **Export .env**: **Import variables…** appears only for an existing environment; **Export .env** is also available while creating, once the form has a variable. See [Import and Export Variables](#import-and-export-variables).
+
+The form has no workspace picker: an environment stays in the workspace it was created in until you use **Move to another workspace**.
+
+## Environment Rows and Actions
+
+Each row has icon buttons, and every tooltip names its row: **Edit \<name\>**, **Duplicate \<name\>**, **Move \<name\> to another workspace**, and **Delete \<name\>**. **Edit** and **Delete** are offered only in the active workspace's card; **Duplicate** and **Move** are offered everywhere, because those are the two operations that legitimately cross the workspace border.
+
+### The Default Environment
+
+An environment that is the workspace's default wears a **Default** badge with a star.
+
+The app has no control that sets the default. It comes from the workspace's version-history repository: the environment file marked `isDefault: true` in `environments/` is the default. If more than one claims it, the first by id wins and the others are cleared; if none claims it, opening the workspace picks one by id and reports the choice. See [Git Workflows](../guides/git-workflows.md#repository-layout).
+
+A project run starts from the workspace default until you pick another environment for that run. This is not the toolbar's remembered selection: the toolbar remembers the last environment you chose on this machine and preselects it for new workflows, whether or not it is the **Default**.
+
+The default cannot be deleted. Its **Delete** button is disabled, and the tooltip reads **\<name\> is the default environment and cannot be deleted**.
+
+### Duplicate an Environment
+
+**Duplicate \<name\>** opens **Duplicate environment "\<name\>"**.
+
+- **Name of the copy** starts as `<name> (copy)`.
+- **Destination workspace** starts on the workspace the environment is already in.
+- The notice **What the copy gets** states the rules: variables and description are copied; secrets are not, so re-enter them on the copy before running against it; the copy is never the workspace default. The copy also keeps the Swagger doc URL, and the base environment when it stays in the same workspace. Copying into another workspace leaves the base environment behind, because a base must live in the same workspace.
+
+Click **Duplicate**. The copy appears in its card with the variables, and the page reports it as `Duplicated as "<name>"`.
+
+### Move an Environment
+
+**Move \<name\> to another workspace** opens **Move environment "\<name\>" to another workspace**. Pick the destination and click **Move**.
+
+The dialog lists what the move changes, under **This move cannot be undone by moving it back**:
+
+- Workflows in the old workspace that selected it have their environment selection cleared.
+- Environments in the old workspace that extend it lose that base.
+- It leaves its own base environment behind and stops being the workspace default.
+
+Environment-scoped secrets are not in that list because they travel with the environment, re-homed onto the destination workspace.
+
+### Delete an Environment
+
+**Delete \<name\>** opens a confirmation titled **Delete \<name\>?** with the message "Workflows that select it fall back to no environment. This cannot be undone." Click **Delete** to confirm.
+
+Deletion is immediate. The environment's own secrets are deleted with it; workspace secrets are untouched. Workflows that had it selected lose that selection.
+
+## Environment Variables
+
+Variables are plain key/value strings or numbers. They are stored in the environment document and resolved at run time in the order described in [Placeholders Reference](../reference/placeholders.md#environment-variables).
+
+Common patterns:
+
+- **Base URLs** for the host under test, such as `BASE_URL` and `AUTH_URL`.
+- **Versioning constants** such as `API_VERSION=v2` referenced as `{{env.API_VERSION}}`.
+- **Timeouts and limits** for non-secret knobs you want to vary per stage.
+- **Feature flags** you want to toggle between environments without editing the canvas.
 
 Example variables for a typical staging environment:
 
@@ -43,65 +136,55 @@ Use the values in any request field, header, or body:
 {{env.BASE_URL}}/orders/{{variables.orderId}}
 ```
 
-## Environment Variables
-
-Variables are plain key/value strings or numbers. They are stored in the environment document and resolved at run time in the order described in [Placeholders Reference](../reference/placeholders.md#environment-variables).
-
-Common patterns:
-
-- **Base URLs** for the host under test, such as `BASE_URL` and `AUTH_URL`.
-- **Versioning constants** such as `API_VERSION=v2` referenced as `{{env.API_VERSION}}`.
-- **Timeouts and limits** for non-secret knobs you want to vary per stage.
-- **Feature flags** you want to toggle between environments without editing the canvas.
-
 Variables are not encrypted. They are suitable for non-sensitive configuration. Anything that should stay secret belongs in a secret, not a variable.
 
-### Import and export variables
+## Import and Export Variables
 
-When editing an environment, **Import variables…** reads a file and shows what
-it would change before anything is written. It accepts:
+### Import variables
 
-- **A .env file**: `KEY=value` lines, with an optional `export` prefix (`export KEY=value`),
-  `#` comments (on their own line, or after an unquoted value), and single,
-  double or backtick quotes. Quoted values may span several lines; inside
-  double quotes `\n`, `\r`, `\t`, `\"` and `\\` are escapes. When a key
-  appears twice, the last value wins. The CLI's `--env-file` and
-  `--secrets-file` read dotenv files with the same rules.
-- **A flat JSON object**, such as `{ "BASE_URL": "https://api.test", "PORT": 8080 }`.
-  Numbers and booleans become text and `null` becomes an empty value. A nested
-  object or array is refused with the key that holds it, because a variable is
-  one text value: flatten the file first.
-- **A Postman environment export** (`*.postman_environment.json`). Disabled
-  entries are skipped.
+**Import variables…** appears in an existing environment's editor. It opens a dialog titled **Import variables: \<name\>** with a file field labelled **.env, JSON object or Postman environment**. Nothing is written until you pick a file and click **Import \<n\>**.
 
-Names are imported as a placeholder can reference them: every character other
-than a letter, digit or underscore becomes `_`, and a name starting with a
-digit gets a leading `_` (`api-key` → `api_key`, `1st` → `_1st`). The preview
-shows the final name. This is the same renaming the Postman collection import
-applies, so a collection and its environment agree. When two keys end up with
-the same name, the last one wins.
+The file can be:
 
-Each row is marked **New**, **Changed**, **Unchanged** or, for a secret this
-environment already stores, **Replaces secret**. Existing values are kept
-unless you turn on **Overwrite existing values**.
+- **A .env file**: `KEY=value` lines, with an optional `export` prefix (`export KEY=value`), `#` comments (on their own line, or after an unquoted value), and single, double or backtick quotes. Quoted values may span several lines; inside double quotes `\n`, `\r`, `\t`, `\"` and `\\` are escapes. When a key appears twice, the last value wins. The CLI's `--env-file` and `--secrets-file` read dotenv files with the same rules.
+- **A flat JSON object**, such as `{ "BASE_URL": "https://api.test", "PORT": 8080 }`. Numbers and booleans become text and `null` becomes an empty value. A nested object or array is refused with the key that holds it, because a variable is one text value: flatten the file first.
+- **A Postman environment export** (`*.postman_environment.json`). Disabled entries are skipped.
 
-Each key can be imported as a plain variable or as a secret. Keys that look
-like credentials (`API_KEY`, `DB_PASSWORD`, `CLIENT_SECRET`, `*_TOKEN`, and so
-on), values that look like bearer tokens, JWTs or live API keys, and Postman
-entries of type `secret` start as secrets. A secret's value is not shown in the
-preview. On import it is sealed into this environment's secret store
-(`{{secrets.KEY}}`), never written as a plain variable, and never shown again.
-Secrets are stored at once; imported plain variables are added to the form, so
-click **Save changes** to keep them.
+Names are imported as a placeholder can reference them: every character other than a letter, digit or underscore becomes `_`, and a name starting with a digit gets a leading `_` (`api-key` → `api_key`, `1st` → `_1st`). The preview shows the final name. This is the same renaming the Postman collection import applies, so a collection and its environment agree. When two keys end up with the same name, the last one wins.
 
-**Export .env** downloads the environment's plain variables as a `.env` file
-that imports back unchanged. Secrets are never exported. A key that is not a
-valid `.env` name (letters, digits, `_`, `.` and `-`, not starting with a digit)
-is left out with a comment saying so.
+Each row is marked **New**, **Changed**, **Unchanged** or, for a name this environment already stores as a secret, **Replaces secret**. A **Changed** or **Replaces secret** row is written only when **Overwrite existing values (otherwise they are kept)** is on; otherwise it is kept and the dialog counts it at the bottom. **Unchanged** rows are skipped either way.
+
+Each row has a **Secret** toggle. Keys that look like credentials (`API_KEY`, `DB_PASSWORD`, `CLIENT_SECRET`, `*_TOKEN`, and so on), values that look like bearer tokens, JWTs or live API keys, and Postman entries of type `secret` start with it on. A secret's value is masked in the preview. On import it is sealed into this environment's secret store (`{{secrets.KEY}}`), never written as a plain variable, and never shown again. Secrets are stored at once; imported plain variables are added to the form, so click **Save changes** to keep them.
+
+The confirm button reads **Import \<n\>**, where *n* is the number of values the import will write.
+
+A worked example. **Staging** already holds `BASE_URL=https://api.staging.example.com`. The file `staging.env` holds three lines:
+
+```text
+BASE_URL=https://api.staging.example.com
+TIMEOUT_SECONDS=30
+API_KEY=sk_live_51H8xQ2w
+```
+
+Pick the file. The dialog lists three rows:
+
+- `BASE_URL`, marked **Unchanged**.
+- `TIMEOUT_SECONDS`, marked **New**.
+- `API_KEY`, marked **New**, with **Secret** already on because the name and the value look like a credential. Its value shows as `•••••••• (stored as a secret)`.
+
+Click **Import 2**. `TIMEOUT_SECONDS` is added to the form and `API_KEY` is sealed into Staging's secret store; the toast reports one variable and one secret and reminds you to save the environment. Click **Save changes** to keep `TIMEOUT_SECONDS`. The secret is already stored and is used as `{{secrets.API_KEY}}`.
+
+Import the same file again: `BASE_URL` and `TIMEOUT_SECONDS` are **Unchanged**, and `API_KEY` is **Replaces secret**. With **Overwrite existing values (otherwise they are kept)** off, the stored value is kept; turn it on to replace it.
+
+### Export .env
+
+**Export .env** downloads the environment's plain variables as a `.env` file named after the environment (or `environment.env` when the form has no name). The button is disabled when the environment has no plain variables.
+
+The file imports back unchanged. Secrets are never exported. A key that is not a valid `.env` name (letters, digits, `_`, `.` and `-`, not starting with a digit) is left out with a comment saying so.
 
 ## Environment Inheritance
 
-Ten environments that share 90% of their variables do not need ten copies of those variables. An environment can extend a **base environment** in the same workspace and define only what differs.
+Ten environments that share 90% of their variables do not need ten copies of those variables. An environment can extend a **Base environment** in the same workspace and define only what differs.
 
 At run time the effective variable set is the whole chain merged from the root down, with each descendant overriding the names it redefines:
 
@@ -116,18 +199,33 @@ Running against staging-eu resolves:
   TIMEOUT=30                     (from base)
 ```
 
-Set it from the environment editor's **Base environment** picker. The editor then shows the inherited variables above your own, muted and read-only, each labelled with the environment it came from, and marks any that your environment overrides — so the effective set is visible without running anything.
+Set it from the environment editor's **Base environment** picker. The editor then shows the chain's variables under **Inherited variables**, above your own, each group labelled `from <name>` and read-only. A name you also define locally is marked `overridden below`, so the effective set is visible without running anything.
 
 Two things to know:
 
 - **Plain variables only.** Secrets are not inherited. `{{secrets.NAME}}` still resolves through the fixed `environment > workspace` chain described in [The Scope Chain](#the-scope-chain), which inheritance does not touch. An environment that extends another does not gain access to its base's secrets.
 - **Loops are refused.** An environment cannot extend itself, cannot extend an environment outside its workspace, and cannot extend one whose own chain leads back to it. The picker hides those choices and the write is rejected with a validation error if something tries anyway. Chains are followed at most 8 levels deep.
 
-## Secrets
+## The Secrets Page
 
-A secret is a sensitive value you do not want stored in plain workflow configuration, like an API key, a client secret, or a signing token. Secrets are write-only at every layer. The plain value is submitted through a Libsodium sealed box against the install's public key; the sealed ciphertext is stored verbatim in the local store and opened at run time with the key derived from the per-install keyfile. It is never returned through any read path.
+Open **Settings → Secrets**. Like the Environments page, it shows one collapsible card per workspace, with the active workspace expanded and editable and every other card marked **Copy or move only**.
 
-### Secret Scopes
+Only workspace-scoped secrets are listed. A secret stored under an environment lives with that environment and is managed in its editor. See [Secret Scopes](#secret-scopes).
+
+Each row shows the secret's name and the date it was last updated. Select a row to show its details on the right.
+
+### Adding a Secret
+
+1. Click **Add secret** in the page header.
+2. In the dialog **Add workspace secret**, enter a **Secret name** such as `HTTPBIN_AUTH`. The hint is "Letters, digits, underscores — must start with a letter or underscore"; anything else is refused.
+3. Enter the **Secret value** in the password field. It is encrypted before the write leaves the renderer.
+4. Click **Add secret**.
+
+There is no scope picker: the dialog stores into the workspace you are in. To store a secret under an environment, add it from that environment's editor.
+
+The row appears with its update date, and selecting it opens the details card.
+
+## Secret Scopes
 
 Secrets live at one of two scopes:
 
@@ -136,9 +234,25 @@ Secrets live at one of two scopes:
 | `workspace` | Any workflow in the workspace on this machine |
 | `environment` | Workflows that select the environment |
 
-The scope of a secret is fixed at creation time. The same secret cannot move between scopes; delete and recreate if you need a different scope.
+A stored secret cannot be re-scoped in place. From the Secrets page, a workspace secret can be duplicated under a new name in the same or another workspace, or moved to another workspace. An environment's own secrets are added and managed with that environment:
 
-### The Scope Chain
+1. Open the environment's editor and find the **Secrets** section.
+2. Click **Manage**. The panel **Secrets: \<name\>** lists each stored name with **Set value** and a remove button.
+3. To add a name, close the panel and use **Import variables…** with **Secret** on for its row. The panel sets and removes values for names that exist; it does not create names.
+
+An environment's secrets resolve only for runs that select it, and they are deleted with the environment.
+
+### Duplicate and Move a Secret
+
+Each row's icon buttons read **Duplicate to another scope**, **Move to another workspace**, and **Delete \<name\>**.
+
+- **Duplicate to another scope** opens **Duplicate secret "\<name\>"**. **Name of the copy** starts as `<name>_COPY`, and **Destination workspace** starts on the workspace the secret is already in. The notice **The value is copied** says the copy holds the same credential, that a name already taken in the destination is refused rather than overwritten, and, for another workspace, that deleting one copy does not revoke the other.
+- **Move to another workspace** opens **Move secret "\<name\>" to another workspace** and warns that the encrypted value stops resolving in the workspace it leaves, so requests there that reference `{{secrets.\<name\>}}` go out with the placeholder unresolved.
+- **Delete \<name\>** opens **Delete secret** with 'Are you sure you want to delete "\<name\>"? This action cannot be undone.'
+
+Both duplicate and move place the secret in the destination workspace's workspace scope.
+
+## The Scope Chain
 
 `{{secrets.NAME}}` resolves through a fixed chain, with the first scope that declares the key winning:
 
@@ -147,15 +261,23 @@ The scope of a secret is fixed at creation time. The same secret cannot move bet
 
 The chain is fixed and lives entirely on your machine. There are no other scopes. The chain is read-only: once a secret is written it can be deleted or overwritten through the write flow, but never read back.
 
-### Metadata-Only Display
+## Metadata-Only Display
 
-The **Secrets** page shows metadata only: the list and detail views display the secret name, scope, key id (the install keypair's scope label), and created and updated timestamps. The plaintext value, the ciphertext, and the private key never appear in the UI.
+The **Secrets** page and the environment's **Secrets: \<name\>** panel show metadata only. The page lists each name with its update date; the panel lists each name with "Value is encrypted". Selecting a workspace secret opens a details card with:
+
+- **Workspace**: the workspace that owns the secret.
+- **Key name**: the name `{{secrets.NAME}}` uses.
+- **Status**: `Set · encrypted and write-only`.
+- **Created** and **Updated**: local date and time.
+- **Key ID**: the label of the scope the value is filed under, which is `sealed-box:` followed by the scope type and its id.
+
+The plaintext value and the ciphertext never appear in the UI.
 
 A read API that returns the plaintext is not part of the surface. Treat any tool that claims to return a plaintext value as a security bug.
 
-### Libsodium Write-Only Ingress
+## Libsodium Write-Only Ingress
 
-The renderer encrypts the new value against the install's public key with a Libsodium sealed box before the write request leaves. The main process never accepts a plaintext secret value on a write path, and the UI does not offer a paste field. The write flow is the only path to add a secret.
+The renderer encrypts a new value against the install's public key with a Libsodium sealed box before the write request leaves. **Secret value** is a password field: what you type or paste is encrypted in the renderer, and the main process never accepts a plaintext secret value on a write path. The write flow is the only path to add a secret.
 
 ```text
 1. UI fetches the install's public key.
@@ -164,36 +286,48 @@ The renderer encrypts the new value against the install's public key with a Libs
 4. Main process stores the sealed ciphertext verbatim. No plaintext reaches it.
 ```
 
-After the write, the UI clears the in-memory value state, the modal closes, and the metadata list updates. At run time, the main process opens the sealed box with the key derived from the per-install keyfile and substitutes the plaintext into the request field, header, or body. The masking layer scrubs the plaintext before the result is written to the database, so the run history holds the request shape with the secret replaced by a `<SECRET>` placeholder. That covers every place the value can surface: the request URL, the response headers and body (an API that echoes your `Authorization` header back), extracted variables, and error and assertion messages, plus the value's URL-encoded and JSON-escaped forms and a `Basic` credential built from it. A secret shorter than four characters is not masked, because masking it would rewrite unrelated text throughout the run history.
+After the write, the UI clears the in-memory value state, the dialog closes, and the metadata list updates. At run time, the main process opens the sealed box with the key derived from the per-install keyfile and substitutes the plaintext into the request field, header, or body. The masking layer scrubs the plaintext before the result is written to the database, so the run history holds the request shape with the secret replaced by a `<SECRET>` placeholder. That covers every place the value can surface: the request URL, the response headers and body (an API that echoes your `Authorization` header back), extracted variables, and error and assertion messages, plus the value's URL-encoded and JSON-escaped forms and a `Basic` credential built from it. A secret shorter than four characters is not masked, because masking it would rewrite unrelated text throughout the run history.
 
 ## Selecting an Environment for a Run
 
-The canvas toolbar carries an environment selector. The selector lists every environment in the local database. Pick one before clicking **Run**. The selected environment is the one whose variables and secret overrides apply to the run.
+The canvas toolbar carries an environment selector. Its first option is **No environment**; below it are all the environments in the current workspace. Pick one before clicking **Run**. The selected environment is the one whose variables and secret overrides apply to the run.
 
-## Deleting Environments
+When the selector reads **No environment**, the workflow resolves no `{{env.*}}` and no environment-scoped secret. The environment you pick is remembered on this machine and preselected for new workflows.
 
-Deleting an environment is immediate: the environment row is removed and the name leaves the selector. Deleting the environment marked as your default on this machine is refused — pick a different default first.
+## Before a run: missing variables and secrets
 
-To delete an environment:
+A run resolves `{{env.*}}` from its environment and `{{secrets.*}}` through the scope chain before the first request goes out. In the app and over MCP, when either has no usable value, APIWeave refuses the run and sends nothing. The refusal appears in the **Missing environment variables and secrets** dialog: for the canvas's **Run** button, for a project's **Run** (listing what each of its workflows lacks), and for a run an agent asked for over MCP. An agent cannot add a secret or read its value, so the dialog is how you see what its run could not use.
 
-1. Open the **Environments** page.
-2. Find the environment you want to remove.
-3. Click **Delete**.
+What counts as missing:
 
-Workflows that still have the deleted environment selected fall back to this machine's default environment on their next run. The environment's own secrets are deleted with it; workspace secrets are untouched.
+- **`{{env.NAME}}`**: no environment in the run's chain, including the ones it extends, defines `NAME`, or the value it defines is `null`. An empty string is a value and is sent as written.
+- **`{{secrets.NAME}}`**: no scope in the chain holds `NAME`, or the value in the scope that wins is blank.
 
-## Swagger doc URL
+The check covers every `{{env.*}}` and `{{secrets.*}}` in the workflow and in every workflow its Call workflow nodes reach, because a sub-run uses the caller's environment and secrets. `{{variables.*}}`, `{{prev.*}}` and `{{data.*}}` are not checked: they resolve while the run proceeds.
 
-Each environment can pin an OpenAPI or Swagger document URL. The URL is a convenience for the **Import** flow on the canvas: when this environment is active, **Refresh** in the canvas toolbar re-fetches the document and updates the available endpoint templates.
+A worked example. A workflow sends `GET {{env.BASE_URL}}/orders` with the header `Authorization: Bearer {{secrets.API_TOKEN}}`. `BASE_URL` is set in **Staging**, and `API_TOKEN` is not stored in any scope. Clicking **Run** opens the dialog; the **Secrets** card lists `{{secrets.API_TOKEN}}`, marked **Not set**, and names the step that reads it. Click **Add secret**, enter the value in the form titled **Save API_TOKEN in the workspace**, and submit. The dialog checks again, closes when nothing is left, and shows the message "Every value is set — run it again." Run the workflow.
 
-Set the URL during environment creation or edit it later. The URL must be reachable from the APIWeave main process, and the OpenAPI or Swagger import guide covers which document formats are accepted (see [Swagger and OpenAPI Import](swagger-import.md) for the full importer behavior and reachability rules).
+Each card has its own action:
+
+- **Environment variables**: the card's button reads **Open environments** when the run has no environment, and **Edit “\<name\>”** when it has one. It opens the Environments page, or that environment's editor, where you add the variable.
+- **Secrets**: each row has **Add secret** for a key with no value, or **Set value** for one whose value is blank. The form saves it in the workspace, or in the environment that already holds the blank value.
+
+The CLI makes its own check before it sends anything: `apiweave run` exits `2` and names each missing secret. See [Secrets](../guides/ci.md#secrets).
+
+## Swagger Doc URL
+
+Each environment can pin an OpenAPI or Swagger document URL. The URL is a convenience for the **Import** flow on the canvas: when this environment is active, **Refresh from OpenAPI spec** in the canvas toolbar re-fetches the document and updates the available endpoint templates.
+
+Set the URL during environment creation or edit it later. The URL must be reachable from the APIWeave main process, and the OpenAPI or Swagger import guide covers which document formats are accepted (see [Import OpenAPI, HAR, cURL and WSDL](import.md) for the full importer behavior and reachability rules).
 
 ## Troubleshooting
 
-- **If `{{env.BASE_URL}}` comes back as plain text in the response**, the selected environment does not define that key. Open the **Environments** page, add the variable, and run again.
-- **If `{{secrets.NAME}}` is not substituted and appears as literal text**, no scope in the chain declares that key. Open **Secrets** for the selected environment and the workspace store (in that order), and add the key through the Libsodium write flow.
-- **If an inherited variable does not reach the run**, check the chain in the environment editor: only variables shown in the muted **Inherited variables** rows are in the effective set, and a name you also define locally is overridden by your own value.
+- **If a run stops with the Missing environment variables and secrets dialog and lists an environment variable**, the selected environment does not define that key, or defines it as `null`. Use **Open environments** or **Edit “\<name\>”** in the dialog, add the variable, and run again.
+- **If a run stops with the Missing environment variables and secrets dialog and lists a secret**, no scope in the chain declares that key, or the value that wins is blank. Click **Add secret** or **Set value** on its row, or add it on the **Secrets** page as a workspace secret, or in the environment's editor with **Import variables…** and **Secret** on.
+- **If an inherited variable does not reach the run**, check the chain in the environment editor: only rows under **Inherited variables** are in the inherited set, and a name you also define locally overrides the inherited value.
 - **If a base environment is missing from the picker**, it is either this environment itself or an environment whose own chain leads back here. Both would form a cycle and are excluded on purpose.
+- **If Delete is disabled on an environment**, it is the workspace default. Change `isDefault` in the workspace repository so another environment carries it, then open the workspace again.
+- **If a secret you stored is not on the Secrets page**, it is environment-scoped. Open the environment's editor and click **Manage** in its **Secrets** section.
 - **If APIWeave says your stored secrets cannot be decrypted at startup**, `keyfile.json` is missing or the operating system keychain that seals it will not open it. Restore `keyfile.json` from the same backup as the database, or unlock the keychain. Secrets do not move to another machine: there, choose to delete them and re-enter them through the write flow.
 
 ## Related
@@ -201,5 +335,6 @@ Set the URL during environment creation or edit it later. The URL must be reacha
 - [Concepts](../getting-started/concepts.md)
 - [Variables and Extractors](variables-and-extractors.md)
 - [Placeholders Reference](../reference/placeholders.md)
-- [Swagger and OpenAPI Import](swagger-import.md)
+- [Import OpenAPI, HAR, cURL and WSDL](import.md)
+- [Git Workflows](../guides/git-workflows.md)
 - [Projects](projects.md)

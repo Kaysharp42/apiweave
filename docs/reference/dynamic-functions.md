@@ -14,6 +14,8 @@ APIWeave exposes 13 dynamic functions for use in placeholders. The resolver itse
 
 Every function returns a string. Arguments are separated by commas, and surrounding quotes are optional: `{{date("%Y/%m/%d")}}` and `{{date(%Y/%m/%d)}}` are the same call. Because commas separate arguments, an argument cannot itself contain a comma. A missing, non-numeric or less-than-one number argument falls back to the default shown in the signature.
 
+In the app, open the canvas's right panel and choose **Functions** for the same list grouped by category, each with its syntax, an example and the result it produces; choosing one copies `{{function(...)}}` to the clipboard. The panel's search box filters by name, syntax or description. See [The right panel](../features/app-tour.md#the-right-panel).
+
 ## Table of Contents
 
 - [String Generators](#string-generators)

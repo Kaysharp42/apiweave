@@ -53,11 +53,13 @@ Open **Settings → Agents** to see the roster. Each row carries a status badge:
 | **Broken** | The command was found but `--version` failed. The error is shown in full under the agent's name. |
 | **Unsupported** | The agent does not run on this operating system. |
 
+Above the roster, the **Give your agent a map of your code** card offers a prompt to install graphify, a tool an agent queries instead of grepping your repository. It can be dismissed. The same material is in [Giving the agent a map of your code](mcp-integration.md#giving-the-agent-a-map-of-your-code).
+
 The actions on the page:
 
 - **Refresh** probes every agent again, after you install or fix one.
 - The star (**Make default**) picks the agent the launch button starts. Only a ready agent can be the default.
-- The pencil (**Edit**) changes an agent's command, arguments, opening-prompt mode, MCP config arguments and environment. Editing a built-in agent stores an override, for example to point `claude` at a wrapper script; **Reset to default** discards it.
+- The pencil (**Edit**) changes an agent's command, arguments, opening prompt and its **Prompt flag**, MCP config arguments and environment. Editing a built-in agent stores an override, for example to point `claude` at a wrapper script; **Reset to default** discards it.
 - **Add custom agent** defines a CLI that is not in the roster:
 
 ```text
@@ -66,21 +68,24 @@ Display name           My Agent
 Command                my-agent          (the binary looked for on PATH)
 Arguments              --verbose         (space separated, no shell involved)
 Opening prompt         As positional argument
+Prompt flag            --message         (required when the prompt is a flag value)
 MCP config arguments   --mcp-config {path}
 Environment            FOO=bar           (one KEY=VALUE per line)
 ```
 
-A custom agent starts without a session briefing or Resume, because those flags differ for every CLI.
+**Opening prompt** offers **Not supported**, **As positional argument**, **As flag value** and **Typed into the terminal**. **Prompt flag** is enabled only for **As flag value**, and the form refuses to submit without one. Select **Add agent** to save the new agent; **Save agent** saves an edit. A custom agent starts without a session briefing or Resume, because those flags differ for every CLI.
+
+On a custom agent's row, **Remove** deletes the roster entry after a confirmation; sessions already launched keep their records. On an edited built-in, the same control reads **Reset to default**.
 
 On Linux and macOS, an app started from the desktop or the Finder does not inherit your shell's `PATH`. At startup APIWeave asks your login shell for it, so an agent installed under `~/.local/bin`, nvm, Homebrew or similar is found. See [Environment Variables](../reference/environment-variables.md#read-from-the-host).
 
 ## Launch an Agent
 
-An agent starts in a folder on disk: usually your API's source code, so it can read what the API under test does.
+An agent starts in a folder on disk: usually your API's source code, so it can read what the API under test does. The canvas toolbar's agent button is a split control: the main half launches, the arrow opens **Agent options**.
 
-1. Open a workflow. The canvas toolbar shows **Set folder** until the workflow or its project has a folder. Click it and pick the folder.
-2. The button now shows the default agent's name. Click it to start that agent in the dock beside the canvas.
-3. For more choices, open the arrow beside it (**Agent options**):
+1. Open a workflow. The toolbar button reads **Set folder** until the workflow or its project has a folder; clicking it opens the folder picker, and there is no launch menu at this point.
+2. Once a folder is set, the button shows the default agent's name (the first ready agent when none is the default), and clicking it starts that agent in the dock beside the canvas. With no ready agent it reads **No agent** and is disabled.
+3. Open the arrow (**Agent options**) for the rest:
 
 ```text
 Folder — inherited from project
@@ -94,8 +99,12 @@ C:\src\shop-api
   Clear folder
 ```
 
-- **Task for the agent** is an optional opening prompt. Press Enter to start the default agent with it, or pick an agent from the list.
-- A workflow uses its project's folder unless it has its own (**Folder — inherited from project**). **Clear folder** removes the folder set at this level.
+- The header names the folder and its source: **Folder**, or **Folder — inherited from project** when a workflow uses its project's folder.
+- **Task for the agent (optional)** is an opening prompt. Press Enter to start the default agent with it, or pick an agent from the list.
+- The list holds one row per ready agent; with none ready, the menu explains where to look instead.
+- **Open in my terminal** starts the default agent in your terminal emulator rather than the dock. It is offered on the canvas toolbar, which is the view with a dock.
+- **Change folder…** reopens the folder picker.
+- **Clear folder** appears when the folder was set at this level, and removes it. A workflow then falls back to its project's folder.
 
 You can also launch from a project: its agent button in **Projects**, or the agent icon on a project row in the sidebar. Those launches open in your own terminal, because the dock belongs to the workflow view.
 
