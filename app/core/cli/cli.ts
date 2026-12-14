@@ -35,7 +35,7 @@ import { RunScheduler } from "../runner/scheduler"
 import { ProjectRunner, planProjectRun } from "../runner/project_runner"
 import { buildConsoleReport, buildReport, type ReportInput, type SingleReportInput } from "../runner/reporters"
 import { writeEvidence, type WrittenEvidence } from "./evidence"
-import { browserProxy } from "../runner/browser/proxy"
+import { browserNetwork } from "../runner/browser/network"
 import type { BrowserLaunchSettings } from "../runner/browser/session"
 import { MAX_ITERATION_DATA_BYTES, parseIterationData, type IterationRow } from "@shared/iteration-data/iterationData"
 import { formatThreshold, parseThreshold, type Threshold } from "../runner/thresholds"
@@ -874,15 +874,16 @@ function writeReports(masked: ReportInput, options: CliOptions, io: CliIo, evide
 
 /**
  * How browser steps start their browser: `--browser`, `--headed`, and the
- * network flags that apply to a page — the proxy, and `--insecure`. Trusted
- * CAs and client certificates do not reach the browser.
+ * network flags that apply to a page — the proxy and the client certificates
+ * (`--proxy`, `--client-cert`), and `--insecure`. Trusted CAs do not reach the
+ * browser: Playwright offers no way to trust one besides accepting every
+ * certificate, which is what `--insecure` does.
  */
 function cliBrowserLaunch(options: CliOptions, network: NetworkConfig): BrowserLaunchSettings {
-  const proxy = browserProxy(network)
   return {
     headless: !options.headed,
     ...(options.browser === undefined ? {} : { channel: options.browser }),
-    ...(proxy === undefined ? {} : { proxy }),
+    ...browserNetwork(network),
     ...(options.insecure ? { ignoreHttpsErrors: true } : {}),
   }
 }
