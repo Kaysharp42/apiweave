@@ -56,12 +56,20 @@ describe("Phase 4 shell labels in the tutorials", () => {
     "Add to Nodes",
     "Create Project",
     "Saved Presets",
+    "Base Environment",
+    "Random Jitter",
+    "AI Prompt",
+    "Resolved secrets",
     "HTTP Requests",
     "Control Flow",
     "Add Assertion",
     "Quick Add",
   ])("no lesson says %s", (label) => {
     expect(allCopy).not.toContain(label);
+  });
+
+  it("does not say a run is written to History", () => {
+    expect(allCopy).not.toContain("written to History");
   });
 });
 

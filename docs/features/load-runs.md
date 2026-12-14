@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- A workflow that runs on its own. See [Workflows and Nodes](workflows-and-nodes.md).
+- A workflow that runs on its own. See [The Canvas](canvas.md).
 - Optional: a CSV or JSON data file. See [Data-Driven Runs](data-driven-runs.md).
 
 ## How it works
@@ -19,13 +19,13 @@ A load run is a set of **iterations**, as in a data-driven run: each is an ordin
 | Ramp-up | Optional. Grow from 1 to the concurrency over this long, instead of starting a full batch at once. |
 | Thresholds | Optional gates, described below. |
 
-Every iteration is still a run with its own History entry; History retention counts the whole load run as one. Cancelling the running iteration stops the load run.
+Every iteration is still a run with its own entry in the [**Runs** tab](runs.md#the-run-list); run history retention counts the whole load run as one. Cancelling the running iteration stops the load run from starting more iterations; the iterations already in flight finish.
 
 ## What it records
 
 Per step (node) that ran: the count, how many iterations failed it, the error rate, latency min, mean, p50, p90, p95, p99 and max in milliseconds (nearest-rank percentiles) and the throughput in executions per second over the load run's wall time.
 
-A load run **does not keep every iteration's results**. Each finished iteration's per-step results and stored response bodies are folded into the aggregates and then deleted. What stays is the aggregates and the **first failure of each step**, masked like any run. That keeps a run of thousands of iterations small, and means the individual iterations in History show only their status and timing.
+A load run **does not keep every iteration's results**. Each finished iteration's per-step results and stored response bodies are folded into the aggregates and then deleted. What stays is the aggregates and the **first failure of each step**, masked like any run. That keeps a run of thousands of iterations small, and means the individual iterations in the **Runs** tab show only their status and timing.
 
 ## Thresholds
 
@@ -74,4 +74,5 @@ Load mode needs `--iteration-count`, `--iteration-data` or `--duration`, and run
 ## Related
 
 - [Data-Driven Runs](data-driven-runs.md): iterations one after another.
+- [Runs and Run History](runs.md): the **Runs** tab, reruns and run reports.
 - [Run APIWeave Tests in CI](../guides/ci.md): `apiweave run` and its reports.

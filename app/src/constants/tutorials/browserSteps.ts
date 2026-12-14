@@ -93,7 +93,7 @@ export const browserStepsChapter: TutorialChapter = {
           instruction:
             "Text typed into a password field that matches no secret becomes {{secrets.UNSET_PASSWORD_1}} and the step shows needs secret. Open the step and click Save as secret under Text to type, or type {{ there to pick an existing secret.",
           detail:
-            "The typed value is discarded and never reaches the canvas. Until the secret is set, a run that reads {{secrets.UNSET_PASSWORD_1}} is refused before it sends, and names the secret.",
+            "The typed value is discarded and never reaches the canvas. Until the secret is set, a run that would read it is refused before it starts, and the Missing environment variables and secrets dialog lists it.",
         },
         {
           title: "Stop the recording",
@@ -236,7 +236,7 @@ export const browserStepsChapter: TutorialChapter = {
         {
           title: "A step fails with {{…}} is not set",
           instruction:
-            "The placeholder could not be resolved. Check the spelling and the namespace, and that the selected environment defines it.",
+            "A workflow variable or node reference could not be resolved. Check the spelling and the namespace, and that the value was set earlier in the run. An unset env or secret stops the run before its first step instead.",
         },
       ],
       relatedLessonIds: [
