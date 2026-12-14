@@ -508,7 +508,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "Choose the right scope",
           instruction:
-            "Use Workspace for a key any workflow in the workspace can use, and Environment for a key only workflows selecting that environment should see.",
+            "Use Workspace for a key any workflow in the workspace can use, and Environment for a key only workflows selecting that environment should see. Add an environment secret by editing the environment, clicking Manage under Secrets, and choosing Add secret.",
           detail:
             "The scope is fixed at creation time; delete and recreate to change it.",
         },

@@ -19,6 +19,8 @@ import type { SecretFormProps } from "../types/SecretFormProps";
 export function SecretForm({
   scopeType,
   scopeId,
+  workspaceId,
+  existingNames,
   onCreated,
   existingSecretId,
   className = "",
@@ -55,6 +57,9 @@ export function SecretForm({
             : "Secret name can only contain letters, digits, and underscores",
         );
         valid = false;
+      } else if (!isUpdate && existingNames?.includes(trimmed)) {
+        setNameError(`A secret named "${trimmed}" already exists here`);
+        valid = false;
       }
     }
 
@@ -64,7 +69,7 @@ export function SecretForm({
     }
 
     return valid;
-  }, [name, value]);
+  }, [name, value, existingNames, isUpdate]);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -83,7 +88,11 @@ export function SecretForm({
 
       let step = "Failed to fetch encryption key";
       try {
-        const publicKeyInfo = await fetchScopedPublicKey(scopeType, scopeId);
+        const publicKeyInfo = await fetchScopedPublicKey(
+          scopeType,
+          scopeId,
+          workspaceId,
+        );
 
         step = "Failed to encrypt secret value";
         const sealed = await encryptSecretValue(value, {
@@ -98,6 +107,7 @@ export function SecretForm({
         await postScopedEncryptedSecret({
           scopeType,
           scopeId,
+          ...(workspaceId ? { workspaceId } : {}),
           name: name.trim(),
           sealed,
           keyId: publicKeyInfo.keyId,
@@ -117,6 +127,7 @@ export function SecretForm({
       validate,
       scopeType,
       scopeId,
+      workspaceId,
       name,
       value,
       onCreated,

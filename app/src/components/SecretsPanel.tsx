@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect } from "react";
-import { Lock, Trash2, KeyRound } from "lucide-react";
+import { Lock, Trash2, KeyRound, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Modal } from "./molecules/Modal";
 import { Button } from "./atoms/Button";
@@ -9,6 +9,7 @@ import { EmptyState } from "./molecules/EmptyState";
 import { ListRow } from "./molecules/ListRow";
 import { Notice } from "./molecules/Notice";
 import { RowList } from "./molecules/RowList";
+import { SecretForm } from "./SecretForm";
 import SecretValueEditor from "./SecretValueEditor";
 import { deleteScopedSecret, listScopedSecrets } from "../hooks/useSecretValues";
 import type { SecretsPanelProps, SecretScopeType } from "../types";
@@ -19,6 +20,7 @@ export default function SecretsPanel({
   onClose,
 }: SecretsPanelProps) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [unsetting, setUnsetting] = useState<string | null>(null);
   const [secretKeys, setSecretKeys] = useState<string[]>([]);
 
@@ -60,7 +62,24 @@ export default function SecretsPanel({
     [scopeType, scopeId, workspaceId],
   );
 
+  const handleCreated = useCallback(() => {
+    setAdding(false);
+    toast.success("Secret added");
+    refreshKeys();
+  }, [refreshKeys]);
+
   const hasKeys = secretKeys.length > 0;
+
+  const addSecretButton = (
+    <Button
+      variant="primary"
+      size="sm"
+      icon={<Plus className="h-4 w-4" aria-hidden="true" />}
+      onClick={() => setAdding(true)}
+    >
+      Add secret
+    </Button>
+  );
 
   return (
     <>
@@ -91,10 +110,16 @@ export default function SecretsPanel({
                 />
               }
               title="No secrets in this environment"
-              description="Import variables from a .env, JSON or Postman file to add some."
+              description="Add a secret here, or import variables from a .env, JSON or Postman file."
+              action={addSecretButton}
             />
           ) : (
-            <Card flush headingLevel={3}>
+            <Card
+              flush
+              headingLevel={3}
+              title="Secrets"
+              headerActions={addSecretButton}
+            >
               <RowList ariaLabel="Secrets in this environment">
                 {secretKeys.map((key) => (
                   <ListRow
@@ -141,6 +166,23 @@ export default function SecretsPanel({
               {"}}"}
             </p>
           </Notice>
+        </div>
+      </Modal>
+
+      <Modal
+        isOpen={adding}
+        onClose={() => setAdding(false)}
+        title={`Add secret to ${environment?.name ?? ""}`}
+        size="sm"
+      >
+        <div className="p-5">
+          <SecretForm
+            scopeType={scopeType}
+            scopeId={scopeId}
+            {...(workspaceId ? { workspaceId } : {})}
+            existingNames={secretKeys}
+            onCreated={handleCreated}
+          />
         </div>
       </Modal>
 
