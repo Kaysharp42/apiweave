@@ -25,7 +25,13 @@ export class GrpcDiscoveryService {
     try {
       if (request.source.kind === "reflection") this.http.assertHostAllowed(request.target)
       const schema = await loadGrpcSchema(
-        { target: request.target, tls: request.tls, sslVerify: request.sslVerify, tlsOptionsFor: (url, verify) => this.http.tlsOptionsFor(url, verify) },
+        {
+          target: request.target,
+          tls: request.tls,
+          sslVerify: request.sslVerify,
+          tlsOptionsFor: (url, verify) => this.http.tlsOptionsFor(url, verify),
+          proxyFor: (hostPort) => this.http.proxyFor(hostPort),
+        },
         request.source,
       )
       return describeSchema(schema)

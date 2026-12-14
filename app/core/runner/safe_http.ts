@@ -98,6 +98,11 @@ export class SafeHttp {
     return this.network.tlsOptionsFor(url, rejectUnauthorized)
   }
 
+  /** The proxy a connection to `target` (`host:port`) goes through, or undefined; gRPC asks, having no undici request. */
+  public proxyFor(target: string): string | undefined {
+    return this.network.proxyFor(target)
+  }
+
   /**
    * This client, refusing every request and redirect hop to a host (with
    * port) outside `hosts`. The view inherits from this instance through its

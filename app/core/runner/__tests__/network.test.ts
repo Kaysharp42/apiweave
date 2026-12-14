@@ -49,6 +49,31 @@ describe("hostMatches", () => {
   })
 })
 
+describe("NetworkDispatchers.proxyFor", () => {
+  const proxy = "http://proxy.test:8080"
+
+  it("is undefined without a configured proxy", () => {
+    expect(new NetworkDispatchers().proxyFor("api.example.com:50051")).toBeUndefined()
+    expect(new NetworkDispatchers({ noProxy: "localhost" }).proxyFor("api.example.com:50051")).toBeUndefined()
+  })
+
+  it("gives the configured proxy for a host no bypass entry names", () => {
+    const dispatchers = new NetworkDispatchers({ proxy, noProxy: "localhost,.internal" })
+    expect(dispatchers.proxyFor("api.example.com:50051")).toBe(proxy)
+    expect(dispatchers.proxyFor("localhost:50051")).toBeUndefined()
+    expect(dispatchers.proxyFor("svc.internal:443")).toBeUndefined()
+    expect(dispatchers.proxyFor("a.b.corp:443")).toBe(proxy)
+  })
+
+  it("reads wildcards, subdomains, ports and addresses", () => {
+    expect(new NetworkDispatchers({ proxy, noProxy: "*.corp" }).proxyFor("a.b.corp:443")).toBeUndefined()
+    expect(new NetworkDispatchers({ proxy, noProxy: "api.example.com:8443" }).proxyFor("api.example.com:8443")).toBeUndefined()
+    expect(new NetworkDispatchers({ proxy, noProxy: "api.example.com:8443" }).proxyFor("api.example.com:50051")).toBe(proxy)
+    expect(new NetworkDispatchers({ proxy, noProxy: "127.0.0.1,[::1]" }).proxyFor("[::1]:50051")).toBeUndefined()
+    expect(new NetworkDispatchers({ proxy, noProxy: "*" }).proxyFor("api.example.com:50051")).toBeUndefined()
+  })
+})
+
 describe("custom CA", () => {
   it("fails against a server signed by an unknown CA, and succeeds once that CA is trusted", async () => {
     expect(await get({}, `${tlsServer.url}/`)).toMatch(/^Network error: TLS handshake with 127\.0\.0\.1:\d+ failed/)

@@ -10,7 +10,7 @@ import { Agent, EnvHttpProxyAgent, type Dispatcher } from "undici"
  * paths, and credentials resolved.
  */
 export interface NetworkConfig {
-  /** Proxy for http and https requests, credentials in the URL if any (`http://user:pass@proxy:8080`). */
+  /** Proxy for http, https and gRPC requests, credentials in the URL if any (`http://user:pass@proxy:8080`). */
   readonly proxy?: string
   /** Hosts that bypass the proxy, in NO_PROXY syntax (`localhost,.internal,10.0.0.1`). */
   readonly noProxy?: string
@@ -94,9 +94,20 @@ export class NetworkDispatchers {
   }
 
   /**
+   * The proxy a connection to `target` (`host:port`) goes through, or undefined
+   * to connect directly. gRPC builds its own socket rather than a request, so
+   * its client asks here and gets the same bypass decision HTTP makes.
+   */
+  public proxyFor(target: string): string | undefined {
+    const proxy = this.config.proxy
+    if (proxy === undefined || proxy === "") return undefined
+    return bypassesProxy(this.config.noProxy, `https://${target}`) ? undefined : proxy
+  }
+
+  /**
    * The TLS settings for a connection to `url` that does not go through undici
    * (gRPC): the trusted CAs and the client certificate for its host. The proxy
-   * is not part of it — those connections are not proxied.
+   * is not part of it; gRPC asks for that separately with {@link proxyFor}.
    */
   public tlsOptionsFor(url: string, rejectUnauthorized: boolean): TlsClientOptions {
     const certificate = (this.config.clientCertificates ?? []).find((candidate) => hostMatches(candidate.host, url))
@@ -150,6 +161,21 @@ export function hostMatches(pattern: string, url: string): boolean {
   if (portPattern !== undefined && portPattern !== port) return false
   const host = parsed.hostname.toLowerCase()
   return hostPattern.startsWith("*.") ? host.endsWith(hostPattern.slice(1)) : host === hostPattern
+}
+
+/**
+ * True if the `noProxy` list (`localhost,.internal,10.0.0.1`, `*` for all)
+ * names `url`'s host, read the way an HTTP request reads it: an exact host, a
+ * `*.host` pattern, a host with a port, and `.host`/`host` cover subdomains.
+ */
+function bypassesProxy(noProxy: string | undefined, url: string): boolean {
+  const entries = (noProxy ?? "").split(/[\s,]+/).filter((entry) => entry !== "")
+  if (entries.includes("*")) return true
+  return entries.some((entry) => {
+    // `*.example.com` and `.example.com` both name the domain and its subdomains.
+    const name = entry.replace(/^\*?\./, "")
+    return hostMatches(name, url) || hostMatches(`*.${name}`, url)
+  })
 }
 
 /**

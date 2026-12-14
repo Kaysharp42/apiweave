@@ -12,6 +12,8 @@ export interface GrpcConnection {
   readonly sslVerify: boolean
   /** The network settings' CAs and client certificate for `https://<target>`; see `SafeHttp.tlsOptionsFor`. */
   readonly tlsOptionsFor: (url: string, rejectUnauthorized: boolean) => TlsClientOptions
+  /** The configured proxy for `host:port`, or undefined to connect directly; see `SafeHttp.proxyFor`. */
+  readonly proxyFor: (target: string) => string | undefined
 }
 
 /** Where the service definition comes from. */
@@ -44,9 +46,31 @@ export interface GrpcUnaryResponse {
 const MAX_METADATA_ENTRIES = 100
 
 export function createClient(connection: GrpcConnection): grpc.Client {
-  return new grpc.Client(connection.target, channelCredentials(connection), {
+  const options: grpc.ChannelOptions = {
     // Retries would send a non-idempotent call twice behind the test's back.
     "grpc.enable_retries": 0,
+    // The proxy comes from the network settings (and, in the CLI, from
+    // --proxy / HTTPS_PROXY, which become those settings), never from grpc-js
+    // reading the process environment behind the app's back.
+    "grpc.enable_http_proxy": 0,
+  }
+  const proxy = connection.proxyFor(connection.target)
+  if (proxy === undefined) return new grpc.Client(connection.target, channelCredentials(connection), options)
+  const url = new URL(proxy)
+  if (url.protocol !== "http:") {
+    throw new Error(`gRPC can only go through an http:// proxy, not ${url.protocol}//`)
+  }
+  // grpc-js builds the same CONNECT tunnel here that its own environment
+  // mapping would, per channel: the client connects to the proxy, the tunnel
+  // names the real `target` (which is also the host TLS verifies, so TLS stays
+  // end to end), and the CONNECT carries the URL's credentials.
+  const credentials = url.username === ""
+    ? {}
+    : { "grpc.http_connect_creds": `${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}` }
+  return new grpc.Client(`${url.hostname}:${url.port === "" ? "80" : url.port}`, channelCredentials(connection), {
+    ...options,
+    "grpc.http_connect_target": `dns:${connection.target}`,
+    ...credentials,
   })
 }
 

@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { callUnary, loadGrpcSchema, type GrpcConnection } from "../grpc"
 import { describeSchema, GrpcSchemaError, schemaFromProtoFiles } from "../grpc_schema"
 import { NetworkDispatchers } from "../network"
 import { startGrpcServer, TEST_PROTO_FILES, type TestGrpcServer } from "./grpc_test_server"
-import { fixture, fixturePath } from "./network_test_servers"
+import { fixture, fixturePath, startConnectProxy, type TestProxy } from "./network_test_servers"
 import { loadClientCertificate } from "../network"
 
 let server: TestGrpcServer | undefined
@@ -13,7 +13,13 @@ afterEach(async () => {
 })
 
 const network = new NetworkDispatchers()
-const plain = (target: string): GrpcConnection => ({ target, tls: false, sslVerify: true, tlsOptionsFor: (url, verify) => network.tlsOptionsFor(url, verify) })
+const plain = (target: string): GrpcConnection => ({
+  target,
+  tls: false,
+  sslVerify: true,
+  tlsOptionsFor: (url, verify) => network.tlsOptionsFor(url, verify),
+  proxyFor: (hostPort) => network.proxyFor(hostPort),
+})
 
 describe("gRPC schema from inline .proto files", () => {
   it("lists services and methods with request skeletons, resolving imports between files", () => {
@@ -109,7 +115,13 @@ describe("gRPC over TLS", () => {
   const schema = schemaFromProtoFiles(TEST_PROTO_FILES)
   const secure = (target: string, config: ConstructorParameters<typeof NetworkDispatchers>[0], sslVerify = true): GrpcConnection => {
     const dispatchers = new NetworkDispatchers(config)
-    return { target, tls: true, sslVerify, tlsOptionsFor: (url, verify) => dispatchers.tlsOptionsFor(url, verify) }
+    return {
+      target,
+      tls: true,
+      sslVerify,
+      tlsOptionsFor: (url, verify) => dispatchers.tlsOptionsFor(url, verify),
+      proxyFor: (hostPort) => dispatchers.proxyFor(hostPort),
+    }
   }
   const run = (connection: GrpcConnection) => callUnary({ connection, schema, service: "shop.Orders", method: "GetOrder", message: { order_id: "o1" }, metadata: {}, deadlineMs: 3_000 })
 
@@ -126,5 +138,77 @@ describe("gRPC over TLS", () => {
     expect(await run(secure(server.target, { ca }))).toMatchObject({ codeName: "UNAVAILABLE" })
     const certificate = loadClientCertificate({ host: "127.0.0.1", certFile: fixturePath("client.pem"), keyFile: fixturePath("client.key") })
     expect(await run(secure(server.target, { ca, clientCertificates: [certificate] }))).toMatchObject({ codeName: "OK" })
+  })
+})
+
+describe("gRPC through an HTTP CONNECT proxy", () => {
+  const schema = schemaFromProtoFiles(TEST_PROTO_FILES)
+  let proxy: TestProxy
+  beforeAll(async () => {
+    proxy = await startConnectProxy()
+  })
+  afterAll(async () => {
+    await proxy.close()
+  })
+  beforeEach(() => {
+    proxy.tunnels.length = 0
+    proxy.auth.length = 0
+  })
+
+  const connection = (target: string, config: ConstructorParameters<typeof NetworkDispatchers>[0], tls = false): GrpcConnection => {
+    const dispatchers = new NetworkDispatchers(config)
+    return {
+      target,
+      tls,
+      sslVerify: true,
+      tlsOptionsFor: (url, verify) => dispatchers.tlsOptionsFor(url, verify),
+      proxyFor: (hostPort) => dispatchers.proxyFor(hostPort),
+    }
+  }
+  const call = (connection: GrpcConnection) => callUnary({ connection, schema, service: "shop.Orders", method: "GetOrder", message: { order_id: "o1" }, metadata: {}, deadlineMs: 5_000 })
+
+  it("tunnels a unary call through the configured proxy", async () => {
+    server = await startGrpcServer()
+    expect(await call(connection(server.target, { proxy: proxy.url }))).toMatchObject({ codeName: "OK", body: { order_id: "o1" } })
+    expect(proxy.tunnels).toEqual([server.target])
+  })
+
+  it("tunnels server reflection through the configured proxy", async () => {
+    server = await startGrpcServer({ reflection: true })
+    const discovered = describeSchema(await loadGrpcSchema(connection(server.target, { proxy: proxy.url }), { kind: "reflection" }))
+    expect(discovered.services.map((service) => service.name)).toContain("shop.Orders")
+    expect(proxy.tunnels).toEqual([server.target])
+  })
+
+  it("keeps TLS end to end to the target inside the tunnel", async () => {
+    server = await startGrpcServer({ tls: { requireClientCert: false } })
+    expect(await call(connection(server.target, { proxy: proxy.url, ca: [fixture("ca.pem").toString()] }, true))).toMatchObject({ codeName: "OK" })
+    expect(proxy.tunnels).toEqual([server.target])
+  })
+
+  it("connects directly to a host on the bypass list", async () => {
+    server = await startGrpcServer()
+    expect(await call(connection(server.target, { proxy: proxy.url, noProxy: "127.0.0.1" }))).toMatchObject({ codeName: "OK" })
+    expect(proxy.tunnels).toEqual([])
+  })
+
+  it("authorizes the CONNECT with the proxy URL's credentials", async () => {
+    server = await startGrpcServer()
+    const url = new URL(proxy.url)
+    url.username = "alice"
+    url.password = "p@ss word"
+    expect(await call(connection(server.target, { proxy: url.toString() }))).toMatchObject({ codeName: "OK" })
+    expect(proxy.auth).toEqual([`Basic ${Buffer.from("alice:p@ss word").toString("base64")}`])
+  })
+
+  it("connects directly when no proxy is configured", async () => {
+    server = await startGrpcServer()
+    expect(await call(connection(server.target, {}))).toMatchObject({ codeName: "OK" })
+    expect(proxy.tunnels).toEqual([])
+  })
+
+  it("explains that only an http:// proxy can carry gRPC", async () => {
+    server = await startGrpcServer()
+    await expect(call(connection(server.target, { proxy: "https://proxy.example.com:8443" }))).rejects.toThrow(/only go through an http:\/\/ proxy/)
   })
 })
