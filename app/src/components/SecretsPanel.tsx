@@ -9,7 +9,7 @@ import { EmptyState } from "./molecules/EmptyState";
 import { ListRow } from "./molecules/ListRow";
 import { Notice } from "./molecules/Notice";
 import { RowList } from "./molecules/RowList";
-import { SecretForm } from "./SecretForm";
+import { AddSecretModal } from "./AddSecretModal";
 import SecretValueEditor from "./SecretValueEditor";
 import { deleteScopedSecret, listScopedSecrets } from "../hooks/useSecretValues";
 import type { SecretsPanelProps, SecretScopeType } from "../types";
@@ -25,6 +25,7 @@ export default function SecretsPanel({
   const [secretKeys, setSecretKeys] = useState<string[]>([]);
 
   const environmentId = environment?.environmentId ?? "";
+  const environmentName = environment?.name ?? "";
   const scopeType: SecretScopeType = "environment";
   const scopeId = environmentId;
   const workspaceId = environment?.scopeType === "workspace" ? environment.scopeId : undefined;
@@ -62,12 +63,6 @@ export default function SecretsPanel({
     [scopeType, scopeId, workspaceId],
   );
 
-  const handleCreated = useCallback(() => {
-    setAdding(false);
-    toast.success("Secret added");
-    refreshKeys();
-  }, [refreshKeys]);
-
   const hasKeys = secretKeys.length > 0;
 
   const addSecretButton = (
@@ -86,7 +81,7 @@ export default function SecretsPanel({
       <Modal
         isOpen={isOpen}
         onClose={onClose}
-        title={`Secrets: ${environment?.name ?? ""}`}
+        title={`Secrets: ${environmentName}`}
         size="md"
         footer={() => (
           <Button onClick={onClose} variant="ghost" fullWidth>
@@ -169,22 +164,15 @@ export default function SecretsPanel({
         </div>
       </Modal>
 
-      <Modal
+      <AddSecretModal
         isOpen={adding}
         onClose={() => setAdding(false)}
-        title={`Add secret to ${environment?.name ?? ""}`}
-        size="sm"
-      >
-        <div className="p-5">
-          <SecretForm
-            scopeType={scopeType}
-            scopeId={scopeId}
-            {...(workspaceId ? { workspaceId } : {})}
-            existingNames={secretKeys}
-            onCreated={handleCreated}
-          />
-        </div>
-      </Modal>
+        environmentId={environmentId}
+        environmentName={environmentName}
+        workspaceId={workspaceId}
+        existingNames={secretKeys}
+        onCreated={refreshKeys}
+      />
 
       {editingKey && (
         <SecretValueEditor
