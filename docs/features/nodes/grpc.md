@@ -32,6 +32,8 @@ The **Endpoint** tab holds the address and the schema source.
 
 Click **Discover** after setting the target and source. With **Server reflection** it queries the server (`grpc.reflection.v1`, falling back to `v1alpha`); with **Proto files** it reads the files you chose or pasted, where imports resolve among the files and Google's well-known types are built in. Pick a service and a method from the lists and the message is filled with a skeleton generated from the request type; **Reset to skeleton** restores it. Before discovery, **Service** and **Method** are free-text fields; run **Discover** to pick from a list.
 
+![Running Discover against server reflection, choosing a method, then reading a server-streaming call](https://apiweave.app/media/docs/node-grpc-discover.webp)
+
 Because the `.proto` text is saved in the workflow, it travels in `.aweproject` exports and git; reflection needs the server to be reachable.
 
 ## The Call

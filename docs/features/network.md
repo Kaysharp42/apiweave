@@ -75,6 +75,8 @@ Each entry presents a certificate to the hosts it names:
 
 **Add client certificate** adds an empty entry; **Remove** deletes it, and its passphrase with it on **Save**. The first entry whose host matches the request's URL is used, and the match is made again for every redirect hop.
 
+![Settings › Network with a proxy and a client certificate configured](https://apiweave.app/media/screens/app-network.webp)
+
 Files are referenced by path; the contents are read when the settings are saved and again at startup. They are never copied into a workflow, a project bundle or an export, and a certificate or key is never written into the app's database.
 
 ## Where the settings are stored

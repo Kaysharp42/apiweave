@@ -74,6 +74,8 @@ The canvas toolbar has a **Record** button beside the Run controls, marked with 
 
 **Start recording.** The button opens a window in the browser chosen in [Settings > Browser](#settings--browser), with a fresh, empty profile and the same 1280×720 page a run uses. Recording is not a run: the steps are added to the workflow on the canvas, and nothing is executed until you run them.
 
+![Recording browser steps: each click and typed value lands in the Recording frame on the canvas](https://apiweave.app/media/docs/browser-record-loop.webp)
+
 **While it records.** The canvas toolbar reads **Recording — N steps** and carries a **Stop** button. One recording runs at a time in the whole app, so **Record** is disabled while another workflow is being recorded, while a run is in progress, and while the workflow is loading.
 
 **What becomes a step.** Each action becomes one node, live, as it happens:
@@ -131,6 +133,8 @@ If a dialog follows a step that cannot answer one — a page load, typing, a che
 
 The element the recorder picked becomes the same structured locator the node editor edits: role and name, label, placeholder, text, alt, title, test id, CSS, with **inside** parents, `nth` and iframe. When it has no structured equivalent it is kept as a raw `selector` locator (see [Finding an Element](#finding-an-element)).
 
+![A recorded password step marked needs secret, with its Save as secret action](https://apiweave.app/media/screens/browser-needs-secret.webp)
+
 **Not recorded.** Each shows a warning toast once per recording:
 
 - Actions in a popup or a new tab. Browser steps drive one page.
@@ -151,7 +155,11 @@ A page changes: a button is renamed, a field moves. A single step can then be fi
 
 **Re-pick element.** Offered on a step that acts on an element, when a browser step before it opens a page. After the replay the toolbar reads **Click the element in the browser**, with **Cancel**. In the browser window, moving the pointer highlights elements and shows their locator; clicking picks an element **without clicking it**, so picking a Delete button deletes nothing. The step's element is replaced by the one picked. Its action, its value, its options, its description and its timeout stay, no other step changes, the window closes, and a toast says "The step now uses the element you picked". **Undo** takes it back, and **Cancel** or closing the window changes nothing. An element is not saved when its locator would show a secret or the start of one (toast: "The element you picked shows a secret value, so its locator was not saved. Pick an element near it instead."), or when Playwright cannot describe it as a locator (the toast says to pick another one or edit the step's element by hand). Re-pick changes only the element: to change what a step does, edit it, or use **Re-record from here**.
 
+![Re-pick element replaying the earlier steps, then picking the renamed button in the live browser window](https://apiweave.app/media/docs/browser-repick-loop.webp)
+
 **Re-record from here.** Offered on a step when a browser step before it opens a page, the step has exactly one incoming connection, that connection comes from a node that leads only to this step — not from one of a condition's branches — and the step has at most one outgoing connection. After the replay, recording starts on the page exactly as the replay left it, without reloading it, so the first step recorded is your first action. The toolbar reads **Recording — N steps** with **Stop**, and everything in [Recording Steps](#recording-steps) applies: checks, dialogs, typed values and secrets.
+
+![Re-record from here replaying the earlier steps, then recording the changed actions into a Re-recorded frame](https://apiweave.app/media/docs/browser-rerecord-loop.webp)
 
 **What is replaced.** When the first new step arrives, it takes the place of the step and every browser step after it in a straight line, in one edit, so **Undo** puts the old steps back. The line stops at:
 
@@ -313,6 +321,8 @@ The step's result pane carries the evidence, kept for every step, pass or fail, 
 | Page structure | The page's ARIA (accessibility) tree, capped at 64 KB — what the page offered to a locator, role by role |
 | Screenshot | A JPEG of the viewport, with password fields, every field a secret was typed into and every element showing a masked value painted over. Click it to open it full size, fitted to the window; Escape closes it and returns to the editor |
 | Note | Present when part of the evidence could not be captured, for example when the page was gone before the screenshot |
+
+![A failed step's evidence: expected €80.10, found €72.09, the page address and the screenshot with sensitive fields covered](https://apiweave.app/media/screens/browser-evidence.webp)
 
 The page is read once it settles after the step, so a click that starts a transition stores the page it produced. While the page finishes loading, the step keeps the best snapshot and page address it has captured instead of replacing them with an empty read.
 

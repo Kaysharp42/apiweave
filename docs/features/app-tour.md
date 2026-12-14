@@ -47,6 +47,8 @@ The app has no top bar. Its three columns are the sidebar on the left, the tab b
 +----------------+--------------------------------------+-------------+
 ```
 
+![The annotated app shell: sidebar, canvas mid-run, right panel and status bar](https://apiweave.app/media/screens/hero-window.webp)
+
 ## The sidebar
 
 ### The expanded column and the rail
@@ -209,6 +211,8 @@ Commands that cannot run right now are hidden rather than greyed out: undo has n
 
 On macOS every `Ctrl` below is `⌘` instead, except `Ctrl+Tab` and `Ctrl+Shift+Tab`. `?` opens the **Keyboard shortcuts** dialog with the same list in the keys your platform uses.
 
+![The Keyboard shortcuts dialog opened with ?](https://apiweave.app/media/screens/canvas-shortcuts.webp)
+
 | Group | Shortcut | Action |
 | --- | --- | --- |
 | General | `Ctrl+N` | New workflow |
@@ -313,6 +317,8 @@ Two routes reach the same self-description: the version button in the sidebar fo
 | **Copy diagnostics** | Puts a plain-text block with the version, runtime versions, platform and data folder on the clipboard. It carries nothing that could hold a credential |
 | Links | **GitHub repository** and **Documentation**, both opening in the browser |
 | Acknowledgements | The frameworks the app is built on |
+
+![About APIWeave showing the version, platform and the Data folder actions](https://apiweave.app/media/screens/app-about.webp)
 
 The **Data folder** is where the local SQLite database and the secrets keyfile live. Logs sit in the app's own log folder, which **Settings › Updates → Show update log** opens in your file manager. A startup failure names both paths.
 

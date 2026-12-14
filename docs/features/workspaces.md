@@ -51,6 +51,8 @@ The switcher sits at the top of the sidebar, above the section list, and reads a
 
 Opening it shows a **Switch workspace** list. Each row shows the workspace's name, its source, a sync indicator when its history is tracked in git, and a dot on the current one. Choosing a row switches to it.
 
+![The workspace switcher with Switch workspace and New workspace](https://apiweave.app/media/screens/organize-workspace-switcher.webp)
+
 At the bottom of the panel are two actions:
 
 - **New workspace**

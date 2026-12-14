@@ -21,9 +21,13 @@ Open **Settings › Appearance**. The page has one card, **Theme**, whose descri
 | **Catppuccin Macchiato** | The middle Catppuccin palette |
 | **Catppuccin Mocha** | The darkest Catppuccin palette |
 
+![Settings › Appearance with its eight theme tiles and Dark selected](https://apiweave.app/media/screens/app-theme-gallery.webp)
+
 The tiles behave like one radio group named **Theme**: one tile is chosen at a time, arrow keys move and apply, Space selects, and Tab leaves the group. The chosen tile carries a ring in the app's own accent colour and a check mark beside its name. The preview inside each tile is painted from that theme's own tokens, so a dark tile looks dark while the page around it stays in your current theme.
 
 Choosing a tile applies the theme immediately. Nothing is staged and there is no Apply button.
+
+![Cycling the app from Dark to Light to Catppuccin Mocha](https://apiweave.app/media/docs/app-theme-cycle.webp)
 
 ## The theme menu in the sidebar footer
 

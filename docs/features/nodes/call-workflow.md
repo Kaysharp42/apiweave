@@ -34,6 +34,8 @@ A login flow reused by a checkout flow:
 
 The checkout flow then uses `{{variables.authToken}}` in its own request headers.
 
+![The Call workflow editor with its target picker, For each and explicit input and output mappings](https://apiweave.app/media/screens/node-call-for-each.webp)
+
 ## Input and Output Mappings
 
 **Input mapping** is `target variable = caller expression`. Each entry names a variable the sub-workflow reads as `{{variables.NAME}}`, set from an expression resolved in the caller's context.
@@ -62,6 +64,8 @@ The pre-run check reads the called workflows too. Before anything is sent, APIWe
 | **Index variable** | Optional; the item's zero-based position |
 | **Concurrency** | How many iterations run at once, from 1 to 16. Default 1 |
 | **Stop on failure** | On by default: no new iteration starts after the first failure |
+
+![Running a For each over a list, each iteration completing, and the caller receiving an output array](https://apiweave.app/media/docs/node-call-for-each-loop.webp)
 
 Each iteration gets the current item and, if set, its index, on top of the input mapping.
 

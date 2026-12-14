@@ -62,6 +62,8 @@ The success message reads `N request(s) saved and added to Add nodes panel`, or 
 
 The requests land in the **OpenAPI requests** group. If the document cannot be read, the dialog reports the parser's message, such as `OpenAPI spec contains no paths`.
 
+![Import to add nodes on the OpenAPI tab, adding the spec's requests to Add nodes](https://apiweave.app/media/docs/import-openapi-add-to-nodes.webp)
+
 ### HAR
 
 1. Click **Import** in the canvas toolbar and switch to the **HAR** tab.
@@ -214,6 +216,8 @@ Endpoint no longer found in Swagger docs (GET /orders).
 ```
 
 It also shows **Refreshed**, the time of the last refresh, and **Source**, a link to the document URL. The badge is a drift signal, not an automatic edit. Reconcile the node yourself: rename the path, add or remove a parameter, or keep the old call on purpose.
+
+![Clicking Refresh from OpenAPI spec, then opening the Check the API warning on a node whose endpoint moved](https://apiweave.app/media/docs/checks-drift-refresh.webp)
 
 The comparison only covers nodes with OpenAPI metadata. Templates from the sidebar **Import OpenAPI** dialog drop that metadata, so their nodes never show the warning. HAR, cURL and WSDL templates have no OpenAPI metadata either.
 

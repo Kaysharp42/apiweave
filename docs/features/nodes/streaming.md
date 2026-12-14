@@ -55,6 +55,10 @@ Extract variables:  payload = response.body.events[0].data
 
 The output body has `events`, `eventCount` and `termination`. Each event records its `event` type, optional `id`, and exact `data` string, including multi-line data; a server `retry:` field appears as `retryMs`. A downstream Assertion can validate a frontend-facing payload directly, for example `response.body.events[0].data` or `response.body.eventCount`.
 
+The **ready** branch fires when the connection is accepted, before the five events are collected; the **complete** branch fires after the fifth event closes the stream.
+
+![An SSE stream firing ready when it connects, then collecting five order events and closing with complete](https://apiweave.app/media/docs/node-sse-stream.webp)
+
 A stream that answers a non-2xx status, or a `Content-Type` other than `text/event-stream`, fails the handshake with the status and the body read back.
 
 **Handles:** one input, two outputs, **ready** and **complete**.
@@ -91,6 +95,8 @@ Finish trigger:     data.status equals ready
 There is no **Auth** tab on a WebSocket node. Send credentials as a handshake header.
 
 The output body has `messages` (each `{type, data}`; binary `data` is base64), `messageCount`, `termination`, `closeCode` and `closeReason`; `response.duration` is the connection's lifetime in milliseconds. Captured frames are bounded to 1 MiB in total, and a timeout closes with "WebSocket timed out after Ns". The proxy, trusted CAs and client-certificate settings of [Network](../network.md) apply to the handshake.
+
+![A WebSocket node sending a subscribe message and collecting the server's reply during a run](https://apiweave.app/media/docs/node-websocket-run.webp)
 
 **Handles:** one input, two outputs, **ready** and **complete**.
 

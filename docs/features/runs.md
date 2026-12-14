@@ -51,6 +51,8 @@ The right panel beside the canvas has three tabs: **Variables**, **Functions** a
 
 Selecting a run in the list loads its node results back onto the canvas and opens that run's view in the panel. Selecting a run while another run is live on the canvas keeps the live run on the canvas: the panel says the run is shown there only. After the live run ends, select the run again to load it.
 
+![Selecting a run, loading its results on the canvas and framing the node for its waterfall row](https://apiweave.app/media/docs/runs-select-on-canvas.webp)
+
 ## The Run List
 
 The list is newest first and loads 20 runs at a time. **Load more** fetches the next page.
@@ -73,6 +75,8 @@ A failed run with failed nodes has a rerun icon: **Rerun failed branches**. Ever
 ## The Run View
 
 Selecting a row opens the run view in the same panel. **All runs** returns to the list.
+
+![A selected run in the Runs tab, its waterfall beside the workflow canvas and All runs above it](https://apiweave.app/media/screens/runs-list-and-view.webp)
 
 The header shows the run's status, when it ran, its duration and any iteration or rerun marker. It has the same actions as a row: **Rerun failed branches** on a failed run, and the `⋯` menu for the reports and **Delete run…**.
 
@@ -97,6 +101,8 @@ After a step fails, fix it and rerun only that part. Steps upstream are not sent
 - **Run from <step>**: the same **Run options** menu lists each failed step of the latest failed run. Choosing one runs that step and everything downstream of it.
 - **Run from here**: a step's own menu, opened by its `⋯` button or by right-clicking it, runs that step and everything downstream of it. It reuses the workflow's latest run.
 - The failed run's icon in the **Runs** tab, or **Rerun failed branches** in the run view, reruns that run's failed branches without opening the toolbar menu.
+
+![Fixing one step, then Rerun failed branches and seeing the rerun marked Rerun of the failed run](https://apiweave.app/media/docs/runs-rerun-failed.webp)
 
 The source run must have finished. A rerun starts at a step, not at Start or End.
 

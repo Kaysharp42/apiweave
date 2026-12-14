@@ -44,6 +44,8 @@ Both pages live under **Settings** in the sidebar, in the **Workspace** group: *
 
 The Environments page lists one collapsible card per workspace. The card for the workspace you are in is expanded and reads **Active · editable here**; every other card is collapsed and reads **Copy or move only**. An environment in a **Copy or move only** card can be copied or moved, but not edited or deleted from here.
 
+![Settings › Environments with the active workspace's environments card](https://apiweave.app/media/screens/secrets-environments-page.webp)
+
 Each row is one environment, and selecting it shows its details in the card on the right: **Workspace**, **Description** (when set), **Variables** (the count and the first five names), and **Base environment** (when one is set).
 
 ## Creating and Editing an Environment
@@ -158,6 +160,10 @@ Each row has a **Secret** toggle. Keys that look like credentials (`API_KEY`, `D
 
 The confirm button reads **Import \<n\>**, where *n* is the number of values the import will write.
 
+The preview uses a sample `.env` file; **Import** has not been pressed.
+
+![The Import variables preview with New and Changed rows and the per-row Secret toggle](https://apiweave.app/media/docs/secrets-import-preview.webp)
+
 A worked example. **Staging** already holds `BASE_URL=https://api.staging.example.com`. The file `staging.env` holds three lines:
 
 ```text
@@ -222,6 +228,8 @@ Each row shows the secret's name and the date it was last updated. Select a row 
 4. Click **Add secret**.
 
 There is no scope picker: the dialog stores into the workspace you are in. To store a secret under an environment, add it from that environment's editor.
+
+![The Add workspace secret dialog with its Secret name and Secret value fields](https://apiweave.app/media/screens/secrets-add-secret.webp)
 
 The row appears with its update date, and selecting it opens the details card.
 
@@ -306,6 +314,8 @@ What counts as missing:
 The check covers every `{{env.*}}` and `{{secrets.*}}` in the workflow and in every workflow its Call workflow nodes reach, because a sub-run uses the caller's environment and secrets. `{{variables.*}}`, `{{prev.*}}` and `{{data.*}}` are not checked: they resolve while the run proceeds.
 
 A worked example. A workflow sends `GET {{env.BASE_URL}}/orders` with the header `Authorization: Bearer {{secrets.API_TOKEN}}`. `BASE_URL` is set in **Staging**, and `API_TOKEN` is not stored in any scope. Clicking **Run** opens the dialog; the **Secrets** card lists `{{secrets.API_TOKEN}}`, marked **Not set**, and names the step that reads it. Click **Add secret**, enter the value in the form titled **Save API_TOKEN in the workspace**, and submit. The dialog checks again, closes when nothing is left, and shows the message "Every value is set — run it again." Run the workflow.
+
+![The Missing environment variables and secrets dialog naming the unset secret and the step that reads it](https://apiweave.app/media/screens/secrets-missing-inputs.webp)
 
 Each card has its own action:
 

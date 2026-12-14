@@ -53,6 +53,11 @@ desktop UI — see [Runs in the Desktop UI](#runs-in-the-desktop-ui) and
   blanket secret-redaction pass every MCP read gets, so secret-looking values
   are withheld there too.
 
+We placed the real **Allow an agent to use your secrets?** dialog over the app
+screenshot. The request was cancelled before any steps ran.
+
+![The Allow an agent to use your secrets? dialog naming the agent, workflow, secrets and destinations](https://apiweave.app/media/screens/agents-approval-dialog.webp)
+
 Treat the MCP token like a password. Anyone who can read it while APIWeave is
 running can call every whitelisted tool, including tools that create, update,
 delete, import, or run local workflows.
@@ -756,6 +761,15 @@ embedded until you pass them.
 5. Call `assertion_apply` with `expectedRevision` from the workflow's current
    `rev`. A stale revision returns a conflict; re-read and retry.
 
+### The e2e prompt in the agent panel
+
+The recording below shows the agent panel while it runs `/mcp__apiweave__e2e`
+against the local ShopFlow demo. The agent corrects the expected product name and
+reruns the workflow to 4/4 passing; the line showing the CLI's billing details is
+blurred.
+
+![The agent panel running the e2e prompt, correcting an expected value and rerunning the workflow to 4/4 passed](https://apiweave.app/media/docs/agents-e2e-dock.webp)
+
 ### Example rule shapes
 
 The agent produces these canonical rules from plain-language requests:
@@ -786,6 +800,8 @@ the file it would edit and its state: **Connected**, **Old entry** (an
 **Not connected**, or **Not found**. Click **Connect** (or **Replace**) for one,
 or **Connect all**, then restart that client. **Disconnect** removes the entry
 again.
+
+![Settings › MCP server with Connect your agents and the client connection states](https://apiweave.app/media/screens/agents-connect-clients.webp)
 
 | Client | What Connect changes |
 | --- | --- |

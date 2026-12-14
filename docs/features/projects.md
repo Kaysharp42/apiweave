@@ -87,6 +87,8 @@ A workflow is attached from either side. The attach actions write immediately; t
 1. Open the workflow on the canvas and choose **Move to project…** from the ⋯ menu on the canvas toolbar.
 2. In the **Move "<workflow name>" to project** dialog, pick a project and click **Move**.
 
+![Choosing Move to project… on a workflow and picking its destination project](https://apiweave.app/media/docs/projects-move.webp)
+
 The workflow row in the sidebar offers the same **Move to project…** item. The project row's **Add workflow…** also creates a new workflow in that project.
 
 To take a workflow out of a project, use **Move to project…** and pick **No project**. Removing a row in the **Manage workflows** view and saving only drops it from the saved order; the workflow stays in the project and runs after the ordered ones.
@@ -100,6 +102,8 @@ The run order is saved per project. New workflows join at the end.
 3. Under **Execution order (drag to reorder)**, drag a row by its grip handle to a new position.
 4. To add a row, pick a workflow in **Add more workflows**, or choose **New workflow…** to create one in the project.
 5. Click **Save order**. **Cancel** discards the changes and returns to the project list.
+
+![Manage workflows: dragging a row to reorder it, setting Continue or Stop, then saving the order](https://apiweave.app/media/docs/projects-manage-order.webp)
 
 Each row also carries its enabled toggle and its Continue/Stop button, described next, and a **Remove** icon that drops the row from the order being edited.
 
@@ -138,6 +142,8 @@ If every row is disabled, **Run project** refuses with `This project has no enab
 1. Right-click the project in the sidebar and choose **Open project**, or click **Open project** in the row's hover strip. The row itself only expands or collapses it. The project's page is where the run lives; use **Back** to return to the workflow list.
 2. In the title row, choose the **Environment** every workflow runs against. The workspace default is preselected; **No environment** runs them with none.
 3. Click **Run project**. The button is disabled while a run is starting or live, and while the project has no workflows.
+
+![The project page with its Environment, Run project, Latest run and Workflows cards](https://apiweave.app/media/screens/projects-page.webp)
 
 The run executes the enabled workflows one at a time, in the saved order. A workflow added after the order was last saved runs after the ordered ones. Every workflow runs against the chosen environment and starts from its own variables; values do not pass between workflows.
 

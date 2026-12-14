@@ -36,6 +36,8 @@
 
 The node editor's top bar holds the method picker and the URL field. The method picker offers **GET**, **POST**, **PUT**, **PATCH**, **DELETE**, **HEAD** and **OPTIONS**. The URL accepts placeholders:
 
+![The HTTP request editor's tab strip: Params, Auth, Headers, Body, Cookies, Scripts and Settings](https://apiweave.app/media/screens/node-http-tabs.webp)
+
 ```text
 {{env.BASE_URL}}/users/{{variables.userId}}
 ```
@@ -92,6 +94,8 @@ Fields that are not secret names accept ordinary values or placeholders, such as
 
 - **Client credentials** is headless and works in the app and the [CLI](../../guides/ci.md). Set the token URL, the client ID, the client secret, and optionally a scope and an audience.
 - **Authorization code (PKCE)** is for APIs that act on behalf of a user. Set the authorization URL as well, and name the secret the token is stored in. **Get token** opens your system browser to sign in. APIWeave receives the redirect on a one-time listener on `127.0.0.1` (an ephemeral port, closed after one callback or five minutes), checks the `state`, exchanges the code with the PKCE verifier, and seals the access and refresh token into that secret. The Auth tab then shows who the token was issued to (when the server sends an OpenID `id_token`) and when it expires; **Clear token** deletes it. Register `http://127.0.0.1/callback` as a redirect URI with your provider; RFC 8252 servers accept any port on the loopback address.
+
+![OAuth 2.0 auth with a grant type, a client secret name and the Get token action](https://apiweave.app/media/screens/node-http-oauth.webp)
 
 **Client authentication** sends the client ID and secret as an HTTP Basic header (**Basic auth header**, the default) or as `client_id`/`client_secret` form fields (**Client ID and secret in body**).
 
@@ -223,6 +227,8 @@ With **Until** rules, a response that does not satisfy them, a network error and
 
 Each attempt is a full request: placeholders are filled and extractors run again. The node's result is the last attempt's response, plus the list of attempts (status code or error, and duration); the output panel shows the attempt count, and the canvas node shows a repeat icon with the number of sends once it took more than one (tooltip **Sent N times**). Whether the final response passes is still decided by the usual rule (any 2xx, or **Expected status**): **Until** decides when to stop, not whether the node passed. When the rules never hold the node fails with "Condition not met after N attempts", and without rules with "Failed after N attempts: HTTP 503" or the network error. Cancelling the run stops a retry mid-wait. Run reports and `apiweave run` list a retried node's attempts.
 
+![Turning on Retry this request, adding an Until rule and seeing Sent 6 times on the node](https://apiweave.app/media/docs/http-retry-poll.webp)
+
 A polling request for `{"status": "pending"}` → `{"status": "done"}`:
 
 ```json
@@ -240,6 +246,10 @@ A polling request for `{"status": "pending"}` → `{"status": "done"}`:
 
 Every run has its own cookie jar. A `Set-Cookie` on any response, including a redirect, is stored, and every later request in the run — the next hop of a redirect, the next node, an SSE stream — sends the cookies that match its URL, the way a browser does: by domain (a host-only cookie goes only to the host that set it, a `Domain` cookie to its subdomains too), by path, `Secure` only over HTTPS (or to localhost), and never after it expires or is deleted with `Max-Age=0`. `HttpOnly` and `SameSite` do not apply outside a browser. A login node that receives a session cookie therefore signs in every request after it, without extracting and re-sending it.
 
+For this capture we used a small local test page on `127.0.0.1` that sets a currency cookie and reports it back; it is not a ShopFlow endpoint.
+
+![Sending a request with Use cookie jar on to get EUR, then off to get the USD default from the small local test page](https://apiweave.app/media/docs/http-cookie-jar.webp)
+
 The jar starts empty with each run. A Call workflow node shares its caller's jar both ways, so a login sub-workflow leaves the caller signed in. Each workflow of a project run and each iteration of a data-driven run is its own run, with its own jar. Turn **Use cookie jar** off on a node to send it without the session, for a negative test.
 
 ## Response Contract Checks
@@ -247,6 +257,8 @@ The jar starts empty with each run. A Call workflow node shares its caller's jar
 `responseSchemas` maps a status to the JSON Schema its body must match, and the node's **Contract check** mode decides whether and how that is checked. The mode's options are **Default (fail for imported endpoints)**, **Off**, **Warn** and **Fail**. **Default** means `fail` on a node imported from OpenAPI (it carries OpenAPI metadata) and `off` on any other node.
 
 With the check on, the node picks the most specific key for the actual status — the exact code (`201`), then its class (`2XX`), then `default` — and validates the body against it. A status with no key at all is itself a contract violation: "Status 201 is not declared by the contract". Under **Fail** a violation fails the node ("Response does not match the schema for status 200"); under **Warn** it is recorded and shown but the node passes. Each violation says where in the body it is and why, in the output panel, in the HTML and JUnit reports (a warning on a passing node appears as a "Contract warning" line, in `system-out` for JUnit) and on the CLI console. The check runs on negative tests too: a request expecting `404` is checked against the `404` (or `4XX`) schema, so a negative test of an undeclared status needs **Warn** or **Off**.
+
+![A contract check listing schema violations under the response in the node output](https://apiweave.app/media/screens/checks-contract-violation.webp)
 
 `apiweave run --contract <off|warn|fail>` overrides every node's setting for the run. This is the one validation path: there is no separate check beside it.
 

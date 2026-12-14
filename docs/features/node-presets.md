@@ -54,6 +54,8 @@ These node types can become a preset, because they carry configuration worth nam
 
 The preset appears immediately in the **Saved presets** section of the Add nodes panel — you do not need to reopen the workflow.
 
+![Save as preset on a node, the preset appearing under Saved presets, then dropping into another workflow](https://apiweave.app/media/docs/presets-save-as-preset.webp)
+
 ## Using a Preset
 
 1. Open the **Add nodes** panel (the plus button at the bottom-right of the canvas).

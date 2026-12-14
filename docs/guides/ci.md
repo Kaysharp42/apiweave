@@ -18,6 +18,8 @@
 | `1` | A test failed: a node or assertion failed, or the run was cancelled. |
 | `2` | Usage or configuration error. Nothing was run. |
 
+![apiweave run passing its steps in a terminal, writing JUnit XML and exiting 0](https://apiweave.app/media/docs/ci-loop.webp)
+
 A Postman collection is converted exactly as the app's [Postman import](migrating-from-postman.md) converts it, then runs as a project; a Postman environment passed to `--env-file` becomes its environment, named `Postman: <environment name>`.
 
 A project bundle runs as a project run: its enabled workflows, one after another, in the project's order. A workflow that fails stops the project unless its row is set to **Continue**. A workflow export runs that one workflow.
@@ -108,6 +110,10 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 `--env-file`, `--var` and secret values stay in memory for the run. Nothing is written to disk except the reports and evidence files you ask for.
 
 The console report lists each workflow, a line per step with its time, and the failure message and failed assertion rules under a failed step, then a summary table. It uses colour only on a terminal, and never when `NO_COLOR` is set. The JUnit and HTML files are the same reports the app exports; see [Run reports](../features/visualization-and-debugging.md#5-run-reports-junit-and-html).
+
+This recording is from `apiweave run` in a terminal, not the desktop app: the terminal output is the command's own, followed by its HTML report.
+
+[![The apiweave run terminal output followed by the HTML report](https://apiweave.app/media/posters/ci-run-terminal.webp)](https://apiweave.app/media/video/ci-run-terminal.mp4)
 
 ## Data-driven runs
 

@@ -85,6 +85,8 @@ The Retry **Until** rules and a stream node's finish conditions take the same op
 
 The baseline belongs to the rule, so a node can snapshot several values separately. In the app, the node's response view offers **Accept snapshot #N** for each snapshot rule, which records the response just received as the new baseline; after accepting, the button reads **Snapshot accepted**. In the CLI, `--update-snapshots` records every baseline again instead of comparing, and `--snapshots <file>` (default `.apiweave-snapshots.json`) names the file the baselines live in, so committing that file lets CI compare against what was accepted locally. The app keeps its baselines in its local database.
 
+![A snapshot rule failing, Accept snapshot #2 recording the new baseline, and the rerun passing](https://apiweave.app/media/docs/checks-snapshot-accept.webp)
+
 ## Failure Mode and Handles
 
 The **Settings** tab holds two controls:

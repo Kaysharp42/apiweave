@@ -17,6 +17,10 @@
 5. The **Project name** fills from the collection after the preview. Change it if you want, then click **Import as new project**. The button is disabled until a preview exists.
 6. The **Imported** card reports how many workflows the new project holds, and lists any secret still missing from the workspace. Create each listed secret in the workspace (see [Environments and Secrets](../features/environments-and-secrets.md)) with the value it had in Postman, then read the warnings and fix what they point at.
 
+The preview uses a small sample Postman collection with two folders; no credential value is imported.
+
+![The Postman import preview listing the workflows, request counts and Secrets to create](https://apiweave.app/media/screens/organize-postman-preview.webp)
+
 The import always creates a new project and new workflows; nothing existing is changed. It creates one environment, **Postman: \<name\>**, when the collection defines variables or you supply an environment file, and selects it on every imported workflow. The whole import happens in one transaction: it lands whole or not at all.
 
 ## Run a collection from the CLI

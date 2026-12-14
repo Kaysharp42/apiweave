@@ -177,6 +177,10 @@ APIWeave signs in to GitHub and GitLab with their own command-line tools, [`gh`]
 - **When a sync refuses the account.** A bound account only works when the remote resolves to exactly one `https://` URL on the account's own host and port. A `url.<base>.insteadOf` or `pushInsteadOf` rule that rewrites the remote to SSH, or an extra `[remote "origin"]` `url` or `pushurl` in your git configuration that a push would also go to, makes the sync stop with *APIWeave couldn't get this workspace's account's sign-in…* before anything is sent. Remove the rule or the extra `url`/`pushurl`, or choose **Your own git sign-in** for that workspace. Without an account, nothing changes: your own helpers and SSH keys answer exactly as they did before accounts existed.
 - **Without a tool.** With neither `gh` nor `glab`, nothing changes: connect a remote by its URL, signed in with your own git credentials. With one missing, its sign-in is disabled; the menu points to the settings page, which says where to install it.
 
+The one-time code is a sample (`DEMO-CODE`); no account is signed in.
+
+![The Add GitHub account dialog showing a sample one-time device code](https://apiweave.app/media/docs/git-sign-in-code.webp)
+
 ### Workspaces a sign-in finds
 
 When a sign-in finishes, the dialog lists the repositories the account has tagged `apiweave-workspace` that hold a workspace not on this computer yet, each with a ticked checkbox. Untick any you do not want here, then choose **Open N workspaces**: they are cloned and opened one at a time as that account, and each appears in the switcher as it opens, with no switch away from what you are doing. **Not now** closes the dialog and clones nothing. This is how a new computer gets the workspaces kept in those repositories.
@@ -212,6 +216,8 @@ A tracked workspace shows its state at the bottom of the sidebar, as an icon and
 | **Read-only** | The host refused your push: *You can't push to this repo — your changes stay on this device.* If a later sync also failed, that failure is told after it, with git's text as detail; the state stays Read-only. | **Retry**, **Discard local changes** |
 | **Sync error** | The last cycle failed; the message says why and what to do (below). | **Retry** |
 
+![The sidebar sync status reading Merge needed after both sides changed](https://apiweave.app/media/screens/git-sync-status.webp)
+
 **Retry** is **Sync now** under another name: in manual mode with edits waiting it opens the same commit dialog first.
 
 A workspace with no remote says **Local history** (or **Local history · uncommitted** while edits are waiting), **Committing** or **Commit error**, and offers **Commit now** only when there is something to commit: there is nothing to push.
@@ -227,6 +233,10 @@ In manual mode, **Sync now** with edits waiting opens a dialog before anything i
 ### Resolving a merge
 
 **Review merge** opens the merge view over whatever you were doing — from the sync status popover, from **Version history settings**, or on its own when a connect or a sync starts a two-way merge. Closing it leaves the merge waiting; every valid choice is saved, so reopening starts from them. A value that is not valid JSON settles nothing and is not saved, and closing with one asks first.
+
+This is a simulated two-way merge with one conflicting field, not a real remote.
+
+![The merge view resolving a conflicting field with Yours, Result and Remote columns](https://apiweave.app/media/docs/git-merge-resolve.webp)
 
 The left list groups the conflicts under **Workspace**, **Projects**, **Workflows**, **Environments**, **Node presets** and **Files**. Each entry shows the record's name, its number of conflicts and either **Resolved** or **N left**; the open one is highlighted, Tab reaches each, and the arrow keys move between them. The pane beside it names the item's kind and name, the author, short commit and date of the commit each copy last made to it (*Commit details unavailable* when those cannot be read), and offers **Accept yours** / **Accept remote** for the whole item.
 
@@ -262,6 +272,8 @@ The host in the message is the one in the remote's URL (`github.com` for `https:
 ### Where the settings are
 
 **Settings → Workspace → Version history (git)** holds the same state and actions as the sync status popover, plus the **Commit automatically** switch, the **Remote** and its **Branch** with **Switch branch…**, **Connect to remote** or **Disconnect**, and **Stop tracking…**.
+
+![Version history (git) with a connected remote and its branch](https://apiweave.app/media/screens/git-version-history.webp)
 
 ## Open a workspace from git
 
