@@ -23,6 +23,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **A new app mark, Graph W.** The app icon, tray icon, favicon and in-app marks show a workflow whose path spells W, ending on a green node.
+- **The canvas stays readable while it follows a run.** It aims at the running step and the one result behind it, and never zooms out below 70% to keep up with a fast run. When the run ends it settles on a closing frame: the whole graph centred when it fits, the final step near the right edge when it does not, or the step a run stopped on in the middle. Reduced motion cuts straight to that frame.
 - **The Merge node no longer offers "Wait for any".** The remaining strategies are **Wait for all**, **First completes** and **Conditional**. **First completes** continues on the first branch to reach the merge — passed, or failed with **Continue on failure** — without waiting for the branches still running.
 - **`--insecure` covers every protocol the CLI can run.** It now turns off certificate verification for WebSocket and gRPC nodes as well as HTTP, SSE and browser steps; TLS is still used. In the app each node keeps its own verification switch.
 - **gRPC calls go through the network proxy.** Calls and schema discovery use the configured proxy, or `--proxy` / `HTTPS_PROXY`, but only an `http://` proxy can carry them; `NO_PROXY` applies and TLS to the target stays end to end.
@@ -41,6 +43,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A project's page can be opened from the sidebar.** **Open project** leads the project row's right-click menu and sits in its hover strip; the page holds **Run project**, the environment picker, the run cards and reports, and nothing linked to it before.
+- **Deleting a project with workflows says why it cannot.** The confirmation used to promise the workflows would be unassigned; it now says a project can only be deleted when it has no workflows, matching what the delete does.
 - **`apiweave run` refuses a run that reads an unset environment variable.** It already refused a missing secret; `{{env.NAME}}` was sent as written. It now runs the app's own check on every workflow it starts, called workflows included, exits `2` naming each missing value and sends nothing.
 - **A secret a script reads by name is checked before a run.** A run whose script calls `aw.secrets.get("NAME")` for a secret with no value is now refused with **Missing environment variables and secrets**, in the app and in `apiweave run`, like a `{{secrets.NAME}}` placeholder.
 - **The app no longer says a missing secret is sent as a placeholder.** The warning after moving a secret, the browser step's missing-secret notice and its **needs secret** chip now say that runs using the secret are refused until it has a value.
