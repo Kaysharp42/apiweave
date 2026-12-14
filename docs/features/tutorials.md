@@ -63,7 +63,7 @@ The library groups its 46 lessons into nine chapters in reading order:
 | Browser steps | Recording steps, running them with API requests and reading the evidence, fixing one step |
 | Organize and reuse | Presets, projects, import and export, OpenAPI, cURL and HAR, Postman collections |
 | Version history and sync | Tracking, git accounts, remotes, opening a repository, merging, running a repository in CI |
-| Agents | Embedded agents, MCP, testing with `/apiweave:e2e`, approving an agent's run |
+| Agents | Embedded agents, MCP, testing with the e2e prompt (`/apiweave:e2e` in OpenCode, `/mcp__apiweave__e2e` in Claude Code), approving an agent's run |
 | App | Settings, updates, appearance, the tray and About, network |
 
 Each lesson shows its status and estimated duration. When you open a lesson, the article presents the outcome, prerequisites, numbered steps, an example, the expected result, troubleshooting, and related lessons.
