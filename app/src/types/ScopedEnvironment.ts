@@ -19,7 +19,6 @@ export interface ScopedEnvironment {
   scopeId: string;
   ownerType?: string;
   isDefault: boolean;
-  allowedWorkspaceIds: string[];
   createdAt: string;
   updatedAt: string;
 }

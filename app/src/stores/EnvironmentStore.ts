@@ -32,7 +32,6 @@ function normalizeScopedEnvironment(
     scopeType: raw.scopeType ?? "workspace",
     scopeId: raw.scopeId ?? "",
     isDefault: raw.isDefault ?? false,
-    allowedWorkspaceIds: raw.allowedWorkspaceIds ?? [],
     createdAt: raw.createdAt ?? "",
     updatedAt: raw.updatedAt ?? "",
   };
