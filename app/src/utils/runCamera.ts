@@ -1,4 +1,4 @@
-import type { Viewport } from "@xyflow/react";
+import type { Rect, Viewport } from "@xyflow/react";
 import type { AttentionPoint } from "../types/AttentionPoint";
 import type { CameraFocus } from "../types/CameraFocus";
 import type { CameraFraming } from "../types/CameraFraming";
@@ -475,6 +475,144 @@ export function framingFor(
     x: focus.x,
     y: focus.y - centreShiftPx(viewport) / Math.max(zoom, 1e-6),
     zoom,
+  };
+}
+
+/**
+ * How a run's last frame is composed, once nothing is working any more.
+ *
+ * While following, the aim leads: it puts the subject left of centre so the
+ * canvas the run is heading into is in view. At the end there is nothing ahead —
+ * the graph continues behind — and the same lead leaves the right of the frame
+ * empty past the last node, which is the one thing a viewer has just finished
+ * waiting to see. So the closing shot is composed as a still:
+ *
+ * - a graph that fits at this zoom is centred, because there is nothing to
+ *   scroll to and no reason to sit off-centre;
+ * - a result with nothing after it is right-aligned inside the free area, less
+ *   the same padding a following pan keeps, so the nodes leading up to it fill
+ *   the frame;
+ * - a result that still has steps after it (a run that stopped mid-graph) is
+ *   centred instead, so those steps stay visible on its right.
+ *
+ * The zoom is returned unchanged: this composes the view the run was watched at,
+ * and neither a wider nor a closer one.
+ */
+export function restingFraming(
+  newest: CameraFocus,
+  continues: boolean,
+  graph: Rect,
+  viewport: CameraViewport,
+  zoom: number,
+): CameraFraming {
+  const scale = Math.max(zoom, 1e-6);
+  const usable = usableSize(viewport);
+  const fits =
+    graph.width * scale + FOLLOW_PADDING_PX * 2 <= usable.width &&
+    graph.height * scale + FOLLOW_PADDING_PX * 2 <= usable.height;
+
+  if (fits) {
+    return framingFor(
+      {
+        x: graph.x + graph.width / 2,
+        y: graph.y + graph.height / 2,
+        width: graph.width,
+        height: graph.height,
+      },
+      viewport,
+      scale,
+    );
+  }
+
+  if (continues) return framingFor(newest, viewport, scale);
+
+  // The node's right edge lands one padding inside the free area's right edge.
+  // Measured from the container's centre, which is what `framingFor` reverses.
+  const rightEdge = newest.x + newest.width / 2;
+  return {
+    x:
+      rightEdge -
+      (usable.width - FOLLOW_PADDING_PX - viewport.width / 2) / scale,
+    y: newest.y - centreShiftPx(viewport) / scale,
+    zoom: scale,
+  };
+}
+
+/**
+ * How long a closing move is allowed to take, whatever the distance. The follow
+ * pan's speed limit is deliberately gentle — a viewer is reading the canvas as it
+ * moves — but nobody is reading during the closing shot, and a 4,200 px glide at
+ * that pace was six seconds of empty catch-up after the run had finished.
+ */
+export const CLOSING_SECONDS = 1.5;
+
+/** The shortest a closing move runs, so a shot that is already all but in place
+ * settles instead of snapping. */
+const CLOSING_MIN_SECONDS = 0.3;
+
+/** The closing ease's stiffness. The move is the critically damped step response
+ * — the same shape as a pan spring, so nothing new is introduced — sampled over
+ * the deadline and normalised to land exactly on the mark. 6 is where a spring
+ * has all but finished after six time constants, which is one deadline. */
+const CLOSING_EASE = 6;
+
+/**
+ * One frame of the closing shot.
+ *
+ * A follow move may stop within its deadzone; a closing shot has to arrive, and
+ * within a time that does not depend on how far away the run stopped. So this is
+ * the one place the model is not integrated: it interpolates from `from` to
+ * `target` along the normalised spring curve, over a duration that is the follow
+ * pace for short trips and `CLOSING_SECONDS` for long ones. At the deadline the
+ * camera is exactly on the mark with no velocity, which is what lets `isAtRest`
+ * finish the run.
+ *
+ * Reduced motion is the caller's cue to pass an elapsed time at or past the
+ * deadline, which lands on the shot without a glide.
+ */
+export function closingMotion(
+  from: CameraMotion,
+  target: CameraFraming,
+  viewport: CameraViewport,
+  elapsedMs: number,
+): CameraMotion {
+  const travelPx =
+    Math.hypot(target.x - from.x, target.y - from.y) * target.zoom;
+  const pacePxPerS = MAX_PAN_SCREENS_PER_S * screenDiagonalPx(viewport);
+  const durationMs =
+    1000 *
+    Math.min(
+      CLOSING_SECONDS,
+      Math.max(CLOSING_MIN_SECONDS, travelPx / Math.max(pacePxPerS, 1)),
+    );
+
+  const s = Math.min(1, Math.max(0, elapsedMs / durationMs));
+  const landed = 1 - (1 + CLOSING_EASE) * Math.exp(-CLOSING_EASE);
+  const progress =
+    (1 - (1 + CLOSING_EASE * s) * Math.exp(-CLOSING_EASE * s)) / landed;
+
+  // Zoom travels in octaves, as it does everywhere else in this model, so a
+  // closing shot that interrupts a crossing pulls back in at a steady rate.
+  const zoom = Math.pow(
+    2,
+    Math.log2(from.zoom) +
+      (Math.log2(target.zoom) - Math.log2(from.zoom)) * progress,
+  );
+
+  return {
+    x: from.x + (target.x - from.x) * progress,
+    y: from.y + (target.y - from.y) * progress,
+    zoom,
+    vx: 0,
+    vy: 0,
+    vZoom: 0,
+    engagedX: s < 1,
+    engagedY: s < 1,
+    workZoom: target.zoom,
+    crossing: null,
+    crampedMs: 0,
+    aimBiasX: 0,
+    aimBiasY: 0,
   };
 }
 

@@ -4,23 +4,27 @@ import {
   attentionFocus,
   attentionRadius,
   centreOf,
+  closingMotion,
   criticallyDamped,
   fitZoomFor,
   framingFor,
   isAtRest,
   lookingAt,
   planCrossing,
+  restingFraming,
   screenDiagonalPx,
   snapTransform,
   stepCamera,
   stepZoomTarget,
   transformOf,
   ATTENTION_HALFLIFE_MS,
+  CLOSING_SECONDS,
   COMFORT_ZOOM,
   CROSS_MIN_TRAVEL_SCREENS,
   CROSS_MIN_ZOOM,
   CROSS_PAN_SCREENS_PER_S,
   DEADZONE_FLOOR,
+  FOLLOW_PADDING_PX,
   MAX_FRAME_MS,
   MAX_PAN_SCREENS_PER_S,
   MAX_ZOOM_OCTAVES_PER_S,
@@ -50,7 +54,15 @@ function point(
   y = 0,
   extra: Partial<AttentionPoint> = {},
 ): AttentionPoint {
-  return { x, y, ...NODE, running: true, since: 0, ...extra };
+  return {
+    nodeId: `n${x}`,
+    x,
+    y,
+    ...NODE,
+    running: true,
+    since: 0,
+    ...extra,
+  };
 }
 
 function focusOf(x: number, y = 0, width = 280, height = 120): CameraFocus {
@@ -380,6 +392,45 @@ describe("lookingAt", () => {
   });
 });
 
+describe("restingFraming", () => {
+  it("centres a graph that fits, padding and all", () => {
+    const graph = { x: 0, y: 0, width: 1120, height: 120 };
+
+    expect(restingFraming(focusOf(980, 60), false, graph, box, 0.8)).toEqual(
+      framingFor({ x: 560, y: 60, width: 1120, height: 120 }, box, 0.8),
+    );
+  });
+
+  it("right-aligns the newest result when the graph is wider than the frame", () => {
+    const graph = { x: 0, y: 0, width: 4480, height: 120 };
+    const framing = restingFraming(focusOf(4340, 60), false, graph, box, 0.8);
+    const view = transformOf(framing, box);
+
+    // The node's right edge (4340 + half of 280) lands one padding inside the
+    // free area's right edge.
+    expect((4340 + 140) * 0.8 + view.x).toBeCloseTo(
+      box.width - FOLLOW_PADDING_PX,
+      6,
+    );
+  });
+
+  it("centres a result that still has steps after it", () => {
+    // A run that stopped mid-graph: the steps that did not run stay visible on
+    // its right, so the result is not pushed to the edge.
+    const graph = { x: 0, y: 0, width: 12_880, height: 120 };
+    expect(restingFraming(focusOf(560, 60), true, graph, box, 0.8)).toEqual(
+      framingFor(focusOf(560, 60), box, 0.8),
+    );
+  });
+
+  it("leaves the zoom exactly as it found it", () => {
+    const graph = { x: 0, y: 0, width: 4480, height: 120 };
+    expect(
+      restingFraming(focusOf(4340, 60), false, graph, box, 0.65).zoom,
+    ).toBe(0.65);
+  });
+});
+
 describe("stepCamera", () => {
   it("holds absolutely still for action already on screen", () => {
     const focus = focusOf(500, 300);
@@ -630,6 +681,40 @@ describe("stepCamera", () => {
         expect(motion.crampedMs).toBe(0);
       }
     });
+  });
+
+  it("lands exactly on a closing composition, at its deadline", () => {
+    // A follow move stops within its deadzone; a closing shot has to arrive. The
+    // move is timed, so the mark is reached at the deadline rather than
+    // approached forever — a thousand flow units out, far outside any deadzone.
+    const from = settled(focusOf(0, 0), 0.8);
+    const target = { x: 1000, y: 0, zoom: 0.8 };
+
+    const midway = closingMotion(from, target, box, CLOSING_SECONDS * 500);
+    expect(midway.x).toBeGreaterThan(from.x);
+    expect(midway.x).toBeLessThan(target.x);
+    expect(isAtRest(midway)).toBe(false);
+
+    const arrived = closingMotion(from, target, box, CLOSING_SECONDS * 1000);
+    expect(arrived.x).toBe(target.x);
+    expect(arrived.y).toBe(target.y);
+    expect(arrived.zoom).toBe(target.zoom);
+    expect(isAtRest(arrived)).toBe(true);
+  });
+
+  it("cuts straight to the closing composition under reduced motion", () => {
+    const from = settled(focusOf(0, 0), 0.8);
+    const target = { x: 1000, y: 0, zoom: 0.8 };
+
+    const next = closingMotion(
+      from,
+      target,
+      box,
+      Number.POSITIVE_INFINITY,
+    );
+    expect(next.x).toBe(target.x);
+    expect(next.zoom).toBe(0.8);
+    expect(isAtRest(next)).toBe(true);
   });
 
   it("holds its ground when there is nothing to look at", () => {

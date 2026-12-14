@@ -8,6 +8,9 @@
  * in a single frame.
  */
 export interface AttentionPoint {
+  /** The canvas node this point is, so the camera can ask the graph about it —
+   * whether the run stopped on a sink or still has steps after it. */
+  readonly nodeId: string;
   readonly x: number;
   readonly y: number;
   readonly width: number;

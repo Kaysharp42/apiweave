@@ -120,6 +120,7 @@ export type { CameraFraming } from "./CameraFraming";
 export type { CameraFocus } from "./CameraFocus";
 export type { CameraMotion } from "./CameraMotion";
 export type { CameraCrossing } from "./CameraCrossing";
+export type { ClosingMove } from "./ClosingMove";
 export type { AttentionPoint } from "./AttentionPoint";
 export type { RunCameraHandle } from "./RunCameraHandle";
 export type { RunFront } from "./RunFront";

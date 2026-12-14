@@ -7,20 +7,23 @@ import {
   type MutableRefObject,
   type RefObject,
 } from "react";
-import type { Edge, Node, Viewport } from "@xyflow/react";
+import type { Edge, Node, Rect, Viewport } from "@xyflow/react";
 import {
   CanvasToolbarBand,
   canvasActionsBottom,
 } from "../constants/CanvasChrome";
 import { NODE_FALLBACK_HEIGHT, NODE_FALLBACK_WIDTH } from "../utils/autoLayout";
+import { nodeBounds } from "../utils/nodeBounds";
 import { isTerminalStatus } from "../utils/runChoreography";
 import {
   adoptCamera,
   attentionFocus,
   attentionRadius,
+  closingMotion,
   isAtRest,
   lookingAt,
   planCrossing,
+  restingFraming,
   snapTransform,
   stepCamera,
   transformOf,
@@ -36,8 +39,11 @@ import {
   noteNode,
 } from "../utils/runFronts";
 import type { AttentionPoint } from "../types/AttentionPoint";
+import type { CameraFocus } from "../types/CameraFocus";
+import type { CameraFraming } from "../types/CameraFraming";
 import type { CameraMotion } from "../types/CameraMotion";
 import type { CameraViewport } from "../types/CameraViewport";
+import type { ClosingMove } from "../types/ClosingMove";
 import type { RunCameraHandle } from "../types/RunCameraHandle";
 import type { RunFrontsState } from "../types/RunFrontsState";
 import type { SeenRunNode } from "../types/SeenRunNode";
@@ -172,6 +178,7 @@ function attentionPointFor(
 
   const { width, height } = nodeSize(node);
   return {
+    nodeId: node.id,
     x: position.x,
     y: position.y,
     width,
@@ -179,6 +186,34 @@ function attentionPointFor(
     running: record.running,
     since: record.since,
   };
+}
+
+/**
+ * The composition a run ends on, or null while there is still something to watch.
+ *
+ * `shown` is the aim's live edge, which is the whole answer to "is anything
+ * running": every working node is in it, so a single point that is not running
+ * means the run has stopped on that result. `fronts` says whether the graph has
+ * steps after that result — the difference between a run that ended (right-align
+ * the last node) and one that stopped mid-graph (centre it, with what did not run
+ * still in view). Everything else belongs to `restingFraming`.
+ */
+function closingShot(
+  shown: readonly AttentionPoint[],
+  focus: CameraFocus | null,
+  fronts: RunFrontsState,
+  bounds: Rect,
+  box: CameraViewport,
+  zoom: number,
+  ending: boolean,
+): CameraFraming | null {
+  const only = shown[0];
+  if (!ending || !focus || !only || only.running || shown.length > 1) {
+    return null;
+  }
+
+  const continues = (fronts.successors.get(only.nodeId)?.length ?? 0) > 0;
+  return restingFraming(focus, continues, bounds, box, zoom);
 }
 
 /**
@@ -304,7 +339,7 @@ function frameMotion(
 }
 
 /** One frame of camera: choose the branch, aim at it, plan a crane move if the
- * branch changed, and step the springs. */
+ * branch changed, and then either step the springs or fly the closing shot. */
 function integrateFrame(
   motion: CameraMotion,
   box: CameraViewport,
@@ -313,10 +348,16 @@ function integrateFrame(
   elapsed: number,
   points: (subject: number | null, now: number) => AttentionPoint[],
   subjectRef: MutableRefObject<number | null>,
+  settle: {
+    readonly ending: boolean;
+    readonly bounds: Rect;
+    readonly closing: MutableRefObject<ClosingMove | null>;
+  },
 ): CameraMotion {
   const subject = chooseSubject(fronts, now);
+  const shown = points(subject, now);
   const focus = attentionFocus(
-    points(subject, now),
+    shown,
     now,
     attentionRadius(box, motion.zoom),
     lookingAt(motion, box),
@@ -331,7 +372,34 @@ function integrateFrame(
     aimed = planCrossing(motion, focus, box);
   }
 
-  return stepCamera(aimed, focus, box, elapsed, prefersReducedMotion());
+  const target = closingShot(
+    shown,
+    focus,
+    fronts,
+    settle.bounds,
+    box,
+    aimed.workZoom,
+    settle.ending,
+  );
+  if (!target) {
+    settle.closing.current = null;
+    return stepCamera(aimed, focus, box, elapsed, prefersReducedMotion());
+  }
+
+  // The run is over and the shot is composed: from here the camera is a timed
+  // move to a mark, not a spring following anything. The timeline starts on the
+  // first frame that has a mark; reduced motion lands on it at once.
+  const move = settle.closing.current ?? {
+    startedAt: now,
+    from: aimed,
+    target,
+  };
+  settle.closing.current = move;
+
+  const elapsedMs = prefersReducedMotion()
+    ? Number.POSITIVE_INFINITY
+    : now - move.startedAt;
+  return closingMotion(move.from, move.target, box, elapsedMs);
 }
 
 /**
@@ -478,6 +546,17 @@ export default function useRunCamera({
   /** The subject as of the last frame, so a change of branch can be recognised —
    * that, and only that, is what plans a crane move. */
   const subjectRef = useRef<number | null>(null);
+  /**
+   * The graph's box, snapshotted when the run starts.
+   *
+   * Only the closing composition reads it: a graph that fits is centred, and one
+   * that does not is framed with its last node at the right edge. The graph cannot
+   * change under a run, so this is one pass over the nodes per run rather than
+   * every frame.
+   */
+  const boundsRef = useRef<Rect>({ x: 0, y: 0, width: 0, height: 0 });
+  /** The closing move in flight: where it started, when, and its mark. */
+  const closingRef = useRef<ClosingMove | null>(null);
 
   const motionRef = useRef<CameraMotion | null>(null);
   /** Set when the camera should recentre even though the focus is technically
@@ -533,6 +612,8 @@ export default function useRunCamera({
     writtenRef.current = [];
     frontsRef.current = null;
     subjectRef.current = null;
+    boundsRef.current = { x: 0, y: 0, width: 0, height: 0 };
+    closingRef.current = null;
     movingRef.current = false;
     setIsFollowing(false);
     setIsSuspended(false);
@@ -605,6 +686,7 @@ export default function useRunCamera({
       elapsed,
       collectPoints,
       subjectRef,
+      { ending: endingRef.current, bounds: boundsRef.current, closing: closingRef },
     );
     motionRef.current = motion;
     noteMoving(motion, movingRef, setIsCameraMoving);
@@ -674,6 +756,8 @@ export default function useRunCamera({
         const fronts = createFronts(edgesRef.current, nodesRef.current);
         frontsRef.current = fronts;
         subjectRef.current = null;
+        boundsRef.current = nodeBounds(nodesRef.current);
+        closingRef.current = null;
 
         // Entry points are the opening target but are never shown working: they
         // are released as `success`, so they are something to look at rather than
