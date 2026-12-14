@@ -1,12 +1,12 @@
 import { memo, useMemo } from "react";
-import { GitMerge, Filter, Clock, ArrowRight, ArrowLeft, Sparkles } from "lucide-react";
+import { GitMerge, Filter, Clock, ArrowRight, ArrowLeft } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
 import { MergeNodeBody, branchWord } from "./MergeNodeBody";
 import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import type { MergeNodeProps, MergeResult } from "../../types/MergeNodeProps";
 
-type MergeStrategy = "all" | "any" | "first" | "conditional";
+type MergeStrategy = "all" | "first" | "conditional";
 
 interface StrategyMeta {
   icon: React.ReactNode;
@@ -22,15 +22,10 @@ const STRATEGY_META: Record<MergeStrategy, StrategyMeta> = {
     desc: "Waits for all branches (AND)",
     rest: "Waits for all branches",
   },
-  any: {
-    icon: <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
-    desc: "Continues when any branch completes (OR)",
-    rest: "Continues when any completes",
-  },
   first: {
     icon: <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
-    desc: "Uses the first completed branch",
-    rest: "Uses first completed branch",
+    desc: "Continues when the first branch completes",
+    rest: "Continues when the first completes",
   },
   conditional: {
     icon: <Filter className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />,
@@ -40,9 +35,9 @@ const STRATEGY_META: Record<MergeStrategy, StrategyMeta> = {
 };
 
 // A failed merge has no merged count, and without a line of its own the
-// strip would fall back to the strategy sentence — "Continues when any
-// completes" on a node that did not continue. It says it failed, and why
-// when the run gave a reason.
+// strip would fall back to the strategy sentence — "Continues when the first
+// branch completes" on a node that did not continue. It says it failed, and
+// why when the run gave a reason.
 function mergeResultLine(status: string, result: MergeResult | undefined) {
   if (status === "error") {
     return {
