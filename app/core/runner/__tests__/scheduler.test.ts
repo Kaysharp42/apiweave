@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { initDatabase } from "../../db"
 import type { InitializedDatabase } from "../../db"
 import { AgentRunApprovalRepository, EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import { AGENT_RUN_DENIED_ERROR, RunScheduler, requestDestinations, safeErrorClass, type AgentRunApprovalRequest, type SchedulerDeps } from "../scheduler"
+import { BrowserSession } from "../browser/session"
 import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { buildHtmlReport, buildJUnitReport } from "../reporters"
@@ -87,6 +88,40 @@ describe("RunScheduler", () => {
       const run = runs.getById(runId)
       expect(run?.status).toBe("completed")
       expect(scheduler.getActiveCount()).toBe(0)
+    })
+
+    // A run's terminal state is the run's own; Chrome's shutdown is not. Closing
+    // a launched browser waits for its temporary profile to be deleted, which
+    // takes tens of seconds on a busy machine, and awaiting it here held the run
+    // open (completedAt arrived 0.5–27 s after the last step) for work nobody
+    // reads. The scheduler closes the browser after the record is written.
+    it("records a run complete without waiting for its browser to close", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      let finishClose!: () => void
+      const closing = new Promise<void>((resolve) => {
+        finishClose = resolve
+      })
+      const close = vi.spyOn(BrowserSession.prototype, "close").mockImplementation(() => closing)
+      try {
+        const scheduler = makeScheduler()
+        const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+
+        const status = await Promise.race([
+          scheduler.whenFinished(runId),
+          new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 2_000)),
+        ])
+        expect(status).toBe("completed")
+        expect(runs.getById(runId)?.completedAt).not.toBeNull()
+        // The browser is still closing: the record did not wait for it, and the
+        // run's slot is free for the next one all the same.
+        expect(close).toHaveBeenCalledTimes(1)
+        expect(scheduler.getActiveCount()).toBe(0)
+      } finally {
+        finishClose()
+        await closing
+        close.mockRestore()
+      }
     })
 
     // Canvas-only nodes are furniture. Left in the graph the executor answers
