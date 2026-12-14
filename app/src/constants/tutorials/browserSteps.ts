@@ -93,7 +93,7 @@ export const browserStepsChapter: TutorialChapter = {
           instruction:
             "Text typed into a password field that matches no secret becomes {{secrets.UNSET_PASSWORD_1}} and the step shows needs secret. Open the step and click Save as secret under Text to type, or type {{ there to pick an existing secret.",
           detail:
-            "The typed value is discarded and never reaches the canvas. Until the secret is set, a run fails that step with {{secrets.UNSET_PASSWORD_1}} is not set.",
+            "The typed value is discarded and never reaches the canvas. Until the secret is set, a run that reads {{secrets.UNSET_PASSWORD_1}} is refused before it sends, and names the secret.",
         },
         {
           title: "Stop the recording",

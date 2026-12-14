@@ -4,6 +4,7 @@ import type { Project } from "../../types/Project";
 import type { ScopedEnvironment } from "../../types/ScopedEnvironment";
 import {
   projectMoveWarnings,
+  secretMoveWarnings,
   workflowMoveWarnings,
 } from "../workspaceMoveWarnings";
 
@@ -101,6 +102,29 @@ describe("workflowMoveWarnings", () => {
     expect(workflowMoveWarnings({ ...workflow(), nodes: [untargeted] }, [], [])).toEqual(
       [],
     );
+  });
+});
+
+describe("secretMoveWarnings", () => {
+  it("says the value leaves the workspace it stops resolving in", () => {
+    expect(secretMoveWarnings("STRIPE_KEY")[0]).toBe(
+      "The encrypted value moves with it — it stops resolving in the workspace it leaves.",
+    );
+  });
+
+  it("substitutes the name into the refusal sentence", () => {
+    expect(secretMoveWarnings("STRIPE_KEY")[1]).toBe(
+      "Runs there that use {{secrets.STRIPE_KEY}} are refused until a secret named STRIPE_KEY has a value in their scope again.",
+    );
+  });
+
+  it("never claims a request goes out with the placeholder unresolved", () => {
+    // The run-input check refuses the run before anything is sent, so the old
+    // "will go out with the placeholder unresolved" wording was a lie.
+    for (const warning of secretMoveWarnings("STRIPE_KEY")) {
+      expect(warning).not.toContain("unresolved");
+      expect(warning).not.toContain("go out");
+    }
   });
 });
 

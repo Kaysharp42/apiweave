@@ -15,6 +15,7 @@ import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { apiweave } from "../utils/apiweaveClient";
+import { secretMoveWarnings } from "../utils/workspaceMoveWarnings";
 import type { SecretTarget, WorkspaceOption } from "../types";
 
 /** The workspace scope of `workspaceId` — the destination every action here targets. */
@@ -24,18 +25,6 @@ const workspaceScope = (workspaceId: string, name?: string) => ({
   scopeId: workspaceId,
   ...(name ? { name } : {}),
 });
-
-/**
- * The move warnings for a workspace-scoped secret, phrased for the user: the
- * value leaves the workspace, and requests there go out with the placeholder
- * unresolved. The mirror of `environmentMoveWarnings` on the environments page.
- */
-const secretMoveWarnings = (secretName: string): readonly string[] => [
-  "The encrypted value moves with it — it stops resolving in the workspace it leaves.",
-  "Any request there referencing {{secrets." +
-    secretName +
-    "}} will go out with the placeholder unresolved.",
-];
 
 /**
  * The workspace list that drives the groups, active workspace first — it is the

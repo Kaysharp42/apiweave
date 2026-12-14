@@ -164,6 +164,29 @@ describe("buildJUnitReport — one workflow run", () => {
     expect(failure!.text).not.toContain("Rule 1")
   })
 
+  it("names the compared types when that is why a rule failed", () => {
+    const run = makeRun({
+      status: "failed",
+      nodeStatuses: { http_1: { status: "passed" }, check: { status: "failed" } },
+      results: [
+        result("check", {
+          status: "failed",
+          assertions: [{
+            ruleIndex: 0, source: "prev", path: "response.body.price", operator: "type", sourceNodeId: "http_1",
+            expectedState: "literal", expectedType: "integer", actualState: "present", actualType: "string",
+            outcome: "fail", reasonCode: "comparison-failed",
+          }],
+        }),
+      ],
+    })
+    const input: ReportInput = { kind: "run", run, workflow: WORKFLOW }
+    // The same sentence the canvas shows, and types only: no value from the response.
+    const line = "Rule 1: prev response.body.price type — fail (comparison-failed: Expected integer, found string)"
+    expect(buildJUnitReport(input)).toContain(line)
+    expect(buildConsoleReport(input, false)).toContain(line)
+    expect(buildHtmlReport(input)).toContain(line)
+  })
+
   it("fails a run that failed, was cancelled or interrupted with no failed node, so CI never reads it as green", () => {
     for (const status of ["failed", "cancelled", "interrupted"] as const) {
       const root = parseXml(buildJUnitReport({ kind: "run", run: makeRun({ status, error: null }), workflow: WORKFLOW }))

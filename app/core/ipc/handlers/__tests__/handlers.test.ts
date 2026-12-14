@@ -60,11 +60,13 @@ let db: InitializedDatabase
 let router: IpcRouter
 let secretStore: FakeSecretStore
 let workspaces: WorkspaceRepository
+let workflowRepo: WorkflowRepository
 
 beforeEach(() => {
   db = initDatabase({ databasePath: ":memory:" })
   workspaces = new WorkspaceRepository(db.kvStore)
   const workflows = new WorkflowRepository(db.kvStore)
+  workflowRepo = workflows
   const runs = new RunRepository(db.kvStore)
   const environments = new EnvironmentRepository(db.kvStore)
   const nodePresets = new NodePresetRepository(db.kvStore)
@@ -169,6 +171,28 @@ describe("IPC handlers — dispatch envelope + scope check + validate (QA: task-
   it("returns not_found for a missing domain.action", async () => {
     const res = await router.dispatch({ domain: "workflows", action: "teleport", payload: {} })
     expect(res).toMatchObject({ ok: false, error: { code: "not_found" } })
+  })
+
+  it("fails the whole workflow read when a stored node's config no longer validates", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    // A row an older build saved: on disk it is not checked against the node
+    // schema, so it survives there; every full read validates its output.
+    const stored = workflowRepo.create({
+      workspaceId: workspace.workspaceId,
+      name: "legacy",
+      nodes: [
+        { nodeId: "m", type: "merge", position: { x: 0, y: 0 }, config: { mergeStrategy: "any" } },
+      ] as never,
+      edges: [],
+    })
+
+    await expect(
+      router.dispatch({
+        domain: "workflows",
+        action: "get",
+        payload: { workspaceId: workspace.workspaceId, workflowId: stored.workflowId },
+      }),
+    ).rejects.toThrow(/mergeStrategy/)
   })
 
   it("returns validation for a malformed payload", async () => {
@@ -577,6 +601,46 @@ describe("IPC handlers — no secret plaintext in read responses (QA: task-13-ha
       workspaceId: workspace.workspaceId,
     })
     expect(listed.items.every((item) => Object.keys(item.secrets).length === 0)).toBe(true)
+  })
+
+  it("environments.setDefault moves the workspace default, returns the environment, and rejects a foreign or unknown one", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const other = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Other" })
+    const first = await ok<{ environmentId: string }>("environments", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "First",
+      isDefault: true,
+    })
+    const second = await ok<{ environmentId: string }>("environments", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "Second",
+    })
+
+    const result = await ok<{ environmentId: string; isDefault: boolean; secrets: Record<string, unknown> }>(
+      "environments",
+      "setDefault",
+      { workspaceId: workspace.workspaceId, environmentId: second.environmentId },
+    )
+    expect(result).toMatchObject({ environmentId: second.environmentId, isDefault: true, secrets: {} })
+
+    const listed = await ok<{ items: { environmentId: string; isDefault: boolean }[] }>("environments", "list", {
+      workspaceId: workspace.workspaceId,
+    })
+    expect(listed.items.filter((item) => item.isDefault).map((item) => item.environmentId)).toEqual([second.environmentId])
+    expect(listed.items.find((item) => item.environmentId === first.environmentId)?.isDefault).toBe(false)
+
+    const foreign = await router.dispatch({
+      domain: "environments",
+      action: "setDefault",
+      payload: { workspaceId: other.workspaceId, environmentId: first.environmentId },
+    })
+    expect(foreign).toMatchObject({ ok: false, error: { code: "not_found" } })
+    const extra = await router.dispatch({
+      domain: "environments",
+      action: "setDefault",
+      payload: { workspaceId: workspace.workspaceId, environmentId: first.environmentId, isDefault: false },
+    })
+    expect(extra.ok).toBe(false)
   })
 })
 

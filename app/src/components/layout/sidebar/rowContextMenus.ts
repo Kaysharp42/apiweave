@@ -3,6 +3,7 @@ import {
   Copy,
   Download,
   FolderInput,
+  FolderOpen,
   Pencil,
   Plus,
   Trash2,
@@ -24,13 +25,15 @@ import type {
  * most of a row component's body by volume while being none of its rendering,
  * and both rows are otherwise plain enough to read at a glance.
  *
- * Rename and the two moves lead because they are the actions that need
- * something typed or picked, which is exactly what a hover button cannot offer.
- * Duplicate sits after Rename and, with no dialog to follow, carries no
- * ellipsis: it acts at once and opens the copy. Export repeats the hover button so a user who has found the menu need not
- * leave it to finish. Delete is menu-only: the one-click hover strip keeps to
- * non-destructive actions, so the destructive one is separated at the end and
- * reached deliberately.
+ * A project's menu leads with opening it — the page that runs the project —
+ * because that is what the row is for. Rename and the two moves follow because
+ * they are the actions that need something typed or picked, which is exactly
+ * what a hover button cannot offer. On a workflow's menu, Duplicate sits after
+ * Rename and, with no dialog to follow, carries no ellipsis: it acts at once
+ * and opens the copy. Export repeats the hover button so a user who has found
+ * the menu need not leave it to finish. Delete is menu-only: the one-click
+ * hover strip keeps to non-destructive actions, so the destructive one is
+ * separated at the end and reached deliberately.
  */
 
 type WorkflowActions = Pick<
@@ -45,6 +48,7 @@ type WorkflowActions = Pick<
 
 type ProjectActions = Pick<
   ProjectItemProps,
+  | "onOpenProject"
   | "onRenameProject"
   | "onMoveProjectToWorkspace"
   | "onAddWorkflowToProject"
@@ -116,6 +120,12 @@ export function projectRowMenuItems(
   actions: ProjectActions,
 ): ContextMenuItem[] {
   return [
+    {
+      key: "open",
+      icon: FolderOpen,
+      label: "Open project",
+      onSelect: () => actions.onOpenProject(projectId),
+    },
     renameItem(() => actions.onRenameProject(project)),
     moveToWorkspaceItem(() => actions.onMoveProjectToWorkspace(project)),
     {

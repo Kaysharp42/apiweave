@@ -134,7 +134,7 @@ function buildNodeEvidence(
     ...(wanted.has("error") && result.error !== undefined && result.error !== null ? { error: result.error } : {}),
     ...(wanted.has("assertions") && result.assertions !== undefined ? { assertions: result.assertions } : {}),
     ...(wanted.has("extractors") && result.extractorOutcomes !== undefined ? { extractorOutcomes: [...result.extractorOutcomes] } : {}),
-    ...(wanted.has("request") ? { request: buildRequestEvidence(result.request, bounds) } : {}),
+    ...(wanted.has("request") ? { request: buildRequestEvidence(result.request, result.sentCookies, bounds) } : {}),
     ...(wanted.has("response") ? { response: buildResponseEvidence(result.response, bounds) } : {}),
     ...(wanted.has("browser") && result.browser !== undefined ? { browser: buildBrowserEvidence(result.browser, bounds) } : {}),
     ...(wanted.has("call") && result.subWorkflow !== undefined ? { call: callEvidenceSummary(result.subWorkflow) } : {}),
@@ -194,19 +194,23 @@ function boundedIterations(
 // fallow-ignore-next-line complexity
 function buildRequestEvidence(
   request: JsonValue | null | undefined,
+  sentCookies: RunResult["sentCookies"],
   bounds: EvidenceBounds,
 ): NonNullable<NodeEvidence["request"]> {
   const record = isRecord(request) ? request : null
   const method = typeof record?.["method"] === "string" ? record["method"] : null
   const url = typeof record?.["url"] === "string" ? record["url"] : null
+  // Names and sources only: the stored field never held a cookie value.
+  const cookies = sentCookies === undefined ? {} : { sentCookies: sentCookies.map((cookie) => ({ ...cookie })) }
   const body = record?.["body"]
-  if (body === undefined) return { method, url }
+  if (body === undefined) return { method, url, ...cookies }
   // Redact while the body is still structured: serializing first would turn
   // the payload into one opaque string the key-aware redactor cannot walk.
   const preview = previewValue(redactBody(body), bounds)
   return {
     method,
     url,
+    ...cookies,
     ...preview,
   }
 }

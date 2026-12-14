@@ -1,4 +1,5 @@
 import type { CookieJar } from "tough-cookie"
+import type { SentCookie } from "@shared/types/SentCookie"
 import { Headers, fetch, type Dispatcher, type Headers as UndiciHeaders, type RequestInit, type Response } from "undici"
 import { NetworkDispatchers, type NetworkConfig, type TlsClientOptions } from "./network"
 
@@ -50,6 +51,12 @@ export type SafeFetchOptions = {
    * request names itself wins over the jar's cookie of the same name.
    */
   readonly cookieJar?: CookieJar
+  /**
+   * Called before each hop is sent with the names of the cookies that hop
+   * carries and where each came from (the jar, or the request's own Cookie
+   * header) — whether or not a jar is in use. Never the values.
+   */
+  readonly onCookiesSent?: (cookies: readonly SentCookie[]) => void
 }
 
 export class SafeHttp {
@@ -86,7 +93,7 @@ export class SafeHttp {
     }
   }
 
-  /** TLS settings (CAs, client certificate) for a connection to `url` made outside undici, such as gRPC. */
+  /** TLS settings (CAs, client certificate, and verification after the network-wide setting) for a connection to `url` made outside undici, such as gRPC. */
   public tlsOptionsFor(url: string, rejectUnauthorized: boolean): TlsClientOptions {
     return this.network.tlsOptionsFor(url, rejectUnauthorized)
   }
@@ -111,6 +118,8 @@ export class SafeHttp {
    * The dispatcher (proxy, trusted CAs, client certificate) for a request to
    * `url` (an http(s) URL), or undefined for undici's global agent. Exposed so
    * a non-fetch protocol (WebSocket) can reuse the same network settings.
+   * A network-wide `rejectUnauthorized: false` turns verification off for
+   * every caller, whatever it passed.
    */
   public dispatcherFor(url: string, rejectUnauthorized: boolean): Dispatcher | undefined {
     return this.network.dispatcherFor(url, rejectUnauthorized)
@@ -203,7 +212,8 @@ export class SafeHttp {
       const jar = opts.cookieJar
       // Per hop: a redirect to another host may need another client certificate, or bypass the proxy.
       const dispatcher = this.network.dispatcherFor(currentUrl, opts.rejectUnauthorized ?? true)
-      const hopInit = jar ? withJarCookies(requestInit, jar, currentUrl) : requestInit
+      const { init: hopInit, sent } = withJarCookies(requestInit, jar, currentUrl)
+      opts.onCookiesSent?.(sent)
       const response = await this.fetchImpl(currentUrl, dispatcher ? { ...hopInit, dispatcher } : hopInit)
       if (jar) storeCookies(jar, response, currentUrl)
       const hopResult = this.resolveHop(currentUrl, response, followRedirects, hop)
@@ -360,17 +370,16 @@ function stripIpv6Brackets(hostname: string): string {
  * redirect chain carries, so a cross-origin hop drops the user's own Cookie
  * header and still gets the jar's cookies for the new host.
  */
-function withJarCookies(init: RequestInit, jar: CookieJar, url: string): RequestInit {
+function withJarCookies(init: RequestInit, jar: CookieJar | undefined, url: string): { readonly init: RequestInit; readonly sent: readonly SentCookie[] } {
   const headers = new Headers(init.headers)
   const own = headers.get("cookie")
   const ownNames = new Set((own ?? "").split(";").map((pair) => pair.split("=")[0]!.trim()))
-  const fromJar = jar
-    .getCookiesSync(url)
-    .filter((cookie) => !ownNames.has(cookie.key))
-    .map((cookie) => cookie.cookieString())
-  if (fromJar.length === 0) return init
-  headers.set("cookie", [...fromJar, ...(own ? [own] : [])].join("; "))
-  return { ...init, headers }
+  const sentOwn = [...ownNames].filter((name) => name !== "").map((name): SentCookie => ({ name, source: "node" }))
+  const fromJar = (jar?.getCookiesSync(url) ?? []).filter((cookie) => !ownNames.has(cookie.key))
+  const sent = [...fromJar.map((cookie): SentCookie => ({ name: cookie.key, source: "jar" })), ...sentOwn]
+  if (fromJar.length === 0) return { init, sent }
+  headers.set("cookie", [...fromJar.map((cookie) => cookie.cookieString()), ...(own ? [own] : [])].join("; "))
+  return { init: { ...init, headers }, sent }
 }
 
 /** Store every Set-Cookie of `response`; one the jar refuses (another domain, a public suffix) is dropped. */

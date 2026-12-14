@@ -108,6 +108,34 @@ describe("IPC import handlers — workflow bundle", () => {
     expect(result.name).toBe("Test Bundle")
   })
 
+  it("refuses an imported workflow whose node config no longer validates, before writing it", async () => {
+    const before = await ok<{ total: number }>("workflows", "list", { workspaceId: wsId })
+    // The deleted `any` merge strategy: the bundle is read from a file, so it
+    // is the import that must reject it — nothing is written.
+    const res = await router.dispatch({
+      domain: "workflows",
+      action: "import",
+      payload: {
+        workspaceId: wsId,
+        bundle: {
+          workflow: {
+            name: "Legacy merge",
+            nodes: [{ nodeId: "m", type: "merge", label: "Merge", position: { x: 0, y: 0 }, config: { mergeStrategy: "any" } }],
+            edges: [],
+            variables: {},
+          },
+          environments: [],
+          secretReferences: [],
+          metadata: { exportedAt: "", workflowCount: 1, environmentCount: 0, secretReferenceCount: 0 },
+        },
+      },
+    })
+
+    expect(res).toMatchObject({ ok: false, error: { code: "validation" } })
+    const after = await ok<{ total: number }>("workflows", "list", { workspaceId: wsId })
+    expect(after.total).toBe(before.total)
+  })
+
   it("dryRun validates without creating", async () => {
     const result = await ok<{ valid: boolean; stats: { nodes: number } }>("workflows", "dryRun", {
       workspaceId: wsId,
@@ -250,6 +278,84 @@ describe("IPC import handlers — Postman", () => {
     expect(result.warnings.some((warning) => warning.startsWith("Secret '"))).toBe(false)
     const project = await ok<{ name: string }>("projects", "get", { workspaceId: wsId, collectionId: result.projectId })
     expect(project.name).toBe("Shop (migrated)")
+  })
+
+  describe("into an existing project", () => {
+    interface ProjectRow {
+      readonly collectionId: string
+      readonly name: string
+      readonly workflowOrder: readonly { workflowId: string; order: number }[]
+    }
+    const payload = (): { workspaceId: string; collection: unknown; environment: unknown } => ({
+      workspaceId: wsId,
+      collection: fixture("shop.postman_collection.json"),
+      environment: fixture("shop.postman_environment.json"),
+    })
+    const createProject = (workspaceId: string, name: string) =>
+      ok<ProjectRow>("projects", "create", { workspaceId, name })
+    const listIn = (projectId: string) =>
+      ok<{ workflowId: string; name: string }[]>("projects", "listWorkflows", { workspaceId: wsId, collectionId: projectId })
+    const environmentNames = async () =>
+      (await ok<{ items: { name: string }[] }>("environments", "list", { workspaceId: wsId })).items.map((e) => e.name)
+
+    it("adds the converted workflows to that project, creates no project, and appends to its run order", async () => {
+      const existing = await createProject(wsId, "Existing")
+      const kept = await ok<{ workflowId: string }>("workflows", "create", {
+        workspaceId: wsId, name: "Already here", nodes: [], edges: [], variables: {}, tags: [],
+      })
+      await ok("projects", "addWorkflow", { workspaceId: wsId, collectionId: existing.collectionId, workflowId: kept.workflowId })
+      await ok("projects", "update", {
+        workspaceId: wsId,
+        collectionId: existing.collectionId,
+        workflowOrder: [{ workflowId: kept.workflowId, order: 0, enabled: true, continueOnFail: true }],
+      })
+
+      const result = await ok<{ projectId: string; workflowCount: number; environmentCount: number }>(
+        "projects", "importPostman", { ...payload(), projectName: "Ignored", targetProjectId: existing.collectionId },
+      )
+
+      expect(result).toMatchObject({ projectId: existing.collectionId, workflowCount: 5, environmentCount: 1 })
+      const projects = await ok<{ items: ProjectRow[]; total: number }>("projects", "list", { workspaceId: wsId })
+      expect(projects.items.map((p) => [p.collectionId, p.name])).toEqual([[existing.collectionId, "Existing"]])
+      const members = await listIn(existing.collectionId)
+      expect(members).toHaveLength(6)
+      expect(members.map((m) => m.workflowId)).toContain(kept.workflowId)
+      const project = await ok<ProjectRow>("projects", "get", { workspaceId: wsId, collectionId: existing.collectionId })
+      expect(project.workflowOrder.map((item) => item.order)).toEqual([0, 1, 2, 3, 4, 5])
+      expect(project.workflowOrder[0]?.workflowId).toBe(kept.workflowId)
+      expect(project.workflowOrder.map((item) => item.workflowId).sort()).toEqual(members.map((m) => m.workflowId).sort())
+    })
+
+    it("follows the .aweproject rule on collisions: same names are added again, environments are created again", async () => {
+      const existing = await createProject(wsId, "Existing")
+      const first = await ok<{ workflowCount: number }>("projects", "importPostman", { ...payload(), targetProjectId: existing.collectionId })
+      const second = await ok<{ workflowCount: number }>("projects", "importPostman", { ...payload(), targetProjectId: existing.collectionId })
+
+      expect(first.workflowCount + second.workflowCount).toBe(10)
+      const members = await listIn(existing.collectionId)
+      expect(members).toHaveLength(10)
+      expect(new Set(members.map((m) => m.workflowId)).size).toBe(10)
+      expect(new Set(members.map((m) => m.name)).size).toBe(5)
+      const names = await environmentNames()
+      expect(names).toHaveLength(2)
+      expect(new Set(names).size).toBe(1)
+      const project = await ok<ProjectRow>("projects", "get", { workspaceId: wsId, collectionId: existing.collectionId })
+      expect(project.workflowOrder.map((item) => item.order)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+    })
+
+    it("rejects a project of another workspace, and a missing one, writing nothing", async () => {
+      const other = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Other", isPersonal: false })
+      const foreign = await createProject(other.workspaceId, "Foreign")
+
+      for (const targetProjectId of [foreign.collectionId, "no-such-project"]) {
+        const res = await router.dispatch({ domain: "projects", action: "importPostman", payload: { ...payload(), targetProjectId } })
+        expect(res.ok).toBe(false)
+        expect(JSON.stringify(res)).toContain("not found")
+      }
+      expect(workflows.listByWorkspace(wsId).total).toBe(0)
+      expect(await environmentNames()).toEqual([])
+      expect(workflows.listByCollection(other.workspaceId, foreign.collectionId).items).toEqual([])
+    })
   })
 
   it("rejects a Collection v1 file", async () => {

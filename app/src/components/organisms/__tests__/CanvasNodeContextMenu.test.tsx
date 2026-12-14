@@ -1,24 +1,64 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CanvasNodeContextMenu } from "../CanvasNodeContextMenu";
 import { PaletteProvider } from "../../../contexts/PaletteContext";
+import useNodePresetStore from "../../../stores/NodePresetStore";
+import type { NodePreset } from "../../../types/NodePreset";
 
 function renderMenu(
-  props: Partial<{ onSelect: () => void; onClose: () => void }> = {},
+  props: Partial<{
+    onSelect: () => void;
+    onClose: () => void;
+    workspaceId: string;
+  }> = {},
 ) {
   return render(
     <PaletteProvider>
       <CanvasNodeContextMenu
         x={120}
         y={180}
-        workspaceId=""
+        workspaceId={props.workspaceId ?? ""}
         onSelect={props.onSelect ?? vi.fn()}
         onClose={props.onClose ?? vi.fn()}
       />
     </PaletteProvider>,
   );
 }
+
+function preset(overrides: Partial<NodePreset> = {}): NodePreset {
+  return {
+    presetId: "preset-1",
+    workspaceId: "ws-1",
+    name: "Saved assertion",
+    nodeType: "assertion",
+    config: {},
+    rev: 1,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    ...overrides,
+  };
+}
+
+/** The rows in the order the list draws them, and the one currently marked. */
+function rows(): HTMLElement[] {
+  return screen.getAllByRole("menuitem");
+}
+
+function activeRow(): HTMLElement | undefined {
+  return rows().find((row) => row.dataset.active === "true");
+}
+
+afterEach(() => {
+  // Every test starts with the catalogue alone; the exact-name test seeds a
+  // preset of its own.
+  useNodePresetStore.setState({
+    presets: [],
+    isLoading: false,
+    loadedWorkspaceId: null,
+    loadError: null,
+  });
+});
 
 describe("CanvasNodeContextMenu", () => {
   it("shows the grouped palette and adds the clicked node", async () => {
@@ -59,6 +99,75 @@ describe("CanvasNodeContextMenu", () => {
     await userEvent.keyboard("{Enter}");
     expect(onSelect).toHaveBeenCalledWith(
       expect.objectContaining({ type: "delay", label: "Delay" }),
+    );
+  });
+
+  it("highlights the node whose own name matches before one whose description does", async () => {
+    const onSelect = vi.fn();
+    renderMenu({ onSelect });
+
+    // SSE's description says "…then trigger and assert", but the Assertion
+    // node's name is what was typed, so it is both the first row and the
+    // highlighted one — and the row Enter takes.
+    await userEvent.keyboard("assert");
+
+    expect(rows()[0]).toHaveTextContent("Assertion");
+    expect(activeRow()).toBe(rows()[0]);
+
+    await userEvent.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "assertion", label: "Assertion" }),
+    );
+  });
+
+  it("still lists a description-only match and reaches it with the arrow keys", async () => {
+    const onSelect = vi.fn();
+    renderMenu({ onSelect });
+
+    await userEvent.keyboard("assert");
+
+    expect(rows()[1]).toHaveTextContent("SSE stream");
+
+    await userEvent.keyboard("{ArrowDown}");
+    expect(activeRow()).toHaveTextContent("SSE stream");
+
+    await userEvent.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "sse", label: "SSE stream" }),
+    );
+  });
+
+  it("puts an exact name ahead of a longer name that starts with the query", async () => {
+    useNodePresetStore.setState({
+      presets: [preset({ name: "assert" })],
+      loadedWorkspaceId: "ws-1",
+    });
+    const onSelect = vi.fn();
+    renderMenu({ onSelect, workspaceId: "ws-1" });
+
+    await userEvent.keyboard("assert");
+
+    // Both rows match, but only the preset's name is exactly what was typed;
+    // the built-in "Assertion" merely starts with it.
+    expect(rows()[0]).toHaveTextContent(/^assert$/);
+    expect(rows()[1]).toHaveTextContent("Assertion");
+
+    await userEvent.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "assertion", label: "assert" }),
+    );
+  });
+
+  it("keeps the catalogue order and the first row until a query is typed", async () => {
+    const onSelect = vi.fn();
+    renderMenu({ onSelect });
+
+    expect(rows()[0]).toHaveTextContent("GET request");
+    expect(activeRow()).toBe(rows()[0]);
+
+    await userEvent.keyboard("{Enter}");
+    expect(onSelect).toHaveBeenCalledWith(
+      expect.objectContaining({ type: "http-request", method: "GET" }),
     );
   });
 

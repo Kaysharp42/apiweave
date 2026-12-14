@@ -12,6 +12,7 @@ export {
 export { FormField } from "./FormField";
 export { Card } from "./Card";
 export { ConfirmDialog } from "./ConfirmDialog";
+export { ProjectDeleteDialog } from "./ProjectDeleteDialog";
 export { ContextMenu } from "./ContextMenu";
 export { EmptyState } from "./EmptyState";
 export { KeyValueEditor } from "./KeyValueEditor";

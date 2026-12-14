@@ -8,6 +8,7 @@ import type { Workflow } from "@shared/types/Workflow"
 import { withoutCanvasOnlyNodes } from "@shared/graph/frames"
 import { NotFoundError } from "../ipc/errors"
 import { forEachString } from "./node_facts"
+import { scriptSecretNames } from "./secret_utils"
 
 /**
  * Where a secret stands for a run: no value anywhere down the chain, a value
@@ -57,7 +58,9 @@ const SECRET_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
  * It scans the workflow and every workflow its Call Workflow nodes reach —
  * the same set the scheduler resolves secrets for, since a sub-run shares the
  * caller's environment and secrets — and compares the references with the
- * environment the run would use and the secrets the scope chain holds.
+ * environment the run would use and the secrets the scope chain holds. A
+ * secret read by a script (`aw.secrets.get("NAME")`) counts too: the scheduler
+ * resolves those names before the run starts.
  */
 export class RunInputChecker {
   constructor(private readonly sources: RunInputSources) {}
@@ -178,6 +181,9 @@ function nodeReferences(config: unknown): Set<string> {
   const keys = new Set<string>()
   forEachString(config, (text) => {
     for (const key of textReferences(text)) keys.add(key)
+    // A script reads its secrets by literal name, and those are the same names
+    // the scheduler resolves before the run.
+    for (const name of scriptSecretNames(text)) keys.add(`secret:${name}`)
   })
   return keys
 }
@@ -193,6 +199,18 @@ function splitKey(key: string): [MissingRunInput["kind"], string] {
  * fix it: an agent can set an environment variable, never a secret.
  */
 export function describeMissingRunInputs(refusal: RunInputsRefusal): string {
+  const summary = missingRunInputsSummary(refusal)
+  return refusal.checks.some((check) => check.missing.some((item) => item.kind === "secret"))
+    ? `${summary} Only the user can add or change a secret, in APIWeave; they have been shown what is missing.`
+    : summary
+}
+
+/**
+ * What a run would read that has no value, named in the wording every reader
+ * shares; the caller adds how to fix it — the app's dialog, an agent's
+ * refusal, the CLI's flags.
+ */
+export function missingRunInputsSummary(refusal: RunInputsRefusal): string {
   const what = refusal.target.kind === "project" ? `Project '${refusal.target.name}' not started` : "Run not started"
   const parts = [`${what}: it reads environment variables that are not set, or secrets that are not set or are empty. Nothing was sent.`]
   for (const check of refusal.checks) {
@@ -211,9 +229,6 @@ export function describeMissingRunInputs(refusal: RunInputsRefusal): string {
         `${where}secrets ${list(secrets, "secrets")} have no value in ${check.environment === null ? "the workspace" : `environment '${check.environment.name}' or the workspace`}.`,
       )
     }
-  }
-  if (refusal.checks.some((check) => check.missing.some((item) => item.kind === "secret"))) {
-    parts.push("Only the user can add or change a secret, in APIWeave; they have been shown what is missing.")
   }
   return parts.join(" ")
 }

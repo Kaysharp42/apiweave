@@ -2,6 +2,7 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import React from "react";
 import { fireEvent, render, within } from "@testing-library/react";
+import type { SentCookie } from "@shared/types/SentCookie";
 import type { ApiResponse, NodeResultMetadata } from "../../types";
 import { ResponseInspector } from "./ResponseInspector";
 
@@ -30,6 +31,7 @@ const renderInspector = (
     activeTab?: ResponseInspectorTab;
     metadata?: NodeResultMetadata;
     rawBody?: string;
+    sentCookies?: readonly SentCookie[];
   } = {},
 ): string => {
   const { container, unmount } = render(
@@ -37,6 +39,7 @@ const renderInspector = (
       response,
       ...(options.metadata ? { metadata: options.metadata } : {}),
       ...(options.rawBody !== undefined ? { rawBody: options.rawBody } : {}),
+      ...(options.sentCookies ? { sentCookies: options.sentCookies } : {}),
     }),
   );
 
@@ -235,7 +238,7 @@ test("ResponseInspector renders legacy response shapes without metadata", () => 
   const cookiesMarkup = renderInspector(legacyResponse, {
     activeTab: "cookies",
   });
-  assertIncludes(cookiesMarkup, "Cookies (2)");
+  assertIncludes(cookiesMarkup, "Received cookies (2)");
   assertIncludes(cookiesMarkup, "sid");
   assertIncludes(cookiesMarkup, "Secure");
   assertIncludes(cookiesMarkup, "HttpOnly");
@@ -330,7 +333,7 @@ test("ResponseInspector renders structured persisted cookies without Set-Cookie 
     activeTab: "cookies",
   });
 
-  assertIncludes(cookiesMarkup, "Cookies (2)");
+  assertIncludes(cookiesMarkup, "Received cookies (2)");
   assertIncludes(cookiesMarkup, "session");
   assertIncludes(cookiesMarkup, "abc123");
   assertIncludes(cookiesMarkup, "HttpOnly");

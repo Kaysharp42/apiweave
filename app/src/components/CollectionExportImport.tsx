@@ -672,6 +672,7 @@ export function CollectionExportImport({
 
         {activeTab === "import-postman" && (
           <PostmanImportPanel
+            projectId={projectId}
             onImported={() =>
               useSidebarStore.getState().signalProjectsRefresh()
             }

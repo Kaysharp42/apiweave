@@ -1,6 +1,6 @@
 import { act } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { MissingRunInputsDialog } from "../MissingRunInputsDialog";
@@ -8,7 +8,21 @@ import useMissingRunInputsStore from "../../../stores/MissingRunInputsStore";
 import type { RunInputCheck } from "@shared/types/RunInputCheck";
 import type { RunInputsRefusal } from "@shared/types/RunInputsRefusal";
 
+const { secretsPublicKey, secretsSet } = vi.hoisted(() => ({
+  secretsPublicKey: vi.fn(),
+  secretsSet: vi.fn(),
+}));
+
 vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
+// Only the IPC edge is faked: the form and the scoped-secret helpers run for real,
+// so the workspace each call is authorized against is what the dialog supplied.
+vi.mock("../../../utils/apiweaveClient", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../utils/apiweaveClient")>()),
+  apiweave: { secrets: { publicKey: secretsPublicKey, set: secretsSet, list: vi.fn().mockResolvedValue([]) } },
+}));
+vi.mock("../../../utils/encryptSecretValue", () => ({
+  encryptSecretValue: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
+}));
 vi.mock("../../../contexts/WorkspaceContext", () => ({
   useWorkspace: () => ({
     availableWorkspaces: [{ workspaceId: "ws-1", slug: "qa", name: "QA" }],
@@ -56,6 +70,9 @@ function renderDialog() {
 describe("MissingRunInputsDialog", () => {
   beforeEach(() => {
     act(() => useMissingRunInputsStore.getState().close());
+    vi.clearAllMocks();
+    secretsPublicKey.mockResolvedValue({ keyId: "key-1", publicKey: "dGVzdA==", algorithm: "libsodium-sealed-box" });
+    secretsSet.mockResolvedValue({ secretId: "sec-1" });
   });
 
   it("renders nothing until a refused run is shown", () => {
@@ -128,5 +145,22 @@ describe("MissingRunInputsDialog", () => {
 
     expect(await screen.findByText("Save PASSWORD in environment “Dev”")).toBeInTheDocument();
     expect(screen.getByDisplayValue("PASSWORD")).toBeInTheDocument();
+  });
+
+  it("saves an empty environment secret authorized against the refusal's workspace", async () => {
+    renderDialog();
+    act(() => useMissingRunInputsStore.getState().show(refusal, null));
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole("button", { name: "Set value" }));
+    await user.type(await screen.findByPlaceholderText("Enter secret value"), "hunter2");
+    await user.click(within(await screen.findByRole("dialog", { name: /Save PASSWORD/ })).getByRole("button", { name: "Add secret" }));
+
+    await waitFor(() => expect(secretsSet).toHaveBeenCalled());
+    expect(secretsPublicKey).toHaveBeenCalledWith("ws-1", "environment", "env-1");
+    expect(secretsSet).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: "ws-1", scopeType: "environment", scopeId: "env-1", name: "PASSWORD" }),
+    );
+    expect(screen.queryByText(/missing workspaceId/)).not.toBeInTheDocument();
   });
 });

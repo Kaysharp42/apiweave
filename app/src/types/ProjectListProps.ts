@@ -11,6 +11,7 @@ export interface ProjectListProps {
   searchQuery: string;
   expandedProjects: Set<string>;
   onToggleProject: (projectId: string) => void;
+  onOpenProject: (projectId: string) => void;
   onWorkflowClick: (workflow: Workflow) => void;
   onExportWorkflow: (workflow: Workflow) => void;
   onDeleteWorkflow: (workflowId: string, name: string) => void;

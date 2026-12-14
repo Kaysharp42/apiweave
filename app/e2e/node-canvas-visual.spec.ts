@@ -284,7 +284,6 @@ const SWAGGER_ENVIRONMENT = {
   scopeType: "workspace",
   scopeId: DESKTOP_WORKSPACE.workspaceId,
   isDefault: true,
-  allowedWorkspaceIds: [],
   createdAt: "2026-07-20T00:00:00.000Z",
   updatedAt: "2026-07-20T00:00:00.000Z",
 } as const;
@@ -366,7 +365,10 @@ async function installRunnableIpc(
         "workflows.get": () => ok(workflow),
         "workflows.update": () => ok(workflow),
         "workflows.importOpenapiUrl": () =>
-          ok({ nodes: swaggerNodes, stats: {} }),
+          ok({
+            nodes: swaggerNodes,
+            stats: { totalEndpoints: swaggerNodes.length, definitionCount: 1, failedDefinitionCount: 0 },
+          }),
         "runs.checkInputs": () =>
           ok({ workspaceId: workspace.workspaceId, workflowId: (workflow as { workflowId: string }).workflowId, workflowName: (workflow as { name: string }).name, environment: null, missing: [] }),
         "runs.create": () => ok({ runId: "run-evidence-1" }),

@@ -399,9 +399,10 @@ not wrong). To rejoin parallel branches downstream, route them into a single
 
 ### merge
 
-\`config.mergeStrategy\` is \`all\` (wait for every branch), \`any\` (first to finish),
-\`first\` (first to start), or \`conditional\`. Downstream of a merge, address a
-specific branch by index: \`{{prev[0].response.body.id}}\`.
+\`config.mergeStrategy\` is \`all\` (wait for every branch), \`first\` (continue
+as soon as the first branch finishes, without waiting for the others), or
+\`conditional\`. Downstream of a merge, address a specific branch by index:
+\`{{prev[0].response.body.id}}\`.
 
 ### workflow (call another workflow)
 

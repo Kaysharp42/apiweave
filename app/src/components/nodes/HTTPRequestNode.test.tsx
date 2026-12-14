@@ -127,6 +127,17 @@ describe("HTTPRequestNode", () => {
     ).toBeTruthy();
   });
 
+  it("tells the user to write {name} in the URL, matching the runner's substitution", () => {
+    renderNode({
+      config: { method: "GET", url: "https://api.test/users/{id}" },
+    });
+    expand();
+    // The executor replaces `{key}` with the row's value; a `:key` hint left
+    // the URL untouched.
+    expect(screen.getByText("(Use {name} in URL)")).toBeTruthy();
+    expect(screen.queryByText("(Use :varName in URL)")).toBeNull();
+  });
+
   it("opens the schema warning on click and closes it on Escape and outside click", () => {
     const { container } = renderNode({
       config: { method: "GET", url: "https://api.test" },

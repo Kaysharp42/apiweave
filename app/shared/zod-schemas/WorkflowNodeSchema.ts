@@ -111,7 +111,7 @@ export const WorkflowNodeSchema = z.discriminatedUnion("type", [
       config: MergeNodeDataSchema.optional(),
     })
     .strict()
-    .describe('Joins parallel branches back into one path using a strategy ("all", "any", "first" or "conditional"). Downstream nodes address a specific branch as "{{prev[0]...}}", "{{prev[1]...}}". Many inputs, one output.'),
+    .describe('Joins parallel branches back into one path using a strategy ("all", "first" or "conditional"). Downstream nodes address a specific branch as "{{prev[0]...}}", "{{prev[1]...}}". Many inputs, one output.'),
   baseNode
     .extend({
       type: z.literal("start"),

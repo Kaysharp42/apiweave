@@ -1,6 +1,7 @@
-import { ChevronDown, ChevronRight, FolderKanban } from "lucide-react";
+import { ChevronDown, ChevronRight, FolderKanban, FolderOpen } from "lucide-react";
 import { Badge } from "../../atoms/Badge";
 import { AgentLaunchButton } from "../../organisms/AgentLaunchButton";
+import { SidebarAction } from "./SidebarAction";
 import { SidebarContextMenu } from "./SidebarContextMenu";
 import { SidebarExportAction } from "./SidebarExportAction";
 import { SidebarRowActions } from "./SidebarRowActions";
@@ -21,6 +22,7 @@ export function ProjectItem({
   isExpanded,
   workflows,
   onToggle,
+  onOpenProject,
   onExportProject,
   onDeleteProject,
   onRenameProject,
@@ -117,6 +119,17 @@ export function ProjectItem({
             compact
           />
 
+          {/* Opening is not the row's own activate: a click here must not
+              toggle the workflow list as well. */}
+          <SidebarAction
+            icon={FolderOpen}
+            label="Open project"
+            onClick={(event) => {
+              event.stopPropagation();
+              onOpenProject(projectId);
+            }}
+          />
+
           <SidebarExportAction
             label="Export project"
             onExport={() => onExportProject(project)}
@@ -129,6 +142,7 @@ export function ProjectItem({
           menu={contextMenu}
           label={`Project "${project.name}"`}
           items={projectRowMenuItems(project, projectId, {
+            onOpenProject,
             onRenameProject,
             onMoveProjectToWorkspace,
             onAddWorkflowToProject,

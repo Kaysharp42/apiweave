@@ -30,7 +30,7 @@ export function MissingSecretNotice({ name }: MissingSecretNoticeProps) {
         }
       >
         <p>
-          The secret <span className="font-mono">{name}</span> is not set, so a run fails this step. Save the password as
+          The secret <span className="font-mono">{name}</span> is not set, so runs are refused until it is. Save the password as
           that secret, or type <span className="font-mono">{"{{"}</span> above to pick one you already have.
         </p>
       </Notice>

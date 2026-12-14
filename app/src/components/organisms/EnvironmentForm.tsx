@@ -28,7 +28,6 @@ const EMPTY_FORM: EnvironmentFormData = {
   swaggerDocUrl: "",
   baseEnvironmentId: null,
   variables: {},
-  allowedWorkspaceIds: [],
 };
 
 export function EnvironmentForm({
@@ -36,8 +35,6 @@ export function EnvironmentForm({
   onSubmit,
   onCancel,
   submitting = false,
-  availableWorkspaces = [],
-  showAllowedWorkspaces = false,
   availableEnvironments = [],
   className = "",
 }: EnvironmentFormProps) {
@@ -59,7 +56,6 @@ export function EnvironmentForm({
         swaggerDocUrl: environment.swaggerDocUrl ?? "",
         baseEnvironmentId: environment.baseEnvironmentId ?? null,
         variables: { ...environment.variables },
-        allowedWorkspaceIds: environment.allowedWorkspaceIds ?? [],
       });
     } else {
       setForm(EMPTY_FORM);
@@ -76,18 +72,6 @@ export function EnvironmentForm({
   ) {
     setForm((prev) => ({ ...prev, [key]: value }));
     if (key === "name") setNameError(null);
-  }
-
-  function toggleWorkspace(wsId: string) {
-    setForm((prev) => {
-      const ids = prev.allowedWorkspaceIds ?? [];
-      return {
-        ...prev,
-        allowedWorkspaceIds: ids.includes(wsId)
-          ? ids.filter((wid) => wid !== wsId)
-          : [...ids, wsId],
-      };
-    });
   }
 
   function handleAddVariable() {
@@ -166,8 +150,6 @@ export function EnvironmentForm({
     form.baseEnvironmentId,
     availableEnvironments,
   );
-  const showAllowedCard =
-    showAllowedWorkspaces && availableWorkspaces.length > 0;
   const baseSelectOptions: SelectOption[] = [
     { value: "", label: "None" },
     ...baseOptions.map((opt) => ({
@@ -283,10 +265,7 @@ export function EnvironmentForm({
           )}
         </Card>
 
-        <Card
-          title="Variables"
-          footer={showAllowedCard ? undefined : actions}
-        >
+        <Card title="Variables" footer={actions}>
           {inheritedGroups.length > 0 && (
             <div className="mb-4 space-y-2">
               <div className="text-body font-medium text-text-secondary">
@@ -499,41 +478,6 @@ export function EnvironmentForm({
             </code>
           </p>
         </Card>
-
-        {/* Allowed workspaces (org env policy) */}
-        {showAllowedCard && (
-          <Card title="Allowed workspaces" footer={actions}>
-            <p className="mb-3 text-xs text-text-secondary">
-              Select which workspaces can use this organization environment.
-              Leave empty to allow all.
-            </p>
-            <div className="space-y-1.5">
-              {availableWorkspaces.map((ws) => (
-                <label
-                  key={ws.workspaceId}
-                  className="flex cursor-pointer items-center gap-2 rounded-(--aw-radius-md) px-3 py-2 transition-colors hover:bg-surface-hover"
-                >
-                  <input
-                    type="checkbox"
-                    className="checkbox checkbox-primary checkbox-sm"
-                    checked={(form.allowedWorkspaceIds ?? []).includes(
-                      ws.workspaceId,
-                    )}
-                    onChange={() => toggleWorkspace(ws.workspaceId)}
-                  />
-                  <div className="min-w-0">
-                    <span className="text-body font-medium text-text-primary">
-                      {ws.name}
-                    </span>
-                    <span className="ml-2 text-xs text-text-secondary">
-                      /{ws.slug}
-                    </span>
-                  </div>
-                </label>
-              ))}
-            </div>
-          </Card>
-        )}
       </form>
 
       {environment && (
