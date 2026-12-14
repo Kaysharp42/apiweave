@@ -4,10 +4,14 @@ import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview";
 import type { PostmanImportResult } from "@shared/types/PostmanImportResult";
 import { Button } from "./atoms/Button";
 import { Input } from "./atoms/Input";
+import { ProjectOptions } from "./atoms/ProjectOptions";
+import { Select } from "./atoms/Select";
 import { Toggle } from "./atoms/Toggle";
 import { Card } from "./molecules/Card";
 import { Notice } from "./molecules/Notice";
+import { Segmented } from "./molecules/Segmented";
 import { useScopeContext } from "../hooks/useScopeContext";
+import useSidebarStore from "../stores/SidebarStore";
 import { apiweave } from "../utils/apiweaveClient";
 import type { LoadedJsonFile, PostmanImportPanelProps } from "../types";
 
@@ -33,19 +37,24 @@ async function readJsonFile(file: File): Promise<Record<string, unknown>> {
 }
 
 /**
- * Postman Collection v2.1 → a new project. Picks the collection (and an
- * optional Postman environment), previews what the import creates without
- * writing anything, then imports. Secret values are never imported: the
- * preview lists the secrets to create instead.
+ * Postman Collection v2.1 → a new project, or the workflows and environment
+ * added to an existing one. Picks the collection (and an optional Postman
+ * environment), previews what the import creates without writing anything,
+ * then imports. Secret values are never imported: the preview lists the
+ * secrets to create instead.
  */
-export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
+export function PostmanImportPanel({ projectId, onImported }: PostmanImportPanelProps) {
   const { workspaceId } = useScopeContext();
+  const projects = useSidebarStore((s) => s.projects);
+  const [createNewProject, setCreateNewProject] = useState(true);
+  const [targetProjectId, setTargetProjectId] = useState(projectId ?? "");
   const [collection, setCollection] = useState<LoadedJsonFile | null>(null);
   const [environment, setEnvironment] = useState<LoadedJsonFile | null>(null);
   const [perRequest, setPerRequest] = useState(false);
   const [projectName, setProjectName] = useState("");
   const [preview, setPreview] = useState<PostmanImportPreview | null>(null);
   const [result, setResult] = useState<PostmanImportResult | null>(null);
+  const [importedToExisting, setImportedToExisting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -74,7 +83,9 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
     collection: collection?.json ?? {},
     ...(environment ? { environment: environment.json } : {}),
     mode: perRequest ? ("request" as const) : ("folder" as const),
-    ...(projectName.trim() ? { projectName: projectName.trim() } : {}),
+    ...(createNewProject && projectName.trim()
+      ? { projectName: projectName.trim() }
+      : {}),
   });
 
   const run = async (action: () => Promise<void>): Promise<void> => {
@@ -99,8 +110,12 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
 
   const handleImport = () =>
     run(async () => {
-      const imported = await apiweave.projects.importPostman(request());
+      const imported = await apiweave.projects.importPostman({
+        ...request(),
+        ...(!createNewProject ? { targetProjectId } : {}),
+      });
       setResult(imported);
+      setImportedToExisting(!createNewProject);
       onImported(imported.projectId);
     });
 
@@ -118,12 +133,34 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
         accept=".json"
         onChange={(event) => void pick(setEnvironment)(event)}
       />
-      <Input
-        label="Project name"
-        value={projectName}
-        placeholder="Defaults to the collection name"
-        onChange={(event) => setProjectName(event.target.value)}
-      />
+      <div className="space-y-2">
+        <Segmented
+          ariaLabel="Import target"
+          value={createNewProject ? "new" : "existing"}
+          onChange={(value) => setCreateNewProject(value === "new")}
+          options={[
+            { value: "new", label: "Create new project" },
+            { value: "existing", label: "Import to existing project" },
+          ]}
+        />
+        {createNewProject ? (
+          <Input
+            label="Project name"
+            value={projectName}
+            placeholder="Defaults to the collection name"
+            onChange={(event) => setProjectName(event.target.value)}
+          />
+        ) : (
+          <Select
+            value={targetProjectId}
+            onChange={(event) => setTargetProjectId(event.target.value)}
+            aria-label="Target project"
+          >
+            <option value="">Select project…</option>
+            <ProjectOptions projects={projects} />
+          </Select>
+        )}
+      </div>
       <Toggle
         label="One workflow per request (instead of one per folder)"
         checked={perRequest}
@@ -140,7 +177,9 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
       {result && (
         <Card title="Imported">
           <p className="text-body text-text-primary">
-            Created a project with {result.workflowCount} workflow(s)
+            {importedToExisting
+              ? `Added ${result.workflowCount} workflow(s) to the project`
+              : `Created a project with ${result.workflowCount} workflow(s)`}
             {result.environmentCount > 0 ? " and its environment" : ""}.
           </p>
           {result.missingSecrets.length > 0 && (
@@ -166,10 +205,19 @@ export function PostmanImportPanel({ onImported }: PostmanImportPanelProps) {
           variant="primary"
           className="flex-1"
           icon={<Upload size={16} />}
-          disabled={busy || !preview || result !== null}
+          disabled={
+            busy ||
+            !preview ||
+            result !== null ||
+            (!createNewProject && !targetProjectId)
+          }
           onClick={() => void handleImport()}
         >
-          {busy ? "Working…" : "Import as new project"}
+          {busy
+            ? "Working…"
+            : createNewProject
+              ? "Import as new project"
+              : "Import to project"}
         </Button>
       </div>
     </div>
