@@ -40,6 +40,7 @@ import { projectInWorkspace } from "../utils/projectInWorkspace";
 import type { Project } from "../types/Project";
 import type { Workflow } from "../types/Workflow";
 import { apiweave } from "../utils/apiweaveClient";
+import { moveWorkflowToProject } from "../utils/moveWorkflowToProject";
 import { getLogger } from "../utils/logger";
 
 const collectionLog = getLogger("CollectionManager");
@@ -424,10 +425,47 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
     setState((prev) => ({ ...prev, workflowOrder: n }));
   };
 
-  const removeWorkflowFromOrder = (i: number) => {
-    const n = [...workflowOrder];
-    n.splice(i, 1);
-    setState((prev) => ({ ...prev, workflowOrder: n }));
+  /**
+   * Remove is an unassign, not an edit to the pending order: the workflow stops
+   * being a member now, through the same path the sidebar's Move to project →
+   * No project uses, so a project run can no longer pick it up. Only a
+   * successful write drops the row, so a failure leaves the dialog as it was,
+   * and the unassigned workflow becomes offerable under "Add more workflows".
+   */
+  const removeWorkflowFromOrder = async (i: number) => {
+    const item = workflowOrder[i];
+    if (!item) return;
+    if (!workspaceId) {
+      toast.error("Workspace scope is not ready");
+      return;
+    }
+    try {
+      const updated = await moveWorkflowToProject(
+        workspaceId,
+        item.workflowId,
+        null,
+      );
+      setState((prev) => ({
+        ...prev,
+        workflows: prev.workflows.map((workflow) =>
+          workflow.workflowId === updated.workflowId ? updated : workflow,
+        ),
+        workflowOrder: prev.workflowOrder.filter(
+          (wo) => wo.workflowId !== item.workflowId,
+        ),
+      }));
+      // The sidebar caches memberships and per-project counts; its projects
+      // version refreshes both, which is the signal this dialog already sends
+      // after saving the order.
+      useSidebarStore.getState().signalProjectsRefresh();
+    } catch (err: unknown) {
+      collectionLog.error("Error removing workflow from project:", err);
+      toast.error(
+        err instanceof Error && err.message
+          ? err.message
+          : "Failed to remove workflow from project",
+      );
+    }
   };
 
   const addWorkflowToOrder = (workflowId: string) => {
@@ -589,7 +627,7 @@ export function CollectionManager({ open, onClose }: ProjectManagerProps) {
                         <IconButton
                           variant="ghost"
                           size="xs"
-                          onClick={() => removeWorkflowFromOrder(index)}
+                          onClick={() => void removeWorkflowFromOrder(index)}
                           className="text-status-error hover:bg-status-error/10"
                           tooltip="Remove"
                         >
