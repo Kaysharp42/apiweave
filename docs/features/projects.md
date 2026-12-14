@@ -1,11 +1,11 @@
 # Projects
 
-*Group workflows so they run in a defined order, share a failure policy, and travel together as a single portable bundle. This doc covers the project lifecycle in APIWeave: create, fill, order, run, export, import, and re-validate.*
+*Group workflows into one ordered run: create a project, add and order its workflows, run them against one environment, and move the whole project to another machine as an `.aweproject` bundle.*
 
 ## Prerequisites
 
-- At least one saved workflow. See [Workflows and Nodes](workflows-and-nodes.md).
-- Familiarity with the per-node **Continue on failure** toggle, covered in [Workflows and Nodes](workflows-and-nodes.md#canvas-actions).
+- At least one saved workflow. See [The Canvas](canvas.md).
+- Familiarity with the per-node **Continue on failure** toggle, covered in [The Canvas](canvas.md#failure-handling).
 
 ## Table of Contents
 
@@ -13,9 +13,10 @@
 - [Use Cases](#use-cases)
 - [Creating a Project](#creating-a-project)
 - [Adding Workflows to a Project](#adding-workflows-to-a-project)
-- [Reordering Workflows](#reordering-workflows)
-- [continueOnFail per Workflow](#continueonfail-per-workflow)
-- [Project Run Behavior](#project-run-behavior)
+- [Ordering Workflows](#ordering-workflows)
+- [Enabled and Continue/Stop](#enabled-and-continuestop)
+- [Running a Project](#running-a-project)
+- [Reading a Project Run](#reading-a-project-run)
 - [Export and Import (.aweproject)](#export-and-import-aweproject)
 - [Dry-Run Validation](#dry-run-validation)
 - [References Only (No Secrets in Bundles)](#references-only-no-secrets-in-bundles)
@@ -24,16 +25,17 @@
 
 ## What is a Project
 
-A project is a named, ordered list of workflows plus a per-workflow `continueOnFail` flag. A project can hold any number of workflows. Projects are the unit of export and import: the `.aweproject` file bundles every workflow in the project, plus the project metadata and environment references, in one portable archive. The bundle carries references only, never secret values, ciphertext, or private keys.
+A project is a named list of workflows with one saved order and two settings per row: whether the row is enabled, and whether a failure lets the run continue. A project belongs to one workspace, and a workflow belongs to at most one project.
 
 ```text
 Project: "Checkout API"
-  1. Auth        (workflow)  continueOnFail: true
-  2. Add to cart (workflow)  continueOnFail: true
-  3. Pay         (workflow)  continueOnFail: false
+  1. Auth          (enabled)   Continue
+  2. Add to cart   (enabled)   Continue
+  3. Pay           (enabled)   Stop
+  4. Visual check  (disabled)  Continue
 ```
 
-Click **Run project** on the project page to run every enabled workflow in that order against one environment. See [Project Run Behavior](#project-run-behavior).
+The project's page runs the list with **Run project**; see [Running a Project](#running-a-project). Each workflow in the run is an ordinary run with its own entry in that workflow's **Runs** tab.
 
 ## Use Cases
 
@@ -41,18 +43,17 @@ Projects map directly to how you organize test work. Three common patterns:
 
 - **Feature grouping**: every workflow that covers the same feature area lives in one project. A "Checkout API" project contains the auth, cart, payment, and receipt workflows for checkout.
 - **Release cycles**: group the smoke and regression workflows you want to run for a release. A "Release 2.4" project runs the same workflows in the same order against staging and production environments.
-- **Service ownership**: assign one project per service boundary. You can then target the project for that service without running unrelated workflows.
+- **Service ownership**: assign one project per service boundary. You can then run that service's tests without running unrelated workflows.
 
-A workflow can belong to at most one project at a time. If you need parallel groupings, duplicate the workflow and assign the copies to different projects.
+A workflow can belong to at most one project at a time. Moving it to a different project removes it from the first.
 
 ## Creating a Project
 
-1. Open the projects list from the sidebar.
-2. Click **Create project**.
-3. Fill in a name, optional description, and choose a color tag.
-4. Save.
-
-The new project appears in the sidebar with an empty workflow list. You can edit the name, description, and color later from the project settings.
+1. Select **Projects** in the sidebar's navigation. The sidebar lists the workspace's projects, and each row expands to show the workflows in it.
+2. Click **New project** in the sidebar header. When the list is empty, **Create project** in the empty state opens the same dialog.
+3. The **Projects** dialog lists the existing projects. Click **New project** at the bottom to open the **Create project** form.
+4. Fill in **Project name** (required), an optional **Description**, and pick a **Project color**.
+5. Click **Create**.
 
 ```text
 Project: "Checkout API"
@@ -61,86 +62,100 @@ Project: "Checkout API"
   workflows:   (empty)
 ```
 
+The project appears in the sidebar and in the dialog. To change its name, description, or color later, click the pencil on its row in the dialog, edit the fields, and click **Update**. To delete it, use **Delete project…** in its sidebar row menu, or the trash icon in the dialog. Both confirm with `Delete project "<name>"? A project can only be deleted when it has no workflows. Move or remove them first. This cannot be undone.` A project must be empty: move each workflow out with **Move to project…** and **No project** first. If any workflow remains, the delete is refused with `This project still has workflows. Move or remove them before deleting it.`
+
+The dialog's row also carries the agent button and a numbered-list icon, **Manage workflow order**, covered in [Ordering Workflows](#ordering-workflows).
+
+The sidebar project row's menu offers **Open project**, **Rename…**, **Move to workspace…**, **Add workflow…**, **Export…** and **Delete project…**. **Move to workspace…** moves the project and every workflow in it to another workspace. Hovering or keyboard-focusing the row reveals the agent button, **Open project** and **Export project**. Clicking the row itself still only expands or collapses it.
+
 ## Adding Workflows to a Project
 
-Workflows are attached from the workflow side, not from the project side. Two ways to do it:
+A workflow is attached from either side. The attach actions write immediately; there is no separate save.
 
-**From the workflow** (recommended):
+**From the project page**:
 
-1. Open the workflow on the canvas.
-2. Open the ⋯ menu on the canvas toolbar and choose **Move to project…**.
-3. Pick a project from the dialog, then click **Move**. The workflow now appears in that project's workflow list.
+1. Open the project's page (see [Running a Project](#running-a-project) for how to open it).
+2. In the **Workflows** card, click **New workflow…** to create one in the project, or **Assign existing…** to pick a workflow that is not in this project yet. Assigning one that belongs to another project moves it. The two actions also sit in the empty state, where **Create workflow** replaces **New workflow…**.
 
-The sidebar's workflow row menu offers the same **Move to project…** dialog. Neither needs a save: the move is written immediately.
+**From the sidebar**:
 
-**From the project settings**:
+1. Select **Projects** and expand the project.
+2. **Add workflow** creates a new workflow in the project. **Assign** lists the workflows that are not in it yet.
 
-1. Open the project in the project settings page.
-2. Click **Add workflow** and pick from the workflows that are not yet assigned.
-3. The workflow joins the project with `continueOnFail = true` by default. Adjust the per-row flag afterwards.
+**From the workflow**:
 
-To remove a workflow from a project, use the same **Move to project…** dialog and pick **No project**. (**Remove** in the project settings only drops the row from the run order; the workflow stays in the project.)
+1. Open the workflow on the canvas and choose **Move to project…** from the ⋯ menu on the canvas toolbar.
+2. In the **Move "<workflow name>" to project** dialog, pick a project and click **Move**.
 
-A workflow can only belong to one project. Reassigning it to a different project removes it from the first.
+The workflow row in the sidebar offers the same **Move to project…** item. The project row's **Add workflow…** also creates a new workflow in that project.
 
-## Reordering Workflows
+To take a workflow out of a project, use **Move to project…** and pick **No project**. Removing a row in the **Manage workflows** view and saving only drops it from the saved order; the workflow stays in the project and runs after the ordered ones.
 
-Order matters: the runner executes workflows in the order shown in the project settings. To change the order:
+## Ordering Workflows
 
-1. Open the project in the project settings page.
-2. In the workflow list, grab the drag handle on the left of a row.
-3. Drop it in the new position. The list updates immediately.
-4. Click **Save order** to persist.
+The run order is saved per project. New workflows join at the end.
 
-Each row also has an **Enabled** toggle. Disabled workflows are skipped during a project run, and they stay in the list so the order remains stable across runs. Use this to keep optional steps (such as a cleanup or a slow smoke check) ready without reordering.
+1. Select **Projects**, then click **New project** in the sidebar header to open the **Projects** dialog.
+2. On the project's row, click the numbered-list icon (tooltip **Manage workflow order**). The view is titled **Manage workflows: <project name>**.
+3. Under **Execution order (drag to reorder)**, drag a row by its grip handle to a new position.
+4. To add a row, pick a workflow in **Add more workflows**, or choose **New workflow…** to create one in the project.
+5. Click **Save order**. **Cancel** discards the changes and returns to the project list.
+
+Each row also carries its enabled toggle and its Continue/Stop button, described next, and a **Remove** icon that drops the row from the order being edited.
+
+**Add more workflows** lists workflows that are not in this project and adds the one you pick to the order, not to the project. Attach an existing workflow with **Assign** or **Move to project…**; only a workflow that belongs to the project runs.
 
 ```text
-Project: "Checkout API" (saved order)
-  1. [x] Auth
-  2. [x] Add to cart
-  3. [ ] Visual regression  (disabled, kept in place)
-  4. [x] Pay
+Execution order (drag to reorder)
+  1  Auth          3 nodes   [eye]  Continue  [x]
+  2  Add to cart   4 nodes   [eye]  Continue  [x]
+  3  Visual check  2 nodes   [eye-off] Continue [x]
+  4  Pay           6 nodes   [eye]  Stop      [x]
 ```
 
-## continueOnFail per Workflow
+Rows dragged in the view are only reordered in memory until **Save order**.
 
-Each row in the project's workflow list carries a `continueOnFail` flag. It decides what a project run does when that workflow fails: go on to the next workflow (true, the default), or stop the project run there (false). It is independent of the per-node **Continue on failure** toggles inside the workflow, which decide whether a failing node stops that workflow's run.
+## Enabled and Continue/Stop
 
-You usually want the flag set to `true` for diagnostic workflows and `false` for critical paths. Example:
+The two controls in each row of **Manage workflows** decide what a project run does with that workflow.
+
+- **Enabled / Disabled** (the eye icon). A disabled row is skipped and does not appear in the project run at all. It stays in the list, so the order of the other rows does not change.
+- **Continue / Stop**. **Continue** means a failed workflow lets the next one run; the project run still ends **Failed**. **Stop** means the failure stops the project run: the workflows after it are **Skipped**.
+
+Both are project settings for that row. They are independent of the workflow's own **Continue on failure** settings inside its nodes, which decide whether a failing node stops that workflow's run.
 
 ```text
 Project: "Checkout API"
-  1. Auth        continueOnFail: true
-  2. Add to cart continueOnFail: true
-  3. Pay         continueOnFail: false
+  1. Auth          Continue   (failure: go on to Add to cart)
+  2. Add to cart   Continue   (failure: go on to Pay)
+  3. Pay           Stop       (failure: stop, nothing after it runs)
 ```
 
-Change it row by row in **Manage Workflows**: each row's **Continue** / **Stop** button flips it. Click **Save order** to keep the change.
+If every row is disabled, **Run project** refuses with `This project has no enabled workflows to run.` Enable at least one row and click **Save order**.
 
-## Project Run Behavior
+## Running a Project
 
-To run a project:
+1. Right-click the project in the sidebar and choose **Open project**, or click **Open project** in the row's hover strip. The row itself only expands or collapses it. The project's page is where the run lives; use **Back** to return to the workflow list.
+2. In the title row, choose the **Environment** every workflow runs against. The workspace default is preselected; **No environment** runs them with none.
+3. Click **Run project**. The button is disabled while a run is starting or live, and while the project has no workflows.
 
-1. Open the project page from the sidebar.
-2. In **Project runs**, pick the **Environment** every workflow runs against. The workspace default is preselected; **No environment** runs them with none.
-3. Click **Run project**.
+The run executes the enabled workflows one at a time, in the saved order. A workflow added after the order was last saved runs after the ordered ones. Every workflow runs against the chosen environment and starts from its own variables; values do not pass between workflows.
 
-The project run executes the enabled workflows one at a time, in the saved order. Each workflow's run is an ordinary run: it appears in that workflow's History, masks secrets, and stops when cancelled, exactly like a run started from the canvas. The card lists every workflow of the run with its status (pending, running, passed, failed, cancelled, interrupted or skipped) and duration. **Open run** opens that workflow's canvas with History on its run.
+Before anything is sent, APIWeave checks every workflow the run would start. If one references an environment variable or secret that is not set, the run is refused and **Missing environment variables and secrets** lists what each workflow lacks. Fill those in, then start the run again.
 
-What happens when a workflow does not pass:
+## Reading a Project Run
 
-- **Failed, row set to Continue**: the project run goes on to the next workflow. The project run still ends **Failed**.
-- **Failed, row set to Stop**: the project run stops. The workflows after it are **Skipped**.
-- **Cancelled**: **Cancel** on the card (or cancelling the workflow's own run from its canvas) cancels the running workflow, skips the rest, and ends the project run **Cancelled**.
-- **Interrupted**: quitting APIWeave mid-run ends the project run **Interrupted**. It is not resumed on the next launch.
+The first card shows **Latest run** once the project has a run, and **Earlier run** when a run picked from the history is shown.
 
-The order comes from **Manage Workflows**. A workflow added to the project after the order was last saved runs after the ordered ones. Disabled workflows are not run and do not appear in the project run.
+- The header carries the run's status badge and its start time with the environment name.
+- **Cancel** stops the workflow that is running and skips the rest; the project run ends **Cancelled**. Cancelling that workflow's own run from its canvas has the same effect.
+- **Report** is available once the run is finished. It exports **JUnit XML** or an **HTML report**, with one test suite per workflow in run order. A workflow that never ran appears as a skipped test case. See [Run reports](visualization-and-debugging.md#5-run-reports-junit-and-html).
+- The figure strip counts **Workflows**, **Passed**, **Failed**, and the run's **Duration**.
+- Each workflow row shows its position, name, duration, and status: Pending, Running, Passed, Failed, Cancelled, Interrupted or Skipped. **Open run** opens that workflow's canvas with its **Runs** tab on that run. Rows that never started have no run to open.
 
-Once a project run has finished, **JUnit XML** and **HTML report** on the card export it, with one test suite per workflow; see [Run reports](visualization-and-debugging.md#5-run-reports-junit-and-html).
+The **Run history** card appears once the project has more than one run. Each row shows the run's status, its start time and environment, and how many workflows passed. Select a row to show it in the card above.
 
-The card also lists the project's earlier runs; click one to see its workflows. APIWeave keeps the newest 50 finished project runs per project. Each workflow's own run follows that workflow's History retention, so an old project run can point at a workflow run that has since been pruned.
-
-Variable and secret state does not pass between workflows: each workflow starts from its own variables and the chosen environment, as it would from the canvas. If a downstream workflow needs a value produced by an earlier one, extract it into a workflow variable, promote it to an environment variable, or duplicate the value into a static variable.
+APIWeave keeps the newest 50 finished project runs per project. Each workflow's own run also follows the workflow's run history retention, so an old project run can point at a workflow run that has since been pruned. Quitting APIWeave mid-run marks the project run **Interrupted**; it is not resumed on the next launch.
 
 A CI pipeline can run an exported `.aweproject` the same way, without the app: `apiweave run project.aweproject --env Staging`. See [Run Tests in CI](../guides/ci.md).
 
@@ -148,49 +163,55 @@ An agent connected over MCP can start a project run with `projects_run` and foll
 
 ## Export and Import (.aweproject)
 
-Projects travel as `.aweproject` files. The file is a JSON archive with three sections:
+Projects travel as `.aweproject` files. The file is a JSON archive with these sections:
 
-- **Project metadata**: name, description, color, and workflow order.
-- **Workflows**: every workflow attached to the project, in order, with nodes, edges, variables, and per-workflow settings.
-- **Environment references**: the environments the project depends on, with their plain variables, plus the secret references the destination operator must re-create. No secret values, no ciphertext, no private keys.
+- **Project metadata**: name, description, color, and the saved workflow order.
+- **Workflows**: every workflow attached to the project, with nodes, edges, variables, and per-workflow settings.
+- **Environments**: the environments the project's workflows are saved with, carrying their variables. Values that look like credentials are replaced with `<SECRET>`.
+- **Secret references**: the secret names and the scope each belongs to, so the destination operator can re-create them. No secret values, no ciphertext, no private keys.
+- **Metadata**: the export time, schema version, and counts.
 
 To export:
 
-1. Open the project in the project settings page.
-2. Click **Export**.
-3. Save the `.aweproject` file somewhere safe.
+1. Select **Projects** in the sidebar.
+2. On the project's row, click **Export project** in the hover strip, or open the row menu and choose **Export…**.
+3. In **Export project: <project name>**, keep **Include environments** checked to carry the environments, then click **Download project bundle**.
+4. Save the `.aweproject` file somewhere safe.
 
 To import:
 
-1. Open the projects list from the sidebar.
-2. Click **Import project** and pick or paste the `.aweproject` file.
-3. Click **Validate** for the dry-run report (see below).
-4. Click **Import** to commit.
+1. Select **Projects** in the sidebar.
+2. Open the **Import** menu in the sidebar header and choose **Project (.aweproject)**.
+3. Drag the file onto **Drag & drop project bundle**, or paste its JSON into **Or paste JSON**.
+4. Choose **Create new project** and type a name, or **Import to existing project** and pick the project.
+5. Click **Validate** for the dry-run report, then **Import project**.
 
-Imports always create new workflow records; existing workflows are not overwritten. Every environment referenced by the bundle is created fresh on the destination, carrying the bundle's plain variables — an existing environment with the same name is not re-used or merged.
+Imports always create new workflow records; existing workflows are not overwritten. Every environment in the bundle is created fresh on the destination, carrying the bundle's variables. An existing environment with the same name is not re-used or merged.
 
-A `.aweproject` file is the way to hand someone a copy of one project. To keep a whole workspace under version control instead, it can be tracked in a local git repository (one JSON file per project, workflow and environment) that `apiweave run` also reads. See [Keep Tests in a Git Repository](../guides/git-workflows.md).
+A Call workflow node follows its target into the import: when the target is in the same bundle, the node points at the imported copy. A target outside the bundle is kept when it already exists in the destination workspace, and cleared otherwise; the node then needs a target again.
 
-A Postman collection imports into a new project from the same menu (**Import → Postman**); see [Migrate from Postman](../guides/migrating-from-postman.md).
+The same **Import** menu offers **Postman**, which turns a Postman Collection v2.1 into a new project after a preview. See [Migrate from Postman](../guides/migrating-from-postman.md).
 
-A Call workflow node follows its target into the import: when the target is in the same bundle, the node points at the imported copy. A target outside the bundle is kept when it exists in the destination workspace, and cleared otherwise; the import result lists every cleared target so you can pick a new one. A single workflow export carries none of its targets, so the same rule applies to each of its Call workflow nodes.
+A `.aweproject` file is the way to hand someone a copy of one project. To keep a whole workspace under version control instead, track it in a local git repository (one JSON file per project, workflow and environment) that `apiweave run` also reads. See [Keep Tests in a Git Repository](../guides/git-workflows.md).
 
 ## Dry-Run Validation
 
-Before committing an import, run the validation pass. It reports what the import will create without writing anything to the database: it validates the bundle schema, lists the workflows and environments that will be created, counts any secret references that will be unresolved after import, and warns when the bundle's schema version is newer than this app understands.
+**Validate** runs the import check without writing anything to the database. Its **Validation results** card reports:
 
-Typical dry-run output:
+- **Valid project bundle**, or the errors that make the bundle unusable.
+- **Workflows**, **Environments**, **Secrets**, and **Missing secrets** counts.
+- Warnings, including a schema version that differs from the one this app writes, and each secret reference that is not in the destination workspace.
 
 ```text
-Import plan for "Checkout API.aweproject":
-  + Create workflow: Auth        (new)
-  + Create workflow: Add to cart (new)
-  + Create workflow: Pay         (new)
-  + Create environment: "Staging" (from the bundle's variables)
-  ! 3 secret references will be unresolved after import; re-enter them locally
+Validation results
+  Valid project bundle
+  Workflows: 3    Environments: 1
+  Secrets: 3      Missing secrets: 2
+  Secret 'API_KEY' not found in target workspace
+  2 secret reference(s) missing in target workspace — they must be re-created manually after import
 ```
 
-If the dry-run shows only `+` lines, the import is clean and you can proceed. If it shows `!` lines, decide whether to proceed and re-create the missing secrets on the destination, or cancel.
+If the card shows only **Valid project bundle**, the import is clean. If it lists missing secrets, decide whether to import and re-create those values on the destination, or cancel.
 
 ## References Only (No Secrets in Bundles)
 
@@ -209,27 +230,35 @@ Concretely, the bundle looks like this for the secret side:
   "secretReferences": [
     {
       "name": "API_KEY",
-      "scopeType": "workspace"
+      "scopeType": "workspace",
+      "scopeId": "ws_123"
     }
   ]
 }
 ```
 
-The reference tells the destination operator which scope the key should live in. The operator re-creates the value through the Libsodium write flow on the destination instance. After import, every `{{secrets.NAME}}` placeholder will resolve to nothing until you re-enter the value in the destination scope.
+The reference tells the destination operator which scope the key should live in. The operator re-creates the value through the Libsodium write flow on the destination instance. After import, the `{{secrets.NAME}}` placeholders have no value until you re-enter it in the destination scope, and a run that reads one is refused with **Missing environment variables and secrets** until then.
 
 This is intentional. Each instance has its own Libsodium keypair and its own encryption key, and shipping ciphertext across would not help. The bundle is a portable shape, not a portable vault.
 
 ## Troubleshooting
 
-- **If a workflow row in the project will not go away**, open the workflow's **Move to project…** dialog (the ⋯ menu on the canvas toolbar, or the workflow's row menu in the sidebar) and pick **No project**. The move is written immediately: the workflow detaches and the project row disappears.
-- **If the project runs in the wrong order after a drag-and-drop edit**, click **Save order** in the project settings. Drag-and-drop updates the list in memory but does not persist until you save. Reload the page to confirm the new order.
-- **If secrets are missing after import**, open **Secrets** for the destination environment or workspace and add each referenced key through the Libsodium write flow. The `.aweproject` bundle references the secret names and scopes but never the values.
-- **If a Call workflow node fails with `no target workflow configured` after an import**, its target was neither in the bundle nor in the destination workspace, so the import cleared it. Import the target too, or pick another target.
+- **If a workflow will not leave a project**, open its **Move to project…** dialog (the ⋯ menu on the canvas toolbar, or the workflow's row menu in the sidebar) and pick **No project**. The move is written immediately.
+- **If deleting a project reports `This project still has workflows. Move or remove them before deleting it.`**, move those workflows out with **Move to project…** and **No project**, then delete the empty project.
+- **If a workflow removed from the order still runs**, that is expected: **Remove** and **Save order** drop the row from the saved order but keep the workflow in the project, so it runs after the ordered ones. Use **Move to project…** and **No project** to detach it.
+- **If the order reverts after a drag**, click **Save order**. Drag-and-drop updates the list in memory only.
+- **If Run project reports `This project has no enabled workflows to run`**, every row is disabled or the project has no workflows. Enable a row in the **Manage workflows** view and click **Save order**.
+- **If a project run stops earlier than expected**, the failed workflow's row is set to **Stop**. Open the **Manage workflows** view and change it to **Continue** if the rest should still run.
+- **If an earlier run is missing from Run history**, the project keeps the newest 50 finished runs. Export the reports you need before older runs are pruned.
+- **If the Open run button is absent from a workflow row**, that workflow never started: it was skipped after an earlier stop, or the run was cancelled before it began.
+- **If secrets are missing after import**, open **Secrets** for the destination environment or workspace and add each referenced key through the write flow. The bundle references the names and scopes but never the values.
+- **If a Call workflow node fails with `Call workflow node has no target workflow configured` after an import**, its target was not in the bundle and does not exist in the destination workspace, so the import cleared it. Import the target too, or pick a target in the node.
 
 ## Related
 
-- [Workflows and Nodes](workflows-and-nodes.md)
+- [The Canvas](canvas.md)
+- [Run reports](visualization-and-debugging.md#5-run-reports-junit-and-html)
+- [Run Tests in CI](../guides/ci.md)
 - [Keep Tests in a Git Repository](../guides/git-workflows.md)
 - [Variables, Extractors, and JSON Editor](variables-and-extractors.md)
 - [Concepts: Project](../getting-started/concepts.md#project)
-- [Concepts: Environment](../getting-started/concepts.md#environment)
