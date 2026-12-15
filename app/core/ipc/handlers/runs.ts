@@ -1,5 +1,6 @@
 import { z } from "zod"
-import { RunSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, unknownKeyError } from "@shared/zod-schemas"
+import { RunSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, RunOverviewSchema, unknownKeyError } from "@shared/zod-schemas"
+import { RUN_OVERVIEW_MAX_RUNS } from "../../services/run_overview_service"
 import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
 import { ifFound, listResult } from "./common"
@@ -326,6 +327,37 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
       ...(i.workflowId !== undefined ? { workflowId: i.workflowId } : {}),
       ...(i.status !== undefined ? { status: i.status } : {}),
     }, i.limit ?? RUN_HISTORY_DEFAULT_LIMIT, i.cursor),
+  })
+
+  // The Home page, and an agent's "what is failing here": every project and
+  // workflow with its recent runs, latest run first. Summary fields only.
+  router.register("runs", "overview", {
+    input: z
+      .object({
+        workspaceId: ws,
+        environmentId: z
+          .string()
+          .min(1)
+          .nullable()
+          .optional()
+          .describe("Only runs against this environment. null covers every environment; omitted uses defaultEnvironmentId, the environment with the most runs in the last 7 days."),
+        runsPerWorkflow: z
+          .number()
+          .int()
+          .min(1)
+          .max(RUN_OVERVIEW_MAX_RUNS)
+          .optional()
+          .describe(`Most recent runs per workflow and project (default and max ${RUN_OVERVIEW_MAX_RUNS}). A few is enough to see what is failing.`),
+      })
+      .strict(),
+    output: RunOverviewSchema,
+    handle: ({ workspaceId, environmentId, runsPerWorkflow }) => {
+      if (deps.runOverview === undefined) throw new ValidationError("The run overview is unavailable")
+      return deps.runOverview.get(workspaceId, {
+        ...(environmentId !== undefined ? { environmentId } : {}),
+        ...(runsPerWorkflow !== undefined ? { runsPerWorkflow } : {}),
+      })
+    },
   })
 
   router.register("runs", "listByWorkflow", {

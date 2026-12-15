@@ -5,11 +5,13 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
 import type { RunIteration } from "@shared/types/RunIteration"
 import type { JsonValue } from "@shared/types/JsonValue"
+import type { RunStartedBy } from "@shared/types/RunStartedBy"
 import { generateId } from "../id"
 import { filteredSetSnapshot, getMapped, insertAndRead, keysetRows, parseJson, queryMapped, toJson } from "./helpers"
 import { AssertionEvaluationSchema } from "@shared/zod-schemas/AssertionEvaluationSchema"
 import { RunResultSchema } from "@shared/zod-schemas/RunResultSchema"
 import { RunIterationSchema } from "@shared/zod-schemas/RunIterationSchema"
+import { RunStartedBySchema } from "@shared/zod-schemas/RunStartedBySchema"
 
 export type RunCreate = Pick<Run, "workspaceId" | "workflowId"> &
   Partial<
@@ -25,6 +27,7 @@ export type RunCreate = Pick<Run, "workspaceId" | "workflowId"> &
       | "resumeFromNodeIds"
       | "resumeMode"
       | "workflowRev"
+      | "startedBy"
     >
   >
 
@@ -57,6 +60,7 @@ export interface RunSummaryRow {
   readonly workflowId: string
   readonly status: Run["status"]
   readonly trigger: Run["trigger"]
+  readonly startedBy: RunStartedBy | null
   readonly startedAt: string | null
   readonly completedAt: string | null
   readonly duration: number | null
@@ -70,6 +74,34 @@ export interface RunSummaryRow {
   readonly workflowRev: number | null
   readonly createdAt: string
   readonly updatedAt: string
+}
+
+/**
+ * One mark in a workflow's recent history: a run, or every iteration of a
+ * data-driven or load run counted as one, the way retention counts them.
+ */
+export interface RecentRunRow {
+  /** The run to open: a group's first failed iteration, else its newest. */
+  readonly runId: string
+  readonly workflowId: string
+  /** A group is running while any iteration is live, and failed when any failed. */
+  readonly status: Run["status"]
+  readonly createdAt: string
+  readonly startedAt: string | null
+  /** For a group: its first iteration's start to its last one's finish. */
+  readonly duration: number | null
+  readonly environmentId: string | null
+  readonly startedBy: RunStartedBy | null
+  readonly failureMessage: string | null
+  readonly workflowRev: number | null
+  /** 1 for an ordinary run; the number of iterations for a group. */
+  readonly iterationCount: number
+}
+
+/** How many runs (a data-driven or load run counted once) used an environment. */
+export interface EnvironmentRunCount {
+  readonly environmentId: string
+  readonly count: number
 }
 
 export interface RunHistoryFilters {
@@ -121,6 +153,7 @@ interface RunRow extends SqliteRow {
 interface RunMetadata {
   readonly selectedEnvironmentId: string | null
   readonly trigger: Run["trigger"]
+  readonly startedBy: RunStartedBy | null
   readonly duration: number | null
   readonly error: string | null
   readonly failedNodes: readonly string[] | null
@@ -140,6 +173,7 @@ export class RunRepository {
     const metadata: RunMetadata = {
       selectedEnvironmentId: input.selectedEnvironmentId ?? null,
       trigger: input.trigger ?? "manual",
+      startedBy: input.startedBy ?? null,
       duration: null,
       error: null,
       failedNodes: null,
@@ -241,6 +275,7 @@ export class RunRepository {
         // rather than a bare value that would not parse.
         "response_metadata_json -> '$.failedNodes' AS failed_nodes_json, " +
         "response_metadata_json -> '$.iteration' AS iteration_json, " +
+        "response_metadata_json -> '$.startedBy' AS started_by_json, " +
         "json_extract(response_metadata_json, '$.resumeFromRunId') AS resume_from_run_id, " +
         "(SELECT count(*) FROM run_node_results WHERE run_id = runs.id) AS node_count",
       table: "runs",
@@ -273,6 +308,56 @@ export class RunRepository {
     if (workflowIds.length === 0) return new Map()
     const rows = this.store.query<LatestRunRow>(latestRunsSql(workflowIds.length), [workspaceId, ...workflowIds])
     return new Map(rows.map((row) => [row.workflow_id, { runId: row.id, status: row.status as Run["status"] }]))
+  }
+
+  /**
+   * The newest `perWorkflow` runs of every workflow in a workspace, in ONE
+   * query, newest first within each workflow. A data-driven or load run's
+   * iterations come back as one row (see {@link RecentRunRow}), so a load run
+   * of thousands of iterations is one mark, not the whole history. Metadata
+   * leaves only: no node results, variables or bodies. `environmentId` keeps
+   * only runs against that environment.
+   */
+  public listRecentRunsByWorkflow(workspaceId: string, perWorkflow: number, environmentId?: string): readonly RecentRunRow[] {
+    const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
+    const rows = this.store.query<RecentRunQueryRow>(
+      "WITH r AS (" +
+        "SELECT id, workflow_id, status, createdAt, startedAt, completedAt, workflow_rev, response_metadata_json AS meta, " +
+        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause}` +
+        "), g AS (" +
+        "SELECT workflow_id, run_group, count(*) AS run_count, sum(status = 'failed') AS failed_count, " +
+        "sum(status IN ('pending', 'running')) AS live_count, min(startedAt) AS group_started, max(completedAt) AS group_completed, " +
+        "row_number() OVER (PARTITION BY workflow_id ORDER BY max(createdAt) DESC, max(id) DESC) AS position " +
+        "FROM r GROUP BY workflow_id, run_group" +
+        "), picked AS (" +
+        "SELECT r.*, g.run_count, g.failed_count, g.live_count, g.group_started, g.group_completed, g.position, " +
+        "row_number() OVER (PARTITION BY r.workflow_id, r.run_group ORDER BY (r.status = 'failed') DESC, r.createdAt DESC, r.id DESC) AS pick " +
+        "FROM r JOIN g ON g.workflow_id = r.workflow_id AND g.run_group = r.run_group WHERE g.position <= ?" +
+        ") SELECT id, workflow_id, status, createdAt, startedAt, workflow_rev, " +
+        "meta ->> '$.duration' AS duration, meta ->> '$.selectedEnvironmentId' AS environment_id, " +
+        "meta ->> '$.failureMessage' AS failure_message, meta ->> '$.error' AS error, meta -> '$.startedBy' AS started_by_json, " +
+        "run_count, failed_count, live_count, group_started, group_completed " +
+        "FROM picked WHERE pick = 1 ORDER BY workflow_id, position",
+      environmentId === undefined ? [workspaceId, perWorkflow] : [workspaceId, environmentId, perWorkflow],
+    )
+    return rows.map(rowToRecentRun)
+  }
+
+  /**
+   * Each environment's run count in a workspace since `since` (ISO), most
+   * used first; a data-driven or load run counts once. Runs with no
+   * environment are left out.
+   */
+  public countRunsByEnvironment(workspaceId: string, since: string): readonly EnvironmentRunCount[] {
+    const environment = "response_metadata_json ->> '$.selectedEnvironmentId'"
+    return this.store
+      .query<{ environment_id: string; run_count: number } & SqliteRow>(
+        `SELECT ${environment} AS environment_id, count(DISTINCT ${RUN_GROUP_SQL}) AS run_count FROM runs ` +
+          `WHERE workspace_id = ? AND createdAt >= ? AND ${environment} IS NOT NULL ` +
+          "GROUP BY environment_id ORDER BY run_count DESC, max(createdAt) DESC",
+        [workspaceId, since],
+      )
+      .map((row) => ({ environmentId: row.environment_id, count: row.run_count }))
   }
 
   /**
@@ -474,6 +559,7 @@ export class RunRepository {
     const metadata: RunMetadata = {
       selectedEnvironmentId: run.selectedEnvironmentId ?? null,
       trigger: run.trigger,
+      startedBy: run.startedBy ?? null,
       duration: run.duration ?? null,
       error: run.error ?? null,
       failedNodes: run.failedNodes ?? null,
@@ -545,6 +631,7 @@ function rowToRun(row: RunRow): Run {
     selectedEnvironmentId: metadata.selectedEnvironmentId,
     status: row.status as Run["status"],
     trigger: metadata.trigger,
+    startedBy: metadata.startedBy,
     variables: parseJson<Record<string, JsonValue>>(row.extracted_variables_json),
     results,
     startedAt: row.startedAt,
@@ -571,6 +658,7 @@ function normalizeRunMetadata(value: unknown): RunMetadata {
   return {
     selectedEnvironmentId: typeof metadata["selectedEnvironmentId"] === "string" ? metadata["selectedEnvironmentId"] : null,
     trigger: metadata["trigger"] === "schedule" ? "schedule" : "manual",
+    startedBy: normalizeStartedBy(metadata["startedBy"]),
     duration: typeof metadata["duration"] === "number" ? metadata["duration"] : null,
     error: typeof metadata["error"] === "string" ? metadata["error"] : null,
     failedNodes: Array.isArray(metadata["failedNodes"])
@@ -600,6 +688,16 @@ function normalizeRunMetadata(value: unknown): RunMetadata {
 function normalizeIteration(value: unknown): RunIteration | null {
   const parsed = RunIterationSchema.safeParse(value)
   return parsed.success ? parsed.data : null
+}
+
+function normalizeStartedBy(value: unknown): RunStartedBy | null {
+  const parsed = RunStartedBySchema.safeParse(value)
+  return parsed.success ? parsed.data : null
+}
+
+/** A JSON column read with `->` (JSON text, or NULL when the key is absent), parsed. */
+function parseJsonColumn(text: string | null): unknown {
+  return text === null ? null : parseJson<unknown>(text)
 }
 
 function normalizeRunResults(value: unknown): RunResult[] {
@@ -657,8 +755,52 @@ interface RunSummaryQueryRow extends SqliteRow {
   readonly duration: SqliteValue
   readonly failed_nodes_json: string | null
   readonly iteration_json: string | null
+  readonly started_by_json: string | null
   readonly resume_from_run_id: SqliteValue
   readonly node_count: number | null
+}
+
+interface RecentRunQueryRow extends SqliteRow {
+  readonly id: string
+  readonly workflow_id: string
+  readonly status: string
+  readonly createdAt: string
+  readonly startedAt: string | null
+  readonly workflow_rev: number | null
+  readonly duration: SqliteValue
+  readonly environment_id: SqliteValue
+  readonly failure_message: SqliteValue
+  readonly error: SqliteValue
+  readonly started_by_json: string | null
+  readonly run_count: number
+  readonly failed_count: number
+  readonly live_count: number
+  readonly group_started: string | null
+  readonly group_completed: string | null
+}
+
+function rowToRecentRun(row: RecentRunQueryRow): RecentRunRow {
+  const grouped = row.run_count > 1
+  const status: Run["status"] = row.live_count > 0 ? "running" : row.failed_count > 0 ? "failed" : (row.status as Run["status"])
+  const ownDuration = typeof row.duration === "number" ? row.duration : null
+  const groupDuration =
+    row.group_started !== null && row.group_completed !== null && row.live_count === 0
+      ? Math.max(0, Date.parse(row.group_completed) - Date.parse(row.group_started))
+      : null
+  const failure = typeof row.failure_message === "string" ? row.failure_message : typeof row.error === "string" ? row.error : null
+  return {
+    runId: row.id,
+    workflowId: row.workflow_id,
+    status,
+    createdAt: row.createdAt,
+    startedAt: grouped ? row.group_started : row.startedAt,
+    duration: grouped ? groupDuration : ownDuration,
+    environmentId: typeof row.environment_id === "string" ? row.environment_id : null,
+    startedBy: normalizeStartedBy(parseJsonColumn(row.started_by_json)),
+    failureMessage: failure,
+    workflowRev: row.workflow_rev,
+    iterationCount: row.run_count,
+  }
 }
 
 interface LatestRunRow extends SqliteRow {
@@ -704,13 +846,14 @@ function rowToRunSummary(row: RunSummaryQueryRow): RunSummaryRow {
     workflowId: row.workflow_id,
     status: row.status as Run["status"],
     trigger,
+    startedBy: normalizeStartedBy(parseJsonColumn(row.started_by_json)),
     startedAt: row.startedAt,
     completedAt: row.completedAt,
     duration: typeof row.duration === "number" ? row.duration : null,
     failedNodes,
     failedNodeCount: failedNodes.length,
     nodeCount: row.node_count ?? 0,
-    iteration: normalizeIteration(row.iteration_json === null ? null : parseJson<unknown>(row.iteration_json)),
+    iteration: normalizeIteration(parseJsonColumn(row.iteration_json)),
     resumeFromRunId: typeof row.resume_from_run_id === "string" ? row.resume_from_run_id : null,
     workflowRev: row.workflow_rev,
     createdAt: row.createdAt,

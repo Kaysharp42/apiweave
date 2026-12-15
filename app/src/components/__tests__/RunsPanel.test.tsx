@@ -53,6 +53,7 @@ function summary(
     workflowId: "wf-1",
     status,
     trigger: "manual",
+    startedBy: { kind: "user" },
     startedAt: null,
     completedAt: null,
     duration: 300,

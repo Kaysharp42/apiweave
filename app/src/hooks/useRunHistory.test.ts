@@ -27,6 +27,7 @@ function summary(runId: string): RunSummary {
     workflowId: "wf-1",
     status: "completed",
     trigger: "manual",
+    startedBy: { kind: "user" },
     startedAt: null,
     completedAt: null,
     duration: 100,

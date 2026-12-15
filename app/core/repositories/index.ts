@@ -8,6 +8,7 @@ export type {
   WorkflowSummaryFilters,
   WorkflowSummaryPage,
   WorkflowSummaryRow,
+  WorkflowIdentity,
 } from "./WorkflowRepository"
 export { WorkflowRevisionRepository } from "./WorkflowRevisionRepository"
 export type { WorkflowWriteSource } from "./WorkflowRevisionRepository"
@@ -21,6 +22,8 @@ export type {
   RunHistoryFilters,
   RunSummaryPage,
   RunSummaryRow,
+  RecentRunRow,
+  EnvironmentRunCount,
 } from "./RunRepository"
 export { ProjectRunRepository } from "./ProjectRunRepository"
 export type { ProjectRunCreate } from "./ProjectRunRepository"

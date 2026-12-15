@@ -53,6 +53,24 @@ export class ProjectRunRepository {
     )
   }
 
+  /**
+   * The newest `perProject` runs of each named project, in ONE query, newest
+   * first within each project. `environmentId` keeps only project runs against
+   * that environment.
+   */
+  public listRecentByProjects(projectIds: readonly string[], perProject: number, environmentId?: string): readonly ProjectRun[] {
+    if (projectIds.length === 0) return []
+    const environmentClause = environmentId === undefined ? "" : " AND environment_id = ?"
+    return queryMapped(
+      this.store,
+      `SELECT ${COLUMNS} FROM (SELECT ${COLUMNS}, row_number() OVER (PARTITION BY project_id ORDER BY startedAt DESC, id DESC) AS position ` +
+        `FROM project_runs WHERE project_id IN (${projectIds.map(() => "?").join(", ")})${environmentClause}) WHERE position <= ? ` +
+        "ORDER BY project_id, position",
+      [...projectIds, ...(environmentId === undefined ? [] : [environmentId]), perProject],
+      rowToProjectRun,
+    )
+  }
+
   public listNonTerminal(): readonly ProjectRun[] {
     return queryMapped(
       this.store,

@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { RevisionSchema } from "./RevisionSchema"
 import { RunIterationSchema } from "./RunIterationSchema"
+import { RunStartedBySchema } from "./RunStartedBySchema"
 import { TimestampSchema } from "./TimestampSchema"
 
 /**
@@ -16,6 +17,8 @@ export const RunSummarySchema = z
     workflowId: z.string().min(1),
     status: z.enum(["pending", "running", "completed", "failed", "cancelled", "interrupted"]),
     trigger: z.enum(["manual", "schedule"]),
+    /** Who started the run; null on a run recorded before it was tracked. */
+    startedBy: RunStartedBySchema.nullable(),
     startedAt: TimestampSchema.nullable().optional(),
     completedAt: TimestampSchema.nullable().optional(),
     duration: z.number().int().nonnegative().nullable().optional(),

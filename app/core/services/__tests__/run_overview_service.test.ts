@@ -1,0 +1,154 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { initDatabase } from "../../db"
+import type { InitializedDatabase } from "../../db"
+import type { Run } from "@shared/types/Run"
+import {
+  CollectionRepository,
+  EnvironmentRepository,
+  ProjectRunRepository,
+  RunRepository,
+  WorkflowRepository,
+  WorkspaceRepository,
+} from "../../repositories"
+import { NotFoundError } from "../../ipc/errors"
+import { RunOverviewService } from "../run_overview_service"
+import { ScopeResolver } from "../scope_resolver"
+
+let db: InitializedDatabase
+let workspaces: WorkspaceRepository
+let workflows: WorkflowRepository
+let runs: RunRepository
+let environments: EnvironmentRepository
+let collections: CollectionRepository
+let projectRuns: ProjectRunRepository
+let service: RunOverviewService
+
+const NOW = new Date(Date.UTC(2026, 11, 15, 14, 30))
+const minutesAgo = (n: number): string => new Date(NOW.getTime() - n * 60_000).toISOString()
+
+beforeEach(() => {
+  db = initDatabase({ databasePath: ":memory:" })
+  workspaces = new WorkspaceRepository(db.kvStore)
+  workflows = new WorkflowRepository(db.kvStore)
+  runs = new RunRepository(db.kvStore)
+  environments = new EnvironmentRepository(db.kvStore)
+  collections = new CollectionRepository(db.kvStore)
+  projectRuns = new ProjectRunRepository(db.kvStore)
+  const scopeResolver = new ScopeResolver({
+    workspaceExists: (id) => workspaces.getById(id) !== undefined,
+    environmentExists: (id) => environments.getById(id) !== undefined,
+  })
+  service = new RunOverviewService({ runs, workflows, collections, projectRuns, environments, scopeResolver, now: () => NOW })
+})
+
+afterEach(() => db.close())
+
+function seedRun(workspaceId: string, workflowId: string, at: string, environmentId: string | null, status: Run["status"] = "completed"): string {
+  const { runId } = runs.create({ workspaceId, workflowId, selectedEnvironmentId: environmentId, startedBy: { kind: "user" } })
+  runs.update(runId, { status, duration: 250, ...(status === "failed" ? { failureMessage: "POST /orders → 500" } : {}) })
+  db.kvStore.set("UPDATE runs SET createdAt = ?, startedAt = ? WHERE id = ?", [at, at, runId])
+  return runId
+}
+
+/**
+ * A workspace with a project "Checkout" (Create order, then Refund, then a
+ * workflow that never ran), a workflow outside any project, and two
+ * environments, staging used more than dev this week.
+ */
+function seedWorkspace() {
+  const workspaceId = workspaces.create({ name: "Shop", slug: "shop" }).workspaceId
+  const staging = environments.create({ workspaceId, name: "staging", variables: {} }).environmentId
+  const dev = environments.create({ workspaceId, name: "dev", variables: {} }).environmentId
+  const project = collections.create({ workspaceId, name: "Checkout" }).collectionId
+  const createOrder = workflows.create({ workspaceId, name: "Create order", collectionId: project }).workflowId
+  const refund = workflows.create({ workspaceId, name: "Refund", collectionId: project }).workflowId
+  const neverRan = workflows.create({ workspaceId, name: "Cleanup", collectionId: project }).workflowId
+  const health = workflows.create({ workspaceId, name: "Health", collectionId: null }).workflowId
+  collections.update(project, {
+    workflowOrder: [
+      { workflowId: createOrder, order: 0, enabled: true, continueOnFail: false },
+      { workflowId: refund, order: 1, enabled: true, continueOnFail: true },
+      { workflowId: neverRan, order: 2, enabled: true, continueOnFail: true },
+    ],
+  })
+
+  seedRun(workspaceId, refund, minutesAgo(120), staging)
+  const failed = seedRun(workspaceId, createOrder, minutesAgo(60), staging, "failed")
+  seedRun(workspaceId, health, minutesAgo(10), dev)
+  // A project run on staging that failed at Create order and never reached Refund.
+  const projectRun = projectRuns.create({
+    projectId: project,
+    environmentId: staging,
+    items: [
+      { workflowId: createOrder, workflowName: "Create order", continueOnFail: false, runId: failed, status: "failed", durationMs: 250 },
+      { workflowId: refund, workflowName: "Refund", continueOnFail: true, runId: null, status: "skipped", durationMs: null },
+    ],
+  })
+  projectRuns.update(projectRun.projectRunId, "failed", projectRun.items)
+  db.kvStore.set("UPDATE project_runs SET startedAt = ?, finishedAt = ? WHERE id = ?", [minutesAgo(61), minutesAgo(59), projectRun.projectRunId])
+  return { workspaceId, staging, dev, project, createOrder, refund, neverRan, health, failed, projectRunId: projectRun.projectRunId }
+}
+
+describe("RunOverviewService", () => {
+  it("defaults to the environment with the most runs this week, and lists projects and workflows latest run first", async () => {
+    const seeded = seedWorkspace()
+    const overview = await service.get(seeded.workspaceId)
+
+    expect(overview).toMatchObject({ environmentId: seeded.staging, defaultEnvironmentId: seeded.staging, runsPerWorkflow: 30 })
+    // Health ran on dev only, so on staging it has never run: its group goes last.
+    expect(overview.groups.map((group) => group.name)).toEqual(["Checkout", null])
+    const [checkout, loose] = overview.groups
+    expect(checkout?.workflows.map((workflow) => workflow.name)).toEqual(["Create order", "Refund", "Cleanup"])
+    expect(checkout?.lastRunAt).toBe(minutesAgo(60))
+    expect(checkout?.latestProjectRun?.projectRunId).toBe(seeded.projectRunId)
+    expect(checkout?.marks).toEqual([
+      expect.objectContaining({ runId: null, projectRunId: seeded.projectRunId, status: "failed", durationMs: 120_000 }),
+    ])
+    expect(loose?.workflows).toEqual([expect.objectContaining({ name: "Health", lastRunAt: null, marks: [] })])
+  })
+
+  it("shows a failed run's reason, and a project run that never reached a workflow as a skipped mark", async () => {
+    const seeded = seedWorkspace()
+    const checkout = (await service.get(seeded.workspaceId)).groups[0]!
+    const [createOrder, refund, neverRan] = checkout.workflows
+
+    expect(createOrder?.marks).toEqual([
+      expect.objectContaining({ runId: seeded.failed, status: "failed", failureMessage: "POST /orders → 500", startedBy: { kind: "user" } }),
+    ])
+    // Oldest first: its own run two hours ago, then the project run that stopped before it.
+    expect(refund?.marks.map((mark) => [mark.status, mark.runId === null])).toEqual([["completed", false], ["skipped", true]])
+    expect(refund?.lastRunAt).toBe(minutesAgo(120))
+    expect(neverRan).toMatchObject({ lastRunAt: null, marks: [] })
+  })
+
+  it("covers every environment with environmentId null, and refuses one outside the workspace", async () => {
+    const seeded = seedWorkspace()
+    const all = await service.get(seeded.workspaceId, { environmentId: null })
+    expect(all.environmentId).toBeNull()
+    // Health's dev run is now the newest run anywhere.
+    expect(all.groups.map((group) => group.name)).toEqual([null, "Checkout"])
+
+    const dev = await service.get(seeded.workspaceId, { environmentId: seeded.dev })
+    expect(dev.groups.find((group) => group.name === "Checkout")?.marks).toEqual([])
+
+    await expect(service.get(seeded.workspaceId, { environmentId: "missing" })).rejects.toBeInstanceOf(NotFoundError)
+    await expect(service.get("no-such-workspace")).rejects.toBeInstanceOf(NotFoundError)
+  })
+
+  it("caps every strip at runsPerWorkflow, keeping the newest", async () => {
+    const seeded = seedWorkspace()
+    const later = seedRun(seeded.workspaceId, seeded.createOrder, minutesAgo(5), seeded.staging)
+    const overview = await service.get(seeded.workspaceId, { runsPerWorkflow: 1 })
+    const createOrder = overview.groups[0]?.workflows[0]
+    expect(createOrder?.marks.map((mark) => mark.runId)).toEqual([later])
+  })
+
+  it("has no default environment when nothing ran against one this week", async () => {
+    const workspaceId = workspaces.create({ name: "Empty", slug: "empty" }).workspaceId
+    environments.create({ workspaceId, name: "staging", variables: {} })
+    workflows.create({ workspaceId, name: "Draft", collectionId: null })
+    const overview = await service.get(workspaceId)
+    expect(overview).toMatchObject({ environmentId: null, defaultEnvironmentId: null })
+    expect(overview.groups[0]?.workflows).toEqual([expect.objectContaining({ name: "Draft", marks: [] })])
+  })
+})

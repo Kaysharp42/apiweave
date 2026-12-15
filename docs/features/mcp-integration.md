@@ -408,6 +408,7 @@ same.
 - `runs_wait`
 - `runs_get`
 - `runs_getNodeResult`
+- `runs_overview`
 - `runs_history`
 - `runs_cancel`
 
@@ -432,6 +433,15 @@ do that from the dialog, which saves an empty secret in the scope it already
 sits in. `runs_checkInputs` asks the same question for one workflow without
 starting a run. The canvas's Run button, the project page's Run and
 `apiweave run` make the same check; the CLI exits `2` and names what is missing.
+
+`runs_overview` is the Home page as data: every project and workflow in a
+workspace, latest run first, each with its recent runs oldest to newest:
+status, start, duration, environment, who started it (`startedBy`: you, an
+agent, a project run or a calling run) and the failure message. A data-driven or
+load run counts as one entry. A `skipped` entry is a project run that stopped
+before reaching that workflow. It covers the environment with the most runs in
+the last 7 days unless `environmentId` names another, or is `null` for all of
+them. `runsPerWorkflow` of 3–5 is enough to see what is failing.
 
 `runs_history` is the one run query: filter by workflow or status, newest
 first; the latest run is `limit: 1`, the latest failure adds `status: "failed"`.
