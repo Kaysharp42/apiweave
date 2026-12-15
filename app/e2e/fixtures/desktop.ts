@@ -188,10 +188,7 @@ export async function navigateDesktop(page: Page, path: string): Promise<void> {
   await page.waitForLoadState("domcontentloaded");
 }
 
-/**
- * A workflow's row in the sidebar. Scoped to the sidebar landmark because the
- * welcome screen's Recent list carries a button with the same name.
- */
+/** A workflow's row in the sidebar, scoped to the sidebar landmark. */
 export function sidebarWorkflowButton(page: Page, name: string): Locator {
   return page
     .getByRole("complementary", { name: "Sidebar" })

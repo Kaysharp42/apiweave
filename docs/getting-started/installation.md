@@ -105,7 +105,7 @@ When APIWeave opens for the first time:
   - **Linux**: `~/.config/APIWeave`
 - A single SQLite database (`apiweave.db`) is created in that directory and migrations are applied. On every launch the database gets a quick integrity check. Before an update changes the database schema, a copy of the database is saved to `backups/` in the same directory; the five newest copies are kept. When deletes such as run-history pruning leave a quarter of the file empty, it is compacted at launch.
 - The keyfile for the encrypted secret store is generated and written to the data directory as `keyfile.json`. Its key is sealed by the operating system keychain (Keychain on macOS, DPAPI on Windows, GNOME Keyring or KWallet on Linux), so the file opens only for the same user on the same machine. On Linux without a running keyring it is stored unsealed, and the log says so; it is sealed in place the first time a keyring is available. If you delete it, the secret store is gone for good. If it is missing but the database holds secrets, APIWeave does not silently make a new one: it asks whether to quit (so you can restore `keyfile.json` from the same backup as the database) or to delete the secrets it can no longer open and continue.
-- The app opens on the workspace empty state, not on a workflow: **Welcome to APIWeave** offers **New workflow**, **Start tutorial** (or **Continue tutorial** once any tutorial progress exists) and **Open from git…**, and lists the five most recently updated workflows under **Recent** once there are any. Open one to reach the canvas. No login is required. See [The empty state](../features/app-tour.md#the-empty-state). A workspace can instead be tracked in git and synced with a remote you own — see [Keep Tests in a Git Repository](../guides/git-workflows.md).
+- The app opens on the workspace's **Home** page, not on a workflow: Home offers **New workflow**, **Start tutorial** (or **Continue tutorial** once any tutorial progress exists) and **Open from git…**, with the workflow list in the sidebar. Open a workflow from the sidebar or from a run on Home to reach the canvas. No login is required. See [Home with no workflow open](../features/app-tour.md#home-with-no-workflow-open). A workspace can instead be tracked in git and synced with a remote you own — see [Keep Tests in a Git Repository](../guides/git-workflows.md).
 
 ### Version and data folder
 
@@ -192,7 +192,7 @@ The installers land in `app/release/`: NSIS and MSI on Windows, DMG and ZIP on m
 
 A quick checklist after first launch:
 
-1. The window opens on the **Welcome to APIWeave** empty state. No login screen.
+1. The window opens on the workspace's **Home** page. No login screen.
 2. The data directory was created and contains `apiweave.db` and `keyfile.json`.
 3. The sidebar footer shows the version you installed, and **Settings › Updates** shows it as **Installed**.
 4. (Optional) Turn on **Enable local MCP server** in **Settings → MCP server** and confirm the **Server** card shows a `127.0.0.1` address and a token row.

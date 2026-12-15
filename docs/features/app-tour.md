@@ -15,7 +15,7 @@
 - [The canvas area](#the-canvas-area)
 - [The right panel](#the-right-panel)
 - [The status bar](#the-status-bar)
-- [The empty state](#the-empty-state)
+- [Home with no workflow open](#home-with-no-workflow-open)
 - [The command palette](#the-command-palette)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Settings](#settings)
@@ -183,17 +183,16 @@ A small display-only bar floats at the bottom centre of the canvas. It reports t
 
 Saving is a 700ms debounce after your last edit, plus a **Save** button on the toolbar and `Ctrl+S`, which both flush immediately. Auto-save is on by default; **Settings › Canvas › Auto-save** turns the debounce off, and `Ctrl+S` still writes at once. See [Saving and unsaved changes](canvas.md#saving-and-unsaved-changes).
 
-## The empty state
+## Home with no workflow open
 
-With no workflow tab open, the middle column shows **Welcome to APIWeave** instead of a canvas:
+With no workflow tab open, the middle column shows the workspace's **Home** page instead of a canvas, with the workflow list beside it. Choosing **Workflows** with no tab open keeps you on Home and shows the workflow list; opening a workflow from the sidebar or from Home shows the canvas. Home also carries these actions:
 
-- **Recent** lists the five most recently updated workflows in the workspace; choosing one opens its tab.
-- **New workflow** is the primary action.
+- **New workflow** is the primary action; it creates a workflow and opens its tab on the canvas.
 - **Start tutorial**, or **Continue tutorial** once you have opened a lesson, goes to the lesson library.
 - **Open from git…** clones a workspace repository; see [Git Workflows](../guides/git-workflows.md#open-a-workspace-from-git).
-- A row of shortcut hints: New, Cycle, Close, Shortcuts.
+- A row of shortcut hints below the runs: New, Cycle, Close, Shortcuts.
 
-On an open workflow whose canvas has no nodes, a **Nothing here yet** hint points at **Add nodes** and **Import**.
+Closing the last tab, deleting or moving the open workflow, or opening a workflows URL with no tab lands on Home. On an open workflow whose canvas has no nodes, a **Nothing here yet** hint points at **Add nodes** and **Import**.
 
 ## The command palette
 

@@ -19,6 +19,7 @@ import type { SidebarNavProps } from "../../types";
 import { isSettingsRoute } from "../../utils/isSettingsRoute";
 import { isTutorialRoute } from "../../utils/isTutorialRoute";
 import { isHomeRoute } from "../../utils/isHomeRoute";
+import { useWorkspaceTabs } from "../../hooks/useWorkspaceTabs";
 
 const navItems = [
   {
@@ -67,6 +68,7 @@ function useSectionSelect(
   }>();
   const { setNavState } = useNavigationSelection();
   const { currentOrg, currentWorkspace } = useWorkspace();
+  const { activeTab } = useWorkspaceTabs();
   const isOnSettingsRoute = isSettingsRoute(location.pathname);
   const isOnHomeRoute = isHomeRoute(location.pathname);
   const resolvedOrgSlug = currentOrg?.slug ?? orgSlug ?? "personal";
@@ -88,7 +90,14 @@ function useSectionSelect(
     } else if (id === "home") {
       if (!isOnHomeRoute) navigate(homePath);
     } else if (isOnPageRoute) {
-      navigate(shellPath);
+      // The canvas section panels have nothing to stand over without a tab open,
+      // so with none the section only switches the sidebar panel: Home stays put
+      // and another page gives way to Home.
+      if (activeTab) {
+        navigate(shellPath);
+      } else if (!isOnHomeRoute) {
+        navigate(homePath);
+      }
     }
     // In the rail the section's own panel (the workflow or project
     // list, the agents roster) is the sidebar itself, so choosing a

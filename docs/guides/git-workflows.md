@@ -279,7 +279,7 @@ The host in the message is the one in the remote's URL (`github.com` for `https:
 
 A repository that holds a workspace (one a teammate pushed with [Connect a remote](#connect-a-remote), for example) can be opened here as a new workspace.
 
-1. Open the workspace switcher at the top of the sidebar and choose **Open from git…**. When no workflow is open, the empty state has the same **Open from git…** button.
+1. Open the workspace switcher at the top of the sidebar and choose **Open from git…**. When no workflow is open, Home has the same **Open from git…** button.
 2. Choose the **Account** and the **Repository** from its list. Optionally choose a **Branch** with **Choose branch…**, which lists the branches the remote has; **Default branch** opens the repository's default. Click **Open workspace**. The clone, and every later sync, reach the repository as that account (an SSH account by the SSH URL, with your SSH key).
 
 The list holds the account's repositories tagged with the topic `apiweave-workspace`, which every repository APIWeave creates gets. APIWeave cannot tell a workspace repository by its content without cloning it, so the topic is what marks one; add it on the host to a repository made elsewhere to list it here. **Show all repositories** lists the account's other repositories too. As for connecting, **Use a URL instead** takes any URL in the [accepted forms](#connect-a-remote), and **Your own git sign-in (credential manager or SSH key) — another host** is for other hosts and for when no account is signed in.

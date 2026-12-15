@@ -6,11 +6,11 @@
 
 - [Installation](installation.md) completed and the APIWeave app open.
 - [Concepts](concepts.md) for the basic vocabulary (workflow, node, edge, run, environment).
-- No login required. With no workflow open, the app shows the empty state, with **New workflow**, **Open from git…** and **Start tutorial**.
+- No login required. With no workflow open, the app shows Home, with **New workflow**, **Open from git…** and **Start tutorial**.
 
 ## Build and Run in Five Steps
 
-1. Click **New workflow** from the sidebar or the empty-state button. A **Start** node and an **End** node are placed and connected.
+1. Click **New workflow** from the sidebar or the Home button. A **Start** node and an **End** node are placed and connected.
 2. Open the **Add nodes** panel (the plus button at the bottom-right of the canvas) and drag a **GET request** from the **HTTP requests** section onto the canvas. Set its URL to `https://httpbin.org/get` (a public, auth-free endpoint that answers 200 for `/get` when it is reachable). Drag from the Start node's output handle to the request's input handle to connect them.
 3. Drag an **Assertion** (Validation section) onto the canvas and connect the request's output to the Assertion's input. Set its **Source** to **Status code**, **Operator** to `equals`, and **Expected value** to `200`.
 4. Connect the Assertion's **Pass** output to the existing **End** node, then delete the direct Start → End edge (select it and press `Delete`) so a run has to go through the request.
@@ -54,7 +54,7 @@ The full secret model lives in [Environments and Secrets](../features/environmen
 
 ## Troubleshooting
 
-- **If the empty state shows no recent workflows and you expected existing work**, they belong to another workspace, or none have been created yet. Use the workspace switcher, or click **New workflow** to get started.
+- **If Home shows no workflows and you expected existing work**, they belong to another workspace, or none have been created yet. Use the workspace switcher, or click **New workflow** to get started.
 - **If Run does nothing**, the main process is not responsive. Quit the app and relaunch. If the issue persists, look for stack traces in the log file: **Settings → Updates → Show update log** opens the folder with today's `apiweave-main-YYYY-MM-DD.log` selected (see [Where Things Live](installation.md#where-things-live) for the path).
 - **If the HTTP node turns red with a connection error**, your local network may have blocked the outbound call, or the endpoint may be unavailable. Check the URL and your proxy, then try again.
 - **If the Assertion node turns red**, the status code did not match. Click the node to see the actual status, then update the assertion or use a different endpoint.

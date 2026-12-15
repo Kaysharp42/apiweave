@@ -210,11 +210,7 @@ function callsOf(page: Page, domain: string, action: string) {
   );
 }
 
-/**
- * The welcome screen's "Recent workflows" list also renders a button per
- * workflow, so a bare name regex matches two rows. Every row query stays inside
- * the sidebar.
- */
+/** Every workflow row query stays inside the sidebar landmark. */
 function sidebarRow(page: Page, name: RegExp) {
   return page
     .getByRole("complementary", { name: "Sidebar" })

@@ -31,9 +31,9 @@ Click the book icon in the sidebar footer, labelled **Tutorials**. The app navig
 
 For the personal workspace that is `/personal/personal/tutorials`. The button is in the sidebar footer on every workspace surface, including while a lesson is open, and stays there as an icon when the sidebar is collapsed to its rail.
 
-### From an empty workspace
+### From Home
 
-When no workflow tab is open, the canvas shows the workspace empty state. Its secondary action reads **Start tutorial** the first time, and **Continue tutorial** once any progress exists. Both open the library at the same scoped route.
+When no workflow tab is open, the workspace opens on Home. Its secondary action reads **Start tutorial** the first time, and **Continue tutorial** once any progress exists. Both open the library at the same scoped route.
 
 ### From the command palette
 

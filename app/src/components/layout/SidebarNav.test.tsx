@@ -5,11 +5,15 @@ import userEvent from "@testing-library/user-event";
 import { SidebarNav } from "./SidebarNav";
 import { UpdateStatusProvider } from "../../contexts/UpdateStatusContext";
 import useNavigationStore from "../../stores/NavigationStore";
+import useTabStore from "../../stores/TabStore";
 import type { UpdateStatus } from "@shared/types/UpdateStatus";
 
 const workspaceContext = vi.hoisted(() => ({
   currentOrg: { slug: "personal" },
-  currentWorkspace: { slug: "personal" } as { slug: string } | null,
+  currentWorkspace: { slug: "personal", workspaceId: "ws-personal" } as {
+    slug: string;
+    workspaceId?: string;
+  } | null,
 }));
 
 vi.mock("../../contexts/WorkspaceContext", () => ({
@@ -76,10 +80,13 @@ describe("SidebarNav settings navigation", () => {
         sidebarOverlayOpen: false,
       }),
     );
-    workspaceContext.currentWorkspace = { slug: "personal" };
+    workspaceContext.currentWorkspace = {
+      slug: "personal",
+      workspaceId: "ws-personal",
+    };
   });
 
-  it("leaves settings using the route workspace slug while context is still loading", async () => {
+  it("lands on Home from settings using the route workspace slug while context is still loading", async () => {
     const user = userEvent.setup();
     workspaceContext.currentWorkspace = null;
     renderNav({ entry: "/personal/personal/settings/environments" });
@@ -87,12 +94,15 @@ describe("SidebarNav settings navigation", () => {
     await user.click(screen.getByRole("button", { name: "Workflows" }));
 
     expect(screen.getByTestId("location-probe").textContent).toBe(
-      "/personal/personal/workflows",
+      "/personal/personal/home",
     );
-    workspaceContext.currentWorkspace = { slug: "personal" };
+    workspaceContext.currentWorkspace = {
+      slug: "personal",
+      workspaceId: "ws-personal",
+    };
   });
 
-  it("opens Agents from settings without falling onto the malformed workflows slug", async () => {
+  it("lands on Home from settings without falling onto the malformed workflows slug", async () => {
     const user = userEvent.setup();
     workspaceContext.currentWorkspace = null;
     renderNav({ entry: "/personal/personal/settings/environments" });
@@ -100,9 +110,12 @@ describe("SidebarNav settings navigation", () => {
     await user.click(screen.getByRole("button", { name: "Agents" }));
 
     expect(screen.getByTestId("location-probe").textContent).toBe(
-      "/personal/personal/workflows",
+      "/personal/personal/home",
     );
-    workspaceContext.currentWorkspace = { slug: "personal" };
+    workspaceContext.currentWorkspace = {
+      slug: "personal",
+      workspaceId: "ws-personal",
+    };
   });
 
   it("routes Settings to workspace environments", async () => {
@@ -123,11 +136,11 @@ describe("SidebarNav settings navigation", () => {
     await user.click(screen.getByRole("button", { name: "Workflows" }));
 
     expect(screen.getByTestId("location-probe").textContent).toBe(
-      "/personal/personal/workflows",
+      "/personal/personal/home",
     );
   });
 
-  it("opens Home as a page, without revealing the rail's overlay, and leaves it from Workflows", async () => {
+  it("opens Home as a page, without revealing the rail's overlay, and keeps Workflows on Home when no tab is open", async () => {
     const user = userEvent.setup();
     const onRevealSection = vi.fn();
     renderNav({ collapsed: true, onRevealSection });
@@ -138,7 +151,29 @@ describe("SidebarNav settings navigation", () => {
     expect(onRevealSection).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Workflows" }));
+    expect(screen.getByTestId("location-probe").textContent).toBe("/personal/personal/home");
+    expect(useNavigationStore.getState().selectedNavVal).toBe("workflows");
+  });
+
+  it("shows the canvas when Workflows is clicked from Home with a tab open", async () => {
+    const user = userEvent.setup();
+    useTabStore.setState({
+      tabs: [
+        {
+          id: "wf-1",
+          workflowId: "wf-1",
+          workspaceId: "ws-personal",
+          name: "Flow",
+          isDirty: false,
+        },
+      ],
+      activeTabIdByWorkspace: { "ws-personal": "wf-1" },
+    });
+    renderNav({ entry: "/personal/personal/home" });
+
+    await user.click(screen.getByRole("button", { name: "Workflows" }));
     expect(screen.getByTestId("location-probe").textContent).toBe("/personal/personal/workflows");
+    useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
   });
 
   it("leaves a tutorial lesson route from the Projects section", async () => {
@@ -148,7 +183,7 @@ describe("SidebarNav settings navigation", () => {
     await user.click(screen.getByRole("button", { name: "Projects" }));
 
     expect(screen.getByTestId("location-probe").textContent).toBe(
-      "/personal/personal/workflows",
+      "/personal/personal/home",
     );
   });
 });

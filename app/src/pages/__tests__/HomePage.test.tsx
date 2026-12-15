@@ -46,6 +46,8 @@ import useCanvasStore from "../../stores/CanvasStore";
 import useCanvasSurfaceStore from "../../stores/CanvasSurfaceStore";
 import useEnvironmentStore from "../../stores/EnvironmentStore";
 import useTabStore from "../../stores/TabStore";
+import useTutorialStore from "../../stores/TutorialStore";
+import useWorkspaceDialogsStore from "../../stores/WorkspaceDialogsStore";
 
 const environment = (environmentId: string, name: string): ScopedEnvironment => ({
   environmentId,
@@ -129,6 +131,7 @@ function renderPage() {
         <Route path="/:orgSlug/:workspaceSlug/home" element={<HomePage />} />
         <Route path="/personal/:workspaceSlug/workflows" element={<div>workflow canvas</div>} />
         <Route path="/personal/:workspaceSlug/projects/:projectId" element={<div>project page</div>} />
+        <Route path="/personal/:workspaceSlug/tutorials" element={<div>tutorials page</div>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -144,6 +147,11 @@ beforeEach(() => {
   useCanvasStore.setState({ pendingRun: null });
   useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
   useCanvasSurfaceStore.setState({ isCovered: true });
+  useTutorialStore.setState({ completedLessonIds: [], lastLessonId: null });
+  useWorkspaceDialogsStore.setState({
+    isNewWorkflowPromptOpen: false,
+    isOpenFromGitOpen: false,
+  });
 });
 
 afterEach(() => {
@@ -249,5 +257,57 @@ describe("HomePage", () => {
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Open Checkout" }));
     expect(await screen.findByText("project page")).toBeInTheDocument();
+  });
+
+  it("offers the workspace actions and shortcut hints on Home", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+
+    await user.click(screen.getByRole("button", { name: "New workflow" }));
+    expect(useWorkspaceDialogsStore.getState().isNewWorkflowPromptOpen).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: /Open from git/ }));
+    expect(useWorkspaceDialogsStore.getState().isOpenFromGitOpen).toBe(true);
+
+    expect(screen.getByRole("button", { name: "Start tutorial" })).toBeInTheDocument();
+    expect(screen.getByText("New")).toBeInTheDocument();
+    expect(screen.getByText("Commands")).toBeInTheDocument();
+    expect(screen.getByText("Sidebar")).toBeInTheDocument();
+    expect(screen.getByText("Shortcuts")).toBeInTheDocument();
+  });
+
+  it("says Continue tutorial once progress exists and opens the tutorial library", async () => {
+    useTutorialStore.setState({ completedLessonIds: ["first-workflow"], lastLessonId: null });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+
+    await user.click(screen.getByRole("button", { name: "Continue tutorial" }));
+    expect(await screen.findByText("tutorials page")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start tutorial" })).toBeNull();
+  });
+
+  it("keeps the actions and shortcut hints in the no-workflows empty state", async () => {
+    apiMock.runs.overview.mockResolvedValue({
+      ...overview(),
+      groups: [{ projectId: null, name: null, lastRunAt: null, marks: [], latestProjectRun: null, workflows: [] }],
+    });
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "No workflows yet" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New workflow" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start tutorial" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Open from git/ })).toBeInTheDocument();
+    expect(screen.getByText("Shortcuts")).toBeInTheDocument();
+  });
+
+  it("keeps the actions and shortcut hints when the overview cannot be read", async () => {
+    apiMock.runs.overview.mockRejectedValueOnce(new Error("database is locked"));
+    renderPage();
+    expect(await screen.findByText("database is locked")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New workflow" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start tutorial" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Open from git/ })).toBeInTheDocument();
+    expect(screen.getByText("Shortcuts")).toBeInTheDocument();
   });
 });

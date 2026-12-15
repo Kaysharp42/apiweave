@@ -19,7 +19,7 @@ import { PanelTipsButton, PanelTipsSheet } from "./PanelTips";
 import { PromptDialog } from "./PromptDialog";
 import { SearchInput } from "./SearchInput";
 import { StatusBadge } from "./StatusBadge";
-import { WorkspaceEmptyState } from "./WorkspaceEmptyState";
+import { ShortcutHints } from "./ShortcutHints";
 import { SettingRow } from "./SettingRow";
 import { SwitchRow } from "./SwitchRow";
 import { RowList } from "./RowList";
@@ -32,7 +32,6 @@ import { Input } from "../atoms/Input";
 import { Select } from "../atoms/Select";
 import { TextArea } from "../atoms/TextArea";
 import { Toggle } from "../atoms/Toggle";
-import type { RecentWorkflow } from "../../types/RecentWorkflow";
 
 describe("Panel", () => {
   it("renders the title and children", () => {
@@ -583,128 +582,14 @@ describe("EmptyState", () => {
   });
 });
 
-describe("WorkspaceEmptyState", () => {
-  it("renders the welcome heading and description", () => {
-    render(<WorkspaceEmptyState />);
-    expect(
-      screen.getByRole("heading", { name: /Welcome to APIWeave/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Build visual API test flows/i),
-    ).toBeInTheDocument();
-  });
-
-  it("does not claim CI/CD webhooks, which the desktop app does not have", () => {
-    render(<WorkspaceEmptyState />);
-    expect(screen.queryByText(/webhook/i)).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/run them against the environment you choose/i),
-    ).toBeInTheDocument();
-  });
-
-  it("invokes onOpenTutorials with the provided label", async () => {
-    const onOpenTutorials = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <WorkspaceEmptyState
-        onOpenTutorials={onOpenTutorials}
-        tutorialsLabel="Continue tutorial"
-      />,
-    );
-    await user.click(
-      screen.getByRole("button", { name: /Continue tutorial/i }),
-    );
-    expect(onOpenTutorials).toHaveBeenCalledTimes(1);
-  });
-
-  it("hides the tutorial action when no handler is given", () => {
-    render(<WorkspaceEmptyState />);
-    expect(
-      screen.queryByRole("button", { name: /tutorial/i }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("invokes onNewWorkflow when the New workflow button is clicked", async () => {
-    const onNewWorkflow = vi.fn();
-    const user = userEvent.setup();
-    render(<WorkspaceEmptyState onNewWorkflow={onNewWorkflow} />);
-    await user.click(screen.getByRole("button", { name: /New workflow/i }));
-    expect(onNewWorkflow).toHaveBeenCalledTimes(1);
-  });
-
-  it("invokes onImport when the Import workflow button is clicked", async () => {
-    const onImport = vi.fn();
-    const user = userEvent.setup();
-    render(<WorkspaceEmptyState onImport={onImport} />);
-    await user.click(screen.getByRole("button", { name: /Import workflow/i }));
-    expect(onImport).toHaveBeenCalledTimes(1);
-  });
-
-  it("invokes onOpenFromGit when the Open from git button is clicked", async () => {
-    const onOpenFromGit = vi.fn();
-    const user = userEvent.setup();
-    render(<WorkspaceEmptyState onOpenFromGit={onOpenFromGit} />);
-    await user.click(screen.getByRole("button", { name: /Open from git/i }));
-    expect(onOpenFromGit).toHaveBeenCalledTimes(1);
-  });
-
-  it("hides buttons whose handler is not provided", () => {
-    render(<WorkspaceEmptyState onNewWorkflow={() => {}} />);
-    expect(
-      screen.queryByRole("button", { name: /Import workflow/i }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: /Open from git/i }),
-    ).toBeNull();
-  });
-
-  const recentWorkflows: RecentWorkflow[] = [
-    {
-      workflowId: "wf-checkout",
-      name: "Checkout API",
-      updatedAt: "2026-11-03T10:00:00.000Z",
-    },
-    {
-      workflowId: "wf-orders",
-      name: "Orders",
-      updatedAt: "2026-11-02T10:00:00.000Z",
-    },
-  ];
-
-  it("lists recent workflows and opens the one clicked", async () => {
-    const onOpenWorkflow = vi.fn();
-    const user = userEvent.setup();
-    render(
-      <WorkspaceEmptyState
-        recentWorkflows={recentWorkflows}
-        onOpenWorkflow={onOpenWorkflow}
-      />,
-    );
-
-    const list = screen.getByRole("list", { name: "Recent workflows" });
-    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
-
-    await user.click(within(list).getByRole("button", { name: "Orders" }));
-    expect(onOpenWorkflow).toHaveBeenCalledWith(recentWorkflows[1]);
-  });
-
-  it("hides the recent list when the workspace has no workflows", () => {
-    render(<WorkspaceEmptyState />);
-    expect(
-      screen.queryByRole("list", { name: "Recent workflows" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("scrolls instead of clipping when the window is short", () => {
-    // At 800x560 the welcome screen is taller than the pane. Centring a
-    // scroll container clips its top, so the safe variant is the one that
-    // falls back to start alignment once the content overflows.
-    const { container } = render(<WorkspaceEmptyState />);
-    const root = container.firstElementChild as HTMLElement;
-
-    expect(root).toHaveClass("overflow-y-auto");
-    expect(root).toHaveClass("justify-center-safe");
-    expect(root).toHaveClass("py-8");
+describe("ShortcutHints", () => {
+  it("renders the everyday shortcut hints with their key chords", () => {
+    render(<ShortcutHints />);
+    expect(screen.getByText("New")).toBeInTheDocument();
+    expect(screen.getByText("Commands")).toBeInTheDocument();
+    expect(screen.getByText("Sidebar")).toBeInTheDocument();
+    expect(screen.getByText("Shortcuts")).toBeInTheDocument();
+    expect(screen.getAllByText("Ctrl").length).toBeGreaterThan(0);
   });
 });
 
