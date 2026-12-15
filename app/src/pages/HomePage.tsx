@@ -89,51 +89,65 @@ export function HomePage() {
     ...environments.map((environment) => ({ value: environment.environmentId, label: environment.name })),
   ];
 
-  const actions = (
-    <div className="flex flex-wrap items-center gap-2">
+  // The title carries the one thing you do from here and the one filter; the
+  // other ways in sit under the table, so they never compete with the headline.
+  const titleActions = (showNewWorkflow: boolean) => (
+    <div className="flex items-center gap-2">
       {environments.length > 0 && (
         <ButtonSelect
           options={environmentOptions}
           value={selected ?? ALL_ENVIRONMENTS}
           onChange={(value) => setEnvironmentChoice(value === ALL_ENVIRONMENTS ? null : value)}
           label="Environment"
-          containerClass="w-56"
+          containerClass="w-44"
         />
       )}
-      <Button
-        variant="primary"
-        icon={<Plus className="h-4 w-4" />}
-        onClick={showNewWorkflowPrompt}
-      >
-        New workflow
-      </Button>
-      <Button
-        variant="secondary"
-        icon={<BookOpen className="h-4 w-4" />}
-        onClick={openTutorials}
-      >
-        {tutorialsLabel}
-      </Button>
-      <Button
-        variant="secondary"
-        icon={<GitBranch className="h-4 w-4" />}
-        onClick={showOpenFromGit}
-      >
-        Open from git…
-      </Button>
+      {showNewWorkflow && newWorkflowButton("primary")}
     </div>
   );
 
-  const head = <span className="text-xs font-medium text-text-primary">Home</span>;
+  const newWorkflowButton = (variant: "primary" | "secondary") => (
+    <Button variant={variant} icon={<Plus className="h-4 w-4" />} onClick={showNewWorkflowPrompt}>
+      New workflow
+    </Button>
+  );
+
+  const otherWaysIn = (variant: "ghost" | "secondary") => (
+    <>
+      <Button variant={variant} size="sm" icon={<BookOpen className="h-4 w-4" />} onClick={openTutorials}>
+        {tutorialsLabel}
+      </Button>
+      <Button variant={variant} size="sm" icon={<GitBranch className="h-4 w-4" />} onClick={showOpenFromGit}>
+        Open from git…
+      </Button>
+    </>
+  );
+
+  /** Other ways in on the left, key hints on the right; wraps rather than overflows. */
+  const footer = (withOtherWaysIn: boolean) => (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+      <div className="flex flex-wrap items-center gap-1">{withOtherWaysIn && otherWaysIn("ghost")}</div>
+      <ShortcutHints />
+    </div>
+  );
+
+  // Home shows only this workspace's runs; the head names it so that is never a guess.
+  const head = (
+    <>
+      <span className="min-w-0 truncate text-xs text-text-secondary">{currentWorkspace?.name ?? "Workspace"}</span>
+      <span aria-hidden="true" className="text-text-muted">›</span>
+      <span className="text-xs font-medium text-text-primary">Home</span>
+    </>
+  );
 
   if (isLoading && overview === null) {
     return (
       <PageColumn head={head} fill>
-        <PageTitle title="Loading runs" actions={actions} />
+        <PageTitle title="Loading runs" actions={titleActions(true)} />
         <div className="flex flex-1 items-center justify-center">
           <Spinner size="md" />
         </div>
-        <ShortcutHints className="py-4" />
+        <div className="pb-4">{footer(true)}</div>
       </PageColumn>
     );
   }
@@ -146,7 +160,7 @@ export function HomePage() {
           icon={<History aria-hidden="true" className="mt-1.5 h-5 w-5 text-text-muted" />}
           title="Runs could not be loaded"
           subtitle={message}
-          actions={actions}
+          actions={titleActions(true)}
         />
         <Card>
           <EmptyState
@@ -161,10 +175,12 @@ export function HomePage() {
             }
           />
         </Card>
-        <ShortcutHints className="mt-4" />
+        {footer(true)}
       </PageColumn>
     );
   }
+
+  const noWorkflows = headline.tone === "empty" && overview.groups.every((group) => group.workflows.length === 0);
 
   return (
     <PageColumn head={head}>
@@ -172,16 +188,22 @@ export function HomePage() {
         icon={HEADLINE_ICON[headline.tone]}
         title={headline.title}
         subtitle={headline.detail === "" ? undefined : headline.detail}
-        actions={actions}
+        actions={titleActions(!noWorkflows)}
       />
 
-      {headline.tone === "empty" && overview.groups.every((group) => group.workflows.length === 0) ? (
+      {noWorkflows ? (
         <Card>
           <EmptyState
             className="py-10"
             icon={<History className="h-8 w-8 text-text-muted" strokeWidth={1.5} />}
             title="No workflows yet"
-            description="Create a workflow in the sidebar and run it; its runs line up here, newest first."
+            description="Create a workflow and run it; its runs line up here, newest first."
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {newWorkflowButton("primary")}
+                {otherWaysIn("secondary")}
+              </div>
+            }
           />
         </Card>
       ) : (
@@ -197,7 +219,7 @@ export function HomePage() {
           />
         </Card>
       )}
-      <ShortcutHints className="mt-4" />
+      {footer(!noWorkflows)}
     </PageColumn>
   );
 }

@@ -20,9 +20,14 @@ import {
 } from "../../utils/runOverviewText";
 import type { RunOverviewTableProps } from "../../types/RunOverviewTableProps";
 
-/** One grid for every row, so names, strips, times and statuses line up in columns. */
+/**
+ * One grid for every row, so names, strips, times and statuses line up in
+ * columns. Under 48rem of table width (the narrowest window with the sidebar
+ * open) the last-run and took columns give way, so the names keep their room.
+ */
 const GRID =
-  "grid grid-cols-[1rem_minmax(0,16rem)_minmax(9rem,1fr)_5.5rem_4.5rem_minmax(0,15rem)] items-center gap-x-4 px-4";
+  "grid grid-cols-[1rem_minmax(0,1fr)_8rem_minmax(0,9rem)] items-center gap-x-4 px-4 @3xl:grid-cols-[1rem_minmax(0,16rem)_minmax(9rem,1fr)_5.5rem_4.5rem_minmax(0,15rem)]";
+const WIDE_ONLY = "hidden @3xl:block";
 const LOOSE_KEY = "__not-in-a-project__";
 
 const TOGGLE =
@@ -90,8 +95,8 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
             describe={(mark) => describe(mark)}
             onOpen={(mark) => mark.runId !== null && onOpenRun(workflow.workflowId, mark.runId)}
           />
-          <span className="text-xs tabular-nums text-text-secondary">{workflow.lastRunAt === null ? "—" : formatRunClock(workflow.lastRunAt)}</span>
-          <span className="text-right text-xs tabular-nums text-text-secondary">{latest === null ? "—" : formatRunDuration(latest.durationMs)}</span>
+          <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{workflow.lastRunAt === null ? "—" : formatRunClock(workflow.lastRunAt)}</span>
+          <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{latest === null ? "—" : formatRunDuration(latest.durationMs)}</span>
           <span className="flex min-w-0 items-center gap-2">
             <span className={`truncate text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`} title={status.text}>
               {status.text}
@@ -119,14 +124,16 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
   };
 
   return (
-    <section aria-label="Recent runs by project and workflow" className="text-text-primary">
+    <section aria-label="Recent runs by project and workflow" className="@container text-text-primary">
       {/* Column captions for the eye; each control names itself for a screen reader. */}
       <div aria-hidden="true" className={`${GRID} h-9 text-2xs text-text-muted`}>
         <span />
         <span>Project and workflow</span>
-        <span>Last {slots} runs, newest on the right</span>
-        <span>Last run</span>
-        <span className="text-right">Took</span>
+        <span className="truncate">
+          Last {slots} runs<span className="hidden @3xl:inline">, newest on the right</span>
+        </span>
+        <span className={WIDE_ONLY}>Last run</span>
+        <span className={`${WIDE_ONLY} text-right`}>Took</span>
         <span>Status</span>
       </div>
       {overview.groups.map((group) => {
@@ -150,8 +157,8 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
               ) : (
                 <RunStrip marks={group.marks} slots={slots} label={name} describe={(mark) => describe(mark, true)} />
               )}
-              <span className="text-xs tabular-nums text-text-secondary">{group.lastRunAt === null ? "—" : formatRunClock(group.lastRunAt)}</span>
-              <span className="text-right text-xs tabular-nums text-text-secondary">
+              <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{group.lastRunAt === null ? "—" : formatRunClock(group.lastRunAt)}</span>
+              <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>
                 {latestProjectMark === undefined ? "—" : formatRunDuration(latestProjectMark.durationMs)}
               </span>
               <span className="flex min-w-0 items-center gap-2">

@@ -17,7 +17,7 @@ export function ShortcutHints({ className = "" }: ShortcutHintsProps) {
   return (
     <div
       className={[
-        "flex flex-wrap justify-center gap-x-4 gap-y-1 text-2xs text-text-secondary",
+        "flex flex-wrap justify-end gap-x-4 gap-y-1 text-2xs text-text-secondary",
         className,
       ]
         .filter(Boolean)

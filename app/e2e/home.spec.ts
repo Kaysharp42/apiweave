@@ -185,6 +185,41 @@ test.describe("Home", () => {
     await captureEvidence(page, "home-light-expanded.png", { fullPage: true });
   });
 
+  test("names the workspace and keeps the actions under the table at the narrowest window", async ({ page }) => {
+    await openHome(page, "light");
+    await expect(page.getByText("Personal", { exact: true }).first()).toBeVisible();
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await captureEvidence(page, "home-light-1024.png", { fullPage: true });
+    await page.setViewportSize({ width: 800, height: 700 });
+    await expect(page.getByRole("button", { name: "New workflow" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start tutorial" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await captureEvidence(page, "home-light-800.png", { fullPage: true });
+  });
+
+  test("makes New workflow the next step when the workspace has no workflows", async ({ page }) => {
+    await installDesktopIpc(page, {
+      runOverview: {
+        ...OVERVIEW,
+        groups: [{ projectId: null, name: null, lastRunAt: null, marks: [], latestProjectRun: null, workflows: [] }],
+      },
+      environments: [environment("env-staging", "staging")],
+    });
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await navigateDesktop(page, "/personal/personal/home");
+    await expect(page.getByRole("heading", { name: "No workflows yet" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("button", { name: "New workflow" })).toHaveCount(1);
+    await captureEvidence(page, "home-empty-no-workflows.png", { fullPage: true });
+  });
+
+  test("says nothing has run yet, with the actions in reach", async ({ page }) => {
+    await installDesktopIpc(page, { environments: [environment("env-staging", "staging")] });
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await navigateDesktop(page, "/personal/personal/home");
+    await expect(page.getByRole("heading", { name: /^Nothing has run/ })).toBeVisible();
+    await captureEvidence(page, "home-empty-never-run.png", { fullPage: true });
+  });
+
   test("has no detectable accessibility violations", async ({ page }) => {
     await openHome(page);
     const results = await new AxeBuilder({ page }).include("main").analyze();

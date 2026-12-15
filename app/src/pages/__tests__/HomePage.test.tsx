@@ -166,6 +166,8 @@ describe("HomePage", () => {
     expect(await screen.findByRole("heading", { name: "1 workflow is failing on staging" })).toBeInTheDocument();
     expect(screen.getByText("Create order failed its last run.")).toBeInTheDocument();
     expect(apiMock.runs.overview).toHaveBeenCalledWith({ workspaceId: "ws-1" });
+    // The page head names the workspace these runs belong to.
+    expect(screen.getByText("Shop")).toBeInTheDocument();
     // The failing project is open; the passing one stays closed.
     expect(screen.getByRole("button", { name: /^Checkout/ })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("button", { name: /^Catalog/ })).toHaveAttribute("aria-expanded", "false");
