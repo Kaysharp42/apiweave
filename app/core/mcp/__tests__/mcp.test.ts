@@ -238,6 +238,9 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       // Deleting run history is irreversible and the user's call alone.
       "runs.delete",
       "runs.clearHistory",
+      // Expanded Home workflow detail is the renderer's on-demand read; the
+      // overview stays the agent-facing summary.
+      "runs.workflowDetail",
       // Phase 6: runs.history is the one run query (workspace/workflow/status
       // filtering, newest first, limit 1 for latest). The IPC handlers stay for
       // the renderer and debug-context; they are just not agent tools.

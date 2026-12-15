@@ -6,9 +6,12 @@ import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
 import type { RunIteration } from "@shared/types/RunIteration"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { RunStartedBy } from "@shared/types/RunStartedBy"
+import type { RunnerNodeStatus } from "@shared/types/RunnerNodeStatus"
 import { generateId } from "../id"
+import { ValidationError } from "../ipc/errors"
 import { filteredSetSnapshot, getMapped, insertAndRead, keysetRows, parseJson, queryMapped, toJson } from "./helpers"
 import { AssertionEvaluationSchema } from "@shared/zod-schemas/AssertionEvaluationSchema"
+import { RunnerNodeStatusSchema } from "@shared/zod-schemas/RunnerNodeStatusSchema"
 import { RunResultSchema } from "@shared/zod-schemas/RunResultSchema"
 import { RunIterationSchema } from "@shared/zod-schemas/RunIterationSchema"
 import { RunStartedBySchema } from "@shared/zod-schemas/RunStartedBySchema"
@@ -111,6 +114,25 @@ export interface PassingRunRow {
   /** When the run (or a group's first iteration) started. */
   readonly at: string
   /** Group elapsed time for a data-driven or load run; the run's duration otherwise. */
+  readonly durationMs: number
+}
+
+/** Most runs one batched node-timing read accepts: the Home page's expanded workflow. */
+export const RUN_NODE_TIMINGS_MAX_RUNS = 30
+
+/** One node's timing inside a run: only what a per-step bar needs, never request or response data. */
+export interface RunNodeTimingRow {
+  readonly runId: string
+  readonly nodeId: string
+  readonly status: RunnerNodeStatus
+  readonly durationMs: number
+  /** 0-based order in the run's completion order. */
+  readonly order: number
+}
+
+/** One node's duration from a passing run in a pace window, for the usual per-step baseline. */
+export interface PassingNodeDurationRow {
+  readonly nodeId: string
   readonly durationMs: number
 }
 
@@ -326,14 +348,21 @@ export class RunRepository {
    * iterations come back as one row (see {@link RecentRunRow}), so a load run
    * of thousands of iterations is one mark, not the whole history. Metadata
    * leaves only: no node results, variables or bodies. `environmentId` keeps
-   * only runs against that environment.
+   * only runs against that environment; `workflowId` scopes the scan to one
+   * workflow in SQL instead of materializing every workflow's marks.
    */
-  public listRecentRunsByWorkflow(workspaceId: string, perWorkflow: number, environmentId?: string): readonly RecentRunRow[] {
+  public listRecentRunsByWorkflow(
+    workspaceId: string,
+    perWorkflow: number,
+    environmentId?: string,
+    workflowId?: string,
+  ): readonly RecentRunRow[] {
     const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
+    const workflowClause = workflowId === undefined ? "" : "AND workflow_id = ?"
     const rows = this.store.query<RecentRunQueryRow>(
       "WITH r AS (" +
         "SELECT id, workflow_id, status, createdAt, startedAt, completedAt, workflow_rev, response_metadata_json AS meta, " +
-        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause}` +
+        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause}` +
         "), g AS (" +
         "SELECT workflow_id, run_group, count(*) AS run_count, sum(status = 'failed') AS failed_count, " +
         "sum(status IN ('pending', 'running')) AS live_count, min(startedAt) AS group_started, max(completedAt) AS group_completed, " +
@@ -348,7 +377,12 @@ export class RunRepository {
         "meta ->> '$.failureMessage' AS failure_message, meta ->> '$.error' AS error, meta -> '$.startedBy' AS started_by_json, " +
         "run_count, failed_count, live_count, group_started, group_completed " +
         "FROM picked WHERE pick = 1 ORDER BY workflow_id, position",
-      environmentId === undefined ? [workspaceId, perWorkflow] : [workspaceId, environmentId, perWorkflow],
+      [
+        workspaceId,
+        ...(environmentId === undefined ? [] : [environmentId]),
+        ...(workflowId === undefined ? [] : [workflowId]),
+        perWorkflow,
+      ],
     )
     return rows.map(rowToRecentRun)
   }
@@ -390,6 +424,107 @@ export class RunRepository {
     return rows.flatMap((row) => {
       const passing = rowToPassingRun(row)
       return passing === null ? [] : [passing]
+    })
+  }
+
+  /**
+   * Per-node timings for a bounded batch of runs of one workflow in one
+   * workspace: ownership is validated first, then one batched query reads the
+   * timings. Every requested run must belong to that workspace and workflow —
+   * a missing or foreign id is rejected, not silently skipped. Extracts only
+   * nodeId, status, duration and completion order from `result_json` in SQL:
+   * response bodies, request data and variables never leave SQLite.
+   */
+  public listNodeTimings(
+    workspaceId: string,
+    workflowId: string,
+    runIds: readonly string[],
+  ): readonly RunNodeTimingRow[] {
+    if (workspaceId.length === 0 || workflowId.length === 0) {
+      throw new ValidationError("workspaceId and workflowId are required")
+    }
+    if (runIds.some((runId) => typeof runId !== "string" || runId.length === 0)) {
+      throw new ValidationError("run ids must be non-empty strings")
+    }
+    const ids = [...new Set(runIds)]
+    if (ids.length > RUN_NODE_TIMINGS_MAX_RUNS) {
+      throw new ValidationError(`Select at most ${RUN_NODE_TIMINGS_MAX_RUNS} runs for node timings; got ${ids.length}.`)
+    }
+    if (ids.length === 0) return []
+
+    const placeholders = ids.map(() => "?").join(", ")
+    const owned = this.store
+      .query<{ id: string } & SqliteRow>(
+        `SELECT id FROM runs WHERE workspace_id = ? AND workflow_id = ? AND id IN (${placeholders})`,
+        [workspaceId, workflowId, ...ids],
+      )
+      .map((row) => row.id)
+    const ownedIds = new Set(owned)
+    const missing = ids.find((id) => !ownedIds.has(id))
+    if (missing !== undefined) {
+      throw new ValidationError(`run ${missing} does not belong to workflow ${workflowId} in workspace ${workspaceId}`)
+    }
+
+    const rows = this.store.query<NodeTimingQueryRow>(
+      "SELECT n.run_id, " +
+        "json_extract(n.result_json, '$.nodeId') AS node_id, " +
+        "json_extract(n.result_json, '$.status') AS status, " +
+        "json_extract(n.result_json, '$.duration') AS duration_ms, " +
+        "row_number() OVER (PARTITION BY n.run_id ORDER BY n.rowid) - 1 AS step_order " +
+        "FROM run_node_results n JOIN runs r ON r.id = n.run_id " +
+        `WHERE r.workspace_id = ? AND r.workflow_id = ? AND r.id IN (${placeholders}) ` +
+        "ORDER BY n.run_id, n.rowid",
+      [workspaceId, workflowId, ...ids],
+    )
+    return rows.flatMap((row) => {
+      const timing = rowToNodeTiming(row)
+      return timing === null ? [] : [timing]
+    })
+  }
+
+  /**
+   * Passing-run node durations of one workflow in one environment over a
+   * window: one representative (newest) run per passing run group, so a
+   * data-driven or load run counts once, the way pace and retention count it.
+   * Extracts nodeId/duration in SQL and keeps only passed node results.
+   */
+  public listPassingNodeDurations(
+    workspaceId: string,
+    workflowId: string,
+    since: string,
+    until: string,
+    environmentId: string | null,
+  ): readonly PassingNodeDurationRow[] {
+    const environmentClause =
+      environmentId === null
+        ? "AND response_metadata_json ->> '$.selectedEnvironmentId' IS NULL"
+        : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
+    const params =
+      environmentId === null
+        ? [workspaceId, workflowId, since, until]
+        : [workspaceId, workflowId, environmentId, since, until]
+    const rows = this.store.query<PassingNodeQueryRow>(
+      "WITH r AS (" +
+        "SELECT id, workflow_id, status, startedAt, completedAt, createdAt, " +
+        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? AND workflow_id = ? ${environmentClause}` +
+        "), g AS (" +
+        "SELECT workflow_id, run_group, sum(status != 'completed') AS incomplete_count, " +
+        "min(coalesce(startedAt, createdAt)) AS at FROM r GROUP BY workflow_id, run_group" +
+        "), picked AS (" +
+        "SELECT r.id, " +
+        "row_number() OVER (PARTITION BY r.workflow_id, r.run_group ORDER BY r.createdAt DESC, r.id DESC) AS pick " +
+        "FROM r JOIN g ON g.workflow_id = r.workflow_id AND g.run_group = r.run_group " +
+        "WHERE g.incomplete_count = 0 AND g.at >= ? AND g.at <= ?" +
+        ") SELECT json_extract(n.result_json, '$.nodeId') AS node_id, " +
+        "json_extract(n.result_json, '$.duration') AS duration_ms " +
+        "FROM picked p JOIN run_node_results n ON n.run_id = p.id " +
+        "WHERE p.pick = 1 AND json_extract(n.result_json, '$.status') = 'passed' " +
+        "ORDER BY p.id, n.rowid",
+      params,
+    )
+    return rows.flatMap((row) => {
+      const duration = rowToPassingNodeDuration(row)
+      return duration === null ? [] : [duration]
     })
   }
 
@@ -837,6 +972,53 @@ interface PassingRunQueryRow extends SqliteRow {
   readonly group_completed: string | null
   readonly environment_id: SqliteValue
   readonly own_duration: SqliteValue
+}
+
+interface NodeTimingQueryRow extends SqliteRow {
+  readonly run_id: string
+  readonly node_id: SqliteValue
+  readonly status: SqliteValue
+  readonly duration_ms: SqliteValue
+  readonly step_order: number
+}
+
+interface PassingNodeQueryRow extends SqliteRow {
+  readonly node_id: SqliteValue
+  readonly duration_ms: SqliteValue
+}
+
+function rowToNodeTiming(row: NodeTimingQueryRow): RunNodeTimingRow | null {
+  const status = RunnerNodeStatusSchema.safeParse(row.status)
+  if (
+    typeof row.node_id !== "string" ||
+    row.node_id.length === 0 ||
+    !status.success ||
+    typeof row.duration_ms !== "number" ||
+    !Number.isFinite(row.duration_ms) ||
+    row.duration_ms < 0
+  ) {
+    return null
+  }
+  return {
+    runId: row.run_id,
+    nodeId: row.node_id,
+    status: status.data,
+    durationMs: row.duration_ms,
+    order: row.step_order,
+  }
+}
+
+function rowToPassingNodeDuration(row: PassingNodeQueryRow): PassingNodeDurationRow | null {
+  if (
+    typeof row.node_id !== "string" ||
+    row.node_id.length === 0 ||
+    typeof row.duration_ms !== "number" ||
+    !Number.isFinite(row.duration_ms) ||
+    row.duration_ms < 0
+  ) {
+    return null
+  }
+  return { nodeId: row.node_id, durationMs: row.duration_ms }
 }
 
 function rowToPassingRun(row: PassingRunQueryRow): PassingRunRow | null {

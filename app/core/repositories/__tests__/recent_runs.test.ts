@@ -92,6 +92,10 @@ describe("RunRepository.listRecentRunsByWorkflow", () => {
       iterationCount: 1,
     })
     expect(rows).toHaveLength(4)
+
+    const scoped = runs.listRecentRunsByWorkflow(workspaceId, 2, undefined, first)
+    expect(scoped.map((row) => row.runId)).toEqual([runIds[3], runIds[2]])
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, undefined, "missing")).toEqual([])
   })
 
   it("counts a data-driven run's iterations as one mark: failed when any failed, opening the failed one", () => {
@@ -116,6 +120,7 @@ describe("RunRepository.listRecentRunsByWorkflow", () => {
     seedRun(workflowId, { at: minute(3) })
 
     expect(runs.listRecentRunsByWorkflow(workspaceId, 30, "env-staging").map((row) => row.runId)).toEqual([staging])
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, "env-staging", workflowId).map((row) => row.runId)).toEqual([staging])
     expect(runs.listRecentRunsByWorkflow(workspaceId, 30)).toHaveLength(3)
   })
 })
@@ -176,6 +181,128 @@ describe("RunRepository.listPassingDurations", () => {
       "env-dev",
       null,
     ])
+  })
+})
+
+describe("RunRepository.listNodeTimings", () => {
+  it("returns only node identity, status, duration and order for the scoped workflow's runs, never bodies or secrets", () => {
+    const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
+    const otherWorkflowId = workflows.create({ workspaceId, name: "other" }).workflowId
+    const first = seedRun(workflowId, { at: minute(1) })
+    const second = seedRun(workflowId, { at: minute(2) })
+    const noResults = seedRun(workflowId, { at: minute(3) })
+    seedRun(otherWorkflowId, { at: minute(4) })
+    runs.upsertNodeResult(first, {
+      nodeId: "login",
+      status: "passed",
+      duration: 12,
+      request: { headers: [{ key: "Authorization", value: "Bearer secret-token" }] },
+      response: { statusCode: 200, body: { token: "secret-body" } },
+    })
+    runs.upsertNodeResult(first, { nodeId: "order", status: "failed", duration: 34, error: "secret-error" })
+    // Upserting an existing node keeps its completion order and replaces its timing.
+    runs.upsertNodeResult(first, { nodeId: "login", status: "failed", duration: 56 })
+    runs.upsertNodeResult(second, { nodeId: "health", status: "passed", duration: 7 })
+
+    const rows = runs.listNodeTimings(workspaceId, workflowId, [second, first, noResults, first])
+    expect(rows.filter((row) => row.runId === first)).toEqual([
+      { runId: first, nodeId: "login", status: "failed", durationMs: 56, order: 0 },
+      { runId: first, nodeId: "order", status: "failed", durationMs: 34, order: 1 },
+    ])
+    expect(rows.filter((row) => row.runId === second)).toEqual([
+      { runId: second, nodeId: "health", status: "passed", durationMs: 7, order: 0 },
+    ])
+    expect(rows.some((row) => row.runId === noResults)).toBe(false)
+    expect(Object.keys(rows[0] ?? {}).sort()).toEqual(["durationMs", "nodeId", "order", "runId", "status"])
+    const serialized = JSON.stringify(rows)
+    expect(serialized).not.toContain("secret-token")
+    expect(serialized).not.toContain("secret-body")
+    expect(serialized).not.toContain("secret-error")
+    expect(runs.listNodeTimings(workspaceId, workflowId, [])).toEqual([])
+  })
+
+  it("rejects foreign or missing run ids, invalid inputs, and more than 30 runs", () => {
+    const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
+    const otherWorkflowId = workflows.create({ workspaceId, name: "other" }).workflowId
+    const mine = seedRun(workflowId, { at: minute(1) })
+    const wrongWorkflow = seedRun(otherWorkflowId, { at: minute(2) })
+    const otherWorkspaceId = new WorkspaceRepository(db.kvStore).create({ name: "Other", slug: "other" }).workspaceId
+    const otherWorkflowIdInOther = workflows.create({ workspaceId: otherWorkspaceId, name: "theirs" }).workflowId
+    const foreign = seedRun(otherWorkflowIdInOther, { at: minute(3), workspace: otherWorkspaceId })
+
+    expect(() => runs.listNodeTimings(workspaceId, workflowId, [mine, wrongWorkflow])).toThrow(/does not belong/)
+    expect(() => runs.listNodeTimings(workspaceId, workflowId, [foreign])).toThrow(/does not belong/)
+    expect(() => runs.listNodeTimings(workspaceId, workflowId, [mine, "missing-run"])).toThrow(/does not belong/)
+    expect(() => runs.listNodeTimings("", workflowId, [mine])).toThrow(/required/)
+    expect(() => runs.listNodeTimings(workspaceId, workflowId, [""])).toThrow(/non-empty/)
+    expect(() =>
+      runs.listNodeTimings(
+        workspaceId,
+        workflowId,
+        Array.from({ length: 31 }, (_, index) => `run-${index}`),
+      ),
+    ).toThrow(/at most 30/)
+  })
+})
+
+describe("RunRepository.listPassingNodeDurations", () => {
+  it("returns passed node durations from passing groups in the environment and window, one run per group", () => {
+    const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
+    const otherWorkflowId = workflows.create({ workspaceId, name: "other" }).workflowId
+    const single = (at: string, environmentId: string | null, duration: number, status: Run["status"] = "completed") => {
+      const runId = seedRun(workflowId, { at, environmentId, status, duration })
+      runs.upsertNodeResult(runId, { nodeId: "login", status: status === "failed" ? "failed" : "passed", duration })
+      return runId
+    }
+    single(minute(1), "env-staging", 100)
+    single(minute(2), "env-staging", 120)
+    const groupId = "group-1"
+    const groupIterations = [3, 4, 5].map((n) =>
+      seedRun(workflowId, {
+        at: minute(n),
+        environmentId: "env-staging",
+        iteration: { groupId, index: n - 2, count: 3 },
+      }),
+    )
+    // Only the newest iteration of a passing group represents the group.
+    runs.upsertNodeResult(groupIterations[0]!, { nodeId: "login", status: "passed", duration: 900 })
+    runs.upsertNodeResult(groupIterations[1]!, { nodeId: "login", status: "passed", duration: 800 })
+    runs.upsertNodeResult(groupIterations[2]!, { nodeId: "login", status: "passed", duration: 200 })
+    runs.upsertNodeResult(groupIterations[2]!, { nodeId: "skipped-branch", status: "failed", duration: 999 })
+    // Excluded: failed, other environment, outside the window, other workflow, other workspace.
+    single(minute(3), "env-staging", 500, "failed")
+    single(minute(4), "env-dev", 600)
+    single(minute(-1), "env-staging", 700)
+    single(minute(6), "env-staging", 800)
+    const wrongWorkflow = seedRun(otherWorkflowId, { at: minute(2), environmentId: "env-staging" })
+    runs.upsertNodeResult(wrongWorkflow, { nodeId: "login", status: "passed", duration: 42 })
+    const otherWorkspace = new WorkspaceRepository(db.kvStore).create({ name: "Other", slug: "other" }).workspaceId
+    const foreign = seedRun(workflows.create({ workspaceId: otherWorkspace, name: "theirs" }).workflowId, {
+      at: minute(2),
+      environmentId: "env-staging",
+      workspace: otherWorkspace,
+    })
+    runs.upsertNodeResult(foreign, { nodeId: "login", status: "passed", duration: 43 })
+
+    const rows = runs.listPassingNodeDurations(workspaceId, workflowId, minute(1), minute(5), "env-staging")
+    expect(rows.map((row) => row.durationMs).sort((left, right) => left - right)).toEqual([100, 120, 200])
+    expect(rows.every((row) => row.nodeId === "login")).toBe(true)
+  })
+
+  it("filters the no-environment window separately from every environment", () => {
+    const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
+    const noEnv = seedRun(workflowId, { at: minute(1), environmentId: null, duration: 50 })
+    runs.upsertNodeResult(noEnv, { nodeId: "a", status: "passed", duration: 50 })
+    const staging = seedRun(workflowId, { at: minute(2), environmentId: "env-staging", duration: 90 })
+    runs.upsertNodeResult(staging, { nodeId: "a", status: "passed", duration: 90 })
+
+    expect(runs.listPassingNodeDurations(workspaceId, workflowId, minute(0), minute(5), null)).toEqual([
+      { nodeId: "a", durationMs: 50 },
+    ])
+    expect(runs.listPassingNodeDurations(workspaceId, workflowId, minute(0), minute(5), "env-staging")).toEqual([
+      { nodeId: "a", durationMs: 90 },
+    ])
+    expect(runs.listPassingNodeDurations(workspaceId, workflowId, minute(0), minute(5), "env-dev")).toEqual([])
   })
 })
 

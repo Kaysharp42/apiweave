@@ -88,7 +88,7 @@ export function computeRunPace(input: RunPaceInput): RunOverviewPace {
 }
 
 /** The environment of the workflow's newest run; skipped marks are project runs, not its own. */
-function latestRunEnvironment(marks: readonly RunOverviewMark[]): string | null {
+export function latestRunEnvironment(marks: readonly RunOverviewMark[]): string | null {
   for (let index = marks.length - 1; index >= 0; index -= 1) {
     const mark = marks[index]
     if (mark !== undefined && mark.status !== "skipped" && mark.runId !== null) return mark.environmentId
@@ -136,7 +136,7 @@ function atLeastSlowerRatio(durationMs: number, usualMs: number): boolean {
   return durationMs * 10 >= usualMs * (RUN_OVERVIEW_PACE_SLOWER_RATIO * 10)
 }
 
-function median(values: readonly number[]): number {
+export function median(values: readonly number[]): number {
   const sorted = [...values].sort((left, right) => left - right)
   const middle = Math.floor(sorted.length / 2)
   if (sorted.length % 2 === 1) return sorted[middle] ?? 0

@@ -4,11 +4,17 @@ import type { RunOverview } from "@shared/types/RunOverview"
 import type { RunOverviewGroup } from "@shared/types/RunOverviewGroup"
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark"
 import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow"
+import type { RunWorkflowDetail } from "@shared/types/RunWorkflowDetail"
+import type { RunWorkflowEditMarker } from "@shared/types/RunWorkflowEditMarker"
+import type { RunWorkflowRun } from "@shared/types/RunWorkflowRun"
+import type { WorkflowRevisionSummary } from "@shared/types/WorkflowRevisionSummary"
 import type {
   CollectionRepository,
   EnvironmentRepository,
+  PassingNodeDurationRow,
   ProjectRunRepository,
   RecentRunRow,
+  RunNodeTimingRow,
   RunRepository,
   WorkflowIdentity,
   WorkflowRepository,
@@ -16,7 +22,10 @@ import type {
 import { NotFoundError } from "../ipc/errors"
 import {
   computeRunPace,
+  latestRunEnvironment,
+  median,
   RUN_OVERVIEW_MAX_RUNS,
+  RUN_OVERVIEW_PACE_MIN_PASSES,
   RUN_OVERVIEW_PACE_RECENT_RUNS,
   RUN_OVERVIEW_PACE_WINDOW_MS,
 } from "./run_pace"
@@ -69,12 +78,7 @@ export class RunOverviewService {
   public async get(workspaceId: string, request: RunOverviewRequest = {}): Promise<RunOverview> {
     await this.deps.scopeResolver.assertWorkspaceVisible(workspaceId)
     const now = this.deps.now?.() ?? new Date()
-    const environmentIds = new Set(this.deps.environments.listByWorkspace(workspaceId).items.map((environment) => environment.environmentId))
-    const defaultEnvironmentId = this.defaultEnvironment(workspaceId, environmentIds, now)
-    const environmentId = request.environmentId === undefined ? defaultEnvironmentId : request.environmentId
-    if (environmentId !== null && !environmentIds.has(environmentId)) {
-      throw new NotFoundError(`environment ${environmentId} not found`)
-    }
+    const { environmentId, defaultEnvironmentId } = this.resolveEnvironment(workspaceId, request.environmentId, now)
     const runsPerWorkflow = Math.min(RUN_OVERVIEW_MAX_RUNS, Math.max(1, request.runsPerWorkflow ?? RUN_OVERVIEW_MAX_RUNS))
     const filter = environmentId ?? undefined
     const paceSince = new Date(now.getTime() - RUN_OVERVIEW_PACE_WINDOW_MS).toISOString()
@@ -134,6 +138,106 @@ export class RunOverviewService {
     }
 
     return { workspaceId, environmentId, defaultEnvironmentId, runsPerWorkflow, groups: sortLatestFirst(groups, (group) => group.name ?? "") }
+  }
+
+  /**
+   * The expanded Home row for one workflow, read on demand: the same marks and
+   * environment semantics as the overview, per-step timings for the displayed
+   * runs (skips excluded) and edit markers between adjacent runs whose
+   * workflow revision changed. The overview itself stays summary-only.
+   */
+  public async workflowDetail(
+    workspaceId: string,
+    workflowId: string,
+    request: RunOverviewRequest = {},
+  ): Promise<RunWorkflowDetail> {
+    await this.deps.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const now = this.deps.now?.() ?? new Date()
+    const { environmentId, defaultEnvironmentId } = this.resolveEnvironment(workspaceId, request.environmentId, now)
+    const runsPerWorkflow = Math.min(RUN_OVERVIEW_MAX_RUNS, Math.max(1, request.runsPerWorkflow ?? RUN_OVERVIEW_MAX_RUNS))
+    const identities = this.deps.workflows.listIdentities(workspaceId)
+    const identity = identities.find((candidate) => candidate.workflowId === workflowId)
+    if (identity === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    const filter = environmentId ?? undefined
+
+    const recent = this.deps.runs
+      .listRecentRunsByWorkflow(workspaceId, runsPerWorkflow, filter, workflowId)
+      .map(runMark)
+    const project =
+      identity.collectionId === null
+        ? undefined
+        : this.deps.collections.listByWorkspace(workspaceId).items.find(
+            (candidate) => candidate.collectionId === identity.collectionId,
+          )
+    const skipped =
+      project === undefined
+        ? []
+        : skippedMarks(this.deps.projectRuns.listRecentByProjects([project.collectionId], runsPerWorkflow, filter), workflowId)
+    const marks = [...recent, ...skipped].sort(byTime).slice(-runsPerWorkflow)
+    const displayedMarks = marks.filter(
+      (mark): mark is RunOverviewMark & { readonly runId: string } =>
+        mark.runId !== null && mark.status !== "skipped",
+    )
+    const timings =
+      displayedMarks.length === 0
+        ? []
+        : this.deps.runs.listNodeTimings(
+            workspaceId,
+            workflowId,
+            displayedMarks.map((mark) => mark.runId),
+          )
+    const targetEnvironmentId = environmentId ?? latestRunEnvironment(marks)
+    const since = new Date(now.getTime() - RUN_OVERVIEW_PACE_WINDOW_MS).toISOString()
+    const until = now.toISOString()
+    const passingNodeRows =
+      timings.length === 0
+        ? []
+        : this.deps.runs.listPassingNodeDurations(workspaceId, workflowId, since, until, targetEnvironmentId)
+    const usualByNode = usualStepMedians(passingNodeRows)
+    const timingsByRun = groupBy(timings, (row) => row.runId)
+
+    const runs: RunWorkflowRun[] = displayedMarks.map((mark) => ({
+      runId: mark.runId,
+      steps: (timingsByRun.get(mark.runId) ?? [])
+        .slice()
+        .sort((left, right) => left.order - right.order)
+        .map((row: RunNodeTimingRow) => ({
+          nodeId: row.nodeId,
+          status: row.status,
+          durationMs: row.durationMs,
+          order: row.order,
+          usualMs: usualByNode.get(row.nodeId) ?? null,
+        })),
+    }))
+
+    const revisions = this.deps.workflows.revisions.list(workflowId)
+    return {
+      workspaceId,
+      workflowId,
+      name: identity.name,
+      environmentId,
+      defaultEnvironmentId,
+      runsPerWorkflow,
+      marks,
+      runs,
+      editMarkers: editMarkersOf(marks, revisions),
+    }
+  }
+
+  private resolveEnvironment(
+    workspaceId: string,
+    requested: string | null | undefined,
+    now: Date,
+  ): { readonly environmentId: string | null; readonly defaultEnvironmentId: string | null } {
+    const environmentIds = new Set(
+      this.deps.environments.listByWorkspace(workspaceId).items.map((environment) => environment.environmentId),
+    )
+    const defaultEnvironmentId = this.defaultEnvironment(workspaceId, environmentIds, now)
+    const environmentId = requested === undefined ? defaultEnvironmentId : requested
+    if (environmentId !== null && !environmentIds.has(environmentId)) {
+      throw new NotFoundError(`environment ${environmentId} not found`)
+    }
+    return { environmentId, defaultEnvironmentId }
   }
 
   /** The workspace environment with the most runs in the last 7 days; null when none ran against one. */
@@ -221,4 +325,85 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, 
     else list.push(item)
   }
   return groups
+}
+
+/** Per-node median over passing samples, with the same minimum sample count as the workflow's usualMs. */
+function usualStepMedians(rows: readonly PassingNodeDurationRow[]): ReadonlyMap<string, number> {
+  const byNode = groupBy(rows, (row) => row.nodeId)
+  const medians = new Map<string, number>()
+  for (const [nodeId, samples] of byNode) {
+    if (samples.length >= RUN_OVERVIEW_PACE_MIN_PASSES) {
+      medians.set(nodeId, median(samples.map((sample) => sample.durationMs)))
+    }
+  }
+  return medians
+}
+
+/**
+ * Edit markers between adjacent workflow runs whose recorded revision differs.
+ * A revision row is the workflow just before a write, so the writer of a
+ * change into `afterRev` is a row with `beforeRev <= workflowRev < afterRev`.
+ * Only revisions inside that interval can name the writer; when none is
+ * retained, or the revisions go backwards, the marker stays unknown. Partial
+ * interval coverage keeps the latest in-interval writer and time but marks the
+ * marker approximate rather than exact.
+ */
+function editMarkersOf(
+  marks: readonly RunOverviewMark[],
+  revisions: readonly WorkflowRevisionSummary[],
+): RunWorkflowEditMarker[] {
+  const runMarks = marks.filter(
+    (mark): mark is RunOverviewMark & { readonly runId: string } =>
+      mark.runId !== null && mark.status !== "skipped",
+  )
+  const markers: RunWorkflowEditMarker[] = []
+  for (let index = 1; index < runMarks.length; index += 1) {
+    const previous = runMarks[index - 1]
+    const current = runMarks[index]
+    if (previous === undefined || current === undefined) continue
+    const beforeRev = previous.workflowRev
+    const afterRev = current.workflowRev
+    if (beforeRev === null || afterRev === null) continue
+    if (beforeRev === afterRev) continue
+
+    const base = {
+      beforeRunId: previous.runId,
+      afterRunId: current.runId,
+      beforeRev,
+      afterRev,
+    }
+    if (afterRev < beforeRev) {
+      markers.push({ ...base, source: null, at: null, approximate: true })
+      continue
+    }
+    const intervalSize = afterRev - beforeRev
+    const inRange = revisions.filter((revision) => revision.workflowRev >= beforeRev && revision.workflowRev < afterRev)
+    const latest = latestRevision(inRange)
+    if (latest === null) {
+      markers.push({ ...base, source: null, at: null, approximate: true })
+      continue
+    }
+    const covered = new Set(inRange.map((revision) => revision.workflowRev)).size
+    markers.push({
+      ...base,
+      source: latest.source,
+      at: latest.createdAt,
+      approximate: covered < intervalSize,
+    })
+  }
+  return markers
+}
+
+function latestRevision(revisions: readonly WorkflowRevisionSummary[]): WorkflowRevisionSummary | null {
+  let latest: WorkflowRevisionSummary | null = null
+  for (const revision of revisions) {
+    if (
+      latest === null ||
+      revision.workflowRev > latest.workflowRev ||
+      (revision.workflowRev === latest.workflowRev && revision.createdAt > latest.createdAt)
+    ) {
+      latest = revision
+    }
+  }
+  return latest === null ? null : latest
 }

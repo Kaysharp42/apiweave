@@ -20,6 +20,7 @@ import type { LoadRun } from "@shared/types/LoadRun";
 import type { IterationRow } from "@shared/iteration-data/iterationData";
 import type { ProjectRun } from "@shared/types/ProjectRun";
 import type { RunOverview } from "@shared/types/RunOverview";
+import type { RunWorkflowDetail } from "@shared/types/RunWorkflowDetail";
 import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview";
 import type { PostmanImportResult } from "@shared/types/PostmanImportResult";
 import type { ReportFormat } from "@shared/types/ReportFormat";
@@ -729,6 +730,16 @@ export const apiweave = {
       readonly workspaceId: string;
       readonly environmentId?: string | null;
     }) => invoke<RunOverview>("runs", "overview", input),
+    /**
+     * One workflow's on-demand detail for its expanded Home row: marks,
+     * per-step timings for the displayed runs and edit markers.
+     */
+    workflowDetail: (input: {
+      readonly workspaceId: string;
+      readonly workflowId: string;
+      readonly environmentId?: string | null;
+      readonly runsPerWorkflow?: number;
+    }) => invoke<RunWorkflowDetail>("runs", "workflowDetail", input),
     delete: (workspaceId: string, runId: string) =>
       invoke<null>("runs", "delete", { workspaceId, runId }),
     clearHistory: (workspaceId: string, workflowId: string) =>
