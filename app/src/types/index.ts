@@ -79,6 +79,7 @@ export type { Variable } from "./Variable";
 export type { Run } from "./Run";
 export type { RunStatus } from "./RunStatus";
 export type { RunOverviewHeadline } from "./RunOverviewHeadline";
+export type { RunPaceChange } from "./RunPaceChange";
 export type { RunOverviewState } from "./RunOverviewState";
 export type { RunOverviewTableProps } from "./RunOverviewTableProps";
 export type { RunMarkListProps } from "./RunMarkListProps";

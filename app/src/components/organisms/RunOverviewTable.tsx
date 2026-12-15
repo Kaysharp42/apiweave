@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, ChevronRight, FolderOpen, Workflow } from "lucide-react";
+import { ChevronDown, ChevronRight, FolderOpen, TrendingUp, Workflow } from "lucide-react";
 import type { RunOverviewGroup } from "@shared/types/RunOverviewGroup";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow";
@@ -15,7 +15,9 @@ import {
   groupStatus,
   latestRunMark,
   needsAttention,
+  paceChange,
   projectStatusText,
+  slowMarkIndexes,
   startedByLabel,
   workflowStatusText,
 } from "../../utils/runOverviewText";
@@ -23,12 +25,13 @@ import type { RunOverviewTableProps } from "../../types/RunOverviewTableProps";
 
 /**
  * One grid for every row, so names, strips, times and statuses line up in
- * columns. Under 56rem of table width the last-run and took columns give way,
- * so the names keep their room, and the strip narrows to its newest runs. From
- * 56rem the strip column is wide enough (15rem) to hold every slot.
+ * columns. Under 56rem of table width the last-run, usual and change columns
+ * give way, so the names keep their room: the Status column then carries the
+ * change in place of a plain "Passed", and the strip narrows to its newest
+ * runs. From 56rem the strip column is wide enough (15rem) to hold every slot.
  */
 const GRID =
-  "grid grid-cols-[1rem_minmax(0,1fr)_8rem_minmax(0,9rem)] items-center gap-x-4 px-4 @4xl:grid-cols-[1rem_minmax(0,16rem)_minmax(15rem,1fr)_5.5rem_4.5rem_minmax(0,15rem)]";
+  "grid grid-cols-[1rem_minmax(0,1fr)_8rem_minmax(0,11rem)_1.5rem] items-center gap-x-4 px-4 @4xl:grid-cols-[1rem_minmax(0,16rem)_minmax(15rem,1fr)_5rem_3.5rem_minmax(0,9rem)_minmax(0,12rem)_1.5rem]";
 const WIDE_ONLY = "hidden @4xl:block";
 const LOOSE_KEY = "__not-in-a-project__";
 
@@ -77,6 +80,9 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
     const open = openWorkflows.has(workflow.workflowId);
     const latest = latestRunMark(workflow);
     const status = workflowStatusText(workflow);
+    const change = paceChange(workflow);
+    // Narrow, the Change column is gone: a failure's reason stays, and the change replaces a plain "Passed".
+    const narrowStatus = status.failed || change === null ? status.text : change.text;
     return (
       <div key={workflow.workflowId} className="border-t border-border/50">
         <div className={`${GRID} h-11 hover:bg-surface-hover ${open ? "bg-surface-hover/50" : ""}`}>
@@ -94,19 +100,35 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
             marks={workflow.marks}
             slots={slots}
             label={workflow.name}
+            note={change === null ? undefined : change.text.charAt(0).toLowerCase() + change.text.slice(1)}
+            usualMs={workflow.pace.usualMs}
+            slow={slowMarkIndexes(workflow)}
             describe={(mark) => describe(mark)}
             onOpen={(mark) => mark.runId !== null && onOpenRun(workflow.workflowId, mark.runId)}
           />
           <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{workflow.lastRunAt === null ? "—" : formatRunClock(workflow.lastRunAt)}</span>
-          <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{latest === null ? "—" : formatRunDuration(latest.durationMs)}</span>
-          <span className="flex min-w-0 items-center gap-2">
-            <span className={`truncate text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`} title={status.text}>
-              {status.text}
-            </span>
-            <IconButton size="xs" tooltip="Open on canvas" aria-label={`Open ${workflow.name} on canvas`} className="ml-auto" onClick={() => onOpenWorkflow(workflow.workflowId)}>
-              <Workflow className="h-3.5 w-3.5" />
-            </IconButton>
+          <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{formatRunDuration(workflow.pace.usualMs)}</span>
+          <span className={`truncate text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`}>
+            {narrowStatus === status.text ? (
+              <span title={status.text}>{status.text}</span>
+            ) : (
+              <>
+                <span title={narrowStatus} className="@4xl:hidden">{narrowStatus}</span>
+                <span title={status.text} className="hidden @4xl:inline">{status.text}</span>
+              </>
+            )}
           </span>
+          {change === null ? (
+            <span className="hidden @4xl:block" />
+          ) : (
+            <span className="hidden min-w-0 items-center gap-1.5 text-xs tabular-nums text-text-secondary @4xl:flex" title={change.text}>
+              {change.kind === "slower" && <TrendingUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-status-warning" />}
+              <span className={`truncate ${change.kind === "failing" ? "text-status-error" : ""}`}>{change.text}</span>
+            </span>
+          )}
+          <IconButton size="xs" tooltip="Open on canvas" aria-label={`Open ${workflow.name} on canvas`} onClick={() => onOpenWorkflow(workflow.workflowId)}>
+            <Workflow className="h-3.5 w-3.5" />
+          </IconButton>
         </div>
         {open && (
           // The rule hangs from the chevron, so each run's time starts under the workflow's name.
@@ -135,13 +157,14 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
         <span className="truncate @4xl:hidden">Last {Math.min(slots, RUN_STRIP_COMPACT_SLOTS)} runs</span>
         <span className="hidden truncate @4xl:block">Last {slots} runs, newest on the right</span>
         <span className={WIDE_ONLY}>Last run</span>
-        <span className={`${WIDE_ONLY} text-right`}>Took</span>
+        <span className={`${WIDE_ONLY} text-right`}>Usual</span>
         <span>Status</span>
+        <span className={WIDE_ONLY}>Change</span>
+        <span />
       </div>
       {overview.groups.map((group) => {
         const open = groupChoice.get(groupKey(group)) ?? needsAttention(group);
         const status = projectStatusText(group);
-        const latestProjectMark = group.marks[group.marks.length - 1];
         const name = group.name ?? "Not in a project";
         return (
           <div key={groupKey(group)} className="border-t border-border">
@@ -157,28 +180,22 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
               {group.projectId === null ? (
                 <span />
               ) : (
-                <RunStrip marks={group.marks} slots={slots} label={name} describe={(mark) => describe(mark, true)} />
+                <RunStrip marks={group.marks} slots={slots} label={name} usualMs={null} describe={(mark) => describe(mark, true)} />
               )}
               <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{group.lastRunAt === null ? "—" : formatRunClock(group.lastRunAt)}</span>
-              <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>
-                {latestProjectMark === undefined ? "—" : formatRunDuration(latestProjectMark.durationMs)}
+              {/* A project has no usual time of its own: its project runs' bars carry the pace. */}
+              <span className={WIDE_ONLY} />
+              <span className={`truncate text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`} title={status.text}>
+                {status.text}
               </span>
-              <span className="flex min-w-0 items-center gap-2">
-                <span className={`truncate text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`} title={status.text}>
-                  {status.text}
-                </span>
-                {group.projectId !== null && (
-                  <IconButton
-                    size="xs"
-                    tooltip="Open project"
-                    aria-label={`Open ${name}`}
-                    className="ml-auto"
-                    onClick={() => group.projectId !== null && onOpenProject(group.projectId)}
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                  </IconButton>
-                )}
-              </span>
+              <span className={WIDE_ONLY} />
+              {group.projectId !== null ? (
+                <IconButton size="xs" tooltip="Open project" aria-label={`Open ${name}`} onClick={() => group.projectId !== null && onOpenProject(group.projectId)}>
+                  <FolderOpen className="h-3.5 w-3.5" />
+                </IconButton>
+              ) : (
+                <span />
+              )}
             </div>
             {open &&
               (group.workflows.length === 0 ? (

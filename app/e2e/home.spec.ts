@@ -55,10 +55,13 @@ const mark = ({ status, at, runId, failureMessage, startedBy, durationMs }: Mark
   iterationCount: 1,
 });
 
-/** `count` passes an hour apart, oldest first, ending `endAgo` ms ago. */
-function passes(count: number, endAgo: number, prefix: string) {
+/** A pass's duration with a little natural jitter around `usual`, so bars are not all one height. */
+const jitter = (usual: number, index: number): number => Math.round(usual * (0.85 + ((index * 37) % 11) * 0.03));
+
+/** `count` passes an hour apart, oldest first, ending `endAgo` ms ago; `took` sets each one's duration. */
+function passes(count: number, endAgo: number, prefix: string, took: (index: number) => number = (index) => jitter(1100, index)) {
   return Array.from({ length: count }, (_, index) =>
-    mark({ status: "completed", at: ago(endAgo + (count - 1 - index) * HOUR), runId: `${prefix}-${index}` }),
+    mark({ status: "completed", at: ago(endAgo + (count - 1 - index) * HOUR), runId: `${prefix}-${index}`, durationMs: took(index) }),
   );
 }
 
@@ -139,8 +142,12 @@ const OVERVIEW = {
           workflowId: "wf-login",
           name: "Login → refresh token",
           lastRunAt: ago(0.05 * HOUR),
-          marks: [...passes(29, 0.2 * HOUR, "login"), mark({ status: "running", at: ago(0.05 * HOUR), runId: "login-live", durationMs: null })],
-          pace: { ...steadyPace, recentMs: 1650, slower: true, slowerSince: ago(4 * HOUR) },
+          // The last five passes took about 1.5× their usual 1.1 s, from 4.2 hours ago on.
+          marks: [
+            ...passes(29, 0.2 * HOUR, "login", (index) => jitter(index >= 24 ? 1700 : 1100, index)),
+            mark({ status: "running", at: ago(0.05 * HOUR), runId: "login-live", durationMs: null }),
+          ],
+          pace: { ...steadyPace, recentMs: 1650, slower: true, slowerSince: ago(4.25 * HOUR) },
         },
         {
           workflowId: "wf-refund",
@@ -206,9 +213,22 @@ test.describe("Home", () => {
     await expect(page.getByRole("button", { name: /^Checkout smoke/ })).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByRole("button", { name: /^Catalog contract/ })).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByText("Stopped at Create order")).toBeVisible();
-    await expect(page.getByRole("group", { name: "Create order: last 29 runs, 4 failed" })).toBeVisible();
+    await expect(page.getByRole("group", { name: /^Create order: last 29 runs, 4 failed, failing since / })).toBeVisible();
+    await expect(page.getByText(/^Failing since /)).toBeVisible();
+    // A slowdown is said in words as well as drawn in amber.
+    await expect(page.getByRole("group", { name: /^Login → refresh token: last 30 runs, 0 failed, \+\d+ ms slower since / })).toBeVisible();
+    await expect(page.getByText(/^\+\d+ ms slower since /).last()).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
     await captureEvidence(page, "home-dark.png", { fullPage: true });
+  });
+
+  test("shows a slower workflow in amber, with the change said in words", async ({ page }) => {
+    await openHome(page, "light");
+    const row = page.getByRole("group", { name: /^Login → refresh token/ }).locator("xpath=ancestor::div[contains(@class,'grid')][1]");
+    await expect(row.getByText(/^\+\d+ ms slower since /).last()).toBeVisible();
+    // The slow passes are named in their own tooltip, not only drawn amber.
+    await expect(row.getByRole("button", { name: /· slower than usual$/ })).toHaveCount(5);
+    await captureEvidence(page, "home-light-slower.png", { clip: { x: 288, y: 130, width: 1150, height: 260 } });
   });
 
   test("opens a workflow into its recent runs", async ({ page }) => {

@@ -8,10 +8,15 @@ import {
   describeRunOverview,
   formatRunClock,
   groupStatus,
+  isSlower,
   latestRunMark,
+  markBarFraction,
   needsAttention,
+  paceChange,
   projectStatusText,
+  slowMarkIndexes,
   startedByLabel,
+  stripReferenceMs,
   workflowStatusText,
 } from "./runOverviewText";
 
@@ -90,6 +95,64 @@ describe("describeRunOverview", () => {
       tone: "settled",
       title: "No workflow is failing",
     });
+  });
+});
+
+function withPace(base: RunOverviewWorkflow, pace: Partial<RunOverviewWorkflow["pace"]>): RunOverviewWorkflow {
+  return { ...base, pace: { ...base.pace, ...pace } };
+}
+
+const hourAt = (hour: number): string => `2026-12-15T${String(hour).padStart(2, "0")}:00:00.000Z`;
+
+describe("pace", () => {
+  const passes = [8, 9, 10, 11, 12].map((hour) => mark("completed", hourAt(hour)));
+
+  it("names a slowdown by how much and since when, and says so even when the start is unknown", () => {
+    const slow = withPace(workflow("A", passes), { usualMs: 1100, recentMs: 1520, slower: true, slowerSince: hourAt(10) });
+    expect(paceChange(slow)).toEqual({ kind: "slower", text: `+420 ms slower since ${formatRunClock(hourAt(10))}` });
+    expect(paceChange(withPace(slow, { recentMs: 2300 }))?.text).toBe(`+1.2 s slower since ${formatRunClock(hourAt(10))}`);
+    expect(paceChange(withPace(slow, { slowerSince: null }))?.text).toBe("+420 ms slower");
+    expect(paceChange(withPace(slow, { usualMs: null, slowerSince: null }))?.text).toBe("Slower than usual");
+  });
+
+  it("says a failure, ahead of a slowdown, and a flaky workflow by its flips", () => {
+    const failing = withPace(workflow("A", [...passes, mark("failed", hourAt(13))]), {
+      failingSince: hourAt(13),
+      slower: true,
+      usualMs: 100,
+      recentMs: 300,
+    });
+    expect(paceChange(failing)).toEqual({ kind: "failing", text: `Failing since ${formatRunClock(hourAt(13))}` });
+    expect(isSlower(failing)).toBe(false);
+    expect(paceChange(withPace(workflow("A", passes), { flaky: true, flips: 4 }))).toEqual({ kind: "flaky", text: "Flaky — 4 flips" });
+    expect(paceChange(workflow("A", passes))).toBeNull();
+  });
+
+  it("marks the passes from the start of the slowdown, or the newest five when it is unknown", () => {
+    const marks = [7, 8, 9, 10, 11, 12, 13].map((hour) => mark(hour === 12 ? "failed" : "completed", hourAt(hour)));
+    const slow = withPace(workflow("A", marks), { slower: true, slowerSince: hourAt(9) });
+    // Hour 12 is a failure, not a slow pass.
+    expect([...slowMarkIndexes(slow)]).toEqual([2, 3, 4, 6]);
+    expect([...slowMarkIndexes(withPace(slow, { slowerSince: null }))]).toEqual([1, 2, 3, 4, 6]);
+    expect(slowMarkIndexes(workflow("A", marks)).size).toBe(0);
+  });
+
+  it("draws bars against twice the usual time, or the strip's own median without one", () => {
+    expect(markBarFraction(1100, 2200)).toBe(0.5);
+    expect(markBarFraction(9000, 2200)).toBe(1);
+    expect(markBarFraction(null, 2200)).toBe(0);
+    expect(stripReferenceMs([], 1100)).toBe(2200);
+    const durations = [100, 300, 200].map((durationMs, index) => mark("completed", hourAt(8 + index), { durationMs }));
+    expect(stripReferenceMs([...durations, mark("failed", hourAt(12), { durationMs: 99_999 })], null)).toBe(400);
+    expect(stripReferenceMs([], null)).toBe(1);
+  });
+
+  it("mentions a slowdown in the headline when nothing is failing", () => {
+    const slow = withPace(workflow("Checkout", passes), { slower: true, slowerSince: hourAt(10) });
+    expect(describeRunOverview(overview([group([slow, workflow("Refund", passes)])])).detail).toBe(`Checkout is slower since ${formatRunClock(hourAt(10))}.`);
+    expect(describeRunOverview(overview([group([withPace(slow, { slowerSince: null }), withPace(workflow("B", passes), { slower: true })])])).detail).toBe(
+      "Checkout and B are slower than usual.",
+    );
   });
 });
 

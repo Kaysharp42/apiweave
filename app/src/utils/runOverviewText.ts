@@ -4,6 +4,7 @@ import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow";
 import type { RunStartedBy } from "@shared/types/RunStartedBy";
 import type { RunOverviewHeadline } from "../types/RunOverviewHeadline";
+import type { RunPaceChange } from "../types/RunPaceChange";
 
 /** A workflow's newest mark that is a run of its own: a project run that skipped it is not one. */
 export function latestRunMark(workflow: RunOverviewWorkflow): RunOverviewMark | null {
@@ -22,6 +23,74 @@ export function isFailing(workflow: RunOverviewWorkflow): boolean {
 /** A group opens on its own when one of its workflows, or its last project run, failed. */
 export function needsAttention(group: RunOverviewGroup): boolean {
   return group.latestProjectRun?.status === "failed" || group.workflows.some(isFailing);
+}
+
+/** Whether a workflow is failing now: its last run failed, or it is re-running after a failure that has not cleared. */
+function failingNow(workflow: RunOverviewWorkflow): boolean {
+  return isFailing(workflow) || workflow.pace.failingSince !== null;
+}
+
+/** Whether a workflow's passes got slower. A failure takes precedence: it is the thing to read first. */
+export function isSlower(workflow: RunOverviewWorkflow): boolean {
+  return workflow.pace.slower && !failingNow(workflow);
+}
+
+/** How many of the newest passes are called slow when the overview cannot say when the slowdown began. */
+const SLOW_PASSES_WITHOUT_START = 5;
+
+/**
+ * The passes of a slower workflow that belong to the slowdown, as indexes into
+ * its marks: the passes from `slowerSince` on, or its newest few when that is unknown.
+ */
+export function slowMarkIndexes(workflow: RunOverviewWorkflow): ReadonlySet<number> {
+  if (!isSlower(workflow)) return new Set();
+  const passes = workflow.marks.flatMap((mark, index) => (mark.status === "completed" ? [index] : []));
+  const { slowerSince } = workflow.pace;
+  if (slowerSince === null) return new Set(passes.slice(-SLOW_PASSES_WITHOUT_START));
+  const since = Date.parse(slowerSince);
+  return new Set(passes.filter((index) => Date.parse(workflow.marks[index]!.at) >= since));
+}
+
+/** A time difference for a sentence: "420 ms" under a second, else "1.2 s". */
+function formatPaceDelta(ms: number): string {
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+/**
+ * What changed about a workflow, in a phrase for the Change column: it is
+ * failing (since when), it got slower (by how much, since when), or it flips
+ * between passing and failing. Null when nothing did.
+ */
+export function paceChange(workflow: RunOverviewWorkflow, now?: Date): RunPaceChange | null {
+  const { pace } = workflow;
+  if (failingNow(workflow)) {
+    return { kind: "failing", text: pace.failingSince === null ? "Failing" : `Failing since ${formatRunClock(pace.failingSince, now)}` };
+  }
+  if (isSlower(workflow)) {
+    const by = pace.usualMs !== null && pace.recentMs !== null ? `+${formatPaceDelta(pace.recentMs - pace.usualMs)} slower` : "Slower than usual";
+    return { kind: "slower", text: pace.slowerSince === null ? by : `${by} since ${formatRunClock(pace.slowerSince, now)}` };
+  }
+  if (pace.flaky) return { kind: "flaky", text: `Flaky — ${count(pace.flips, "flip", "flips")}` };
+  return null;
+}
+
+/** The scale a strip's bars are drawn against: twice the usual time, so a usual pass is half height. Without a usual, twice the strip's own median. */
+export function stripReferenceMs(marks: readonly RunOverviewMark[], usualMs: number | null): number {
+  if (usualMs !== null && usualMs > 0) return usualMs * 2;
+  const durations = marks
+    .filter((mark) => mark.status === "completed" && mark.durationMs !== null && mark.durationMs > 0)
+    .map((mark) => mark.durationMs!)
+    .sort((a, b) => a - b);
+  if (durations.length === 0) return 1;
+  const middle = Math.floor(durations.length / 2);
+  const median = durations.length % 2 === 1 ? durations[middle]! : (durations[middle - 1]! + durations[middle]!) / 2;
+  return median * 2;
+}
+
+/** A mark's bar as a fraction of the strip's full height: 0 for no duration, 1 at the reference and above. */
+export function markBarFraction(durationMs: number | null, referenceMs: number): number {
+  if (durationMs === null || durationMs <= 0 || referenceMs <= 0) return 0;
+  return Math.min(1, durationMs / referenceMs);
 }
 
 const isLive = (mark: RunOverviewMark | null): boolean => mark?.status === "running" || mark?.status === "pending";
@@ -83,6 +152,14 @@ export function describeRunOverview(overview: RunOverview, environmentName?: str
     };
   }
 
+  const slower = ran.filter(isSlower);
+  const slowerSentence =
+    slower.length === 0
+      ? ""
+      : slower.length === 1
+        ? `${slower[0]!.name} is slower${slower[0]!.pace.slowerSince === null ? " than usual" : ` since ${formatRunClock(slower[0]!.pace.slowerSince)}`}.`
+        : `${nameList(slower.map((workflow) => workflow.name))} are slower than usual.`;
+
   const settled = ran.length - running.length;
   return {
     tone: "passing",
@@ -92,7 +169,7 @@ export function describeRunOverview(overview: RunOverview, environmentName?: str
         : ran.length === 1
           ? `${ran[0]!.name} passed its last run${where}`
           : `All ${ran.length} workflows passed their last run${where}`,
-    detail: runningSentence.trim(),
+    detail: [slowerSentence, runningSentence.trim()].filter((sentence) => sentence !== "").join(" "),
   };
 }
 

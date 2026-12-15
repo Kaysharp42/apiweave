@@ -198,7 +198,7 @@ describe("HomePage", () => {
   it("opens a run from its mark on the strip", async () => {
     const user = userEvent.setup();
     renderPage();
-    const strip = await screen.findByRole("group", { name: "Create order: last 2 runs, 1 failed" });
+    const strip = await screen.findByRole("group", { name: "Create order: last 2 runs, 1 failed, failing" });
     await user.click(within(strip).getByRole("button", { name: /^Failed/ }));
     await waitFor(() => expect(useCanvasStore.getState().pendingRun).toMatchObject({ runId: "run-2" }));
   });
