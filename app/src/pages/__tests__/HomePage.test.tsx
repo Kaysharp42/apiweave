@@ -45,6 +45,7 @@ import { HomePage } from "../HomePage";
 import useCanvasStore from "../../stores/CanvasStore";
 import useCanvasSurfaceStore from "../../stores/CanvasSurfaceStore";
 import useEnvironmentStore from "../../stores/EnvironmentStore";
+import useRunOverviewPrefsStore from "../../stores/RunOverviewPrefsStore";
 import useTabStore from "../../stores/TabStore";
 import useTutorialStore from "../../stores/TutorialStore";
 import useWorkspaceDialogsStore from "../../stores/WorkspaceDialogsStore";
@@ -149,6 +150,7 @@ beforeEach(() => {
   apiMock.workflows.get.mockImplementation(async (_workspaceId: string, workflowId: string) => ({ workflowId, workspaceId: "ws-1", name: "Create order" }));
   useEnvironmentStore.setState({ environments: [environment("env-dev", "dev"), environment("env-staging", "staging")], loadedWorkspaceId: "ws-1" });
   useCanvasStore.setState({ pendingRun: null });
+  useRunOverviewPrefsStore.setState({ byWorkspace: {} });
   useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
   useCanvasSurfaceStore.setState({ isCovered: true });
   useTutorialStore.setState({ completedLessonIds: [], lastLessonId: null });
@@ -315,5 +317,147 @@ describe("HomePage", () => {
     expect(screen.getByRole("button", { name: "Start tutorial" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Open from git/ })).toBeInTheDocument();
     expect(screen.getByText("Shortcuts")).toBeInTheDocument();
+  });
+
+  it("shows filter counts and filters to failing workflows, opening shown groups", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+
+    const filters = screen.getByRole("group", { name: "Filter workflows" });
+    expect(within(filters).getByRole("button", { name: "All 2" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(filters).getByRole("button", { name: "Failing 1" })).toBeInTheDocument();
+    expect(within(filters).getByRole("button", { name: "Slower" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Checkout/ }));
+    expect(screen.getByRole("button", { name: /^Checkout/ })).toHaveAttribute("aria-expanded", "false");
+
+    await user.click(within(filters).getByRole("button", { name: "Failing 1" }));
+    expect(screen.getByRole("button", { name: /^Checkout/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Create order" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Catalog/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Search catalog" })).not.toBeInTheDocument();
+    expect(localStorage.getItem("apiweave:v1:runOverviewPrefs")).toContain('"filter":"failing"');
+  });
+
+  it("filters to slower workflows and keeps their project open", async () => {
+    const base = overview();
+    apiMock.runs.overview.mockResolvedValue({
+      ...base,
+      groups: base.groups.map((group) =>
+        group.projectId === "p-catalog"
+          ? {
+              ...group,
+              workflows: group.workflows.map((workflow) => ({
+                ...workflow,
+                pace: { ...PACE, usualMs: 1000, recentMs: 1600, slower: true, slowerSince: "2026-12-15T12:00:00.000Z" },
+              })),
+            }
+          : group,
+      ),
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+
+    const filters = screen.getByRole("group", { name: "Filter workflows" });
+    expect(within(filters).getByRole("button", { name: "Slower 1" })).toBeInTheDocument();
+    await user.click(within(filters).getByRole("button", { name: "Slower 1" }));
+
+    expect(screen.getByRole("button", { name: /^Catalog/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Search catalog" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Checkout/ })).not.toBeInTheDocument();
+  });
+
+  it("says quietly when a filter matches nothing and offers a way back to all", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+
+    const filters = screen.getByRole("group", { name: "Filter workflows" });
+    await user.click(within(filters).getByRole("button", { name: "Slower" }));
+
+    expect(screen.getByRole("heading", { name: "No workflows are slower on staging." })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Checkout/ })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Show all workflows" }));
+    expect(screen.getByRole("button", { name: /^Checkout/ })).toBeInTheDocument();
+    expect(within(filters).getByRole("button", { name: "All 2" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("sorts workflows and groups by name, slowest change and failing first", async () => {
+    apiMock.runs.overview.mockResolvedValue({
+      ...overview(),
+      groups: [
+        {
+          projectId: "p-checkout",
+          name: "Checkout",
+          lastRunAt: "2026-12-15T12:00:00.000Z",
+          marks: [],
+          latestProjectRun: null,
+          workflows: [
+            {
+              workflowId: "wf-beta",
+              name: "Beta",
+              lastRunAt: "2026-12-15T12:00:00.000Z",
+              marks: [mark("completed", "r-beta", "2026-12-15T12:00:00.000Z")],
+              pace: { ...PACE, usualMs: 1000, recentMs: 1300, slower: true },
+            },
+            {
+              workflowId: "wf-alpha",
+              name: "Alpha",
+              lastRunAt: "2026-12-15T10:00:00.000Z",
+              marks: [mark("completed", "r-alpha", "2026-12-15T10:00:00.000Z")],
+              pace: PACE,
+            },
+          ],
+        },
+        {
+          projectId: "p-catalog",
+          name: "Catalog",
+          lastRunAt: "2026-12-15T14:00:00.000Z",
+          marks: [],
+          latestProjectRun: null,
+          workflows: [
+            {
+              workflowId: "wf-aardvark",
+              name: "Aardvark",
+              lastRunAt: "2026-12-15T14:00:00.000Z",
+              marks: [mark("failed", "r-aardvark", "2026-12-15T14:00:00.000Z")],
+              pace: PACE,
+            },
+          ],
+        },
+      ],
+    });
+    const workflowOrder = (): string[] =>
+      screen
+        .getAllByRole("button")
+        .map((button) => button.textContent?.trim() ?? "")
+        .filter((text) => ["Aardvark", "Alpha", "Beta"].includes(text));
+    const groupOrder = (): string[] =>
+      screen
+        .getAllByRole("button", { name: /^(Checkout|Catalog)/ })
+        .map((button) => ((button.textContent ?? "").startsWith("Checkout") ? "Checkout" : "Catalog"));
+
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+
+    await user.click(screen.getByRole("button", { name: "Sort: Latest run" }));
+    await user.click(await screen.findByRole("option", { name: "Name" }));
+    expect(groupOrder()).toEqual(["Catalog", "Checkout"]);
+    expect(workflowOrder()).toEqual(["Aardvark", "Alpha", "Beta"]);
+
+    await user.click(screen.getByRole("button", { name: "Sort: Name" }));
+    await user.click(await screen.findByRole("option", { name: "Slowest change" }));
+    expect(groupOrder()).toEqual(["Checkout", "Catalog"]);
+    expect(workflowOrder()).toEqual(["Beta", "Alpha", "Aardvark"]);
+
+    await user.click(screen.getByRole("button", { name: "Sort: Slowest change" }));
+    await user.click(await screen.findByRole("option", { name: "Failing first" }));
+    expect(groupOrder()).toEqual(["Catalog", "Checkout"]);
+    expect(workflowOrder()).toEqual(["Aardvark", "Beta", "Alpha"]);
+    expect(localStorage.getItem("apiweave:v1:runOverviewPrefs")).toContain('"sort":"failingFirst"');
   });
 });

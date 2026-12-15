@@ -219,9 +219,12 @@ describe("row text", () => {
     expect(groupStatus(group([workflow("A", [])]))).toBe("none");
   });
 
-  it("opens a group on its own when something in it failed", () => {
+  it("opens a group on its own when something in it failed or got slower", () => {
     expect(needsAttention(group([workflow("A", [mark("failed")])]))).toBe(true);
-    expect(needsAttention(group([workflow("A", [mark("completed")])]))).toBe(false);
+    expect(needsAttention(group([withPace(workflow("A", [mark("completed")]), { slower: true })], { projectId: "p2" }))).toBe(true);
+    expect(needsAttention(group([workflow("A", [mark("completed")])], { projectId: "p2" }))).toBe(false);
+    // A failing workflow is attention-worthy on its failure alone, not counted twice.
+    expect(needsAttention(group([withPace(workflow("A", [mark("failed")]), { slower: true })]))).toBe(true);
   });
 
   it("names who started a run", () => {

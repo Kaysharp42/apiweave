@@ -222,6 +222,39 @@ test.describe("Home", () => {
     await captureEvidence(page, "home-dark.png", { fullPage: true });
   });
 
+  test("filters to failing workflows and sorts by name", async ({ page }) => {
+    await openHome(page);
+    const filters = page.getByRole("group", { name: "Filter workflows" });
+    await expect(filters.getByRole("button", { name: "All 6" })).toHaveAttribute("aria-pressed", "true");
+    await filters.getByRole("button", { name: "Failing 1" }).click();
+
+    await expect(page.getByRole("button", { name: "Create order", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Login → refresh token", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Catalog contract/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Not in a project/ })).toHaveCount(0);
+    await captureEvidence(page, "home-filter-failing.png", { fullPage: true });
+
+    await filters.getByRole("button", { name: "All 6" }).click();
+    await page.getByRole("button", { name: "Sort: Latest run" }).click();
+    await page.getByRole("option", { name: "Name" }).click();
+    await expect(page.getByRole("button", { name: "Sort: Name" })).toBeVisible();
+
+    const section = page.getByRole("region", { name: "Recent runs by project and workflow" });
+    const workflowRows = section.getByRole("button", {
+      name: /^(Cleanup test data|Create order|Login → refresh token|Refund partial payment)$/,
+    });
+    expect(await workflowRows.allTextContents()).toEqual([
+      "Cleanup test data",
+      "Create order",
+      "Login → refresh token",
+      "Refund partial payment",
+    ]);
+    const looseGroup = await section.getByRole("button", { name: /^Not in a project/ }).boundingBox();
+    const catalogGroup = await section.getByRole("button", { name: /^Catalog contract/ }).boundingBox();
+    expect(looseGroup!.y).toBeLessThan(catalogGroup!.y);
+    await captureEvidence(page, "home-sort-name.png", { fullPage: true });
+  });
+
   test("shows a slower workflow in amber, with the change said in words", async ({ page }) => {
     await openHome(page, "light");
     const row = page.getByRole("group", { name: /^Login → refresh token/ }).locator("xpath=ancestor::div[contains(@class,'grid')][1]");

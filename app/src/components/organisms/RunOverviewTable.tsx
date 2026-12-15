@@ -46,14 +46,16 @@ function groupKey(group: RunOverviewGroup): string {
  * The Home page's table: each project with its workflows, latest run first,
  * and every row's recent runs as a strip.
  *
- * A project opens on its own when something in it failed and stays closed when
- * it is all passing, until the user opens or closes it. A workflow opens into
- * its recent runs; a run (a mark, or a row of that list) opens on the canvas.
+ * A project opens on its own when something in it failed or got slower and
+ * stays closed when it is all passing, until the user opens or closes it, and
+ * every shown group stays open while a focus filter is active. A workflow opens
+ * into its recent runs; a run (a mark, or a row of that list) opens on the canvas.
  */
-export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenWorkflow, onOpenProject }: RunOverviewTableProps) {
+export function RunOverviewTable({ overview, filter, environmentName, onOpenRun, onOpenWorkflow, onOpenProject }: RunOverviewTableProps) {
   const [groupChoice, setGroupChoice] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [openWorkflows, setOpenWorkflows] = useState<ReadonlySet<string>>(new Set());
   const slots = overview.runsPerWorkflow;
+  const filterActive = filter !== "all";
 
   const describe = (mark: RunOverviewMark, isProject = false): string => {
     const parts = [
@@ -163,7 +165,7 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
         <span />
       </div>
       {overview.groups.map((group) => {
-        const open = groupChoice.get(groupKey(group)) ?? needsAttention(group);
+        const open = filterActive || (groupChoice.get(groupKey(group)) ?? needsAttention(group));
         const status = projectStatusText(group);
         const name = group.name ?? "Not in a project";
         return (

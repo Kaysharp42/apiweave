@@ -20,9 +20,9 @@ export function isFailing(workflow: RunOverviewWorkflow): boolean {
   return latestRunMark(workflow)?.status === "failed";
 }
 
-/** A group opens on its own when one of its workflows, or its last project run, failed. */
+/** A group opens on its own when one of its workflows failed or got slower, or its last project run failed. */
 export function needsAttention(group: RunOverviewGroup): boolean {
-  return group.latestProjectRun?.status === "failed" || group.workflows.some(isFailing);
+  return group.latestProjectRun?.status === "failed" || group.workflows.some((workflow) => isFailing(workflow) || isSlower(workflow));
 }
 
 /** Whether a workflow is failing now: its last run failed, or it is re-running after a failure that has not cleared. */

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
+  ArrowUpDown,
   BookOpen,
   CircleAlert,
   CircleCheck,
@@ -15,6 +16,7 @@ import { Spinner } from "../components/atoms/Spinner";
 import ButtonSelect from "../components/ButtonSelect";
 import { Card } from "../components/molecules/Card";
 import { EmptyState } from "../components/molecules/EmptyState";
+import { Segmented } from "../components/molecules/Segmented";
 import { ShortcutHints } from "../components/molecules/ShortcutHints";
 import { RunOverviewTable } from "../components/organisms/RunOverviewTable";
 import { PageColumn } from "../components/layout/PageColumn";
@@ -25,14 +27,34 @@ import { useOpenWorkflowRun } from "../hooks/useOpenWorkflowRun";
 import { useRunOverview } from "../hooks/useRunOverview";
 import { useScopeContext } from "../hooks/useScopeContext";
 import useEnvironmentStore from "../stores/EnvironmentStore";
+import useRunOverviewPrefsStore from "../stores/RunOverviewPrefsStore";
 import useTutorialStore from "../stores/TutorialStore";
 import useWorkspaceDialogsStore from "../stores/WorkspaceDialogsStore";
 import { projectPagePath } from "../utils/projectPagePath";
+import { filterRunOverview, runOverviewFilterCounts, sortRunOverview } from "../utils/runOverviewFilter";
 import { describeRunOverview } from "../utils/runOverviewText";
-import type { RunOverviewHeadline } from "../types/RunOverviewHeadline";
+import type {
+  RunOverviewFilter,
+  RunOverviewHeadline,
+  RunOverviewSort,
+  SegmentedOption,
+  SelectOption,
+} from "../types";
 
 /** The environment picker's value for "every environment"; the overview's `environmentId: null`. */
 const ALL_ENVIRONMENTS = "__all__";
+
+const SORT_OPTIONS: SelectOption[] = [
+  { value: "latest", label: "Latest run" },
+  { value: "name", label: "Name" },
+  { value: "slowestChange", label: "Slowest change" },
+  { value: "failingFirst", label: "Failing first" },
+];
+
+/** The option's count is part of its label, so a reader hears "Failing 2"; zero is left off. */
+function filterOptionLabel(label: string, count: number): string {
+  return count > 0 ? `${label} ${count}` : label;
+}
 
 const HEADLINE_ICON: Record<RunOverviewHeadline["tone"], React.ReactNode> = {
   failing: <CircleX aria-hidden="true" className="mt-1.5 h-5 w-5 text-status-error" />,
@@ -58,6 +80,10 @@ export function HomePage() {
   // undefined: the default environment the overview picks; null: all of them.
   const [environmentChoice, setEnvironmentChoice] = useState<string | null | undefined>(undefined);
   const { overview, isLoading, error, reload } = useRunOverview(workspaceId, environmentChoice);
+  const filter = useRunOverviewPrefsStore((state) => state.byWorkspace[workspaceId]?.filter ?? "all");
+  const sort = useRunOverviewPrefsStore((state) => state.byWorkspace[workspaceId]?.sort ?? "latest");
+  const setFilter = useRunOverviewPrefsStore((state) => state.setFilter);
+  const setSort = useRunOverviewPrefsStore((state) => state.setSort);
   const openWorkflowRun = useOpenWorkflowRun(workspaceId);
   const showNewWorkflowPrompt = useWorkspaceDialogsStore(
     (state) => state.showNewWorkflowPrompt,
@@ -83,7 +109,17 @@ export function HomePage() {
     environmentId === null ? null : (environmentNames.get(environmentId) ?? null);
 
   const selected = environmentChoice === undefined ? (overview?.environmentId ?? null) : environmentChoice;
-  const headline = overview === null ? null : describeRunOverview(overview, environmentName(selected) ?? undefined);
+  const environmentWhere = environmentName(selected);
+  const headline = overview === null ? null : describeRunOverview(overview, environmentWhere ?? undefined);
+
+  const counts = useMemo(
+    () => (overview === null ? { all: 0, failing: 0, slower: 0 } : runOverviewFilterCounts(overview)),
+    [overview],
+  );
+  const visibleOverview = useMemo(
+    () => (overview === null ? null : sortRunOverview(filterRunOverview(overview, filter), sort)),
+    [overview, filter, sort],
+  );
 
   const environmentOptions = [
     { value: ALL_ENVIRONMENTS, label: "All environments" },
@@ -179,6 +215,14 @@ export function HomePage() {
   const noWorkflows = headline.tone === "empty" && overview.groups.every((group) => group.workflows.length === 0);
   // With no workflows, the card below says what to do; the detail would say it twice.
   const subtitle = noWorkflows || headline.detail === "" ? undefined : headline.detail;
+  const shownOverview = visibleOverview ?? overview;
+  const filteredEmpty = filter !== "all" && shownOverview.groups.length === 0;
+  const emptyFilterMessage = `${filter === "failing" ? "No workflows are failing" : "No workflows are slower"}${environmentWhere === null ? "" : ` on ${environmentWhere}`}.`;
+  const filterOptions: ReadonlyArray<SegmentedOption<RunOverviewFilter>> = [
+    { value: "all", label: filterOptionLabel("All", counts.all) },
+    { value: "failing", label: filterOptionLabel("Failing", counts.failing) },
+    { value: "slower", label: filterOptionLabel("Slower", counts.slower) },
+  ];
 
   return (
     <PageColumn head={head}>
@@ -188,6 +232,25 @@ export function HomePage() {
         subtitle={subtitle}
         actions={titleActions(!noWorkflows)}
       />
+
+      {!noWorkflows && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <Segmented<RunOverviewFilter>
+            options={filterOptions}
+            value={filter}
+            onChange={(value) => setFilter(workspaceId, value)}
+            ariaLabel="Filter workflows"
+          />
+          <ButtonSelect
+            options={SORT_OPTIONS}
+            value={sort}
+            onChange={(value) => setSort(workspaceId, value as RunOverviewSort)}
+            label="Sort"
+            icon={<ArrowUpDown className="h-4 w-4" />}
+            containerClass="w-44"
+          />
+        </div>
+      )}
 
       {noWorkflows ? (
         <Card>
@@ -204,10 +267,25 @@ export function HomePage() {
             }
           />
         </Card>
+      ) : filteredEmpty ? (
+        <Card>
+          <EmptyState
+            className="py-10"
+            icon={<History className="h-8 w-8 text-text-muted" strokeWidth={1.5} />}
+            title={emptyFilterMessage}
+            description=""
+            action={
+              <Button variant="secondary" size="sm" onClick={() => setFilter(workspaceId, "all")}>
+                Show all workflows
+              </Button>
+            }
+          />
+        </Card>
       ) : (
         <Card flush>
           <RunOverviewTable
-            overview={overview}
+            overview={shownOverview}
+            filter={filter}
             environmentName={environmentName}
             onOpenRun={(workflowId, runId) => void openWorkflowRun(workflowId, runId)}
             onOpenWorkflow={(workflowId) => void openWorkflowRun(workflowId)}
