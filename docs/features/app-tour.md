@@ -58,16 +58,17 @@ The sidebar is 248px wide when expanded and 68px when collapsed to an icon rail.
 Two things change the sidebar without changing your preference:
 
 - Below 1024px of window width the sidebar is always the rail. The desktop window cannot be dragged narrower than 800px, so this is mostly the browser build.
-- In the rail, choosing **Workflows**, **Projects** or **Agents** opens the sidebar as a temporary overlay over the canvas, and Escape or a click outside closes it again. **Settings** is the exception: it is a page in the middle column, and covering it with the sidebar would hide it, so it navigates instead.
+- In the rail, choosing **Workflows**, **Projects** or **Agents** opens the sidebar as a temporary overlay over the canvas, and Escape or a click outside closes it again. **Home** and **Settings** are the exceptions: each is a page in the middle column, and covering it with the sidebar would hide it, so they navigate instead.
 
 Only **Collapse** and `Ctrl+B` on a wide window change the saved preference. A section click in the rail never costs you the rail you chose.
 
 ### Navigation rows
 
-Four rows sit at the top of the sidebar, in this order:
+Five rows sit at the top of the sidebar, in this order:
 
 | Row | What it opens |
 | --- | --- |
+| **Home** | The workspace's latest runs by project and workflow, in the middle column, with the workflow list beside it. A workspace opens here. See [Runs](runs.md#home-every-workflows-latest-runs). |
 | **Workflows** | The workflow list for the current workspace |
 | **Projects** | The project list, each project expandable into its workflows |
 | **Agents** | The agent roster and its settings |

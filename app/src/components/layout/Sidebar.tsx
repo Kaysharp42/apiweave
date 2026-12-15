@@ -242,7 +242,7 @@ export function Sidebar({
   };
 
   const handleCreateNew = () => {
-    if (selectedNav === "workflows") {
+    if (selectedNav === "workflows" || selectedNav === "home") {
       createNewWorkflow();
     } else if (selectedNav === "projects") {
       setShowCollectionManager(true);
@@ -418,8 +418,10 @@ export function Sidebar({
                 element that scrolls, and it owns the stable gutter. No
                 second scroll container sits beside it on the sidebar's
                 right edge. */}
+            {/* Home is a page in the main column; beside it the sidebar keeps
+                the workflow list, so the workspace stays one click away. */}
             <SidebarScrollPanel
-              hidden={selectedNav !== "workflows"}
+              hidden={selectedNav !== "workflows" && selectedNav !== "home"}
               isRefreshing={isRefreshing}
             >
               <WorkflowList

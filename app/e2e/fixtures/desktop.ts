@@ -69,14 +69,39 @@ interface DesktopIpcOptions {
   readonly workflow?: unknown;
   /** Seeded before the app boots — e.g. `autoSaveEnabled: "false"`. */
   readonly storage?: Readonly<Record<string, string>>;
+  /** What `runs.overview` answers (the Home page). Defaults to the workflow, never run. */
+  readonly runOverview?: unknown;
+  /** What `environments.list` answers. Defaults to none. */
+  readonly environments?: readonly unknown[];
+}
+
+/** The Home page's overview for one workflow that has never run, outside any project. */
+function neverRunOverview(workflow: { readonly workflowId: string; readonly name: string }): unknown {
+  return {
+    workspaceId: DESKTOP_WORKSPACE.workspaceId,
+    environmentId: null,
+    defaultEnvironmentId: null,
+    runsPerWorkflow: 30,
+    groups: [
+      {
+        projectId: null,
+        name: null,
+        lastRunAt: null,
+        marks: [],
+        latestProjectRun: null,
+        workflows: [{ workflowId: workflow.workflowId, name: workflow.name, lastRunAt: null, marks: [] }],
+      },
+    ],
+  };
 }
 
 export async function installDesktopIpc(
   page: Page,
   options: DesktopIpcOptions = {},
 ): Promise<void> {
+  const workflow = (options.workflow ?? DESKTOP_WORKFLOW) as { readonly workflowId: string; readonly name: string };
   await page.addInitScript(
-    ({ workflow, workspace, storage }) => {
+    ({ workflow, workspace, storage, runOverview, environments }) => {
       // App settings are read from localStorage on first render, so a test that
       // needs autosave off has to write it before the bundle runs.
       for (const [key, value] of Object.entries(storage)) {
@@ -112,7 +137,14 @@ export async function installDesktopIpc(
             ["environments", "projects", "runs"].includes(domain) &&
             action.startsWith("list")
           ) {
-            data = { items: [], total: 0 };
+            data =
+              domain === "environments"
+                ? { items: environments, total: environments.length }
+                : { items: [], total: 0 };
+            handled = true;
+          }
+          if (domain === "runs" && action === "overview") {
+            data = runOverview;
             handled = true;
           }
           if (
@@ -142,9 +174,11 @@ export async function installDesktopIpc(
       };
     },
     {
-      workflow: options.workflow ?? DESKTOP_WORKFLOW,
+      workflow,
       workspace: DESKTOP_WORKSPACE,
       storage: options.storage ?? {},
+      runOverview: options.runOverview ?? neverRunOverview(workflow),
+      environments: options.environments ?? [],
     },
   );
 }

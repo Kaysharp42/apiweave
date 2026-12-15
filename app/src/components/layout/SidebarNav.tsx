@@ -3,9 +3,10 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
-  Home,
+  House,
   LayoutGrid,
   Settings,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import { Tooltip } from "../atoms/Tooltip";
@@ -17,12 +18,18 @@ import type { NavSection } from "../../types/NavSection";
 import type { SidebarNavProps } from "../../types";
 import { isSettingsRoute } from "../../utils/isSettingsRoute";
 import { isTutorialRoute } from "../../utils/isTutorialRoute";
+import { isHomeRoute } from "../../utils/isHomeRoute";
 
 const navItems = [
   {
+    id: SidebarNavItems.home!.value,
+    label: SidebarNavItems.home!.displayValue,
+    icon: House,
+  },
+  {
     id: SidebarNavItems.workflows!.value,
     label: SidebarNavItems.workflows!.displayValue,
-    icon: Home,
+    icon: Workflow,
   },
   {
     id: SidebarNavItems.projects!.value,
@@ -61,20 +68,25 @@ function useSectionSelect(
   const { setNavState } = useNavigationSelection();
   const { currentOrg, currentWorkspace } = useWorkspace();
   const isOnSettingsRoute = isSettingsRoute(location.pathname);
+  const isOnHomeRoute = isHomeRoute(location.pathname);
   const resolvedOrgSlug = currentOrg?.slug ?? orgSlug ?? "personal";
   const resolvedWorkspaceSlug =
     currentWorkspace?.slug ?? workspaceSlug ?? "personal";
   const settingsPath = `/${resolvedOrgSlug}/${resolvedWorkspaceSlug}/settings/environments`;
-  // A page route (settings, project, tutorial) covers the persistent canvas, so
-  // any nav section has to navigate back to the shell's own path to reveal it
-  // again — not only Settings.
+  const homePath = `/${resolvedOrgSlug}/${resolvedWorkspaceSlug}/home`;
+  // A page route (home, settings, project, tutorial) covers the persistent
+  // canvas, so any nav section has to navigate back to the shell's own path to
+  // reveal it again — not only Settings.
   const shellPath = `/${resolvedOrgSlug}/${resolvedWorkspaceSlug}/workflows`;
-  const isOnPageRoute = isOnSettingsRoute || isTutorialRoute(location.pathname);
+  const isOnPageRoute =
+    isOnSettingsRoute || isOnHomeRoute || isTutorialRoute(location.pathname);
 
   return (id) => {
     setNavState(id as NavSection);
     if (id === "settings") {
       if (!isOnSettingsRoute) navigate(settingsPath);
+    } else if (id === "home") {
+      if (!isOnHomeRoute) navigate(homePath);
     } else if (isOnPageRoute) {
       navigate(shellPath);
     }
@@ -83,10 +95,10 @@ function useSectionSelect(
     // section reveals it as the temporary overlay. That is not the
     // user's collapse preference: only the explicit control (or
     // Ctrl+B) changes it, so clicking Projects never costs a user
-    // the rail they chose. Settings is the exception: it is a page
-    // in the main column, and covering it with the sidebar would
-    // hide the thing it opened.
-    if (collapsed && id !== "settings") onRevealSection();
+    // the rail they chose. Home and Settings are the exceptions: each
+    // is a page in the main column, and covering it with the sidebar
+    // would hide the thing it opened.
+    if (collapsed && id !== "settings" && id !== "home") onRevealSection();
   };
 }
 

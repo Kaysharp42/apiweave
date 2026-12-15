@@ -10,6 +10,7 @@
 ## Table of Contents
 
 - [Run and Cancel](#run-and-cancel)
+- [Home: Every Workflow's Latest Runs](#home-every-workflows-latest-runs)
 - [Open the Runs Tab](#open-the-runs-tab)
 - [The Run List](#the-run-list)
 - [The Run View](#the-run-view)
@@ -40,6 +41,29 @@ The floating status bar at the bottom centre of the canvas reports the active ta
 | `Last run interrupted · 12s` | The app closed or restarted before the run finished. |
 
 The bar is display-only. A save state follows the run state while the canvas is in front; on a page route the bar shows the run alone.
+
+## Home: Every Workflow's Latest Runs
+
+**Home** is the first row of the sidebar, and where a workspace opens. It shows what ran in the workspace and what is failing, without opening a canvas.
+
+The title is a sentence about the workspace, such as "1 workflow is failing on staging" or "All 12 workflows passed their last run", with the failing workflows named under it. Below it, each project is a row with its workflows under it, and workflows outside any project are grouped under **Not in a project**. Projects and workflows come latest run first.
+
+Each row has a strip of its recent runs, the newest at the right edge. Every strip ends in the same column, so the newest runs line up down the page:
+
+| Mark | Meaning |
+|---|---|
+| Grey dot | The run passed |
+| Red cross | The run failed |
+| Ring | The run is running or queued (amber while running) |
+| Dash | A project run stopped before it reached this workflow |
+
+A data-driven or load run is one mark, failed if any iteration failed. A project's strip shows its project runs. The **Status** column gives the last run's result in words: the failure message, **Running**, **Not reached at …**, or for a project **Stopped at Create order**.
+
+A project opens on its own when one of its workflows, or its last project run, failed; the others stay closed until you open them. Open a workflow to list its recent runs with when each ran, who started it (**You**, an agent's name, **Project run**, or **Called by a workflow**), the environment, how long it took and why it failed. Clicking a run, in that list or on the strip, opens the workflow on the canvas with its **Runs** tab on that run.
+
+The **Environment** picker starts on the environment with the most runs in the last 7 days; choose **All environments** to see every run. Home refreshes on its own as runs start and finish, wherever they were started.
+
+Runs recorded before this version show no "started by".
 
 ## Open the Runs Tab
 

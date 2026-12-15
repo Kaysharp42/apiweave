@@ -1,0 +1,193 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import {
+  DESKTOP_WORKFLOW,
+  DESKTOP_WORKSPACE,
+  captureEvidence,
+  installDesktopIpc,
+  navigateDesktop,
+} from "./fixtures/desktop";
+
+/**
+ * Home: a workspace's recent runs by project and workflow.
+ *
+ * The fixture is the page as a user meets it on a bad afternoon: Checkout has
+ * a workflow that started failing after a long run of passes, and a project run
+ * that stopped there and never reached the workflow after it; Catalog is all
+ * passing. Times are relative to now, so the strip's clock labels stay sane.
+ */
+
+const HOUR = 3_600_000;
+const ago = (ms: number): string => new Date(Date.now() - ms).toISOString();
+
+const environment = (environmentId: string, name: string) => ({
+  environmentId,
+  workspaceId: DESKTOP_WORKSPACE.workspaceId,
+  name,
+  description: null,
+  variables: {},
+  isDefault: environmentId === "env-staging",
+  baseEnvironmentId: null,
+  rev: 0,
+  createdAt: "2026-07-20T00:00:00.000Z",
+  updatedAt: "2026-07-20T00:00:00.000Z",
+});
+
+interface MarkSeed {
+  readonly status: "completed" | "failed" | "running" | "skipped";
+  readonly at: string;
+  readonly runId: string | null;
+  readonly failureMessage?: string;
+  readonly startedBy?: unknown;
+  readonly durationMs?: number | null;
+}
+
+const mark = ({ status, at, runId, failureMessage, startedBy, durationMs }: MarkSeed) => ({
+  runId,
+  projectRunId: status === "skipped" ? "pr-1" : null,
+  status,
+  at,
+  durationMs: status === "skipped" ? null : durationMs === undefined ? 1100 : durationMs,
+  environmentId: "env-staging",
+  startedBy: startedBy ?? { kind: "user" },
+  failureMessage: failureMessage ?? null,
+  workflowRev: 12,
+  iterationCount: 1,
+});
+
+/** `count` passes an hour apart, oldest first, ending `endAgo` ms ago. */
+function passes(count: number, endAgo: number, prefix: string) {
+  return Array.from({ length: count }, (_, index) =>
+    mark({ status: "completed", at: ago(endAgo + (count - 1 - index) * HOUR), runId: `${prefix}-${index}` }),
+  );
+}
+
+const FAILURE = "POST /orders → 500, expected 201";
+
+const OVERVIEW = {
+  workspaceId: DESKTOP_WORKSPACE.workspaceId,
+  environmentId: "env-staging",
+  defaultEnvironmentId: "env-staging",
+  runsPerWorkflow: 30,
+  groups: [
+    {
+      projectId: "p-checkout",
+      name: "Checkout smoke",
+      lastRunAt: ago(0.1 * HOUR),
+      marks: [
+        ...Array.from({ length: 20 }, (_, index) => ({
+          ...mark({ status: "completed", at: ago((22 - index) * HOUR), runId: null }),
+          projectRunId: `pr-old-${index}`,
+          durationMs: 11_400,
+        })),
+        { ...mark({ status: "failed", at: ago(1.2 * HOUR), runId: null }), projectRunId: "pr-1", durationMs: 4_900 },
+      ],
+      latestProjectRun: {
+        projectRunId: "pr-1",
+        projectId: "p-checkout",
+        environmentId: "env-staging",
+        status: "failed",
+        startedAt: ago(1.2 * HOUR),
+        finishedAt: ago(1.19 * HOUR),
+        items: [
+          { workflowId: "wf-login", workflowName: "Login → refresh token", continueOnFail: false, runId: "r1", status: "completed", durationMs: 450 },
+          { workflowId: "wf-order", workflowName: "Create order", continueOnFail: false, runId: "r2", status: "failed", durationMs: 1830 },
+          { workflowId: "wf-refund", workflowName: "Refund partial payment", continueOnFail: false, runId: null, status: "skipped", durationMs: null },
+        ],
+      },
+      workflows: [
+        {
+          workflowId: "wf-order",
+          name: "Create order",
+          lastRunAt: ago(0.1 * HOUR),
+          marks: [
+            ...passes(25, 3 * HOUR, "order"),
+            ...[2, 1.2, 0.6, 0.1].map((hours, index) =>
+              mark({
+                status: "failed",
+                at: ago(hours * HOUR),
+                runId: `order-failed-${index}`,
+                failureMessage: FAILURE,
+                durationMs: 1860,
+                startedBy: index === 3 ? { kind: "agent", name: "claude-code" } : index === 1 ? { kind: "project", projectRunId: "pr-1" } : { kind: "user" },
+              }),
+            ),
+          ],
+        },
+        {
+          workflowId: "wf-login",
+          name: "Login → refresh token",
+          lastRunAt: ago(0.05 * HOUR),
+          marks: [...passes(29, 0.2 * HOUR, "login"), mark({ status: "running", at: ago(0.05 * HOUR), runId: "login-live", durationMs: null })],
+        },
+        {
+          workflowId: "wf-refund",
+          name: "Refund partial payment",
+          lastRunAt: ago(3 * HOUR),
+          marks: [...passes(18, 3 * HOUR, "refund"), mark({ status: "skipped", at: ago(1.2 * HOUR), runId: null })],
+        },
+        { workflowId: "wf-cleanup", name: "Cleanup test data", lastRunAt: null, marks: [] },
+      ],
+    },
+    {
+      projectId: "p-catalog",
+      name: "Catalog contract",
+      lastRunAt: ago(1.5 * HOUR),
+      marks: [],
+      latestProjectRun: null,
+      workflows: [
+        { workflowId: "wf-search", name: "Search catalog by facet", lastRunAt: ago(1.5 * HOUR), marks: passes(30, 1.5 * HOUR, "search") },
+      ],
+    },
+    {
+      projectId: null,
+      name: null,
+      lastRunAt: ago(6 * HOUR),
+      marks: [],
+      latestProjectRun: null,
+      workflows: [
+        { workflowId: DESKTOP_WORKFLOW.workflowId, name: DESKTOP_WORKFLOW.name, lastRunAt: ago(6 * HOUR), marks: passes(8, 6 * HOUR, "smoke") },
+      ],
+    },
+  ],
+};
+
+async function openHome(page: Page, theme: "dark" | "light" = "dark"): Promise<void> {
+  await installDesktopIpc(page, {
+    runOverview: OVERVIEW,
+    environments: [environment("env-dev", "dev"), environment("env-staging", "staging")],
+    storage: { "apiweave:v1:themePreference": theme },
+  });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await navigateDesktop(page, "/personal/personal/home");
+  await expect(page.getByRole("heading", { name: "1 workflow is failing on staging" })).toBeVisible();
+}
+
+test.describe("Home", () => {
+  test("says what is failing and opens the project it is in", async ({ page }) => {
+    await openHome(page);
+
+    await expect(page.getByText("Create order failed its last run. Login → refresh token is running now.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Checkout smoke/ })).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: /^Catalog contract/ })).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByText("Stopped at Create order")).toBeVisible();
+    await expect(page.getByRole("group", { name: "Create order: last 29 runs, 4 failed" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
+    await captureEvidence(page, "home-dark.png", { fullPage: true });
+  });
+
+  test("opens a workflow into its recent runs", async ({ page }) => {
+    await openHome(page, "light");
+    await page.getByRole("button", { name: "Create order", exact: true }).click();
+    const runs = page.getByRole("list", { name: "Recent runs" });
+    await expect(runs.getByRole("button").first()).toContainText("claude-code");
+    await expect(runs.getByRole("button").first()).toContainText(FAILURE);
+    await captureEvidence(page, "home-light-expanded.png", { fullPage: true });
+  });
+
+  test("has no detectable accessibility violations", async ({ page }) => {
+    await openHome(page);
+    const results = await new AxeBuilder({ page }).include("main").analyze();
+    expect(results.violations).toEqual([]);
+  });
+});

@@ -11,12 +11,15 @@ test.describe("desktop renderer smoke", () => {
     await installDesktopIpc(page);
   });
 
-  test("boots through the IPC bridge into the personal workspace", async ({
+  test("boots through the IPC bridge into the personal workspace's Home", async ({
     page,
   }) => {
     await navigateDesktop(page, "/app");
 
-    await expect(page).toHaveURL(/#\/personal\/workflows$/);
+    await expect(page).toHaveURL(/#\/personal\/home$/);
+    await expect(
+      page.getByRole("heading", { name: "Nothing has run yet" }),
+    ).toBeVisible();
     await expect(
       sidebarWorkflowButton(page, DESKTOP_WORKFLOW.name),
     ).toBeVisible();

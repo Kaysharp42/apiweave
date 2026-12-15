@@ -1,0 +1,253 @@
+// @vitest-environment jsdom
+import "../../__tests__/setup";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RunOverview } from "@shared/types/RunOverview";
+import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
+import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
+import type { RunProgressEvent } from "@shared/types/RunProgressEvent";
+import type { ScopedEnvironment } from "../../types";
+
+const { apiMock, started, progress, workspaceFixture } = vi.hoisted(() => ({
+  apiMock: {
+    runs: { overview: vi.fn() },
+    workflows: { get: vi.fn() },
+  },
+  started: [] as ((event: RunStartedEvent) => void)[],
+  progress: new Map<string, (event: RunProgressEvent) => void>(),
+  workspaceFixture: {
+    currentWorkspace: { workspaceId: "ws-1", slug: "shop", name: "Shop" },
+    currentOrg: null,
+    isLoading: false,
+  },
+}));
+
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("../../utils/apiweaveClient", () => ({
+  apiweave: apiMock,
+  onRunStarted: (callback: (event: RunStartedEvent) => void) => {
+    started.push(callback);
+    return () => started.splice(started.indexOf(callback), 1);
+  },
+  onRunProgress: (runId: string, callback: (event: RunProgressEvent) => void) => {
+    progress.set(runId, callback);
+    return () => progress.delete(runId);
+  },
+  onProjectRunChanged: () => () => undefined,
+}));
+vi.mock("../../hooks/useAgentWriteRefresh", () => ({ default: () => {}, useAgentWriteRefresh: () => {} }));
+vi.mock("../../contexts/WorkspaceContext", () => ({ useWorkspace: () => workspaceFixture }));
+vi.mock("../../hooks/useScopeContext", () => ({ useScopeContext: () => ({ workspaceSlug: "shop" }) }));
+
+import { HomePage } from "../HomePage";
+import useCanvasStore from "../../stores/CanvasStore";
+import useCanvasSurfaceStore from "../../stores/CanvasSurfaceStore";
+import useEnvironmentStore from "../../stores/EnvironmentStore";
+import useTabStore from "../../stores/TabStore";
+
+const environment = (environmentId: string, name: string): ScopedEnvironment => ({
+  environmentId,
+  name,
+  variables: {},
+  scopeType: "workspace",
+  scopeId: "ws-1",
+  isDefault: false,
+  createdAt: "2026-12-01T10:00:00.000Z",
+  updatedAt: "2026-12-01T10:00:00.000Z",
+});
+
+function mark(status: RunOverviewMark["status"], runId: string | null, at: string, extra: Partial<RunOverviewMark> = {}): RunOverviewMark {
+  return {
+    runId,
+    projectRunId: null,
+    status,
+    at,
+    durationMs: 1200,
+    environmentId: "env-staging",
+    startedBy: { kind: "user" },
+    failureMessage: null,
+    workflowRev: 3,
+    iterationCount: 1,
+    ...extra,
+  };
+}
+
+/** Checkout (failing: Create order) and Catalog (passing). */
+function overview(environmentId: string | null = "env-staging"): RunOverview {
+  return {
+    workspaceId: "ws-1",
+    environmentId,
+    defaultEnvironmentId: "env-staging",
+    runsPerWorkflow: 30,
+    groups: [
+      {
+        projectId: "p-checkout",
+        name: "Checkout",
+        lastRunAt: "2026-12-15T14:30:00.000Z",
+        marks: [],
+        latestProjectRun: null,
+        workflows: [
+          {
+            workflowId: "wf-order",
+            name: "Create order",
+            lastRunAt: "2026-12-15T14:30:00.000Z",
+            marks: [
+              mark("completed", "run-1", "2026-12-15T09:40:00.000Z"),
+              mark("failed", "run-2", "2026-12-15T14:30:00.000Z", {
+                failureMessage: "POST /orders → 500, expected 201",
+                startedBy: { kind: "agent", name: "claude-code" },
+              }),
+            ],
+          },
+        ],
+      },
+      {
+        projectId: "p-catalog",
+        name: "Catalog",
+        lastRunAt: "2026-12-15T13:02:00.000Z",
+        marks: [],
+        latestProjectRun: null,
+        workflows: [
+          {
+            workflowId: "wf-search",
+            name: "Search catalog",
+            lastRunAt: "2026-12-15T13:02:00.000Z",
+            marks: [mark("completed", "run-3", "2026-12-15T13:02:00.000Z")],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function renderPage() {
+  return render(
+    <MemoryRouter initialEntries={["/personal/shop/home"]}>
+      <Routes>
+        <Route path="/:orgSlug/:workspaceSlug/home" element={<HomePage />} />
+        <Route path="/personal/:workspaceSlug/workflows" element={<div>workflow canvas</div>} />
+        <Route path="/personal/:workspaceSlug/projects/:projectId" element={<div>project page</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  started.length = 0;
+  progress.clear();
+  apiMock.runs.overview.mockReset();
+  apiMock.runs.overview.mockResolvedValue(overview());
+  apiMock.workflows.get.mockImplementation(async (_workspaceId: string, workflowId: string) => ({ workflowId, workspaceId: "ws-1", name: "Create order" }));
+  useEnvironmentStore.setState({ environments: [environment("env-dev", "dev"), environment("env-staging", "staging")], loadedWorkspaceId: "ws-1" });
+  useCanvasStore.setState({ pendingRun: null });
+  useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
+  useCanvasSurfaceStore.setState({ isCovered: true });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("HomePage", () => {
+  it("says what is failing, in the busiest environment, and opens only the project with a failure", async () => {
+    renderPage();
+
+    expect(await screen.findByRole("heading", { name: "1 workflow is failing on staging" })).toBeInTheDocument();
+    expect(screen.getByText("Create order failed its last run.")).toBeInTheDocument();
+    expect(apiMock.runs.overview).toHaveBeenCalledWith({ workspaceId: "ws-1" });
+    // The failing project is open; the passing one stays closed.
+    expect(screen.getByRole("button", { name: /^Checkout/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /^Catalog/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByText("POST /orders → 500, expected 201")).toBeInTheDocument();
+    expect(screen.queryByText("Search catalog")).not.toBeInTheDocument();
+  });
+
+  it("lists a workflow's runs newest first, and opens one on the canvas", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+
+    const runs = screen.getByRole("list", { name: "Recent runs" });
+    const rows = within(runs).getAllByRole("button");
+    expect(rows[0]).toHaveTextContent("claude-code");
+    expect(rows[0]).toHaveTextContent("POST /orders → 500, expected 201");
+    expect(rows[1]).toHaveTextContent("Passed");
+
+    await user.click(rows[0]!);
+    await waitFor(() => expect(screen.getByText("workflow canvas")).toBeInTheDocument());
+    expect(useCanvasStore.getState().pendingRun).toMatchObject({ workflowId: "wf-order", runId: "run-2" });
+  });
+
+  it("opens a run from its mark on the strip", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const strip = await screen.findByRole("group", { name: "Create order: last 2 runs, 1 failed" });
+    await user.click(within(strip).getByRole("button", { name: /^Failed/ }));
+    await waitFor(() => expect(useCanvasStore.getState().pendingRun).toMatchObject({ runId: "run-2" }));
+  });
+
+  it("asks again for every environment or for one, from the picker", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+
+    apiMock.runs.overview.mockResolvedValue(overview(null));
+    await user.click(screen.getByRole("button", { name: "Environment: staging" }));
+    await user.click(await screen.findByRole("option", { name: "All environments" }));
+    await waitFor(() => expect(apiMock.runs.overview).toHaveBeenLastCalledWith({ workspaceId: "ws-1", environmentId: null }));
+    expect(await screen.findByRole("heading", { name: "1 workflow is failing" })).toBeInTheDocument();
+  });
+
+  it("refreshes when a run in this workspace starts and when it finishes", async () => {
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+    expect(apiMock.runs.overview).toHaveBeenCalledTimes(1);
+
+    apiMock.runs.overview.mockResolvedValue({
+      ...overview(),
+      groups: overview().groups.map((group) => ({
+        ...group,
+        workflows: group.workflows.map((workflow) => ({ ...workflow, marks: [mark("completed", "run-9", "2026-12-15T15:00:00.000Z")] })),
+      })),
+    });
+    act(() => started.forEach((listener) => listener({ runId: "run-9", workspaceId: "ws-1", workflowId: "wf-order", iteration: null })));
+    act(() => started.forEach((listener) => listener({ runId: "run-x", workspaceId: "ws-other", workflowId: "wf-x", iteration: null })));
+    expect(await screen.findByRole("heading", { name: "All 2 workflows passed their last run on staging" }, { timeout: 2000 })).toBeInTheDocument();
+    expect(progress.has("run-9")).toBe(true);
+    expect(progress.has("run-x")).toBe(false);
+
+    const callsBefore = apiMock.runs.overview.mock.calls.length;
+    act(() => progress.get("run-9")?.({ kind: "run.finished", runId: "run-9", status: "completed", seq: 3, ts: "2026-12-15T15:00:01.000Z" }));
+    await waitFor(() => expect(apiMock.runs.overview.mock.calls.length).toBe(callsBefore + 1), { timeout: 2000 });
+    expect(progress.has("run-9")).toBe(false);
+  });
+
+  it("says nothing has run yet", async () => {
+    apiMock.runs.overview.mockResolvedValue({
+      ...overview(),
+      groups: [{ projectId: null, name: null, lastRunAt: null, marks: [], latestProjectRun: null, workflows: [{ workflowId: "wf-1", name: "Draft", lastRunAt: null, marks: [] }] }],
+    });
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Nothing has run on staging yet" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Not in a project/ })).toBeInTheDocument();
+  });
+
+  it("offers a retry when the overview cannot be read", async () => {
+    apiMock.runs.overview.mockRejectedValueOnce(new Error("database is locked"));
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText("database is locked")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "1 workflow is failing on staging" })).toBeInTheDocument();
+  });
+
+  it("goes to a project's page", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Open Checkout" }));
+    expect(await screen.findByText("project page")).toBeInTheDocument();
+  });
+});

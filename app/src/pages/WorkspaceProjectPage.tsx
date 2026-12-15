@@ -14,8 +14,8 @@ import { RowList } from "../components/molecules/RowList";
 import { ProjectRunCards } from "../components/organisms/ProjectRunCards";
 import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
-import useCanvasStore from "../stores/CanvasStore";
 import { useWorkspace } from "../contexts/WorkspaceContext";
+import { useOpenWorkflowRun } from "../hooks/useOpenWorkflowRun";
 import { NO_ENVIRONMENT, useProjectRun } from "../hooks/useProjectRun";
 import { noDragStyle } from "../utils/windowDragStyles";
 import { apiweave } from "../utils/apiweaveClient";
@@ -64,6 +64,7 @@ export function WorkspaceProjectPage() {
   const wsId = currentWorkspace?.workspaceId ?? "";
 
   const projectRun = useProjectRun(wsId, projectId ?? "");
+  const openWorkflow = useOpenWorkflowRun(wsId);
 
   const loadData = useCallback(async () => {
     if (!currentWorkspace?.workspaceId || !projectId) return;
@@ -224,16 +225,6 @@ export function WorkspaceProjectPage() {
     }
   };
 
-  const openWorkflow = async (workflowId: string): Promise<boolean> => {
-    if (!wsId) return false;
-    try {
-      showWorkflow(await apiweave.workflows.get(wsId, workflowId));
-      return true;
-    } catch {
-      toast.error("Unable to open workflow. Please retry.");
-      return false;
-    }
-  };
 
   const handleAssignWorkflow = async (workflowId: string): Promise<void> => {
     if (!wsId || !projectId) return;
@@ -331,15 +322,7 @@ export function WorkspaceProjectPage() {
       <div className="space-y-4">
         <ProjectRunCards
           run={projectRun}
-          onOpenRun={(workflowId, runId) => {
-            // Parked before the tab opens: the workflow's canvas reads it on
-            // mount and opens Runs on this run. Cleared again if the workflow
-            // cannot be opened, so a stale request does not fire later.
-            useCanvasStore.getState().openWorkflowRun(workflowId, runId);
-            void openWorkflow(workflowId).then((opened) => {
-              if (!opened) useCanvasStore.getState().clearPendingRun();
-            });
-          }}
+          onOpenRun={(workflowId, runId) => void openWorkflow(workflowId, runId)}
         />
 
         <Card

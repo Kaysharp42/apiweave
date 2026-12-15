@@ -9,6 +9,18 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Home shows every workflow's latest runs.** A workspace now opens on **Home**, the new first row of the sidebar. Its title says what is failing, or that everything passed. Below it, each project and its workflows are listed latest run first, each with a strip of its last 30 runs: a grey dot for a pass, a red cross for a failure, and a dash where a project run stopped before reaching the workflow. A project with a failure opens on its own. Opening a workflow lists its recent runs with who started them, the environment, the time taken and the failure. Clicking a run opens it on the canvas. The page starts on the environment with the most runs in the last 7 days, and refreshes as runs start and finish ([#283](https://github.com/Kaysharp42/apiweave/issues/283)).
+- **A run records who started it.** You, an agent (by its name), a project run, or a workflow that called it. Runs from earlier versions show no one.
+- **`runs_overview` gives agents the same view.** Every project and workflow with its recent runs, latest run first, as summary fields only.
+
+### Changed
+
+- **The Workflows row's icon is now a workflow glyph.** The house icon moved to Home.
+
 ## [1.5.1] — 2026-12-14
 
 ### Fixed

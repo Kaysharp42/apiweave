@@ -127,6 +127,20 @@ describe("SidebarNav settings navigation", () => {
     );
   });
 
+  it("opens Home as a page, without revealing the rail's overlay, and leaves it from Workflows", async () => {
+    const user = userEvent.setup();
+    const onRevealSection = vi.fn();
+    renderNav({ collapsed: true, onRevealSection });
+
+    await user.click(screen.getByRole("button", { name: "Home" }));
+    expect(screen.getByTestId("location-probe").textContent).toBe("/personal/personal/home");
+    expect(useNavigationStore.getState().selectedNavVal).toBe("home");
+    expect(onRevealSection).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Workflows" }));
+    expect(screen.getByTestId("location-probe").textContent).toBe("/personal/personal/workflows");
+  });
+
   it("leaves a tutorial lesson route from the Projects section", async () => {
     const user = userEvent.setup();
     renderNav({ entry: "/personal/personal/tutorials/sse" });

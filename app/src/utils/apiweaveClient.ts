@@ -19,6 +19,7 @@ import type { NodeSearchPage } from "@shared/types/NodeSearchPage";
 import type { LoadRun } from "@shared/types/LoadRun";
 import type { IterationRow } from "@shared/iteration-data/iterationData";
 import type { ProjectRun } from "@shared/types/ProjectRun";
+import type { RunOverview } from "@shared/types/RunOverview";
 import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview";
 import type { PostmanImportResult } from "@shared/types/PostmanImportResult";
 import type { ReportFormat } from "@shared/types/ReportFormat";
@@ -719,6 +720,15 @@ export const apiweave = {
       readonly limit?: number;
       readonly cursor?: string;
     }) => invoke<RunHistoryPage>("runs", "history", input),
+    /**
+     * Every project and workflow with its recent runs, latest run first: the
+     * Home page. `environmentId` omitted uses the workspace's busiest
+     * environment this week; null covers every environment.
+     */
+    overview: (input: {
+      readonly workspaceId: string;
+      readonly environmentId?: string | null;
+    }) => invoke<RunOverview>("runs", "overview", input),
     delete: (workspaceId: string, runId: string) =>
       invoke<null>("runs", "delete", { workspaceId, runId }),
     clearHistory: (workspaceId: string, workflowId: string) =>
