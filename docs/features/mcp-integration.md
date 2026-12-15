@@ -439,9 +439,13 @@ workspace, latest run first, each with its recent runs oldest to newest:
 status, start, duration, environment, who started it (`startedBy`: you, an
 agent, a project run or a calling run) and the failure message. A data-driven or
 load run counts as one entry. A `skipped` entry is a project run that stopped
-before reaching that workflow. It covers the environment with the most runs in
-the last 7 days unless `environmentId` names another, or is `null` for all of
-them. `runsPerWorkflow` of 3–5 is enough to see what is failing.
+before reaching that workflow. Each workflow also carries `pace`: `usualMs`
+(median of passing runs over 7 days, same environment; null with fewer than 3
+passes), `recentMs` (median of the last 5 passing runs), `slower`/
+`slowerSince`, `failingSince`, and `flips`/`flaky` from pass↔fail changes. It
+covers the environment with the most runs in the last 7 days unless
+`environmentId` names another, or is `null` for all of them.
+`runsPerWorkflow` of 3–5 is enough to see what is failing.
 
 `runs_history` is the one run query: filter by workflow or status, newest
 first; the latest run is `limit: 1`, the latest failure adds `status: "failed"`.

@@ -64,6 +64,26 @@ function passes(count: number, endAgo: number, prefix: string) {
 
 const FAILURE = "POST /orders → 500, expected 201";
 
+const steadyPace = {
+  usualMs: 1100,
+  recentMs: 1100,
+  slower: false,
+  slowerSince: null,
+  failingSince: null,
+  flips: 0,
+  flaky: false,
+};
+
+const NEVER_RUN_PACE = {
+  usualMs: null,
+  recentMs: null,
+  slower: false,
+  slowerSince: null,
+  failingSince: null,
+  flips: 0,
+  flaky: false,
+};
+
 const OVERVIEW = {
   workspaceId: DESKTOP_WORKSPACE.workspaceId,
   environmentId: "env-staging",
@@ -113,20 +133,23 @@ const OVERVIEW = {
               }),
             ),
           ],
+          pace: { ...steadyPace, failingSince: ago(2 * HOUR), flips: 1 },
         },
         {
           workflowId: "wf-login",
           name: "Login → refresh token",
           lastRunAt: ago(0.05 * HOUR),
           marks: [...passes(29, 0.2 * HOUR, "login"), mark({ status: "running", at: ago(0.05 * HOUR), runId: "login-live", durationMs: null })],
+          pace: { ...steadyPace, recentMs: 1650, slower: true, slowerSince: ago(4 * HOUR) },
         },
         {
           workflowId: "wf-refund",
           name: "Refund partial payment",
           lastRunAt: ago(3 * HOUR),
           marks: [...passes(18, 3 * HOUR, "refund"), mark({ status: "skipped", at: ago(1.2 * HOUR), runId: null })],
+          pace: steadyPace,
         },
-        { workflowId: "wf-cleanup", name: "Cleanup test data", lastRunAt: null, marks: [] },
+        { workflowId: "wf-cleanup", name: "Cleanup test data", lastRunAt: null, marks: [], pace: NEVER_RUN_PACE },
       ],
     },
     {
@@ -136,7 +159,13 @@ const OVERVIEW = {
       marks: [],
       latestProjectRun: null,
       workflows: [
-        { workflowId: "wf-search", name: "Search catalog by facet", lastRunAt: ago(1.5 * HOUR), marks: passes(30, 1.5 * HOUR, "search") },
+        {
+          workflowId: "wf-search",
+          name: "Search catalog by facet",
+          lastRunAt: ago(1.5 * HOUR),
+          marks: passes(30, 1.5 * HOUR, "search"),
+          pace: steadyPace,
+        },
       ],
     },
     {
@@ -146,7 +175,13 @@ const OVERVIEW = {
       marks: [],
       latestProjectRun: null,
       workflows: [
-        { workflowId: DESKTOP_WORKFLOW.workflowId, name: DESKTOP_WORKFLOW.name, lastRunAt: ago(6 * HOUR), marks: passes(8, 6 * HOUR, "smoke") },
+        {
+          workflowId: DESKTOP_WORKFLOW.workflowId,
+          name: DESKTOP_WORKFLOW.name,
+          lastRunAt: ago(6 * HOUR),
+          marks: passes(8, 6 * HOUR, "smoke"),
+          pace: steadyPace,
+        },
       ],
     },
   ],

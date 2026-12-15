@@ -43,9 +43,16 @@ beforeEach(() => {
 
 afterEach(() => db.close())
 
-function seedRun(workspaceId: string, workflowId: string, at: string, environmentId: string | null, status: Run["status"] = "completed"): string {
+function seedRun(
+  workspaceId: string,
+  workflowId: string,
+  at: string,
+  environmentId: string | null,
+  status: Run["status"] = "completed",
+  duration = 250,
+): string {
   const { runId } = runs.create({ workspaceId, workflowId, selectedEnvironmentId: environmentId, startedBy: { kind: "user" } })
-  runs.update(runId, { status, duration: 250, ...(status === "failed" ? { failureMessage: "POST /orders → 500" } : {}) })
+  runs.update(runId, { status, duration, ...(status === "failed" ? { failureMessage: "POST /orders → 500" } : {}) })
   db.kvStore.set("UPDATE runs SET createdAt = ?, startedAt = ? WHERE id = ?", [at, at, runId])
   return runId
 }
@@ -141,6 +148,29 @@ describe("RunOverviewService", () => {
     const overview = await service.get(seeded.workspaceId, { runsPerWorkflow: 1 })
     const createOrder = overview.groups[0]?.workflows[0]
     expect(createOrder?.marks.map((mark) => mark.runId)).toEqual([later])
+  })
+
+  it("carries pace computed from passing history beyond a short mark strip", async () => {
+    const workspaceId = workspaces.create({ name: "Pace", slug: "pace" }).workspaceId
+    const staging = environments.create({ workspaceId, name: "staging", variables: {} }).environmentId
+    const workflowId = workflows.create({ workspaceId, name: "Checkout step", collectionId: null }).workflowId
+    for (let index = 0; index < 5; index += 1) seedRun(workspaceId, workflowId, minutesAgo(60 - index), staging, "completed", 100)
+    for (let index = 0; index < 5; index += 1) seedRun(workspaceId, workflowId, minutesAgo(10 - index), staging, "completed", 200)
+    seedRun(workspaceId, workflowId, minutesAgo(5), staging, "failed", 100)
+
+    const overview = await service.get(workspaceId, { runsPerWorkflow: 1 })
+    expect(overview.groups[0]?.workflows[0]).toMatchObject({
+      marks: [expect.objectContaining({ status: "failed", at: minutesAgo(5) })],
+      pace: {
+        usualMs: 150,
+        recentMs: 200,
+        slower: true,
+        slowerSince: minutesAgo(10),
+        failingSince: minutesAgo(5),
+        flips: 0,
+        flaky: false,
+      },
+    })
   })
 
   it("has no default environment when nothing ran against one this week", async () => {

@@ -89,7 +89,15 @@ function neverRunOverview(workflow: { readonly workflowId: string; readonly name
         lastRunAt: null,
         marks: [],
         latestProjectRun: null,
-        workflows: [{ workflowId: workflow.workflowId, name: workflow.name, lastRunAt: null, marks: [] }],
+        workflows: [
+          {
+            workflowId: workflow.workflowId,
+            name: workflow.name,
+            lastRunAt: null,
+            marks: [],
+            pace: { usualMs: null, recentMs: null, slower: false, slowerSince: null, failingSince: null, flips: 0, flaky: false },
+          },
+        ],
       },
     ],
   };

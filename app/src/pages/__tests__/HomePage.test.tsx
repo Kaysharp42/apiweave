@@ -76,6 +76,8 @@ function mark(status: RunOverviewMark["status"], runId: string | null, at: strin
   };
 }
 
+const PACE = { usualMs: null, recentMs: null, slower: false, slowerSince: null, failingSince: null, flips: 0, flaky: false };
+
 /** Checkout (failing: Create order) and Catalog (passing). */
 function overview(environmentId: string | null = "env-staging"): RunOverview {
   return {
@@ -102,6 +104,7 @@ function overview(environmentId: string | null = "env-staging"): RunOverview {
                 startedBy: { kind: "agent", name: "claude-code" },
               }),
             ],
+            pace: PACE,
           },
         ],
       },
@@ -117,6 +120,7 @@ function overview(environmentId: string | null = "env-staging"): RunOverview {
             name: "Search catalog",
             lastRunAt: "2026-12-15T13:02:00.000Z",
             marks: [mark("completed", "run-3", "2026-12-15T13:02:00.000Z")],
+            pace: PACE,
           },
         ],
       },
@@ -238,7 +242,7 @@ describe("HomePage", () => {
   it("says nothing has run yet", async () => {
     apiMock.runs.overview.mockResolvedValue({
       ...overview(),
-      groups: [{ projectId: null, name: null, lastRunAt: null, marks: [], latestProjectRun: null, workflows: [{ workflowId: "wf-1", name: "Draft", lastRunAt: null, marks: [] }] }],
+      groups: [{ projectId: null, name: null, lastRunAt: null, marks: [], latestProjectRun: null, workflows: [{ workflowId: "wf-1", name: "Draft", lastRunAt: null, marks: [], pace: PACE }] }],
     });
     renderPage();
     expect(await screen.findByRole("heading", { name: "Nothing has run on staging yet" })).toBeInTheDocument();

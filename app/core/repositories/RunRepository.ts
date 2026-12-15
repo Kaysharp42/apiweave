@@ -104,6 +104,16 @@ export interface EnvironmentRunCount {
   readonly count: number
 }
 
+/** One passing (all-completed) run group used for pace: a data-driven or load run counts once. */
+export interface PassingRunRow {
+  readonly workflowId: string
+  readonly environmentId: string | null
+  /** When the run (or a group's first iteration) started. */
+  readonly at: string
+  /** Group elapsed time for a data-driven or load run; the run's duration otherwise. */
+  readonly durationMs: number
+}
+
 export interface RunHistoryFilters {
   readonly workflowId?: string
   readonly status?: Run["status"]
@@ -341,6 +351,46 @@ export class RunRepository {
       environmentId === undefined ? [workspaceId, perWorkflow] : [workspaceId, environmentId, perWorkflow],
     )
     return rows.map(rowToRecentRun)
+  }
+
+  /**
+   * Passing (every iteration completed) run groups of a workspace for pace:
+   * groups that started since `since` (ISO), plus each workflow's newest
+   * `recentPerWorkflow` passing groups even when older, in ONE query. A
+   * data-driven or load run counts once with its group elapsed time, the way
+   * {@link listRecentRunsByWorkflow} and retention count it. `environmentId`
+   * keeps only runs against that environment.
+   */
+  public listPassingDurations(
+    workspaceId: string,
+    since: string,
+    recentPerWorkflow: number,
+    environmentId?: string,
+  ): readonly PassingRunRow[] {
+    const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
+    const rows = this.store.query<PassingRunQueryRow>(
+      "WITH r AS (" +
+        "SELECT id, workflow_id, status, startedAt, completedAt, createdAt, " +
+        "response_metadata_json ->> '$.selectedEnvironmentId' AS environment_id, " +
+        "json_extract(response_metadata_json, '$.duration') AS duration, " +
+        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause}` +
+        "), g AS (" +
+        "SELECT workflow_id, run_group, count(*) AS run_count, sum(status != 'completed') AS incomplete_count, " +
+        "min(coalesce(startedAt, createdAt)) AS at, min(startedAt) AS group_started, max(completedAt) AS group_completed, " +
+        "max(createdAt) AS newest_created, max(id) AS newest_id, max(environment_id) AS environment_id, max(duration) AS own_duration " +
+        "FROM r GROUP BY workflow_id, run_group" +
+        "), p AS (" +
+        "SELECT workflow_id, run_count, at, group_started, group_completed, environment_id, own_duration, " +
+        "row_number() OVER (PARTITION BY workflow_id ORDER BY newest_created DESC, newest_id DESC) AS recent_position " +
+        "FROM g WHERE incomplete_count = 0" +
+        ") SELECT workflow_id, run_count, at, group_started, group_completed, environment_id, own_duration " +
+        "FROM p WHERE at >= ? OR recent_position <= ? ORDER BY workflow_id, at ASC",
+      environmentId === undefined ? [workspaceId, since, recentPerWorkflow] : [workspaceId, environmentId, since, recentPerWorkflow],
+    )
+    return rows.flatMap((row) => {
+      const passing = rowToPassingRun(row)
+      return passing === null ? [] : [passing]
+    })
   }
 
   /**
@@ -777,6 +827,33 @@ interface RecentRunQueryRow extends SqliteRow {
   readonly live_count: number
   readonly group_started: string | null
   readonly group_completed: string | null
+}
+
+interface PassingRunQueryRow extends SqliteRow {
+  readonly workflow_id: string
+  readonly run_count: number
+  readonly at: string
+  readonly group_started: string | null
+  readonly group_completed: string | null
+  readonly environment_id: SqliteValue
+  readonly own_duration: SqliteValue
+}
+
+function rowToPassingRun(row: PassingRunQueryRow): PassingRunRow | null {
+  const ownDuration = typeof row.own_duration === "number" ? row.own_duration : null
+  const durationMs =
+    row.run_count > 1
+      ? row.group_started !== null && row.group_completed !== null
+        ? Math.max(0, Date.parse(row.group_completed) - Date.parse(row.group_started))
+        : null
+      : ownDuration
+  if (durationMs === null || Number.isNaN(durationMs)) return null
+  return {
+    workflowId: row.workflow_id,
+    environmentId: typeof row.environment_id === "string" ? row.environment_id : null,
+    at: row.at,
+    durationMs,
+  }
 }
 
 function rowToRecentRun(row: RecentRunQueryRow): RecentRunRow {

@@ -120,6 +120,65 @@ describe("RunRepository.listRecentRunsByWorkflow", () => {
   })
 })
 
+describe("RunRepository.listPassingDurations", () => {
+  it("returns passing run groups since the window plus each workflow's newest 5, grouped and workspace-scoped", () => {
+    const first = workflows.create({ workspaceId, name: "first" }).workflowId
+    const second = workflows.create({ workspaceId, name: "second" }).workflowId
+    for (const [index, duration] of [111, 222, 333, 444].entries()) {
+      seedRun(first, { at: minute(index + 1), duration, environmentId: "env-staging" })
+    }
+    seedRun(first, { at: minute(5), duration: 555, environmentId: "env-staging" })
+    seedRun(first, { at: minute(6), status: "failed", environmentId: "env-staging" })
+    seedRun(first, { at: minute(7), status: "running", environmentId: "env-staging" })
+    const groupId = "group-1"
+    seedRun(first, { at: minute(10), duration: 1000, environmentId: "env-staging", iteration: { groupId, index: 1, count: 3 } })
+    seedRun(first, { at: minute(11), duration: 1000, environmentId: "env-staging", iteration: { groupId, index: 2, count: 3 } })
+    seedRun(first, { at: minute(12), duration: 1000, environmentId: "env-staging", iteration: { groupId, index: 3, count: 3 } })
+    const badGroup = "group-bad"
+    seedRun(first, { at: minute(20), duration: 1000, environmentId: "env-staging", iteration: { groupId: badGroup, index: 1, count: 2 } })
+    seedRun(first, { at: minute(21), status: "failed", duration: 1000, environmentId: "env-staging", iteration: { groupId: badGroup, index: 2, count: 2 } })
+
+    const early = (seconds: number, duration: number) =>
+      seedRun(second, { at: new Date(Date.UTC(2026, 11, 15, 9, 0, seconds)).toISOString(), duration, environmentId: "env-dev" })
+    for (let index = 0; index < 7; index += 1) early(index, (index + 1) * 10)
+    const otherWorkspace = new WorkspaceRepository(db.kvStore).create({ name: "Other", slug: "other" }).workspaceId
+    seedRun(workflows.create({ workspaceId: otherWorkspace, name: "theirs" }).workflowId, {
+      at: minute(30),
+      environmentId: "env-staging",
+      workspace: otherWorkspace,
+    })
+
+    const rows = runs.listPassingDurations(workspaceId, minute(5), 5)
+    const firstRows = rows.filter((row) => row.workflowId === first)
+    expect(firstRows.map((row) => [row.at, row.durationMs, row.environmentId])).toEqual([
+      [minute(2), 222, "env-staging"],
+      [minute(3), 333, "env-staging"],
+      [minute(4), 444, "env-staging"],
+      [minute(5), 555, "env-staging"],
+      // First start 10:10:00 to last finish 10:12:01, counted once.
+      [minute(10), 2 * 60_000 + 1000, "env-staging"],
+    ])
+    // All 7 passes are older than the window; the newest 5 still come back.
+    expect(rows.filter((row) => row.workflowId === second).map((row) => row.durationMs)).toEqual([30, 40, 50, 60, 70])
+  })
+
+  it("keeps only runs against the named environment when one is given", () => {
+    const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
+    seedRun(workflowId, { at: minute(10), environmentId: "env-staging", duration: 100 })
+    seedRun(workflowId, { at: minute(11), environmentId: "env-dev", duration: 200 })
+    seedRun(workflowId, { at: minute(12), environmentId: null, duration: 300 })
+
+    expect(runs.listPassingDurations(workspaceId, minute(5), 5, "env-staging")).toEqual([
+      { workflowId, environmentId: "env-staging", at: minute(10), durationMs: 100 },
+    ])
+    expect(runs.listPassingDurations(workspaceId, minute(5), 5).map((row) => row.environmentId)).toEqual([
+      "env-staging",
+      "env-dev",
+      null,
+    ])
+  })
+})
+
 describe("RunRepository.countRunsByEnvironment", () => {
   it("counts each environment's runs since a time, most used first, a data-driven run once", () => {
     const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId

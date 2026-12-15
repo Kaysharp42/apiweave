@@ -14,10 +14,23 @@ import type {
   WorkflowRepository,
 } from "../repositories"
 import { NotFoundError } from "../ipc/errors"
+import {
+  computeRunPace,
+  RUN_OVERVIEW_MAX_RUNS,
+  RUN_OVERVIEW_PACE_RECENT_RUNS,
+  RUN_OVERVIEW_PACE_WINDOW_MS,
+} from "./run_pace"
 import type { ScopeResolver } from "./scope_resolver"
 
-/** The most marks one strip holds: the Home page's last 30 runs. */
-export const RUN_OVERVIEW_MAX_RUNS = 30
+export {
+  RUN_OVERVIEW_MAX_RUNS,
+  RUN_OVERVIEW_PACE_FLAKY_FLIPS,
+  RUN_OVERVIEW_PACE_MIN_PASSES,
+  RUN_OVERVIEW_PACE_RECENT_RUNS,
+  RUN_OVERVIEW_PACE_SLOWER_MIN_DELTA_MS,
+  RUN_OVERVIEW_PACE_SLOWER_RATIO,
+  RUN_OVERVIEW_PACE_WINDOW_MS,
+} from "./run_pace"
 
 /** How far back the default environment is chosen from: the one with the most runs in this window. */
 const DEFAULT_ENVIRONMENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
@@ -55,16 +68,22 @@ export class RunOverviewService {
 
   public async get(workspaceId: string, request: RunOverviewRequest = {}): Promise<RunOverview> {
     await this.deps.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const now = this.deps.now?.() ?? new Date()
     const environmentIds = new Set(this.deps.environments.listByWorkspace(workspaceId).items.map((environment) => environment.environmentId))
-    const defaultEnvironmentId = this.defaultEnvironment(workspaceId, environmentIds)
+    const defaultEnvironmentId = this.defaultEnvironment(workspaceId, environmentIds, now)
     const environmentId = request.environmentId === undefined ? defaultEnvironmentId : request.environmentId
     if (environmentId !== null && !environmentIds.has(environmentId)) {
       throw new NotFoundError(`environment ${environmentId} not found`)
     }
     const runsPerWorkflow = Math.min(RUN_OVERVIEW_MAX_RUNS, Math.max(1, request.runsPerWorkflow ?? RUN_OVERVIEW_MAX_RUNS))
     const filter = environmentId ?? undefined
+    const paceSince = new Date(now.getTime() - RUN_OVERVIEW_PACE_WINDOW_MS).toISOString()
 
     const recent = groupBy(this.deps.runs.listRecentRunsByWorkflow(workspaceId, runsPerWorkflow, filter), (row) => row.workflowId)
+    const passing = groupBy(
+      this.deps.runs.listPassingDurations(workspaceId, paceSince, RUN_OVERVIEW_PACE_RECENT_RUNS),
+      (row) => row.workflowId,
+    )
     const projects = this.deps.collections.listByWorkspace(workspaceId).items
     const projectRuns = groupBy(
       this.deps.projectRuns.listRecentByProjects(projects.map((project) => project.collectionId), runsPerWorkflow, filter),
@@ -76,7 +95,13 @@ export class RunOverviewService {
     const workflowOf = (identity: WorkflowIdentity, skipped: readonly RunOverviewMark[]): RunOverviewWorkflow => {
       const runMarks = (recent.get(identity.workflowId) ?? []).map(runMark)
       const marks = [...runMarks, ...skipped].sort(byTime).slice(-runsPerWorkflow)
-      return { workflowId: identity.workflowId, name: identity.name, lastRunAt: newest(runMarks), marks }
+      const pace = computeRunPace({
+        marks,
+        passing: passing.get(identity.workflowId) ?? [],
+        environmentId,
+        now,
+      })
+      return { workflowId: identity.workflowId, name: identity.name, lastRunAt: newest(runMarks), marks, pace }
     }
 
     const groups: RunOverviewGroup[] = projects.map((project) => {
@@ -112,8 +137,7 @@ export class RunOverviewService {
   }
 
   /** The workspace environment with the most runs in the last 7 days; null when none ran against one. */
-  private defaultEnvironment(workspaceId: string, environmentIds: ReadonlySet<string>): string | null {
-    const now = this.deps.now?.() ?? new Date()
+  private defaultEnvironment(workspaceId: string, environmentIds: ReadonlySet<string>, now: Date): string | null {
     const since = new Date(now.getTime() - DEFAULT_ENVIRONMENT_WINDOW_MS).toISOString()
     return this.deps.runs.countRunsByEnvironment(workspaceId, since).find((entry) => environmentIds.has(entry.environmentId))?.environmentId ?? null
   }

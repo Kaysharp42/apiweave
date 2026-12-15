@@ -24,6 +24,7 @@ export type {
   RunSummaryRow,
   RecentRunRow,
   EnvironmentRunCount,
+  PassingRunRow,
 } from "./RunRepository"
 export { ProjectRunRepository } from "./ProjectRunRepository"
 export type { ProjectRunCreate } from "./ProjectRunRepository"

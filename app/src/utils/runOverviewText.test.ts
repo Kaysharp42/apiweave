@@ -32,7 +32,13 @@ function mark(status: RunOverviewMark["status"], at = "2026-12-15T10:00:00.000Z"
 }
 
 function workflow(name: string, marks: RunOverviewMark[]): RunOverviewWorkflow {
-  return { workflowId: name, name, lastRunAt: marks.at(-1)?.at ?? null, marks };
+  return {
+    workflowId: name,
+    name,
+    lastRunAt: marks.at(-1)?.at ?? null,
+    marks,
+    pace: { usualMs: null, recentMs: null, slower: false, slowerSince: null, failingSince: null, flips: 0, flaky: false },
+  };
 }
 
 function group(workflows: RunOverviewWorkflow[], extra: Partial<RunOverviewGroup> = {}): RunOverviewGroup {
