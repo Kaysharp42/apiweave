@@ -220,6 +220,25 @@ test.describe("Home", () => {
     await captureEvidence(page, "home-empty-never-run.png", { fullPage: true });
   });
 
+  test("says when the runs cannot be read and offers a retry", async ({ page }) => {
+    await installDesktopIpc(page, { runOverview: OVERVIEW, environments: [environment("env-staging", "staging")] });
+    // Runs after the fixture's script, so it can wrap the IPC it installed.
+    await page.addInitScript(() => {
+      const ipc = window.__APIWEAVE_IPC__;
+      if (ipc === undefined) return;
+      const invoke = ipc.invoke;
+      ipc.invoke = async (domain, action, payload) =>
+        domain === "runs" && action === "overview"
+          ? { ok: false as const, error: { code: "internal" as const, message: "database is locked" } }
+          : invoke(domain, action, payload);
+    });
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await navigateDesktop(page, "/personal/personal/home");
+    await expect(page.getByRole("heading", { name: "Runs could not be loaded" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await captureEvidence(page, "home-error.png", { fullPage: true });
+  });
+
   test("has no detectable accessibility violations", async ({ page }) => {
     await openHome(page);
     const results = await new AxeBuilder({ page }).include("main").analyze();

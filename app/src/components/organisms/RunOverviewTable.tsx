@@ -8,6 +8,7 @@ import { RunStatusGlyph } from "../atoms/RunStatusGlyph";
 import { RunMarkList } from "../molecules/RunMarkList";
 import { RunStrip } from "../molecules/RunStrip";
 import { RUN_STATUS_BADGE } from "../../constants/runStatus";
+import { RUN_STRIP_COMPACT_SLOTS } from "../../constants/runStrip";
 import { formatRunDuration } from "../../utils/formatRunTime";
 import {
   formatRunClock,
@@ -22,12 +23,13 @@ import type { RunOverviewTableProps } from "../../types/RunOverviewTableProps";
 
 /**
  * One grid for every row, so names, strips, times and statuses line up in
- * columns. Under 48rem of table width (the narrowest window with the sidebar
- * open) the last-run and took columns give way, so the names keep their room.
+ * columns. Under 56rem of table width the last-run and took columns give way,
+ * so the names keep their room, and the strip narrows to its newest runs. From
+ * 56rem the strip column is wide enough (15rem) to hold every slot.
  */
 const GRID =
-  "grid grid-cols-[1rem_minmax(0,1fr)_8rem_minmax(0,9rem)] items-center gap-x-4 px-4 @3xl:grid-cols-[1rem_minmax(0,16rem)_minmax(9rem,1fr)_5.5rem_4.5rem_minmax(0,15rem)]";
-const WIDE_ONLY = "hidden @3xl:block";
+  "grid grid-cols-[1rem_minmax(0,1fr)_8rem_minmax(0,9rem)] items-center gap-x-4 px-4 @4xl:grid-cols-[1rem_minmax(0,16rem)_minmax(15rem,1fr)_5.5rem_4.5rem_minmax(0,15rem)]";
+const WIDE_ONLY = "hidden @4xl:block";
 const LOOSE_KEY = "__not-in-a-project__";
 
 const TOGGLE =
@@ -77,7 +79,7 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
     const status = workflowStatusText(workflow);
     return (
       <div key={workflow.workflowId} className="border-t border-border/50">
-        <div className={`${GRID} h-11 hover:bg-surface-hover`}>
+        <div className={`${GRID} h-11 hover:bg-surface-hover ${open ? "bg-surface-hover/50" : ""}`}>
           <RunStatusGlyph status={latest?.status ?? "none"} />
           <button
             type="button"
@@ -107,7 +109,8 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
           </span>
         </div>
         {open && (
-          <div className="ml-14 mr-4 border-l border-border pl-2">
+          // The rule hangs from the chevron, so each run's time starts under the workflow's name.
+          <div className="ml-[4.6875rem] mr-4 border-l border-border pl-0.5">
             {workflow.marks.length === 0 ? (
               <p className="px-3 py-2 text-xs text-text-muted">This workflow has not run{overview.environmentId === null ? "" : " in this environment"} yet.</p>
             ) : (
@@ -126,12 +129,11 @@ export function RunOverviewTable({ overview, environmentName, onOpenRun, onOpenW
   return (
     <section aria-label="Recent runs by project and workflow" className="@container text-text-primary">
       {/* Column captions for the eye; each control names itself for a screen reader. */}
-      <div aria-hidden="true" className={`${GRID} h-9 text-2xs text-text-muted`}>
+      <div aria-hidden="true" className={`${GRID} h-9 text-xs text-text-muted`}>
         <span />
         <span>Project and workflow</span>
-        <span className="truncate">
-          Last {slots} runs<span className="hidden @3xl:inline">, newest on the right</span>
-        </span>
+        <span className="truncate @4xl:hidden">Last {Math.min(slots, RUN_STRIP_COMPACT_SLOTS)} runs</span>
+        <span className="hidden truncate @4xl:block">Last {slots} runs, newest on the right</span>
         <span className={WIDE_ONLY}>Last run</span>
         <span className={`${WIDE_ONLY} text-right`}>Took</span>
         <span>Status</span>

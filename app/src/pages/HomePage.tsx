@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   BookOpen,
+  CircleAlert,
   CircleCheck,
   CircleX,
   GitBranch,
@@ -154,40 +155,37 @@ export function HomePage() {
 
   if (overview === null || headline === null) {
     const message = error ?? "Something went wrong reading this workspace's runs.";
+    // The title says what happened; the one thing left to do is retry, so it sits under the reason.
     return (
       <PageColumn head={head}>
         <PageTitle
-          icon={<History aria-hidden="true" className="mt-1.5 h-5 w-5 text-text-muted" />}
+          icon={<CircleAlert aria-hidden="true" className="mt-1.5 h-5 w-5 text-text-secondary" />}
           title="Runs could not be loaded"
-          subtitle={message}
-          actions={titleActions(true)}
-        />
-        <Card>
-          <EmptyState
-            className="py-10"
-            icon={<History className="h-8 w-8 text-text-muted" strokeWidth={1.5} />}
-            title="No runs to show"
-            description="Use Try again once the problem is fixed."
-            action={
-              <Button variant="secondary" icon={<RotateCcw className="h-4 w-4" />} onClick={() => void reload()}>
+          subtitle={
+            <>
+              <p>{message}</p>
+              <Button variant="secondary" className="mt-3" icon={<RotateCcw className="h-4 w-4" />} onClick={() => void reload()}>
                 Try again
               </Button>
-            }
-          />
-        </Card>
+            </>
+          }
+          actions={titleActions(true)}
+        />
         {footer(true)}
       </PageColumn>
     );
   }
 
   const noWorkflows = headline.tone === "empty" && overview.groups.every((group) => group.workflows.length === 0);
+  // With no workflows, the card below says what to do; the detail would say it twice.
+  const subtitle = noWorkflows || headline.detail === "" ? undefined : headline.detail;
 
   return (
     <PageColumn head={head}>
       <PageTitle
         icon={HEADLINE_ICON[headline.tone]}
         title={headline.title}
-        subtitle={headline.detail === "" ? undefined : headline.detail}
+        subtitle={subtitle}
         actions={titleActions(!noWorkflows)}
       />
 
