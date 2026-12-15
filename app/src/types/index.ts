@@ -81,6 +81,7 @@ export type { RunStatus } from "./RunStatus";
 export type { RunOverviewHeadline } from "./RunOverviewHeadline";
 export type { RunPaceChange } from "./RunPaceChange";
 export type { RunOverviewState } from "./RunOverviewState";
+export type { UseRunWorkflowDetailResult } from "./UseRunWorkflowDetailResult";
 export type { RunOverviewTableProps } from "./RunOverviewTableProps";
 export type { RunOverviewFilter } from "./RunOverviewFilter";
 export type { RunOverviewSort } from "./RunOverviewSort";
