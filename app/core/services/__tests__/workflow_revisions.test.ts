@@ -84,6 +84,41 @@ describe("workflow revisions", () => {
     expect((await service.getRevision(workspaceId, workflowId, list[1]!.revisionId)).snapshot.name).toBe("Orders")
   })
 
+  it("keeps the version a run executed when the same writer edits again within ten minutes", async () => {
+    const runs = new RunRepository(db.kvStore)
+    await canvasSave("passed")
+    const passed = await service.get(workspaceId, workflowId)
+    runs.create({ workspaceId, workflowId, workflowRev: passed.rev })
+    advance(MINUTE)
+    await canvasSave("broke it")
+    advance(MINUTE)
+    await canvasSave("broke it more")
+
+    const list = revisions()
+    expect(list.map((revision) => revision.workflowRev)).toEqual([passed.rev, 1])
+    expect((await service.getRevision(workspaceId, workflowId, list[0]!.revisionId)).snapshot.name).toBe("passed")
+  })
+
+  it("keeps the run's version, not the versions of an auto-save burst after it", async () => {
+    const runs = new RunRepository(db.kvStore)
+    await canvasSave("v1")
+    runs.create({ workspaceId, workflowId, workflowRev: (await service.get(workspaceId, workflowId)).rev })
+    for (let index = 2; index < 8; index += 1) {
+      advance(1_000)
+      await canvasSave(`v${index}`)
+    }
+    expect(revisions()).toHaveLength(2)
+  })
+
+  it("still skips a run's version that is already the newest revision", () => {
+    new RunRepository(db.kvStore).create({ workspaceId, workflowId, workflowRev: 1 })
+    const current = workflows.getById(workflowId)!
+    workflows.revisions.capture(current, "canvas")
+    advance(MINUTE)
+    workflows.revisions.capture(current, "canvas")
+    expect(revisions()).toHaveLength(1)
+  })
+
   it("keeps the state before an agent edit, and the agent's result before the next canvas save", async () => {
     await canvasSave("mine")
     const result = await router.dispatch(
