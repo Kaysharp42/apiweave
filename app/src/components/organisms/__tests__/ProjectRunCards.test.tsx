@@ -11,6 +11,7 @@ function projectRun(overrides: Partial<ProjectRun> = {}): ProjectRun {
   return {
     projectRunId: "pr-1",
     projectId: "p-1",
+    workspaceId: "ws-1",
     environmentId: "env-staging",
     status: "running",
     startedAt: "2026-10-07T10:00:00.000Z",

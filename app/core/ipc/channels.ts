@@ -163,6 +163,15 @@ export const GIT_STATUS_CHANGED_CHANNEL = "apiweave:git-status-changed"
 export const RUN_STARTED_CHANNEL = "apiweave:run-started"
 
 /**
+ * A run reached a terminal status — broadcast for EVERY run, like
+ * {@link RUN_STARTED_CHANNEL}. A list that must stay current (Home) cannot
+ * follow each run's own topic: it would miss a run that finishes before the
+ * subscription exists. Carries the same identity as the started event, plus the
+ * final status.
+ */
+export const RUN_FINISHED_CHANNEL = "apiweave:run-finished"
+
+/**
  * An agent's run was refused because it would read environment variables or
  * secrets that are not set. Unkeyed for the reason {@link RUN_STARTED_CHANNEL}
  * is: no renderer call asked for the run. The agent hears the refusal as its

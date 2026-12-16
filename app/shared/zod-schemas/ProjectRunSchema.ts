@@ -11,6 +11,8 @@ export const ProjectRunSchema = z
   .object({
     projectRunId: z.string().min(1),
     projectId: z.string().min(1),
+    /** The project's workspace, so a listener to every project run's change can tell whose it is. */
+    workspaceId: z.string().min(1),
     /** Null when the project ran with no environment, or the environment was since deleted. */
     environmentId: z.string().nullable(),
     status: z.enum(["pending", "running", "completed", "failed", "cancelled", "interrupted"]),

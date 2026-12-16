@@ -8,16 +8,16 @@ import type { RunOperations } from "@shared/types/RunOperations";
 import type { RunOverview } from "@shared/types/RunOverview";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
-import type { RunProgressEvent } from "@shared/types/RunProgressEvent";
+import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent";
 import type { ScopedEnvironment } from "../../types";
 
-const { apiMock, started, progress, workspaceFixture } = vi.hoisted(() => ({
+const { apiMock, started, finished, workspaceFixture } = vi.hoisted(() => ({
   apiMock: {
     runs: { overview: vi.fn(), operations: vi.fn(), workflowDetail: vi.fn(), get: vi.fn(), checkInputs: vi.fn(), create: vi.fn() },
     workflows: { get: vi.fn(), listRevisions: vi.fn(), getRevision: vi.fn() },
   },
   started: [] as ((event: RunStartedEvent) => void)[],
-  progress: new Map<string, (event: RunProgressEvent) => void>(),
+  finished: [] as ((event: RunFinishedEvent) => void)[],
   workspaceFixture: {
     currentWorkspace: { workspaceId: "ws-1", slug: "shop", name: "Shop" },
     currentOrg: null,
@@ -32,9 +32,11 @@ vi.mock("../../utils/apiweaveClient", () => ({
     started.push(callback);
     return () => started.splice(started.indexOf(callback), 1);
   },
-  onRunProgress: (runId: string, callback: (event: RunProgressEvent) => void) => {
-    progress.set(runId, callback);
-    return () => progress.delete(runId);
+  // An open row's run record follows its own run's topic; these tests do not drive it.
+  onRunProgress: () => () => undefined,
+  onRunFinished: (callback: (event: RunFinishedEvent) => void) => {
+    finished.push(callback);
+    return () => finished.splice(finished.indexOf(callback), 1);
   },
   onProjectRunChanged: () => () => undefined,
   IpcError: class IpcError extends Error {},
@@ -194,7 +196,7 @@ beforeEach(() => {
   apiMock.runs.operations.mockReset();
   apiMock.runs.operations.mockResolvedValue(operations());
   started.length = 0;
-  progress.clear();
+  finished.length = 0;
   apiMock.runs.overview.mockReset();
   apiMock.runs.overview.mockResolvedValue(overview());
   // An open row's detail and run record: these tests read the list, not the timings.
@@ -451,13 +453,14 @@ describe("HomePage", () => {
     act(() => started.forEach((listener) => listener({ runId: "run-9", workspaceId: "ws-1", workflowId: "wf-order", iteration: null })));
     act(() => started.forEach((listener) => listener({ runId: "run-x", workspaceId: "ws-other", workflowId: "wf-x", iteration: null })));
     expect(await screen.findByRole("heading", { name: "All 2 workflows passed their last run on staging" }, { timeout: 2000 })).toBeInTheDocument();
-    expect(progress.has("run-9")).toBe(true);
-    expect(progress.has("run-x")).toBe(false);
+    expect(apiMock.runs.overview).toHaveBeenCalledTimes(2);
 
-    const callsBefore = apiMock.runs.overview.mock.calls.length;
-    act(() => progress.get("run-9")?.({ kind: "run.finished", runId: "run-9", status: "completed", seq: 3, ts: "2026-12-15T15:00:01.000Z" }));
-    await waitFor(() => expect(apiMock.runs.overview.mock.calls.length).toBe(callsBefore + 1), { timeout: 2000 });
-    expect(progress.has("run-9")).toBe(false);
+    act(() => finished.forEach((listener) => listener({ runId: "run-x", workspaceId: "ws-other", workflowId: "wf-x", iteration: null, status: "completed" })));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(apiMock.runs.overview).toHaveBeenCalledTimes(2);
+
+    act(() => finished.forEach((listener) => listener({ runId: "run-9", workspaceId: "ws-1", workflowId: "wf-order", iteration: null, status: "completed" })));
+    await waitFor(() => expect(apiMock.runs.overview).toHaveBeenCalledTimes(3), { timeout: 2000 });
   });
 
   it("says nothing has run yet", async () => {
@@ -494,7 +497,7 @@ describe("HomePage", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
-  it("follows a run that was already running when Home opened, until it finishes", async () => {
+  it("refreshes when a run that was already running when Home opened finishes", async () => {
     const running = overview();
     apiMock.runs.overview.mockResolvedValue({
       ...running,
@@ -505,11 +508,10 @@ describe("HomePage", () => {
     });
     renderPage();
     await screen.findByRole("heading", { name: /running/ });
-    expect(progress.has("run-live")).toBe(true);
 
     apiMock.runs.overview.mockResolvedValue(overview());
     const callsBefore = apiMock.runs.overview.mock.calls.length;
-    act(() => progress.get("run-live")?.({ kind: "run.finished", runId: "run-live", status: "completed", seq: 3, ts: "2026-12-16T09:00:01.000Z" }));
+    act(() => finished.forEach((listener) => listener({ runId: "run-live", workspaceId: "ws-1", workflowId: "wf-order", iteration: null, status: "completed" })));
     await waitFor(() => expect(apiMock.runs.overview.mock.calls.length).toBe(callsBefore + 1), { timeout: 2000 });
   });
 

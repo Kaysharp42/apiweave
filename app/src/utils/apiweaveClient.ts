@@ -7,6 +7,7 @@ import type {
 import type { RunProgressEvent } from "@shared/types/RunProgressEvent";
 import type { AppInfo } from "@shared/types/AppInfo";
 import type { RunHistoryPage } from "@shared/types/RunHistoryPage";
+import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
 import type { RunInputCheck } from "@shared/types/RunInputCheck";
 import type { RunInputsMissingEvent } from "@shared/types/RunInputsMissingEvent";
@@ -131,6 +132,9 @@ type IpcBridge = {
   ) => () => void;
   readonly onRunStarted?: (
     callback: (event: RunStartedEvent) => void,
+  ) => () => void;
+  readonly onRunFinished?: (
+    callback: (event: RunFinishedEvent) => void,
   ) => () => void;
   readonly onRunInputsMissing?: (
     callback: (event: RunInputsMissingEvent) => void,
@@ -972,6 +976,17 @@ export function onRunStarted(
   callback: (event: RunStartedEvent) => void,
 ): () => void {
   return getIpcBridge().onRunStarted?.(callback) ?? (() => undefined);
+}
+
+/**
+ * Subscribe to every run that reaches a terminal status, whoever started it and
+ * whether or not this renderer saw it start. Unkeyed by design; see
+ * `RUN_FINISHED_CHANNEL`.
+ */
+export function onRunFinished(
+  callback: (event: RunFinishedEvent) => void,
+): () => void {
+  return getIpcBridge().onRunFinished?.(callback) ?? (() => undefined);
 }
 
 /**

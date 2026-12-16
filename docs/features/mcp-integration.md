@@ -677,7 +677,9 @@ Every run is announced to the renderer on an unkeyed `apiweave:run-started`
 channel carrying the run's workspace and workflow ids. The canvas showing that
 workflow adopts the run and streams its progress; a canvas that opens a workflow
 whose run is already in flight picks it up on mount, so nodes that finished
-before it opened are painted at the end of the run rather than live.
+before it opened are painted at the end of the run rather than live. Its finish
+is announced the same way on `apiweave:run-finished`, with its final status,
+which is how Home updates for runs it never saw start.
 
 If the workflow is not the one on screen, the app raises a notice naming it with
 a way to open it — it never switches the user's canvas on its own. A run of a

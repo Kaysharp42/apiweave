@@ -108,6 +108,7 @@ const OVERVIEW = {
       latestProjectRun: {
         projectRunId: "pr-1",
         projectId: "p-checkout",
+        workspaceId: DESKTOP_WORKSPACE.workspaceId,
         environmentId: "env-staging",
         status: "failed",
         startedAt: ago(1.2 * HOUR),
