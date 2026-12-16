@@ -15,6 +15,7 @@ import type { KeyChord, KeyboardShortcut, ShortcutAction } from "../types";
  */
 const SHORTCUT_ROWS = `
 newWorkflow | General | New workflow | mod+n
+focusSearch | General | Find a workflow or API call on Home | /
 save | General | Save workflow | mod+s
 run | General | Run workflow | mod+r, f5
 openCommandPalette | General | Open command palette | mod+k

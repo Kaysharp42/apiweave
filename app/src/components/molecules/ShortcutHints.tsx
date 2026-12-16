@@ -7,6 +7,7 @@ import type { ShortcutAction, ShortcutHintsProps } from "../../types";
 // belong to the canvas.
 const HINTS: ReadonlyArray<[ShortcutAction, string]> = [
   ["newWorkflow", "New"],
+  ["focusSearch", "Search"],
   ["openCommandPalette", "Commands"],
   ["toggleSidebar", "Sidebar"],
   ["showShortcutsHelp", "Shortcuts"],

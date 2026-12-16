@@ -51,11 +51,11 @@ function groupKey(group: RunOverviewGroup): string {
  * every shown group stays open while a focus filter is active. A workflow opens
  * into its recent runs; a run (a mark, or a row of that list) opens on the canvas.
  */
-export function RunOverviewTable({ overview, filter, environmentName, onOpenRun, onOpenWorkflow, onOpenProject }: RunOverviewTableProps) {
+export function RunOverviewTable({ overview, filter, searchActive = false, environmentName, onOpenRun, onOpenWorkflow, onOpenProject }: RunOverviewTableProps) {
   const [groupChoice, setGroupChoice] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [openWorkflows, setOpenWorkflows] = useState<ReadonlySet<string>>(new Set());
   const slots = overview.runsPerWorkflow;
-  const filterActive = filter !== "all";
+  const filterActive = filter !== "all" || searchActive;
 
   const describe = (mark: RunOverviewMark, isProject = false): string => describeRunMark(mark, environmentName, isProject);
 

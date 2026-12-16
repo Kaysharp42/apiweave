@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import {
   ArrowUpDown,
@@ -18,6 +18,7 @@ import ButtonSelect from "../components/ButtonSelect";
 import { PanelTabs } from "../components/molecules/PanelTabs";
 import { Card } from "../components/molecules/Card";
 import { EmptyState } from "../components/molecules/EmptyState";
+import { SearchInput } from "../components/molecules/SearchInput";
 import { Segmented } from "../components/molecules/Segmented";
 import { ShortcutHints } from "../components/molecules/ShortcutHints";
 import { RunOperationsTable } from "../components/organisms/RunOperationsTable";
@@ -30,6 +31,7 @@ import { useOpenWorkflowRun } from "../hooks/useOpenWorkflowRun";
 import { useRunOperations } from "../hooks/useRunOperations";
 import { useRunOverview } from "../hooks/useRunOverview";
 import { useScopeContext } from "../hooks/useScopeContext";
+import useKeyboardShortcuts from "../hooks/useKeyboardShortcuts";
 import useEnvironmentStore from "../stores/EnvironmentStore";
 import useRunOverviewPrefsStore from "../stores/RunOverviewPrefsStore";
 import useTutorialStore from "../stores/TutorialStore";
@@ -100,6 +102,16 @@ export function HomePage() {
   const setOperationsFilter = useRunOverviewPrefsStore((state) => state.setOperationsFilter);
   const setFilter = useRunOverviewPrefsStore((state) => state.setFilter);
   const setSort = useRunOverviewPrefsStore((state) => state.setSort);
+  // Each tab keeps its own query, and neither is persisted.
+  const [workflowQuery, setWorkflowQuery] = useState("");
+  const [operationsQuery, setOperationsQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const activeQuery = tab === "workflows" ? workflowQuery : operationsQuery;
+  const setActiveQuery = (value: string) => {
+    if (tab === "workflows") setWorkflowQuery(value);
+    else setOperationsQuery(value);
+  };
+  useKeyboardShortcuts({ onFocusSearch: () => searchRef.current?.focus() });
   const operationsState = useRunOperations(workspaceId, environmentChoice, tab === "operations");
   const openWorkflowRun = useOpenWorkflowRun(workspaceId);
   const showNewWorkflowPrompt = useWorkspaceDialogsStore(
@@ -134,8 +146,8 @@ export function HomePage() {
     [overview],
   );
   const visibleOverview = useMemo(
-    () => (overview === null ? null : sortRunOverview(filterRunOverview(overview, filter), sort)),
-    [overview, filter, sort],
+    () => (overview === null ? null : sortRunOverview(filterRunOverview(overview, filter, workflowQuery), sort)),
+    [overview, filter, sort, workflowQuery],
   );
 
   const environmentOptions = [
@@ -233,8 +245,14 @@ export function HomePage() {
   // With no workflows, the card below says what to do; the detail would say it twice.
   const subtitle = noWorkflows || headline.detail === "" ? undefined : headline.detail;
   const shownOverview = visibleOverview ?? overview;
-  const filteredEmpty = filter !== "all" && shownOverview.groups.length === 0;
-  const emptyFilterMessage = `${filter === "failing" ? "No workflows are failing" : "No workflows are slower"}${environmentWhere === null ? "" : ` on ${environmentWhere}`}.`;
+  const workflowQueryText = workflowQuery.trim();
+  const operationsQueryText = operationsQuery.trim();
+  const filteredEmpty = (filter !== "all" || workflowQueryText !== "") && shownOverview.groups.length === 0;
+  const environmentSuffix = environmentWhere === null ? "" : ` on ${environmentWhere}`;
+  const emptyFilterMessage =
+    workflowQueryText === ""
+      ? `${filter === "failing" ? "No workflows are failing" : "No workflows are slower"}${environmentSuffix}.`
+      : `${filter === "failing" ? "No failing workflows" : filter === "slower" ? "No slower workflows" : "No workflows"} match “${workflowQueryText}”${environmentSuffix}.`;
   const operationCounts = runOperationsFilterCounts(operationsState.operations?.operations ?? []);
   const operationOptions: ReadonlyArray<SegmentedOption<RunOperationsFilter>> = [
     { value: "all", label: filterOptionLabel("All", operationCounts.all) },
@@ -248,7 +266,11 @@ export function HomePage() {
   ];
 
   const operationList = operationsState.operations?.operations ?? [];
-  const visibleOperations = filterRunOperations(operationList, operationsFilter);
+  const visibleOperations = filterRunOperations(operationList, operationsFilter, operationsQuery);
+  const operationEmptyMessage =
+    operationsQueryText === ""
+      ? `${operationsFilter === "failing" ? "No API calls are failing" : "No API calls are slower"}${environmentSuffix}.`
+      : `${operationsFilter === "failing" ? "No failing API calls" : operationsFilter === "slower" ? "No slower API calls" : "No API calls"} match “${operationsQueryText}”${environmentSuffix}.`;
   const operationsPanel = (() => {
     if (operationsState.operations === null) {
       if (operationsState.isLoading) {
@@ -294,10 +316,17 @@ export function HomePage() {
           <EmptyState
             className="py-10"
             icon={<History className="h-8 w-8 text-text-muted" strokeWidth={1.5} />}
-            title={`${operationsFilter === "failing" ? "No API calls are failing" : "No API calls are slower"}${environmentWhere === null ? "" : ` on ${environmentWhere}`}.`}
+            title={operationEmptyMessage}
             description=""
             action={
-              <Button variant="secondary" size="sm" onClick={() => setOperationsFilter(workspaceId, "all")}>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setOperationsFilter(workspaceId, "all");
+                  setOperationsQuery("");
+                }}
+              >
                 Show all API calls
               </Button>
             }
@@ -337,6 +366,24 @@ export function HomePage() {
             ariaLabel="Group runs"
           />
           <div className="flex flex-wrap items-center gap-2">
+            <div className="w-44 shrink-0">
+              <SearchInput
+                inputRef={searchRef}
+                value={activeQuery}
+                onChange={setActiveQuery}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setActiveQuery("");
+                    event.currentTarget.blur();
+                  }
+                }}
+                placeholder={tab === "workflows" ? "Find a workflow" : "Find an API call"}
+                aria-label={tab === "workflows" ? "Find a workflow" : "Find an API call"}
+                size="sm"
+              />
+            </div>
             {tab === "workflows" ? (
               <>
                 <Segmented<RunOverviewFilter>
@@ -395,7 +442,14 @@ export function HomePage() {
                 title={emptyFilterMessage}
                 description=""
                 action={
-                  <Button variant="secondary" size="sm" onClick={() => setFilter(workspaceId, "all")}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setFilter(workspaceId, "all");
+                      setWorkflowQuery("");
+                    }}
+                  >
                     Show all workflows
                   </Button>
                 }
@@ -406,6 +460,7 @@ export function HomePage() {
               <RunOverviewTable
                 overview={shownOverview}
                 filter={filter}
+                searchActive={workflowQueryText !== ""}
                 environmentName={environmentName}
                 onOpenRun={(workflowId, runId) => void openWorkflowRun(workflowId, runId)}
                 onOpenWorkflow={(workflowId) => void openWorkflowRun(workflowId)}

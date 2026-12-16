@@ -270,6 +270,61 @@ describe("HomePage", () => {
     expect(useCanvasStore.getState().pendingRun).toMatchObject({ workflowId: "wf-order", runId: "run-2" });
   });
 
+  it("moves the chart's chosen run with ←/→ and Home/End, updating the list and opened run", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+
+    const chart = screen.getByRole("group", { name: "Create order: time taken by the last 2 runs" });
+    const columns = within(chart).getAllByRole("button");
+    const rows = within(screen.getByRole("list", { name: "Recent runs" })).getAllByRole("button");
+    expect(columns).toHaveLength(2);
+    expect(columns[1]).toHaveAttribute("aria-pressed", "true");
+    expect(columns[1]).toHaveAttribute("tabindex", "0");
+    expect(columns[0]).toHaveAttribute("tabindex", "-1");
+
+    columns[1]!.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(columns[0]).toHaveAttribute("aria-pressed", "true");
+    expect(columns[0]).toHaveFocus();
+    expect(rows[1]).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("region", { name: /^Run at / })).toHaveTextContent("Passed at");
+
+    await user.keyboard("{ArrowRight}");
+    expect(columns[1]).toHaveAttribute("aria-pressed", "true");
+    expect(rows[0]).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("region", { name: /^Run at / })).toHaveTextContent("Failed at");
+
+    await user.keyboard("{Home}");
+    expect(columns[0]).toHaveAttribute("aria-pressed", "true");
+    expect(rows[1]).toHaveAttribute("aria-current", "true");
+    await user.keyboard("{End}");
+    expect(columns[1]).toHaveAttribute("aria-pressed", "true");
+    expect(rows[0]).toHaveAttribute("aria-current", "true");
+
+    // Enter on the chart opens the chosen older run, same as O in the list.
+    await user.keyboard("{ArrowLeft}");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByText("workflow canvas")).toBeInTheDocument());
+    expect(useCanvasStore.getState().pendingRun).toMatchObject({ workflowId: "wf-order", runId: "run-1" });
+  });
+
+  it("opens the chosen run with Enter in the run list, while Space keeps choosing it", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+
+    const rows = within(screen.getByRole("list", { name: "Recent runs" })).getAllByRole("button");
+    rows[1]!.focus();
+    await user.keyboard(" ");
+    expect(rows[1]).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByText("workflow canvas")).not.toBeInTheDocument();
+
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(screen.getByText("workflow canvas")).toBeInTheDocument());
+    expect(useCanvasStore.getState().pendingRun).toMatchObject({ workflowId: "wf-order", runId: "run-1" });
+  });
+
   it("offers the rerun key only while the chosen run failed", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -547,6 +602,73 @@ describe("HomePage", () => {
     await user.click(screen.getByRole("button", { name: "Show all workflows" }));
     expect(screen.getByRole("button", { name: /^Checkout/ })).toBeInTheDocument();
     expect(within(filters).getByRole("button", { name: "All 2" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("focuses the search field with /, leaves / alone while typing, and clears with Escape", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+    expect(screen.getByText("Search")).toBeInTheDocument();
+
+    await user.keyboard("/");
+    const search = screen.getByRole("textbox", { name: "Find a workflow" });
+    expect(search).toHaveFocus();
+
+    await user.type(search, "/orders");
+    expect(search).toHaveValue("/orders");
+    expect(search).toHaveFocus();
+
+    await user.keyboard("{Escape}");
+    expect(search).toHaveValue("");
+    expect(search).not.toHaveFocus();
+  });
+
+  it("filters both tabs by name, keeps a query per tab, and says when a query matches nothing", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+
+    const workflowSearch = screen.getByRole("textbox", { name: "Find a workflow" });
+    await user.type(workflowSearch, "search");
+    // A matching workflow keeps its project and opens it.
+    expect(screen.getByRole("button", { name: /^Catalog/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Search catalog" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create order" })).not.toBeInTheDocument();
+
+    await user.clear(workflowSearch);
+    await user.type(workflowSearch, "checkout");
+    expect(screen.getByRole("button", { name: "Create order" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Catalog/ })).not.toBeInTheDocument();
+
+    await user.clear(workflowSearch);
+    await user.type(workflowSearch, "nothing like this");
+    expect(screen.getByRole("heading", { name: "No workflows match “nothing like this” on staging." })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show all workflows" }));
+    expect(workflowSearch).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Create order" })).toBeInTheDocument();
+
+    // The API-call tab has its own query, matching the call label and calling workflows.
+    await user.type(workflowSearch, "search");
+    await user.click(screen.getByRole("tab", { name: "By API call" }));
+    const operationsSearch = screen.getByRole("textbox", { name: "Find an API call" });
+    expect(operationsSearch).toHaveValue("");
+    await user.type(operationsSearch, "post");
+    expect(screen.getByText("/orders")).toBeInTheDocument();
+    expect(screen.queryByText("/products/{id}")).not.toBeInTheDocument();
+
+    await user.clear(operationsSearch);
+    await user.type(operationsSearch, "beta");
+    expect(screen.getByText("/products/{id}")).toBeInTheDocument();
+    expect(screen.queryByText("/orders")).not.toBeInTheDocument();
+
+    await user.clear(operationsSearch);
+    await user.type(operationsSearch, "nothing like this");
+    expect(screen.getByRole("heading", { name: "No API calls match “nothing like this” on staging." })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show all API calls" }));
+    expect(operationsSearch).toHaveValue("");
+
+    await user.click(screen.getByRole("tab", { name: "By workflow" }));
+    expect(screen.getByRole("textbox", { name: "Find a workflow" })).toHaveValue("search");
   });
 
   it("sorts workflows and groups by name, slowest change and failing first", async () => {

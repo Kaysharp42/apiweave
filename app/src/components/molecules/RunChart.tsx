@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Diamond } from "lucide-react";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import { RunMarkSymbol } from "../atoms/RunMarkSymbol";
@@ -36,10 +37,12 @@ function RunColumn({ mark, fraction, selected }: { readonly mark: RunOverviewMar
  * a diamond between two runs where the workflow was edited — so a slowdown or a
  * new failure can be read against the change that came before it.
  *
- * Runs are clickable to show them below; the chart is out of the tab order,
- * because the run list beside it is the keyboard path to the same runs.
+ * Runs are clickable to show them below, and the columns are one tab stop:
+ * ← moves to the older run, → to the newer, Home/End to the oldest/newest, and
+ * Enter or O opens the chosen run on the canvas.
  */
-export function RunChart({ marks, slots, label, usualMs, editMarkers, selectedRunId, describe, onSelect }: RunChartProps) {
+export function RunChart({ marks, slots, label, usualMs, editMarkers, selectedRunId, describe, onSelect, onOpen }: RunChartProps) {
+  const chart = useRef<HTMLDivElement>(null);
   const shown = marks.slice(-slots);
   const offset = slots - shown.length;
   const scale = chartScaleMs(shown, usualMs);
@@ -51,9 +54,46 @@ export function RunChart({ marks, slots, label, usualMs, editMarkers, selectedRu
   });
   const first = shown[0];
   const last = shown[shown.length - 1];
+  const runnable = shown.filter((mark) => mark.runId !== null && mark.status !== "skipped");
+  const selectedIndex = runnable.findIndex((mark) => mark.runId === selectedRunId);
+  const currentIndex = selectedIndex === -1 ? runnable.length - 1 : selectedIndex;
+  const tabStop = selectedIndex === -1 ? (runnable[runnable.length - 1]?.runId ?? null) : selectedRunId;
+
+  const focusRun = (runId: string) => {
+    chart.current?.querySelector<HTMLButtonElement>(`[data-run-id="${CSS.escape(runId)}"]`)?.focus();
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "Home" || event.key === "End") {
+      event.preventDefault();
+      if (runnable.length === 0) return;
+      const nextIndex =
+        event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? runnable.length - 1
+            : event.key === "ArrowLeft"
+              ? Math.max(0, currentIndex - 1)
+              : Math.min(runnable.length - 1, currentIndex + 1);
+      const next = runnable[nextIndex];
+      if (next?.runId != null) {
+        onSelect(next);
+        focusRun(next.runId);
+      }
+      return;
+    }
+    const chosen = runnable[currentIndex];
+    if (chosen === undefined) return;
+    const key = event.key.toLowerCase();
+    if (key === "enter" || key === "o") {
+      event.preventDefault();
+      onOpen(chosen);
+    }
+  };
 
   return (
-    <div role="group" aria-label={`${label}: time taken by the last ${shown.length} run${shown.length === 1 ? "" : "s"}`} className="pr-16">
+    <div ref={chart} role="group" aria-label={`${label}: time taken by the last ${shown.length} run${shown.length === 1 ? "" : "s"}`} className="pr-16" onKeyDown={onKeyDown}>
       {/* Edit markers ride above the plot, on the line between the two runs. */}
       <div className="relative h-4">
         {markers.map(({ marker, at }) => {
@@ -101,12 +141,13 @@ export function RunChart({ marks, slots, label, usualMs, editMarkers, selectedRu
             <button
               key={`${mark.runId}-${index}`}
               type="button"
-              tabIndex={-1}
+              data-run-id={mark.runId}
+              tabIndex={mark.runId === tabStop ? 0 : -1}
               title={text}
               aria-label={text}
               aria-pressed={selected}
               onClick={() => onSelect(mark)}
-              className={`absolute inset-y-0 flex cursor-pointer items-end justify-center rounded-t-(--aw-radius-sm) hover:bg-surface-hover ${selected ? "bg-surface-hover" : ""}`}
+              className={`absolute inset-y-0 flex cursor-pointer items-end justify-center rounded-t-(--aw-radius-sm) hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${selected ? "bg-surface-hover" : ""}`}
               style={style}
             >
               {content}

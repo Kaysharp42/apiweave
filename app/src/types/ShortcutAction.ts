@@ -1,6 +1,7 @@
 /** What a keyboard shortcut does; each hook handles the actions it owns. */
 export type ShortcutAction =
   | "newWorkflow"
+  | "focusSearch"
   | "save"
   | "run"
   | "openCommandPalette"

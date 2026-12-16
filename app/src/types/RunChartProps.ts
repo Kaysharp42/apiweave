@@ -18,4 +18,6 @@ export interface RunChartProps {
   readonly describe: (mark: RunOverviewMark) => string;
   /** Chooses a run; marks without a run (a skip) are not clickable. */
   readonly onSelect: (mark: RunOverviewMark) => void;
+  /** Opens a mark's run on the canvas (Enter or O). */
+  readonly onOpen: (mark: RunOverviewMark) => void;
 }

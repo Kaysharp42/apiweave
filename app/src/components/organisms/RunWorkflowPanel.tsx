@@ -92,6 +92,7 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
         selectedRunId={selectedRunId}
         describe={describe}
         onSelect={choose}
+        onOpen={open}
       />
 
       {error !== null && (
@@ -121,7 +122,13 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
             <Kbd className={KEYCAP}>↓</Kbd> choose a run
           </span>
           <span className="inline-flex items-center gap-1">
-            <Kbd className={KEYCAP}>O</Kbd> open on canvas
+            <Kbd className={KEYCAP}>←</Kbd>
+            <Kbd className={KEYCAP}>→</Kbd> move on the chart
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Kbd className={KEYCAP}>O</Kbd>
+            <span>/</span>
+            <Kbd className={KEYCAP}>Enter</Kbd> open on canvas
           </span>
           {chosen?.status === "failed" && (
             <span className="inline-flex items-center gap-1">

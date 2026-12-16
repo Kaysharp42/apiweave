@@ -27,15 +27,26 @@ export function runOverviewFilterCounts(overview: RunOverview): RunOverviewFilte
   };
 }
 
-/** Keeps only matching workflows, and drops groups left with none; group strips stay untouched. */
-export function filterRunOverview(overview: RunOverview, filter: RunOverviewFilter): RunOverview {
-  if (filter === "all") return overview;
-  const groups = overview.groups
-    .map((group) => ({
-      ...group,
-      workflows: group.workflows.filter((workflow) => matchesOverviewFilter(workflow, filter)),
-    }))
-    .filter((group) => group.workflows.length > 0);
+/**
+ * Keeps only matching workflows, and drops groups left with none; group strips
+ * stay untouched. A non-empty query also matches names, case-insensitively:
+ * a matching project keeps its workflows, and a matching workflow keeps its
+ * project.
+ */
+export function filterRunOverview(overview: RunOverview, filter: RunOverviewFilter, query = ""): RunOverview {
+  const needle = query.trim().toLowerCase();
+  if (filter === "all" && needle === "") return overview;
+  const matchesName = (name: string | null) => name !== null && name.toLowerCase().includes(needle);
+  const groups = overview.groups.flatMap((group) => {
+    const projectMatches = needle !== "" && matchesName(group.name);
+    const workflows = group.workflows.filter(
+      (workflow) =>
+        matchesOverviewFilter(workflow, filter) &&
+        (needle === "" || projectMatches || workflow.name.toLowerCase().includes(needle)),
+    );
+    if (workflows.length === 0 && !(filter === "all" && projectMatches)) return [];
+    return [{ ...group, workflows }];
+  });
   return { ...overview, groups };
 }
 

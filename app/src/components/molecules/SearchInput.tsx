@@ -9,6 +9,7 @@ export function SearchInput({
   size = "sm",
   className = "",
   autoFocus = false,
+  inputRef,
   ...rest
 }: SearchInputProps) {
   const id = useId();
@@ -35,6 +36,7 @@ export function SearchInput({
       />
 
       <input
+        ref={inputRef}
         id={id}
         type="text"
         value={value}

@@ -292,7 +292,7 @@ async function settleAnimations(page: Page): Promise<void> {
       document
         .getAnimations()
         .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
-        .map((animation) => animation.finished),
+        .map((animation) => animation.finished.catch(() => undefined)),
     ),
   );
 }
@@ -516,6 +516,54 @@ test.describe("Home", () => {
     await page.setViewportSize({ width: 800, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await captureEvidence(page, "home-light-expanded-800.png", { fullPage: true });
+  });
+
+  test("moves through runs with the keyboard, finds workflows with /, and opens with Enter", async ({ page }) => {
+    await openHome(page, "light");
+    await page.getByRole("button", { name: "Create order", exact: true }).click();
+    const runs = page.getByRole("list", { name: "Recent runs" });
+    const chart = page.getByRole("group", { name: /^Create order: time taken by the last / });
+    const columns = chart.getByRole("button");
+    const columnCount = await columns.count();
+    await expect(runs.getByRole("button").first()).toHaveAttribute("aria-current", "true");
+
+    await columns.nth(columnCount - 1).focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(columns.nth(columnCount - 2)).toBeFocused();
+    await expect(columns.nth(columnCount - 2)).toHaveAttribute("aria-pressed", "true");
+    await expect(runs.getByRole("button").nth(1)).toHaveAttribute("aria-current", "true");
+    await page.keyboard.press("Home");
+    await expect(columns.first()).toBeFocused();
+    await expect(columns.first()).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("End");
+    await expect(columns.last()).toBeFocused();
+    await expect(columns.last()).toHaveAttribute("aria-pressed", "true");
+
+    await page.keyboard.press("/");
+    const search = page.getByRole("textbox", { name: "Find a workflow" });
+    await expect(search).toBeFocused();
+    await page.keyboard.type("/orders");
+    await expect(search).toHaveValue("/orders");
+    await page.keyboard.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(search).not.toBeFocused();
+
+    await search.fill("login");
+    await expect(page.getByRole("button", { name: "Login → refresh token", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Create order", exact: true })).toHaveCount(0);
+    await page.setViewportSize({ width: 800, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await settleAnimations(page);
+    await captureEvidence(page, "home-light-search-800.png", { fullPage: true });
+
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.getByRole("button", { name: "Create order", exact: true }).click();
+    const newest = runs.getByRole("button").first();
+    await expect(newest).toBeVisible();
+    await newest.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).not.toHaveURL(/\/home$/);
   });
 
   test("offers a failed run's next steps, and compares it with the version that last passed", async ({ page }) => {

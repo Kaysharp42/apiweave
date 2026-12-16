@@ -41,8 +41,20 @@ export function runOperationsFilterCounts(operations: readonly RunOperation[]): 
   };
 }
 
-export function filterRunOperations(operations: readonly RunOperation[], filter: RunOperationsFilter): readonly RunOperation[] {
-  if (filter === "failing") return operations.filter((operation) => operation.failures > 0);
-  if (filter === "slower") return operations.filter((operation) => operation.pace.slower);
-  return operations;
+/** Applies the focus filter and a case-insensitive search over labels and calling workflows. */
+export function filterRunOperations(
+  operations: readonly RunOperation[],
+  filter: RunOperationsFilter,
+  query = "",
+): readonly RunOperation[] {
+  const needle = query.trim().toLowerCase();
+  return operations.filter((operation) => {
+    if (filter === "failing" && operation.failures === 0) return false;
+    if (filter === "slower" && !operation.pace.slower) return false;
+    if (needle === "") return true;
+    return (
+      operation.label.toLowerCase().includes(needle) ||
+      operation.workflows.some((workflow) => workflow.name.toLowerCase().includes(needle))
+    );
+  });
 }
