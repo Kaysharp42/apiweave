@@ -216,8 +216,8 @@ test.describe("Home", () => {
     await expect(page.getByRole("group", { name: /^Create order: last 29 runs, 4 failed, failing since / })).toBeVisible();
     await expect(page.getByText(/^Failing since /)).toBeVisible();
     // A slowdown is said in words as well as drawn in amber.
-    await expect(page.getByRole("group", { name: /^Login → refresh token: last 30 runs, 0 failed, \+\d+ ms slower since / })).toBeVisible();
-    await expect(page.getByText(/^\+\d+ ms slower since /).last()).toBeVisible();
+    await expect(page.getByRole("group", { name: /^Login → refresh token: last 30 runs, 0 failed, \+\d+ms slower since / })).toBeVisible();
+    await expect(page.getByText(/^\+\d+ms slower since /).last()).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
     await captureEvidence(page, "home-dark.png", { fullPage: true });
   });
@@ -258,7 +258,7 @@ test.describe("Home", () => {
   test("shows a slower workflow in amber, with the change said in words", async ({ page }) => {
     await openHome(page, "light");
     const row = page.getByRole("group", { name: /^Login → refresh token/ }).locator("xpath=ancestor::div[contains(@class,'grid')][1]");
-    await expect(row.getByText(/^\+\d+ ms slower since /).last()).toBeVisible();
+    await expect(row.getByText(/^\+\d+ms slower since /).last()).toBeVisible();
     // The slow passes are named in their own tooltip, not only drawn amber.
     await expect(row.getByRole("button", { name: /· slower than usual$/ })).toHaveCount(5);
     await captureEvidence(page, "home-light-slower.png", { clip: { x: 288, y: 130, width: 1150, height: 260 } });

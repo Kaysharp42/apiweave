@@ -109,9 +109,9 @@ describe("pace", () => {
 
   it("names a slowdown by how much and since when, and says so even when the start is unknown", () => {
     const slow = withPace(workflow("A", passes), { usualMs: 1100, recentMs: 1520, slower: true, slowerSince: hourAt(10) });
-    expect(paceChange(slow)).toEqual({ kind: "slower", text: `+420 ms slower since ${formatRunClock(hourAt(10))}` });
-    expect(paceChange(withPace(slow, { recentMs: 2300 }))?.text).toBe(`+1.2 s slower since ${formatRunClock(hourAt(10))}`);
-    expect(paceChange(withPace(slow, { slowerSince: null }))?.text).toBe("+420 ms slower");
+    expect(paceChange(slow)).toEqual({ kind: "slower", text: `+420ms slower since ${formatRunClock(hourAt(10))}` });
+    expect(paceChange(withPace(slow, { recentMs: 2300 }))?.text).toBe(`+1.20s slower since ${formatRunClock(hourAt(10))}`);
+    expect(paceChange(withPace(slow, { slowerSince: null }))?.text).toBe("+420ms slower");
     expect(paceChange(withPace(slow, { usualMs: null, slowerSince: null }))?.text).toBe("Slower than usual");
   });
 
@@ -196,6 +196,10 @@ describe("row text", () => {
     // Without a project run, the row speaks for its workflows.
     expect(projectStatusText(group([workflow("A", [])]))).toEqual({ text: "Never run", failed: false });
     expect(projectStatusText(group([workflow("A", [mark("completed")])], { projectId: null }))).toEqual({ text: "Passing", failed: false });
+    expect(projectStatusText(group([withPace(workflow("A", [mark("completed")]), { slower: true })], { projectId: null }))).toEqual({
+      text: "1 workflow slower",
+      failed: false,
+    });
     expect(projectStatusText(group([workflow("A", [mark("failed")]), workflow("B", [mark("failed")])]))).toEqual({
       text: "2 workflows failing",
       failed: true,

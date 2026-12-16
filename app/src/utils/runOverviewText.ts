@@ -5,6 +5,7 @@ import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow";
 import type { RunStartedBy } from "@shared/types/RunStartedBy";
 import type { RunOverviewHeadline } from "../types/RunOverviewHeadline";
 import type { RunPaceChange } from "../types/RunPaceChange";
+import { formatRunDuration } from "./formatRunTime";
 
 /** A workflow's newest mark that is a run of its own: a project run that skipped it is not one. */
 export function latestRunMark(workflow: RunOverviewWorkflow): RunOverviewMark | null {
@@ -51,9 +52,9 @@ export function slowMarkIndexes(workflow: RunOverviewWorkflow): ReadonlySet<numb
   return new Set(passes.filter((index) => Date.parse(workflow.marks[index]!.at) >= since));
 }
 
-/** A time difference for a sentence: "420 ms" under a second, else "1.2 s". */
+/** A time difference in the same form as every other duration on the page: "420ms", "1.20s". */
 function formatPaceDelta(ms: number): string {
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+  return formatRunDuration(Math.round(ms));
 }
 
 /**
@@ -235,10 +236,13 @@ export function groupStatus(group: RunOverviewGroup): RunOverviewMark["status"] 
   return latest.length > 0 ? "completed" : "none";
 }
 
-/** Without a project run to describe: how many of the group's workflows are failing, if any. */
+/** Without a project run to describe: how many of the group's workflows are failing, else slower, if any. */
 function workflowsSummary(group: RunOverviewGroup): { readonly text: string; readonly failed: boolean } {
   const failing = group.workflows.filter(isFailing).length;
   if (failing > 0) return { text: `${count(failing, "workflow", "workflows")} failing`, failed: true };
+  // A group opens on its own for a slowdown; its row says why.
+  const slower = group.workflows.filter(isSlower).length;
+  if (slower > 0) return { text: `${count(slower, "workflow", "workflows")} slower`, failed: false };
   return { text: group.workflows.some((workflow) => latestRunMark(workflow) !== null) ? "Passing" : "Never run", failed: false };
 }
 
