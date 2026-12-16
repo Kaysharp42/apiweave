@@ -29,6 +29,23 @@ export function monacoDefaultFontSize(): string {
  * reset to ordinary body weight — a value is a value, and a bracket is
  * punctuation.
  */
+/**
+ * Layout overrides for a tree in a narrow, deeply nested panel. The library
+ * breaks keys and strings between any two characters (`overflow-wrap:
+ * anywhere`), so a squeezed row let a value shrink to one character per line.
+ * Here a value keeps a readable width (a row that still does not fit scrolls
+ * the well sideways). The floor is on the value itself, not its row: the
+ * hover buttons stay laid out while invisible and would take the width, text prefers to break between words, and only a word
+ * longer than the line — a token, a URL — breaks inside itself.
+ * Applied on the tree's scroll container, with `maxWidth="none"` on the tree.
+ *
+ * Every rule is `!important` because the library injects its stylesheet
+ * unlayered at runtime, and unlayered CSS beats any Tailwind utility layer
+ * regardless of specificity.
+ */
+export const JSON_TREE_LAYOUT =
+  "[&_.jer-key-text]:[word-break:normal]! [&_.jer-value-string]:[word-break:normal]! [&_.jer-input-component]:min-w-[20ch]!";
+
 export const JSON_EDITOR_THEME: Theme = {
   styles: {
     container: {
