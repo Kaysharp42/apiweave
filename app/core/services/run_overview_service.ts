@@ -33,15 +33,7 @@ import {
 import { aggregateOperations } from "./run_operations"
 import type { ScopeResolver } from "./scope_resolver"
 
-export {
-  RUN_OVERVIEW_MAX_RUNS,
-  RUN_OVERVIEW_PACE_FLAKY_FLIPS,
-  RUN_OVERVIEW_PACE_MIN_PASSES,
-  RUN_OVERVIEW_PACE_RECENT_RUNS,
-  RUN_OVERVIEW_PACE_SLOWER_MIN_DELTA_MS,
-  RUN_OVERVIEW_PACE_SLOWER_RATIO,
-  RUN_OVERVIEW_PACE_WINDOW_MS,
-} from "./run_pace"
+export { RUN_OVERVIEW_MAX_RUNS } from "./run_pace"
 
 /** How far back the default environment is chosen from: the one with the most runs in this window. */
 const DEFAULT_ENVIRONMENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000

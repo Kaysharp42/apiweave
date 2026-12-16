@@ -12,7 +12,7 @@ export type {
 } from "./WorkflowRepository"
 export { WorkflowRevisionRepository } from "./WorkflowRevisionRepository"
 export type { WorkflowWriteSource } from "./WorkflowRevisionRepository"
-export { RunRepository, RUN_NODE_TIMINGS_MAX_RUNS } from "./RunRepository"
+export { RunRepository } from "./RunRepository"
 export { RunArtifactRepository } from "./RunArtifactRepository"
 export type {
   RunCreate,
@@ -23,7 +23,6 @@ export type {
   RunSummaryPage,
   RunSummaryRow,
   RecentRunRow,
-  EnvironmentRunCount,
   PassingRunRow,
   RunNodeTimingRow,
   PassingNodeDurationRow,
