@@ -190,7 +190,10 @@ With no workflow tab open, the middle column shows the workspace's **Home** page
 - **New workflow** is the primary action; it creates a workflow and opens its tab on the canvas.
 - **Start tutorial**, or **Continue tutorial** once you have opened a lesson, goes to the lesson library.
 - **Open from git…** clones a workspace repository; see [Git Workflows](../guides/git-workflows.md#open-a-workspace-from-git).
-- A row of shortcut hints below the runs: New, Cycle, Close, Shortcuts.
+
+All three sit at the top of Home, beside the **Environment** picker; in a narrow window the tutorial and git buttons show as icons, named when you point at them. With no workflows yet, they move into the card in the middle of the page instead.
+
+- A row of shortcut hints below the runs: New, Cycle, Close, Shortcuts, and Search once there are runs to search.
 
 Closing the last tab, deleting or moving the open workflow, or opening a workflows URL with no tab lands on Home. On an open workflow whose canvas has no nodes, a **Nothing here yet** hint points at **Add nodes** and **Import**.
 
