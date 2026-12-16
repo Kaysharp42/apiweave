@@ -10,4 +10,6 @@ export interface PanelTabsProps {
    * take the label's room. The panel carries the labels alone.
    */
   textOnly?: boolean;
+  /** The tab list's accessible name: what the tabs choose between. Defaults to "Panel tabs". */
+  ariaLabel?: string;
 }

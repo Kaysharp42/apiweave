@@ -35,7 +35,7 @@ export interface OperationAggregationInput {
 interface OperationSample {
   readonly at: string
   readonly durationMs: number
-  readonly status: OperationNodeTimingRow["status"]
+  readonly status: "passed" | "failed"
   readonly environmentId: string | null
 }
 
@@ -112,6 +112,8 @@ export function aggregateOperations(input: OperationAggregationInput): RunOperat
   const samplesByKey = new Map<string, OperationIdentity & { readonly samples: OperationSample[] }>()
   for (const row of input.timings) {
     if (input.environmentId !== null && row.environmentId !== input.environmentId) continue
+    // Only a node that ran made a call: skipped, pending or unfinished nodes are not calls.
+    if (row.status !== "passed" && row.status !== "failed") continue
     const identity = identityByNode.get(nodeKey(row.workflowId, row.nodeId))
     if (identity === undefined) continue
     let group = samplesByKey.get(identity.key)
@@ -141,6 +143,7 @@ export function aggregateOperations(input: OperationAggregationInput): RunOperat
         path,
         label: labelFor(method, path),
         workflows: callersFor(callersByKey.get(key)),
+        environmentId: targetEnvironmentId,
         pace: computeDurationPace(passing, input.now),
         latency: latencySlots(passing, input.now),
         calls: ordered.length,

@@ -17,10 +17,17 @@ export const RunOperationSchema = z
     /** Display label, `METHOD /path`. */
     label: z.string().min(1),
     workflows: z.array(RunOperationWorkflowSchema),
+    /**
+     * The environment `pace` and `latency` are measured in: the requested one,
+     * or with every environment requested, the one of the newest call. Null
+     * for calls made without an environment. `calls` and `failures` span the
+     * whole scope.
+     */
+    environmentId: z.string().min(1).nullable(),
     pace: RunOperationPaceSchema,
     /** Oldest slot first; only slots with passing samples in the operation's environment are present. */
     latency: z.array(RunOperationLatencySlotSchema),
-    /** Node results for this operation across the recent runs in scope. */
+    /** Nodes that ran this operation (passed or failed) across the recent runs in scope. */
     calls: z.number().int().nonnegative(),
     /** Those whose node status is failed. */
     failures: z.number().int().nonnegative(),

@@ -306,7 +306,12 @@ export function HomePage() {
     }
     return (
       <Card flush>
-        <RunOperationsTable operations={visibleOperations} onOpenWorkflow={(workflowId) => void openWorkflowRun(workflowId)} />
+        <RunOperationsTable
+          operations={visibleOperations}
+          allEnvironments={operationsState.operations.environmentId === null}
+          environmentName={environmentName}
+          onOpenWorkflow={(workflowId) => void openWorkflowRun(workflowId)}
+        />
       </Card>
     );
   })();
@@ -321,16 +326,33 @@ export function HomePage() {
       />
 
       {!noWorkflows && (
+        // The view switch on the left; what narrows and orders the view, on the right.
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <PanelTabs tabs={TABS} activeTab={tab} onTabChange={(key) => setTab(workspaceId, key as RunOverviewTab)} textOnly />
+          <PanelTabs
+            tabs={TABS}
+            activeTab={tab}
+            onTabChange={(key) => setTab(workspaceId, key as RunOverviewTab)}
+            textOnly
+            ariaLabel="Group runs"
+          />
+          <div className="flex flex-wrap items-center gap-2">
             {tab === "workflows" ? (
-              <Segmented<RunOverviewFilter>
-                options={filterOptions}
-                value={filter}
-                onChange={(value) => setFilter(workspaceId, value)}
-                ariaLabel="Filter workflows"
-              />
+              <>
+                <Segmented<RunOverviewFilter>
+                  options={filterOptions}
+                  value={filter}
+                  onChange={(value) => setFilter(workspaceId, value)}
+                  ariaLabel="Filter workflows"
+                />
+                <ButtonSelect
+                  options={SORT_OPTIONS}
+                  value={sort}
+                  onChange={(value) => setSort(workspaceId, value as RunOverviewSort)}
+                  label="Sort"
+                  icon={<ArrowUpDown className="h-4 w-4" />}
+                  containerClass="w-44"
+                />
+              </>
             ) : (
               <Segmented<RunOperationsFilter>
                 options={operationOptions}
@@ -340,16 +362,6 @@ export function HomePage() {
               />
             )}
           </div>
-          {tab === "workflows" && (
-            <ButtonSelect
-              options={SORT_OPTIONS}
-              value={sort}
-              onChange={(value) => setSort(workspaceId, value as RunOverviewSort)}
-              label="Sort"
-              icon={<ArrowUpDown className="h-4 w-4" />}
-              containerClass="w-44"
-            />
-          )}
         </div>
       )}
 
@@ -372,33 +384,37 @@ export function HomePage() {
         <div role="tabpanel" aria-label="By API call">
           {operationsPanel}
         </div>
-      ) : filteredEmpty ? (
-        <Card>
-          <EmptyState
-            className="py-10"
-            icon={<History className="h-8 w-8 text-text-muted" strokeWidth={1.5} />}
-            title={emptyFilterMessage}
-            description=""
-            action={
-              <Button variant="secondary" size="sm" onClick={() => setFilter(workspaceId, "all")}>
-                Show all workflows
-              </Button>
-            }
-          />
-        </Card>
       ) : (
-        <Card flush>
-          <RunOverviewTable
-            overview={shownOverview}
-            filter={filter}
-            environmentName={environmentName}
-            onOpenRun={(workflowId, runId) => void openWorkflowRun(workflowId, runId)}
-            onOpenWorkflow={(workflowId) => void openWorkflowRun(workflowId)}
-            onOpenProject={(projectId) => {
-              if (workspaceSlug) navigate(projectPagePath(workspaceSlug, projectId));
-            }}
-          />
-        </Card>
+        <div role="tabpanel" aria-label="By workflow">
+          {filteredEmpty ? (
+            <Card>
+              <EmptyState
+                className="py-10"
+                icon={<History className="h-8 w-8 text-text-muted" strokeWidth={1.5} />}
+                title={emptyFilterMessage}
+                description=""
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => setFilter(workspaceId, "all")}>
+                    Show all workflows
+                  </Button>
+                }
+              />
+            </Card>
+          ) : (
+            <Card flush>
+              <RunOverviewTable
+                overview={shownOverview}
+                filter={filter}
+                environmentName={environmentName}
+                onOpenRun={(workflowId, runId) => void openWorkflowRun(workflowId, runId)}
+                onOpenWorkflow={(workflowId) => void openWorkflowRun(workflowId)}
+                onOpenProject={(projectId) => {
+                  if (workspaceSlug) navigate(projectPagePath(workspaceSlug, projectId));
+                }}
+              />
+            </Card>
+          )}
+        </div>
       )}
       {footer(!noWorkflows)}
     </PageColumn>

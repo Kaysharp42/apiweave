@@ -15,7 +15,8 @@ const SLOT_MS = 3 * 3_600_000;
  */
 export function RunLatencySparkline({ slots, usualMs, slower, label }: RunLatencySparklineProps) {
   const times = slots.map((slot) => Date.parse(slot.at));
-  const end = (times.length === 0 ? 0 : times[times.length - 1]!) + SLOT_MS;
+  // The window ends now, so a call that last ran days ago sits that far from the right edge.
+  const end = Math.max(Date.now(), (times.length === 0 ? 0 : times[times.length - 1]!) + SLOT_MS);
   const start = end - WINDOW_MS;
   const top = Math.max(1, usualMs ?? 0, ...slots.map((slot) => slot.medianMs));
   const x = (time: number) => PAD + ((time - start) / WINDOW_MS) * (WIDTH - 2 * PAD);

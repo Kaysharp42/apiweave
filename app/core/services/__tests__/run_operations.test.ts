@@ -207,6 +207,20 @@ describe("aggregateOperations — grouping, series and pace", () => {
     expect(all.latency.every((slot) => slot.medianMs === 900)).toBe(true)
   })
 
+  it("counts only nodes that ran as calls, and names the environment the times come from", () => {
+    const wf = workflow("wf", "wf", [httpNode("login", { url: "https://api.test/users" })])
+    const timings = [
+      timing("wf", "login", minutesAgo(30), 100, { environmentId: "env-staging" }),
+      timing("wf", "login", minutesAgo(20), 0, { status: "skipped", environmentId: "env-dev" }),
+      timing("wf", "login", minutesAgo(10), 0, { status: "pending", environmentId: "env-dev" }),
+    ]
+    const all = aggregateOperations({ workflows: [wf], timings, environmentId: null, now: NOW })[0]!
+    expect(all.calls).toBe(1)
+    expect(all.environmentId).toBe("env-staging")
+    expect(all.pace.recentMs).toBe(100)
+    expect(aggregateOperations({ workflows: [wf], timings: timings.slice(1), environmentId: null, now: NOW })).toEqual([])
+  })
+
   it("ignores node timings whose node is absent or not an HTTP request node", () => {
     const wf = workflow("wf", "wf", [
       httpNode("login", { url: "https://api.test/users" }),

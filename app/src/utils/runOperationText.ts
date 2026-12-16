@@ -16,8 +16,12 @@ export function operationFailureText(operation: RunOperation): string {
   return operation.failures === 0 ? "No failures" : `${operation.failures} of ${plural(operation.calls, "call", "calls")} failed`;
 }
 
-/** What the sparkline draws, for a screen reader: the range of the slot medians and what the page says beside it. */
-export function describeOperationTrend(operation: RunOperation, now?: Date): string {
+/**
+ * What the sparkline draws, for a screen reader: the range of the slot
+ * medians and what the page says beside it, and the environment they were
+ * measured in when the row has to say so (`where`, "on staging").
+ */
+export function describeOperationTrend(operation: RunOperation, now?: Date, where?: string): string {
   const { latency, pace } = operation;
   const medians = latency.map((slot) => slot.medianMs);
   const range =
@@ -26,7 +30,7 @@ export function describeOperationTrend(operation: RunOperation, now?: Date): str
       : `median response time in ${plural(latency.length, "3-hour slot", "3-hour slots")} over the last 7 days, newest ${formatRunDuration(medians[medians.length - 1]!)}, from ${formatRunDuration(Math.min(...medians))} to ${formatRunDuration(Math.max(...medians))}`;
   const usual = pace.usualMs === null ? "" : `, usual ${formatRunDuration(pace.usualMs)}`;
   const slower = operationSlowerText(operation, now);
-  return `${operation.label}: ${range}${usual}${slower === null ? "" : `, ${slower.charAt(0).toLowerCase()}${slower.slice(1)}`}`;
+  return `${operation.label}: ${range}${where === undefined ? "" : ` ${where}`}${usual}${slower === null ? "" : `, ${slower.charAt(0).toLowerCase()}${slower.slice(1)}`}`;
 }
 
 export function runOperationsFilterCounts(operations: readonly RunOperation[]): RunOperationsFilterCounts {

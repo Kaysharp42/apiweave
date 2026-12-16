@@ -15,18 +15,20 @@ import { handleTablistKeyDown } from "../../utils/tablistKeyboard";
  * @param activeTab — currently active tab key
  * @param onTabChange — callback with new tab key
  * @param textOnly — labels only, tighter padding: a narrow panel's strip
+ * @param ariaLabel — the tab list's accessible name
  */
 export function PanelTabs({
   tabs,
   activeTab,
   onTabChange,
   textOnly = false,
+  ariaLabel = "Panel tabs",
 }: PanelTabsProps) {
   return (
     <div
       className="inline-flex max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden scrollbar-none rounded-(--aw-radius-lg) bg-well p-1 shadow-inset"
       role="tablist"
-      aria-label="Panel tabs"
+      aria-label={ariaLabel}
       onKeyDown={handleTablistKeyDown}
     >
       {tabs.map((tab) => {

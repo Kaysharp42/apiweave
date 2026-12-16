@@ -164,6 +164,7 @@ function operations(): RunOperations {
         path: "/orders",
         label: "POST /orders",
         workflows: [{ workflowId: "wf-order", name: "Create order", nodeIds: ["n-order"] }],
+        environmentId: "env-staging",
         pace: { usualMs: 400, recentMs: 900, slower: true, slowerSince: "2026-12-16T06:00:00.000Z" },
         latency: [SLOT(48, 380), SLOT(24, 410), SLOT(3, 900)],
         calls: 120,
@@ -179,6 +180,7 @@ function operations(): RunOperations {
           { workflowId: "wf-a", name: "Alpha", nodeIds: ["n-3"] },
           { workflowId: "wf-b", name: "Beta", nodeIds: ["n-4"] },
         ],
+        environmentId: "env-dev",
         pace: { usualMs: 120, recentMs: 125, slower: false, slowerSince: null },
         latency: [SLOT(6, 118)],
         calls: 40,
@@ -623,6 +625,9 @@ describe("HomePage", () => {
       expect(within(table).getByText("3 of 120 calls failed")).toBeInTheDocument();
       expect(within(table).getByText("No failures")).toBeInTheDocument();
       expect(within(table).getByText("and 1 more")).toBeInTheDocument();
+      expect(within(table).getByText(": Beta")).toBeInTheDocument();
+      expect(screen.getByRole("tablist", { name: "Group runs" })).toBeInTheDocument();
+      expect(screen.getByRole("tabpanel", { name: "By API call" })).toBeInTheDocument();
       expect(useRunOverviewPrefsStore.getState().byWorkspace["ws-1"]?.tab).toBe("operations");
     });
 
@@ -653,6 +658,21 @@ describe("HomePage", () => {
       expect(await screen.findByText("database is locked")).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Try again" }));
       expect(await screen.findByText("/orders")).toBeInTheDocument();
+    });
+
+    it("across every environment, names where each call's times were measured", async () => {
+      const user = await openOperations();
+      const table = await screen.findByRole("region", { name: "Response times by API call" });
+      expect(within(table).queryByText("on staging")).not.toBeInTheDocument();
+
+      apiMock.runs.operations.mockResolvedValue({ ...operations(), environmentId: null });
+      await user.click(screen.getByRole("button", { name: "Environment: staging" }));
+      await user.click(await screen.findByRole("option", { name: "All environments" }));
+      await waitFor(() => expect(apiMock.runs.operations).toHaveBeenLastCalledWith({ workspaceId: "ws-1", environmentId: null }));
+      const all = await screen.findByRole("region", { name: "Response times by API call" });
+      expect(await within(all).findByText("on staging")).toBeInTheDocument();
+      expect(within(all).getByText("on dev")).toBeInTheDocument();
+      expect(within(all).getByRole("img", { name: /^GET \/products\/\{id\}: .* on dev, usual 120ms/ })).toBeInTheDocument();
     });
 
     it("does not ask for API calls until the tab is open", async () => {

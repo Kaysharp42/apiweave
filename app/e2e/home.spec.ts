@@ -312,6 +312,7 @@ const OPERATIONS = {
       path: "/orders",
       label: "POST /orders",
       workflows: [{ workflowId: "wf-order", name: "Create order", nodeIds: ["n-order"] }],
+      environmentId: "env-staging",
       pace: { usualMs: 420, recentMs: 910, slower: true, slowerSince: ago(5 * HOUR) },
       latency: slots([400, 430, 390, 450, 410, 420, 440, 400, 700, 930, 900, 910]),
       calls: 148,
@@ -327,6 +328,7 @@ const OPERATIONS = {
         { workflowId: "wf-refund", name: "Refund partial payment", nodeIds: ["n-3"] },
         { workflowId: "wf-cleanup", name: "Cleanup test data", nodeIds: ["n-4"] },
       ],
+      environmentId: "env-staging",
       pace: { usualMs: 120, recentMs: 118, slower: false, slowerSince: null },
       latency: slots([110, 125, 118, 122, 119, 130, 115, 121, 118, 117]),
       calls: 410,
@@ -337,6 +339,7 @@ const OPERATIONS = {
       path: "/sessions/current",
       label: "DELETE /sessions/current",
       workflows: [{ workflowId: "wf-login", name: "Login → refresh token", nodeIds: ["n-5"] }],
+      environmentId: "env-staging",
       pace: { usualMs: null, recentMs: 85, slower: false, slowerSince: null },
       latency: slots([85], HOUR),
       calls: 2,
@@ -345,16 +348,16 @@ const OPERATIONS = {
   ],
 };
 
-async function openOperations(page: Page, theme: "dark" | "light"): Promise<void> {
-  await openHome(page, theme);
+async function openOperations(page: Page, theme: "dark" | "light", runOperations: unknown = OPERATIONS): Promise<void> {
+  await openHome(page, theme, runOperations);
   await page.getByRole("tab", { name: "By API call" }).click();
-  await expect(page.getByRole("region", { name: "Response times by API call" })).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "By API call" })).toBeVisible();
 }
 
-async function openHome(page: Page, theme: "dark" | "light" = "dark"): Promise<void> {
+async function openHome(page: Page, theme: "dark" | "light" = "dark", runOperations: unknown = OPERATIONS): Promise<void> {
   await installDesktopIpc(page, {
     runOverview: OVERVIEW,
-    runOperations: OPERATIONS,
+    runOperations,
     environments: [environment("env-dev", "dev"), environment("env-staging", "staging")],
     storage: { "apiweave:v1:themePreference": theme },
     runWorkflowDetails: { "wf-order": ORDER_DETAIL },
@@ -586,5 +589,44 @@ test.describe("Home", () => {
     await captureEvidence(page, "home-dark-operations.png", { fullPage: true });
     const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations).toEqual([]);
+  });
+  test("across every environment, says where each API call's times were measured", async ({ page }) => {
+    const [first, second, third] = OPERATIONS.operations;
+    await openOperations(page, "dark", {
+      ...OPERATIONS,
+      environmentId: null,
+      operations: [first, { ...second, environmentId: "env-dev" }, { ...third, environmentId: null }],
+    });
+    await page.getByRole("button", { name: "Environment: staging" }).click();
+    await page.getByRole("option", { name: "All environments" }).click();
+    const table = page.getByRole("region", { name: "Response times by API call" });
+    await expect(table.getByText("on dev")).toBeVisible();
+    await expect(table.getByText("with no environment")).toBeVisible();
+    await page.setViewportSize({ width: 800, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await settleAnimations(page);
+    await captureEvidence(page, "home-dark-operations-all-800.png", { fullPage: true });
+  });
+
+  test("filters API calls to the slower ones, and moves between the views by keyboard", async ({ page }) => {
+    await openOperations(page, "light");
+    await page.getByRole("group", { name: "Filter API calls" }).getByRole("button", { name: "Slower 1" }).click();
+    const table = page.getByRole("region", { name: "Response times by API call" });
+    await expect(table.getByText("/users/{id}")).toHaveCount(0);
+    await table.getByRole("button", { name: "Open Create order on canvas" }).focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await settleAnimations(page);
+    await captureEvidence(page, "home-light-operations-slower-focus.png");
+
+    await page.getByRole("tab", { name: "By API call" }).focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(page.getByRole("tab", { name: "By workflow" })).toBeFocused();
+  });
+
+  test("says when no API call has run yet", async ({ page }) => {
+    await openOperations(page, "light", { ...OPERATIONS, operations: [] });
+    await expect(page.getByText("No API calls have run yet")).toBeVisible();
+    await captureEvidence(page, "home-light-operations-empty.png");
   });
 });

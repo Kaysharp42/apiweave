@@ -18,13 +18,23 @@ const WIDE_ONLY = "hidden @4xl:block";
 const SHOWN_WORKFLOWS = 3;
 const FALLBACK_METHOD_CLASS = "text-text-secondary bg-surface-hover border-border";
 
+/** Where a row's times were measured, as a phrase: "on staging", "with no environment". */
+function measuredWhere(environmentId: string | null, environmentName: RunOperationsTableProps["environmentName"]): string {
+  if (environmentId === null) return "with no environment";
+  const name = environmentName(environmentId);
+  return name === null ? "on a removed environment" : `on ${name}`;
+}
+
 /**
  * The Home page's By API call table: every operation the workflows called
  * recently, newest sample first, with its response-time trend, usual and
  * recent time, what changed, its calls and failures, and the workflows that
- * call it. A workflow's name opens it on the canvas.
+ * call it. A workflow's name opens it on the canvas. Across all environments
+ * a row's trend, usual and recent times come from the environment of its
+ * newest call, which the row names under the trend; calls and failures span
+ * every environment.
  */
-export function RunOperationsTable({ operations, onOpenWorkflow }: RunOperationsTableProps) {
+export function RunOperationsTable({ operations, allEnvironments, environmentName, onOpenWorkflow }: RunOperationsTableProps) {
   return (
     <section aria-label="Response times by API call" className="@container text-text-primary">
       <div aria-hidden="true" className={`${GRID} h-9 text-xs text-text-muted`}>
@@ -40,6 +50,7 @@ export function RunOperationsTable({ operations, onOpenWorkflow }: RunOperations
         const slower = operationSlowerText(operation);
         const shown = operation.workflows.slice(0, SHOWN_WORKFLOWS);
         const hidden = operation.workflows.slice(SHOWN_WORKFLOWS);
+        const measuredIn = allEnvironments ? measuredWhere(operation.environmentId, environmentName) : undefined;
         return (
           <div key={operation.label} className={`${GRID} min-h-14 border-t border-border/50 py-2 hover:bg-surface-hover`}>
             <div className="min-w-0">
@@ -65,10 +76,22 @@ export function RunOperationsTable({ operations, onOpenWorkflow }: RunOperations
                     {index < shown.length - 1 || hidden.length > 0 ? "," : ""}
                   </span>
                 ))}
-                {hidden.length > 0 && <span title={hidden.map((workflow) => workflow.name).join(", ")}>and {hidden.length} more</span>}
+                {hidden.length > 0 && (
+                  <span title={hidden.map((workflow) => workflow.name).join(", ")}>
+                    and {hidden.length} more
+                    <span className="sr-only">: {hidden.map((workflow) => workflow.name).join(", ")}</span>
+                  </span>
+                )}
               </p>
             </div>
-            <RunLatencySparkline slots={operation.latency} usualMs={operation.pace.usualMs} slower={operation.pace.slower} label={describeOperationTrend(operation)} />
+            <div className="min-w-0">
+              <RunLatencySparkline slots={operation.latency} usualMs={operation.pace.usualMs} slower={operation.pace.slower} label={describeOperationTrend(operation, undefined, measuredIn)} />
+              {measuredIn !== undefined && (
+                <p aria-hidden="true" className="truncate text-2xs text-text-muted" title={`Trend, usual and recent times ${measuredIn}, where this call last ran`}>
+                  {measuredIn}
+                </p>
+              )}
+            </div>
             <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{formatRunDuration(operation.pace.usualMs)}</span>
             <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{formatRunDuration(operation.pace.recentMs)}</span>
             {slower === null ? (
