@@ -52,7 +52,7 @@ function group(workflows: RunOverviewWorkflow[], extra: Partial<RunOverviewGroup
 }
 
 function overview(groups: RunOverviewGroup[]): RunOverview {
-  return { workspaceId: "ws", environmentId: null, defaultEnvironmentId: null, runsPerWorkflow: 30, groups };
+  return { workspaceId: "ws", environmentId: null, runsPerWorkflow: 30, groups };
 }
 
 describe("describeRunOverview", () => {

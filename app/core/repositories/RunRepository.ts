@@ -356,17 +356,19 @@ export class RunRepository {
    * iterations come back as one row (see {@link RecentRunRow}), so a load run
    * of thousands of iterations is one mark, not the whole history. Metadata
    * leaves only: no node results, variables or bodies. `environmentId` keeps
-   * only runs against that environment; `workflowId` scopes the scan to one
-   * workflow in SQL instead of materializing every workflow's marks.
+   * only runs against that environment; `workflowIds` scopes the scan to those
+   * workflows in SQL (through the per-workflow indexes) instead of
+   * materializing every workflow's marks.
    */
   public listRecentRunsByWorkflow(
     workspaceId: string,
     perWorkflow: number,
     environmentId?: string,
-    workflowId?: string,
+    workflowIds?: readonly string[],
   ): readonly RecentRunRow[] {
+    if (workflowIds?.length === 0) return []
     const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
-    const workflowClause = workflowId === undefined ? "" : "AND workflow_id = ?"
+    const workflowClause = workflowScopeClause(workflowIds)
     const rows = this.store.query<RecentRunQueryRow>(
       // MATERIALIZED: `r` is read twice (grouping, then the join back to the kept
       // groups); inlined, SQLite re-scans and re-parses a workflow's runs per group.
@@ -390,7 +392,7 @@ export class RunRepository {
       [
         workspaceId,
         ...(environmentId === undefined ? [] : [environmentId]),
-        ...(workflowId === undefined ? [] : [workflowId]),
+        ...(workflowIds ?? []),
         perWorkflow,
       ],
     )
@@ -403,21 +405,25 @@ export class RunRepository {
    * `recentPerWorkflow` passing groups even when older, in ONE query. A
    * data-driven or load run counts once with its group elapsed time, the way
    * {@link listRecentRunsByWorkflow} and retention count it. `environmentId`
-   * keeps only runs against that environment.
+   * keeps only runs against that environment; `workflowIds` scopes the read to
+   * those workflows, like {@link listRecentRunsByWorkflow}.
    */
   public listPassingDurations(
     workspaceId: string,
     since: string,
     recentPerWorkflow: number,
     environmentId?: string,
+    workflowIds?: readonly string[],
   ): readonly PassingRunRow[] {
+    if (workflowIds?.length === 0) return []
     const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
+    const workflowClause = workflowScopeClause(workflowIds)
     const rows = this.store.query<PassingRunQueryRow>(
       "WITH r AS (" +
         "SELECT id, workflow_id, status, startedAt, completedAt, createdAt, " +
         "response_metadata_json ->> '$.selectedEnvironmentId' AS environment_id, " +
         "json_extract(response_metadata_json, '$.duration') AS duration, " +
-        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause}` +
+        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause}` +
         "), g AS (" +
         "SELECT workflow_id, run_group, count(*) AS run_count, sum(status != 'completed') AS incomplete_count, " +
         "min(coalesce(startedAt, createdAt)) AS at, min(startedAt) AS group_started, max(completedAt) AS group_completed, " +
@@ -429,7 +435,13 @@ export class RunRepository {
         "FROM g WHERE incomplete_count = 0" +
         ") SELECT workflow_id, run_count, at, group_started, group_completed, environment_id, own_duration " +
         "FROM p WHERE at >= ? OR recent_position <= ? ORDER BY workflow_id, at ASC",
-      environmentId === undefined ? [workspaceId, since, recentPerWorkflow] : [workspaceId, environmentId, since, recentPerWorkflow],
+      [
+        workspaceId,
+        ...(environmentId === undefined ? [] : [environmentId]),
+        ...(workflowIds ?? []),
+        since,
+        recentPerWorkflow,
+      ],
     )
     return rows.flatMap((row) => {
       const passing = rowToPassingRun(row)
@@ -818,6 +830,11 @@ function replaceNodeResults(store: KVStore, runId: string, results: readonly Run
 // A data-driven run's iterations share `iteration.groupId` and count as one
 // run for retention; any other run is its own group.
 const RUN_GROUP_SQL = "coalesce(response_metadata_json ->> '$.iteration.groupId', id)"
+
+/** `AND workflow_id IN (?, …)` for a scoped read; empty when unscoped. Bind the ids after the clause's predecessors. */
+function workflowScopeClause(workflowIds: readonly string[] | undefined): string {
+  return workflowIds === undefined ? "" : `AND workflow_id IN (${workflowIds.map(() => "?").join(", ")})`
+}
 
 /**
  * Keep the newest {@link RUN_HISTORY_RETENTION_PER_WORKFLOW} runs of a

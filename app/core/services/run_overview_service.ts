@@ -43,6 +43,12 @@ export interface RunOverviewRequest {
   readonly environmentId?: string | null
   /** Marks per strip, 1 to {@link RUN_OVERVIEW_MAX_RUNS}; omitted is the maximum. */
   readonly runsPerWorkflow?: number
+  /**
+   * Read only these workflows (those that exist in the workspace): every query
+   * is scoped to them, so the cost follows their runs, not the workspace's.
+   * Only their groups are returned, each listing just the named workflows.
+   */
+  readonly workflowIds?: readonly string[]
 }
 
 export interface RunOverviewDeps {
@@ -72,26 +78,34 @@ export class RunOverviewService {
   public async get(workspaceId: string, request: RunOverviewRequest = {}): Promise<RunOverview> {
     await this.deps.scopeResolver.assertWorkspaceVisible(workspaceId)
     const now = this.deps.now?.() ?? new Date()
-    const { environmentId, defaultEnvironmentId } = this.resolveEnvironment(workspaceId, request.environmentId, now)
+    const environmentId = this.resolveEnvironment(workspaceId, request.environmentId, now)
     const runsPerWorkflow = Math.min(RUN_OVERVIEW_MAX_RUNS, Math.max(1, request.runsPerWorkflow ?? RUN_OVERVIEW_MAX_RUNS))
     const filter = environmentId ?? undefined
     const paceSince = new Date(now.getTime() - RUN_OVERVIEW_PACE_WINDOW_MS).toISOString()
+    const scope = request.workflowIds === undefined ? undefined : [...new Set(request.workflowIds)]
+
+    const identities = this.deps.workflows.listIdentities(workspaceId, scope)
+    // Only the named workflows are read from here on; a scoped read of ids that
+    // do not exist reads no runs at all.
+    const readIds = scope === undefined ? undefined : identities.map((identity) => identity.workflowId)
 
     // Pace (flaky, flips, failingSince) is judged on the full history window,
     // so what a caller asks to see never changes the verdict: only the marks
     // returned are trimmed to `runsPerWorkflow`.
-    const recent = groupBy(this.deps.runs.listRecentRunsByWorkflow(workspaceId, RUN_OVERVIEW_MAX_RUNS, filter), (row) => row.workflowId)
+    const recent = groupBy(this.deps.runs.listRecentRunsByWorkflow(workspaceId, RUN_OVERVIEW_MAX_RUNS, filter, readIds), (row) => row.workflowId)
     const passing = groupBy(
-      this.deps.runs.listPassingDurations(workspaceId, paceSince, RUN_OVERVIEW_PACE_RECENT_RUNS, filter),
+      this.deps.runs.listPassingDurations(workspaceId, paceSince, RUN_OVERVIEW_PACE_RECENT_RUNS, filter, readIds),
       (row) => row.workflowId,
     )
-    const projects = this.deps.collections.listByWorkspace(workspaceId).items
+    const allProjects = this.deps.collections.listByWorkspace(workspaceId).items
+    const projectIds = new Set(allProjects.map((project) => project.collectionId))
+    // A scoped read returns only the projects its workflows belong to.
+    const scopedCollections = new Set(identities.map((identity) => identity.collectionId))
+    const projects = scope === undefined ? allProjects : allProjects.filter((project) => scopedCollections.has(project.collectionId))
     const projectRuns = groupBy(
       this.deps.projectRuns.listRecentByProjects(projects.map((project) => project.collectionId), RUN_OVERVIEW_MAX_RUNS, filter),
       (projectRun) => projectRun.projectId,
     )
-    const identities = this.deps.workflows.listIdentities(workspaceId)
-    const projectIds = new Set(projects.map((project) => project.collectionId))
 
     const workflowOf = (identity: WorkflowIdentity, skipped: readonly RunOverviewMark[]): RunOverviewWorkflow => {
       const runMarks = (recent.get(identity.workflowId) ?? []).map(runMark)
@@ -140,7 +154,7 @@ export class RunOverviewService {
       })
     }
 
-    return { workspaceId, environmentId, defaultEnvironmentId, runsPerWorkflow, groups: sortLatestFirst(groups, (group) => group.name ?? "") }
+    return { workspaceId, environmentId, runsPerWorkflow, groups: sortLatestFirst(groups, (group) => group.name ?? "") }
   }
 
   /**
@@ -152,7 +166,7 @@ export class RunOverviewService {
   public async operations(workspaceId: string, request: RunOverviewRequest = {}): Promise<RunOperations> {
     await this.deps.scopeResolver.assertWorkspaceVisible(workspaceId)
     const now = this.deps.now?.() ?? new Date()
-    const { environmentId, defaultEnvironmentId } = this.resolveEnvironment(workspaceId, request.environmentId, now)
+    const environmentId = this.resolveEnvironment(workspaceId, request.environmentId, now)
     const runsPerWorkflow = Math.min(RUN_OVERVIEW_MAX_RUNS, Math.max(1, request.runsPerWorkflow ?? RUN_OVERVIEW_MAX_RUNS))
     const filter = environmentId ?? undefined
     const workflows = this.deps.workflows.listByWorkspace(workspaceId, true).items
@@ -160,7 +174,6 @@ export class RunOverviewService {
     return {
       workspaceId,
       environmentId,
-      defaultEnvironmentId,
       operations: aggregateOperations({ workflows, timings, environmentId, now }),
     }
   }
@@ -178,14 +191,14 @@ export class RunOverviewService {
   ): Promise<RunWorkflowDetail> {
     await this.deps.scopeResolver.assertWorkspaceVisible(workspaceId)
     const now = this.deps.now?.() ?? new Date()
-    const { environmentId, defaultEnvironmentId } = this.resolveEnvironment(workspaceId, request.environmentId, now)
+    const environmentId = this.resolveEnvironment(workspaceId, request.environmentId, now)
     const runsPerWorkflow = Math.min(RUN_OVERVIEW_MAX_RUNS, Math.max(1, request.runsPerWorkflow ?? RUN_OVERVIEW_MAX_RUNS))
     const workflow = this.deps.workflows.getByIdInWorkspace(workflowId, workspaceId)
     if (workflow === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
     const filter = environmentId ?? undefined
 
     const recent = this.deps.runs
-      .listRecentRunsByWorkflow(workspaceId, runsPerWorkflow, filter, workflowId)
+      .listRecentRunsByWorkflow(workspaceId, runsPerWorkflow, filter, [workflowId])
       .map(runMark)
     const project =
       workflow.collectionId == null ? undefined : this.deps.collections.getById(workflow.collectionId)
@@ -240,7 +253,6 @@ export class RunOverviewService {
       workflowId,
       name: workflow.name,
       environmentId,
-      defaultEnvironmentId,
       runsPerWorkflow,
       marks,
       runs,
@@ -249,20 +261,20 @@ export class RunOverviewService {
     }
   }
 
-  private resolveEnvironment(
-    workspaceId: string,
-    requested: string | null | undefined,
-    now: Date,
-  ): { readonly environmentId: string | null; readonly defaultEnvironmentId: string | null } {
+  /**
+   * The environment a read is filtered to: the requested one, which must exist;
+   * null for every environment; the default only when none was requested, so
+   * a caller that names its environment never pays for the 7-day run count.
+   */
+  private resolveEnvironment(workspaceId: string, requested: string | null | undefined, now: Date): string | null {
     const environmentIds = new Set(
       this.deps.environments.listByWorkspace(workspaceId).items.map((environment) => environment.environmentId),
     )
-    const defaultEnvironmentId = this.defaultEnvironment(workspaceId, environmentIds, now)
-    const environmentId = requested === undefined ? defaultEnvironmentId : requested
+    const environmentId = requested === undefined ? this.defaultEnvironment(workspaceId, environmentIds, now) : requested
     if (environmentId !== null && !environmentIds.has(environmentId)) {
       throw new NotFoundError(`environment ${environmentId} not found`)
     }
-    return { environmentId, defaultEnvironmentId }
+    return environmentId
   }
 
   /** The workspace environment with the most runs in the last 7 days; null when none ran against one. */

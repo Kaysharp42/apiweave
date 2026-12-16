@@ -11,10 +11,8 @@ import { RunOperationSchema } from "./RunOperationSchema"
 export const RunOperationsSchema = z
   .object({
     workspaceId: z.string().min(1),
-    /** The environment the report is filtered to; null when it covers every environment. */
+    /** The environment the report is filtered to (the one with the most runs in the last 7 days when the request named none); null when it covers every environment. */
     environmentId: z.string().min(1).nullable(),
-    /** The environment with the most runs in the last 7 days, which an unfiltered request defaults to; null when none ran one. */
-    defaultEnvironmentId: z.string().min(1).nullable(),
     operations: z.array(RunOperationSchema),
   })
   .strict()

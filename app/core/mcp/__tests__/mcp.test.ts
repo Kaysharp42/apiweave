@@ -206,6 +206,7 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
     const description = MCP_TOOLS.find((spec) => toolName(spec) === "runs_overview")?.description ?? ""
     expect(description).toMatch(/default 5/)
     expect(description).toMatch(/last 30 runs/)
+    expect(description).toMatch(/workflowIds \(at most 50\)/)
     expect(MCP_TOOLS.find((spec) => toolName(spec) === "runs_operations")?.description).toMatch(/current graph/)
   })
 

@@ -86,7 +86,6 @@ function overview(groups: RunOverviewGroup[]): RunOverview {
   return {
     workspaceId: "ws",
     environmentId: null,
-    defaultEnvironmentId: null,
     runsPerWorkflow: 30,
     groups,
   };

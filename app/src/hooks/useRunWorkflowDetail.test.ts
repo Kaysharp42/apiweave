@@ -32,7 +32,6 @@ function detail(overrides: Partial<RunWorkflowDetail> = {}): RunWorkflowDetail {
     workflowId: "wf-1",
     name: "Create order",
     environmentId: "env-1",
-    defaultEnvironmentId: "env-1",
     runsPerWorkflow: 30,
     marks: [],
     runs: [],

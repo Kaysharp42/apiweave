@@ -90,7 +90,6 @@ function neverRunOverview(workflow: { readonly workflowId: string; readonly name
   return {
     workspaceId: DESKTOP_WORKSPACE.workspaceId,
     environmentId: null,
-    defaultEnvironmentId: null,
     runsPerWorkflow: 30,
     groups: [
       {
@@ -229,7 +228,6 @@ export async function installDesktopIpc(
       runOperations: options.runOperations ?? {
         workspaceId: DESKTOP_WORKSPACE.workspaceId,
         environmentId: null,
-        defaultEnvironmentId: null,
         operations: [],
       },
       runWorkflowDetails: options.runWorkflowDetails ?? {},

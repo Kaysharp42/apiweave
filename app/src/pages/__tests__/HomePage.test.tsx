@@ -91,7 +91,6 @@ function overview(environmentId: string | null = "env-staging"): RunOverview {
   return {
     workspaceId: "ws-1",
     environmentId,
-    defaultEnvironmentId: "env-staging",
     runsPerWorkflow: 30,
     groups: [
       {
@@ -159,7 +158,6 @@ function operations(): RunOperations {
   return {
     workspaceId: "ws-1",
     environmentId: "env-staging",
-    defaultEnvironmentId: "env-staging",
     operations: [
       {
         method: "POST",
@@ -454,6 +452,8 @@ describe("HomePage", () => {
     act(() => started.forEach((listener) => listener({ runId: "run-x", workspaceId: "ws-other", workflowId: "wf-x", iteration: null })));
     expect(await screen.findByRole("heading", { name: "All 2 workflows passed their last run on staging" }, { timeout: 2000 })).toBeInTheDocument();
     expect(apiMock.runs.overview).toHaveBeenCalledTimes(2);
+    // Only the workflow that ran is read again, in the environment on screen.
+    expect(apiMock.runs.overview).toHaveBeenLastCalledWith({ workspaceId: "ws-1", environmentId: "env-staging", workflowIds: ["wf-order"] });
 
     act(() => finished.forEach((listener) => listener({ runId: "run-x", workspaceId: "ws-other", workflowId: "wf-x", iteration: null, status: "completed" })));
     await new Promise((resolve) => setTimeout(resolve, 600));

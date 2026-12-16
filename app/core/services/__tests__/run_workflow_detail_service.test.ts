@@ -153,7 +153,6 @@ describe("RunOverviewService.workflowDetail — marks, environments and timings"
       workflowId,
       name: "Create order",
       environmentId: staging,
-      defaultEnvironmentId: staging,
       runsPerWorkflow: 30,
     })
     expect(detail.marks).toEqual(overviewWorkflow.marks)

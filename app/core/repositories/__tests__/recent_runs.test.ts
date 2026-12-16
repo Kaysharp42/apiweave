@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { initDatabase } from "../../db"
 import type { InitializedDatabase } from "../../db"
 import type { Run } from "@shared/types/Run"
@@ -93,9 +93,30 @@ describe("RunRepository.listRecentRunsByWorkflow", () => {
     })
     expect(rows).toHaveLength(4)
 
-    const scoped = runs.listRecentRunsByWorkflow(workspaceId, 2, undefined, first)
+    const scoped = runs.listRecentRunsByWorkflow(workspaceId, 2, undefined, [first])
     expect(scoped.map((row) => row.runId)).toEqual([runIds[3], runIds[2]])
-    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, undefined, "missing")).toEqual([])
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, undefined, ["missing"])).toEqual([])
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, undefined, [])).toEqual([])
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, undefined, [first, second]).map((row) => row.runId)).toEqual(
+      runs.listRecentRunsByWorkflow(workspaceId, 30).map((row) => row.runId),
+    )
+  })
+
+  it("reads a scoped set through the per-workflow index, not a scan of the workspace's runs", () => {
+    const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
+    seedRun(workflowId, { at: minute(1) })
+    const query = vi.spyOn(db.kvStore, "query")
+    runs.listRecentRunsByWorkflow(workspaceId, 30, "env-staging", [workflowId, "other"])
+    runs.listPassingDurations(workspaceId, minute(0), 5, "env-staging", [workflowId, "other"])
+    const statements = query.mock.calls.map(([sql, params]) => ({ sql, params }))
+    expect(statements).toHaveLength(2)
+    for (const { sql, params } of statements) {
+      const plan = db.kvStore
+        .query<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params)
+        .map((row) => row.detail)
+        .join(" ")
+      expect(plan).toMatch(/SEARCH runs USING INDEX idx_runs_\w+ \(workflow_id=\?\)/)
+    }
   })
 
   it("counts a data-driven run's iterations as one mark: failed when any failed, opening the failed one", () => {
@@ -120,7 +141,7 @@ describe("RunRepository.listRecentRunsByWorkflow", () => {
     seedRun(workflowId, { at: minute(3) })
 
     expect(runs.listRecentRunsByWorkflow(workspaceId, 30, "env-staging").map((row) => row.runId)).toEqual([staging])
-    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, "env-staging", workflowId).map((row) => row.runId)).toEqual([staging])
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, "env-staging", [workflowId]).map((row) => row.runId)).toEqual([staging])
     expect(runs.listRecentRunsByWorkflow(workspaceId, 30)).toHaveLength(3)
   })
 })
@@ -181,6 +202,21 @@ describe("RunRepository.listPassingDurations", () => {
       "env-dev",
       null,
     ])
+  })
+
+  it("reads only the named workflows, each exactly as an unscoped read does", () => {
+    const first = workflows.create({ workspaceId, name: "first" }).workflowId
+    const second = workflows.create({ workspaceId, name: "second" }).workflowId
+    for (let index = 1; index <= 7; index += 1) {
+      seedRun(first, { at: minute(index), duration: index * 10 })
+      seedRun(second, { at: minute(index), duration: index * 100 })
+    }
+    const all = runs.listPassingDurations(workspaceId, minute(100), 5)
+
+    const scoped = runs.listPassingDurations(workspaceId, minute(100), 5, undefined, [second])
+    expect(scoped).toEqual(all.filter((row) => row.workflowId === second))
+    expect(scoped).toHaveLength(5)
+    expect(runs.listPassingDurations(workspaceId, minute(100), 5, undefined, [])).toEqual([])
   })
 })
 

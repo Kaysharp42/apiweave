@@ -90,7 +90,6 @@ const NEVER_RUN_PACE = {
 const OVERVIEW = {
   workspaceId: DESKTOP_WORKSPACE.workspaceId,
   environmentId: "env-staging",
-  defaultEnvironmentId: "env-staging",
   runsPerWorkflow: 30,
   groups: [
     {
@@ -210,7 +209,6 @@ const ORDER_DETAIL = {
   workflowId: "wf-order",
   name: "Create order",
   environmentId: "env-staging",
-  defaultEnvironmentId: "env-staging",
   runsPerWorkflow: 30,
   marks: ORDER_MARKS,
   runs: ORDER_MARKS.map((seed) => ({ runId: seed.runId!, steps: orderSteps(seed.status) })),
@@ -306,7 +304,6 @@ const slots = (medians: readonly number[], lastAgo = 4 * HOUR) =>
 const OPERATIONS = {
   workspaceId: DESKTOP_WORKSPACE.workspaceId,
   environmentId: "env-staging",
-  defaultEnvironmentId: "env-staging",
   operations: [
     {
       method: "POST",

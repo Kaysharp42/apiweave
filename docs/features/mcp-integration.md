@@ -448,7 +448,10 @@ covers the environment with the most runs in the last 7 days unless
 `environmentId` names another, or is `null` for all of them. Over MCP it
 returns the last 5 runs per workflow unless `runsPerWorkflow` asks for more (up
 to 30); `pace` is always measured over the last 30 runs, so `flaky` and
-`failingSince` do not depend on how many runs are returned.
+`failingSince` do not depend on how many runs are returned. `workflowIds` (up
+to 50) narrows it to those workflows and their projects, which is much cheaper
+on a large workspace; a project's `lastRunAt` then covers only the named
+workflows.
 
 `runs_operations` is Home's **By API call** tab as data: each API operation
 recent runs called (the method and path from the node's `openapiMeta`, or else

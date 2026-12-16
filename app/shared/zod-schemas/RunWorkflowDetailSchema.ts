@@ -14,10 +14,8 @@ export const RunWorkflowDetailSchema = z
     workspaceId: z.string().min(1),
     workflowId: z.string().min(1),
     name: z.string(),
-    /** The environment the detail is filtered to; null when it covers every environment. */
+    /** The environment the detail is filtered to (the one with the most runs in the last 7 days when the request named none); null when it covers every environment. */
     environmentId: z.string().min(1).nullable(),
-    /** The environment with the most runs in the last 7 days, which an omitted environmentId defaults to. */
-    defaultEnvironmentId: z.string().min(1).nullable(),
     /** How many marks the strip holds at most. */
     runsPerWorkflow: z.number().int().positive(),
     marks: z.array(RunOverviewMarkSchema),

@@ -84,6 +84,7 @@ export type { RunPaceChange } from "./RunPaceChange";
 export type { RunStatusTone } from "./RunStatusTone";
 export type { RunPassRate } from "./RunPassRate";
 export type { RunOverviewState } from "./RunOverviewState";
+export type { UseRunRefreshOptions } from "./UseRunRefreshOptions";
 export type { UseRunWorkflowDetailResult } from "./UseRunWorkflowDetailResult";
 export type { RunOverviewTableProps } from "./RunOverviewTableProps";
 export type { RunOverviewFilter } from "./RunOverviewFilter";

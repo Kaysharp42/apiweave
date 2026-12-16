@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { initDatabase } from "../../db"
 import type { InitializedDatabase } from "../../db"
 import type { Run } from "@shared/types/Run"
@@ -101,7 +101,7 @@ describe("RunOverviewService", () => {
     const seeded = seedWorkspace()
     const overview = await service.get(seeded.workspaceId)
 
-    expect(overview).toMatchObject({ environmentId: seeded.staging, defaultEnvironmentId: seeded.staging, runsPerWorkflow: 30 })
+    expect(overview).toMatchObject({ environmentId: seeded.staging, runsPerWorkflow: 30 })
     // Health ran on dev only, so on staging it has never run: its group goes last.
     expect(overview.groups.map((group) => group.name)).toEqual(["Checkout", null])
     const [checkout, loose] = overview.groups
@@ -212,7 +212,65 @@ describe("RunOverviewService", () => {
     environments.create({ workspaceId, name: "staging", variables: {} })
     workflows.create({ workspaceId, name: "Draft", collectionId: null })
     const overview = await service.get(workspaceId)
-    expect(overview).toMatchObject({ environmentId: null, defaultEnvironmentId: null })
+    expect(overview).toMatchObject({ environmentId: null })
     expect(overview.groups[0]?.workflows).toEqual([expect.objectContaining({ name: "Draft", marks: [] })])
+  })
+
+  describe("scoped to workflowIds", () => {
+    it("returns only the named workflows, in their projects, each identical to the whole read's", async () => {
+      const seeded = seedWorkspace()
+      const whole = await service.get(seeded.workspaceId, { environmentId: seeded.staging })
+      const wholeWorkflows = new Map(whole.groups.flatMap((group) => group.workflows).map((workflow) => [workflow.workflowId, workflow]))
+
+      const scoped = await service.get(seeded.workspaceId, { environmentId: seeded.staging, workflowIds: [seeded.refund, seeded.health] })
+      expect(scoped.groups.map((group) => [group.name, group.workflows.map((workflow) => workflow.workflowId)])).toEqual([
+        ["Checkout", [seeded.refund]],
+        [null, [seeded.health]],
+      ])
+      for (const workflow of scoped.groups.flatMap((group) => group.workflows)) {
+        expect(workflow).toEqual(wholeWorkflows.get(workflow.workflowId))
+      }
+      // The project's own strip is whole, not trimmed to the named workflows.
+      const checkout = scoped.groups[0]!
+      expect(checkout.marks).toEqual(whole.groups.find((group) => group.name === "Checkout")?.marks)
+      expect(checkout.latestProjectRun?.projectRunId).toBe(seeded.projectRunId)
+    })
+
+    it("keeps pace identical to the whole read's when the history runs past the strip", async () => {
+      const workspaceId = workspaces.create({ name: "Pace", slug: "pace-scoped" }).workspaceId
+      const staging = environments.create({ workspaceId, name: "staging", variables: {} }).environmentId
+      const flaky = workflows.create({ workspaceId, name: "Flaky", collectionId: null }).workflowId
+      const other = workflows.create({ workspaceId, name: "Other", collectionId: null }).workflowId
+      const statuses: Run["status"][] = ["completed", "failed", "completed", "failed", "completed", "completed", "failed"]
+      statuses.forEach((status, index) => seedRun(workspaceId, flaky, minutesAgo(70 - index * 10), staging, status))
+      seedRun(workspaceId, other, minutesAgo(3), staging)
+
+      const whole = (await service.get(workspaceId, { runsPerWorkflow: 3 })).groups[0]!.workflows.find((workflow) => workflow.workflowId === flaky)
+      const scoped = await service.get(workspaceId, { runsPerWorkflow: 3, workflowIds: [flaky] })
+      expect(scoped.groups[0]?.workflows).toEqual([whole])
+      expect(whole?.pace).toMatchObject({ flaky: true, flips: 5 })
+    })
+
+    it("leaves out ids that are not in the workspace, and reads nothing for only such ids", async () => {
+      const seeded = seedWorkspace()
+      const other = workspaces.create({ name: "Other", slug: "other" }).workspaceId
+      const foreign = workflows.create({ workspaceId: other, name: "Theirs", collectionId: null }).workflowId
+
+      const mixed = await service.get(seeded.workspaceId, { workflowIds: [seeded.health, foreign, "missing"] })
+      expect(mixed.groups.flatMap((group) => group.workflows.map((workflow) => workflow.workflowId))).toEqual([seeded.health])
+      const none = await service.get(seeded.workspaceId, { workflowIds: [foreign, "missing"] })
+      expect(none.groups).toEqual([])
+    })
+
+    it("counts the default environment only when the request names none", async () => {
+      const seeded = seedWorkspace()
+      const counted = vi.spyOn(runs, "countRunsByEnvironment")
+      await service.get(seeded.workspaceId, { environmentId: seeded.dev, workflowIds: [seeded.health] })
+      await service.get(seeded.workspaceId, { environmentId: null })
+      expect(counted).not.toHaveBeenCalled()
+      const defaulted = await service.get(seeded.workspaceId, { workflowIds: [seeded.health] })
+      expect(counted).toHaveBeenCalledTimes(1)
+      expect(defaulted.environmentId).toBe(seeded.staging)
+    })
   })
 })

@@ -148,7 +148,6 @@ describe("runs.operations", () => {
     const report = await ok<{
       workspaceId: string
       environmentId: string | null
-      defaultEnvironmentId: string | null
       operations: {
         label: string
         workflows: { workflowId: string; name: string; nodeIds: string[] }[]
@@ -158,7 +157,7 @@ describe("runs.operations", () => {
       }[]
     }>("runs", "operations", { workspaceId })
 
-    expect(report).toMatchObject({ workspaceId, environmentId: staging, defaultEnvironmentId: staging })
+    expect(report).toMatchObject({ workspaceId, environmentId: staging })
     expect(report.operations.map((operation) => operation.label)).toEqual(["GET /users/{id}", "POST /orders"])
     const users = report.operations.find((operation) => operation.label === "GET /users/{id}")!
     expect(users.workflows).toEqual([
@@ -227,5 +226,29 @@ describe("runs.operations", () => {
     await expect(
       ok<{ environmentId: string | null }>("runs", "operations", { workspaceId, environmentId: null }),
     ).resolves.toMatchObject({ environmentId: null })
+  })
+})
+
+describe("runs.overview workflowIds", () => {
+  it("reads just the named workflows, and bounds the list", async () => {
+    const workspaceId = workspaces.create({ name: "Shop", slug: "shop" }).workspaceId
+    const first = workflows.create({ workspaceId, name: "First" }).workflowId
+    const second = workflows.create({ workspaceId, name: "Second" }).workflowId
+    seedRun(workspaceId, first, minutesAgo(5), null)
+    seedRun(workspaceId, second, minutesAgo(6), null)
+
+    const scoped = await ok<{ groups: { workflows: { workflowId: string }[] }[] }>("runs", "overview", {
+      workspaceId,
+      environmentId: null,
+      workflowIds: [second],
+    })
+    expect(scoped.groups.flatMap((group) => group.workflows.map((workflow) => workflow.workflowId))).toEqual([second])
+
+    const invalid = async (workflowIds: unknown) =>
+      (await router.dispatch({ domain: "runs", action: "overview", payload: { workspaceId, workflowIds } })).ok
+    expect(await invalid([])).toBe(false)
+    expect(await invalid([""])).toBe(false)
+    expect(await invalid(Array.from({ length: 51 }, (_, index) => `wf-${index}`))).toBe(false)
+    expect(await invalid(Array.from({ length: 50 }, (_, index) => `wf-${index}`))).toBe(true)
   })
 })

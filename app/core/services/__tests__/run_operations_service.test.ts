@@ -107,7 +107,7 @@ describe("RunOverviewService.operations", () => {
     runs.upsertNodeResult(devRun, { nodeId: "login", status: "passed", duration: 900 })
 
     const defaultReport = await service.operations(workspaceId)
-    expect(defaultReport).toMatchObject({ workspaceId, environmentId: staging, defaultEnvironmentId: staging })
+    expect(defaultReport).toMatchObject({ workspaceId, environmentId: staging })
     expect(defaultReport.operations.map((operation) => operation.label)).toEqual(["GET /users/{id}", "POST /orders"])
     const users = defaultReport.operations.find((operation) => operation.label === "GET /users/{id}")!
     expect(users.workflows).toEqual([

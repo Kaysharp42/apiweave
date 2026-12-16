@@ -729,11 +729,14 @@ export const apiweave = {
     /**
      * Every project and workflow with its recent runs, latest run first: the
      * Home page. `environmentId` omitted uses the workspace's busiest
-     * environment this week; null covers every environment.
+     * environment this week; null covers every environment. `workflowIds`
+     * reads only those workflows (and their projects' run marks): the
+     * refresh after a run, instead of the whole workspace.
      */
     overview: (input: {
       readonly workspaceId: string;
       readonly environmentId?: string | null;
+      readonly workflowIds?: readonly string[];
     }) => invoke<RunOverview>("runs", "overview", input),
     /**
      * One workflow's on-demand detail for its expanded Home row: marks,

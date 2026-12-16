@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { RunSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, RunOverviewSchema, RunWorkflowDetailSchema, RunOperationsSchema, unknownKeyError } from "@shared/zod-schemas"
 import { RUN_OVERVIEW_MAX_RUNS } from "../../services/run_overview_service"
+import { RUN_OVERVIEW_MAX_WORKFLOW_IDS } from "@shared/run-overview/limits"
 import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
 import { ifFound, listResult } from "./common"
@@ -341,7 +342,7 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
           .min(1)
           .nullable()
           .optional()
-          .describe("Only runs against this environment. null covers every environment; omitted uses defaultEnvironmentId, the environment with the most runs in the last 7 days."),
+          .describe("Only runs against this environment. null covers every environment; omitted uses the environment with the most runs in the last 7 days, which the response's environmentId names."),
         runsPerWorkflow: z
           .number()
           .int()
@@ -349,14 +350,21 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
           .max(RUN_OVERVIEW_MAX_RUNS)
           .optional()
           .describe(`Marks returned per workflow and project, most recent (max ${RUN_OVERVIEW_MAX_RUNS}; default ${RUN_OVERVIEW_MAX_RUNS}, or ${MCP_OVERVIEW_RUNS_PER_WORKFLOW} for agents). Pace, flaky and failingSince always use the last ${RUN_OVERVIEW_MAX_RUNS} runs.`),
+        workflowIds: z
+          .array(z.string().min(1))
+          .min(1)
+          .max(RUN_OVERVIEW_MAX_WORKFLOW_IDS)
+          .optional()
+          .describe(`Read only these workflows (at most ${RUN_OVERVIEW_MAX_WORKFLOW_IDS}); ids that do not exist are left out. Much cheaper in a large workspace. Only their projects are returned, each listing just the named workflows, and a project's lastRunAt then covers just those. Omitted reads every workflow.`),
       })
       .strict(),
     output: RunOverviewSchema,
-    handle: ({ workspaceId, environmentId, runsPerWorkflow }) => {
+    handle: ({ workspaceId, environmentId, runsPerWorkflow, workflowIds }) => {
       if (deps.runOverview === undefined) throw new ValidationError("The run overview is unavailable")
       return deps.runOverview.get(workspaceId, {
         ...(environmentId !== undefined ? { environmentId } : {}),
         ...(runsPerWorkflow !== undefined ? { runsPerWorkflow } : {}),
+        ...(workflowIds !== undefined ? { workflowIds } : {}),
       })
     },
   })
@@ -374,7 +382,7 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
           .min(1)
           .nullable()
           .optional()
-          .describe("Only runs against this environment. null covers every environment; omitted uses defaultEnvironmentId, the environment with the most runs in the last 7 days."),
+          .describe("Only runs against this environment. null covers every environment; omitted uses the environment with the most runs in the last 7 days, which the response's environmentId names."),
         runsPerWorkflow: z
           .number()
           .int()
@@ -406,7 +414,7 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
           .min(1)
           .nullable()
           .optional()
-          .describe("Only runs against this environment. null covers every environment; omitted uses defaultEnvironmentId, the environment with the most runs in the last 7 days."),
+          .describe("Only runs against this environment. null covers every environment; omitted uses the environment with the most runs in the last 7 days, which the response's environmentId names."),
         runsPerWorkflow: z
           .number()
           .int()
