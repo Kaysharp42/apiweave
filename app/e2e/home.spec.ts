@@ -284,6 +284,19 @@ const KEPT_SNAPSHOT = {
   nodeTemplates: [],
 };
 
+/** Waits for every running transition and animation, so a capture shows a dialog as it rests rather than as it fades in. */
+async function settleAnimations(page: Page): Promise<void> {
+  // A spinner repeats for ever, so only the animations that end are waited for.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map((animation) => animation.finished),
+    ),
+  );
+}
+
 async function openHome(page: Page, theme: "dark" | "light" = "dark"): Promise<void> {
   await installDesktopIpc(page, {
     runOverview: OVERVIEW,
@@ -403,14 +416,35 @@ test.describe("Home", () => {
     await expect(changes.first()).toContainText("Get users");
     await expect(changes.first()).toContainText("url, timeout");
     await expect(changes.last()).toContainText("Removed");
+    await settleAnimations(page);
     await captureEvidence(page, "home-light-compare.png");
   });
 
   test("shows an expanded workflow in dark", async ({ page }) => {
     await openHome(page, "dark");
     await page.getByRole("button", { name: "Create order", exact: true }).click();
-    await expect(page.getByRole("region", { name: /^Run at / }).getByText("POST /orders").first()).toBeVisible();
+    const opened = page.getByRole("region", { name: /^Run at / });
+    await expect(opened.getByText("POST /orders").first()).toBeVisible();
     await captureEvidence(page, "home-dark-expanded.png", { fullPage: true });
+
+    await opened.getByRole("button", { name: "Compare with last pass" }).click();
+    await expect(page.getByRole("dialog").getByRole("list", { name: "Changed nodes" })).toBeVisible();
+    await settleAnimations(page);
+    await captureEvidence(page, "home-dark-compare.png");
+  });
+
+  test("keeps an opened run's actions together at the narrowest window", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 900 });
+    await openHome(page, "light");
+    await page.getByRole("button", { name: "Create order", exact: true }).click();
+    const opened = page.getByRole("region", { name: /^Run at / });
+    const rerun = opened.getByRole("button", { name: "Rerun failed steps" });
+    const canvas = opened.getByRole("button", { name: "Open on canvas" });
+    await expect(canvas).toBeVisible();
+    // The actions sit on one line, right-aligned, rather than leaving Open on canvas alone under the title.
+    const [rerunBox, canvasBox] = await Promise.all([rerun.boundingBox(), canvas.boundingBox()]);
+    expect(Math.abs((rerunBox?.y ?? 0) - (canvasBox?.y ?? 1))).toBeLessThan(4);
+    await opened.locator("header").screenshot({ path: ".omo/evidence/home-light-run-actions-800.png" });
   });
 
   test("names the workspace and keeps the actions under the table at the narrowest window", async ({ page }) => {

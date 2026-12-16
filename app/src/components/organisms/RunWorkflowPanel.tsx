@@ -20,6 +20,9 @@ import { describeRunMark, formatRunClock, startedByLabel } from "../../utils/run
 import { handoffPrompt } from "../../utils/runWorkflowDetailText";
 import type { RunWorkflowPanelProps } from "../../types/RunWorkflowPanelProps";
 
+/** A key in the hint row, drawn as a keycap like Home's other shortcut hints, in the sans face, where "O" does not read as zero. */
+const KEYCAP = "inline-flex min-w-5 font-sans items-center justify-center rounded-(--aw-radius-sm) border border-border bg-surface-overlay px-1 text-text-secondary";
+
 /** The newest mark with a run behind it: what the panel shows until the user picks another. */
 function newestRun(marks: readonly RunOverviewMark[]): RunOverviewMark | null {
   for (let index = marks.length - 1; index >= 0; index--) {
@@ -107,15 +110,16 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
           stepScaleMs={stepScaleMs}
           stepLabel={stepLabel}
         />
-        <p className="flex flex-wrap items-center gap-x-3 px-3 text-2xs text-text-muted">
-          <span>
-            <Kbd>↑</Kbd> <Kbd>↓</Kbd> choose a run
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 text-2xs text-text-muted">
+          <span className="inline-flex items-center gap-1">
+            <Kbd className={KEYCAP}>↑</Kbd>
+            <Kbd className={KEYCAP}>↓</Kbd> choose a run
           </span>
-          <span>
-            <Kbd>O</Kbd> open it on the canvas
+          <span className="inline-flex items-center gap-1">
+            <Kbd className={KEYCAP}>O</Kbd> open on canvas
           </span>
-          <span>
-            <Kbd>R</Kbd> rerun a failed run's failed steps
+          <span className="inline-flex items-center gap-1">
+            <Kbd className={KEYCAP}>R</Kbd> rerun failed steps
           </span>
           {isLoading && detail === null && (
             <span className="flex items-center gap-1.5">
@@ -135,29 +139,32 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
             <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">
               {[startedByLabel(chosen.startedBy), environmentName(chosen.environmentId)].filter((part) => part !== null).join(" · ")}
             </span>
-            {chosen.status === "failed" && (
-              <>
-                <Button variant="ghost" size="xs" icon={<RotateCcw className="h-3.5 w-3.5" />} loading={rerunning} onClick={() => rerun(chosen)}>
-                  Rerun failed steps
-                </Button>
-                <Button variant="ghost" size="xs" icon={<GitCompare className="h-3.5 w-3.5" />} onClick={() => setComparing(true)}>
-                  Compare with last pass
-                </Button>
-                <AgentLaunchButton
-                  // A new run is a new task: the prompt field starts over.
-                  key={selectedRunId}
-                  scopeKind="workflow"
-                  scopeId={workflow.workflowId}
-                  compact
-                  verb="Hand to"
-                  defaultPrompt={handoffPrompt(workflow.name, selectedRunId, chosen.at, environmentName(chosen.environmentId), chosen.failureMessage)}
-                  onEmbeddedSession={openAgentSession}
-                />
-              </>
-            )}
-            <Button variant="secondary" size="xs" icon={<Workflow className="h-3.5 w-3.5" />} onClick={() => onOpenRun(selectedRunId)}>
-              Open on canvas
-            </Button>
+            {/* The actions wrap as one group, so a narrow window never strands Open on canvas on a line of its own. */}
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+              {chosen.status === "failed" && (
+                <>
+                  <Button variant="ghost" size="xs" icon={<RotateCcw className="h-3.5 w-3.5" />} loading={rerunning} onClick={() => rerun(chosen)}>
+                    Rerun failed steps
+                  </Button>
+                  <Button variant="ghost" size="xs" icon={<GitCompare className="h-3.5 w-3.5" />} onClick={() => setComparing(true)}>
+                    Compare with last pass
+                  </Button>
+                  <AgentLaunchButton
+                    // A new run is a new task: the prompt field starts over.
+                    key={selectedRunId}
+                    scopeKind="workflow"
+                    scopeId={workflow.workflowId}
+                    compact
+                    verb="Hand to"
+                    defaultPrompt={handoffPrompt(workflow.name, selectedRunId, chosen.at, environmentName(chosen.environmentId), chosen.failureMessage)}
+                    onEmbeddedSession={openAgentSession}
+                  />
+                </>
+              )}
+              <Button variant="secondary" size="xs" icon={<Workflow className="h-3.5 w-3.5" />} onClick={() => onOpenRun(selectedRunId)}>
+                Open on canvas
+              </Button>
+            </div>
           </header>
           <RunTimeline
             run={record.run}
