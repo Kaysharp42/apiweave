@@ -73,6 +73,8 @@ interface DesktopIpcOptions {
   readonly runOverview?: unknown;
   /** What `environments.list` answers. Defaults to none. */
   readonly environments?: readonly unknown[];
+  /** What `runs.operations` answers (Home's By API call tab). Defaults to no calls. */
+  readonly runOperations?: unknown;
   /** What `runs.workflowDetail` answers, by workflow id (an expanded Home row). Unlisted ids fail with not_found. */
   readonly runWorkflowDetails?: Readonly<Record<string, unknown>>;
   /** What `runs.get` answers, by run id. Unlisted ids fail with not_found. */
@@ -117,7 +119,7 @@ export async function installDesktopIpc(
 ): Promise<void> {
   const workflow = (options.workflow ?? DESKTOP_WORKFLOW) as { readonly workflowId: string; readonly name: string };
   await page.addInitScript(
-    ({ workflow, workspace, storage, runOverview, environments, runWorkflowDetails, runs, workflowRevisions, workflowRevision }) => {
+    ({ workflow, workspace, storage, runOverview, runOperations, environments, runWorkflowDetails, runs, workflowRevisions, workflowRevision }) => {
       // App settings are read from localStorage on first render, so a test that
       // needs autosave off has to write it before the bundle runs.
       for (const [key, value] of Object.entries(storage)) {
@@ -161,6 +163,10 @@ export async function installDesktopIpc(
           }
           if (domain === "runs" && action === "overview") {
             data = runOverview;
+            handled = true;
+          }
+          if (domain === "runs" && action === "operations") {
+            data = runOperations;
             handled = true;
           }
           if (domain === "runs" && action === "workflowDetail") {
@@ -220,6 +226,12 @@ export async function installDesktopIpc(
       storage: options.storage ?? {},
       runOverview: options.runOverview ?? neverRunOverview(workflow),
       environments: options.environments ?? [],
+      runOperations: options.runOperations ?? {
+        workspaceId: DESKTOP_WORKSPACE.workspaceId,
+        environmentId: null,
+        defaultEnvironmentId: null,
+        operations: [],
+      },
       runWorkflowDetails: options.runWorkflowDetails ?? {},
       runs: options.runs ?? {},
       workflowRevisions: options.workflowRevisions ?? [],

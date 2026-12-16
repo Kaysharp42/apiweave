@@ -1,16 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RunOverview } from "@shared/types/RunOverview";
-import {
-  apiweave,
-  onProjectRunChanged,
-  onRunProgress,
-  onRunStarted,
-} from "../utils/apiweaveClient";
+import { apiweave } from "../utils/apiweaveClient";
 import type { RunOverviewState } from "../types/RunOverviewState";
-import { useAgentWriteRefresh } from "./useAgentWriteRefresh";
-
-/** One refetch for a burst of run events: a project run starts and finishes several runs in a row. */
-const REFRESH_COALESCE_MS = 400;
+import { useRunRefresh } from "./useRunRefresh";
 
 /**
  * The workspace's run overview, kept current while the page is open: any run
@@ -54,44 +46,7 @@ export function useRunOverview(
     void reload();
   }, [reload]);
 
-  const latest = useRef(reload);
-  latest.current = reload;
-
-  useEffect(() => {
-    if (!workspaceId) return;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const schedule = () => {
-      if (timer !== null) return;
-      timer = setTimeout(() => {
-        timer = null;
-        void latest.current();
-      }, REFRESH_COALESCE_MS);
-    };
-    // A run's start is announced to everyone; its finish only on its own
-    // topic, so each run that starts here is followed until it finishes.
-    const followed = new Map<string, () => void>();
-    const stopStarted = onRunStarted((event) => {
-      if (event.workspaceId !== workspaceId) return;
-      schedule();
-      if (followed.has(event.runId)) return;
-      const stop = onRunProgress(event.runId, (progress) => {
-        if (progress.kind !== "run.finished") return;
-        schedule();
-        followed.get(event.runId)?.();
-        followed.delete(event.runId);
-      });
-      followed.set(event.runId, stop);
-    });
-    const stopProjectRuns = onProjectRunChanged(schedule);
-    return () => {
-      stopStarted();
-      stopProjectRuns();
-      for (const stop of followed.values()) stop();
-      if (timer !== null) clearTimeout(timer);
-    };
-  }, [workspaceId]);
-
-  useAgentWriteRefresh(["workflows", "projects", "environments"], reload);
+  useRunRefresh(workspaceId, reload, ["workflows", "projects", "environments"]);
 
   return { overview, isLoading, error, reload };
 }

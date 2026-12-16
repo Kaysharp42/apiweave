@@ -297,9 +297,64 @@ async function settleAnimations(page: Page): Promise<void> {
   );
 }
 
+/** Response times by API call: one that got slower, one that fails now and then, one steady. */
+const SLOT_MS = 3 * HOUR;
+const slots = (medians: readonly number[], lastAgo = 4 * HOUR) =>
+  medians.map((medianMs, index) => ({ at: ago(lastAgo + (medians.length - 1 - index) * 5 * SLOT_MS), medianMs, count: 3 + (index % 4) }));
+
+const OPERATIONS = {
+  workspaceId: DESKTOP_WORKSPACE.workspaceId,
+  environmentId: "env-staging",
+  defaultEnvironmentId: "env-staging",
+  operations: [
+    {
+      method: "POST",
+      path: "/orders",
+      label: "POST /orders",
+      workflows: [{ workflowId: "wf-order", name: "Create order", nodeIds: ["n-order"] }],
+      pace: { usualMs: 420, recentMs: 910, slower: true, slowerSince: ago(5 * HOUR) },
+      latency: slots([400, 430, 390, 450, 410, 420, 440, 400, 700, 930, 900, 910]),
+      calls: 148,
+      failures: 6,
+    },
+    {
+      method: "GET",
+      path: "/users/{id}",
+      label: "GET /users/{id}",
+      workflows: [
+        { workflowId: "wf-login", name: "Login → refresh token", nodeIds: ["n-1"] },
+        { workflowId: "wf-order", name: "Create order", nodeIds: ["n-2"] },
+        { workflowId: "wf-refund", name: "Refund partial payment", nodeIds: ["n-3"] },
+        { workflowId: "wf-cleanup", name: "Cleanup test data", nodeIds: ["n-4"] },
+      ],
+      pace: { usualMs: 120, recentMs: 118, slower: false, slowerSince: null },
+      latency: slots([110, 125, 118, 122, 119, 130, 115, 121, 118, 117]),
+      calls: 410,
+      failures: 0,
+    },
+    {
+      method: "DELETE",
+      path: "/sessions/current",
+      label: "DELETE /sessions/current",
+      workflows: [{ workflowId: "wf-login", name: "Login → refresh token", nodeIds: ["n-5"] }],
+      pace: { usualMs: null, recentMs: 85, slower: false, slowerSince: null },
+      latency: slots([85], HOUR),
+      calls: 2,
+      failures: 0,
+    },
+  ],
+};
+
+async function openOperations(page: Page, theme: "dark" | "light"): Promise<void> {
+  await openHome(page, theme);
+  await page.getByRole("tab", { name: "By API call" }).click();
+  await expect(page.getByRole("region", { name: "Response times by API call" })).toBeVisible();
+}
+
 async function openHome(page: Page, theme: "dark" | "light" = "dark"): Promise<void> {
   await installDesktopIpc(page, {
     runOverview: OVERVIEW,
+    runOperations: OPERATIONS,
     environments: [environment("env-dev", "dev"), environment("env-staging", "staging")],
     storage: { "apiweave:v1:themePreference": theme },
     runWorkflowDetails: { "wf-order": ORDER_DETAIL },
@@ -504,6 +559,32 @@ test.describe("Home", () => {
   test("has no detectable accessibility violations", async ({ page }) => {
     await openHome(page);
     const results = await new AxeBuilder({ page }).include("main").analyze();
+    expect(results.violations).toEqual([]);
+  });
+
+  test("shows each API call's response times, with a slowdown said in words", async ({ page }) => {
+    await openOperations(page, "light");
+    const table = page.getByRole("region", { name: "Response times by API call" });
+    await expect(table.getByText(/^\+\d+ms slower since /)).toBeVisible();
+    await expect(table.getByRole("img", { name: /^POST \/orders: median response time in 12 3-hour slots/ })).toBeVisible();
+    await expect(table.getByText("and 1 more")).toBeVisible();
+    await settleAnimations(page);
+    await captureEvidence(page, "home-light-operations.png", { fullPage: true });
+
+    await page.getByRole("group", { name: "Filter API calls" }).getByRole("button", { name: "Failing 1" }).click();
+    await expect(table.getByText("/users/{id}")).toHaveCount(0);
+    await page.getByRole("group", { name: "Filter API calls" }).getByRole("button", { name: "All 3" }).click();
+
+    await page.setViewportSize({ width: 800, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await captureEvidence(page, "home-light-operations-800.png", { fullPage: true });
+  });
+
+  test("shows API calls in the dark theme", async ({ page }) => {
+    await openOperations(page, "dark");
+    await settleAnimations(page);
+    await captureEvidence(page, "home-dark-operations.png", { fullPage: true });
+    const results = await new AxeBuilder({ page }).analyze();
     expect(results.violations).toEqual([]);
   });
 });

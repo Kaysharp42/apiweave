@@ -4,6 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RunOperations } from "@shared/types/RunOperations";
 import type { RunOverview } from "@shared/types/RunOverview";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
@@ -12,7 +13,7 @@ import type { ScopedEnvironment } from "../../types";
 
 const { apiMock, started, progress, workspaceFixture } = vi.hoisted(() => ({
   apiMock: {
-    runs: { overview: vi.fn(), workflowDetail: vi.fn(), get: vi.fn(), checkInputs: vi.fn(), create: vi.fn() },
+    runs: { overview: vi.fn(), operations: vi.fn(), workflowDetail: vi.fn(), get: vi.fn(), checkInputs: vi.fn(), create: vi.fn() },
     workflows: { get: vi.fn(), listRevisions: vi.fn(), getRevision: vi.fn() },
   },
   started: [] as ((event: RunStartedEvent) => void)[],
@@ -146,7 +147,50 @@ function renderPage() {
   );
 }
 
+const SLOT = (hoursAgo: number, medianMs: number) => ({
+  at: new Date(Date.parse("2026-12-16T09:00:00.000Z") - hoursAgo * 3_600_000).toISOString(),
+  medianMs,
+  count: 4,
+});
+
+function operations(): RunOperations {
+  return {
+    workspaceId: "ws-1",
+    environmentId: "env-staging",
+    defaultEnvironmentId: "env-staging",
+    operations: [
+      {
+        method: "POST",
+        path: "/orders",
+        label: "POST /orders",
+        workflows: [{ workflowId: "wf-order", name: "Create order", nodeIds: ["n-order"] }],
+        pace: { usualMs: 400, recentMs: 900, slower: true, slowerSince: "2026-12-16T06:00:00.000Z" },
+        latency: [SLOT(48, 380), SLOT(24, 410), SLOT(3, 900)],
+        calls: 120,
+        failures: 3,
+      },
+      {
+        method: "GET",
+        path: "/products/{id}",
+        label: "GET /products/{id}",
+        workflows: [
+          { workflowId: "wf-search", name: "Search catalog", nodeIds: ["n-1"] },
+          { workflowId: "wf-order", name: "Create order", nodeIds: ["n-2"] },
+          { workflowId: "wf-a", name: "Alpha", nodeIds: ["n-3"] },
+          { workflowId: "wf-b", name: "Beta", nodeIds: ["n-4"] },
+        ],
+        pace: { usualMs: 120, recentMs: 125, slower: false, slowerSince: null },
+        latency: [SLOT(6, 118)],
+        calls: 40,
+        failures: 0,
+      },
+    ],
+  };
+}
+
 beforeEach(() => {
+  apiMock.runs.operations.mockReset();
+  apiMock.runs.operations.mockResolvedValue(operations());
   started.length = 0;
   progress.clear();
   apiMock.runs.overview.mockReset();
@@ -558,5 +602,63 @@ describe("HomePage", () => {
     expect(groupOrder()).toEqual(["Catalog", "Checkout"]);
     expect(workflowOrder()).toEqual(["Aardvark", "Beta", "Alpha"]);
     expect(localStorage.getItem("apiweave:v1:runOverviewPrefs")).toContain('"sort":"failingFirst"');
+  });
+
+  describe("By API call", () => {
+    async function openOperations() {
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(await screen.findByRole("tab", { name: "By API call" }));
+      return user;
+    }
+
+    it("lists each call with its trend, change in words, calls and failures, and remembers the tab", async () => {
+      await openOperations();
+      const table = await screen.findByRole("region", { name: "Response times by API call" });
+      expect(apiMock.runs.operations).toHaveBeenCalledWith({ workspaceId: "ws-1" });
+      expect(within(table).getByText("/orders")).toBeInTheDocument();
+      expect(within(table).getByText("/products/{id}")).toBeInTheDocument();
+      expect(within(table).getByText(/^\+500ms slower since /)).toBeInTheDocument();
+      expect(within(table).getByRole("img", { name: /^POST \/orders: median response time in 3 3-hour slots .*usual 400ms, \+500ms slower since / })).toBeInTheDocument();
+      expect(within(table).getByText("3 of 120 calls failed")).toBeInTheDocument();
+      expect(within(table).getByText("No failures")).toBeInTheDocument();
+      expect(within(table).getByText("and 1 more")).toBeInTheDocument();
+      expect(useRunOverviewPrefsStore.getState().byWorkspace["ws-1"]?.tab).toBe("operations");
+    });
+
+    it("opens a calling workflow on the canvas", async () => {
+      const user = await openOperations();
+      const table = await screen.findByRole("region", { name: "Response times by API call" });
+      await user.click(within(table).getAllByRole("button", { name: "Open Create order on canvas" })[0]!);
+      await waitFor(() => expect(screen.getByText("workflow canvas")).toBeInTheDocument());
+    });
+
+    it("filters to slower and failing calls", async () => {
+      const user = await openOperations();
+      await screen.findByRole("region", { name: "Response times by API call" });
+      await user.click(screen.getByRole("button", { name: "Slower 1" }));
+      expect(screen.queryByText("/products/{id}")).not.toBeInTheDocument();
+      expect(screen.getByText("/orders")).toBeInTheDocument();
+    });
+
+    it("says when no API call has run", async () => {
+      apiMock.runs.operations.mockResolvedValue({ ...operations(), operations: [] });
+      await openOperations();
+      expect(await screen.findByText("No API calls have run yet")).toBeInTheDocument();
+    });
+
+    it("offers a retry when the calls cannot be read", async () => {
+      apiMock.runs.operations.mockRejectedValueOnce(new Error("database is locked"));
+      const user = await openOperations();
+      expect(await screen.findByText("database is locked")).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByText("/orders")).toBeInTheDocument();
+    });
+
+    it("does not ask for API calls until the tab is open", async () => {
+      renderPage();
+      await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+      expect(apiMock.runs.operations).not.toHaveBeenCalled();
+    });
   });
 });

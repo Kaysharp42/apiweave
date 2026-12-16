@@ -14,16 +14,19 @@ import {
 import { Button } from "../components/atoms/Button";
 import { Spinner } from "../components/atoms/Spinner";
 import ButtonSelect from "../components/ButtonSelect";
+import { PanelTabs } from "../components/molecules/PanelTabs";
 import { Card } from "../components/molecules/Card";
 import { EmptyState } from "../components/molecules/EmptyState";
 import { Segmented } from "../components/molecules/Segmented";
 import { ShortcutHints } from "../components/molecules/ShortcutHints";
+import { RunOperationsTable } from "../components/organisms/RunOperationsTable";
 import { RunOverviewTable } from "../components/organisms/RunOverviewTable";
 import { PageColumn } from "../components/layout/PageColumn";
 import { PageTitle } from "../components/layout/PageTitle";
 import { useWorkspace } from "../contexts/WorkspaceContext";
 import { useOpenTutorials } from "../hooks/useOpenTutorials";
 import { useOpenWorkflowRun } from "../hooks/useOpenWorkflowRun";
+import { useRunOperations } from "../hooks/useRunOperations";
 import { useRunOverview } from "../hooks/useRunOverview";
 import { useScopeContext } from "../hooks/useScopeContext";
 import useEnvironmentStore from "../stores/EnvironmentStore";
@@ -32,17 +35,25 @@ import useTutorialStore from "../stores/TutorialStore";
 import useWorkspaceDialogsStore from "../stores/WorkspaceDialogsStore";
 import { projectPagePath } from "../utils/projectPagePath";
 import { filterRunOverview, runOverviewFilterCounts, sortRunOverview } from "../utils/runOverviewFilter";
+import { filterRunOperations, runOperationsFilterCounts } from "../utils/runOperationText";
 import { describeRunOverview } from "../utils/runOverviewText";
 import type {
+  RunOperationsFilter,
   RunOverviewFilter,
   RunOverviewHeadline,
   RunOverviewSort,
+  RunOverviewTab,
   SegmentedOption,
   SelectOption,
 } from "../types";
 
 /** The environment picker's value for "every environment"; the overview's `environmentId: null`. */
 const ALL_ENVIRONMENTS = "__all__";
+
+const TABS = [
+  { key: "workflows", label: "By workflow" },
+  { key: "operations", label: "By API call" },
+];
 
 const SORT_OPTIONS: SelectOption[] = [
   { value: "latest", label: "Latest run" },
@@ -82,8 +93,13 @@ export function HomePage() {
   const { overview, isLoading, error, reload } = useRunOverview(workspaceId, environmentChoice);
   const filter = useRunOverviewPrefsStore((state) => state.byWorkspace[workspaceId]?.filter ?? "all");
   const sort = useRunOverviewPrefsStore((state) => state.byWorkspace[workspaceId]?.sort ?? "latest");
+  const tab = useRunOverviewPrefsStore((state) => state.byWorkspace[workspaceId]?.tab ?? "workflows");
+  const operationsFilter = useRunOverviewPrefsStore((state) => state.byWorkspace[workspaceId]?.operationsFilter ?? "all");
+  const setTab = useRunOverviewPrefsStore((state) => state.setTab);
+  const setOperationsFilter = useRunOverviewPrefsStore((state) => state.setOperationsFilter);
   const setFilter = useRunOverviewPrefsStore((state) => state.setFilter);
   const setSort = useRunOverviewPrefsStore((state) => state.setSort);
+  const operationsState = useRunOperations(workspaceId, environmentChoice, tab === "operations");
   const openWorkflowRun = useOpenWorkflowRun(workspaceId);
   const showNewWorkflowPrompt = useWorkspaceDialogsStore(
     (state) => state.showNewWorkflowPrompt,
@@ -218,11 +234,82 @@ export function HomePage() {
   const shownOverview = visibleOverview ?? overview;
   const filteredEmpty = filter !== "all" && shownOverview.groups.length === 0;
   const emptyFilterMessage = `${filter === "failing" ? "No workflows are failing" : "No workflows are slower"}${environmentWhere === null ? "" : ` on ${environmentWhere}`}.`;
+  const operationCounts = runOperationsFilterCounts(operationsState.operations?.operations ?? []);
+  const operationOptions: ReadonlyArray<SegmentedOption<RunOperationsFilter>> = [
+    { value: "all", label: filterOptionLabel("All", operationCounts.all) },
+    { value: "failing", label: filterOptionLabel("Failing", operationCounts.failing) },
+    { value: "slower", label: filterOptionLabel("Slower", operationCounts.slower) },
+  ];
   const filterOptions: ReadonlyArray<SegmentedOption<RunOverviewFilter>> = [
     { value: "all", label: filterOptionLabel("All", counts.all) },
     { value: "failing", label: filterOptionLabel("Failing", counts.failing) },
     { value: "slower", label: filterOptionLabel("Slower", counts.slower) },
   ];
+
+  const operationList = operationsState.operations?.operations ?? [];
+  const visibleOperations = filterRunOperations(operationList, operationsFilter);
+  const operationsPanel = (() => {
+    if (operationsState.operations === null) {
+      if (operationsState.isLoading) {
+        return (
+          <Card>
+            <div className="flex items-center justify-center py-10">
+              <Spinner size="md" />
+            </div>
+          </Card>
+        );
+      }
+      return (
+        <Card>
+          <EmptyState
+            className="py-10"
+            icon={<CircleAlert className="h-8 w-8 text-text-muted" strokeWidth={1.5} />}
+            title="API calls could not be loaded"
+            description={operationsState.error ?? "Something went wrong reading this workspace's API calls."}
+            action={
+              <Button variant="secondary" size="sm" icon={<RotateCcw className="h-4 w-4" />} onClick={() => void operationsState.reload()}>
+                Try again
+              </Button>
+            }
+          />
+        </Card>
+      );
+    }
+    if (operationList.length === 0) {
+      return (
+        <Card>
+          <EmptyState
+            className="py-10"
+            icon={<History className="h-8 w-8 text-text-muted" strokeWidth={1.5} />}
+            title="No API calls have run yet"
+            description={`Run a workflow with an HTTP request; its calls line up here with their response times${environmentWhere === null ? "" : ` on ${environmentWhere}`}.`}
+          />
+        </Card>
+      );
+    }
+    if (visibleOperations.length === 0) {
+      return (
+        <Card>
+          <EmptyState
+            className="py-10"
+            icon={<History className="h-8 w-8 text-text-muted" strokeWidth={1.5} />}
+            title={`${operationsFilter === "failing" ? "No API calls are failing" : "No API calls are slower"}${environmentWhere === null ? "" : ` on ${environmentWhere}`}.`}
+            description=""
+            action={
+              <Button variant="secondary" size="sm" onClick={() => setOperationsFilter(workspaceId, "all")}>
+                Show all API calls
+              </Button>
+            }
+          />
+        </Card>
+      );
+    }
+    return (
+      <Card flush>
+        <RunOperationsTable operations={visibleOperations} onOpenWorkflow={(workflowId) => void openWorkflowRun(workflowId)} />
+      </Card>
+    );
+  })();
 
   return (
     <PageColumn head={head}>
@@ -235,20 +322,34 @@ export function HomePage() {
 
       {!noWorkflows && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <Segmented<RunOverviewFilter>
-            options={filterOptions}
-            value={filter}
-            onChange={(value) => setFilter(workspaceId, value)}
-            ariaLabel="Filter workflows"
-          />
-          <ButtonSelect
-            options={SORT_OPTIONS}
-            value={sort}
-            onChange={(value) => setSort(workspaceId, value as RunOverviewSort)}
-            label="Sort"
-            icon={<ArrowUpDown className="h-4 w-4" />}
-            containerClass="w-44"
-          />
+          <div className="flex flex-wrap items-center gap-3">
+            <PanelTabs tabs={TABS} activeTab={tab} onTabChange={(key) => setTab(workspaceId, key as RunOverviewTab)} textOnly />
+            {tab === "workflows" ? (
+              <Segmented<RunOverviewFilter>
+                options={filterOptions}
+                value={filter}
+                onChange={(value) => setFilter(workspaceId, value)}
+                ariaLabel="Filter workflows"
+              />
+            ) : (
+              <Segmented<RunOperationsFilter>
+                options={operationOptions}
+                value={operationsFilter}
+                onChange={(value) => setOperationsFilter(workspaceId, value)}
+                ariaLabel="Filter API calls"
+              />
+            )}
+          </div>
+          {tab === "workflows" && (
+            <ButtonSelect
+              options={SORT_OPTIONS}
+              value={sort}
+              onChange={(value) => setSort(workspaceId, value as RunOverviewSort)}
+              label="Sort"
+              icon={<ArrowUpDown className="h-4 w-4" />}
+              containerClass="w-44"
+            />
+          )}
         </div>
       )}
 
@@ -267,6 +368,10 @@ export function HomePage() {
             }
           />
         </Card>
+      ) : tab === "operations" ? (
+        <div role="tabpanel" aria-label="By API call">
+          {operationsPanel}
+        </div>
       ) : filteredEmpty ? (
         <Card>
           <EmptyState

@@ -58,6 +58,12 @@ function formatPaceDelta(ms: number): string {
   return formatRunDuration(Math.round(ms));
 }
 
+/** "+420ms slower since 14:05": how much slower recent passes are than usual, and since when, as far as known. */
+export function slowerText(pace: { readonly usualMs: number | null; readonly recentMs: number | null; readonly slowerSince: string | null }, now?: Date): string {
+  const by = pace.usualMs !== null && pace.recentMs !== null ? `+${formatPaceDelta(pace.recentMs - pace.usualMs)} slower` : "Slower than usual";
+  return pace.slowerSince === null ? by : `${by} since ${formatRunClock(pace.slowerSince, now)}`;
+}
+
 /**
  * What changed about a workflow, in a phrase for the Change column: it is
  * failing (since when), it got slower (by how much, since when), or it flips
@@ -69,8 +75,7 @@ export function paceChange(workflow: RunOverviewWorkflow, now?: Date): RunPaceCh
     return { kind: "failing", text: pace.failingSince === null ? "Failing" : `Failing since ${formatRunClock(pace.failingSince, now)}` };
   }
   if (isSlower(workflow)) {
-    const by = pace.usualMs !== null && pace.recentMs !== null ? `+${formatPaceDelta(pace.recentMs - pace.usualMs)} slower` : "Slower than usual";
-    return { kind: "slower", text: pace.slowerSince === null ? by : `${by} since ${formatRunClock(pace.slowerSince, now)}` };
+    return { kind: "slower", text: slowerText(pace, now) };
   }
   if (pace.flaky) return { kind: "flaky", text: `Flaky — ${count(pace.flips, "flip", "flips")}` };
   return null;

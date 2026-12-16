@@ -3,9 +3,9 @@ import { persist } from "zustand/middleware";
 import type { RunOverviewPrefsState } from "../types/RunOverviewPrefsState";
 import type { RunOverviewViewPrefs } from "../types/RunOverviewViewPrefs";
 
-const DEFAULT_PREFS: RunOverviewViewPrefs = { filter: "all", sort: "latest" };
+const DEFAULT_PREFS: RunOverviewViewPrefs = { filter: "all", sort: "latest", tab: "workflows", operationsFilter: "all" };
 
-/** The Home page's filter and sort, kept per workspace in localStorage. */
+/** The Home page's tab, filters and sort, kept per workspace in localStorage. */
 const useRunOverviewPrefsStore = create<RunOverviewPrefsState>()(
   persist(
     (set) => ({
@@ -24,6 +24,22 @@ const useRunOverviewPrefsStore = create<RunOverviewPrefsState>()(
           byWorkspace: {
             ...state.byWorkspace,
             [workspaceId]: { ...(state.byWorkspace[workspaceId] ?? DEFAULT_PREFS), sort },
+          },
+        })),
+
+      setTab: (workspaceId, tab) =>
+        set((state) => ({
+          byWorkspace: {
+            ...state.byWorkspace,
+            [workspaceId]: { ...(state.byWorkspace[workspaceId] ?? DEFAULT_PREFS), tab },
+          },
+        })),
+
+      setOperationsFilter: (workspaceId, operationsFilter) =>
+        set((state) => ({
+          byWorkspace: {
+            ...state.byWorkspace,
+            [workspaceId]: { ...(state.byWorkspace[workspaceId] ?? DEFAULT_PREFS), operationsFilter },
           },
         })),
     }),
