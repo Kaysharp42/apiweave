@@ -10,7 +10,7 @@ export const RunOverviewPaceSchema = z
     recentMs: z.number().nonnegative().nullable(),
     /** recentMs is at least 1.3× usualMs and at least 50 ms slower. */
     slower: z.boolean(),
-    /** Start of the current consecutive run of slow passes; null when not slower. */
+    /** Start of the current consecutive run of slow passes; null when not slower, or when the newest passing sample is not itself slow (slower can be true with this null). */
     slowerSince: TimestampSchema.nullable(),
     /** When the latest finished run failed: the first failure of that unbroken run; null otherwise. */
     failingSince: TimestampSchema.nullable(),

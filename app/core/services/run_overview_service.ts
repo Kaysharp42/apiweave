@@ -77,14 +77,17 @@ export class RunOverviewService {
     const filter = environmentId ?? undefined
     const paceSince = new Date(now.getTime() - RUN_OVERVIEW_PACE_WINDOW_MS).toISOString()
 
-    const recent = groupBy(this.deps.runs.listRecentRunsByWorkflow(workspaceId, runsPerWorkflow, filter), (row) => row.workflowId)
+    // Pace (flaky, flips, failingSince) is judged on the full history window,
+    // so what a caller asks to see never changes the verdict: only the marks
+    // returned are trimmed to `runsPerWorkflow`.
+    const recent = groupBy(this.deps.runs.listRecentRunsByWorkflow(workspaceId, RUN_OVERVIEW_MAX_RUNS, filter), (row) => row.workflowId)
     const passing = groupBy(
-      this.deps.runs.listPassingDurations(workspaceId, paceSince, RUN_OVERVIEW_PACE_RECENT_RUNS),
+      this.deps.runs.listPassingDurations(workspaceId, paceSince, RUN_OVERVIEW_PACE_RECENT_RUNS, filter),
       (row) => row.workflowId,
     )
     const projects = this.deps.collections.listByWorkspace(workspaceId).items
     const projectRuns = groupBy(
-      this.deps.projectRuns.listRecentByProjects(projects.map((project) => project.collectionId), runsPerWorkflow, filter),
+      this.deps.projectRuns.listRecentByProjects(projects.map((project) => project.collectionId), RUN_OVERVIEW_MAX_RUNS, filter),
       (projectRun) => projectRun.projectId,
     )
     const identities = this.deps.workflows.listIdentities(workspaceId)
@@ -92,14 +95,20 @@ export class RunOverviewService {
 
     const workflowOf = (identity: WorkflowIdentity, skipped: readonly RunOverviewMark[]): RunOverviewWorkflow => {
       const runMarks = (recent.get(identity.workflowId) ?? []).map(runMark)
-      const marks = [...runMarks, ...skipped].sort(byTime).slice(-runsPerWorkflow)
+      const allMarks = [...runMarks, ...skipped].sort(byTime).slice(-RUN_OVERVIEW_MAX_RUNS)
       const pace = computeRunPace({
-        marks,
+        marks: allMarks,
         passing: passing.get(identity.workflowId) ?? [],
         environmentId,
         now,
       })
-      return { workflowId: identity.workflowId, name: identity.name, lastRunAt: newest(runMarks), marks, pace }
+      return {
+        workflowId: identity.workflowId,
+        name: identity.name,
+        lastRunAt: newest(runMarks),
+        marks: allMarks.slice(-runsPerWorkflow),
+        pace,
+      }
     }
 
     const groups: RunOverviewGroup[] = projects.map((project) => {
@@ -108,7 +117,7 @@ export class RunOverviewService {
       const workflows = sortLatestFirst(
         inProjectOrder(project, members).map((identity) => workflowOf(identity, skippedMarks(runs, identity.workflowId))),
       )
-      const marks = runs.map(projectRunMark).sort(byTime)
+      const marks = runs.map(projectRunMark).sort(byTime).slice(-runsPerWorkflow)
       return {
         projectId: project.collectionId,
         name: project.name,
@@ -171,22 +180,17 @@ export class RunOverviewService {
     const now = this.deps.now?.() ?? new Date()
     const { environmentId, defaultEnvironmentId } = this.resolveEnvironment(workspaceId, request.environmentId, now)
     const runsPerWorkflow = Math.min(RUN_OVERVIEW_MAX_RUNS, Math.max(1, request.runsPerWorkflow ?? RUN_OVERVIEW_MAX_RUNS))
-    const identities = this.deps.workflows.listIdentities(workspaceId)
-    const identity = identities.find((candidate) => candidate.workflowId === workflowId)
-    if (identity === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    const workflow = this.deps.workflows.getByIdInWorkspace(workflowId, workspaceId)
+    if (workflow === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
     const filter = environmentId ?? undefined
 
     const recent = this.deps.runs
       .listRecentRunsByWorkflow(workspaceId, runsPerWorkflow, filter, workflowId)
       .map(runMark)
     const project =
-      identity.collectionId === null
-        ? undefined
-        : this.deps.collections.listByWorkspace(workspaceId).items.find(
-            (candidate) => candidate.collectionId === identity.collectionId,
-          )
+      workflow.collectionId == null ? undefined : this.deps.collections.getById(workflow.collectionId)
     const skipped =
-      project === undefined
+      project === undefined || project.workspaceId !== workspaceId
         ? []
         : skippedMarks(this.deps.projectRuns.listRecentByProjects([project.collectionId], runsPerWorkflow, filter), workflowId)
     const marks = [...recent, ...skipped].sort(byTime).slice(-runsPerWorkflow)
@@ -228,13 +232,13 @@ export class RunOverviewService {
 
     const revisions = this.deps.workflows.revisions.list(workflowId)
     const nodeLabels: Record<string, string> = {}
-    for (const node of this.deps.workflows.getByIdInWorkspace(workflowId, workspaceId)?.nodes ?? []) {
+    for (const node of workflow.nodes) {
       if (node.label) nodeLabels[node.nodeId] = node.label
     }
     return {
       workspaceId,
       workflowId,
-      name: identity.name,
+      name: workflow.name,
       environmentId,
       defaultEnvironmentId,
       runsPerWorkflow,

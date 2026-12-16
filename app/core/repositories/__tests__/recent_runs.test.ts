@@ -221,7 +221,7 @@ describe("RunRepository.listNodeTimings", () => {
     expect(runs.listNodeTimings(workspaceId, workflowId, [])).toEqual([])
   })
 
-  it("rejects foreign or missing run ids, invalid inputs, and more than 30 runs", () => {
+  it("returns nothing for foreign, other-workflow or missing run ids", () => {
     const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
     const otherWorkflowId = workflows.create({ workspaceId, name: "other" }).workflowId
     const mine = seedRun(workflowId, { at: minute(1) })
@@ -229,19 +229,17 @@ describe("RunRepository.listNodeTimings", () => {
     const otherWorkspaceId = new WorkspaceRepository(db.kvStore).create({ name: "Other", slug: "other" }).workspaceId
     const otherWorkflowIdInOther = workflows.create({ workspaceId: otherWorkspaceId, name: "theirs" }).workflowId
     const foreign = seedRun(otherWorkflowIdInOther, { at: minute(3), workspace: otherWorkspaceId })
+    for (const runId of [mine, wrongWorkflow, foreign]) runs.upsertNodeResult(runId, { nodeId: "n", status: "passed", duration: 1 })
 
-    expect(() => runs.listNodeTimings(workspaceId, workflowId, [mine, wrongWorkflow])).toThrow(/does not belong/)
-    expect(() => runs.listNodeTimings(workspaceId, workflowId, [foreign])).toThrow(/does not belong/)
-    expect(() => runs.listNodeTimings(workspaceId, workflowId, [mine, "missing-run"])).toThrow(/does not belong/)
-    expect(() => runs.listNodeTimings("", workflowId, [mine])).toThrow(/required/)
-    expect(() => runs.listNodeTimings(workspaceId, workflowId, [""])).toThrow(/non-empty/)
-    expect(() =>
-      runs.listNodeTimings(
-        workspaceId,
-        workflowId,
-        Array.from({ length: 31 }, (_, index) => `run-${index}`),
-      ),
-    ).toThrow(/at most 30/)
+    expect(runs.listNodeTimings(workspaceId, workflowId, [mine, wrongWorkflow, foreign, "missing-run"]).map((row) => row.runId)).toEqual([mine])
+  })
+})
+
+describe("RunRepository.listRecentRunsByWorkflow — durations", () => {
+  it("clamps a negative run duration (clock skew) to zero", () => {
+    const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
+    seedRun(workflowId, { at: minute(1), duration: -40 })
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 5).map((row) => row.duration)).toEqual([0])
   })
 })
 

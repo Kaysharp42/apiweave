@@ -8,7 +8,6 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import type { RunStartedBy } from "@shared/types/RunStartedBy"
 import type { RunnerNodeStatus } from "@shared/types/RunnerNodeStatus"
 import { generateId } from "../id"
-import { ValidationError } from "../ipc/errors"
 import { filteredSetSnapshot, getMapped, insertAndRead, keysetRows, parseJson, queryMapped, toJson } from "./helpers"
 import { AssertionEvaluationSchema } from "@shared/zod-schemas/AssertionEvaluationSchema"
 import { RunnerNodeStatusSchema } from "@shared/zod-schemas/RunnerNodeStatusSchema"
@@ -116,9 +115,6 @@ export interface PassingRunRow {
   /** Group elapsed time for a data-driven or load run; the run's duration otherwise. */
   readonly durationMs: number
 }
-
-/** Most runs one batched node-timing read accepts: the Home page's expanded workflow. */
-export const RUN_NODE_TIMINGS_MAX_RUNS = 30
 
 /** One node's timing inside a run: only what a per-step bar needs, never request or response data. */
 export interface RunNodeTimingRow {
@@ -372,7 +368,9 @@ export class RunRepository {
     const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
     const workflowClause = workflowId === undefined ? "" : "AND workflow_id = ?"
     const rows = this.store.query<RecentRunQueryRow>(
-      "WITH r AS (" +
+      // MATERIALIZED: `r` is read twice (grouping, then the join back to the kept
+      // groups); inlined, SQLite re-scans and re-parses a workflow's runs per group.
+      "WITH r AS MATERIALIZED (" +
         "SELECT id, workflow_id, status, createdAt, startedAt, completedAt, workflow_rev, response_metadata_json AS meta, " +
         `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause}` +
         "), g AS (" +
@@ -440,10 +438,9 @@ export class RunRepository {
   }
 
   /**
-   * Per-node timings for a bounded batch of runs of one workflow in one
-   * workspace: ownership is validated first, then one batched query reads the
-   * timings. Every requested run must belong to that workspace and workflow —
-   * a missing or foreign id is rejected, not silently skipped. Extracts only
+   * Per-node timings for a batch of runs of one workflow in one workspace, in
+   * one query. The workspace and workflow are bound in SQL, so a missing or
+   * foreign run id simply yields no rows (existence-hiding). Extracts only
    * nodeId, status, duration and completion order from `result_json` in SQL:
    * response bodies, request data and variables never leave SQLite.
    */
@@ -452,31 +449,10 @@ export class RunRepository {
     workflowId: string,
     runIds: readonly string[],
   ): readonly RunNodeTimingRow[] {
-    if (workspaceId.length === 0 || workflowId.length === 0) {
-      throw new ValidationError("workspaceId and workflowId are required")
-    }
-    if (runIds.some((runId) => typeof runId !== "string" || runId.length === 0)) {
-      throw new ValidationError("run ids must be non-empty strings")
-    }
     const ids = [...new Set(runIds)]
-    if (ids.length > RUN_NODE_TIMINGS_MAX_RUNS) {
-      throw new ValidationError(`Select at most ${RUN_NODE_TIMINGS_MAX_RUNS} runs for node timings; got ${ids.length}.`)
-    }
     if (ids.length === 0) return []
 
     const placeholders = ids.map(() => "?").join(", ")
-    const owned = this.store
-      .query<{ id: string } & SqliteRow>(
-        `SELECT id FROM runs WHERE workspace_id = ? AND workflow_id = ? AND id IN (${placeholders})`,
-        [workspaceId, workflowId, ...ids],
-      )
-      .map((row) => row.id)
-    const ownedIds = new Set(owned)
-    const missing = ids.find((id) => !ownedIds.has(id))
-    if (missing !== undefined) {
-      throw new ValidationError(`run ${missing} does not belong to workflow ${workflowId} in workspace ${workspaceId}`)
-    }
-
     const rows = this.store.query<NodeTimingQueryRow>(
       "SELECT n.run_id, " +
         "json_extract(n.result_json, '$.nodeId') AS node_id, " +
@@ -511,7 +487,7 @@ export class RunRepository {
     const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
     const params = environmentId === undefined ? [workspaceId, perWorkflow] : [workspaceId, environmentId, perWorkflow]
     const rows = this.store.query<OperationNodeTimingQueryRow>(
-      "WITH r AS (" +
+      "WITH r AS MATERIALIZED (" +
         "SELECT id, workflow_id, status, createdAt, coalesce(startedAt, createdAt) AS at, " +
         "response_metadata_json ->> '$.selectedEnvironmentId' AS environment_id, " +
         `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause}` +
@@ -559,7 +535,7 @@ export class RunRepository {
         ? [workspaceId, workflowId, since, until]
         : [workspaceId, workflowId, environmentId, since, until]
     const rows = this.store.query<PassingNodeQueryRow>(
-      "WITH r AS (" +
+      "WITH r AS MATERIALIZED (" +
         "SELECT id, workflow_id, status, startedAt, completedAt, createdAt, " +
         `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? AND workflow_id = ? ${environmentClause}` +
         "), g AS (" +
@@ -1141,7 +1117,7 @@ function rowToRecentRun(row: RecentRunQueryRow): RecentRunRow {
     status,
     createdAt: row.createdAt,
     startedAt: grouped ? row.group_started : row.startedAt,
-    duration: grouped ? groupDuration : ownDuration,
+    duration: grouped ? groupDuration : ownDuration === null ? null : Math.max(0, ownDuration),
     environmentId: typeof row.environment_id === "string" ? row.environment_id : null,
     startedBy: normalizeStartedBy(parseJsonColumn(row.started_by_json)),
     failureMessage: failure,

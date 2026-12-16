@@ -10,7 +10,7 @@ import {
   WorkflowSchema,
 } from "@shared/zod-schemas"
 import type { IpcRouter } from "../ipc/router"
-import { RUN_WAIT_DEFAULT_MS } from "../services/read_budgets"
+import { MCP_OVERVIEW_RUNS_PER_WORKFLOW, RUN_WAIT_DEFAULT_MS } from "../services/read_budgets"
 import { RunArtifactSchema } from "@shared/zod-schemas/RunArtifactSchema"
 import { projectRunToolResult, type RunToolReadOptions } from "./run-projection"
 import { MCP_TOOLS, toolAnnotations, toolName, type McpToolSpec } from "./tools"
@@ -210,6 +210,13 @@ async function dispatchAsTool(
   // lives on the MCP transport, never on the shared IPC handler.
   if (spec.domain === "runs" && spec.action === "create" && payload["waitMs"] === undefined) {
     payload["waitMs"] = RUN_WAIT_DEFAULT_MS
+  }
+  // MCP default: `runs_overview` returns a few marks per workflow, not the
+  // renderer's 30: every mark carries a failure message, so a large workspace
+  // would otherwise push megabytes into an agent's context. Pace (flaky,
+  // flips, failingSince) is computed on the full history either way.
+  if (spec.domain === "runs" && spec.action === "overview" && payload["runsPerWorkflow"] === undefined) {
+    payload["runsPerWorkflow"] = MCP_OVERVIEW_RUNS_PER_WORKFLOW
   }
   // MCP default: `workflows_get` returns the bounded outline. The handler (and
   // therefore the renderer) defaults to the whole graph, which on a large

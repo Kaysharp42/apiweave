@@ -167,10 +167,44 @@ describe("RunOverviewService", () => {
         slower: true,
         slowerSince: minutesAgo(10),
         failingSince: minutesAgo(5),
-        flips: 0,
+        flips: 1,
         flaky: false,
       },
     })
+  })
+
+  it("judges flaky, flips and failingSince on the full history whatever runsPerWorkflow is", async () => {
+    const workspaceId = workspaces.create({ name: "Flaky", slug: "flaky" }).workspaceId
+    const staging = environments.create({ workspaceId, name: "staging", variables: {} }).environmentId
+    const workflowId = workflows.create({ workspaceId, name: "Flaky step", collectionId: null }).workflowId
+    const statuses: Run["status"][] = ["completed", "failed", "completed", "failed", "completed", "completed", "failed"]
+    statuses.forEach((status, index) => seedRun(workspaceId, workflowId, minutesAgo(70 - index * 10), staging, status))
+
+    const pace = async (runsPerWorkflow: number) => {
+      const workflow = (await service.get(workspaceId, { runsPerWorkflow })).groups[0]?.workflows[0]
+      return { marks: workflow?.marks.length, pace: workflow?.pace }
+    }
+    const full = await pace(30)
+    expect(full.pace).toMatchObject({ flips: 5, flaky: true, failingSince: minutesAgo(10) })
+    const short = await pace(3)
+    expect(short.marks).toBe(3)
+    expect(short.pace).toEqual(full.pace)
+  })
+
+  it("keeps an environment's recent passes when other environments ran more recently", async () => {
+    const workspaceId = workspaces.create({ name: "Envs", slug: "envs" }).workspaceId
+    const staging = environments.create({ workspaceId, name: "staging", variables: {} }).environmentId
+    const dev = environments.create({ workspaceId, name: "dev", variables: {} }).environmentId
+    const workflowId = workflows.create({ workspaceId, name: "Step", collectionId: null }).workflowId
+    const day = 24 * 60
+    // Passes older than the 7-day window count only through "the newest five".
+    for (let index = 0; index < 5; index += 1) seedRun(workspaceId, workflowId, minutesAgo(10 * day + index), staging, "completed", 100)
+    for (let index = 0; index < 6; index += 1) seedRun(workspaceId, workflowId, minutesAgo(8 * day + index), dev, "completed", 900)
+    seedRun(workspaceId, workflowId, minutesAgo(5), staging, "failed", 100)
+
+    const overview = await service.get(workspaceId)
+    expect(overview.environmentId).toBe(staging)
+    expect(overview.groups[0]?.workflows[0]?.pace).toMatchObject({ recentMs: 100 })
   })
 
   it("has no default environment when nothing ran against one this week", async () => {

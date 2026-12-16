@@ -9,6 +9,7 @@ import {
   EVIDENCE_PREVIEW_MAX_BYTES,
   NODE_DETAIL_MAX_LIMIT,
   RUN_HISTORY_DEFAULT_LIMIT,
+  MCP_OVERVIEW_RUNS_PER_WORKFLOW,
   RUN_HISTORY_MAX_LIMIT,
   RUN_WAIT_DEFAULT_MS,
   RUN_WAIT_MAX_MS,
@@ -347,7 +348,7 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
           .min(1)
           .max(RUN_OVERVIEW_MAX_RUNS)
           .optional()
-          .describe(`Most recent runs per workflow and project (default and max ${RUN_OVERVIEW_MAX_RUNS}). A few is enough to see what is failing.`),
+          .describe(`Marks returned per workflow and project, most recent (max ${RUN_OVERVIEW_MAX_RUNS}; default ${RUN_OVERVIEW_MAX_RUNS}, or ${MCP_OVERVIEW_RUNS_PER_WORKFLOW} for agents). Pace, flaky and failingSince always use the last ${RUN_OVERVIEW_MAX_RUNS} runs.`),
       })
       .strict(),
     output: RunOverviewSchema,
