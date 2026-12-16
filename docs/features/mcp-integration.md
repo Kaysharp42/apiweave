@@ -409,6 +409,7 @@ same.
 - `runs_get`
 - `runs_getNodeResult`
 - `runs_overview`
+- `runs_operations`
 - `runs_history`
 - `runs_cancel`
 
@@ -446,6 +447,15 @@ passes), `recentMs` (median of the last 5 passing runs), `slower`/
 covers the environment with the most runs in the last 7 days unless
 `environmentId` names another, or is `null` for all of them.
 `runsPerWorkflow` of 3–5 is enough to see what is failing.
+
+`runs_operations` is Home's **By API call** tab as data: each API operation
+recent runs called (the method and path from the node's `openapiMeta`, or else
+from its URL with the host and base variable dropped and variables as
+`{name}`), the workflows and node ids that call it, the median latency per
+3-hour slot over the last 7 days, `usualMs`/`recentMs`/`slower`/`slowerSince`
+by the same rule as workflow pace, the environment those times were measured
+in, and call and failure counts. It takes the same `environmentId` as
+`runs_overview`.
 
 `runs_history` is the one run query: filter by workflow or status, newest
 first; the latest run is `limit: 1`, the latest failure adds `status: "failed"`.
