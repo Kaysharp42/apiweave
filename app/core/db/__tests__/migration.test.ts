@@ -23,6 +23,19 @@ describe("database migrations", () => {
     }
   })
 
+  it("answers 'was this workflow version run' from an index seek", () => {
+    const db = openTempDatabase()
+    try {
+      const plan = db.kvStore.query(
+        "EXPLAIN QUERY PLAN SELECT 1 AS hit FROM runs WHERE workflow_id = ? AND workflow_rev = ? LIMIT 1",
+        ["wf", 1],
+      )
+      expect(plan.map((row) => row["detail"]).join(" ")).toContain("idx_runs_workflow_rev (workflow_id=? AND workflow_rev=?)")
+    } finally {
+      db.close()
+    }
+  })
+
   it("creates a fresh database and roundtrips core records", async () => {
     const db = openTempDatabase()
     try {
@@ -355,6 +368,7 @@ describe("database migrations", () => {
             ...indexesBefore.filter((name) => !name.startsWith("idx_cloud_") && name !== "idx_scoped_keys_scope"),
             // Created after the fixture's version.
             "idx_run_artifacts_run",
+            "idx_runs_workflow_rev",
           ].sort(),
         )
         expect(schemaObjects(upgraded, "trigger")).toEqual(triggersBefore.filter((name) => name !== "scoped_keys_touch"))
