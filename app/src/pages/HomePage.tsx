@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "../components/atoms/Button";
 import { Spinner } from "../components/atoms/Spinner";
+import { TruncatedText } from "../components/atoms/TruncatedText";
 import ButtonSelect from "../components/ButtonSelect";
 import { PanelTabs } from "../components/molecules/PanelTabs";
 import { Card } from "../components/molecules/Card";
@@ -187,7 +188,7 @@ export function HomePage() {
   // Home shows only this workspace's runs; the head names it so that is never a guess.
   const head = (
     <>
-      <span className="min-w-0 truncate text-xs text-text-secondary">{currentWorkspace?.name ?? "Workspace"}</span>
+      <TruncatedText className="min-w-0 text-xs text-text-secondary">{currentWorkspace?.name ?? "Workspace"}</TruncatedText>
       <span aria-hidden="true" className="text-text-muted">›</span>
       <span className="text-xs font-medium text-text-primary">Home</span>
     </>

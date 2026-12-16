@@ -4,6 +4,7 @@ import type { WorkflowRevisionSummary } from "@shared/types/WorkflowRevisionSumm
 import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { Spinner } from "../atoms/Spinner";
+import { TruncatedText } from "../atoms/TruncatedText";
 import { Modal } from "../molecules/Modal";
 import { Notice } from "../molecules/Notice";
 import { apiweave } from "../../utils/apiweaveClient";
@@ -133,10 +134,10 @@ export function LastPassCompareDialog({ workspaceId, workflowId, workflowName, m
                     <Badge variant={KIND_BADGE[change.kind].variant} size="xs">
                       {KIND_BADGE[change.kind].label}
                     </Badge>
-                    <span className="min-w-0 truncate text-body text-text-primary">{change.name}</span>
+                    <TruncatedText className="text-body text-text-primary">{change.name}</TruncatedText>
                     {change.fields.length > 0 && (
-                      <span className="ml-auto min-w-0 truncate font-mono text-xs text-text-muted" title={change.fields.join(", ")}>
-                        {change.fields.join(", ")}
+                      <span className="ml-auto flex min-w-0 max-w-[50%]">
+                        <TruncatedText className="font-mono text-xs text-text-muted">{change.fields.join(", ")}</TruncatedText>
                       </span>
                     )}
                   </li>

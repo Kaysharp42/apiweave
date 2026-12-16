@@ -5,6 +5,7 @@ import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow";
 import { IconButton } from "../atoms/IconButton";
 import { RunStatusGlyph } from "../atoms/RunStatusGlyph";
+import { TruncatedText } from "../atoms/TruncatedText";
 import { RunStrip } from "../molecules/RunStrip";
 import { RunWorkflowPanel } from "./RunWorkflowPanel";
 import { RUN_STRIP_COMPACT_SLOTS } from "../../constants/runStrip";
@@ -85,7 +86,7 @@ export function RunOverviewTable({ overview, filter, environmentName, onOpenRun,
             className={`${TOGGLE} pl-5`}
           >
             {open ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-muted" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-muted" />}
-            <span className="truncate text-body font-medium text-text-primary">{workflow.name}</span>
+            <TruncatedText className="text-body font-medium text-text-primary">{workflow.name}</TruncatedText>
           </button>
           <RunStrip
             marks={workflow.marks}
@@ -99,22 +100,22 @@ export function RunOverviewTable({ overview, filter, environmentName, onOpenRun,
           />
           <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{workflow.lastRunAt === null ? "—" : formatRunClock(workflow.lastRunAt)}</span>
           <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{formatRunDuration(workflow.pace.usualMs)}</span>
-          <span className={`truncate text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`}>
+          <span className={`min-w-0 text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`}>
             {narrowStatus === status.text ? (
-              <span title={status.text}>{status.text}</span>
+              <TruncatedText className="block">{status.text}</TruncatedText>
             ) : (
               <>
-                <span title={narrowStatus} className="@4xl:hidden">{narrowStatus}</span>
-                <span title={status.text} className="hidden @4xl:inline">{status.text}</span>
+                <TruncatedText className="block @4xl:hidden">{narrowStatus}</TruncatedText>
+                <TruncatedText className="hidden @4xl:block">{status.text}</TruncatedText>
               </>
             )}
           </span>
           {change === null ? (
             <span className="hidden @4xl:block" />
           ) : (
-            <span className="hidden min-w-0 items-center gap-1.5 text-xs tabular-nums text-text-secondary @4xl:flex" title={change.text}>
+            <span className="hidden min-w-0 items-center gap-1.5 text-xs tabular-nums text-text-secondary @4xl:flex">
               {change.kind === "slower" && <TrendingUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-status-warning" />}
-              <span className={`truncate ${change.kind === "failing" ? "text-status-error" : ""}`}>{change.text}</span>
+              <TruncatedText className={change.kind === "failing" ? "text-status-error" : ""}>{change.text}</TruncatedText>
             </span>
           )}
           <IconButton size="xs" tooltip="Open on canvas" aria-label={`Open ${workflow.name} on canvas`} onClick={() => onOpenWorkflow(workflow.workflowId)}>
@@ -162,7 +163,7 @@ export function RunOverviewTable({ overview, filter, environmentName, onOpenRun,
               <RunStatusGlyph status={groupStatus(group)} />
               <button type="button" aria-expanded={open} onClick={() => toggleGroup(group, open)} className={TOGGLE}>
                 {open ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-muted" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-muted" />}
-                <span className="truncate text-body font-semibold">{name}</span>
+                <TruncatedText className="text-body font-semibold">{name}</TruncatedText>
                 <span className="shrink-0 text-xs text-text-muted">
                   {group.workflows.length} workflow{group.workflows.length === 1 ? "" : "s"}
                 </span>
@@ -175,8 +176,8 @@ export function RunOverviewTable({ overview, filter, environmentName, onOpenRun,
               <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{group.lastRunAt === null ? "—" : formatRunClock(group.lastRunAt)}</span>
               {/* A project has no usual time of its own: its project runs' bars carry the pace. */}
               <span className={WIDE_ONLY} />
-              <span className={`truncate text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`} title={status.text}>
-                {status.text}
+              <span className={`min-w-0 text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`}>
+                <TruncatedText className="block">{status.text}</TruncatedText>
               </span>
               <span className={WIDE_ONLY} />
               {group.projectId !== null ? (

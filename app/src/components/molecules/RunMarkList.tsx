@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import { Button } from "../atoms/Button";
 import { RunStatusGlyph } from "../atoms/RunStatusGlyph";
+import { TruncatedText } from "../atoms/TruncatedText";
 import { RunStepBars } from "./RunStepBars";
 import { RUN_STATUS_BADGE } from "../../constants/runStatus";
 import { formatRunDuration } from "../../utils/formatRunTime";
@@ -92,17 +93,17 @@ export function RunMarkList({
                 {formatRunClock(mark.at)}
               </span>
               <RunStatusGlyph status={mark.status} />
-              <span className="truncate text-text-secondary">{startedByLabel(mark.startedBy) ?? "—"}</span>
-              <span className={`${WIDE_ONLY} truncate text-text-muted`}>{environmentName(mark.environmentId) ?? "No environment"}</span>
+              <TruncatedText className="text-text-secondary">{startedByLabel(mark.startedBy) ?? "—"}</TruncatedText>
+              <span className={`${WIDE_ONLY} min-w-0`}>
+                <TruncatedText className="block text-text-muted">{environmentName(mark.environmentId) ?? "No environment"}</TruncatedText>
+              </span>
               <span className="text-right tabular-nums text-text-secondary">
                 {mark.status === "skipped" ? "—" : formatRunDuration(mark.durationMs)}
               </span>
               <span className={WIDE_ONLY}>
                 {steps !== undefined && <RunStepBars steps={steps} scaleMs={stepScaleMs} stepLabel={stepLabel} />}
               </span>
-              <span className={`truncate ${mark.status === "failed" ? "text-status-error" : "text-text-muted"}`}>
-                {markText(mark)}
-              </span>
+              <TruncatedText className={mark.status === "failed" ? "text-status-error" : "text-text-muted"}>{markText(mark)}</TruncatedText>
             </>
           );
           return (

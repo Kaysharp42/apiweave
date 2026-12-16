@@ -354,13 +354,13 @@ async function openOperations(page: Page, theme: "dark" | "light", runOperations
   await expect(page.getByRole("tabpanel", { name: "By API call" })).toBeVisible();
 }
 
-async function openHome(page: Page, theme: "dark" | "light" = "dark", runOperations: unknown = OPERATIONS): Promise<void> {
+async function openHome(page: Page, theme: "dark" | "light" = "dark", runOperations: unknown = OPERATIONS, runOverview: unknown = OVERVIEW, orderDetail: unknown = ORDER_DETAIL): Promise<void> {
   await installDesktopIpc(page, {
-    runOverview: OVERVIEW,
+    runOverview,
     runOperations,
     environments: [environment("env-dev", "dev"), environment("env-staging", "staging")],
     storage: { "apiweave:v1:themePreference": theme },
-    runWorkflowDetails: { "wf-order": ORDER_DETAIL },
+    runWorkflowDetails: { "wf-order": orderDetail },
     runs: FAILED_RUNS,
     workflowRevisions: [KEPT_VERSION],
     workflowRevision: { [KEPT_VERSION.revisionId]: { ...KEPT_VERSION, snapshot: KEPT_SNAPSHOT } },
@@ -370,7 +370,67 @@ async function openHome(page: Page, theme: "dark" | "light" = "dark", runOperati
   await expect(page.getByRole("heading", { name: "1 workflow is failing on staging" })).toBeVisible();
 }
 
+/** Create order's newest failure with a reason far longer than any column, after an interrupted and a cancelled run. */
+const LONG_FAILURE =
+  "POST https://api.example.com/v1/orders → 500 Internal Server Error: expected status 201 but the gateway answered with {\"error\":\"upstream timeout while reserving stock for sku 48213-B in warehouse eu-west-2\",\"retryable\":false}";
+const LONG_OVERVIEW = {
+  ...OVERVIEW,
+  groups: OVERVIEW.groups.map((group, index) =>
+    index !== 0
+      ? group
+      : {
+          ...group,
+          workflows: group.workflows.map((workflow) =>
+            workflow.workflowId !== "wf-order"
+              ? workflow
+              : {
+                  ...workflow,
+                  marks: [
+                    ...workflow.marks.slice(0, -1),
+                    { ...mark({ status: "completed", at: ago(0.4 * HOUR), runId: "order-interrupted" }), status: "interrupted" },
+                    { ...mark({ status: "completed", at: ago(0.3 * HOUR), runId: "order-cancelled" }), status: "cancelled" },
+                    { ...workflow.marks[workflow.marks.length - 1]!, failureMessage: LONG_FAILURE },
+                  ],
+                },
+          ),
+        },
+  ),
+};
+
+const LONG_ORDER_MARKS = LONG_OVERVIEW.groups[0]!.workflows[0]!.marks;
+const LONG_DETAIL = {
+  ...ORDER_DETAIL,
+  marks: LONG_ORDER_MARKS,
+  runs: LONG_ORDER_MARKS.map((seed) => ({ runId: seed.runId!, steps: orderSteps(seed.status) })),
+};
+
 test.describe("Home", () => {
+  test("shows a long failure message in full, on hover and in the opened run", async ({ page }) => {
+    await openHome(page, "dark", OPERATIONS, LONG_OVERVIEW, LONG_DETAIL);
+    await page.getByRole("button", { name: "Create order", exact: true }).click();
+    const runs = page.getByRole("list", { name: "Recent runs" });
+    await runs.getByRole("button", { name: /500 Internal/ }).click();
+    const reason = page.getByRole("region", { name: "Why it failed" });
+    await expect(reason).toContainText("retryable");
+    await runs.getByRole("button", { name: /500 Internal/ }).getByText(/500 Internal/).hover();
+    await expect(page.getByRole("tooltip")).toContainText("upstream timeout while reserving stock");
+    await settleAnimations(page);
+    await captureEvidence(page, "home-dark-long-error-hover.png", { fullPage: true });
+
+    await page.setViewportSize({ width: 800, height: 900 });
+    await page.mouse.move(0, 0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await settleAnimations(page);
+    await captureEvidence(page, "home-dark-long-error-800.png", { fullPage: true });
+    const opened = page.getByRole("region", { name: /^Run at / });
+    await expect(opened.getByText("usually 300ms")).toBeVisible();
+    await opened.scrollIntoViewIfNeeded();
+    await opened.screenshot({ path: ".omo/evidence/home-dark-opened-run-800.png" });
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await opened.screenshot({ path: ".omo/evidence/home-dark-opened-run.png" });
+  });
+
+
   test("says what is failing and opens the project it is in", async ({ page }) => {
     await openHome(page);
 

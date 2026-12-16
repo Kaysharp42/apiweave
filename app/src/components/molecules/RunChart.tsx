@@ -1,5 +1,6 @@
-import { Diamond, X } from "lucide-react";
+import { Diamond } from "lucide-react";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
+import { RunMarkSymbol } from "../atoms/RunMarkSymbol";
 import type { RunChartProps } from "../../types/RunChartProps";
 import { formatRunDuration } from "../../utils/formatRunTime";
 import { formatRunClock, markBarFraction } from "../../utils/runOverviewText";
@@ -11,7 +12,7 @@ function chartScaleMs(marks: readonly RunOverviewMark[], usualMs: number | null)
   return Math.max(longest, (usualMs ?? 0) * 1.5, 1);
 }
 
-/** A run's column content: a bar as tall as the run took, a cross on a failure, a ring while live, a dash for a skip. */
+/** A run's column content: a bar as tall as the run took, a cross on a failure, and for every other status its own shape, shared with the strip. */
 function RunColumn({ mark, fraction, selected }: { readonly mark: RunOverviewMark; readonly fraction: number; readonly selected: boolean }) {
   const height = { height: `${Math.max(4, fraction * 100)}%` };
   switch (mark.status) {
@@ -20,19 +21,12 @@ function RunColumn({ mark, fraction, selected }: { readonly mark: RunOverviewMar
     case "failed":
       return (
         <span className="flex h-full flex-col items-center justify-end gap-0.5">
-          <X aria-hidden="true" className="h-3 w-3 shrink-0 text-status-error" strokeWidth={3.5} />
+          <RunMarkSymbol status="failed" />
           <span className="w-1.5 rounded-t-(--aw-radius-sm) bg-status-error" style={height} />
         </span>
       );
-    case "running":
-    case "pending":
-      return <span className="h-2 w-2 rounded-full border-[1.5px] border-status-running" />;
-    case "interrupted":
-      return <span className="h-2 w-2 rounded-full border-[1.5px] border-status-warning" />;
-    case "cancelled":
-      return <span className="h-2 w-2 rounded-full border-[1.5px] border-text-muted" />;
-    case "skipped":
-      return <span className="h-0.5 w-2 rounded-full bg-text-muted" />;
+    default:
+      return <RunMarkSymbol status={mark.status} />;
   }
 }
 

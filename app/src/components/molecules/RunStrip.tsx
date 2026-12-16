@@ -1,5 +1,5 @@
-import { X } from "lucide-react";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
+import { RunMarkSymbol } from "../atoms/RunMarkSymbol";
 import { RUN_STRIP_COMPACT_SLOTS } from "../../constants/runStrip";
 import type { RunStripProps } from "../../types/RunStripProps";
 import { markBarFraction, stripReferenceMs } from "../../utils/runOverviewText";
@@ -10,30 +10,18 @@ const BAR_RANGE_PX = 14;
 /**
  * One mark's shape, standing on the strip's baseline: a bar for a pass, as tall
  * as the run was long (amber when it belongs to a slowdown, which the row's
- * Change text and the mark's own name also say), a cross for a failure, a ring
- * while live, a dash for a skip.
+ * Change text and the mark's own name also say), and for every other status its
+ * own shape, shared with the run chart: a cross, a spinner ring, a clock, a
+ * slashed circle, a triangle, a dash.
  */
 function MarkGlyph({ status, bar, slow }: { readonly status: RunOverviewMark["status"]; readonly bar: number; readonly slow: boolean }) {
-  switch (status) {
-    case "completed":
-      return (
-        <span
-          className={`w-[3px] rounded-full ${slow ? "bg-status-warning" : "bg-text-muted"}`}
-          style={{ height: `${BAR_MIN_PX + BAR_RANGE_PX * bar}px` }}
-        />
-      );
-    case "failed":
-      return <X className="h-3 w-3 text-status-error" strokeWidth={3.5} />;
-    case "running":
-      return <span className="h-2 w-2 rounded-full border-[1.5px] border-status-running" />;
-    case "interrupted":
-      return <span className="h-2 w-2 rounded-full border-[1.5px] border-status-warning" />;
-    case "pending":
-    case "cancelled":
-      return <span className="h-2 w-2 rounded-full border-[1.5px] border-text-muted" />;
-    case "skipped":
-      return <span className="h-0.5 w-2 rounded-full bg-text-muted" />;
-  }
+  if (status !== "completed") return <RunMarkSymbol status={status} />;
+  return (
+    <span
+      className={`w-[3px] rounded-full ${slow ? "bg-status-warning" : "bg-text-muted"}`}
+      style={{ height: `${BAR_MIN_PX + BAR_RANGE_PX * bar}px` }}
+    />
+  );
 }
 
 /**

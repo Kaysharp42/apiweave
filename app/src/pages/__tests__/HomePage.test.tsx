@@ -270,6 +270,25 @@ describe("HomePage", () => {
     expect(useCanvasStore.getState().pendingRun).toMatchObject({ workflowId: "wf-order", runId: "run-2" });
   });
 
+  it("offers the rerun key only while the chosen run failed", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+    expect(screen.getByText("rerun failed steps")).toBeInTheDocument();
+    await user.click(within(screen.getByRole("list", { name: "Recent runs" })).getAllByRole("button")[1]!);
+    expect(screen.queryByText("rerun failed steps")).not.toBeInTheDocument();
+  });
+
+  it("shows a failed run's whole reason, wrapped, above its steps", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+    const reason = await screen.findByRole("region", { name: "Why it failed" });
+    expect(reason).toHaveTextContent("POST /orders → 500, expected 201");
+    await user.click(within(screen.getByRole("list", { name: "Recent runs" })).getAllByRole("button")[1]!);
+    expect(screen.queryByRole("region", { name: "Why it failed" })).not.toBeInTheDocument();
+  });
+
   it("opens the chosen run from its own Open on canvas button", async () => {
     const user = userEvent.setup();
     renderPage();

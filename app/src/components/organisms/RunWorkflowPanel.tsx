@@ -6,6 +6,7 @@ import { Button } from "../atoms/Button";
 import { Kbd } from "../atoms/Kbd";
 import { RunStatusGlyph } from "../atoms/RunStatusGlyph";
 import { Spinner } from "../atoms/Spinner";
+import { TruncatedText } from "../atoms/TruncatedText";
 import { RunChart } from "../molecules/RunChart";
 import { RunMarkList } from "../molecules/RunMarkList";
 import { AgentLaunchButton } from "./AgentLaunchButton";
@@ -60,6 +61,10 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
   const stepScaleMs = useMemo(
     () => Math.max(0, ...(detail?.runs ?? []).map((run) => run.steps.reduce((sum, step) => sum + step.durationMs, 0))),
     [detail],
+  );
+  const usualMs = useMemo(
+    () => Object.fromEntries((stepsByRun.get(selectedRunId ?? "") ?? []).flatMap((step) => (step.usualMs === null ? [] : [[step.nodeId, step.usualMs] as const]))),
+    [stepsByRun, selectedRunId],
   );
   const nodeLabels = detail?.nodeLabels;
   const stepLabel = (nodeId: string) => nodeLabels?.[nodeId] ?? nodeId;
@@ -118,9 +123,11 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
           <span className="inline-flex items-center gap-1">
             <Kbd className={KEYCAP}>O</Kbd> open on canvas
           </span>
-          <span className="inline-flex items-center gap-1">
-            <Kbd className={KEYCAP}>R</Kbd> rerun failed steps
-          </span>
+          {chosen?.status === "failed" && (
+            <span className="inline-flex items-center gap-1">
+              <Kbd className={KEYCAP}>R</Kbd> rerun failed steps
+            </span>
+          )}
           {isLoading && detail === null && (
             <span className="flex items-center gap-1.5">
               <Spinner size="xs" /> Loading step timings
@@ -136,8 +143,10 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
             <span className="text-body font-medium text-text-primary">
               {RUN_STATUS_BADGE[chosen.status].label} at {formatRunClock(chosen.at)}
             </span>
-            <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">
-              {[startedByLabel(chosen.startedBy), environmentName(chosen.environmentId)].filter((part) => part !== null).join(" · ")}
+            <span className="flex min-w-0 flex-1">
+              <TruncatedText className="text-xs text-text-secondary">
+                {[startedByLabel(chosen.startedBy), environmentName(chosen.environmentId)].filter((part) => part !== null).join(" · ")}
+              </TruncatedText>
             </span>
             {/* The actions wrap as one group, so a narrow window never strands Open on canvas on a line of its own. */}
             <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
@@ -166,12 +175,24 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
               </Button>
             </div>
           </header>
+          {chosen.status === "failed" && chosen.failureMessage !== null && (
+            // The whole reason, wrapped: a row of the list clips it to one line. Scrolls past a few lines, and is a tab stop when it does.
+            <div
+              role="region"
+              tabIndex={0}
+              aria-label="Why it failed"
+              className="max-h-24 overflow-y-auto border-b border-border px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap text-status-error focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--aw-primary)"
+            >
+              {chosen.failureMessage}
+            </div>
+          )}
           <RunTimeline
             run={record.run}
             loading={record.loading || (record.run === null && record.error === null)}
             error={record.error}
             onRetry={record.retry}
             nodeLabels={nodeLabels ?? {}}
+            usualMs={usualMs}
             className="p-3"
           />
         </section>

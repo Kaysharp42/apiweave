@@ -1,5 +1,7 @@
 import { TrendingUp } from "lucide-react";
 import { Badge } from "../atoms/Badge";
+import { Tooltip } from "../atoms/Tooltip";
+import { TruncatedText } from "../atoms/TruncatedText";
 import { RunLatencySparkline } from "../molecules/RunLatencySparkline";
 import { NodePaletteMethodBadge } from "../../constants/NodePalette";
 import { formatRunDuration } from "../../utils/formatRunTime";
@@ -58,21 +60,21 @@ export function RunOperationsTable({ operations, allEnvironments, environmentNam
                 <Badge variant="ghost" size="sm" className={`min-w-12 justify-center border font-mono ${NodePaletteMethodBadge[operation.method] ?? FALLBACK_METHOD_CLASS}`}>
                   {operation.method}
                 </Badge>
-                <span className="truncate font-mono text-body font-medium" title={operation.path}>
-                  {operation.path}
-                </span>
+                <TruncatedText className="font-mono text-body font-medium">{operation.path}</TruncatedText>
               </div>
               <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-text-secondary">
                 {shown.map((workflow, index) => (
                   <span key={workflow.workflowId} className="inline-flex min-w-0 items-center">
-                    <button
-                      type="button"
-                      aria-label={`Open ${workflow.name} on canvas`}
-                      onClick={() => onOpenWorkflow(workflow.workflowId)}
-                      className="max-w-48 truncate rounded-(--aw-radius-sm) underline decoration-border underline-offset-2 hover:text-text-primary hover:decoration-current focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
-                    >
-                      {workflow.name}
-                    </button>
+                    <Tooltip content={workflow.name}>
+                      <button
+                        type="button"
+                        aria-label={`Open ${workflow.name} on canvas`}
+                        onClick={() => onOpenWorkflow(workflow.workflowId)}
+                        className="max-w-48 truncate rounded-(--aw-radius-sm) underline decoration-border underline-offset-2 hover:text-text-primary hover:decoration-current focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+                      >
+                        {workflow.name}
+                      </button>
+                    </Tooltip>
                     {index < shown.length - 1 || hidden.length > 0 ? "," : ""}
                   </span>
                 ))}
@@ -87,8 +89,10 @@ export function RunOperationsTable({ operations, allEnvironments, environmentNam
             <div className="min-w-0">
               <RunLatencySparkline slots={operation.latency} usualMs={operation.pace.usualMs} slower={operation.pace.slower} label={describeOperationTrend(operation, undefined, measuredIn)} />
               {measuredIn !== undefined && (
-                <p aria-hidden="true" className="truncate text-2xs text-text-muted" title={`Trend, usual and recent times ${measuredIn}, where this call last ran`}>
-                  {measuredIn}
+                <p aria-hidden="true" className="text-2xs text-text-muted">
+                  <TruncatedText className="block" content={`Trend, usual and recent times ${measuredIn}, where this call last ran`}>
+                    {measuredIn}
+                  </TruncatedText>
                 </p>
               )}
             </div>
