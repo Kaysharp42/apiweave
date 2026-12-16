@@ -66,7 +66,7 @@ A data-driven or load run is one mark, failed if any iteration failed. A project
 
 Each workflow also has a **Usual** time: the median of its passing runs over the last 7 days, in the same environment, once it has at least 3. The **Change** column says what moved: **+490ms slower since 7:11 AM** (amber) when the last 5 passes take at least 1.3 times the usual and at least 50 ms longer, **Failing since …**, or **Flaky** when it flipped between pass and fail 3 or more times in its last 30 runs.
 
-A project opens on its own when one of its workflows, or its last project run, failed or got slower; the others stay closed until you open them. **All**, **Failing** and **Slower** filter the list, **Sort** orders it by latest run, name, slowest change or failing first, and the search field (press <kbd>/</kbd>) finds workflows and projects by name. Home remembers the filter and sort for each workspace.
+A project opens on its own when one of its workflows, or its last project run, failed or got slower; the others stay closed until you open them. A closed project whose workflows pass but flip between pass and fail says so: **Passing · 1 flaky**. **All**, **Failing** and **Slower** filter the list, **Sort** orders it by latest run, name, slowest change or failing first, and the search field (press <kbd>/</kbd>) finds workflows and projects by name. Home remembers the filter and sort for each workspace.
 
 ### Open a Workflow
 
@@ -78,9 +78,9 @@ Click a workflow to open it in place:
 
 Click a run in the chart or the list to choose it. A failed run offers:
 
-- **Rerun failed steps** reruns it from the failed step in the environment it ran in, keeping the earlier steps' results. Like the canvas, it checks for missing values first.
-- **Compare with last pass** lists each node added, removed or changed since the version the last passing run used, with the settings that changed and who edited it since. Versions are kept every few minutes, so it says when it compares the closest kept version instead, and when the workflow was not edited at all, so the cause lies outside it: the environment, a secret or the API. To go back to that version, use **Version history** on the canvas.
-- **Hand to** *agent* launches your default agent on the workflow with the run and its failure as its task, in the agent panel.
+- **Rerun failed steps** reruns it from the failed step in the environment it ran in (or with no environment, if it ran with none), keeping the earlier steps' results. Like the canvas, it checks for missing values first.
+- **Compare with last pass** lists each node added, removed or changed since the version the last passing run used, with the settings that changed and who edited it since. A version a run used is always kept; other versions only every few minutes, and old ones are pruned. So it says when it compares the closest kept version instead, and when the workflow was not edited at all, so the cause lies outside it: the environment, a secret or the API. To go back to that version, use **Version history** on the canvas.
+- **Hand to** *agent* launches your default agent on the workflow with the run and its failure as its task, in the agent panel. Before you have chosen a folder for agents, it reads **Hand to an agent…** and asks for one first.
 
 **Open on canvas** opens the workflow with its **Runs** tab on that run. Clicking a mark on a strip does the same.
 
@@ -100,7 +100,7 @@ Each row lists the workflows that call it (click one to open it), the median res
 
 ### Environment and Live Updates
 
-The **Environment** picker starts on the environment with the most runs in the last 7 days; choose **All environments** to see every run. Home refreshes on its own as runs start and finish, wherever they were started, including runs an agent starts.
+The **Environment** picker starts on the environment with the most runs in the last 7 days; choose **All environments** to see every run. Home refreshes on its own as runs start and finish, wherever they were started, including runs an agent starts and runs already going when you open Home. If a refresh fails, Home keeps the runs it has and says they may be out of date, with **Try again**.
 
 Runs recorded before this version show no "started by".
 

@@ -445,8 +445,10 @@ before reaching that workflow. Each workflow also carries `pace`: `usualMs`
 passes), `recentMs` (median of the last 5 passing runs), `slower`/
 `slowerSince`, `failingSince`, and `flips`/`flaky` from pass↔fail changes. It
 covers the environment with the most runs in the last 7 days unless
-`environmentId` names another, or is `null` for all of them.
-`runsPerWorkflow` of 3–5 is enough to see what is failing.
+`environmentId` names another, or is `null` for all of them. Over MCP it
+returns the last 5 runs per workflow unless `runsPerWorkflow` asks for more (up
+to 30); `pace` is always measured over the last 30 runs, so `flaky` and
+`failingSince` do not depend on how many runs are returned.
 
 `runs_operations` is Home's **By API call** tab as data: each API operation
 recent runs called (the method and path from the node's `openapiMeta`, or else
@@ -455,7 +457,9 @@ from its URL with the host and base variable dropped and variables as
 3-hour slot over the last 7 days, `usualMs`/`recentMs`/`slower`/`slowerSince`
 by the same rule as workflow pace, the environment those times were measured
 in, and call and failure counts. It takes the same `environmentId` as
-`runs_overview`.
+`runs_overview`, and reads at most the newest 30 runs per workflow, so a
+workflow that runs often covers less than 7 days. Calls are matched to
+operations through each workflow as it is now.
 
 `runs_history` is the one run query: filter by workflow or status, newest
 first; the latest run is `limit: 1`, the latest failure adds `status: "failed"`.
