@@ -256,6 +256,34 @@ const failedRun = (failed: (typeof ORDER_MARKS)[number]) => ({
 });
 const FAILED_RUNS = Object.fromEntries(ORDER_MARKS.filter((seed) => seed.status === "failed").map((seed) => [seed.runId!, failedRun(seed)]));
 
+/**
+ * The version Create order's passes ran (rev 12), kept just before claude-code's
+ * edit: its request still pointed at /users, and it had a check step since removed.
+ * The workflow now is the fixture's workflow.
+ */
+const KEPT_VERSION = {
+  revisionId: "rev-12",
+  workflowId: "wf-order",
+  source: "agent:claude-code",
+  workflowRev: 12,
+  nodeCount: 3,
+  edgeCount: 1,
+  createdAt: ago(2.3 * HOUR),
+};
+const KEPT_SNAPSHOT = {
+  name: DESKTOP_WORKFLOW.name,
+  description: null,
+  nodes: [
+    DESKTOP_WORKFLOW.nodes[0],
+    { ...DESKTOP_WORKFLOW.nodes[1], config: { ...DESKTOP_WORKFLOW.nodes[1].config, url: "https://api.example.com/v1/users", timeout: 10 } },
+    { nodeId: "check-1", type: "assertion", label: "Check status", position: { x: 560, y: 140 }, config: {} },
+  ],
+  edges: DESKTOP_WORKFLOW.edges,
+  variables: {},
+  tags: ["smoke"],
+  nodeTemplates: [],
+};
+
 async function openHome(page: Page, theme: "dark" | "light" = "dark"): Promise<void> {
   await installDesktopIpc(page, {
     runOverview: OVERVIEW,
@@ -263,6 +291,8 @@ async function openHome(page: Page, theme: "dark" | "light" = "dark"): Promise<v
     storage: { "apiweave:v1:themePreference": theme },
     runWorkflowDetails: { "wf-order": ORDER_DETAIL },
     runs: FAILED_RUNS,
+    workflowRevisions: [KEPT_VERSION],
+    workflowRevision: { [KEPT_VERSION.revisionId]: { ...KEPT_VERSION, snapshot: KEPT_SNAPSHOT } },
   });
   await page.setViewportSize({ width: 1440, height: 960 });
   await navigateDesktop(page, "/personal/personal/home");
@@ -355,6 +385,25 @@ test.describe("Home", () => {
     await page.setViewportSize({ width: 800, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await captureEvidence(page, "home-light-expanded-800.png", { fullPage: true });
+  });
+
+  test("offers a failed run's next steps, and compares it with the version that last passed", async ({ page }) => {
+    await openHome(page, "light");
+    await page.getByRole("button", { name: "Create order", exact: true }).click();
+    const opened = page.getByRole("region", { name: /^Run at / });
+    await expect(opened.getByRole("button", { name: "Rerun failed steps" })).toBeVisible();
+    await expect(opened.getByText("POST /orders").first()).toBeVisible();
+    await captureEvidence(page, "home-light-run-actions.png", { clip: { x: 360, y: 740, width: 1040, height: 60 } });
+
+    await opened.getByRole("button", { name: "Compare with last pass" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(/^The version that passed at .*Edited since by claude-code\.$/)).toBeVisible();
+    const changes = dialog.getByRole("list", { name: "Changed nodes" }).getByRole("listitem");
+    await expect(changes).toHaveCount(2);
+    await expect(changes.first()).toContainText("Get users");
+    await expect(changes.first()).toContainText("url, timeout");
+    await expect(changes.last()).toContainText("Removed");
+    await captureEvidence(page, "home-light-compare.png");
   });
 
   test("shows an expanded workflow in dark", async ({ page }) => {

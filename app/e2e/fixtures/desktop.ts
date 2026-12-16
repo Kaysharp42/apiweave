@@ -77,6 +77,10 @@ interface DesktopIpcOptions {
   readonly runWorkflowDetails?: Readonly<Record<string, unknown>>;
   /** What `runs.get` answers, by run id. Unlisted ids fail with not_found. */
   readonly runs?: Readonly<Record<string, unknown>>;
+  /** What `workflows.listRevisions` answers. Defaults to none kept. */
+  readonly workflowRevisions?: readonly unknown[];
+  /** What `workflows.getRevision` answers, by revision id. Unlisted ids fail with not_found. */
+  readonly workflowRevision?: Readonly<Record<string, unknown>>;
 }
 
 /** The Home page's overview for one workflow that has never run, outside any project. */
@@ -113,7 +117,7 @@ export async function installDesktopIpc(
 ): Promise<void> {
   const workflow = (options.workflow ?? DESKTOP_WORKFLOW) as { readonly workflowId: string; readonly name: string };
   await page.addInitScript(
-    ({ workflow, workspace, storage, runOverview, environments, runWorkflowDetails, runs }) => {
+    ({ workflow, workspace, storage, runOverview, environments, runWorkflowDetails, runs, workflowRevisions, workflowRevision }) => {
       // App settings are read from localStorage on first render, so a test that
       // needs autosave off has to write it before the bundle runs.
       for (const [key, value] of Object.entries(storage)) {
@@ -166,6 +170,17 @@ export async function installDesktopIpc(
               handled = true;
             }
           }
+          if (domain === "workflows" && action === "listRevisions") {
+            data = workflowRevisions;
+            handled = true;
+          }
+          if (domain === "workflows" && action === "getRevision") {
+            const { revisionId } = payload as { readonly revisionId: string };
+            if (revisionId in workflowRevision) {
+              data = workflowRevision[revisionId];
+              handled = true;
+            }
+          }
           if (domain === "runs" && action === "get") {
             const { runId } = payload as { readonly runId: string };
             if (runId in runs) {
@@ -207,6 +222,8 @@ export async function installDesktopIpc(
       environments: options.environments ?? [],
       runWorkflowDetails: options.runWorkflowDetails ?? {},
       runs: options.runs ?? {},
+      workflowRevisions: options.workflowRevisions ?? [],
+      workflowRevision: options.workflowRevision ?? {},
     },
   );
 }

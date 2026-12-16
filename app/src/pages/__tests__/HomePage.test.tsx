@@ -12,8 +12,8 @@ import type { ScopedEnvironment } from "../../types";
 
 const { apiMock, started, progress, workspaceFixture } = vi.hoisted(() => ({
   apiMock: {
-    runs: { overview: vi.fn(), workflowDetail: vi.fn(), get: vi.fn() },
-    workflows: { get: vi.fn() },
+    runs: { overview: vi.fn(), workflowDetail: vi.fn(), get: vi.fn(), checkInputs: vi.fn(), create: vi.fn() },
+    workflows: { get: vi.fn(), listRevisions: vi.fn(), getRevision: vi.fn() },
   },
   started: [] as ((event: RunStartedEvent) => void)[],
   progress: new Map<string, (event: RunProgressEvent) => void>(),
@@ -37,6 +37,8 @@ vi.mock("../../utils/apiweaveClient", () => ({
   },
   onProjectRunChanged: () => () => undefined,
   IpcError: class IpcError extends Error {},
+  // No agent bridge outside Electron: Hand to an agent is not offered.
+  agents: { isAvailable: () => false },
 }));
 vi.mock("../../hooks/useAgentWriteRefresh", () => ({ default: () => {}, useAgentWriteRefresh: () => {} }));
 vi.mock("../../contexts/WorkspaceContext", () => ({ useWorkspace: () => workspaceFixture }));
@@ -44,6 +46,7 @@ vi.mock("../../hooks/useScopeContext", () => ({ useScopeContext: () => ({ worksp
 
 import { HomePage } from "../HomePage";
 import useCanvasStore from "../../stores/CanvasStore";
+import useMissingRunInputsStore from "../../stores/MissingRunInputsStore";
 import useCanvasSurfaceStore from "../../stores/CanvasSurfaceStore";
 import useEnvironmentStore from "../../stores/EnvironmentStore";
 import useRunOverviewPrefsStore from "../../stores/RunOverviewPrefsStore";
@@ -151,6 +154,11 @@ beforeEach(() => {
   // An open row's detail and run record: these tests read the list, not the timings.
   apiMock.runs.workflowDetail.mockReset();
   apiMock.runs.workflowDetail.mockRejectedValue(new Error("not in this test"));
+  apiMock.runs.checkInputs.mockReset();
+  apiMock.runs.checkInputs.mockResolvedValue({ workspaceId: "ws-1", workflowId: "wf-order", workflowName: "Create order", environment: null, missing: [] });
+  apiMock.runs.create.mockReset();
+  apiMock.runs.create.mockResolvedValue({ runId: "run-new" });
+  useMissingRunInputsStore.setState({ shown: null });
   apiMock.runs.get.mockReset();
   apiMock.runs.get.mockImplementation(async (_workspaceId: string, runId: string) => ({
     runId, workspaceId: "ws-1", workflowId: "wf-order", status: "failed", trigger: "manual", variables: {}, results: [],
@@ -222,6 +230,70 @@ describe("HomePage", () => {
     await user.click(await screen.findByRole("button", { name: "Create order" }));
     await user.click(within(await screen.findByRole("region", { name: /^Run at / })).getByRole("button", { name: "Open on canvas" }));
     await waitFor(() => expect(useCanvasStore.getState().pendingRun).toMatchObject({ workflowId: "wf-order", runId: "run-2" }));
+  });
+
+  it("reruns a failed run's failed steps in the environment it ran in, with R", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+    within(screen.getByRole("list", { name: "Recent runs" })).getAllByRole("button")[0]!.focus();
+    await user.keyboard("r");
+    await waitFor(() =>
+      expect(apiMock.runs.create).toHaveBeenCalledWith({
+        workspaceId: "ws-1",
+        workflowId: "wf-order",
+        selectedEnvironmentId: "env-staging",
+        resume: { fromRunId: "run-2" },
+      }),
+    );
+    // A pass has nothing to rerun.
+    await user.keyboard("{ArrowDown}r");
+    expect(apiMock.runs.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for a missing value instead of rerunning without it", async () => {
+    const user = userEvent.setup();
+    apiMock.runs.checkInputs.mockResolvedValue({
+      workspaceId: "ws-1",
+      workflowId: "wf-order",
+      workflowName: "Create order",
+      environment: { environmentId: "env-staging", name: "staging" },
+      missing: [{ kind: "secret", name: "API_KEY", reason: "unset", storedIn: null, usedBy: [] }],
+    });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+    await user.click(within(await screen.findByRole("region", { name: /^Run at / })).getByRole("button", { name: "Rerun failed steps" }));
+    await waitFor(() => expect(useMissingRunInputsStore.getState().shown).not.toBeNull());
+    expect(apiMock.runs.create).not.toHaveBeenCalled();
+  });
+
+  it("compares the version that last passed with the workflow now", async () => {
+    const user = userEvent.setup();
+    const node = (url: string) => ({ nodeId: "n-order", type: "http-request", label: "POST /orders", position: { x: 0, y: 0 }, config: { url, method: "POST" } });
+    apiMock.workflows.get.mockResolvedValue({ workflowId: "wf-order", workspaceId: "ws-1", name: "Create order", rev: 5, nodes: [node("/v2/orders")], edges: [] });
+    apiMock.workflows.listRevisions.mockResolvedValue([
+      { revisionId: "rev-a", workflowId: "wf-order", source: "agent:claude-code", workflowRev: 3, nodeCount: 1, edgeCount: 0, createdAt: "2026-12-15T10:00:00.000Z" },
+    ]);
+    apiMock.workflows.getRevision.mockResolvedValue({
+      revisionId: "rev-a",
+      workflowId: "wf-order",
+      source: "agent:claude-code",
+      workflowRev: 3,
+      nodeCount: 1,
+      edgeCount: 0,
+      createdAt: "2026-12-15T10:00:00.000Z",
+      snapshot: { name: "Create order", description: null, nodes: [node("/orders")], edges: [], variables: {}, tags: [], nodeTemplates: [] },
+    });
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+    await user.click(within(await screen.findByRole("region", { name: /^Run at / })).getByRole("button", { name: "Compare with last pass" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText(/^The version that passed at .*Edited since by claude-code\.$/)).toBeInTheDocument();
+    const changed = within(within(dialog).getByRole("list", { name: "Changed nodes" })).getByRole("listitem");
+    expect(changed).toHaveTextContent("Changed");
+    expect(changed).toHaveTextContent("POST /orders");
+    expect(changed).toHaveTextContent("url");
   });
 
   it("opens a run from its mark on the strip", async () => {

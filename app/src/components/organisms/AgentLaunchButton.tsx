@@ -59,6 +59,14 @@ interface AgentLaunchButtonProps {
    * put one.
    */
   readonly onEmbeddedSession?: (sessionId: string) => void;
+  /**
+   * The task the launch carries when the user types none — Home's hand-off of a
+   * failed run. The menu's prompt field starts with it, and returns to it after
+   * each launch so the next click hands off the same task.
+   */
+  readonly defaultPrompt?: string;
+  /** Put before the agent's name on the trigger, e.g. "Hand to" for a hand-off. */
+  readonly verb?: string;
 }
 
 const NO_PATH: AgentPathResolution = { localPath: null, source: "none" };
@@ -88,6 +96,8 @@ export function AgentLaunchButton({
   showLabel = true,
   compact = false,
   onEmbeddedSession,
+  defaultPrompt = "",
+  verb,
 }: AgentLaunchButtonProps) {
   const { currentWorkspace } = useWorkspace();
   const workspaceId = currentWorkspace?.workspaceId ?? null;
@@ -105,7 +115,7 @@ export function AgentLaunchButton({
    * to a launch. Kept here rather than in the menu because the menu unmounts on
    * every close — a half-typed task must survive a stray click outside it.
    */
-  const [prompt, setPrompt] = useState("");
+  const [prompt, setPrompt] = useState(defaultPrompt);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const triggerWrapRef = useRef<HTMLSpanElement>(null);
@@ -227,8 +237,9 @@ export function AgentLaunchButton({
     const opening = prompt.trim();
     const withPrompt = opening.length === 0 ? {} : { prompt: opening };
     // Cleared on dispatch, not on success: the launch has taken the text, and
-    // leaving it in the field invites the user to send the same task twice.
-    setPrompt("");
+    // leaving it in the field invites the user to send the same task twice. A
+    // hand-off's own task comes back, because it is what the button is for.
+    setPrompt(defaultPrompt);
     const started =
       embedded && onEmbeddedSession !== undefined
         ? agents
@@ -382,7 +393,7 @@ export function AgentLaunchButton({
         }
       >
         {showLabel && (
-          <span>{preferred === null ? "No agent" : preferred.definition.name}</span>
+          <span>{preferred === null ? "No agent" : verb === undefined ? preferred.definition.name : `${verb} ${preferred.definition.name}`}</span>
         )}
       </Button>
       {!compact && (

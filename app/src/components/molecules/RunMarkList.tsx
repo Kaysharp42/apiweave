@@ -28,8 +28,8 @@ function markText(mark: RunOverviewMark): string {
  * started it, where, how long it took and in which steps, and why it failed.
  *
  * Choosing a row shows that run under the list. The rows are one tab stop:
- * ↑ and ↓ move between runs, and O opens the chosen run on the canvas with its
- * Runs panel on it.
+ * ↑ and ↓ move between runs, O opens the chosen run on the canvas with its
+ * Runs panel on it, and R reruns a failed run's failed steps.
  */
 export function RunMarkList({
   marks,
@@ -37,6 +37,7 @@ export function RunMarkList({
   selectedRunId,
   onSelect,
   onOpen,
+  onRerun,
   stepsOf,
   stepScaleMs = 0,
   stepLabel = (nodeId) => nodeId,
@@ -65,11 +66,16 @@ export function RunMarkList({
         onSelect(next);
         focusRun(next.runId);
       }
-    } else if ((event.key === "o" || event.key === "O") && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    } else if (!event.metaKey && !event.ctrlKey && !event.altKey) {
+      const key = event.key.toLowerCase();
       const chosen = choosable[current];
-      if (chosen !== undefined) {
+      if (chosen === undefined) return;
+      if (key === "o") {
         event.preventDefault();
         onOpen(chosen);
+      } else if (key === "r" && onRerun !== undefined && chosen.status === "failed") {
+        event.preventDefault();
+        onRerun(chosen);
       }
     }
   };

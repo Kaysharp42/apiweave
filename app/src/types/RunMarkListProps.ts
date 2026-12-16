@@ -12,6 +12,8 @@ export interface RunMarkListProps {
   readonly onSelect: (mark: RunOverviewMark) => void;
   /** Opens a mark's run on the canvas (the O key). */
   readonly onOpen: (mark: RunOverviewMark) => void;
+  /** Reruns a failed mark's failed steps (the R key); absent offers no rerun. */
+  readonly onRerun?: (mark: RunOverviewMark) => void;
   /** A run's step timings once loaded; undefined draws no bars for it. */
   readonly stepsOf?: (runId: string) => readonly RunWorkflowStep[] | undefined;
   /** The duration a step track stands for, shared by every row. */

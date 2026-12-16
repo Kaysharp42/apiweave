@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RunWorkflowEditMarker } from "@shared/types/RunWorkflowEditMarker";
 import type { RunWorkflowStep } from "@shared/types/RunWorkflowStep";
 import { formatRunClock } from "./runOverviewText";
-import { editMarkerText, editSourceLabel, isSlowStep, stepText } from "./runWorkflowDetailText";
+import { editMarkerText, editSourceLabel, handoffPrompt, isSlowStep, stepText } from "./runWorkflowDetailText";
 
 const AT = "2026-12-16T09:30:00.000Z";
 
@@ -48,5 +48,15 @@ describe("stepText", () => {
   it("names the step, its time and its usual time", () => {
     expect(stepText(step({ durationMs: 340, usualMs: 120 }), "Log in")).toBe("Log in · 340ms · usually 120ms");
     expect(stepText(step({ status: "failed", durationMs: 1480 }), "POST /orders")).toBe("POST /orders · failed after 1.48s");
+  });
+});
+
+describe("handoffPrompt", () => {
+  it("names the run, where it failed and where to start", () => {
+    const text = handoffPrompt("Create order", "run-7", AT, "staging", "POST /orders → 500");
+    expect(text).toContain('"Create order" failed its run run-7');
+    expect(text).toContain("on staging: POST /orders → 500");
+    expect(text).toContain("workflows_debugContext");
+    expect(handoffPrompt("A", "r", AT, null, null)).not.toContain(" on ");
   });
 });

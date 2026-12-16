@@ -52,3 +52,24 @@ export function stepText(step: RunWorkflowStep, label: string): string {
   if (step.usualMs !== null && step.status === "passed") parts.push(`usually ${formatRunDuration(Math.round(step.usualMs))}`);
   return parts.join(" · ");
 }
+
+/**
+ * The task a failed run is handed to an agent with: which run, where it
+ * failed, and where to start reading. The agent is already briefed on the
+ * workspace and attached to the workflow; this names the run.
+ */
+export function handoffPrompt(
+  workflowName: string,
+  runId: string,
+  at: string,
+  environmentName: string | null,
+  failureMessage: string | null,
+): string {
+  const where = environmentName === null ? "" : ` on ${environmentName}`;
+  const why = failureMessage === null ? "." : `: ${failureMessage}`;
+  return (
+    `The workflow "${workflowName}" failed its run ${runId} at ${new Date(at).toLocaleString()}${where}${why} ` +
+    `Find out why: start with workflows_debugContext for that run. If the workflow is wrong, fix it; ` +
+    `if the API changed instead, tell me what changed.`
+  );
+}

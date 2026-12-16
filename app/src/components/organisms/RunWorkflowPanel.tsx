@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { RotateCcw, Workflow } from "lucide-react";
+import { GitCompare, RotateCcw, Workflow } from "lucide-react";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import type { RunWorkflowStep } from "@shared/types/RunWorkflowStep";
 import { Button } from "../atoms/Button";
@@ -8,11 +8,16 @@ import { RunStatusGlyph } from "../atoms/RunStatusGlyph";
 import { Spinner } from "../atoms/Spinner";
 import { RunChart } from "../molecules/RunChart";
 import { RunMarkList } from "../molecules/RunMarkList";
+import { AgentLaunchButton } from "./AgentLaunchButton";
+import { LastPassCompareDialog } from "./LastPassCompareDialog";
 import { RunTimeline } from "./RunTimeline";
 import { RUN_STATUS_BADGE } from "../../constants/runStatus";
+import { useOpenAgentSession } from "../../hooks/useAgentDockControls";
+import { useRerunFailedRun } from "../../hooks/useRerunFailedRun";
 import { useRunRecord } from "../../hooks/useRunRecord";
 import { useRunWorkflowDetail } from "../../hooks/useRunWorkflowDetail";
 import { describeRunMark, formatRunClock, startedByLabel } from "../../utils/runOverviewText";
+import { handoffPrompt } from "../../utils/runWorkflowDetailText";
 import type { RunWorkflowPanelProps } from "../../types/RunWorkflowPanelProps";
 
 /** The newest mark with a run behind it: what the panel shows until the user picks another. */
@@ -39,6 +44,10 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
   const chosen = marks.find((mark) => mark.runId !== null && mark.runId === chosenRunId) ?? newestRun(marks);
   const selectedRunId = chosen?.runId ?? null;
   const record = useRunRecord(selectedRunId === null ? null : workspaceId, selectedRunId);
+  const rerunFailed = useRerunFailedRun(workspaceId);
+  const openAgentSession = useOpenAgentSession();
+  const [rerunning, setRerunning] = useState(false);
+  const [comparing, setComparing] = useState(false);
 
   const stepsByRun = useMemo(
     () => new Map<string, readonly RunWorkflowStep[]>((detail?.runs ?? []).map((run) => [run.runId, run.steps])),
@@ -54,6 +63,11 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
   const describe = (mark: RunOverviewMark) => describeRunMark(mark, environmentName);
   const choose = (mark: RunOverviewMark) => setChosenRunId(mark.runId);
   const open = (mark: RunOverviewMark) => mark.runId !== null && onOpenRun(mark.runId);
+  const rerun = (mark: RunOverviewMark) => {
+    if (mark.runId === null || rerunning) return;
+    setRerunning(true);
+    void rerunFailed(workflow.workflowId, mark.runId, mark.environmentId).finally(() => setRerunning(false));
+  };
 
   if (marks.length === 0) {
     return <p className="px-3 py-2 text-xs text-text-muted">This workflow has not run{environmentId === null ? "" : " in this environment"} yet.</p>;
@@ -88,6 +102,7 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
           selectedRunId={selectedRunId}
           onSelect={choose}
           onOpen={open}
+          onRerun={rerun}
           stepsOf={(runId) => stepsByRun.get(runId)}
           stepScaleMs={stepScaleMs}
           stepLabel={stepLabel}
@@ -98,6 +113,9 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
           </span>
           <span>
             <Kbd>O</Kbd> open it on the canvas
+          </span>
+          <span>
+            <Kbd>R</Kbd> rerun a failed run's failed steps
           </span>
           {isLoading && detail === null && (
             <span className="flex items-center gap-1.5">
@@ -117,6 +135,26 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
             <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">
               {[startedByLabel(chosen.startedBy), environmentName(chosen.environmentId)].filter((part) => part !== null).join(" · ")}
             </span>
+            {chosen.status === "failed" && (
+              <>
+                <Button variant="ghost" size="xs" icon={<RotateCcw className="h-3.5 w-3.5" />} loading={rerunning} onClick={() => rerun(chosen)}>
+                  Rerun failed steps
+                </Button>
+                <Button variant="ghost" size="xs" icon={<GitCompare className="h-3.5 w-3.5" />} onClick={() => setComparing(true)}>
+                  Compare with last pass
+                </Button>
+                <AgentLaunchButton
+                  // A new run is a new task: the prompt field starts over.
+                  key={selectedRunId}
+                  scopeKind="workflow"
+                  scopeId={workflow.workflowId}
+                  compact
+                  verb="Hand to"
+                  defaultPrompt={handoffPrompt(workflow.name, selectedRunId, chosen.at, environmentName(chosen.environmentId), chosen.failureMessage)}
+                  onEmbeddedSession={openAgentSession}
+                />
+              </>
+            )}
             <Button variant="secondary" size="xs" icon={<Workflow className="h-3.5 w-3.5" />} onClick={() => onOpenRun(selectedRunId)}>
               Open on canvas
             </Button>
@@ -130,6 +168,17 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
             className="p-3"
           />
         </section>
+      )}
+
+      {comparing && selectedRunId !== null && (
+        <LastPassCompareDialog
+          workspaceId={workspaceId}
+          workflowId={workflow.workflowId}
+          workflowName={workflow.name}
+          marks={marks}
+          runId={selectedRunId}
+          onClose={() => setComparing(false)}
+        />
       )}
     </div>
   );
