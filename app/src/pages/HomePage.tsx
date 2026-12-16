@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router";
 import {
   ArrowUpDown,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "../components/atoms/Button";
 import { Spinner } from "../components/atoms/Spinner";
+import { Tooltip } from "../components/atoms/Tooltip";
 import { TruncatedText } from "../components/atoms/TruncatedText";
 import ButtonSelect from "../components/ButtonSelect";
 import { PanelTabs } from "../components/molecules/PanelTabs";
@@ -155,10 +156,17 @@ export function HomePage() {
     ...environments.map((environment) => ({ value: environment.environmentId, label: environment.name })),
   ];
 
-  // The title carries the one thing you do from here and the one filter; the
-  // other ways in sit under the table, so they never compete with the headline.
-  const titleActions = (showNewWorkflow: boolean) => (
+  // The title row carries the ways in and the one filter. The other ways in are
+  // quiet ghost buttons ahead of the picker, so New workflow stays the one primary
+  // action. With no workflows the empty-state card offers them instead.
+  const titleActions = (withWorkflowActions: boolean) => (
     <div className="flex items-center gap-2">
+      {withWorkflowActions && (
+        <>
+          <div className="flex items-center gap-1">{otherWaysIn("ghost", true)}</div>
+          <span aria-hidden="true" className="h-5 w-px bg-border" />
+        </>
+      )}
       {environments.length > 0 && (
         <ButtonSelect
           options={environmentOptions}
@@ -168,7 +176,7 @@ export function HomePage() {
           containerClass="w-44"
         />
       )}
-      {showNewWorkflow && newWorkflowButton("primary")}
+      {withWorkflowActions && newWorkflowButton("primary")}
     </div>
   );
 
@@ -178,21 +186,32 @@ export function HomePage() {
     </Button>
   );
 
-  const otherWaysIn = (variant: "ghost" | "secondary") => (
-    <>
-      <Button variant={variant} size="sm" icon={<BookOpen className="h-4 w-4" />} onClick={openTutorials}>
-        {tutorialsLabel}
-      </Button>
-      <Button variant={variant} size="sm" icon={<GitBranch className="h-4 w-4" />} onClick={showOpenFromGit}>
-        Open from git…
-      </Button>
-    </>
-  );
+  // Icon-only until the column is wide enough to carry the headline beside the labels.
+  const otherWaysIn = (variant: "ghost" | "secondary", iconOnlyWhenNarrow = false) => {
+    const label = (text: string) => (iconOnlyWhenNarrow ? <span className="hidden @4xl:inline">{text}</span> : text);
+    const quiet = (name: string, button: ReactElement) =>
+      iconOnlyWhenNarrow ? <Tooltip content={name}>{button}</Tooltip> : button;
+    return (
+      <>
+        {quiet(
+          tutorialsLabel,
+          <Button variant={variant} size="sm" aria-label={tutorialsLabel} icon={<BookOpen className="h-4 w-4" />} onClick={openTutorials}>
+            {label(tutorialsLabel)}
+          </Button>,
+        )}
+        {quiet(
+          "Open from git…",
+          <Button variant={variant} size="sm" aria-label="Open from git…" icon={<GitBranch className="h-4 w-4" />} onClick={showOpenFromGit}>
+            {label("Open from git…")}
+          </Button>,
+        )}
+      </>
+    );
+  };
 
-  /** Other ways in on the left, key hints on the right; wraps rather than overflows. */
-  const footer = (withOtherWaysIn: boolean, withSearch = false) => (
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-      <div className="flex flex-wrap items-center gap-1">{withOtherWaysIn && otherWaysIn("ghost")}</div>
+  /** Key hints, right-aligned; they wrap rather than overflow. */
+  const footer = (withSearch = false) => (
+    <div className="mt-4 flex justify-end">
       <ShortcutHints withSearch={withSearch} />
     </div>
   );
@@ -209,11 +228,11 @@ export function HomePage() {
   if (isLoading && overview === null) {
     return (
       <PageColumn head={head} fill>
-        <PageTitle title="Loading runs" actions={titleActions(true)} />
+        <div className="@container"><PageTitle title="Loading runs" actions={titleActions(true)} /></div>
         <div className="flex flex-1 items-center justify-center">
           <Spinner size="md" />
         </div>
-        <div className="pb-4">{footer(true)}</div>
+        <div className="pb-4">{footer()}</div>
       </PageColumn>
     );
   }
@@ -223,20 +242,22 @@ export function HomePage() {
     // The title says what happened; the one thing left to do is retry, so it sits under the reason.
     return (
       <PageColumn head={head}>
-        <PageTitle
-          icon={<CircleAlert aria-hidden="true" className="mt-1.5 h-5 w-5 text-text-secondary" />}
-          title="Runs could not be loaded"
-          subtitle={
-            <>
-              <p>{message}</p>
-              <Button variant="secondary" className="mt-3" icon={<RotateCcw className="h-4 w-4" />} onClick={() => void reload()}>
-                Try again
-              </Button>
-            </>
-          }
-          actions={titleActions(true)}
-        />
-        {footer(true)}
+        <div className="@container">
+          <PageTitle
+            icon={<CircleAlert aria-hidden="true" className="mt-1.5 h-5 w-5 text-text-secondary" />}
+            title="Runs could not be loaded"
+            subtitle={
+              <>
+                <p>{message}</p>
+                <Button variant="secondary" className="mt-3" icon={<RotateCcw className="h-4 w-4" />} onClick={() => void reload()}>
+                  Try again
+                </Button>
+              </>
+            }
+            actions={titleActions(true)}
+          />
+        </div>
+        {footer()}
       </PageColumn>
     );
   }
@@ -348,12 +369,14 @@ export function HomePage() {
 
   return (
     <PageColumn head={head}>
-      <PageTitle
-        icon={HEADLINE_ICON[headline.tone]}
-        title={headline.title}
-        subtitle={subtitle}
-        actions={titleActions(!noWorkflows)}
-      />
+      <div className="@container">
+        <PageTitle
+          icon={HEADLINE_ICON[headline.tone]}
+          title={headline.title}
+          subtitle={subtitle}
+          actions={titleActions(!noWorkflows)}
+        />
+      </div>
 
       {!noWorkflows && (
         // The view switch on the left; what narrows and orders the view, on the right.
@@ -474,7 +497,7 @@ export function HomePage() {
           </div>
         </div>
       )}
-      {footer(!noWorkflows, !noWorkflows)}
+      {footer(!noWorkflows)}
     </PageColumn>
   );
 }

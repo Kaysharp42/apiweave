@@ -618,7 +618,37 @@ test.describe("Home", () => {
     await opened.locator("header").screenshot({ path: ".omo/evidence/home-light-run-actions-800.png" });
   });
 
-  test("names the workspace and keeps the actions under the table at the narrowest window", async ({ page }) => {
+  for (const theme of ["light", "dark"] as const) {
+    test(`keeps the tutorial and open-from-git buttons in the title row, ${theme}`, async ({ page }) => {
+      await openHome(page, theme, OPERATIONS, LONG_OVERVIEW, LONG_DETAIL);
+      const main = page.getByRole("main");
+      for (const width of [1440, 800]) {
+        await page.setViewportSize({ width, height: 900 });
+        const heading = main.getByRole("heading", { level: 1 });
+        const tutorial = main.getByRole("button", { name: "Start tutorial" });
+        const git = main.getByRole("button", { name: /Open from git/ });
+        await expect(tutorial).toBeVisible();
+        await expect(git).toBeVisible();
+        const [titleBox, tutorialBox, gitBox, newBox] = await Promise.all([
+          heading.boundingBox(),
+          tutorial.boundingBox(),
+          git.boundingBox(),
+          main.getByRole("button", { name: "New workflow" }).boundingBox(),
+        ]);
+        // Same row as the headline's top, to the left of New workflow.
+        expect(Math.abs((tutorialBox?.y ?? 0) - (gitBox?.y ?? 1))).toBeLessThan(4);
+        expect((gitBox?.x ?? 0) + (gitBox?.width ?? 0)).toBeLessThan(newBox?.x ?? 0);
+        expect(tutorialBox?.y ?? 0).toBeLessThan((titleBox?.y ?? 0) + 60);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        await settleAnimations(page);
+        await captureEvidence(page, `home-${theme}-title-row-${width}.png`, {
+          clip: { x: 0, y: 0, width, height: 260 },
+        });
+      }
+    });
+  }
+
+  test("names the workspace and keeps the actions in the title row at the narrowest window", async ({ page }) => {
     await openHome(page, "light");
     await expect(page.getByText("Personal", { exact: true }).first()).toBeVisible();
     await page.setViewportSize({ width: 1024, height: 800 });
