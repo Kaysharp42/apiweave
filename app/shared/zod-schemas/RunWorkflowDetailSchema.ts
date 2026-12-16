@@ -23,5 +23,7 @@ export const RunWorkflowDetailSchema = z
     marks: z.array(RunOverviewMarkSchema),
     runs: z.array(RunWorkflowRunSchema),
     editMarkers: z.array(RunWorkflowEditMarkerSchema),
+    /** Node id → the node's label in the workflow as it is now; a node deleted since a run, or one without a label, is absent. */
+    nodeLabels: z.record(z.string(), z.string()),
   })
   .strict()

@@ -1,0 +1,136 @@
+import { useMemo, useState } from "react";
+import { RotateCcw, Workflow } from "lucide-react";
+import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
+import type { RunWorkflowStep } from "@shared/types/RunWorkflowStep";
+import { Button } from "../atoms/Button";
+import { Kbd } from "../atoms/Kbd";
+import { RunStatusGlyph } from "../atoms/RunStatusGlyph";
+import { Spinner } from "../atoms/Spinner";
+import { RunChart } from "../molecules/RunChart";
+import { RunMarkList } from "../molecules/RunMarkList";
+import { RunTimeline } from "./RunTimeline";
+import { RUN_STATUS_BADGE } from "../../constants/runStatus";
+import { useRunRecord } from "../../hooks/useRunRecord";
+import { useRunWorkflowDetail } from "../../hooks/useRunWorkflowDetail";
+import { describeRunMark, formatRunClock, startedByLabel } from "../../utils/runOverviewText";
+import type { RunWorkflowPanelProps } from "../../types/RunWorkflowPanelProps";
+
+/** The newest mark with a run behind it: what the panel shows until the user picks another. */
+function newestRun(marks: readonly RunOverviewMark[]): RunOverviewMark | null {
+  for (let index = marks.length - 1; index >= 0; index--) {
+    const mark = marks[index]!;
+    if (mark.runId !== null && mark.status !== "skipped") return mark;
+  }
+  return null;
+}
+
+/**
+ * A workflow opened on Home: its last runs as a chart with the edits between
+ * them, the runs newest first with each one's steps as a track, and the chosen
+ * run's waterfall and evidence underneath — all without leaving Home. The
+ * overview's marks show at once; step timings, edit markers and step names
+ * follow from the on-demand detail.
+ */
+export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, environmentName, onOpenRun }: RunWorkflowPanelProps) {
+  const { detail, isLoading, error, reload } = useRunWorkflowDetail(workspaceId, workflow.workflowId, environmentId, workflow.marks);
+  const marks = detail?.marks ?? workflow.marks;
+  const [chosenRunId, setChosenRunId] = useState<string | null>(null);
+  // A chosen run that scrolled out of the window falls back to the newest.
+  const chosen = marks.find((mark) => mark.runId !== null && mark.runId === chosenRunId) ?? newestRun(marks);
+  const selectedRunId = chosen?.runId ?? null;
+  const record = useRunRecord(selectedRunId === null ? null : workspaceId, selectedRunId);
+
+  const stepsByRun = useMemo(
+    () => new Map<string, readonly RunWorkflowStep[]>((detail?.runs ?? []).map((run) => [run.runId, run.steps])),
+    [detail],
+  );
+  // One scale for every row's track: the longest run's steps fill it.
+  const stepScaleMs = useMemo(
+    () => Math.max(0, ...(detail?.runs ?? []).map((run) => run.steps.reduce((sum, step) => sum + step.durationMs, 0))),
+    [detail],
+  );
+  const nodeLabels = detail?.nodeLabels;
+  const stepLabel = (nodeId: string) => nodeLabels?.[nodeId] ?? nodeId;
+  const describe = (mark: RunOverviewMark) => describeRunMark(mark, environmentName);
+  const choose = (mark: RunOverviewMark) => setChosenRunId(mark.runId);
+  const open = (mark: RunOverviewMark) => mark.runId !== null && onOpenRun(mark.runId);
+
+  if (marks.length === 0) {
+    return <p className="px-3 py-2 text-xs text-text-muted">This workflow has not run{environmentId === null ? "" : " in this environment"} yet.</p>;
+  }
+
+  return (
+    <div className="space-y-3 py-3 pl-3">
+      <RunChart
+        marks={marks}
+        slots={slots}
+        label={workflow.name}
+        usualMs={workflow.pace.usualMs}
+        editMarkers={detail?.editMarkers ?? []}
+        selectedRunId={selectedRunId}
+        describe={describe}
+        onSelect={choose}
+      />
+
+      {error !== null && (
+        <p className="flex items-center gap-2 text-xs text-text-secondary">
+          Step timings could not be loaded: {error}
+          <Button variant="ghost" size="xs" icon={<RotateCcw className="h-3.5 w-3.5" />} onClick={reload}>
+            Try again
+          </Button>
+        </p>
+      )}
+
+      <div className="-ml-3">
+        <RunMarkList
+          marks={marks}
+          environmentName={environmentName}
+          selectedRunId={selectedRunId}
+          onSelect={choose}
+          onOpen={open}
+          stepsOf={(runId) => stepsByRun.get(runId)}
+          stepScaleMs={stepScaleMs}
+          stepLabel={stepLabel}
+        />
+        <p className="flex flex-wrap items-center gap-x-3 px-3 text-2xs text-text-muted">
+          <span>
+            <Kbd>↑</Kbd> <Kbd>↓</Kbd> choose a run
+          </span>
+          <span>
+            <Kbd>O</Kbd> open it on the canvas
+          </span>
+          {isLoading && detail === null && (
+            <span className="flex items-center gap-1.5">
+              <Spinner size="xs" /> Loading step timings
+            </span>
+          )}
+        </p>
+      </div>
+
+      {chosen !== null && selectedRunId !== null && (
+        <section aria-label={`Run at ${formatRunClock(chosen.at)}`} className="rounded-(--aw-radius-md) border border-border">
+          <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-3 py-2">
+            <RunStatusGlyph status={chosen.status} />
+            <span className="text-body font-medium text-text-primary">
+              {RUN_STATUS_BADGE[chosen.status].label} at {formatRunClock(chosen.at)}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-xs text-text-secondary">
+              {[startedByLabel(chosen.startedBy), environmentName(chosen.environmentId)].filter((part) => part !== null).join(" · ")}
+            </span>
+            <Button variant="secondary" size="xs" icon={<Workflow className="h-3.5 w-3.5" />} onClick={() => onOpenRun(selectedRunId)}>
+              Open on canvas
+            </Button>
+          </header>
+          <RunTimeline
+            run={record.run}
+            loading={record.loading || (record.run === null && record.error === null)}
+            error={record.error}
+            onRetry={record.retry}
+            nodeLabels={nodeLabels ?? {}}
+            className="p-3"
+          />
+        </section>
+      )}
+    </div>
+  );
+}

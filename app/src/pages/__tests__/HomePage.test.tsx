@@ -12,7 +12,7 @@ import type { ScopedEnvironment } from "../../types";
 
 const { apiMock, started, progress, workspaceFixture } = vi.hoisted(() => ({
   apiMock: {
-    runs: { overview: vi.fn() },
+    runs: { overview: vi.fn(), workflowDetail: vi.fn(), get: vi.fn() },
     workflows: { get: vi.fn() },
   },
   started: [] as ((event: RunStartedEvent) => void)[],
@@ -36,6 +36,7 @@ vi.mock("../../utils/apiweaveClient", () => ({
     return () => progress.delete(runId);
   },
   onProjectRunChanged: () => () => undefined,
+  IpcError: class IpcError extends Error {},
 }));
 vi.mock("../../hooks/useAgentWriteRefresh", () => ({ default: () => {}, useAgentWriteRefresh: () => {} }));
 vi.mock("../../contexts/WorkspaceContext", () => ({ useWorkspace: () => workspaceFixture }));
@@ -147,6 +148,14 @@ beforeEach(() => {
   progress.clear();
   apiMock.runs.overview.mockReset();
   apiMock.runs.overview.mockResolvedValue(overview());
+  // An open row's detail and run record: these tests read the list, not the timings.
+  apiMock.runs.workflowDetail.mockReset();
+  apiMock.runs.workflowDetail.mockRejectedValue(new Error("not in this test"));
+  apiMock.runs.get.mockReset();
+  apiMock.runs.get.mockImplementation(async (_workspaceId: string, runId: string) => ({
+    runId, workspaceId: "ws-1", workflowId: "wf-order", status: "failed", trigger: "manual", variables: {}, results: [],
+    nodeStatuses: {}, rev: 1, createdAt: "2026-12-16T09:00:00.000Z", updatedAt: "2026-12-16T09:00:00.000Z", resolvedSecrets: [],
+  }));
   apiMock.workflows.get.mockImplementation(async (_workspaceId: string, workflowId: string) => ({ workflowId, workspaceId: "ws-1", name: "Create order" }));
   useEnvironmentStore.setState({ environments: [environment("env-dev", "dev"), environment("env-staging", "staging")], loadedWorkspaceId: "ws-1" });
   useCanvasStore.setState({ pendingRun: null });
@@ -181,7 +190,7 @@ describe("HomePage", () => {
     expect(screen.queryByText("Search catalog")).not.toBeInTheDocument();
   });
 
-  it("lists a workflow's runs newest first, and opens one on the canvas", async () => {
+  it("lists a workflow's runs newest first, shows the chosen one, and opens it on the canvas", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.click(await screen.findByRole("button", { name: "Create order" }));
@@ -191,10 +200,28 @@ describe("HomePage", () => {
     expect(rows[0]).toHaveTextContent("claude-code");
     expect(rows[0]).toHaveTextContent("POST /orders → 500, expected 201");
     expect(rows[1]).toHaveTextContent("Passed");
+    // The newest run is shown until another is chosen; choosing stays on Home.
+    expect(rows[0]).toHaveAttribute("aria-current", "true");
+    await user.click(rows[1]!);
+    expect(rows[1]).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByText("workflow canvas")).not.toBeInTheDocument();
+    // A failed step-timings read leaves the list usable and says so.
+    expect(await screen.findByText(/Step timings could not be loaded/)).toBeInTheDocument();
 
-    await user.click(rows[0]!);
+    // ↑ returns to the newest run, and O opens it on the canvas.
+    await user.keyboard("{ArrowUp}");
+    expect(rows[0]).toHaveAttribute("aria-current", "true");
+    await user.keyboard("o");
     await waitFor(() => expect(screen.getByText("workflow canvas")).toBeInTheDocument());
     expect(useCanvasStore.getState().pendingRun).toMatchObject({ workflowId: "wf-order", runId: "run-2" });
+  });
+
+  it("opens the chosen run from its own Open on canvas button", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Create order" }));
+    await user.click(within(await screen.findByRole("region", { name: /^Run at / })).getByRole("button", { name: "Open on canvas" }));
+    await waitFor(() => expect(useCanvasStore.getState().pendingRun).toMatchObject({ workflowId: "wf-order", runId: "run-2" }));
   });
 
   it("opens a run from its mark on the strip", async () => {

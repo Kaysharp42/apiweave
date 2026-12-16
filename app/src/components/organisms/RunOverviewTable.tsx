@@ -5,12 +5,12 @@ import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow";
 import { IconButton } from "../atoms/IconButton";
 import { RunStatusGlyph } from "../atoms/RunStatusGlyph";
-import { RunMarkList } from "../molecules/RunMarkList";
 import { RunStrip } from "../molecules/RunStrip";
-import { RUN_STATUS_BADGE } from "../../constants/runStatus";
+import { RunWorkflowPanel } from "./RunWorkflowPanel";
 import { RUN_STRIP_COMPACT_SLOTS } from "../../constants/runStrip";
 import { formatRunDuration } from "../../utils/formatRunTime";
 import {
+  describeRunMark,
   formatRunClock,
   groupStatus,
   latestRunMark,
@@ -18,7 +18,6 @@ import {
   paceChange,
   projectStatusText,
   slowMarkIndexes,
-  startedByLabel,
   workflowStatusText,
 } from "../../utils/runOverviewText";
 import type { RunOverviewTableProps } from "../../types/RunOverviewTableProps";
@@ -57,17 +56,7 @@ export function RunOverviewTable({ overview, filter, environmentName, onOpenRun,
   const slots = overview.runsPerWorkflow;
   const filterActive = filter !== "all";
 
-  const describe = (mark: RunOverviewMark, isProject = false): string => {
-    const parts = [
-      isProject ? `Project run ${RUN_STATUS_BADGE[mark.status].label.toLowerCase()}` : mark.status === "skipped" ? "Not reached" : RUN_STATUS_BADGE[mark.status].label,
-      formatRunClock(mark.at),
-      mark.status === "skipped" ? null : formatRunDuration(mark.durationMs),
-      startedByLabel(mark.startedBy),
-      environmentName(mark.environmentId),
-    ].filter((part): part is string => part !== null && part !== "—");
-    const reason = mark.status === "failed" && mark.failureMessage !== null ? ` — ${mark.failureMessage}` : "";
-    return `${parts.join(" · ")}${reason}`;
-  };
+  const describe = (mark: RunOverviewMark, isProject = false): string => describeRunMark(mark, environmentName, isProject);
 
   const toggleGroup = (group: RunOverviewGroup, open: boolean) =>
     setGroupChoice((choices) => new Map(choices).set(groupKey(group), !open));
@@ -135,15 +124,14 @@ export function RunOverviewTable({ overview, filter, environmentName, onOpenRun,
         {open && (
           // The rule hangs from the chevron, so each run's time starts under the workflow's name.
           <div className="ml-[4.6875rem] mr-4 border-l border-border pl-0.5">
-            {workflow.marks.length === 0 ? (
-              <p className="px-3 py-2 text-xs text-text-muted">This workflow has not run{overview.environmentId === null ? "" : " in this environment"} yet.</p>
-            ) : (
-              <RunMarkList
-                marks={workflow.marks}
-                environmentName={environmentName}
-                onOpen={(mark) => mark.runId !== null && onOpenRun(workflow.workflowId, mark.runId)}
-              />
-            )}
+            <RunWorkflowPanel
+              workspaceId={overview.workspaceId}
+              workflow={workflow}
+              environmentId={overview.environmentId}
+              slots={slots}
+              environmentName={environmentName}
+              onOpenRun={(runId) => onOpenRun(workflow.workflowId, runId)}
+            />
           </div>
         )}
       </div>

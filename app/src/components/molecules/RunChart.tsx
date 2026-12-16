@@ -1,0 +1,135 @@
+import { Diamond, X } from "lucide-react";
+import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
+import type { RunChartProps } from "../../types/RunChartProps";
+import { formatRunDuration } from "../../utils/formatRunTime";
+import { formatRunClock, markBarFraction } from "../../utils/runOverviewText";
+import { editMarkerText } from "../../utils/runWorkflowDetailText";
+
+/** The chart's scale: its longest run, or one and a half usual times, whichever is more. */
+function chartScaleMs(marks: readonly RunOverviewMark[], usualMs: number | null): number {
+  const longest = Math.max(0, ...marks.map((mark) => mark.durationMs ?? 0));
+  return Math.max(longest, (usualMs ?? 0) * 1.5, 1);
+}
+
+/** A run's column content: a bar as tall as the run took, a cross on a failure, a ring while live, a dash for a skip. */
+function RunColumn({ mark, fraction, selected }: { readonly mark: RunOverviewMark; readonly fraction: number; readonly selected: boolean }) {
+  const height = { height: `${Math.max(4, fraction * 100)}%` };
+  switch (mark.status) {
+    case "completed":
+      return <span className={`w-1.5 rounded-t-(--aw-radius-sm) ${selected ? "bg-text-primary" : "bg-text-muted"}`} style={height} />;
+    case "failed":
+      return (
+        <span className="flex h-full flex-col items-center justify-end gap-0.5">
+          <X aria-hidden="true" className="h-3 w-3 shrink-0 text-status-error" strokeWidth={3.5} />
+          <span className="w-1.5 rounded-t-(--aw-radius-sm) bg-status-error" style={height} />
+        </span>
+      );
+    case "running":
+    case "pending":
+      return <span className="h-2 w-2 rounded-full border-[1.5px] border-status-running" />;
+    case "interrupted":
+      return <span className="h-2 w-2 rounded-full border-[1.5px] border-status-warning" />;
+    case "cancelled":
+      return <span className="h-2 w-2 rounded-full border-[1.5px] border-text-muted" />;
+    case "skipped":
+      return <span className="h-0.5 w-2 rounded-full bg-text-muted" />;
+  }
+}
+
+/**
+ * An expanded workflow's last runs as a column chart: each run a bar as tall
+ * as it took against the chart's longest, the usual time as a dashed line, and
+ * a diamond between two runs where the workflow was edited — so a slowdown or a
+ * new failure can be read against the change that came before it.
+ *
+ * Runs are clickable to show them below; the chart is out of the tab order,
+ * because the run list beside it is the keyboard path to the same runs.
+ */
+export function RunChart({ marks, slots, label, usualMs, editMarkers, selectedRunId, describe, onSelect }: RunChartProps) {
+  const shown = marks.slice(-slots);
+  const offset = slots - shown.length;
+  const scale = chartScaleMs(shown, usualMs);
+  const column = (index: number) => ((offset + index) / slots) * 100;
+  const indexOf = new Map(shown.flatMap((mark, index) => (mark.runId === null ? [] : [[mark.runId, index] as const])));
+  const markers = editMarkers.flatMap((marker) => {
+    const after = indexOf.get(marker.afterRunId);
+    return after === undefined || after === 0 ? [] : [{ marker, at: column(after) }];
+  });
+  const first = shown[0];
+  const last = shown[shown.length - 1];
+
+  return (
+    <div role="group" aria-label={`${label}: time taken by the last ${shown.length} run${shown.length === 1 ? "" : "s"}`} className="pr-16">
+      {/* Edit markers ride above the plot, on the line between the two runs. */}
+      <div className="relative h-4">
+        {markers.map(({ marker, at }) => {
+          const text = editMarkerText(marker);
+          return (
+            <span
+              key={`${marker.beforeRunId}-${marker.afterRunId}`}
+              role="img"
+              aria-label={text}
+              title={text}
+              className="absolute top-0.5 flex h-3 w-3 -translate-x-1/2 items-center justify-center text-text-secondary"
+              style={{ left: `${at}%` }}
+            >
+              <Diamond aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor" strokeWidth={1.5} />
+            </span>
+          );
+        })}
+      </div>
+      <div className="relative h-16 border-b border-border">
+        {markers.map(({ marker, at }) => (
+          <span
+            key={`line-${marker.beforeRunId}-${marker.afterRunId}`}
+            aria-hidden="true"
+            className="absolute inset-y-0 border-l border-dashed border-border"
+            style={{ left: `${at}%` }}
+          />
+        ))}
+        {usualMs !== null && usualMs > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute inset-x-0 border-t border-dashed border-text-muted/50"
+            style={{ bottom: `${markBarFraction(usualMs, scale) * 100}%` }}
+          >
+            <span className="absolute -top-2 left-full ml-2 whitespace-nowrap text-2xs tabular-nums text-text-muted">
+              usual {formatRunDuration(Math.round(usualMs))}
+            </span>
+          </span>
+        )}
+        {shown.map((mark, index) => {
+          const selected = mark.runId !== null && mark.runId === selectedRunId;
+          const text = describe(mark);
+          const style = { left: `${column(index)}%`, width: `${100 / slots}%` };
+          const content = <RunColumn mark={mark} fraction={markBarFraction(mark.durationMs, scale)} selected={selected} />;
+          return mark.runId !== null && mark.status !== "skipped" ? (
+            <button
+              key={`${mark.runId}-${index}`}
+              type="button"
+              tabIndex={-1}
+              title={text}
+              aria-label={text}
+              aria-pressed={selected}
+              onClick={() => onSelect(mark)}
+              className={`absolute inset-y-0 flex cursor-pointer items-end justify-center rounded-t-(--aw-radius-sm) hover:bg-surface-hover ${selected ? "bg-surface-hover" : ""}`}
+              style={style}
+            >
+              {content}
+            </button>
+          ) : (
+            <span key={`${mark.projectRunId ?? "mark"}-${index}`} role="img" title={text} aria-label={text} className="absolute inset-y-0 flex items-end justify-center" style={style}>
+              {content}
+            </span>
+          );
+        })}
+      </div>
+      {first !== undefined && last !== undefined && (
+        <div aria-hidden="true" className="flex justify-between pt-1 text-2xs tabular-nums text-text-muted" style={{ paddingLeft: `${(offset / slots) * 100}%` }}>
+          <span>{formatRunClock(first.at)}</span>
+          {shown.length > 1 && <span>{formatRunClock(last.at)}</span>}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -439,3 +439,22 @@ describe("RunOverviewService.workflowDetail — edit markers", () => {
     ])
   })
 })
+
+describe("RunOverviewService.workflowDetail — step names", () => {
+  it("names each node by its current label and leaves unlabelled nodes out", async () => {
+    const { workspaceId } = seedWorkspace("labels")
+    const workflowId = workflows.create({
+      workspaceId,
+      name: "Create order",
+      collectionId: null,
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "login", type: "http-request", label: "Log in", position: { x: 100, y: 0 } },
+      ],
+    }).workflowId
+
+    const detail = await service.workflowDetail(workspaceId, workflowId)
+
+    expect(detail.nodeLabels).toEqual({ login: "Log in" })
+  })
+})

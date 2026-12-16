@@ -6,6 +6,7 @@ import type { RunStartedBy } from "@shared/types/RunStartedBy";
 import type { RunOverviewHeadline } from "../types/RunOverviewHeadline";
 import type { RunPaceChange } from "../types/RunPaceChange";
 import { formatRunDuration } from "./formatRunTime";
+import { RUN_STATUS_BADGE } from "../constants/runStatus";
 
 /** A workflow's newest mark that is a run of its own: a project run that skipped it is not one. */
 export function latestRunMark(workflow: RunOverviewWorkflow): RunOverviewMark | null {
@@ -184,6 +185,23 @@ export function formatRunClock(iso: string, now: Date = new Date()): string {
     return `${date.toLocaleDateString([], { weekday: "short" })} ${time}`;
   }
   return `${date.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+}
+
+/** A mark's tooltip and accessible name: what happened, when, how long, who and where, and why it failed. */
+export function describeRunMark(
+  mark: RunOverviewMark,
+  environmentName: (environmentId: string | null) => string | null,
+  isProject = false,
+): string {
+  const parts = [
+    isProject ? `Project run ${RUN_STATUS_BADGE[mark.status].label.toLowerCase()}` : mark.status === "skipped" ? "Not reached" : RUN_STATUS_BADGE[mark.status].label,
+    formatRunClock(mark.at),
+    mark.status === "skipped" ? null : formatRunDuration(mark.durationMs),
+    startedByLabel(mark.startedBy),
+    environmentName(mark.environmentId),
+  ].filter((part): part is string => part !== null && part !== "—");
+  const reason = mark.status === "failed" && mark.failureMessage !== null ? ` — ${mark.failureMessage}` : "";
+  return `${parts.join(" · ")}${reason}`;
 }
 
 /** Who started a run, in words; null on a run recorded before this was tracked. */

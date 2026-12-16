@@ -37,6 +37,7 @@ function detail(overrides: Partial<RunWorkflowDetail> = {}): RunWorkflowDetail {
     marks: [],
     runs: [],
     editMarkers: [],
+    nodeLabels: {},
     ...overrides,
   };
 }

@@ -211,6 +211,10 @@ export class RunOverviewService {
     }))
 
     const revisions = this.deps.workflows.revisions.list(workflowId)
+    const nodeLabels: Record<string, string> = {}
+    for (const node of this.deps.workflows.getByIdInWorkspace(workflowId, workspaceId)?.nodes ?? []) {
+      if (node.label) nodeLabels[node.nodeId] = node.label
+    }
     return {
       workspaceId,
       workflowId,
@@ -221,6 +225,7 @@ export class RunOverviewService {
       marks,
       runs,
       editMarkers: editMarkersOf(marks, revisions),
+      nodeLabels,
     }
   }
 

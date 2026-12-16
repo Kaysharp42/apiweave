@@ -194,11 +194,75 @@ const OVERVIEW = {
   ],
 };
 
+const ORDER_MARKS = OVERVIEW.groups[0]!.workflows[0]!.marks;
+
+/** Create order's three steps: a pass spends most of its time placing the order; a failure stops there. */
+const orderSteps = (status: string) => [
+  { nodeId: "n-login", status: "passed", durationMs: 320, order: 0, usualMs: 300 },
+  { nodeId: "n-order", status: status === "failed" ? "failed" : "passed", durationMs: status === "failed" ? 1480 : 640, order: 1, usualMs: 620 },
+  ...(status === "failed" ? [] : [{ nodeId: "n-verify", status: "passed", durationMs: 140, order: 2, usualMs: 140 }]),
+];
+
+/** The expanded row's detail: the overview's marks, their steps, and the edit made just before the failures began. */
+const ORDER_DETAIL = {
+  workspaceId: DESKTOP_WORKSPACE.workspaceId,
+  workflowId: "wf-order",
+  name: "Create order",
+  environmentId: "env-staging",
+  defaultEnvironmentId: "env-staging",
+  runsPerWorkflow: 30,
+  marks: ORDER_MARKS,
+  runs: ORDER_MARKS.map((seed) => ({ runId: seed.runId!, steps: orderSteps(seed.status) })),
+  editMarkers: [
+    {
+      beforeRunId: "order-24",
+      afterRunId: "order-failed-0",
+      beforeRev: 12,
+      afterRev: 13,
+      source: "agent:claude-code",
+      at: ago(2.3 * HOUR),
+      approximate: false,
+    },
+  ],
+  nodeLabels: { "n-login": "Log in", "n-order": "POST /orders", "n-verify": "Verify order" },
+};
+
+/** A failed run's full record, for the waterfall under the list. */
+const failedRun = (failed: (typeof ORDER_MARKS)[number]) => ({
+  runId: failed.runId,
+  workspaceId: DESKTOP_WORKSPACE.workspaceId,
+  workflowId: "wf-order",
+  status: "failed",
+  trigger: "manual",
+  variables: {},
+  results: [
+    { nodeId: "n-login", status: "passed", duration: 320, startedAt: failed.at, completedAt: new Date(Date.parse(failed.at) + 320).toISOString() },
+    {
+      nodeId: "n-order",
+      status: "failed",
+      duration: 1480,
+      startedAt: new Date(Date.parse(failed.at) + 320).toISOString(),
+      completedAt: new Date(Date.parse(failed.at) + 1800).toISOString(),
+      error: FAILURE,
+    },
+  ],
+  nodeStatuses: {},
+  rev: 1,
+  createdAt: failed.at,
+  updatedAt: failed.at,
+  startedAt: failed.at,
+  duration: 1860,
+  resolvedSecrets: [],
+});
+const FAILED_RUNS = Object.fromEntries(ORDER_MARKS.filter((seed) => seed.status === "failed").map((seed) => [seed.runId!, failedRun(seed)]));
+
 async function openHome(page: Page, theme: "dark" | "light" = "dark"): Promise<void> {
   await installDesktopIpc(page, {
     runOverview: OVERVIEW,
     environments: [environment("env-dev", "dev"), environment("env-staging", "staging")],
     storage: { "apiweave:v1:themePreference": theme },
+    runWorkflowDetails: { "wf-order": ORDER_DETAIL },
+    runs: FAILED_RUNS,
   });
   await page.setViewportSize({ width: 1440, height: 960 });
   await navigateDesktop(page, "/personal/personal/home");
@@ -264,13 +328,40 @@ test.describe("Home", () => {
     await captureEvidence(page, "home-light-slower.png", { clip: { x: 288, y: 130, width: 1150, height: 260 } });
   });
 
-  test("opens a workflow into its recent runs", async ({ page }) => {
+  test("opens a workflow into its chart, its runs with their steps, and the newest run", async ({ page }) => {
     await openHome(page, "light");
     await page.getByRole("button", { name: "Create order", exact: true }).click();
     const runs = page.getByRole("list", { name: "Recent runs" });
-    await expect(runs.getByRole("button").first()).toContainText("claude-code");
-    await expect(runs.getByRole("button").first()).toContainText(FAILURE);
+    const newest = runs.getByRole("button").first();
+    await expect(newest).toContainText("claude-code");
+    await expect(newest).toContainText(FAILURE);
+    await expect(newest).toHaveAttribute("aria-current", "true");
+    // The edit before the failures, who made it, and each run's steps by name.
+    await expect(page.getByRole("img", { name: /^Edited by claude-code at / })).toBeVisible();
+    await expect(newest.getByRole("img", { name: /^Steps: Log in · 320ms · usually 300ms; POST \/orders · failed after 1\.48s$/ })).toBeVisible();
+    // The chosen run's waterfall, under its own heading.
+    const opened = page.getByRole("region", { name: /^Run at / });
+    await expect(opened.getByRole("button", { name: "Open on canvas" })).toBeVisible();
+    await expect(opened.getByText("POST /orders").first()).toBeVisible();
     await captureEvidence(page, "home-light-expanded.png", { fullPage: true });
+
+    // ↓ moves to the next older run, and the chart follows.
+    await newest.focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(runs.getByRole("button").nth(1)).toHaveAttribute("aria-current", "true");
+    await expect(runs.getByRole("button").nth(1)).toBeFocused();
+
+    // At the narrowest window the open row still fits without scrolling sideways.
+    await page.setViewportSize({ width: 800, height: 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await captureEvidence(page, "home-light-expanded-800.png", { fullPage: true });
+  });
+
+  test("shows an expanded workflow in dark", async ({ page }) => {
+    await openHome(page, "dark");
+    await page.getByRole("button", { name: "Create order", exact: true }).click();
+    await expect(page.getByRole("region", { name: /^Run at / }).getByText("POST /orders").first()).toBeVisible();
+    await captureEvidence(page, "home-dark-expanded.png", { fullPage: true });
   });
 
   test("names the workspace and keeps the actions under the table at the narrowest window", async ({ page }) => {
