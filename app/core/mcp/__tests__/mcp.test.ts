@@ -181,6 +181,15 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
     }
   })
 
+  it("publishes the recent API operations report as a read-only tool beside the overview", () => {
+    expect(MCP_TOOLS.find((spec) => toolName(spec) === "runs_operations")).toMatchObject({
+      domain: "runs",
+      action: "operations",
+      intent: "read",
+    })
+    expect(MCP_TOOLS.find((spec) => toolName(spec) === "runs_overview")).toMatchObject({ intent: "read" })
+  })
+
   it("publishes project runs: start and cancel as writes, reads as reads, and the agent approval stated", () => {
     const byName = new Map(MCP_TOOLS.map((spec) => [toolName(spec), spec]))
     // Starting one sends real requests, like runs_create; it never deletes anything.

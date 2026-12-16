@@ -3,6 +3,7 @@ import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { RunOverview } from "@shared/types/RunOverview"
 import type { RunOverviewGroup } from "@shared/types/RunOverviewGroup"
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark"
+import type { RunOperations } from "@shared/types/RunOperations"
 import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow"
 import type { RunWorkflowDetail } from "@shared/types/RunWorkflowDetail"
 import type { RunWorkflowEditMarker } from "@shared/types/RunWorkflowEditMarker"
@@ -29,6 +30,7 @@ import {
   RUN_OVERVIEW_PACE_RECENT_RUNS,
   RUN_OVERVIEW_PACE_WINDOW_MS,
 } from "./run_pace"
+import { aggregateOperations } from "./run_operations"
 import type { ScopeResolver } from "./scope_resolver"
 
 export {
@@ -138,6 +140,28 @@ export class RunOverviewService {
     }
 
     return { workspaceId, environmentId, defaultEnvironmentId, runsPerWorkflow, groups: sortLatestFirst(groups, (group) => group.name ?? "") }
+  }
+
+  /**
+   * Recent API operations by call activity: operation identity, callers,
+   * latency per 3-hour slot over the last 7 days, the workflow pace rule per
+   * operation and call/failure counts. Same environment defaults and per-
+   * workflow run cap as {@link get}; node timings are read without bodies.
+   */
+  public async operations(workspaceId: string, request: RunOverviewRequest = {}): Promise<RunOperations> {
+    await this.deps.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const now = this.deps.now?.() ?? new Date()
+    const { environmentId, defaultEnvironmentId } = this.resolveEnvironment(workspaceId, request.environmentId, now)
+    const runsPerWorkflow = Math.min(RUN_OVERVIEW_MAX_RUNS, Math.max(1, request.runsPerWorkflow ?? RUN_OVERVIEW_MAX_RUNS))
+    const filter = environmentId ?? undefined
+    const workflows = this.deps.workflows.listByWorkspace(workspaceId, true).items
+    const timings = this.deps.runs.listOperationNodeTimings(workspaceId, runsPerWorkflow, filter)
+    return {
+      workspaceId,
+      environmentId,
+      defaultEnvironmentId,
+      operations: aggregateOperations({ workflows, timings, environmentId, now }),
+    }
   }
 
   /**

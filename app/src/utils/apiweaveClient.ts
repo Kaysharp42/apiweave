@@ -19,6 +19,7 @@ import type { NodeSearchPage } from "@shared/types/NodeSearchPage";
 import type { LoadRun } from "@shared/types/LoadRun";
 import type { IterationRow } from "@shared/iteration-data/iterationData";
 import type { ProjectRun } from "@shared/types/ProjectRun";
+import type { RunOperations } from "@shared/types/RunOperations";
 import type { RunOverview } from "@shared/types/RunOverview";
 import type { RunWorkflowDetail } from "@shared/types/RunWorkflowDetail";
 import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview";
@@ -740,6 +741,17 @@ export const apiweave = {
       readonly environmentId?: string | null;
       readonly runsPerWorkflow?: number;
     }) => invoke<RunWorkflowDetail>("runs", "workflowDetail", input),
+    /**
+     * Recent API operations by call activity: identity, callers, latency per
+     * 3-hour slot over 7 days, usual/slower pace and call/failure counts.
+     * `environmentId` omitted uses the workspace's busiest environment this
+     * week; null covers every environment.
+     */
+    operations: (input: {
+      readonly workspaceId: string;
+      readonly environmentId?: string | null;
+      readonly runsPerWorkflow?: number;
+    }) => invoke<RunOperations>("runs", "operations", input),
     delete: (workspaceId: string, runId: string) =>
       invoke<null>("runs", "delete", { workspaceId, runId }),
     clearHistory: (workspaceId: string, workflowId: string) =>

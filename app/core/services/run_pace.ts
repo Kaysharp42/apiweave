@@ -34,6 +34,59 @@ export interface RunPaceInput {
   readonly now: Date
 }
 
+/** One passing duration sample, timed by when its run started. */
+export interface DurationPaceSample {
+  readonly at: string
+  readonly durationMs: number
+}
+
+export interface DurationPace {
+  readonly usualMs: number | null
+  readonly recentMs: number | null
+  readonly slower: boolean
+  readonly slowerSince: string | null
+}
+
+/**
+ * The shared usual/recent/slower rule over one environment's passing
+ * durations. Samples may be unordered; older-than-window samples still count
+ * toward the recent median, as a workflow's pace does.
+ */
+export function computeDurationPace(samples: readonly DurationPaceSample[], now: Date): DurationPace {
+  const sorted = [...samples].sort((left, right) => left.at.localeCompare(right.at))
+  const nowMs = now.getTime()
+  const sinceMs = nowMs - RUN_OVERVIEW_PACE_WINDOW_MS
+  const windowPasses = sorted.filter((sample) => {
+    const at = Date.parse(sample.at)
+    return at >= sinceMs && at <= nowMs
+  })
+  const usualMs = windowPasses.length >= RUN_OVERVIEW_PACE_MIN_PASSES ? median(windowPasses.map((sample) => sample.durationMs)) : null
+
+  const recentPasses = sorted.slice(-RUN_OVERVIEW_PACE_RECENT_RUNS)
+  const recentMs = recentPasses.length === 0 ? null : median(recentPasses.map((sample) => sample.durationMs))
+  const slower = isSlowerPace(recentMs, usualMs)
+
+  let slowerSince: string | null = null
+  if (slower && usualMs !== null) {
+    for (let index = sorted.length - 1; index >= 0; index -= 1) {
+      const sample = sorted[index]
+      if (sample === undefined || !atLeastSlowerRatio(sample.durationMs, usualMs)) break
+      slowerSince = sample.at
+    }
+  }
+  return { usualMs, recentMs, slower, slowerSince }
+}
+
+/** The one slower verdict: at least 1.3× usual and at least 50 ms slower. */
+function isSlowerPace(recentMs: number | null, usualMs: number | null): boolean {
+  return (
+    usualMs !== null &&
+    recentMs !== null &&
+    atLeastSlowerRatio(recentMs, usualMs) &&
+    recentMs - usualMs >= RUN_OVERVIEW_PACE_SLOWER_MIN_DELTA_MS
+  )
+}
+
 /**
  * A workflow's pace from its passing runs and its recent marks: the usual
  * duration, the recent one, whether it is slower, and since when it has been
@@ -42,35 +95,8 @@ export interface RunPaceInput {
 export function computeRunPace(input: RunPaceInput): RunOverviewPace {
   const { marks, environmentId, now } = input
   const targetEnvironmentId = environmentId ?? latestRunEnvironment(marks)
-  const passes = input.passing
-    .filter((run) => run.environmentId === targetEnvironmentId)
-    .sort((left, right) => left.at.localeCompare(right.at))
-
-  const nowMs = now.getTime()
-  const sinceMs = nowMs - RUN_OVERVIEW_PACE_WINDOW_MS
-  const windowPasses = passes.filter((run) => {
-    const at = Date.parse(run.at)
-    return at >= sinceMs && at <= nowMs
-  })
-  const usualMs = windowPasses.length >= RUN_OVERVIEW_PACE_MIN_PASSES ? median(windowPasses.map((run) => run.durationMs)) : null
-
-  const recentPasses = passes.slice(-RUN_OVERVIEW_PACE_RECENT_RUNS)
-  const recentMs = recentPasses.length === 0 ? null : median(recentPasses.map((run) => run.durationMs))
-
-  const slower =
-    usualMs !== null &&
-    recentMs !== null &&
-    atLeastSlowerRatio(recentMs, usualMs) &&
-    recentMs - usualMs >= RUN_OVERVIEW_PACE_SLOWER_MIN_DELTA_MS
-
-  let slowerSince: string | null = null
-  if (slower && usualMs !== null) {
-    for (let index = passes.length - 1; index >= 0; index -= 1) {
-      const run = passes[index]
-      if (run === undefined || !atLeastSlowerRatio(run.durationMs, usualMs)) break
-      slowerSince = run.at
-    }
-  }
+  const passes = input.passing.filter((run) => run.environmentId === targetEnvironmentId)
+  const { usualMs, recentMs, slower, slowerSince } = computeDurationPace(passes, now)
 
   const recentMarks = marks.slice(-RUN_OVERVIEW_MAX_RUNS)
   const failingSince = failingSinceOf(marks)

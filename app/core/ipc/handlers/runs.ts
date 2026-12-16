@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { RunSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, RunOverviewSchema, RunWorkflowDetailSchema, unknownKeyError } from "@shared/zod-schemas"
+import { RunSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, RunOverviewSchema, RunWorkflowDetailSchema, RunOperationsSchema, unknownKeyError } from "@shared/zod-schemas"
 import { RUN_OVERVIEW_MAX_RUNS } from "../../services/run_overview_service"
 import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
@@ -387,6 +387,38 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
     handle: ({ workspaceId, workflowId, environmentId, runsPerWorkflow }) => {
       if (deps.runOverview === undefined) throw new ValidationError("The run workflow detail is unavailable")
       return deps.runOverview.workflowDetail(workspaceId, workflowId, {
+        ...(environmentId !== undefined ? { environmentId } : {}),
+        ...(runsPerWorkflow !== undefined ? { runsPerWorkflow } : {}),
+      })
+    },
+  })
+
+  // Recent API operations by call activity: identity, callers, latency per
+  // 3-hour slot over 7 days, usual/slower pace and call/failure counts. Same
+  // environment semantics and run cap as the overview; metadata only.
+  router.register("runs", "operations", {
+    input: z
+      .object({
+        workspaceId: ws,
+        environmentId: z
+          .string()
+          .min(1)
+          .nullable()
+          .optional()
+          .describe("Only runs against this environment. null covers every environment; omitted uses defaultEnvironmentId, the environment with the most runs in the last 7 days."),
+        runsPerWorkflow: z
+          .number()
+          .int()
+          .min(1)
+          .max(RUN_OVERVIEW_MAX_RUNS)
+          .optional()
+          .describe(`Newest runs per workflow to read node timings from (default and max ${RUN_OVERVIEW_MAX_RUNS}).`),
+      })
+      .strict(),
+    output: RunOperationsSchema,
+    handle: ({ workspaceId, environmentId, runsPerWorkflow }) => {
+      if (deps.runOverview === undefined) throw new ValidationError("The run operations report is unavailable")
+      return deps.runOverview.operations(workspaceId, {
         ...(environmentId !== undefined ? { environmentId } : {}),
         ...(runsPerWorkflow !== undefined ? { runsPerWorkflow } : {}),
       })

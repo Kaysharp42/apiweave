@@ -136,6 +136,18 @@ export interface PassingNodeDurationRow {
   readonly durationMs: number
 }
 
+/** One node result from a recent run, with the run's workflow, environment and start time for operation grouping. */
+export interface OperationNodeTimingRow {
+  readonly runId: string
+  readonly workflowId: string
+  readonly nodeId: string
+  readonly status: RunnerNodeStatus
+  readonly durationMs: number
+  readonly environmentId: string | null
+  /** When the run (or a group's representative iteration) started; falls back to its creation time. */
+  readonly at: string
+}
+
 export interface RunHistoryFilters {
   readonly workflowId?: string
   readonly status?: Run["status"]
@@ -478,6 +490,49 @@ export class RunRepository {
     )
     return rows.flatMap((row) => {
       const timing = rowToNodeTiming(row)
+      return timing === null ? [] : [timing]
+    })
+  }
+
+  /**
+   * Per-node timings of every workflow's newest `perWorkflow` run groups in a
+   * workspace, oldest first, for grouping calls by API operation. A
+   * data-driven or load run's iterations count as one group and its failed
+   * iteration is the representative, the way the run overview picks marks.
+   * `environmentId` keeps only runs against that environment. Extracts only
+   * node id, status, duration and run timing from `result_json` in SQL: no
+   * request or response bodies, variables or errors leave SQLite.
+   */
+  public listOperationNodeTimings(
+    workspaceId: string,
+    perWorkflow: number,
+    environmentId?: string,
+  ): readonly OperationNodeTimingRow[] {
+    const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
+    const params = environmentId === undefined ? [workspaceId, perWorkflow] : [workspaceId, environmentId, perWorkflow]
+    const rows = this.store.query<OperationNodeTimingQueryRow>(
+      "WITH r AS (" +
+        "SELECT id, workflow_id, status, createdAt, coalesce(startedAt, createdAt) AS at, " +
+        "response_metadata_json ->> '$.selectedEnvironmentId' AS environment_id, " +
+        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause}` +
+        "), g AS (" +
+        "SELECT workflow_id, run_group, " +
+        "row_number() OVER (PARTITION BY workflow_id ORDER BY max(createdAt) DESC, max(id) DESC) AS position " +
+        "FROM r GROUP BY workflow_id, run_group" +
+        "), picked AS (" +
+        "SELECT r.id, r.workflow_id, r.at, r.environment_id, " +
+        "row_number() OVER (PARTITION BY r.workflow_id, r.run_group ORDER BY (r.status = 'failed') DESC, r.createdAt DESC, r.id DESC) AS pick " +
+        "FROM r JOIN g ON g.workflow_id = r.workflow_id AND g.run_group = r.run_group WHERE g.position <= ?" +
+        ") SELECT p.id AS run_id, p.workflow_id, p.at, p.environment_id, " +
+        "json_extract(n.result_json, '$.nodeId') AS node_id, " +
+        "json_extract(n.result_json, '$.status') AS status, " +
+        "json_extract(n.result_json, '$.duration') AS duration_ms " +
+        "FROM picked p JOIN run_node_results n ON n.run_id = p.id " +
+        "WHERE p.pick = 1 ORDER BY p.at ASC, p.id ASC, n.rowid ASC",
+      params,
+    )
+    return rows.flatMap((row) => {
+      const timing = rowToOperationNodeTiming(row)
       return timing === null ? [] : [timing]
     })
   }
@@ -987,6 +1042,16 @@ interface PassingNodeQueryRow extends SqliteRow {
   readonly duration_ms: SqliteValue
 }
 
+interface OperationNodeTimingQueryRow extends SqliteRow {
+  readonly run_id: string
+  readonly workflow_id: string
+  readonly at: string
+  readonly environment_id: SqliteValue
+  readonly node_id: SqliteValue
+  readonly status: SqliteValue
+  readonly duration_ms: SqliteValue
+}
+
 function rowToNodeTiming(row: NodeTimingQueryRow): RunNodeTimingRow | null {
   const status = RunnerNodeStatusSchema.safeParse(row.status)
   if (
@@ -1019,6 +1084,29 @@ function rowToPassingNodeDuration(row: PassingNodeQueryRow): PassingNodeDuration
     return null
   }
   return { nodeId: row.node_id, durationMs: row.duration_ms }
+}
+
+function rowToOperationNodeTiming(row: OperationNodeTimingQueryRow): OperationNodeTimingRow | null {
+  const status = RunnerNodeStatusSchema.safeParse(row.status)
+  if (
+    typeof row.node_id !== "string" ||
+    row.node_id.length === 0 ||
+    !status.success ||
+    typeof row.duration_ms !== "number" ||
+    !Number.isFinite(row.duration_ms) ||
+    row.duration_ms < 0
+  ) {
+    return null
+  }
+  return {
+    runId: row.run_id,
+    workflowId: row.workflow_id,
+    nodeId: row.node_id,
+    status: status.data,
+    durationMs: row.duration_ms,
+    environmentId: typeof row.environment_id === "string" ? row.environment_id : null,
+    at: row.at,
+  }
 }
 
 function rowToPassingRun(row: PassingRunQueryRow): PassingRunRow | null {
