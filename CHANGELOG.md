@@ -20,6 +20,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Open a workflow on Home to see where its time went.** A chart of its last 30 runs marks each edit with ◆ and who made it, each recent run shows a bar per step, and the chosen run shows its full failure and its steps as a waterfall with each step's usual time. Arrow keys move between runs, <kbd>Enter</kbd> or <kbd>O</kbd> opens one on the canvas.
 - **Act on a failed run from Home.** **Rerun failed steps** (<kbd>R</kbd>) reruns it in the environment it ran in. **Compare with last pass** lists each node changed since the version the last passing run used, and who edited it. **Hand to** *agent* gives the run to your default agent to investigate.
 - **Home's By API call tab.** The same runs grouped by the request they make (method and path), across workflows: response time over the last 7 days, usual and recent time with the same slower rule, the workflows that call it, and calls and failures. Agents read it as `runs_operations`.
+- **Home is coloured by result.** Passed runs are green bars, failures red and slowdowns amber, on the strips, the chart and each run's step bars; the Status column reads green, red or amber; and a wide window shows each workflow's pass rate over its recent runs (green from 95%, amber from 80%, red below).
 - **Every run status has its own shape** on Home's strips and chart, so none is told apart by colour alone, and text cut short on Home shows in full when you point at it.
 
 ### Changed
