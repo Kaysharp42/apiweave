@@ -27,6 +27,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 - **The Workflows row's icon is now a workflow glyph.** The house icon moved to Home.
 
+### Fixed
+
+- **A node's response stays readable in a small window.** The Response panel scrolls when the window is too short to show it, and the response tree no longer squeezes a value into one character per line: each value keeps a readable width, text wraps between words, and the tree uses the panel's full width, scrolling sideways when nesting runs out of room.
+
 ## [1.5.1] — 2026-12-14
 
 ### Fixed
