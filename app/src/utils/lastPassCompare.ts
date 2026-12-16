@@ -17,7 +17,7 @@ export function lastPassedVersion(
   const at = marks.findIndex((mark) => mark.runId === runId);
   const before = at === -1 ? marks : marks.slice(0, at);
   const pass = [...before].reverse().find((mark) => mark.status === "completed");
-  if (pass === undefined) return { kind: "none" };
+  if (pass === undefined) return { kind: "none", searched: before.length };
   const rev = pass.workflowRev;
   if (rev === null) return { kind: "unknown", pass };
   if (rev === currentRev) return { kind: "current", pass };
@@ -30,7 +30,18 @@ export function lastPassedVersion(
   return later === undefined ? { kind: "lost", pass } : { kind: "kept", pass, revision: later, exact: false };
 }
 
-const same = (left: unknown, right: unknown): boolean => JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+/** A value with every object's keys in sorted order, so equal content serializes the same whatever order it was written in. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, entry]) => [key, canonical(entry)]),
+  );
+}
+
+const same = (left: unknown, right: unknown): boolean => JSON.stringify(canonical(left ?? null)) === JSON.stringify(canonical(right ?? null));
 
 /** The settings of a node that differ: label, type, then each config key. Position is not one: moving a node changes no run. */
 function changedFields(before: WorkflowNode, after: WorkflowNode): string[] {

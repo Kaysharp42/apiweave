@@ -11,15 +11,7 @@ import { apiweave } from "../../utils/apiweaveClient";
 import { edgesChanged, lastPassedVersion, nodeChanges } from "../../utils/lastPassCompare";
 import { formatRunClock } from "../../utils/runOverviewText";
 import { editSourceLabel } from "../../utils/runWorkflowDetailText";
-import type { LastPassCompareDialogProps, LastPassedVersion, NodeChange } from "../../types";
-
-interface Comparison {
-  readonly version: LastPassedVersion;
-  /** Who wrote the workflow since the pass, as far as the kept versions say. */
-  readonly editors: readonly string[];
-  readonly changes: readonly NodeChange[] | null;
-  readonly connectionsChanged: boolean;
-}
+import type { LastPassCompareDialogProps, LastPassComparison, NodeChange } from "../../types";
 
 const KIND_BADGE: Record<NodeChange["kind"], { readonly label: string; readonly variant: "success" | "error" | "warning" }> = {
   added: { label: "Added", variant: "success" },
@@ -38,12 +30,14 @@ function editorsSince(revisions: readonly WorkflowRevisionSummary[], rev: number
 }
 
 /** What the dialog says above the list: which version it compares, and how sure that is. */
-function versionSentence(comparison: Comparison): string {
+function versionSentence(comparison: LastPassComparison): string {
   const { version, editors } = comparison;
   const by = editors.length === 0 ? "" : ` Edited since by ${editors.join(", ")}.`;
   switch (version.kind) {
     case "none":
-      return "No run passed before this one, so there is no passing version to compare with.";
+      return version.searched === 0
+        ? "There is no earlier run to compare with."
+        : `None of the ${version.searched === 1 ? "run" : `${version.searched} runs`} before this one passed, so there is no passing version to compare with.`;
     case "unknown":
       return `It last passed at ${formatRunClock(version.pass.at)}, before runs recorded which version they used.`;
     case "current":
@@ -60,19 +54,19 @@ function versionSentence(comparison: Comparison): string {
 /**
  * What changed in a workflow since its last pass before a failed run: each
  * node added, removed or changed (and which of its settings), and whether its
- * connections changed. Versions are kept only every few minutes, so the
+ * connections changed. A version a run used is always kept; others only every few minutes, and old ones are pruned, so the
  * dialog says when it compares the closest kept version rather than the exact
  * one, and when the workflow was not edited at all.
  */
 export function LastPassCompareDialog({ workspaceId, workflowId, workflowName, marks, runId, onClose }: LastPassCompareDialogProps) {
-  const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [comparison, setComparison] = useState<LastPassComparison | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Read once: the comparison is for the run the dialog was opened on, not for every live refresh of the strip.
   const marksAtOpen = useRef(marks);
 
   useEffect(() => {
     let cancelled = false;
-    const load = async (): Promise<Comparison> => {
+    const load = async (): Promise<LastPassComparison> => {
       const [revisions, workflow] = await Promise.all([
         apiweave.workflows.listRevisions(workspaceId, workflowId),
         apiweave.workflows.get(workspaceId, workflowId),

@@ -297,6 +297,8 @@ export function AgentLaunchButton({
   const triggerSize = compact ? "sm" : "md";
 
   if (path.localPath === null) {
+    // A hand-off keeps its verb: "Set folder" beside a failed run reads as unrelated to it.
+    const folderLabel = verb === undefined ? "Set folder" : `${verb} an agent…`;
     return (
       <span className={`relative inline-flex ${className ?? ""}`}>
         <Button
@@ -306,10 +308,10 @@ export function AgentLaunchButton({
           disabled={busy}
           className="whitespace-nowrap"
           title="Choose the local folder for this project, so agents launch in the right place"
-          aria-label="Set folder"
+          aria-label={folderLabel}
           icon={<FolderOpen className="h-4 w-4" />}
         >
-          {showLabel && <span>Set folder</span>}
+          {showLabel && <span>{folderLabel}</span>}
         </Button>
         {errorPopover}
       </span>

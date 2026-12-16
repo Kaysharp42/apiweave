@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RunOverview } from "@shared/types/RunOverview";
 import { apiweave } from "../utils/apiweaveClient";
 import type { RunOverviewState } from "../types/RunOverviewState";
@@ -46,7 +46,22 @@ export function useRunOverview(
     void reload();
   }, [reload]);
 
-  useRunRefresh(workspaceId, reload, ["workflows", "projects", "environments"]);
+  // Runs in progress when the overview loaded started before anyone here was listening.
+  const liveRunIds = useMemo(
+    () =>
+      overview === null
+        ? []
+        : overview.groups.flatMap((group) =>
+            group.workflows.flatMap((workflow) =>
+              workflow.marks.flatMap((mark) =>
+                mark.runId !== null && (mark.status === "running" || mark.status === "pending") ? [mark.runId] : [],
+              ),
+            ),
+          ),
+    [overview],
+  );
+
+  useRunRefresh(workspaceId, reload, ["workflows", "projects", "environments"], true, liveRunIds);
 
   return { overview, isLoading, error, reload };
 }

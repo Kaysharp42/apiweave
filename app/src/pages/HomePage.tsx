@@ -18,6 +18,7 @@ import { TruncatedText } from "../components/atoms/TruncatedText";
 import ButtonSelect from "../components/ButtonSelect";
 import { PanelTabs } from "../components/molecules/PanelTabs";
 import { Card } from "../components/molecules/Card";
+import { Notice } from "../components/molecules/Notice";
 import { EmptyState } from "../components/molecules/EmptyState";
 import { SearchInput } from "../components/molecules/SearchInput";
 import { Segmented } from "../components/molecules/Segmented";
@@ -87,10 +88,16 @@ const HEADLINE_ICON: Record<RunOverviewHeadline["tone"], React.ReactNode> = {
  * one environment, starting on the one with the most runs this week.
  */
 export function HomePage() {
+  const { currentWorkspace } = useWorkspace();
+  const workspaceId = currentWorkspace?.workspaceId ?? "";
+  // Keyed, so the environment choice and the searches never carry over to another workspace.
+  return <HomeContent key={workspaceId} workspaceId={workspaceId} />;
+}
+
+function HomeContent({ workspaceId }: { workspaceId: string }) {
   const navigate = useNavigate();
   const { currentWorkspace } = useWorkspace();
   const { workspaceSlug } = useScopeContext();
-  const workspaceId = currentWorkspace?.workspaceId ?? "";
   const environments = useEnvironmentStore((state) => state.environments);
   // undefined: the default environment the overview picks; null: all of them.
   const [environmentChoice, setEnvironmentChoice] = useState<string | null | undefined>(undefined);
@@ -112,7 +119,9 @@ export function HomePage() {
     if (tab === "workflows") setWorkflowQuery(value);
     else setOperationsQuery(value);
   };
-  useKeyboardShortcuts({ onFocusSearch: () => searchRef.current?.focus() });
+  // The search box exists only once there are workflows; until then `/` is not Home's to consume.
+  const hasSearch = overview?.groups.some((group) => group.workflows.length > 0) ?? false;
+  useKeyboardShortcuts(hasSearch ? { onFocusSearch: () => searchRef.current?.focus() } : {});
   const operationsState = useRunOperations(workspaceId, environmentChoice, tab === "operations");
   const openWorkflowRun = useOpenWorkflowRun(workspaceId);
   const showNewWorkflowPrompt = useWorkspaceDialogsStore(
@@ -377,6 +386,22 @@ export function HomePage() {
           actions={titleActions(!noWorkflows)}
         />
       </div>
+
+      {error !== null && (
+        <div className="mb-3">
+          <Notice
+            tone="error"
+            title="Runs may be out of date"
+            action={
+              <Button variant="secondary" size="sm" icon={<RotateCcw className="h-4 w-4" />} onClick={() => void reload()}>
+                Try again
+              </Button>
+            }
+          >
+            {error}
+          </Notice>
+        </div>
+      )}
 
       {!noWorkflows && (
         // The view switch on the left; what narrows and orders the view, on the right.

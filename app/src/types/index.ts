@@ -101,6 +101,7 @@ export type { RunMarkListProps } from "./RunMarkListProps";
 export type { RunChartProps } from "./RunChartProps";
 export type { LastPassCompareDialogProps } from "./LastPassCompareDialogProps";
 export type { LastPassedVersion } from "./LastPassedVersion";
+export type { LastPassComparison } from "./LastPassComparison";
 export type { NodeChange } from "./NodeChange";
 export type { RunStepBarsProps } from "./RunStepBarsProps";
 export type { RunWorkflowPanelProps } from "./RunWorkflowPanelProps";

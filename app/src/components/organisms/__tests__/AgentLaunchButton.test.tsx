@@ -250,6 +250,17 @@ describe("AgentLaunchButton", () => {
     expect(screen.queryByRole("button", { name: "Agent options" })).toBeNull();
   });
 
+  it("keeps the hand-off verb on the folder prompt before a folder is set", async () => {
+    agentsMock.resolveLocalPath.mockResolvedValue(NO_FOLDER);
+    agentsMock.chooseLocalPath.mockResolvedValue(null);
+    render(<AgentLaunchButton scopeKind="workflow" scopeId="wf-1" compact verb="Hand to" />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Hand to an agent…" }));
+
+    expect(agentsMock.chooseLocalPath).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Set folder" })).toBeNull();
+  });
+
   /**
    * A directory picker stays open for as long as the user takes to answer it,
    * which is easily longer than the toolbar lives. The guard is observable: an

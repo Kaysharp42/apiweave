@@ -479,6 +479,77 @@ describe("HomePage", () => {
     expect(await screen.findByRole("heading", { name: "1 workflow is failing on staging" })).toBeInTheDocument();
   });
 
+  it("keeps the runs on screen when a refresh fails, says so, and recovers on retry", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+
+    apiMock.runs.overview.mockRejectedValueOnce(new Error("database is locked"));
+    act(() => started.forEach((listener) => listener({ runId: "run-9", workspaceId: "ws-1", workflowId: "wf-order", iteration: null })));
+    const notice = await screen.findByRole("alert", {}, { timeout: 2000 });
+    expect(notice).toHaveTextContent("database is locked");
+    expect(screen.getByRole("heading", { name: "1 workflow is failing on staging" })).toBeInTheDocument();
+
+    await user.click(within(notice).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
+
+  it("follows a run that was already running when Home opened, until it finishes", async () => {
+    const running = overview();
+    apiMock.runs.overview.mockResolvedValue({
+      ...running,
+      groups: running.groups.map((group) => ({
+        ...group,
+        workflows: group.workflows.map((workflow) => ({ ...workflow, marks: [mark("running", "run-live", "2026-12-16T08:59:00.000Z")] })),
+      })),
+    });
+    renderPage();
+    await screen.findByRole("heading", { name: /running/ });
+    expect(progress.has("run-live")).toBe(true);
+
+    apiMock.runs.overview.mockResolvedValue(overview());
+    const callsBefore = apiMock.runs.overview.mock.calls.length;
+    act(() => progress.get("run-live")?.({ kind: "run.finished", runId: "run-live", status: "completed", seq: 3, ts: "2026-12-16T09:00:01.000Z" }));
+    await waitFor(() => expect(apiMock.runs.overview.mock.calls.length).toBe(callsBefore + 1), { timeout: 2000 });
+  });
+
+  it("does not carry the environment choice over to another workspace", async () => {
+    const user = userEvent.setup();
+    const view = renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+    apiMock.runs.overview.mockResolvedValue(overview(null));
+    await user.click(screen.getByRole("button", { name: "Environment: staging" }));
+    await user.click(await screen.findByRole("option", { name: "All environments" }));
+    await waitFor(() => expect(apiMock.runs.overview).toHaveBeenLastCalledWith({ workspaceId: "ws-1", environmentId: null }));
+
+    const original = workspaceFixture.currentWorkspace;
+    workspaceFixture.currentWorkspace = { workspaceId: "ws-2", slug: "other", name: "Other" };
+    try {
+      view.rerender(
+        <MemoryRouter initialEntries={["/personal/shop/home"]}>
+          <Routes>
+            <Route path="/:orgSlug/:workspaceSlug/home" element={<HomePage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(apiMock.runs.overview).toHaveBeenLastCalledWith({ workspaceId: "ws-2" }));
+    } finally {
+      workspaceFixture.currentWorkspace = original;
+    }
+  });
+
+  it("leaves / alone when there is no search box to focus", async () => {
+    apiMock.runs.overview.mockResolvedValue({
+      ...overview(),
+      groups: [{ projectId: null, name: null, lastRunAt: null, marks: [], latestProjectRun: null, workflows: [] }],
+    });
+    renderPage();
+    await screen.findByRole("heading", { name: "Nothing has run on staging yet" });
+    const event = new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+  });
+
   it("goes to a project's page", async () => {
     const user = userEvent.setup();
     renderPage();

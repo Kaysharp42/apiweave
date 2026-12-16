@@ -197,6 +197,10 @@ describe("row text", () => {
     // Without a project run, the row speaks for its workflows.
     expect(projectStatusText(group([workflow("A", [])]))).toEqual({ text: "Never run", tone: "neutral" });
     expect(projectStatusText(group([workflow("A", [mark("completed")])], { projectId: null }))).toEqual({ text: "Passing", tone: "success" });
+    expect(projectStatusText(group([withPace(workflow("A", [mark("completed")]), { flaky: true })], { projectId: null }))).toEqual({
+      text: "Passing · 1 flaky",
+      tone: "success",
+    });
     expect(projectStatusText(group([withPace(workflow("A", [mark("completed")]), { slower: true })], { projectId: null }))).toEqual({
       text: "1 workflow slower",
       tone: "warning",

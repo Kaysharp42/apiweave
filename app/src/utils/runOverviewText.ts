@@ -268,7 +268,10 @@ function workflowsSummary(group: RunOverviewGroup): { readonly text: string; rea
   // A group opens on its own for a slowdown; its row says why.
   const slower = group.workflows.filter(isSlower).length;
   if (slower > 0) return { text: `${count(slower, "workflow", "workflows")} slower`, tone: "warning" };
-  return group.workflows.some((workflow) => latestRunMark(workflow) !== null) ? { text: "Passing", tone: "success" } : { text: "Never run", tone: "neutral" };
+  if (!group.workflows.some((workflow) => latestRunMark(workflow) !== null)) return { text: "Never run", tone: "neutral" };
+  // A flaky workflow does not open its group, so the closed row is where it is mentioned.
+  const flaky = group.workflows.filter((workflow) => workflow.pace.flaky).length;
+  return { text: flaky > 0 ? `Passing · ${count(flaky, "flaky", "flaky")}` : "Passing", tone: "success" };
 }
 
 /** What a project's row says about its last project run, or about its workflows when it has none. */

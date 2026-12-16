@@ -3,12 +3,12 @@ import type { WorkflowRevisionSummary } from "@shared/types/WorkflowRevisionSumm
 
 /**
  * The version of a workflow its last pass before a run executed, as far as the
- * kept versions can say. Versions are kept at most every few minutes per
- * writer, so the exact one is not always there.
+ * kept versions can say. A version a run used is always kept; others only
+ * every few minutes, and old ones are pruned, so the exact one may be gone.
  */
 export type LastPassedVersion =
-  /** No run passed before this one. */
-  | { readonly kind: "none" }
+  /** None of the `searched` runs before this one passed; older runs were not looked at. */
+  | { readonly kind: "none"; readonly searched: number }
   /** The pass predates revision tracking on runs. */
   | { readonly kind: "unknown"; readonly pass: RunOverviewMark }
   /** The workflow has not been edited since the pass. */

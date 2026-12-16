@@ -41,7 +41,8 @@ describe("lastPassedVersion", () => {
   it("says when nothing was edited, nothing was kept, or nothing passed", () => {
     expect(lastPassedVersion(marks, "d", [], 5)).toMatchObject({ kind: "current" });
     expect(lastPassedVersion(marks, "d", [revision(2)], 9)).toMatchObject({ kind: "lost" });
-    expect(lastPassedVersion([mark("x", "failed", 1)], "x", [], 1)).toEqual({ kind: "none" });
+    expect(lastPassedVersion([mark("x", "failed", 1)], "x", [], 1)).toEqual({ kind: "none", searched: 0 });
+    expect(lastPassedVersion([mark("o", "failed", 1), mark("x", "failed", 1)], "x", [], 1)).toEqual({ kind: "none", searched: 1 });
     expect(lastPassedVersion([mark("p", "completed", null), mark("x", "failed", 1)], "x", [], 1)).toMatchObject({ kind: "unknown" });
   });
 });
@@ -54,6 +55,17 @@ describe("nodeChanges", () => {
       { nodeId: "b", name: "Create order", kind: "changed", fields: ["label", "url"] },
       { nodeId: "d", name: "Verify", kind: "added", fields: [] },
       { nodeId: "c", name: "Old", kind: "removed", fields: [] },
+    ]);
+  });
+});
+
+describe("nodeChanges key order", () => {
+  it("does not report a config whose keys were only written in another order", () => {
+    const before = [node("a", "Log in", { headers: { a: "1", b: "2" }, url: "/login" })];
+    const after = [node("a", "Log in", { url: "/login", headers: { b: "2", a: "1" } })];
+    expect(nodeChanges(before, after)).toEqual([]);
+    expect(nodeChanges(before, [node("a", "Log in", { url: "/login", headers: { b: "3", a: "1" } })])).toEqual([
+      { nodeId: "a", name: "Log in", kind: "changed", fields: ["headers"] },
     ]);
   });
 });

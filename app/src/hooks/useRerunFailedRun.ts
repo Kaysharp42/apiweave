@@ -17,7 +17,8 @@ import { refusedRunInputs, workflowRefusal } from "../utils/refusedRunInputs";
 export function useRerunFailedRun(workspaceId: string) {
   return useCallback(
     async (workflowId: string, fromRunId: string, environmentId: string | null): Promise<string | null> => {
-      const environment = environmentId === null ? {} : { selectedEnvironmentId: environmentId };
+      // Null is sent as null: omitting it would mean the workflow's saved environment.
+      const environment = { selectedEnvironmentId: environmentId };
       try {
         const inputs = await apiweave.runs.checkInputs({ workspaceId, workflowId, ...environment });
         if (inputs.missing.length > 0) {
