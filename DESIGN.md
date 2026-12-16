@@ -240,7 +240,10 @@ current — a primary button, the active nav item, an on switch, the selected
 segment, focus. It is never a background wash, a gradient, or decoration.
 
 **The Status-Only Saturation Rule.** Saturated colours other than the accent
-are reserved for status and HTTP methods. On the canvas, method hues are not
+are reserved for status and HTTP methods. On Home that means a passed run is a
+green bar, check or "Passed" everywhere it is drawn (strip, chart, step track,
+sparkline), a failure red and a slowdown amber, so a healthy workspace reads
+green at a glance; the rest of the page stays neutral. On the canvas, method hues are not
 used at rest (the method is a word); status hues appear only for run state,
 outcome chips, the assertion sockets and a warning for a problem a run will
 hit (a missing-secret chip, a drifted-schema glyph).

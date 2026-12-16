@@ -13,6 +13,7 @@ import {
   markBarFraction,
   needsAttention,
   paceChange,
+  passRate,
   projectStatusText,
   slowMarkIndexes,
   startedByLabel,
@@ -160,9 +161,9 @@ describe("row text", () => {
   it("reads a workflow's last run, a skip, and a workflow that never ran", () => {
     expect(workflowStatusText(workflow("A", [mark("failed", undefined, { failureMessage: "POST /orders → 500" })]))).toEqual({
       text: "POST /orders → 500",
-      failed: true,
+      tone: "error",
     });
-    expect(workflowStatusText(workflow("A", [mark("completed")]))).toEqual({ text: "Passed", failed: false });
+    expect(workflowStatusText(workflow("A", [mark("completed")]))).toEqual({ text: "Passed", tone: "success" });
     expect(workflowStatusText(workflow("A", [])).text).toBe("Never run");
     const skipped = mark("skipped", "2026-12-15T11:20:00.000Z");
     expect(workflowStatusText(workflow("A", [skipped])).text).toBe(`Not reached at ${formatRunClock(skipped.at)}`);
@@ -190,19 +191,19 @@ describe("row text", () => {
     expect(projectStatusText(group([], { latestProjectRun: run("running", ["completed", "running", "pending"]) })).text).toBe("Running, 2 of 3");
     expect(projectStatusText(group([], { latestProjectRun: run("failed", ["completed", "failed", "skipped"]) }))).toEqual({
       text: "Stopped at Workflow 1",
-      failed: true,
+      tone: "error",
     });
     expect(projectStatusText(group([], { latestProjectRun: run("failed", ["failed", "completed"]) })).text).toBe("1 of 2 failed");
     // Without a project run, the row speaks for its workflows.
-    expect(projectStatusText(group([workflow("A", [])]))).toEqual({ text: "Never run", failed: false });
-    expect(projectStatusText(group([workflow("A", [mark("completed")])], { projectId: null }))).toEqual({ text: "Passing", failed: false });
+    expect(projectStatusText(group([workflow("A", [])]))).toEqual({ text: "Never run", tone: "neutral" });
+    expect(projectStatusText(group([workflow("A", [mark("completed")])], { projectId: null }))).toEqual({ text: "Passing", tone: "success" });
     expect(projectStatusText(group([withPace(workflow("A", [mark("completed")]), { slower: true })], { projectId: null }))).toEqual({
       text: "1 workflow slower",
-      failed: false,
+      tone: "warning",
     });
     expect(projectStatusText(group([workflow("A", [mark("failed")]), workflow("B", [mark("failed")])]))).toEqual({
       text: "2 workflows failing",
-      failed: true,
+      tone: "error",
     });
   });
 
@@ -251,5 +252,18 @@ describe("formatRunClock", () => {
     expect(formatRunClock(earlier.toISOString(), now)).toBe(`${earlier.toLocaleDateString([], { weekday: "short" })} ${time(earlier)}`);
     expect(formatRunClock(lastMonth.toISOString(), now)).toContain(time(lastMonth));
     expect(formatRunClock(lastMonth.toISOString(), now)).not.toBe(time(lastMonth));
+  });
+});
+
+describe("passRate", () => {
+  it("counts passed against passed and failed, ignoring other statuses", () => {
+    expect(passRate([mark("completed"), mark("completed"), mark("failed"), mark("cancelled")])).toEqual({ percent: 66, passed: 2, total: 3, tone: "error" });
+    expect(passRate(Array.from({ length: 20 }, () => mark("completed")))).toMatchObject({ percent: 100, tone: "success" });
+    expect(passRate([...Array.from({ length: 9 }, () => mark("completed")), mark("failed")])).toMatchObject({ percent: 90, tone: "warning" });
+  });
+
+  it("says nothing with fewer than two decided runs", () => {
+    expect(passRate([mark("completed")])).toBeNull();
+    expect(passRate([mark("completed"), mark("running")])).toBeNull();
   });
 });

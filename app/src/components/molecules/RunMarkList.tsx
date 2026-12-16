@@ -104,7 +104,7 @@ export function RunMarkList({
               <span className={WIDE_ONLY}>
                 {steps !== undefined && <RunStepBars steps={steps} scaleMs={stepScaleMs} stepLabel={stepLabel} />}
               </span>
-              <TruncatedText className={mark.status === "failed" ? "text-status-error" : "text-text-muted"}>{markText(mark)}</TruncatedText>
+              <TruncatedText className={mark.status === "failed" ? "text-status-error" : mark.status === "completed" ? "text-status-success" : "text-text-muted"}>{markText(mark)}</TruncatedText>
             </>
           );
           return (

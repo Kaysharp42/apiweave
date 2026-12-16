@@ -8,7 +8,7 @@ const SLOT_MS = 3 * 3_600_000;
 
 /**
  * An operation's median response time per 3-hour slot over the last 7 days:
- * a line through the slots that had calls, placed by time so a quiet day is a
+ * a green line through the slots that had calls, placed by time so a quiet day is a
  * gap, with the usual time as a dashed rule and the newest slot as a dot —
  * amber with a ring when it belongs to a slowdown (the row's Change text says
  * so in words). The scale starts at zero, so a slowdown reads as height.
@@ -29,11 +29,11 @@ export function RunLatencySparkline({ slots, usualMs, slower, label }: RunLatenc
       {usualMs !== null && (
         <line x1={PAD} x2={WIDTH - PAD} y1={y(usualMs)} y2={y(usualMs)} className="stroke-border" strokeWidth={1} strokeDasharray="2 3" />
       )}
-      {points.length > 1 && <polyline points={points.join(" ")} fill="none" className="stroke-text-muted" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />}
+      {points.length > 1 && <polyline points={points.join(" ")} fill="none" className="stroke-status-success" strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />}
       {newest !== null && (
         <>
           {slower && <circle cx={newest.cx} cy={newest.cy} r={4.5} fill="none" className="stroke-status-warning" strokeWidth={1.5} />}
-          <circle cx={newest.cx} cy={newest.cy} r={2.25} className={slower ? "fill-status-warning" : "fill-text-secondary"} />
+          <circle cx={newest.cx} cy={newest.cy} r={2.25} className={slower ? "fill-status-warning" : "fill-status-success"} />
         </>
       )}
     </svg>

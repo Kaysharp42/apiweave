@@ -3,11 +3,13 @@ import { ChevronDown, ChevronRight, FolderOpen, TrendingUp, Workflow } from "luc
 import type { RunOverviewGroup } from "@shared/types/RunOverviewGroup";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
 import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow";
+import { Badge } from "../atoms/Badge";
 import { IconButton } from "../atoms/IconButton";
 import { RunStatusGlyph } from "../atoms/RunStatusGlyph";
 import { TruncatedText } from "../atoms/TruncatedText";
 import { RunStrip } from "../molecules/RunStrip";
 import { RunWorkflowPanel } from "./RunWorkflowPanel";
+import { RUN_STATUS_TONE_TEXT } from "../../constants/runStatusTone";
 import { RUN_STRIP_COMPACT_SLOTS } from "../../constants/runStrip";
 import { formatRunDuration } from "../../utils/formatRunTime";
 import {
@@ -17,6 +19,7 @@ import {
   latestRunMark,
   needsAttention,
   paceChange,
+  passRate,
   projectStatusText,
   slowMarkIndexes,
   workflowStatusText,
@@ -74,7 +77,9 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
     const status = workflowStatusText(workflow);
     const change = paceChange(workflow);
     // Narrow, the Change column is gone: a failure's reason stays, and the change replaces a plain "Passed".
-    const narrowStatus = status.failed || change === null ? status.text : change.text;
+    const narrowStatus = status.tone === "error" || change === null ? status.text : change.text;
+    const narrowTone = narrowStatus === status.text ? status.tone : "warning";
+    const rate = passRate(workflow.marks);
     return (
       <div key={workflow.workflowId} className="border-t border-border/50">
         <div className={`${GRID} h-11 hover:bg-surface-hover ${open ? "bg-surface-hover/50" : ""}`}>
@@ -100,14 +105,22 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
           />
           <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{workflow.lastRunAt === null ? "—" : formatRunClock(workflow.lastRunAt)}</span>
           <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{formatRunDuration(workflow.pace.usualMs)}</span>
-          <span className={`min-w-0 text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`}>
+          <span className="flex min-w-0 items-center gap-2 text-xs">
             {narrowStatus === status.text ? (
-              <TruncatedText className="block">{status.text}</TruncatedText>
+              <TruncatedText className={`block ${RUN_STATUS_TONE_TEXT[status.tone]}`}>{status.text}</TruncatedText>
             ) : (
               <>
-                <TruncatedText className="block @4xl:hidden">{narrowStatus}</TruncatedText>
-                <TruncatedText className="hidden @4xl:block">{status.text}</TruncatedText>
+                <TruncatedText className={`block @4xl:hidden ${RUN_STATUS_TONE_TEXT[narrowTone]}`}>{narrowStatus}</TruncatedText>
+                <TruncatedText className={`hidden @4xl:block ${RUN_STATUS_TONE_TEXT[status.tone]}`}>{status.text}</TruncatedText>
               </>
+            )}
+            {rate !== null && (
+              <span className={`${WIDE_ONLY} ml-auto shrink-0`} title={`${rate.passed} of the last ${rate.total} runs passed`}>
+                <Badge variant={rate.tone} size="sm">
+                  <span aria-hidden="true">{rate.percent}%</span>
+                  <span className="sr-only">{`${rate.percent}% pass rate: ${rate.passed} of the last ${rate.total} runs passed`}</span>
+                </Badge>
+              </span>
             )}
           </span>
           {change === null ? (
@@ -115,7 +128,7 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
           ) : (
             <span className="hidden min-w-0 items-center gap-1.5 text-xs tabular-nums text-text-secondary @4xl:flex">
               {change.kind === "slower" && <TrendingUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-status-warning" />}
-              <TruncatedText className={change.kind === "failing" ? "text-status-error" : ""}>{change.text}</TruncatedText>
+              <TruncatedText className={change.kind === "failing" ? "text-status-error" : change.kind === "slower" ? "text-status-warning" : ""}>{change.text}</TruncatedText>
             </span>
           )}
           <IconButton size="xs" tooltip="Open on canvas" aria-label={`Open ${workflow.name} on canvas`} onClick={() => onOpenWorkflow(workflow.workflowId)}>
@@ -176,8 +189,8 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
               <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{group.lastRunAt === null ? "—" : formatRunClock(group.lastRunAt)}</span>
               {/* A project has no usual time of its own: its project runs' bars carry the pace. */}
               <span className={WIDE_ONLY} />
-              <span className={`min-w-0 text-xs ${status.failed ? "text-status-error" : "text-text-secondary"}`}>
-                <TruncatedText className="block">{status.text}</TruncatedText>
+              <span className="min-w-0 text-xs">
+                <TruncatedText className={`block ${RUN_STATUS_TONE_TEXT[status.tone]}`}>{status.text}</TruncatedText>
               </span>
               <span className={WIDE_ONLY} />
               {group.projectId !== null ? (

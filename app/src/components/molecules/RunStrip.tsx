@@ -8,7 +8,7 @@ const BAR_MIN_PX = 4;
 const BAR_RANGE_PX = 14;
 
 /**
- * One mark's shape, standing on the strip's baseline: a bar for a pass, as tall
+ * One mark's shape, standing on the strip's baseline: a green bar for a pass, as tall
  * as the run was long (amber when it belongs to a slowdown, which the row's
  * Change text and the mark's own name also say), and for every other status its
  * own shape, shared with the run chart: a cross, a spinner ring, a clock, a
@@ -18,7 +18,7 @@ function MarkGlyph({ status, bar, slow }: { readonly status: RunOverviewMark["st
   if (status !== "completed") return <RunMarkSymbol status={status} />;
   return (
     <span
-      className={`w-[3px] rounded-full ${slow ? "bg-status-warning" : "bg-text-muted"}`}
+      className={`w-[3px] rounded-full ${slow ? "bg-status-warning" : "bg-status-success"}`}
       style={{ height: `${BAR_MIN_PX + BAR_RANGE_PX * bar}px` }}
     />
   );
@@ -41,8 +41,8 @@ function positions(count: number, window: number): ReadonlyArray<string | null> 
  *
  * Every strip in a table has the same number of slots and is right-aligned,
  * so the newest runs form one column down the page and a row that turned red
- * stands out. Passes are quiet bars as tall as the run took; a failure is a
- * cross in the error ink. A mark
+ * stands out. Passes are green bars as tall as the run took; a failure is a
+ * red cross. A mark
  * with a run behind it opens that run; the marks stay out of the tab order
  * (the row's own run list is the keyboard path), and each names itself.
  *

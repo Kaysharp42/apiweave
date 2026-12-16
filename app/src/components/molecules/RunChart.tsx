@@ -18,7 +18,7 @@ function RunColumn({ mark, fraction, selected }: { readonly mark: RunOverviewMar
   const height = { height: `${Math.max(4, fraction * 100)}%` };
   switch (mark.status) {
     case "completed":
-      return <span className={`w-1.5 rounded-t-(--aw-radius-sm) ${selected ? "bg-text-primary" : "bg-text-muted"}`} style={height} />;
+      return <span className={`w-1.5 rounded-t-(--aw-radius-sm) ${selected ? "bg-status-success" : "bg-status-success/70"}`} style={height} />;
     case "failed":
       return (
         <span className="flex h-full flex-col items-center justify-end gap-0.5">

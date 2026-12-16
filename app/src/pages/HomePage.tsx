@@ -73,7 +73,7 @@ function filterOptionLabel(label: string, count: number): string {
 
 const HEADLINE_ICON: Record<RunOverviewHeadline["tone"], React.ReactNode> = {
   failing: <CircleX aria-hidden="true" className="mt-1.5 h-5 w-5 text-status-error" />,
-  passing: <CircleCheck aria-hidden="true" className="mt-1.5 h-5 w-5 text-text-secondary" />,
+  passing: <CircleCheck aria-hidden="true" className="mt-1.5 h-5 w-5 text-status-success" />,
   settled: <CircleCheck aria-hidden="true" className="mt-1.5 h-5 w-5 text-text-secondary" />,
   empty: undefined,
 };

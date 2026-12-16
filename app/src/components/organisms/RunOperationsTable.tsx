@@ -105,7 +105,7 @@ export function RunOperationsTable({ operations, allEnvironments, environmentNam
             )}
             <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{operation.calls}</span>
             <span
-              className={`text-right text-xs tabular-nums ${operation.failures > 0 ? "text-status-error" : "text-text-muted"}`}
+              className={`text-right text-xs tabular-nums ${operation.failures > 0 ? "text-status-error" : "text-text-secondary"}`}
               title={operationFailureText(operation)}
             >
               <span aria-hidden="true">{operation.failures}</span>

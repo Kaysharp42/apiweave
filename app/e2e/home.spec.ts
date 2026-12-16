@@ -518,6 +518,30 @@ test.describe("Home", () => {
     await captureEvidence(page, "home-light-expanded-800.png", { fullPage: true });
   });
 
+  for (const theme of ["dark", "light"] as const) {
+    test(`colours runs by result in ${theme}`, async ({ page }) => {
+      await openHome(page, theme);
+      await page.getByRole("button", { name: "Login → refresh token", exact: true }).click();
+      await page.getByRole("button", { name: "Create order", exact: true }).click();
+      await expect(page.getByRole("region", { name: /^Run at / }).first()).toBeVisible();
+      for (const width of [1440, 800]) {
+        await page.setViewportSize({ width, height: 960 });
+        await page.mouse.move(0, 0);
+        await settleAnimations(page);
+        await captureEvidence(page, `home-${theme}-colour-workflow-${width}.png`, { fullPage: true });
+      }
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await page.getByRole("tab", { name: "By API call" }).click();
+      await expect(page.getByRole("tabpanel", { name: "By API call" })).toBeVisible();
+      for (const width of [1440, 800]) {
+        await page.setViewportSize({ width, height: 960 });
+        await page.mouse.move(0, 0);
+        await settleAnimations(page);
+        await captureEvidence(page, `home-${theme}-colour-api-${width}.png`, { fullPage: true });
+      }
+    });
+  }
+
   test("moves through runs with the keyboard, finds workflows with /, and opens with Enter", async ({ page }) => {
     await openHome(page, "light");
     await page.getByRole("button", { name: "Create order", exact: true }).click();

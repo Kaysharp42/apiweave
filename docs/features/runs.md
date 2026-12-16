@@ -52,15 +52,15 @@ Each row has a strip of its recent runs, the newest at the right edge. Every str
 
 | Mark | Meaning |
 |---|---|
-| Bar | The run passed. Its height is the time it took; amber when it belongs to a slowdown |
-| Cross | The run failed |
-| Ring | The run is running |
+| Green bar | The run passed. Its height is the time it took; amber when it belongs to a slowdown |
+| Red cross | The run failed |
+| Amber ring | The run is running |
 | Clock | The run is queued |
 | Slashed circle | The run was cancelled |
 | Triangle | The run was interrupted, for example by the app closing |
 | Dash | A project run stopped before it reached this workflow |
 
-A data-driven or load run is one mark, failed if any iteration failed. A project's strip shows its project runs. The **Status** column gives the last run's result in words: the failure message, **Running**, **Not reached at …**, or for a project **Stopped at Create order**. Text cut short anywhere on Home shows in full when you point at it.
+A data-driven or load run is one mark, failed if any iteration failed. A project's strip shows its project runs. The **Status** column gives the last run's result in words, in the result's colour (green **Passed**, red for a failure, amber while running or slower): the failure message, **Running**, **Not reached at …**, or for a project **Stopped at Create order**. On a wide window a workflow's Status also shows the share of its last runs that passed, as a percentage chip: green from 95%, amber from 80%, red below. It leaves out cancelled, interrupted and unfinished runs, and appears once two runs have passed or failed. Text cut short anywhere on Home shows in full when you point at it.
 
 ### Pace
 

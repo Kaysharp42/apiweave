@@ -19,7 +19,7 @@ export function RunStepBars({ steps, scaleMs, stepLabel }: RunStepBarsProps) {
   return (
     <span role="img" aria-label={`Steps: ${summary.join("; ")}`} className="flex h-1.5 min-w-0 items-stretch gap-px overflow-hidden rounded-full">
       {steps.map((step, index) => {
-        const tone = step.status === "failed" ? "bg-status-error" : isSlowStep(step) ? "bg-status-warning" : "bg-text-muted/60";
+        const tone = step.status === "failed" ? "bg-status-error" : isSlowStep(step) ? "bg-status-warning" : "bg-status-success/70";
         return (
           <span
             key={`${step.nodeId}-${step.order}`}

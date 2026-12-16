@@ -5,6 +5,8 @@ import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow";
 import type { RunStartedBy } from "@shared/types/RunStartedBy";
 import type { RunOverviewHeadline } from "../types/RunOverviewHeadline";
 import type { RunPaceChange } from "../types/RunPaceChange";
+import type { RunPassRate } from "../types/RunPassRate";
+import type { RunStatusTone } from "../types/RunStatusTone";
 import { formatRunDuration } from "./formatRunTime";
 import { RUN_STATUS_BADGE } from "../constants/runStatus";
 
@@ -225,25 +227,25 @@ export function startedByLabel(startedBy: RunStartedBy | null): string | null {
 }
 
 /** What a workflow's row says about its last run, and whether that reads as a failure. */
-export function workflowStatusText(workflow: RunOverviewWorkflow, now?: Date): { readonly text: string; readonly failed: boolean } {
+export function workflowStatusText(workflow: RunOverviewWorkflow, now?: Date): { readonly text: string; readonly tone: RunStatusTone } {
   const latest = workflow.marks[workflow.marks.length - 1];
-  if (latest === undefined) return { text: "Never run", failed: false };
+  if (latest === undefined) return { text: "Never run", tone: "neutral" };
   if (latest.status === "skipped") {
-    return { text: `Not reached at ${formatRunClock(latest.at, now)}`, failed: false };
+    return { text: `Not reached at ${formatRunClock(latest.at, now)}`, tone: "neutral" };
   }
   switch (latest.status) {
     case "failed":
-      return { text: latest.failureMessage ?? "Failed", failed: true };
+      return { text: latest.failureMessage ?? "Failed", tone: "error" };
     case "running":
-      return { text: "Running", failed: false };
+      return { text: "Running", tone: "running" };
     case "pending":
-      return { text: "Queued", failed: false };
+      return { text: "Queued", tone: "neutral" };
     case "completed":
-      return { text: "Passed", failed: false };
+      return { text: "Passed", tone: "success" };
     case "cancelled":
-      return { text: "Cancelled", failed: false };
+      return { text: "Cancelled", tone: "neutral" };
     case "interrupted":
-      return { text: "Interrupted", failed: false };
+      return { text: "Interrupted", tone: "warning" };
   }
 }
 
@@ -260,24 +262,24 @@ export function groupStatus(group: RunOverviewGroup): RunOverviewMark["status"] 
 }
 
 /** Without a project run to describe: how many of the group's workflows are failing, else slower, if any. */
-function workflowsSummary(group: RunOverviewGroup): { readonly text: string; readonly failed: boolean } {
+function workflowsSummary(group: RunOverviewGroup): { readonly text: string; readonly tone: RunStatusTone } {
   const failing = group.workflows.filter(isFailing).length;
-  if (failing > 0) return { text: `${count(failing, "workflow", "workflows")} failing`, failed: true };
+  if (failing > 0) return { text: `${count(failing, "workflow", "workflows")} failing`, tone: "error" };
   // A group opens on its own for a slowdown; its row says why.
   const slower = group.workflows.filter(isSlower).length;
-  if (slower > 0) return { text: `${count(slower, "workflow", "workflows")} slower`, failed: false };
-  return { text: group.workflows.some((workflow) => latestRunMark(workflow) !== null) ? "Passing" : "Never run", failed: false };
+  if (slower > 0) return { text: `${count(slower, "workflow", "workflows")} slower`, tone: "warning" };
+  return group.workflows.some((workflow) => latestRunMark(workflow) !== null) ? { text: "Passing", tone: "success" } : { text: "Never run", tone: "neutral" };
 }
 
 /** What a project's row says about its last project run, or about its workflows when it has none. */
-export function projectStatusText(group: RunOverviewGroup): { readonly text: string; readonly failed: boolean } {
+export function projectStatusText(group: RunOverviewGroup): { readonly text: string; readonly tone: RunStatusTone } {
   const run = group.latestProjectRun;
   if (group.projectId === null || run === null) return workflowsSummary(group);
   const total = run.items.length;
   switch (run.status) {
     case "running": {
       const current = run.items.findIndex((item) => item.status === "running");
-      return { text: `Running, ${current === -1 ? 1 : current + 1} of ${total}`, failed: false };
+      return { text: `Running, ${current === -1 ? 1 : current + 1} of ${total}`, tone: "running" };
     }
     case "failed": {
       const stoppedAt = run.items.find((item) => item.status === "failed");
@@ -285,16 +287,29 @@ export function projectStatusText(group: RunOverviewGroup): { readonly text: str
       const failedCount = run.items.filter((item) => item.status === "failed").length;
       return {
         text: stoppedAt !== undefined && skipped ? `Stopped at ${stoppedAt.workflowName}` : `${failedCount} of ${total} failed`,
-        failed: true,
+        tone: "error",
       };
     }
     case "completed":
-      return { text: `Passed, ${total} of ${total}`, failed: false };
+      return { text: `Passed, ${total} of ${total}`, tone: "success" };
     case "cancelled":
-      return { text: "Cancelled", failed: false };
+      return { text: "Cancelled", tone: "neutral" };
     case "interrupted":
-      return { text: "Interrupted", failed: false };
+      return { text: "Interrupted", tone: "warning" };
     case "pending":
-      return { text: "Queued", failed: false };
+      return { text: "Queued", tone: "neutral" };
   }
+}
+
+/**
+ * How many of a strip's passed-or-failed runs passed, or null with fewer than
+ * two of them to go on. Runs that were cancelled, interrupted, skipped or are
+ * still going say nothing about whether the workflow works.
+ */
+export function passRate(marks: readonly RunOverviewMark[]): RunPassRate | null {
+  const passed = marks.filter((mark) => mark.status === "completed").length;
+  const total = passed + marks.filter((mark) => mark.status === "failed").length;
+  if (total < 2) return null;
+  const percent = Math.floor((passed / total) * 100);
+  return { percent, passed, total, tone: percent >= 95 ? "success" : percent >= 80 ? "warning" : "error" };
 }
