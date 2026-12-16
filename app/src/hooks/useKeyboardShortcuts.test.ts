@@ -171,6 +171,16 @@ describe("useKeyboardShortcuts", () => {
     expect(onShowShortcutsHelp).toHaveBeenCalledTimes(1);
   });
 
+  it("focuses search with / whether or not the layout needs Shift to type it", () => {
+    const onFocusSearch = vi.fn();
+    renderHook(() => useKeyboardShortcuts({ onFocusSearch }));
+
+    press({ key: "/" });
+    // AZERTY types "/" with Shift on the ":" key; German with Shift+7.
+    press({ key: "/", shiftKey: true });
+    expect(onFocusSearch).toHaveBeenCalledTimes(2);
+  });
+
   it("does not fire ctrl+n with another modifier held", () => {
     const onNewWorkflow = vi.fn();
     renderHook(() => useKeyboardShortcuts({ onNewWorkflow }));

@@ -14,7 +14,8 @@ const HINTS: ReadonlyArray<[ShortcutAction, string]> = [
 ];
 
 /** The row of key hints for the shortcuts that work on Home. */
-export function ShortcutHints({ className = "" }: ShortcutHintsProps) {
+export function ShortcutHints({ className = "", withSearch = false }: ShortcutHintsProps) {
+  const hints = withSearch ? HINTS : HINTS.filter(([action]) => action !== "focusSearch");
   return (
     <div
       className={[
@@ -24,7 +25,7 @@ export function ShortcutHints({ className = "" }: ShortcutHintsProps) {
         .filter(Boolean)
         .join(" ")}
     >
-      {HINTS.map(([action, label]) => (
+      {hints.map(([action, label]) => (
         <span
           key={action}
           className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap"

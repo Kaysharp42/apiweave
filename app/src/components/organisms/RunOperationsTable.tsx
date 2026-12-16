@@ -1,6 +1,5 @@
 import { TrendingUp } from "lucide-react";
 import { Badge } from "../atoms/Badge";
-import { Tooltip } from "../atoms/Tooltip";
 import { TruncatedText } from "../atoms/TruncatedText";
 import { RunLatencySparkline } from "../molecules/RunLatencySparkline";
 import { NodePaletteMethodBadge } from "../../constants/NodePalette";
@@ -65,16 +64,14 @@ export function RunOperationsTable({ operations, allEnvironments, environmentNam
               <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-text-secondary">
                 {shown.map((workflow, index) => (
                   <span key={workflow.workflowId} className="inline-flex min-w-0 items-center">
-                    <Tooltip content={workflow.name}>
-                      <button
-                        type="button"
-                        aria-label={`Open ${workflow.name} on canvas`}
-                        onClick={() => onOpenWorkflow(workflow.workflowId)}
-                        className="max-w-48 truncate rounded-(--aw-radius-sm) underline decoration-border underline-offset-2 hover:text-text-primary hover:decoration-current focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
-                      >
-                        {workflow.name}
-                      </button>
-                    </Tooltip>
+                    <button
+                      type="button"
+                      aria-label={`Open ${workflow.name} on canvas`}
+                      onClick={() => onOpenWorkflow(workflow.workflowId)}
+                      className="flex min-w-0 max-w-48 rounded-(--aw-radius-sm) underline decoration-border underline-offset-2 hover:text-text-primary hover:decoration-current focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
+                    >
+                      <TruncatedText>{workflow.name}</TruncatedText>
+                    </button>
                     {index < shown.length - 1 || hidden.length > 0 ? "," : ""}
                   </span>
                 ))}

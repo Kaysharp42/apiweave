@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { TruncatedText } from "../atoms/TruncatedText";
 import { CollapseHeaderActions } from "./CollapseHeaderActions";
 import type { CardProps, CardTitleProps } from "../../types";
 
@@ -20,8 +21,8 @@ function CardTitle({
       {Icon && <Icon className="h-4 w-4 shrink-0 text-text-secondary" />}
       <div className="min-w-0">
         {title !== undefined && (
-          <Heading className="truncate text-heading font-semibold text-text-primary">
-            {title}
+          <Heading className="flex min-w-0 text-heading font-semibold text-text-primary">
+            <TruncatedText>{title}</TruncatedText>
           </Heading>
         )}
         {description !== undefined && (

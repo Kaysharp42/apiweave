@@ -183,7 +183,7 @@ export function RunWorkflowPanel({ workspaceId, workflow, environmentId, slots, 
             </div>
           </header>
           {chosen.status === "failed" && chosen.failureMessage !== null && (
-            // The whole reason, wrapped: a row of the list clips it to one line. Scrolls past a few lines, and is a tab stop when it does.
+            // The whole reason, wrapped: a row of the list clips it to one line. Scrolls past a few lines; a tab stop, so a keyboard can scroll it.
             <div
               role="region"
               tabIndex={0}

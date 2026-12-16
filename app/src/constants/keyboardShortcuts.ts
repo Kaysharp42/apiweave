@@ -115,9 +115,12 @@ function chordMatches(event: KeyboardEvent, chord: KeyChord): boolean {
   ) {
     return false;
   }
-  // "?" already took Shift to type; its key value says so.
+  // "?" already took Shift to type, and "/" does on AZERTY and German
+  // layouts; their key values say so.
   const shiftMatches =
-    chord.key === "?" || Boolean(event.shiftKey) === Boolean(chord.shift);
+    chord.key === "?" ||
+    chord.key === "/" ||
+    Boolean(event.shiftKey) === Boolean(chord.shift);
   return shiftMatches && modifierMatches(event, chord);
 }
 

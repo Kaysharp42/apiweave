@@ -544,9 +544,14 @@ test.describe("Home", () => {
     await expect(search).toBeFocused();
     await page.keyboard.type("/orders");
     await expect(search).toHaveValue("/orders");
+    await expect(page.getByRole("heading", { name: /^No workflows match “\/orders”/ })).toBeVisible();
+    await settleAnimations(page);
+    await captureEvidence(page, "home-light-search-no-match.png", { fullPage: true });
     await page.keyboard.press("Escape");
     await expect(search).toHaveValue("");
     await expect(search).not.toBeFocused();
+    // A query that matched nothing does not close the workflow that was open.
+    await expect(runs).toBeVisible();
 
     await search.fill("login");
     await expect(page.getByRole("button", { name: "Login → refresh token", exact: true })).toBeVisible();
@@ -558,7 +563,7 @@ test.describe("Home", () => {
 
     await page.keyboard.press("Escape");
     await page.setViewportSize({ width: 1440, height: 960 });
-    await page.getByRole("button", { name: "Create order", exact: true }).click();
+    // Still open from before the search.
     const newest = runs.getByRole("button").first();
     await expect(newest).toBeVisible();
     await newest.focus();

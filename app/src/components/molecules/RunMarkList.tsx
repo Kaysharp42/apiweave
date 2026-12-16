@@ -108,7 +108,8 @@ export function RunMarkList({
             </>
           );
           return (
-            <li key={`${mark.runId ?? mark.projectRunId ?? "mark"}-${index}`}>
+            // Keyed by run alone: a new run shifts every index, and a remount would drop focus.
+            <li key={mark.runId ?? `${mark.projectRunId ?? "mark"}-${index}`}>
               {mark.runId !== null ? (
                 <button
                   type="button"
@@ -116,6 +117,8 @@ export function RunMarkList({
                   aria-current={selected ? "true" : undefined}
                   tabIndex={mark.runId === tabStop ? 0 : -1}
                   onClick={() => onSelect(mark)}
+                  // Focusing a run chooses it, so a live run arriving never moves the selection under the keyboard.
+                  onFocus={() => onSelect(mark)}
                   className={`${ROW} ${selected ? "bg-surface-hover" : "hover:bg-surface-hover"} focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)`}
                 >
                   {cells}

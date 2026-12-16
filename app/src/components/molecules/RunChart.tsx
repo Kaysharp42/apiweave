@@ -138,8 +138,10 @@ export function RunChart({ marks, slots, label, usualMs, editMarkers, selectedRu
           const style = { left: `${column(index)}%`, width: `${100 / slots}%` };
           const content = <RunColumn mark={mark} fraction={markBarFraction(mark.durationMs, scale)} selected={selected} />;
           return mark.runId !== null && mark.status !== "skipped" ? (
+            // Keyed by run alone: a new run shifts every index, and a remount would drop focus.
+            // Focusing a run chooses it, so a live run arriving never moves the selection under the keyboard.
             <button
-              key={`${mark.runId}-${index}`}
+              key={mark.runId}
               type="button"
               data-run-id={mark.runId}
               tabIndex={mark.runId === tabStop ? 0 : -1}
@@ -147,6 +149,7 @@ export function RunChart({ marks, slots, label, usualMs, editMarkers, selectedRu
               aria-label={text}
               aria-pressed={selected}
               onClick={() => onSelect(mark)}
+              onFocus={() => onSelect(mark)}
               className={`absolute inset-y-0 flex cursor-pointer items-end justify-center rounded-t-(--aw-radius-sm) hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) ${selected ? "bg-surface-hover" : ""}`}
               style={style}
             >

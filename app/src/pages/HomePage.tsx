@@ -190,10 +190,10 @@ export function HomePage() {
   );
 
   /** Other ways in on the left, key hints on the right; wraps rather than overflows. */
-  const footer = (withOtherWaysIn: boolean) => (
+  const footer = (withOtherWaysIn: boolean, withSearch = false) => (
     <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
       <div className="flex flex-wrap items-center gap-1">{withOtherWaysIn && otherWaysIn("ghost")}</div>
-      <ShortcutHints />
+      <ShortcutHints withSearch={withSearch} />
     </div>
   );
 
@@ -434,7 +434,7 @@ export function HomePage() {
         </div>
       ) : (
         <div role="tabpanel" aria-label="By workflow">
-          {filteredEmpty ? (
+          {filteredEmpty && (
             <Card>
               <EmptyState
                 className="py-10"
@@ -455,7 +455,9 @@ export function HomePage() {
                 }
               />
             </Card>
-          ) : (
+          )}
+          {/* Hidden, not unmounted, while nothing matches: clearing the query brings back the workflows that were open. */}
+          <div hidden={filteredEmpty}>
             <Card flush>
               <RunOverviewTable
                 overview={shownOverview}
@@ -469,10 +471,10 @@ export function HomePage() {
                 }}
               />
             </Card>
-          )}
+          </div>
         </div>
       )}
-      {footer(!noWorkflows)}
+      {footer(!noWorkflows, !noWorkflows)}
     </PageColumn>
   );
 }
