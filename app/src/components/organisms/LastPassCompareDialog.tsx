@@ -29,15 +29,19 @@ function editorsSince(revisions: readonly WorkflowRevisionSummary[], rev: number
   return [...new Set(names)];
 }
 
+/** Why there is nothing to compare with, given how many earlier runs were searched. */
+function noPassSentence(searched: number): string {
+  if (searched === 0) return "There is no earlier run to compare with.";
+  return `None of the ${searched === 1 ? "run" : `${searched} runs`} before this one passed, so there is no passing version to compare with.`;
+}
+
 /** What the dialog says above the list: which version it compares, and how sure that is. */
 function versionSentence(comparison: LastPassComparison): string {
   const { version, editors } = comparison;
   const by = editors.length === 0 ? "" : ` Edited since by ${editors.join(", ")}.`;
   switch (version.kind) {
     case "none":
-      return version.searched === 0
-        ? "There is no earlier run to compare with."
-        : `None of the ${version.searched === 1 ? "run" : `${version.searched} runs`} before this one passed, so there is no passing version to compare with.`;
+      return noPassSentence(version.searched);
     case "unknown":
       return `It last passed at ${formatRunClock(version.pass.at)}, before runs recorded which version they used.`;
     case "current":
@@ -130,7 +134,7 @@ export function LastPassCompareDialog({ workspaceId, workflowId, workflowName, m
                     </Badge>
                     <TruncatedText className="text-body text-text-primary">{change.name}</TruncatedText>
                     {change.fields.length > 0 && (
-                      <span className="ml-auto flex min-w-0 max-w-[50%]">
+                      <span className="ml-auto flex min-w-0 max-w-1/2">
                         <TruncatedText className="font-mono text-xs text-text-muted">{change.fields.join(", ")}</TruncatedText>
                       </span>
                     )}

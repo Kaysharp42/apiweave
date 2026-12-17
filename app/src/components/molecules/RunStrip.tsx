@@ -18,7 +18,7 @@ function MarkGlyph({ status, bar, slow }: { readonly status: RunOverviewMark["st
   if (status !== "completed") return <RunMarkSymbol status={status} />;
   return (
     <span
-      className={`w-[3px] rounded-full ${slow ? "bg-status-warning" : "bg-status-success"}`}
+      className={`w-0.75 rounded-full ${slow ? "bg-status-warning" : "bg-status-success"}`}
       style={{ height: `${BAR_MIN_PX + BAR_RANGE_PX * bar}px` }}
     />
   );
@@ -71,7 +71,7 @@ export function RunStrip({ marks, slots, label, note, usualMs, slow, describe, o
         {marks.length > 0 && (
           <span
             aria-hidden="true"
-            className={`absolute bottom-[3px] right-0 h-px bg-border ${at}`}
+            className={`absolute bottom-0.75 right-0 h-px bg-border ${at}`}
             style={place(full[0] ?? null, compact[firstCompact] ?? null)}
           />
         )}
@@ -80,7 +80,7 @@ export function RunStrip({ marks, slots, label, note, usualMs, slow, describe, o
           const text = isSlow ? `${describe(mark)} · slower than usual` : describe(mark);
           const bar = markBarFraction(mark.durationMs, reference);
           const shown = compact[index] === null ? "hidden @min-[14rem]/strip:flex" : "flex";
-          const className = `absolute top-0 ${shown} ${at} h-6 w-3 -translate-x-1/2 items-end justify-center pb-[3px] rounded-(--aw-radius-sm)`;
+          const className = `absolute top-0 ${shown} ${at} h-6 w-3 -translate-x-1/2 items-end justify-center pb-0.75 rounded-(--aw-radius-sm)`;
           const style = place(full[index] ?? null, compact[index] ?? null);
           return mark.runId !== null && onOpen !== undefined ? (
             <button

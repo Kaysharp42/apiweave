@@ -13,7 +13,7 @@ import type { RunOperationsTableProps } from "../../types/RunOperationsTableProp
  * the ones that say something is wrong.
  */
 const GRID =
-  "grid grid-cols-[minmax(0,1fr)_9rem_minmax(0,7rem)_3.5rem] items-center gap-x-4 px-4 @4xl:grid-cols-[minmax(0,1fr)_9rem_4.5rem_4.5rem_minmax(0,12rem)_3.5rem_4.5rem]";
+  "grid run-operations-cols items-center gap-x-4 px-4 @4xl:run-operations-cols-wide";
 const WIDE_ONLY = "hidden @4xl:block";
 /** How many calling workflows a row names before it says "and N more". */
 const SHOWN_WORKFLOWS = 3;

@@ -14,7 +14,7 @@ import type { RunMarkListProps } from "../../types/RunMarkListProps";
  * table's wide breakpoint the environment and the step track join it.
  */
 const ROW =
-  "grid w-full grid-cols-[6.5rem_1rem_minmax(0,8rem)_4.5rem_minmax(0,1fr)] items-center gap-3 rounded-(--aw-radius-md) px-3 py-1.5 text-left text-xs @4xl:grid-cols-[6.5rem_1rem_minmax(0,9rem)_minmax(0,7rem)_4.5rem_minmax(0,10rem)_minmax(0,1fr)]";
+  "grid w-full run-marks-cols items-center gap-3 rounded-(--aw-radius-md) px-3 py-1.5 text-left text-xs @4xl:run-marks-cols-wide";
 const WIDE_ONLY = "hidden @4xl:block";
 
 function markText(mark: RunOverviewMark): string {

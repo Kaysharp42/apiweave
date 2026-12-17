@@ -526,5 +526,3 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
     </PageColumn>
   );
 }
-
-export default HomePage;

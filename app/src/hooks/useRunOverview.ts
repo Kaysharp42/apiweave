@@ -6,6 +6,17 @@ import { mergeRunOverview } from "../utils/mergeRunOverview";
 import type { RunOverviewState } from "../types/RunOverviewState";
 import { useRunRefresh } from "./useRunRefresh";
 
+/** Whether the overview on screen can take a read of just these workflows: it is this workspace's, they are all in it, and there are few enough to name. */
+function canMergeScoped(current: RunOverview | null, workspaceId: string, names: readonly string[]): current is RunOverview {
+  return (
+    current !== null &&
+    current.workspaceId === workspaceId &&
+    names.length > 0 &&
+    names.length <= RUN_OVERVIEW_MAX_WORKFLOW_IDS &&
+    names.every((workflowId) => current.groups.some((group) => group.workflows.some((workflow) => workflow.workflowId === workflowId)))
+  );
+}
+
 /**
  * The workspace's run overview, kept current while the page is open.
  *
@@ -79,15 +90,7 @@ export function useRunOverview(
       const current = shown.current;
       const names = [...workflowIds];
       // A whole read answers for everything, so an unnamed event rides along on one in flight.
-      if (
-        current === null ||
-        current.workspaceId !== workspaceId ||
-        failed.current ||
-        wholeInFlight.current ||
-        names.length === 0 ||
-        names.length > RUN_OVERVIEW_MAX_WORKFLOW_IDS ||
-        !names.every((workflowId) => current.groups.some((group) => group.workflows.some((workflow) => workflow.workflowId === workflowId)))
-      ) {
+      if (failed.current || wholeInFlight.current || !canMergeScoped(current, workspaceId, names)) {
         await reload();
         return;
       }
