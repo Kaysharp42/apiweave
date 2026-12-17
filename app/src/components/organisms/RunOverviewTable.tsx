@@ -1,4 +1,4 @@
-import { useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight, FolderOpen, TrendingUp, Workflow } from "lucide-react";
 import type { RunOverviewGroup } from "@shared/types/RunOverviewGroup";
@@ -13,6 +13,7 @@ import { RunWorkflowPanel } from "./RunWorkflowPanel";
 import { RUN_STATUS_TONE_TEXT } from "../../constants/runStatusTone";
 import { RUN_STRIP_COMPACT_SLOTS } from "../../constants/runStrip";
 import { formatRunDuration } from "../../utils/formatRunTime";
+import { canvasTextMeasurer, runOverviewColumns } from "../../utils/runOverviewColumns";
 import {
   describeRunMark,
   formatRunClock,
@@ -32,13 +33,13 @@ import type { RunPaceChange } from "../../types/RunPaceChange";
 
 /**
  * One grid for every row, so names, strips, times and statuses line up in
- * columns. Under 56rem of table width the last-run, usual and change columns
- * give way, so the names keep their room: the Status column then carries the
- * change in place of a plain "Passed", and the strip narrows to its newest
- * runs. From 56rem the strip column is wide enough (15rem) to hold every slot.
+ * columns. Its tracks come from `runOverviewColumns`, sized to what the rows
+ * hold and set once on the section. Under 56rem of table width the last-run,
+ * usual and change columns give way, so the names keep their room: the Status
+ * column then carries the change in place of a plain "Passed", and the strip
+ * narrows to its newest runs.
  */
-const GRID =
-  "grid run-overview-cols items-center gap-x-4 px-4 @4xl:run-overview-cols-wide";
+const GRID = "grid grid-cols-(--overview-cols) items-center gap-x-4 px-4 @4xl:grid-cols-(--overview-cols-wide)";
 const WIDE_ONLY = "hidden @4xl:block";
 const LOOSE_KEY = "__not-in-a-project__";
 /** Each row's height before it is measured: a project's 52px, a workflow's 44px, the no-workflows note; each plus its 1px rule. */
@@ -137,6 +138,15 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
     observer.observe(scroller.firstElementChild ?? scroller);
     return () => observer.disconnect();
   }, [scroller]);
+  // Measured in the page's font once it has loaded, so a late web font does not leave the columns sized to its fallback.
+  const [fontsLoaded, setFontsLoaded] = useState(false);
+  useLayoutEffect(() => {
+    void document.fonts?.ready.then(() => setFontsLoaded(true));
+  }, []);
+  const columns = useMemo(
+    () => runOverviewColumns(overview, canvasTextMeasurer(), getComputedStyle(document.body).fontFamily),
+    [overview, fontsLoaded],
+  );
   const slots = overview.runsPerWorkflow;
   const filterActive = filter !== "all" || searchActive;
 
@@ -168,7 +178,7 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
             <Chevron open={open} />
             <TruncatedText className="text-body font-medium text-text-primary">{workflow.name}</TruncatedText>
           </button>
-          <RunStrip
+          {columns.strip && <RunStrip
             marks={workflow.marks}
             slots={slots}
             label={workflow.name}
@@ -177,11 +187,11 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
             slow={slowMarkIndexes(workflow)}
             describe={(mark) => describe(mark)}
             onOpen={(mark) => mark.runId !== null && onOpenRun(workflow.workflowId, mark.runId)}
-          />
-          <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{lastRunClock(workflow.lastRunAt)}</span>
-          <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{formatRunDuration(workflow.pace.usualMs)}</span>
+          />}
+          {columns.lastRun && <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{lastRunClock(workflow.lastRunAt)}</span>}
+          {columns.usual && <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{formatRunDuration(workflow.pace.usualMs)}</span>}
           <WorkflowStatusCell workflow={workflow} change={change} />
-          <WorkflowChangeCell change={change} />
+          {columns.change && <WorkflowChangeCell change={change} />}
           <IconButton size="xs" tooltip="Open on canvas" aria-label={`Open ${workflow.name} on canvas`} onClick={() => onOpenWorkflow(workflow.workflowId)}>
             <Workflow className="h-3.5 w-3.5" />
           </IconButton>
@@ -211,23 +221,27 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
         <RunStatusGlyph status={groupStatus(group)} />
         <button type="button" aria-expanded={open} onClick={() => toggleGroup(group, open)} className={TOGGLE}>
           <Chevron open={open} />
-          <TruncatedText className="text-body font-semibold">{name}</TruncatedText>
-          <span className="shrink-0 text-xs text-text-muted">
-            {group.workflows.length} workflow{group.workflows.length === 1 ? "" : "s"}
+          {/* The count wraps out of sight, whole, when the name needs the room: the name is what the row is for. */}
+          <span className="flex h-5 min-w-0 flex-1 flex-wrap gap-x-2 gap-y-4 overflow-hidden">
+            <TruncatedText className="max-w-full text-body font-semibold">{name}</TruncatedText>
+            <span className="whitespace-nowrap text-xs text-text-muted">
+              {group.workflows.length} workflow{group.workflows.length === 1 ? "" : "s"}
+            </span>
           </span>
         </button>
-        {group.projectId === null ? (
-          <span />
-        ) : (
-          <RunStrip marks={group.marks} slots={slots} label={name} usualMs={null} describe={(mark) => describe(mark, true)} />
-        )}
-        <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{lastRunClock(group.lastRunAt)}</span>
+        {columns.strip &&
+          (group.projectId === null ? (
+            <span />
+          ) : (
+            <RunStrip marks={group.marks} slots={slots} label={name} usualMs={null} describe={(mark) => describe(mark, true)} />
+          ))}
+        {columns.lastRun && <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{lastRunClock(group.lastRunAt)}</span>}
         {/* A project has no usual time of its own: its project runs' bars carry the pace. */}
-        <span className={WIDE_ONLY} />
+        {columns.usual && <span className={WIDE_ONLY} />}
         <span className="min-w-0 text-xs">
           <TruncatedText className={`block ${RUN_STATUS_TONE_TEXT[status.tone]}`}>{status.text}</TruncatedText>
         </span>
-        <span className={WIDE_ONLY} />
+        {columns.change && <span className={WIDE_ONLY} />}
         {group.projectId !== null ? (
           <IconButton size="xs" tooltip="Open project" aria-label={`Open ${name}`} onClick={() => group.projectId !== null && onOpenProject(group.projectId)}>
             <FolderOpen className="h-3.5 w-3.5" />
@@ -275,17 +289,21 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
   });
 
   return (
-    <section aria-label="Recent runs by project and workflow" className="@container text-text-primary">
+    <section
+      aria-label="Recent runs by project and workflow"
+      className="@container text-text-primary"
+      style={{ "--overview-cols": columns.narrow, "--overview-cols-wide": columns.wide } as React.CSSProperties}
+    >
       {/* Column captions for the eye; each control names itself for a screen reader. */}
       <div aria-hidden="true" className={`${GRID} h-9 text-xs text-text-muted`}>
         <span />
         <span>Project and workflow</span>
-        <span className="truncate @4xl:hidden">Last {Math.min(slots, RUN_STRIP_COMPACT_SLOTS)} runs</span>
-        <span className="hidden truncate @4xl:block">Last {slots} runs, newest on the right</span>
-        <span className={WIDE_ONLY}>Last run</span>
-        <span className={`${WIDE_ONLY} text-right`}>Usual</span>
+        {columns.strip && <span className="truncate @4xl:hidden">Last {Math.min(slots, RUN_STRIP_COMPACT_SLOTS)} runs</span>}
+        {columns.strip && <span className="hidden truncate @4xl:block">Last {slots} runs, newest on the right</span>}
+        {columns.lastRun && <span className={WIDE_ONLY}>Last run</span>}
+        {columns.usual && <span className={`${WIDE_ONLY} text-right`}>Usual</span>}
         <span>Status</span>
-        <span className={WIDE_ONLY}>Change</span>
+        {columns.change && <span className={WIDE_ONLY}>Change</span>}
         <span />
       </div>
       {/* Only the rows near the scrolled view are drawn; the list keeps the height of all of them. */}

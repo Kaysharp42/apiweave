@@ -425,7 +425,79 @@ const BULK_OVERVIEW = {
   ],
 };
 
+/**
+ * A real workspace's shape: long project and workflow names, most projects
+ * never run, and only a few workflows with changes. The columns must size to
+ * this, not to a strip that is mostly empty.
+ */
+const LONG_NAMES = [
+  "Not in a hurry - nightly reconciliation",
+  "Kyra onboarding flows for enterprise tenants",
+  "FO Tests - back office regression",
+  "KF-2271 refund journeys across currencies",
+  "Contract renegotiation - batch billing on the successor (E2E)",
+];
+const WIDE_WORKFLOWS = [
+  "Contract renegotiation - batch billing on the successor (E2E)",
+  "Invoice generation after the amendment is countersigned",
+  "Create order",
+];
+const WIDE_OVERVIEW = {
+  ...OVERVIEW,
+  groups: [
+    ...LONG_NAMES.map((name, index) => ({
+      projectId: `p-long-${index}`,
+      name,
+      lastRunAt: index === 0 ? ago(2 * HOUR) : null,
+      marks: [],
+      latestProjectRun: null,
+      workflows:
+        index === 0
+          ? WIDE_WORKFLOWS.map((workflowName, position) => ({
+              workflowId: `wf-wide-${position}`,
+              name: workflowName,
+              lastRunAt: ago((2 + position) * HOUR),
+              marks: passes(30, (2 + position) * HOUR, `wide-${position}`),
+              pace: steadyPace,
+            }))
+          : [{ workflowId: `wf-never-${index}`, name: `${name} smoke`, lastRunAt: null, marks: [], pace: NEVER_RUN_PACE }],
+    })),
+    OVERVIEW.groups[0]!,
+  ],
+};
+
 test.describe("Home", () => {
+  for (const theme of ["light", "dark"] as const) {
+    test(`sizes the columns to long names and mostly unrun projects, ${theme}`, async ({ page }) => {
+      await openHome(page, theme, OPERATIONS, WIDE_OVERVIEW);
+      const section = page.getByRole("region", { name: "Recent runs by project and workflow" });
+      await section.getByRole("button", { name: /^Not in a hurry/ }).click();
+      await expect(section.getByRole("button", { name: WIDE_WORKFLOWS[0]!, exact: true })).toBeVisible();
+      for (const width of [1440, 1100, 800]) {
+        await page.setViewportSize({ width, height: 960 });
+        await page.mouse.move(0, 0);
+        await settleAnimations(page);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        await captureEvidence(page, `home-${theme}-columns-workflow-${width}.png`, { fullPage: true });
+        // The longest name is not cut to a few letters.
+        const clipped = await section
+          .getByRole("button", { name: /^Not in a hurry|^Contract renegotiation - batch billing on the successor \(E2E\)$/ })
+          .locator("span.truncate")
+          .evaluateAll((names) => names.filter((name) => name.scrollWidth > name.clientWidth).length);
+        expect(clipped).toBeLessThanOrEqual(width >= 1400 ? 0 : 2);
+      }
+      await page.setViewportSize({ width: 1440, height: 960 });
+      await page.getByRole("tab", { name: "By API call" }).click();
+      await expect(page.getByRole("tabpanel", { name: "By API call" })).toBeVisible();
+      for (const width of [1440, 1100, 800]) {
+        await page.setViewportSize({ width, height: 960 });
+        await page.mouse.move(0, 0);
+        await settleAnimations(page);
+        await captureEvidence(page, `home-${theme}-columns-api-${width}.png`, { fullPage: true });
+      }
+    });
+  }
+
   test("draws only the workflows in view when a project holds hundreds, and still counts, finds and tabs to all of them", async ({ page }) => {
     await openHome(page, "dark", OPERATIONS, BULK_OVERVIEW);
     const section = page.getByRole("region", { name: "Recent runs by project and workflow" });

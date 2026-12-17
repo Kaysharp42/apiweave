@@ -68,16 +68,10 @@
 }
 
 /*
-  Column templates of Home's three tables. Each has a narrow template and a wide
+  Column templates of Home's tables (the run table sizes its own from its rows). Each has a narrow template and a wide
   one, applied from the table's `@4xl` container breakpoint (`@4xl:*-wide`),
   because a one-off bracket value per row would drift from the others.
 */
-@utility run-overview-cols {
-  grid-template-columns: 1rem minmax(0, 1fr) 8rem minmax(0, 11rem) 1.5rem;
-}
-@utility run-overview-cols-wide {
-  grid-template-columns: 1rem minmax(0, 16rem) minmax(15rem, 1fr) 5rem 3.5rem minmax(0, 9rem) minmax(0, 12rem) 1.5rem;
-}
 @utility run-marks-cols {
   grid-template-columns: 6.5rem 1rem minmax(0, 8rem) 4.5rem minmax(0, 1fr);
 }

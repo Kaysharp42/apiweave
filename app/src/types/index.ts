@@ -86,6 +86,7 @@ export type { RunPassRate } from "./RunPassRate";
 export type { RunOverviewState } from "./RunOverviewState";
 export type { UseRunRefreshOptions } from "./UseRunRefreshOptions";
 export type { UseRunWorkflowDetailResult } from "./UseRunWorkflowDetailResult";
+export type { RunOverviewColumns } from "./RunOverviewColumns";
 export type { RunOverviewTableProps } from "./RunOverviewTableProps";
 export type { RunOverviewTableRow } from "./RunOverviewTableRow";
 export type { RunOverviewFilter } from "./RunOverviewFilter";

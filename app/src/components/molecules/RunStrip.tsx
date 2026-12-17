@@ -46,7 +46,7 @@ function positions(count: number, window: number): ReadonlyArray<string | null> 
  * with a run behind it opens that run; the marks stay out of the tab order
  * (the row's own run list is the keyboard path), and each names itself.
  *
- * Under 14rem the marks would run together, so a strip that narrow keeps only
+ * Under 11.25rem the marks would run together, so a strip that narrow keeps only
  * its newest `RUN_STRIP_COMPACT_SLOTS`; its own container query decides, so a
  * table only has to give the strip room to get every slot.
  */
@@ -59,7 +59,7 @@ export function RunStrip({ marks, slots, label, note, usualMs, slow, describe, o
   // Each mark carries both places; the container query picks one.
   const place = (wide: string | null, narrow: string | null): React.CSSProperties =>
     ({ "--at-wide": wide ?? "0%", "--at": narrow ?? "0%" }) as React.CSSProperties;
-  const at = "left-(--at) @min-[14rem]/strip:left-(--at-wide)";
+  const at = "left-(--at) @min-[11.25rem]/strip:left-(--at-wide)";
 
   return (
     <div
@@ -79,7 +79,7 @@ export function RunStrip({ marks, slots, label, note, usualMs, slow, describe, o
           const isSlow = slow?.has(index) === true;
           const text = isSlow ? `${describe(mark)} · slower than usual` : describe(mark);
           const bar = markBarFraction(mark.durationMs, reference);
-          const shown = compact[index] === null ? "hidden @min-[14rem]/strip:flex" : "flex";
+          const shown = compact[index] === null ? "hidden @min-[11.25rem]/strip:flex" : "flex";
           const className = `absolute top-0 ${shown} ${at} h-6 w-3 -translate-x-1/2 items-end justify-center pb-0.75 rounded-(--aw-radius-sm)`;
           const style = place(full[index] ?? null, compact[index] ?? null);
           return mark.runId !== null && onOpen !== undefined ? (
