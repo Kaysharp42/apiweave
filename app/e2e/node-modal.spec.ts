@@ -107,6 +107,10 @@ async function openNodeModal(page: Page): Promise<void> {
     await nodeLabel.dispatchEvent("dblclick");
   }
   await expect(page.getByLabel("Node name")).toBeVisible();
+  // The panel scales and slides in; geometry read mid-transition comes from
+  // whichever frame each read lands on. Headless UI marks every element it is
+  // transitioning with `data-transition` and drops it once the transition ends.
+  await expect(page.getByRole("dialog").locator("[data-transition]")).toHaveCount(0);
 }
 
 test.describe("NodeModal visual QA", () => {

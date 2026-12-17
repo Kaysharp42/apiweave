@@ -147,6 +147,9 @@ test.describe("sidebar overlay", () => {
     await row.focus();
     await page.keyboard.press("Shift+F10");
     await expect(page.getByRole("menu")).toHaveCount(1);
+    // The menu takes focus a frame after it mounts. Until then focus is still on
+    // the row, inside the overlay, so Escape is the overlay's key, not the menu's.
+    await expect(page.getByRole("menuitem").first()).toBeFocused();
 
     await page.keyboard.press("Escape");
 
