@@ -1,11 +1,11 @@
 import type { RunOverview } from "@shared/types/RunOverview";
+import type { RunOverviewGroup } from "@shared/types/RunOverviewGroup";
+import type { RunOverviewWorkflow } from "@shared/types/RunOverviewWorkflow";
 import { RUN_STRIP_COMPACT_SLOTS } from "../constants/runStrip";
 import type { RunOverviewColumns } from "../types/RunOverviewColumns";
+import type { TextMeasurer } from "../types/TextMeasurer";
 import { formatRunDuration } from "./formatRunTime";
 import { formatRunClock, paceChange, projectStatusText, workflowStatusText } from "./runOverviewText";
-
-/** Measures one line of text in the given CSS font, in pixels. */
-export type TextMeasurer = (text: string, font: string) => number;
 
 /** A strip's mark is 12px wide; in the wide layout marks may overlap down to this pitch, as the strip has always allowed. */
 const WIDE_MARK_PITCH_PX = 6;
@@ -35,8 +35,11 @@ const MIN_STATUS_PX = 104;
 const READABLE_STATUS_PX = 170;
 const READABLE_CHANGE_PX = 190;
 
-const BODY = "13px";
-const SMALL = "12px";
+
+/** Weight and size of each text the table measures; the family is the document's. */
+const GROUP_NAME_FONT = "600 13px";
+const WORKFLOW_NAME_FONT = "500 13px";
+const SMALL_FONT = "400 12px";
 
 function groupCount(count: number): string {
   return `${count} workflow${count === 1 ? "" : "s"}`;
@@ -48,6 +51,62 @@ const px = (value: number): string => `${Math.round(value)}px`;
 const flexible = (content: number, min: number, weight = 1): string =>
   `minmax(${px(Math.min(content, min))}, ${Math.max(1, Math.round(content * weight))}fr)`;
 
+/** The widest text each column holds so far, and which optional columns any row fills. */
+function emptyContent(width: TextMeasurer) {
+  return {
+    name: width("Project and workflow", SMALL_FONT),
+    statusText: 0,
+    statusRate: false,
+    narrowStatus: 0,
+    lastRun: width("Last run", SMALL_FONT),
+    usual: width("Usual", SMALL_FONT),
+    change: 0,
+    hasStrip: false,
+    hasLastRun: false,
+    hasUsual: false,
+  };
+}
+
+function noteLastRun(content: ReturnType<typeof emptyContent>, lastRunAt: string | null, width: TextMeasurer): void {
+  if (lastRunAt === null) return;
+  content.hasLastRun = true;
+  content.lastRun = Math.max(content.lastRun, width(formatRunClock(lastRunAt), SMALL_FONT));
+}
+
+function measureGroup(content: ReturnType<typeof emptyContent>, group: RunOverviewGroup, width: TextMeasurer): void {
+  const groupName = group.name ?? "Not in a project";
+  content.name = Math.max(
+    content.name,
+    CHEVRON_PX + width(groupName, GROUP_NAME_FONT) + COUNT_GAP_PX + width(groupCount(group.workflows.length), SMALL_FONT),
+  );
+  const status = width(projectStatusText(group).text, SMALL_FONT);
+  content.statusText = Math.max(content.statusText, status);
+  content.narrowStatus = Math.max(content.narrowStatus, status);
+  if (group.projectId !== null && group.marks.length > 0) content.hasStrip = true;
+  noteLastRun(content, group.lastRunAt, width);
+}
+
+function measureWorkflow(content: ReturnType<typeof emptyContent>, workflow: RunOverviewWorkflow, width: TextMeasurer): void {
+  content.name = Math.max(content.name, WORKFLOW_INDENT_PX + CHEVRON_PX + width(workflow.name, WORKFLOW_NAME_FONT));
+  const textWidth = width(workflowStatusText(workflow).text, SMALL_FONT);
+  const changed = paceChange(workflow);
+  const changedWidth = changed === null ? 0 : width(changed.text, SMALL_FONT);
+  content.statusText = Math.max(content.statusText, textWidth);
+  // Narrow, the change replaces a plain "Passed".
+  content.narrowStatus = Math.max(content.narrowStatus, textWidth, changedWidth);
+  if (workflow.marks.length > 0) {
+    content.hasStrip = true;
+    const decided = workflow.marks.filter((mark) => mark.status === "completed" || mark.status === "failed").length;
+    if (decided >= 2) content.statusRate = true;
+  }
+  noteLastRun(content, workflow.lastRunAt, width);
+  if (workflow.pace.usualMs !== null) {
+    content.hasUsual = true;
+    content.usual = Math.max(content.usual, width(formatRunDuration(workflow.pace.usualMs), SMALL_FONT));
+  }
+  if (changed !== null) content.change = Math.max(content.change, CHANGE_ICON_PX + changedWidth);
+}
+
 /**
  * Sizes Home's run table to what it holds, the same for every row: the name
  * and status columns share the free space in proportion to their longest text
@@ -57,58 +116,13 @@ const flexible = (content: number, min: number, weight = 1): string =>
  * once per overview rather than per row.
  */
 export function runOverviewColumns(overview: RunOverview, measure: TextMeasurer, family: string): RunOverviewColumns {
-  const width = (text: string, size: string, weight: number): number => measure(text, `${weight} ${size} ${family}`);
-
-  let name = width("Project and workflow", SMALL, 400);
-  let statusText = 0;
-  let statusRate = false;
-  let narrowStatus = 0;
-  let lastRun = width("Last run", SMALL, 400);
-  let usual = width("Usual", SMALL, 400);
-  let change = 0;
-  let hasStrip = false;
-  let hasLastRun = false;
-  let hasUsual = false;
-
+  const width: TextMeasurer = (text, font) => measure(text, `${font} ${family}`);
+  const content = emptyContent(width);
   for (const group of overview.groups) {
-    const groupName = group.name ?? "Not in a project";
-    name = Math.max(
-      name,
-      CHEVRON_PX + width(groupName, BODY, 600) + COUNT_GAP_PX + width(groupCount(group.workflows.length), SMALL, 400),
-    );
-    const status = width(projectStatusText(group).text, SMALL, 400);
-    statusText = Math.max(statusText, status);
-    narrowStatus = Math.max(narrowStatus, status);
-    if (group.projectId !== null && group.marks.length > 0) hasStrip = true;
-    if (group.lastRunAt !== null) {
-      hasLastRun = true;
-      lastRun = Math.max(lastRun, width(formatRunClock(group.lastRunAt), SMALL, 400));
-    }
-    for (const workflow of group.workflows) {
-      name = Math.max(name, WORKFLOW_INDENT_PX + CHEVRON_PX + width(workflow.name, BODY, 500));
-      const text = workflowStatusText(workflow);
-      const textWidth = width(text.text, SMALL, 400);
-      const changed = paceChange(workflow);
-      statusText = Math.max(statusText, textWidth);
-      // Narrow, the change replaces a plain "Passed".
-      narrowStatus = Math.max(narrowStatus, textWidth, changed === null ? 0 : width(changed.text, SMALL, 400));
-      if (workflow.marks.length > 0) {
-        hasStrip = true;
-        const passed = workflow.marks.filter((mark) => mark.status === "completed").length;
-        const total = passed + workflow.marks.filter((mark) => mark.status === "failed").length;
-        if (total >= 2) statusRate = true;
-      }
-      if (workflow.lastRunAt !== null) {
-        hasLastRun = true;
-        lastRun = Math.max(lastRun, width(formatRunClock(workflow.lastRunAt), SMALL, 400));
-      }
-      if (workflow.pace.usualMs !== null) {
-        hasUsual = true;
-        usual = Math.max(usual, width(formatRunDuration(workflow.pace.usualMs), SMALL, 400));
-      }
-      if (changed !== null) change = Math.max(change, CHANGE_ICON_PX + width(changed.text, SMALL, 400));
-    }
+    measureGroup(content, group, width);
+    for (const workflow of group.workflows) measureWorkflow(content, workflow, width);
   }
+  const { name, statusText, statusRate, narrowStatus, lastRun, usual, change, hasStrip, hasLastRun, hasUsual } = content;
 
   const slots = overview.runsPerWorkflow;
   const wideStrip = Math.min(MAX_STRIP_PX, Math.max(FULL_STRIP_PX, slots * WIDE_MARK_PITCH_PX + STRIP_PADDING_PX));
