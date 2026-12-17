@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
+import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { ChevronDown, ChevronRight, FolderOpen, TrendingUp, Workflow } from "lucide-react";
 import type { RunOverviewGroup } from "@shared/types/RunOverviewGroup";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
@@ -24,7 +25,9 @@ import {
   slowMarkIndexes,
   workflowStatusText,
 } from "../../utils/runOverviewText";
+import { PageScrollerContext } from "../../contexts/PageScrollerContext";
 import type { RunOverviewTableProps } from "../../types/RunOverviewTableProps";
+import type { RunOverviewTableRow } from "../../types/RunOverviewTableRow";
 
 /**
  * One grid for every row, so names, strips, times and statuses line up in
@@ -37,6 +40,10 @@ const GRID =
   "grid grid-cols-[1rem_minmax(0,1fr)_8rem_minmax(0,11rem)_1.5rem] items-center gap-x-4 px-4 @4xl:grid-cols-[1rem_minmax(0,16rem)_minmax(15rem,1fr)_5rem_3.5rem_minmax(0,9rem)_minmax(0,12rem)_1.5rem]";
 const WIDE_ONLY = "hidden @4xl:block";
 const LOOSE_KEY = "__not-in-a-project__";
+/** Each row's height before it is measured: a project's 52px, a workflow's 44px, the no-workflows note; each plus its 1px rule. */
+const ROW_ESTIMATE: Record<RunOverviewTableRow["kind"], number> = { group: 53, workflow: 45, empty: 33 };
+/** Rows drawn past each edge of the view, so a scroll or a Tab to the next row finds it already there. */
+const OVERSCAN_ROWS = 10;
 
 const TOGGLE =
   "flex min-w-0 items-center gap-2 rounded-(--aw-radius-sm) text-left focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
@@ -53,10 +60,30 @@ function groupKey(group: RunOverviewGroup): string {
  * stays closed when it is all passing, until the user opens or closes it, and
  * every shown group stays open while a focus filter is active. A workflow opens
  * into its recent runs; a run (a mark, or a row of that list) opens on the canvas.
+ *
+ * A workspace can hold hundreds of workflows, each with a strip of up to a
+ * hundred marks, so only the rows near the page's scrolled view are drawn
+ * (plus any open workflow and the focused row); the page scrolls the whole
+ * table's height as before.
  */
 export function RunOverviewTable({ overview, filter, searchActive = false, environmentName, onOpenRun, onOpenWorkflow, onOpenProject }: RunOverviewTableProps) {
   const [groupChoice, setGroupChoice] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [openWorkflows, setOpenWorkflows] = useState<ReadonlySet<string>>(new Set());
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const scroller = useContext(PageScrollerContext);
+  const listRef = useRef<HTMLDivElement>(null);
+  // Where the list starts in the scroller's content; what sits above it (the title, a notice) can change height.
+  const [scrollMargin, setScrollMargin] = useState(0);
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (scroller === null || list === null) return;
+    const measure = () =>
+      setScrollMargin(Math.round(list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller.firstElementChild ?? scroller);
+    return () => observer.disconnect();
+  }, [scroller]);
   const slots = overview.runsPerWorkflow;
   const filterActive = filter !== "all" || searchActive;
 
@@ -152,6 +179,77 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
     );
   };
 
+  const groupRow = (group: RunOverviewGroup, open: boolean) => {
+    const status = projectStatusText(group);
+    const name = group.name ?? "Not in a project";
+    return (
+      <div className={`${GRID} h-13 border-t border-border hover:bg-surface-hover`}>
+        <RunStatusGlyph status={groupStatus(group)} />
+        <button type="button" aria-expanded={open} onClick={() => toggleGroup(group, open)} className={TOGGLE}>
+          {open ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-muted" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-muted" />}
+          <TruncatedText className="text-body font-semibold">{name}</TruncatedText>
+          <span className="shrink-0 text-xs text-text-muted">
+            {group.workflows.length} workflow{group.workflows.length === 1 ? "" : "s"}
+          </span>
+        </button>
+        {group.projectId === null ? (
+          <span />
+        ) : (
+          <RunStrip marks={group.marks} slots={slots} label={name} usualMs={null} describe={(mark) => describe(mark, true)} />
+        )}
+        <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{group.lastRunAt === null ? "—" : formatRunClock(group.lastRunAt)}</span>
+        {/* A project has no usual time of its own: its project runs' bars carry the pace. */}
+        <span className={WIDE_ONLY} />
+        <span className="min-w-0 text-xs">
+          <TruncatedText className={`block ${RUN_STATUS_TONE_TEXT[status.tone]}`}>{status.text}</TruncatedText>
+        </span>
+        <span className={WIDE_ONLY} />
+        {group.projectId !== null ? (
+          <IconButton size="xs" tooltip="Open project" aria-label={`Open ${name}`} onClick={() => group.projectId !== null && onOpenProject(group.projectId)}>
+            <FolderOpen className="h-3.5 w-3.5" />
+          </IconButton>
+        ) : (
+          <span />
+        )}
+      </div>
+    );
+  };
+
+  const rows: RunOverviewTableRow[] = [];
+  for (const group of overview.groups) {
+    const key = groupKey(group);
+    const open = filterActive || (groupChoice.get(key) ?? needsAttention(group));
+    rows.push({ kind: "group", key, group, open });
+    if (!open) continue;
+    if (group.workflows.length === 0) rows.push({ kind: "empty", key: `${key}:empty` });
+    for (const workflow of group.workflows) rows.push({ kind: "workflow", key: workflow.workflowId, workflow });
+  }
+
+  // An open workflow keeps its panel's state, and a focused row its focus, while scrolled out of view.
+  const pinned = rows.flatMap((row, index) =>
+    row.key === focusedKey || (row.kind === "workflow" && openWorkflows.has(row.key)) ? [index] : [],
+  );
+  const pinnedKey = pinned.join(",");
+  const rangeExtractor = useCallback(
+    (range: Range) => {
+      const drawn = new Set(defaultRangeExtractor(range));
+      for (const index of pinnedKey === "" ? [] : pinnedKey.split(",").map(Number)) {
+        if (index < range.count) drawn.add(index);
+      }
+      return [...drawn].sort((left, right) => left - right);
+    },
+    [pinnedKey],
+  );
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller,
+    estimateSize: (index) => ROW_ESTIMATE[rows[index]?.kind ?? "workflow"],
+    getItemKey: (index) => rows[index]?.key ?? index,
+    overscan: OVERSCAN_ROWS,
+    scrollMargin,
+    rangeExtractor,
+  });
+
   return (
     <section aria-label="Recent runs by project and workflow" className="@container text-text-primary">
       {/* Column captions for the eye; each control names itself for a screen reader. */}
@@ -166,50 +264,31 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
         <span className={WIDE_ONLY}>Change</span>
         <span />
       </div>
-      {overview.groups.map((group) => {
-        const open = filterActive || (groupChoice.get(groupKey(group)) ?? needsAttention(group));
-        const status = projectStatusText(group);
-        const name = group.name ?? "Not in a project";
-        return (
-          <div key={groupKey(group)} className="border-t border-border">
-            <div className={`${GRID} h-13 hover:bg-surface-hover`}>
-              <RunStatusGlyph status={groupStatus(group)} />
-              <button type="button" aria-expanded={open} onClick={() => toggleGroup(group, open)} className={TOGGLE}>
-                {open ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-muted" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-text-muted" />}
-                <TruncatedText className="text-body font-semibold">{name}</TruncatedText>
-                <span className="shrink-0 text-xs text-text-muted">
-                  {group.workflows.length} workflow{group.workflows.length === 1 ? "" : "s"}
-                </span>
-              </button>
-              {group.projectId === null ? (
-                <span />
+      {/* Only the rows near the scrolled view are drawn; the list keeps the height of all of them. */}
+      <div ref={listRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+        {virtualizer.getVirtualItems().map((item) => {
+          const row = rows[item.index];
+          if (row === undefined) return null;
+          return (
+            <div
+              key={item.key}
+              ref={virtualizer.measureElement}
+              data-index={item.index}
+              onFocus={() => setFocusedKey(row.key)}
+              className="absolute left-0 top-0 w-full"
+              style={{ transform: `translateY(${item.start - scrollMargin}px)` }}
+            >
+              {row.kind === "group" ? (
+                groupRow(row.group, row.open)
+              ) : row.kind === "workflow" ? (
+                workflowRow(row.workflow)
               ) : (
-                <RunStrip marks={group.marks} slots={slots} label={name} usualMs={null} describe={(mark) => describe(mark, true)} />
-              )}
-              <span className={`${WIDE_ONLY} text-xs tabular-nums text-text-secondary`}>{group.lastRunAt === null ? "—" : formatRunClock(group.lastRunAt)}</span>
-              {/* A project has no usual time of its own: its project runs' bars carry the pace. */}
-              <span className={WIDE_ONLY} />
-              <span className="min-w-0 text-xs">
-                <TruncatedText className={`block ${RUN_STATUS_TONE_TEXT[status.tone]}`}>{status.text}</TruncatedText>
-              </span>
-              <span className={WIDE_ONLY} />
-              {group.projectId !== null ? (
-                <IconButton size="xs" tooltip="Open project" aria-label={`Open ${name}`} onClick={() => group.projectId !== null && onOpenProject(group.projectId)}>
-                  <FolderOpen className="h-3.5 w-3.5" />
-                </IconButton>
-              ) : (
-                <span />
+                <p className="border-t border-border/50 px-4 py-2 pl-14 text-xs text-text-muted">No workflows in this project.</p>
               )}
             </div>
-            {open &&
-              (group.workflows.length === 0 ? (
-                <p className="border-t border-border/50 px-4 py-2 pl-14 text-xs text-text-muted">No workflows in this project.</p>
-              ) : (
-                group.workflows.map(workflowRow)
-              ))}
-          </div>
-        );
-      })}
+          );
+        })}
+      </div>
     </section>
   );
 }

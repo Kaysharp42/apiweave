@@ -134,6 +134,28 @@ describe("RunRepository.listRecentRunsByWorkflow", () => {
     expect(rows[0]?.duration).toBe(2 * 60_000 + 1000)
   })
 
+  it("orders and caps single runs and data-driven runs together, newest first", () => {
+    const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
+    seedRun(workflowId, { at: minute(1) })
+    const older = seedRun(workflowId, { at: minute(2), status: "failed", failureMessage: "boom" })
+    const iteration = seedRun(workflowId, { at: minute(3), iteration: { groupId: "g-1", index: 1, count: 2 }, duration: 500 })
+    seedRun(workflowId, { at: minute(4), iteration: { groupId: "g-1", index: 2, count: 2 }, duration: 500 })
+    const newest = seedRun(workflowId, { at: minute(5) })
+
+    // The oldest single run falls past the cap; the two iterations are one mark, the newer one.
+    const rows = runs.listRecentRunsByWorkflow(workspaceId, 3)
+    expect(rows.map((row) => row.runId)).toEqual([newest, expect.not.stringMatching(iteration), older])
+    expect(rows[1]).toMatchObject({ status: "completed", iterationCount: 2, startedAt: minute(3) })
+    expect(rows[2]).toMatchObject({ status: "failed", failureMessage: "boom", iterationCount: 1 })
+
+    // Pace: the passing single runs at their own durations, the data-driven run once at its elapsed time.
+    expect(runs.listPassingDurations(workspaceId, minute(0), 5).map((row) => [row.at, row.durationMs])).toEqual([
+      [minute(1), 100],
+      [minute(3), 60_000 + 500],
+      [minute(5), 100],
+    ])
+  })
+
   it("keeps only runs against the named environment", () => {
     const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
     const staging = seedRun(workflowId, { at: minute(1), environmentId: "env-staging" })

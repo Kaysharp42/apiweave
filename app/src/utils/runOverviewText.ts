@@ -182,16 +182,19 @@ export function describeRunOverview(overview: RunOverview, environmentName?: str
   };
 }
 
+// Built once: `toLocale*String` builds a formatter per call, and Home names every mark it draws.
+const CLOCK_TIME = new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit" });
+const CLOCK_WEEKDAY = new Intl.DateTimeFormat([], { weekday: "short" });
+const CLOCK_DATE = new Intl.DateTimeFormat([], { day: "numeric", month: "short" });
+
 /** A run's time of day today, its weekday this week, else its date. */
 export function formatRunClock(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
-  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const time = CLOCK_TIME.format(date);
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   if (date.getTime() >= startOfToday) return time;
-  if (date.getTime() >= startOfToday - 6 * 86_400_000) {
-    return `${date.toLocaleDateString([], { weekday: "short" })} ${time}`;
-  }
-  return `${date.toLocaleDateString([], { day: "numeric", month: "short" })} ${time}`;
+  if (date.getTime() >= startOfToday - 6 * 86_400_000) return `${CLOCK_WEEKDAY.format(date)} ${time}`;
+  return `${CLOCK_DATE.format(date)} ${time}`;
 }
 
 /** A mark's tooltip and accessible name: what happened, when, how long, who and where, and why it failed. */

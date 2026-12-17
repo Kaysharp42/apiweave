@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { PageScrollerContext } from "../../contexts/PageScrollerContext";
 import { dragStyle } from "../../utils/windowDragStyles";
 import type { PageColumnProps } from "../../types";
 
@@ -25,6 +27,10 @@ const COLUMN_WIDTH: Record<NonNullable<PageColumnProps["size"]>, string> = {
  * to clear the floating status bar opts in with `aw-page-scroll`; the column
  * cannot pad every `.overflow-y-auto` for them, because a page also nests
  * scrollers that do not reach the window floor (the tutorial library's list).
+ *
+ * A scrolling column hands its scroller to its content through
+ * `PageScrollerContext`, so a long list (Home's run table) can draw only the
+ * rows in view while the page scrolls as one.
  */
 export function PageColumn({
   head,
@@ -33,6 +39,8 @@ export function PageColumn({
   size = "wide",
 }: PageColumnProps) {
   const width = COLUMN_WIDTH[size];
+  // State, not a ref: what reads it has to render again once the scroller exists.
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -50,9 +58,11 @@ export function PageColumn({
           {children}
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={setScroller} className="min-h-0 flex-1 overflow-y-auto">
           <div className={`mx-auto w-full ${width} px-6 pb-16 pt-6`}>
-            {children}
+            <PageScrollerContext.Provider value={scroller}>
+              {children}
+            </PageScrollerContext.Provider>
           </div>
         </div>
       )}

@@ -402,7 +402,61 @@ const LONG_DETAIL = {
   runs: LONG_ORDER_MARKS.map((seed) => ({ runId: seed.runId!, steps: orderSteps(seed.status) })),
 };
 
+/** OVERVIEW plus a passing project of 300 workflows, Bulk check 1 the newest run and Bulk check 300 the oldest. */
+const BULK_COUNT = 300;
+const BULK_OVERVIEW = {
+  ...OVERVIEW,
+  groups: [
+    ...OVERVIEW.groups,
+    {
+      projectId: "p-bulk",
+      name: "Bulk",
+      lastRunAt: ago(5 * HOUR),
+      marks: [],
+      latestProjectRun: null,
+      workflows: Array.from({ length: BULK_COUNT }, (_, index) => ({
+        workflowId: `wf-bulk-${index + 1}`,
+        name: `Bulk check ${index + 1}`,
+        lastRunAt: ago(5 * HOUR + index * 60_000),
+        marks: passes(30, 5 * HOUR + index * 60_000, `bulk-${index + 1}`),
+        pace: steadyPace,
+      })),
+    },
+  ],
+};
+
 test.describe("Home", () => {
+  test("draws only the workflows in view when a project holds hundreds, and still counts, finds and tabs to all of them", async ({ page }) => {
+    await openHome(page, "dark", OPERATIONS, BULK_OVERVIEW);
+    const section = page.getByRole("region", { name: "Recent runs by project and workflow" });
+    const bulkRows = section.getByRole("button", { name: /^Bulk check \d+$/ });
+    // The counts are of every workflow, not of the rows drawn.
+    await expect(page.getByRole("group", { name: "Filter workflows" }).getByRole("button", { name: `All ${BULK_COUNT + 6}` })).toBeVisible();
+
+    await section.getByRole("button", { name: /^Bulk/ }).click();
+    await expect(bulkRows.first()).toHaveText("Bulk check 1");
+    const drawn = await bulkRows.count();
+    expect(drawn).toBeGreaterThan(5);
+    expect(drawn).toBeLessThan(60);
+
+    // Tab walks on past the rows first drawn: a row's name, then its Open on canvas.
+    await bulkRows.first().focus();
+    for (let step = 0; step < 2 * 70; step += 1) await page.keyboard.press("Tab");
+    await expect(page.locator(":focus")).toHaveAccessibleName("Bulk check 71");
+    await expect(page.locator(":focus")).toBeInViewport();
+
+    // Scrolled to the end, the oldest is drawn; the page is as tall as every row.
+    await section.evaluate((element) => {
+      const scroller = element.closest(".overflow-y-auto");
+      if (scroller !== null) scroller.scrollTop = scroller.scrollHeight;
+    });
+    await expect(section.getByRole("button", { name: `Bulk check ${BULK_COUNT}`, exact: true })).toBeInViewport();
+
+    // A search reaches any of them.
+    await page.getByRole("textbox", { name: "Find a workflow" }).fill("Bulk check 150");
+    await expect(bulkRows).toHaveText(["Bulk check 150"]);
+  });
+
   test("shows a long failure message in full, on hover and in the opened run", async ({ page }) => {
     await openHome(page, "dark", OPERATIONS, LONG_OVERVIEW, LONG_DETAIL);
     await page.getByRole("button", { name: "Create order", exact: true }).click();

@@ -190,7 +190,11 @@ function operations(): RunOperations {
   };
 }
 
+// jsdom lays nothing out: give the page's scroller a window's height, or the run table draws no rows.
+let clientHeight: { mockRestore: () => void } | null = null;
+
 beforeEach(() => {
+  clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
   apiMock.runs.operations.mockReset();
   apiMock.runs.operations.mockResolvedValue(operations());
   started.length = 0;
@@ -225,6 +229,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  clientHeight?.mockRestore();
   vi.useRealTimers();
 });
 

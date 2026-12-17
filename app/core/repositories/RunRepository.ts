@@ -370,25 +370,38 @@ export class RunRepository {
     const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
     const workflowClause = workflowScopeClause(workflowIds)
     const rows = this.store.query<RecentRunQueryRow>(
-      // MATERIALIZED: `r` is read twice (grouping, then the join back to the kept
-      // groups); inlined, SQLite re-scans and re-parses a workflow's runs per group.
+      // Most runs are no iteration's: each is its own group and its own mark, so
+      // only iterations go through grouping and the pick of a representative —
+      // grouping every run sorted the whole workspace twice more. MATERIALIZED:
+      // `r` is read three times; inlined, SQLite would re-scan and re-parse it.
+      // The metadata is read last, for the kept marks only.
       "WITH r AS MATERIALIZED (" +
-        "SELECT id, workflow_id, status, createdAt, startedAt, completedAt, workflow_rev, response_metadata_json AS meta, " +
-        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause}` +
-        "), g AS (" +
-        "SELECT workflow_id, run_group, count(*) AS run_count, sum(status = 'failed') AS failed_count, " +
+        "SELECT id, workflow_id, status, createdAt, startedAt, completedAt, workflow_rev, " +
+        `${RUN_ITERATION_GROUP_SQL} AS grp FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause}` +
+        "), iterations AS (" +
+        "SELECT workflow_id, grp, count(*) AS run_count, sum(status = 'failed') AS failed_count, " +
         "sum(status IN ('pending', 'running')) AS live_count, min(startedAt) AS group_started, max(completedAt) AS group_completed, " +
-        "row_number() OVER (PARTITION BY workflow_id ORDER BY max(createdAt) DESC, max(id) DESC) AS position " +
-        "FROM r GROUP BY workflow_id, run_group" +
-        "), picked AS (" +
-        "SELECT r.*, g.run_count, g.failed_count, g.live_count, g.group_started, g.group_completed, g.position, " +
-        "row_number() OVER (PARTITION BY r.workflow_id, r.run_group ORDER BY (r.status = 'failed') DESC, r.createdAt DESC, r.id DESC) AS pick " +
-        "FROM r JOIN g ON g.workflow_id = r.workflow_id AND g.run_group = r.run_group WHERE g.position <= ?" +
-        ") SELECT id, workflow_id, status, createdAt, startedAt, workflow_rev, " +
-        "meta ->> '$.duration' AS duration, meta ->> '$.selectedEnvironmentId' AS environment_id, " +
-        "meta ->> '$.failureMessage' AS failure_message, meta ->> '$.error' AS error, meta -> '$.startedBy' AS started_by_json, " +
-        "run_count, failed_count, live_count, group_started, group_completed " +
-        "FROM picked WHERE pick = 1 ORDER BY workflow_id, position",
+        "max(createdAt) AS group_created, max(id) AS group_newest_id " +
+        "FROM r WHERE grp IS NOT NULL GROUP BY workflow_id, grp" +
+        "), iteration_picks AS (" +
+        "SELECT r.id, r.workflow_id, r.status, r.createdAt, r.startedAt, r.workflow_rev, i.run_count, i.failed_count, i.live_count, " +
+        "i.group_started, i.group_completed, i.group_created, i.group_newest_id, " +
+        "row_number() OVER (PARTITION BY r.workflow_id, r.grp ORDER BY (r.status = 'failed') DESC, r.createdAt DESC, r.id DESC) AS pick " +
+        "FROM r JOIN iterations i ON i.workflow_id = r.workflow_id AND i.grp = r.grp" +
+        "), marks AS (" +
+        "SELECT id, workflow_id, status, createdAt, startedAt, workflow_rev, 1 AS run_count, status = 'failed' AS failed_count, " +
+        "status IN ('pending', 'running') AS live_count, startedAt AS group_started, completedAt AS group_completed, " +
+        "createdAt AS group_created, id AS group_newest_id FROM r WHERE grp IS NULL " +
+        "UNION ALL SELECT id, workflow_id, status, createdAt, startedAt, workflow_rev, run_count, failed_count, live_count, " +
+        "group_started, group_completed, group_created, group_newest_id FROM iteration_picks WHERE pick = 1" +
+        "), positioned AS (" +
+        "SELECT *, row_number() OVER (PARTITION BY workflow_id ORDER BY group_created DESC, group_newest_id DESC) AS position FROM marks" +
+        ") SELECT p.id, p.workflow_id, p.status, p.createdAt, p.startedAt, p.workflow_rev, " +
+        "x.response_metadata_json ->> '$.duration' AS duration, x.response_metadata_json ->> '$.selectedEnvironmentId' AS environment_id, " +
+        "x.response_metadata_json ->> '$.failureMessage' AS failure_message, x.response_metadata_json ->> '$.error' AS error, " +
+        "x.response_metadata_json -> '$.startedBy' AS started_by_json, " +
+        "p.run_count, p.failed_count, p.live_count, p.group_started, p.group_completed " +
+        "FROM positioned p JOIN runs x ON x.id = p.id WHERE p.position <= ? ORDER BY p.workflow_id, p.position",
       [
         workspaceId,
         ...(environmentId === undefined ? [] : [environmentId]),
@@ -419,16 +432,21 @@ export class RunRepository {
     const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
     const workflowClause = workflowScopeClause(workflowIds)
     const rows = this.store.query<PassingRunQueryRow>(
-      "WITH r AS (" +
+      // A run that is no iteration is its own group; only iterations are grouped,
+      // as in listRecentRunsByWorkflow.
+      "WITH r AS MATERIALIZED (" +
         "SELECT id, workflow_id, status, startedAt, completedAt, createdAt, " +
         "response_metadata_json ->> '$.selectedEnvironmentId' AS environment_id, " +
         "json_extract(response_metadata_json, '$.duration') AS duration, " +
-        `${RUN_GROUP_SQL} AS run_group FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause}` +
+        `${RUN_ITERATION_GROUP_SQL} AS grp FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause}` +
         "), g AS (" +
-        "SELECT workflow_id, run_group, count(*) AS run_count, sum(status != 'completed') AS incomplete_count, " +
+        "SELECT workflow_id, 1 AS run_count, status != 'completed' AS incomplete_count, coalesce(startedAt, createdAt) AS at, " +
+        "startedAt AS group_started, completedAt AS group_completed, createdAt AS newest_created, id AS newest_id, environment_id, " +
+        "duration AS own_duration FROM r WHERE grp IS NULL " +
+        "UNION ALL SELECT workflow_id, count(*) AS run_count, sum(status != 'completed') AS incomplete_count, " +
         "min(coalesce(startedAt, createdAt)) AS at, min(startedAt) AS group_started, max(completedAt) AS group_completed, " +
         "max(createdAt) AS newest_created, max(id) AS newest_id, max(environment_id) AS environment_id, max(duration) AS own_duration " +
-        "FROM r GROUP BY workflow_id, run_group" +
+        "FROM r WHERE grp IS NOT NULL GROUP BY workflow_id, grp" +
         "), p AS (" +
         "SELECT workflow_id, run_count, at, group_started, group_completed, environment_id, own_duration, " +
         "row_number() OVER (PARTITION BY workflow_id ORDER BY newest_created DESC, newest_id DESC) AS recent_position " +
@@ -829,7 +847,8 @@ function replaceNodeResults(store: KVStore, runId: string, results: readonly Run
 
 // A data-driven run's iterations share `iteration.groupId` and count as one
 // run for retention; any other run is its own group.
-const RUN_GROUP_SQL = "coalesce(response_metadata_json ->> '$.iteration.groupId', id)"
+const RUN_ITERATION_GROUP_SQL = "response_metadata_json ->> '$.iteration.groupId'"
+const RUN_GROUP_SQL = `coalesce(${RUN_ITERATION_GROUP_SQL}, id)`
 
 /** `AND workflow_id IN (?, …)` for a scoped read; empty when unscoped. Bind the ids after the clause's predecessors. */
 function workflowScopeClause(workflowIds: readonly string[] | undefined): string {
