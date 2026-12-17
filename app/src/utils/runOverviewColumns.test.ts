@@ -47,12 +47,14 @@ describe("runOverviewColumns", () => {
     expect(columns.wide).not.toContain("224px");
   });
 
-  it("keeps a strip as wide as its slots, and lets the longer name claim more of the free space", () => {
+  it("keeps a strip as wide as its slots, and never lets the name column grow past its longest name", () => {
     const short = runOverviewColumns(overview([workflow("Draft", true)]), measure, "sans-serif");
     const long = runOverviewColumns(overview([workflow("A workflow with a rather long name indeed", true)]), measure, "sans-serif");
     expect(short).toMatchObject({ strip: true, lastRun: true, usual: true, change: false });
     expect(short.wide).toContain("192px");
-    const share = (template: string) => Number(/minmax\(\d+px, (\d+)fr\)/.exec(template)?.[1]);
-    expect(share(long.wide)).toBeGreaterThan(share(short.wide));
+    const limit = (template: string) => Number(/minmax\(\d+px, (\d+)px\)/.exec(template)?.[1]);
+    expect(limit(long.wide)).toBeGreaterThan(limit(short.wide));
+    // Only the trailing spacer takes the leftover room.
+    expect(short.wide.match(/fr/g)).toHaveLength(1);
   });
 });

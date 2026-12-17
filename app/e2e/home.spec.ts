@@ -479,12 +479,14 @@ test.describe("Home", () => {
         await settleAnimations(page);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         await captureEvidence(page, `home-${theme}-columns-workflow-${width}.png`, { fullPage: true });
-        // The longest name is not cut to a few letters.
-        const clipped = await section
-          .getByRole("button", { name: /^Not in a hurry|^Contract renegotiation - batch billing on the successor \(E2E\)$/ })
-          .locator("span.truncate")
-          .evaluateAll((names) => names.filter((name) => name.scrollWidth > name.clientWidth).length);
-        expect(clipped).toBeLessThanOrEqual(width >= 1400 ? 0 : 2);
+        // At 1440 the Status and Change texts read in full; narrower, the name is what keeps its room.
+        if (width === 1440) {
+          const clipped = await section
+            .locator("span.truncate")
+            .filter({ hasText: /^(Stopped at|Failing since|\+\d+ms slower since|Not reached at|Passed$|Running$)/ })
+            .evaluateAll((texts) => texts.filter((text) => text.scrollWidth > text.clientWidth).map((text) => text.textContent));
+          expect(clipped).toEqual([]);
+        }
       }
       await page.setViewportSize({ width: 1440, height: 960 });
       await page.getByRole("tab", { name: "By API call" }).click();

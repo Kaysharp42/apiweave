@@ -24,14 +24,16 @@ const CHANGE_ICON_PX = 20;
 const SLACK_PX = 6;
 /** The widest a single name or status asks for; past it the text truncates and shows its tooltip. */
 const MAX_NAME_PX = 560;
-const MAX_STATUS_PX = 170;
-const MAX_CHANGE_PX = 150;
+const MAX_STATUS_PX = 140;
+const MAX_CHANGE_PX = 200;
 /** The name's share of free space counts this many times its width: the other columns are read after it. */
 const NAME_WEIGHT = 3;
 /** Under pressure a flexible column shrinks to this, or to its content when that is less. */
 const MIN_NAME_PX = 160;
 const MIN_STATUS_PX = 104;
-const MIN_CHANGE_PX = 80;
+/** The wide layout keeps this much of a Status or Change that is longer, so its usual texts read in full before the name shrinks. */
+const READABLE_STATUS_PX = 170;
+const READABLE_CHANGE_PX = 190;
 
 const BODY = "13px";
 const SMALL = "12px";
@@ -49,7 +51,8 @@ const flexible = (content: number, min: number, weight = 1): string =>
 /**
  * Sizes Home's run table to what it holds, the same for every row: the name
  * and status columns share the free space in proportion to their longest text
- * (the name weighted heavier, since it is what a row is for), the strip is as wide as its slots,
+ * (the name weighted heavier, since it is what a row is for); the wide layout
+ * instead gives each column what it measured and no more, the strip is as wide as its slots,
  * and a column no row fills is dropped. Row heights are fixed, so this runs
  * once per overview rather than per row.
  */
@@ -117,15 +120,18 @@ export function runOverviewColumns(overview: RunOverview, measure: TextMeasurer,
   const narrowStatusWidth = Math.min(MAX_STATUS_PX, narrowStatus + SLACK_PX);
 
   const narrowTracks = ["1rem", flexible(nameWidth, MIN_NAME_PX, NAME_WEIGHT), ...(hasStrip ? [px(narrowStrip)] : []), flexible(narrowStatusWidth, MIN_STATUS_PX), "1.5rem"];
+  // Wide: no column grows past what it measured, and the room left over goes after the last one. Short of room,
+  // Status and Change keep enough to read ("Failing since 2:46 PM") before the name gives up the rest.
+  const changeWidth = Math.min(MAX_CHANGE_PX, change + SLACK_PX);
   const wideTracks = [
     "1rem",
-    flexible(nameWidth, MIN_NAME_PX, NAME_WEIGHT),
+    `minmax(${px(Math.min(nameWidth, MIN_NAME_PX))}, ${px(nameWidth)})`,
     ...(hasStrip ? [px(wideStrip)] : []),
     ...(hasLastRun ? [px(lastRun + SLACK_PX)] : []),
     ...(hasUsual ? [px(usual + SLACK_PX)] : []),
-    flexible(wideStatus, MIN_STATUS_PX),
-    ...(hasChange ? [flexible(Math.min(MAX_CHANGE_PX, change + SLACK_PX), MIN_CHANGE_PX)] : []),
-    "1.5rem",
+    `minmax(${px(Math.min(wideStatus, READABLE_STATUS_PX))}, ${px(wideStatus)})`,
+    ...(hasChange ? [`minmax(${px(Math.min(changeWidth, READABLE_CHANGE_PX))}, ${px(changeWidth)})`] : []),
+    "minmax(1.5rem, 1fr)",
   ];
   return { strip: hasStrip, lastRun: hasLastRun, usual: hasUsual, change: hasChange, narrow: narrowTracks.join(" "), wide: wideTracks.join(" ") };
 }

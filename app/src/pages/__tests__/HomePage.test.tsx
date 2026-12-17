@@ -191,14 +191,10 @@ function operations(): RunOperations {
 }
 
 // jsdom lays nothing out: give the page's scroller a window's height, or the run table draws no rows.
-let layout: { mockRestore: () => void }[] = [];
+let clientHeight: { mockRestore: () => void } | null = null;
 
 beforeEach(() => {
-  layout = [
-    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800),
-    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800),
-    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1000),
-  ];
+  clientHeight = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
   apiMock.runs.operations.mockReset();
   apiMock.runs.operations.mockResolvedValue(operations());
   started.length = 0;
@@ -233,7 +229,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  for (const spy of layout) spy.mockRestore();
+  clientHeight?.mockRestore();
   vi.useRealTimers();
 });
 

@@ -39,7 +39,7 @@ import type { RunPaceChange } from "../../types/RunPaceChange";
  * column then carries the change in place of a plain "Passed", and the strip
  * narrows to its newest runs.
  */
-const GRID = "grid grid-cols-(--overview-cols) items-center gap-x-4 px-4 @4xl:grid-cols-(--overview-cols-wide)";
+const GRID = "grid grid-cols-(--overview-cols) items-center gap-x-3 px-4 @4xl:grid-cols-(--overview-cols-wide)";
 const WIDE_ONLY = "hidden @4xl:block";
 const LOOSE_KEY = "__not-in-a-project__";
 /** Each row's height before it is measured: a project's 52px, a workflow's 44px, the no-workflows note; each plus its 1px rule. */
@@ -192,7 +192,7 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
           {columns.usual && <span className={`${WIDE_ONLY} text-right text-xs tabular-nums text-text-secondary`}>{formatRunDuration(workflow.pace.usualMs)}</span>}
           <WorkflowStatusCell workflow={workflow} change={change} />
           {columns.change && <WorkflowChangeCell change={change} />}
-          <IconButton size="xs" tooltip="Open on canvas" aria-label={`Open ${workflow.name} on canvas`} onClick={() => onOpenWorkflow(workflow.workflowId)}>
+          <IconButton size="xs" className="justify-self-end" tooltip="Open on canvas" aria-label={`Open ${workflow.name} on canvas`} onClick={() => onOpenWorkflow(workflow.workflowId)}>
             <Workflow className="h-3.5 w-3.5" />
           </IconButton>
         </div>
@@ -243,7 +243,7 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
         </span>
         {columns.change && <span className={WIDE_ONLY} />}
         {group.projectId !== null ? (
-          <IconButton size="xs" tooltip="Open project" aria-label={`Open ${name}`} onClick={() => group.projectId !== null && onOpenProject(group.projectId)}>
+          <IconButton size="xs" className="justify-self-end" tooltip="Open project" aria-label={`Open ${name}`} onClick={() => group.projectId !== null && onOpenProject(group.projectId)}>
             <FolderOpen className="h-3.5 w-3.5" />
           </IconButton>
         ) : (
