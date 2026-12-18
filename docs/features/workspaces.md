@@ -80,7 +80,7 @@ Pick another workspace from the switcher. Three things change together:
 
 - The sidebar's workflow and project lists reload for the new workspace.
 - The environment list used by the run picker reloads.
-- The middle column shows the new workspace's state. Tabs you opened elsewhere stay in the tab store, so switching back restores them rather than discarding your place.
+- The middle column shows the new workspace's state: its open tab when it has one, otherwise its Home page. Tabs you opened elsewhere stay in the tab store, so switching back restores them rather than discarding your place.
 
 The theme, canvas preferences and the other app settings do not change: they are per-machine, not per-workspace.
 

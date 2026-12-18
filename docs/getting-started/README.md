@@ -13,7 +13,7 @@ Follow the guides in order. Each one assumes you have finished the ones before i
 
 1. **[Installation](installation.md)**: download the installer for your OS, run it, and find your data folder.
 2. **[Your First Workflow](first-workflow.md)**: send a GET request, check the response status and read the results on the canvas.
-3. **[Tour of the App](../features/app-tour.md)**: the sidebar, tabs, right panel, status bar, empty state, command palette, keyboard shortcuts, and every Settings page.
+3. **[Tour of the App](../features/app-tour.md)**: the sidebar, tabs, right panel, status bar, Home, command palette, keyboard shortcuts, and every Settings page.
 4. **[Concepts](concepts.md)**: a glossary of every term used in the rest of the docs, from workflow and node to extractor and secret.
 
 ## Next

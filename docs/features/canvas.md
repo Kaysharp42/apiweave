@@ -35,13 +35,13 @@
 
 ## Workflows and Tabs
 
-Each workflow opens in its own tab on one canvas in the middle column. Switching tabs keeps every open workflow where you left it. A workflow can live inside a project, or outside any project; see [Projects](projects.md) for grouping and export. The sidebar, tab strip and empty state are described in the [Tour of the App](app-tour.md).
+Each workflow opens in its own tab on one canvas in the middle column. Switching tabs keeps every open workflow where you left it. A workflow can live inside a project, or outside any project; see [Projects](projects.md) for grouping and export. The sidebar, tab strip and Home are described in the [Tour of the App](app-tour.md).
 
 With `checkout` and `login` open, the tab strip shows both, `Ctrl+Tab` moves between them, and `Ctrl+W` closes the active one.
 
 ## Building a Workflow
 
-1. Create a workflow with **New workflow** in the sidebar or the empty-state button. A **Start** node and an **End** node are placed and connected, so every new workflow is already a complete Start → End graph.
+1. Create a workflow with **New workflow** in the sidebar or on Home. A **Start** node and an **End** node are placed and connected, so every new workflow is already a complete Start → End graph.
 2. Open the **Add nodes** panel with the plus button at the bottom-right of the canvas. Drag a node onto the canvas, or click its row to add it.
 3. Connect nodes by dragging from the output handle on a node's right edge to the input handle on the next node's left edge. A connection that leads back to an earlier node is refused: workflows have no loops. Delete the new workflow's direct Start → End edge once you route nodes between them, or a run can reach End without passing through them.
 4. Double-click a node to open its editor. The expanded node body also offers quick edits for its method, URL and key/value fields.

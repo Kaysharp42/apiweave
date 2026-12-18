@@ -10,6 +10,7 @@ import { EmptyState } from "../molecules/EmptyState";
 import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { Spinner } from "../atoms/Spinner";
+import { TruncatedText } from "../atoms/TruncatedText";
 import { Card } from "../molecules/Card";
 import { FigureStrip } from "../molecules/FigureStrip";
 import { KeyValueList } from "../molecules/KeyValueList";
@@ -213,12 +214,14 @@ function WaterfallRow({
   row,
   totalMs,
   label,
+  usualMs,
   selected,
   onClick,
 }: {
   readonly row: TimelineRow;
   readonly totalMs: number;
   readonly label: string | undefined;
+  readonly usualMs: number | undefined;
   readonly selected: boolean;
   readonly onClick: () => void;
 }) {
@@ -240,19 +243,24 @@ function WaterfallRow({
           track. Wide: this wrapper dissolves and the four items
           line up as the modal's row did. */}
       <span className="flex w-full min-w-0 items-center gap-3 @[480px]:contents">
-        <span
-          title={row.nodeId}
-          className={[
-            "min-w-0 flex-1 truncate text-body @[480px]:w-36 @[480px]:flex-none",
-            label === undefined
-              ? "font-mono text-text-secondary"
-              : "font-medium text-text-primary",
-          ].join(" ")}
-        >
-          {label ?? row.nodeId}
+        <span className="flex min-w-0 flex-1 @[480px]:w-36 @[480px]:flex-none">
+          <TruncatedText
+            content={label === undefined ? row.nodeId : `${label} (${row.nodeId})`}
+            className={[
+              "text-body",
+              label === undefined
+                ? "font-mono text-text-secondary"
+                : "font-medium text-text-primary",
+            ].join(" ")}
+          >
+            {label ?? row.nodeId}
+          </TruncatedText>
         </span>
-        <span className="shrink-0 font-mono text-2xs text-text-secondary tabular-nums @[480px]:order-last @[480px]:w-16 @[480px]:text-right">
-          {formatTimelineDuration(row.duration)}
+        <span className="flex shrink-0 items-baseline gap-1.5 font-mono text-2xs tabular-nums @[480px]:order-last @[480px]:w-20 @[480px]:flex-col @[480px]:items-end @[480px]:gap-0">
+          <span className="text-text-secondary">{formatTimelineDuration(row.duration)}</span>
+          {usualMs !== undefined && row.status === "passed" && (
+            <span className="font-sans text-text-muted">usually {formatTimelineDuration(usualMs)}</span>
+          )}
         </span>
         {/* A fixed column at wide widths, so every row's track has
             the same width and bars line up on one time axis. */}
@@ -274,11 +282,13 @@ function WaterfallCard({
   timeline,
   selectedNodeId,
   labelFor,
+  usualMs,
   onRowClick,
 }: {
   readonly timeline: TimelineData;
   readonly selectedNodeId: string | null;
   readonly labelFor: (nodeId: string) => string | undefined;
+  readonly usualMs: RunTimelineViewProps["usualMs"];
   readonly onRowClick: (nodeId: string) => void;
 }) {
   return (
@@ -293,7 +303,7 @@ function WaterfallCard({
           <span>0ms</span>
           <span>{formatTimelineDuration(timeline.totalMs)}</span>
         </span>
-        <span className="hidden w-16 shrink-0 @[480px]:block" />
+        <span className="hidden w-20 shrink-0 @[480px]:block" />
         <span className="hidden w-24 shrink-0 @[480px]:block" />
       </div>
       {timeline.rows.map((row: TimelineRow) => (
@@ -302,6 +312,7 @@ function WaterfallCard({
           row={row}
           totalMs={timeline.totalMs}
           label={labelFor(row.nodeId)}
+          usualMs={usualMs?.[row.nodeId]}
           selected={row.nodeId === selectedNodeId}
           onClick={() => onRowClick(row.nodeId)}
         />
@@ -381,12 +392,14 @@ function TimelineReport({
   run,
   timeline,
   nodeLabels,
+  usualMs,
   selectedNodeId,
   onRowClick,
 }: {
   readonly run: Run | null;
   readonly timeline: TimelineData;
   readonly nodeLabels: RunTimelineViewProps["nodeLabels"];
+  readonly usualMs: RunTimelineViewProps["usualMs"];
   readonly selectedNodeId: string | null;
   readonly onRowClick: (nodeId: string) => void;
 }) {
@@ -404,6 +417,7 @@ function TimelineReport({
         timeline={timeline}
         selectedNodeId={selectedNodeId}
         labelFor={labelFor}
+        usualMs={usualMs}
         onRowClick={onRowClick}
       />
       {selected && (
@@ -425,6 +439,7 @@ function TimelineBody({
   error,
   onRetry,
   nodeLabels,
+  usualMs,
   onRowSelect,
 }: RunTimelineViewProps & { readonly timeline: TimelineData | null }) {
   const { selectedNodeId, handleRowClick } = useRowSelection(
@@ -440,6 +455,7 @@ function TimelineBody({
       run={run}
       timeline={timeline}
       nodeLabels={nodeLabels}
+      usualMs={usualMs}
       selectedNodeId={selectedNodeId}
       onRowClick={handleRowClick}
     />

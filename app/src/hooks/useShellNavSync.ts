@@ -3,6 +3,7 @@ import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import useEnvironmentStore from "../stores/EnvironmentStore";
 import useSidebarStore from "../stores/SidebarStore";
+import { isHomeRoute } from "../utils/isHomeRoute";
 import { isSettingsRoute } from "../utils/isSettingsRoute";
 import { useNavigationSelection } from "./useNavigationControls";
 
@@ -34,18 +35,23 @@ export function useShellNavSync(): void {
     }
   }, []);
 
+  // Home and Settings are pages: leaving one hands the selection back to
+  // Workflows, the section the canvas belongs to.
   useEffect(() => {
-    if (
-      !isSettingsRoute(location.pathname) &&
-      navigationSelectedValue === "settings"
-    ) {
-      setNavState("workflows");
-    }
+    const leftSettings =
+      navigationSelectedValue === "settings" &&
+      !isSettingsRoute(location.pathname);
+    const leftHome =
+      navigationSelectedValue === "home" && !isHomeRoute(location.pathname);
+    if (leftSettings || leftHome) setNavState("workflows");
   }, [location.pathname, navigationSelectedValue, setNavState]);
 
   useEffect(() => {
     const { workflows, allWorkflows } = useSidebarStore.getState();
-    if (navigationSelectedValue === "workflows") {
+    if (
+      navigationSelectedValue === "workflows" ||
+      navigationSelectedValue === "home"
+    ) {
       if (workflows.length === 0) {
         void refreshAll("workflows");
       }

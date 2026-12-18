@@ -314,7 +314,7 @@ Glow tokens are `color-mix`ed from the `--aw-status-*` tokens they name, so the 
 | `ConfirmDialog`       | `molecules/ConfirmDialog.tsx`       | Confirmation dialog with `title`, `message`, `confirmLabel`, `intent`.                                                      |
 | `PromptDialog`        | `molecules/PromptDialog.tsx`        | Text input prompt dialog with `title`, `message`, `placeholder`, `submitLabel`.                                             |
 | `EmptyState`          | `molecules/EmptyState.tsx`          | Reusable empty state with `icon`, `title`, `description`, `action`.                                                         |
-| `WorkspaceEmptyState` | `molecules/WorkspaceEmptyState.tsx` | Workspace launch screen: logo, recent workflows, and one primary CTA plus equal-width secondary actions.                    |
+| `ShortcutHints`       | `molecules/ShortcutHints.tsx`       | Row of everyday shortcut key hints (New, Cycle, Close, Shortcuts).                                                         |
 | `BrowserScreenshot`   | `molecules/BrowserScreenshot.tsx`   | A browser step's screenshot, loaded from the run's artifacts; used by the result pane (`expandable`: opens full size) and the expanded canvas node. |
 | `SearchInput`         | `molecules/SearchInput.tsx`         | Search input with icon and clear button.                                                                                    |
 | `BeautifyButton`      | `molecules/BeautifyButton.tsx`      | Format-JSON icon button (`value`, `onChange`). `size` defaults to `sm` (30px) for chrome; a node passes `xs`.                |

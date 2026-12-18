@@ -210,7 +210,9 @@ export function HttpRequestOutputPanel({
         />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden bg-surface p-4">
+      {/* Scrolls when the window is too short for the inspector's minimum
+          height, so the response is never clipped out of reach. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface p-4">
         {errorText && (
           <div className="mb-3">
             <Notice tone="error" title="Error">
@@ -231,18 +233,20 @@ export function HttpRequestOutputPanel({
         {scripts.length > 0 && <ScriptOutcomes scripts={scripts} />}
         {/* A response the inspector cannot draw must not close the node
             editor and its unapplied draft. */}
-        <ErrorBoundary name="response inspector">
-          <ResponseInspector
-            response={response}
-            filterQuery={filterQuery}
-            {...(metadata ? { metadata } : {})}
-            {...(rawBody !== undefined ? { rawBody } : {})}
-            {...(sentCookies ? { sentCookies } : {})}
-            {...(extractors ? { extractors } : {})}
-            {...(onAddExtractor ? { onAddExtractor } : {})}
-            {...(onRemoveExtractor ? { onRemoveExtractor } : {})}
-          />
-        </ErrorBoundary>
+        <div className="flex min-h-80 flex-1 flex-col">
+          <ErrorBoundary name="response inspector">
+            <ResponseInspector
+              response={response}
+              filterQuery={filterQuery}
+              {...(metadata ? { metadata } : {})}
+              {...(rawBody !== undefined ? { rawBody } : {})}
+              {...(sentCookies ? { sentCookies } : {})}
+              {...(extractors ? { extractors } : {})}
+              {...(onAddExtractor ? { onAddExtractor } : {})}
+              {...(onRemoveExtractor ? { onRemoveExtractor } : {})}
+            />
+          </ErrorBoundary>
+        </div>
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ import type { KeyChord, KeyboardShortcut, ShortcutAction } from "../types";
  */
 const SHORTCUT_ROWS = `
 newWorkflow | General | New workflow | mod+n
+focusSearch | General | Find a workflow or API call on Home | /
 save | General | Save workflow | mod+s
 run | General | Run workflow | mod+r, f5
 openCommandPalette | General | Open command palette | mod+k
@@ -114,9 +115,12 @@ function chordMatches(event: KeyboardEvent, chord: KeyChord): boolean {
   ) {
     return false;
   }
-  // "?" already took Shift to type; its key value says so.
+  // "?" already took Shift to type, and "/" does on AZERTY and German
+  // layouts; their key values say so.
   const shiftMatches =
-    chord.key === "?" || Boolean(event.shiftKey) === Boolean(chord.shift);
+    chord.key === "?" ||
+    chord.key === "/" ||
+    Boolean(event.shiftKey) === Boolean(chord.shift);
   return shiftMatches && modifierMatches(event, chord);
 }
 

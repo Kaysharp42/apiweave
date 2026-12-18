@@ -5,20 +5,32 @@
       "complexity_critical": {
         "count": 1
       },
-      "complexity_moderate": {
-        "count": 1
-      },
       "crap_critical": {
         "count": 1
       },
       "crap_high": {
-        "count": 1
+        "count": 2
       },
       "crap_moderate": {
-        "count": 5
+        "count": 3
+      }
+    },
+    "core/ipc/handlers/browser.ts": {
+      "crap_moderate": {
+        "count": 1
       }
     },
     "core/ipc/router.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "core/mcp/__tests__/debug-context.test.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
+    "core/mcp/__tests__/focused-reads.test.ts": {
       "crap_moderate": {
         "count": 1
       }
@@ -36,12 +48,12 @@
         "count": 1
       },
       "crap_moderate": {
-        "count": 1
+        "count": 2
       }
     },
     "core/repositories/RunRepository.ts": {
       "crap_moderate": {
-        "count": 4
+        "count": 5
       }
     },
     "core/repositories/WorkflowRepository.ts": {
@@ -65,10 +77,20 @@
         "count": 1
       }
     },
+    "core/runner/__tests__/executor_browser.test.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
     "core/runner/__tests__/reporters.test.ts": {
       "complexity_high": {
         "count": 1
       },
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "core/runner/browser/__tests__/recording.test.ts": {
       "crap_high": {
         "count": 1
       }
@@ -78,8 +100,24 @@
         "count": 1
       }
     },
-    "core/runner/browser/step.ts": {
+    "core/runner/browser/recorded.ts": {
       "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
+        "count": 3
+      }
+    },
+    "core/runner/browser/recording.ts": {
+      "crap_moderate": {
+        "count": 2
+      }
+    },
+    "core/runner/browser/selector_parse.ts": {
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
         "count": 1
       }
     },
@@ -93,19 +131,19 @@
         "count": 7
       },
       "complexity_high": {
-        "count": 6
+        "count": 5
       },
       "complexity_moderate": {
-        "count": 3
+        "count": 1
       },
       "crap_critical": {
         "count": 7
       },
       "crap_high": {
-        "count": 13
+        "count": 14
       },
       "crap_moderate": {
-        "count": 19
+        "count": 17
       }
     },
     "core/runner/grpc_schema.ts": {
@@ -151,19 +189,11 @@
       }
     },
     "core/runner/reporters.ts": {
-      "complexity_critical": {
-        "count": 1
-      },
       "crap_high": {
         "count": 2
       },
       "crap_moderate": {
         "count": 2
-      }
-    },
-    "core/runner/resume.ts": {
-      "complexity_moderate": {
-        "count": 1
       }
     },
     "core/runner/safe_http.ts": {
@@ -182,10 +212,10 @@
         "count": 1
       },
       "crap_high": {
-        "count": 2
+        "count": 1
       },
       "crap_moderate": {
-        "count": 3
+        "count": 4
       }
     },
     "core/runner/script_sandbox.ts": {
@@ -311,6 +341,21 @@
         "count": 2
       }
     },
+    "core/services/run_operations.ts": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "core/services/run_overview_service.ts": {
+      "crap_high": {
+        "count": 1
+      }
+    },
+    "core/services/run_pace.ts": {
+      "crap_moderate": {
+        "count": 1
+      }
+    },
     "core/services/secret_utils.ts": {
       "crap_moderate": {
         "count": 1
@@ -335,9 +380,14 @@
       }
     },
     "e2e/fixtures/desktop.ts": {
-      "complexity_high": {
+      "complexity_critical": {
         "count": 1
       },
+      "crap_critical": {
+        "count": 1
+      }
+    },
+    "e2e/home.spec.ts": {
       "crap_high": {
         "count": 1
       }
@@ -349,13 +399,13 @@
     },
     "electron/main.ts": {
       "crap_critical": {
-        "count": 2
+        "count": 1
       },
       "crap_high": {
         "count": 4
       },
       "crap_moderate": {
-        "count": 4
+        "count": 6
       }
     },
     "scripts/audit-types.mjs": {
@@ -376,19 +426,19 @@
         "count": 2
       },
       "complexity_high": {
-        "count": 3
+        "count": 1
       },
       "complexity_moderate": {
-        "count": 3
+        "count": 2
       },
       "crap_critical": {
         "count": 2
       },
       "crap_high": {
-        "count": 4
+        "count": 3
       },
       "crap_moderate": {
-        "count": 1
+        "count": 2
       }
     },
     "shared/browser/describe_locator.ts": {
@@ -416,22 +466,11 @@
         "count": 1
       }
     },
-    "src/components/AssertionEditor.tsx": {
-      "complexity_moderate": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 1
-      }
-    },
     "src/components/CollectionExportImport.tsx": {
       "complexity_critical": {
         "count": 1
       },
       "crap_critical": {
-        "count": 1
-      },
-      "crap_high": {
         "count": 1
       },
       "crap_moderate": {
@@ -461,34 +500,12 @@
         "count": 1
       }
     },
-    "src/components/HistoryModal.tsx": {
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_high": {
-        "count": 2
-      }
-    },
     "src/components/ImportToNodesPanel.tsx": {
       "complexity_critical": {
         "count": 1
       },
-      "complexity_moderate": {
-        "count": 1
-      },
       "crap_critical": {
         "count": 1
-      }
-    },
-    "src/components/NodeModal.tsx": {
-      "complexity_critical": {
-        "count": 2
-      },
-      "crap_critical": {
-        "count": 2
-      },
-      "crap_moderate": {
-        "count": 2
       }
     },
     "src/components/OpenAPIImport.tsx": {
@@ -496,6 +513,9 @@
         "count": 1
       },
       "crap_critical": {
+        "count": 1
+      },
+      "crap_high": {
         "count": 1
       },
       "crap_moderate": {
@@ -520,21 +540,24 @@
         "count": 2
       },
       "crap_high": {
-        "count": 2
+        "count": 1
       },
       "crap_moderate": {
-        "count": 2
+        "count": 3
       }
     },
     "src/components/WorkflowExportImport.tsx": {
       "complexity_critical": {
-        "count": 2
+        "count": 1
+      },
+      "complexity_high": {
+        "count": 1
       },
       "crap_critical": {
-        "count": 2
+        "count": 1
       },
-      "crap_moderate": {
-        "count": 2
+      "crap_high": {
+        "count": 1
       }
     },
     "src/components/WorkflowJsonEditor.tsx": {
@@ -542,14 +565,6 @@
         "count": 1
       },
       "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "src/components/WorkflowSettingsPanel.tsx": {
-      "complexity_high": {
-        "count": 1
-      },
-      "crap_high": {
         "count": 1
       }
     },
@@ -566,11 +581,6 @@
         "count": 1
       }
     },
-    "src/components/atoms/flow/NodeActionMenu.tsx": {
-      "crap_moderate": {
-        "count": 1
-      }
-    },
     "src/components/layout/Sidebar.tsx": {
       "complexity_critical": {
         "count": 1
@@ -584,26 +594,8 @@
         "count": 1
       }
     },
-    "src/components/layout/Workspace.tsx": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "src/components/layout/sidebar/ProjectItem.tsx": {
-      "complexity_moderate": {
-        "count": 1
-      }
-    },
-    "src/components/layout/sidebar/ProjectList.tsx": {
-      "complexity_moderate": {
-        "count": 1
-      },
+    "src/components/layout/SidebarNav.tsx": {
       "crap_moderate": {
-        "count": 1
-      }
-    },
-    "src/components/layout/sidebar/WorkflowList.tsx": {
-      "complexity_moderate": {
         "count": 1
       }
     },
@@ -620,9 +612,22 @@
     "src/components/molecules/ResponseInspector.tsx": {
       "complexity_high": {
         "count": 1
+      }
+    },
+    "src/components/molecules/RunChart.tsx": {
+      "complexity_high": {
+        "count": 1
       },
       "crap_high": {
         "count": 1
+      }
+    },
+    "src/components/molecules/RunMarkList.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 2
       }
     },
     "src/components/node-modal/BrowserOutputPanel.tsx": {
@@ -653,23 +658,10 @@
       }
     },
     "src/components/node-modal/HttpRequestOutputPanel.tsx": {
-      "complexity_critical": {
+      "complexity_high": {
         "count": 1
       },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "src/components/node-modal/NodeModalHeader.tsx": {
-      "complexity_critical": {
-        "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      }
-    },
-    "src/components/node-modal/NodeModalShell.tsx": {
-      "complexity_moderate": {
+      "crap_high": {
         "count": 1
       }
     },
@@ -698,13 +690,13 @@
     },
     "src/components/nodes/AssertionNode.tsx": {
       "complexity_high": {
-        "count": 2
+        "count": 1
       },
       "complexity_moderate": {
         "count": 1
       },
       "crap_high": {
-        "count": 2
+        "count": 1
       },
       "crap_moderate": {
         "count": 1
@@ -716,7 +708,7 @@
       }
     },
     "src/components/nodes/GrpcNode.tsx": {
-      "crap_high": {
+      "crap_moderate": {
         "count": 1
       }
     },
@@ -728,16 +720,13 @@
         "count": 1
       },
       "crap_critical": {
-        "count": 2
+        "count": 1
       },
       "crap_high": {
-        "count": 1
+        "count": 2
       }
     },
     "src/components/nodes/MergeNode.tsx": {
-      "crap_high": {
-        "count": 1
-      },
       "crap_moderate": {
         "count": 1
       }
@@ -761,12 +750,12 @@
       "complexity_high": {
         "count": 1
       },
-      "crap_high": {
+      "crap_moderate": {
         "count": 1
       }
     },
     "src/components/organisms/EnvironmentForm.tsx": {
-      "complexity_high": {
+      "complexity_moderate": {
         "count": 1
       }
     },
@@ -775,13 +764,24 @@
         "count": 1
       }
     },
-    "src/components/organisms/ProjectRunPanel.tsx": {
-      "complexity_moderate": {
+    "src/components/organisms/RunOverviewTable.tsx": {
+      "complexity_high": {
+        "count": 1
+      },
+      "crap_high": {
+        "count": 1
+      },
+      "crap_moderate": {
         "count": 1
       }
     },
-    "src/components/organisms/RunTimelinePanel.tsx": {
-      "complexity_moderate": {
+    "src/components/organisms/RunWorkflowPanel.tsx": {
+      "complexity_high": {
+        "count": 1
+      }
+    },
+    "src/components/organisms/ScopedEnvironmentList.tsx": {
+      "crap_moderate": {
         "count": 1
       }
     },
@@ -789,29 +789,36 @@
       "complexity_critical": {
         "count": 1
       },
-      "complexity_moderate": {
-        "count": 1
-      },
       "crap_critical": {
+        "count": 1
+      }
+    },
+    "src/hooks/useAutoSave.ts": {
+      "crap_high": {
         "count": 1
       },
       "crap_moderate": {
         "count": 1
       }
     },
-    "src/hooks/useAutoSave.ts": {
+    "src/hooks/useBrowserRecording.ts": {
       "crap_moderate": {
         "count": 1
       }
     },
     "src/hooks/useCanvasDrop.ts": {
       "crap_moderate": {
-        "count": 2
+        "count": 1
       }
     },
     "src/hooks/useNodeBranchCounts.ts": {
       "crap_moderate": {
         "count": 2
+      }
+    },
+    "src/hooks/useRunOperations.ts": {
+      "crap_moderate": {
+        "count": 1
       }
     },
     "src/hooks/useSwaggerRefresh.ts": {
@@ -836,6 +843,14 @@
         "count": 3
       }
     },
+    "src/pages/HomePage.tsx": {
+      "complexity_critical": {
+        "count": 1
+      },
+      "crap_critical": {
+        "count": 1
+      }
+    },
     "src/pages/WorkspaceEnvironmentsPage.tsx": {
       "complexity_critical": {
         "count": 1
@@ -845,18 +860,17 @@
       }
     },
     "src/pages/WorkspaceProjectPage.tsx": {
-      "complexity_critical": {
+      "complexity_high": {
         "count": 1
-      },
-      "crap_critical": {
-        "count": 1
-      },
-      "crap_moderate": {
-        "count": 3
       }
     },
     "src/pages/WorkspaceSecretsPage.tsx": {
       "crap_moderate": {
+        "count": 1
+      }
+    },
+    "src/stores/BrowserRecordingStore.ts": {
+      "crap_high": {
         "count": 1
       }
     },
@@ -888,11 +902,13 @@
         "count": 1
       }
     },
-    "src/utils/focusModeOrder.ts": {
-      "complexity_high": {
+    "src/utils/nodeMenuItems.test.ts": {
+      "crap_moderate": {
         "count": 1
-      },
-      "crap_high": {
+      }
+    },
+    "src/utils/runOverviewText.ts": {
+      "complexity_moderate": {
         "count": 1
       }
     },
@@ -904,87 +920,124 @@
   },
   "runtime_coverage_findings": [],
   "target_keys": [
-    "src/components/node-modal/NodeModalHeader.tsx:complexity",
     "core/runner/executor.ts:high impact",
+    "src/utils/browserStep.ts:high impact",
     "src/utils/apiweaveClient.ts:hidden coupling",
+    "shared/analysis/workflow_graph_analyzer.ts:complexity",
     "core/runner/scheduler.ts:complexity",
+    "src/utils/runOverviewText.ts:high impact",
     "shared/git-merge/record.ts:high impact",
     "core/services/assertion_authoring_service.ts:high impact",
-    "src/components/node-modal/httpRequestConfigCompat.ts:high impact",
     "core/services/workspace_repo_import.ts:high impact",
-    "core/git/git_sync_service.ts:hidden coupling",
-    "shared/analysis/workflow_graph_analyzer.ts:high impact",
-    "core/services/workflow_service.ts:complexity",
-    "electron/git_sync.ts:hidden coupling",
-    "src/components/node-modal/HttpRequestOutputPanel.tsx:complexity",
-    "src/components/node-modal/GrpcConfigPanel.tsx:complexity",
-    "core/git/__tests__/git_sync_harness.ts:hidden coupling",
-    "shared/conflict-diff/diff.ts:high impact",
-    "src/utils/browserStep.ts:high impact",
-    "src/__tests__/setup.ts:high impact",
+    "src/components/node-modal/httpRequestConfigCompat.ts:high impact",
     "core/services/node_facts.ts:high impact",
-    "src/components/organisms/CreateWorkspaceModal.tsx:complexity",
-    "core/runner/grpc_schema.ts:high impact",
+    "src/utils/makeStepVariable.ts:high impact",
+    "core/services/workflow_service.ts:complexity",
     "src/hooks/useWorkspaceTabs.ts:high impact",
-    "src/__tests__/gitFixtures.ts:high impact",
-    "shared/iteration-data/iterationData.ts:high impact",
-    "src/components/WorkflowExportImport.tsx:complexity",
-    "core/cli/cli.ts:high impact",
-    "src/components/organisms/AgentLaunchButton.tsx:complexity",
-    "src/components/WorkflowCanvas.tsx:complexity",
-    "core/runner/resume.ts:high impact",
-    "src/pages/WorkspaceEnvironmentsPage.tsx:complexity",
-    "electron/main.ts:hidden coupling",
-    "core/runner/oauth.ts:complexity",
-    "src/components/node-modal/BrowserOutputPanel.tsx:complexity",
-    "src/components/node-modal/copyAsCurl.ts:high impact",
-    "core/runner/dynamic_functions.ts:high impact",
-    "core/runner/reporters.ts:high impact",
-    "src/hooks/useSwaggerRefresh.ts:complexity",
-    "src/components/node-modal/nodeModalUtils.ts:high impact",
-    "shared/env-file/envFile.ts:high impact",
+    "core/runner/browser/recording_values.ts:high impact",
+    "core/git/git_sync_service.ts:hidden coupling",
     "core/runner/network.ts:high impact",
-    "core/git/git_service.ts:hidden coupling",
-    "core/services/import_parsers.ts:high impact",
-    "core/mcp/tools.ts:hidden coupling",
-    "shared/extractors/xmlDocument.ts:high impact",
+    "src/utils/formatNodeMetrics.ts:high impact",
+    "src/hooks/useBrowserRecording.ts:hidden coupling",
+    "electron/git_sync.ts:hidden coupling",
+    "shared/analysis/variable_references.ts:high impact",
+    "src/components/node-modal/HttpRequestOutputPanel.tsx:complexity",
+    "src/components/organisms/AgentLaunchButton.tsx:complexity",
+    "shared/conflict-diff/diff.ts:high impact",
+    "src/components/organisms/RunWorkflowPanel.tsx:complexity",
+    "shared/iteration-data/iterationData.ts:high impact",
+    "src/components/ImportToNodesPanel.tsx:hidden coupling",
+    "core/runner/grpc_schema.ts:high impact",
+    "src/stores/BrowserRecordingStore.ts:hidden coupling",
+    "src/components/molecules/RunMarkList.tsx:untested risk",
+    "src/components/WorkflowCanvas.tsx:complexity",
+    "core/runner/browser/selector_parse.ts:high impact",
+    "shared/browser/browser_action_labels.ts:high impact",
+    "src/hooks/useSwaggerRefresh.ts:complexity",
+    "core/runner/resume.ts:high impact",
+    "src/components/WorkflowExportImport.tsx:complexity",
+    "core/runner/reporters.ts:high impact",
+    "src/__tests__/gitFixtures.ts:high impact",
+    "core/cli/cli.ts:high impact",
+    "src/utils/runWorkflowDetailText.ts:high impact",
     "src/pages/WorkspaceProjectPage.tsx:complexity",
-    "core/ipc/handlers/workflows.ts:hidden coupling",
-    "core/runner/browser/step.ts:complexity",
+    "src/components/layout/Sidebar.tsx:complexity",
+    "src/components/organisms/RunOverviewTable.tsx:hidden coupling",
+    "core/runner/oauth.ts:complexity",
+    "src/components/organisms/CanvasToolbarRecordControl.tsx:hidden coupling",
+    "src/components/node-modal/copyAsCurl.ts:high impact",
+    "src/components/nodes/GrpcNode.tsx:hidden coupling",
+    "shared/env-file/envFile.ts:high impact",
+    "src/__tests__/setup.ts:high impact",
+    "src/constants/keyboardShortcuts.ts:high impact",
+    "src/components/molecules/RunChart.tsx:hidden coupling",
+    "core/runner/dynamic_functions.ts:high impact",
+    "src/utils/stepReplay.ts:high impact",
+    "src/components/node-modal/nodeModalUtils.ts:high impact",
+    "core/services/import_parsers.ts:high impact",
+    "electron/main.ts:hidden coupling",
+    "src/utils/postmanImport.ts:high impact",
+    "core/git/git_service.ts:hidden coupling",
     "src/components/atoms/flow/BaseNode.tsx:complexity",
+    "src/components/CollectionExportImport.tsx:complexity",
+    "core/services/aria_scope.ts:high impact",
+    "src/utils/environmentInheritance.ts:high impact",
     "core/mcp/harness/measurements.ts:high impact",
+    "shared/extractors/xmlDocument.ts:high impact",
+    "src/utils/nodeNavigation.ts:high impact",
+    "core/runner/browser/step.ts:complexity",
+    "src/components/CollectionManager.tsx:complexity",
+    "shared/workspace-repo/paths.ts:high impact",
+    "src/components/nodes/CallWorkflowNode.tsx:hidden coupling",
+    "src/components/molecules/ResponseInspector.tsx:complexity",
+    "core/services/debug_context.ts:hidden coupling",
+    "core/ipc/handlers/__tests__/imports.test.ts:hidden coupling",
+    "core/runner/__tests__/auth_test_servers.ts:high impact",
+    "src/components/HARImport.tsx:hidden coupling",
+    "e2e/fixtures/desktop.ts:complexity",
+    "src/hooks/useWorkflowPolling.ts:complexity",
+    "core/mcp/token-file.ts:high impact",
+    "src/components/layout/sidebar/ProjectItem.tsx:hidden coupling",
     "core/repositories/WorkspaceGitRepository.ts:hidden coupling",
     "electron/preload.ts:hidden coupling",
-    "shared/workspace-repo/paths.ts:high impact",
-    "src/components/layout/Sidebar.tsx:complexity",
-    "electron/__tests__/git_sync.test.ts:hidden coupling",
-    "src/hooks/useWorkflowPolling.ts:complexity",
-    "core/runner/__tests__/auth_test_servers.ts:high impact",
-    "core/mcp/bridge.ts:hidden coupling",
-    "core/mcp/token-file.ts:high impact",
-    "src/components/molecules/ResponseInspector.tsx:complexity",
     "src/components/organisms/CanvasToolbar.tsx:complexity",
-    "src/utils/environmentInheritance.ts:high impact",
-    "src/components/CollectionExportImport.tsx:complexity",
-    "core/ipc/opaque_cursor.ts:high impact",
-    "src/components/NodeModal.tsx:complexity",
-    "src/components/HARImport.tsx:hidden coupling",
+    "src/hooks/useCallWorkflowTargetName.ts:high impact",
+    "src/pages/WorkspaceEnvironmentsPage.tsx:complexity",
+    "src/pages/HomePage.tsx:complexity",
+    "src/components/layout/sidebar/WorkflowItem.tsx:hidden coupling",
+    "core/services/run_evidence.ts:hidden coupling",
     "src/components/organisms/MergeView.tsx:complexity",
+    "core/ipc/opaque_cursor.ts:high impact",
+    "src/components/layout/__tests__/MainLayout.test.tsx:hidden coupling",
+    "core/runner/browser/recording.ts:hidden coupling",
+    "electron/__tests__/git_sync.test.ts:hidden coupling",
+    "core/runner/browser/recorded.ts:high impact",
     "core/services/postman_import.ts:high impact",
-    "src/components/CollectionManager.tsx:complexity",
-    "src/components/nodes/HTTPRequestNode.tsx:hidden coupling",
-    "core/git/accounts/host_cli_parse.ts:hidden coupling",
     "src/components/organisms/AgentsSettingsPanel.tsx:complexity",
-    "core/git/git_parse.ts:hidden coupling",
-    "src/components/nodes/AssertionNode.tsx:hidden coupling",
-    "src/components/ImportToNodesPanel.tsx:hidden coupling",
+    "src/components/node-modal/GrpcConfigPanel.tsx:complexity",
+    "core/runner/__tests__/executor_browser.test.ts:hidden coupling",
+    "src/components/nodes/MergeNode.tsx:hidden coupling",
+    "core/git/accounts/host_cli_parse.ts:hidden coupling",
+    "src/components/layout/__tests__/DesktopSplit.test.tsx:hidden coupling",
     "src/hooks/useRunCamera.ts:hidden coupling",
-    "src/components/node-modal/httpRequestConfigCompat.test.ts:hidden coupling",
-    "src/commands/registry.ts:hidden coupling",
-    "core/git/__tests__/git_sync_cycle.test.ts:hidden coupling",
+    "src/hooks/useBrowserRecording.test.tsx:hidden coupling",
+    "src/utils/stepReplay.test.ts:hidden coupling",
+    "core/git/git_parse.ts:hidden coupling",
+    "core/mcp/__tests__/debug-context.test.ts:hidden coupling",
+    "core/mcp/__tests__/focused-reads.test.ts:hidden coupling",
+    "src/pages/__tests__/HomePage.test.tsx:hidden coupling",
+    "core/ipc/handlers/__tests__/handlers.test.ts:hidden coupling",
+    "src/constants/tutorials/curriculum.test.ts:hidden coupling",
+    "core/runner/browser/__tests__/recorded.test.ts:hidden coupling",
+    "src/stores/BrowserRecordingStore.test.ts:hidden coupling",
     "core/ipc/channels.ts:hidden coupling",
-    "core/services/__tests__/secret_utils.test.ts:hidden coupling",
+    "core/git/__tests__/git_sync_cycle.test.ts:hidden coupling",
+    "src/components/nodes/SseNode.tsx:hidden coupling",
+    "src/components/nodes/WebsocketNode.tsx:hidden coupling",
     "core/git/__tests__/git_sync_remote.test.ts:hidden coupling",
-    "src/utils/__tests__/runCamera.test.ts:hidden coupling"
+    "src/utils/__tests__/runCamera.test.ts:hidden coupling",
+    "src/hooks/useRunCamera.test.ts:hidden coupling",
+    "src/components/organisms/__tests__/CanvasToolbarRecordControl.test.tsx:hidden coupling",
+    "e2e/home.spec.ts:hidden coupling"
   ]
 }

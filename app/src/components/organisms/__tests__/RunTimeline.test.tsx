@@ -63,6 +63,21 @@ describe("RunTimeline", () => {
     expect(row).toHaveAttribute("aria-pressed", "false");
   });
 
+  it("says in words how long a passed step usually takes, beside its own time", () => {
+    render(
+      <RunTimeline
+        run={timelineRun()}
+        loading={false}
+        error={null}
+        nodeLabels={{}}
+        usualMs={{ "node-1": 80, "node-2": 150 }}
+      />,
+    );
+    // The failed step's usual time is no yardstick for a step that stopped early.
+    expect(screen.getByText("usually 80ms")).toBeInTheDocument();
+    expect(screen.queryByText("usually 150ms")).not.toBeInTheDocument();
+  });
+
   it("opens a selected row's details card", async () => {
     render(
       <RunTimeline

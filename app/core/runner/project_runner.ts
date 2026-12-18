@@ -18,6 +18,7 @@ export interface ProjectRunScheduler {
     readonly workflowId: string
     readonly selectedEnvironmentId?: string | null
     readonly agent?: string
+    readonly projectRunId?: string
     readonly data?: Readonly<Record<string, JsonValue>>
   }): string
   cancel(runId: string): boolean
@@ -184,6 +185,7 @@ export class ProjectRunner {
             workflowId: item.workflowId,
             ...(request.environmentId !== undefined ? { selectedEnvironmentId: request.environmentId } : {}),
             ...(request.agent !== undefined ? { agent: request.agent } : {}),
+            projectRunId: projectRun.projectRunId,
             ...(request.data !== undefined ? { data: request.data } : {}),
           })
           active.currentRunId = runId

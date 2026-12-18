@@ -13,7 +13,7 @@ import type { Workflow } from "../types/Workflow";
  * active tab, and a page route — a project's page, Settings, a tutorial — sits
  * over it until the path is a workflows path again. So the two halves only work
  * together: opening a tab under a page changes nothing the user can see, and
- * navigating to a workflows path without opening a tab shows the welcome screen.
+ * navigating to a workflows path without opening a tab redirects to Home.
  */
 export function useShowWorkflow(): (workflow: Workflow) => void {
   const navigate = useNavigate();

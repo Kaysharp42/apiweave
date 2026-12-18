@@ -116,7 +116,8 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
   refreshAll: async (selectedNav: string) => {
     set({ isRefreshing: true });
     const { fetchWorkflows, fetchProjects, fetchAllWorkflows } = get();
-    if (selectedNav === "workflows") {
+    // Home shows the workflow list beside it.
+    if (selectedNav === "workflows" || selectedNav === "home") {
       await fetchWorkflows();
     } else if (selectedNav === "projects") {
       await fetchProjects();

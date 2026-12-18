@@ -430,7 +430,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Start the open",
           instruction:
-            "Open the workspace switcher at the top of the sidebar and choose Open from git…. When no workflow is open, the empty state offers the same button.",
+            "Open the workspace switcher at the top of the sidebar and choose Open from git…. Home offers the same button.",
         },
         {
           title: "Pick the repository",

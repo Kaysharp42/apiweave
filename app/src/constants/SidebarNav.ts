@@ -2,6 +2,10 @@ import type { SidebarNavItemConfig } from "../types/SidebarNavItemConfig";
 import type { SidebarWidthConfig } from "../types/SidebarWidthConfig";
 
 export const SidebarNavItems: Record<string, SidebarNavItemConfig> = {
+  home: {
+    displayValue: "Home",
+    value: "home",
+  },
   workflows: {
     displayValue: "Workflows",
     value: "workflows",

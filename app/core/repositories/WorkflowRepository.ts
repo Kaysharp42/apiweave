@@ -113,6 +113,13 @@ interface WorkflowWriteRow extends WorkflowRow {
   readonly slug: string
 }
 
+/** A workflow's identity and project, without its graph. */
+export interface WorkflowIdentity {
+  readonly workflowId: string
+  readonly name: string
+  readonly collectionId: string | null
+}
+
 interface WorkflowGraph {
   readonly nodes: readonly WorkflowNode[]
   readonly edges: readonly WorkflowEdge[]
@@ -209,6 +216,21 @@ export class WorkflowRepository {
       rowToWorkflow,
     ).filter((workflow) => workflow.collectionId === collectionId)
     return { items, total: items.length }
+  }
+
+  /**
+   * Every workflow of a workspace as id, name and project only — no graph, variables or settings parsed. Name order.
+   * `workflowIds` keeps only those that exist in the workspace.
+   */
+  public listIdentities(workspaceId: string, workflowIds?: readonly string[]): readonly WorkflowIdentity[] {
+    if (workflowIds?.length === 0) return []
+    const scope = workflowIds === undefined ? "" : ` AND id IN (${workflowIds.map(() => "?").join(", ")})`
+    return this.store
+      .query<{ id: string; name: string; collection_id: string | null } & SqliteRow>(
+        `SELECT id, name, json_extract(settings_json, '$.collectionId') AS collection_id FROM workflows WHERE workspace_id = ?${scope} ORDER BY name COLLATE NOCASE, id`,
+        [workspaceId, ...(workflowIds ?? [])],
+      )
+      .map((row) => ({ workflowId: row.id, name: row.name, collectionId: row.collection_id }))
   }
 
   /** The workspace's workflows with a Call Workflow node that targets `targetWorkflowId`. */

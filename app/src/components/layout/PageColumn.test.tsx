@@ -1,5 +1,7 @@
+import { useContext } from "react";
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { PageScrollerContext } from "../../contexts/PageScrollerContext";
 import { PageColumn } from "./PageColumn";
 
 describe("PageColumn", () => {
@@ -23,6 +25,27 @@ describe("PageColumn", () => {
 
     const column = screen.getByText("body").parentElement;
     expect(column).toHaveClass("mx-auto", "max-w-[1160px]", "px-6");
+  });
+
+  it("tells its content which element scrolls it, and nothing when it does not scroll", () => {
+    function Scroller() {
+      const scroller = useContext(PageScrollerContext);
+      return <p>{scroller === null ? "none" : scroller.className}</p>;
+    }
+    const { container, rerender } = render(
+      <PageColumn>
+        <Scroller />
+      </PageColumn>,
+    );
+    expect(screen.getByText(/overflow-y-auto/)).toBeInTheDocument();
+    expect(container.querySelector(".overflow-y-auto")?.className).toBe(screen.getByText(/overflow-y-auto/).textContent);
+
+    rerender(
+      <PageColumn fill>
+        <Scroller />
+      </PageColumn>,
+    );
+    expect(screen.getByText("none")).toBeInTheDocument();
   });
 
   it("can hand the scroll to a page that owns its own scroll regions", () => {

@@ -35,6 +35,6 @@ export function formatRunDuration(
   duration: number | null | undefined,
 ): string {
   if (!duration) return "—";
-  if (duration < 1000) return `${duration}ms`;
+  if (duration < 1000) return `${Math.round(duration)}ms`;
   return `${(duration / 1000).toFixed(2)}s`;
 }

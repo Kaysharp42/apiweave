@@ -43,7 +43,10 @@ import { Badge } from "../atoms/Badge";
 import { Button } from "../atoms/Button";
 import { IconButton } from "../atoms/IconButton";
 import { Input } from "../atoms/Input";
-import { JSON_EDITOR_THEME } from "../../constants/jsonEditorTheme";
+import {
+  JSON_EDITOR_THEME,
+  JSON_TREE_LAYOUT,
+} from "../../constants/jsonEditorTheme";
 import { Card } from "./Card";
 import { EmptyState } from "./EmptyState";
 import { PanelTabs } from "./PanelTabs";
@@ -678,6 +681,8 @@ export function ResponseInspector({
     searchText: filterQuery,
     searchFilter: "all",
     collapse: searching ? false : treeCollapse,
+    // The library caps the tree at 600px; it fills its well instead.
+    maxWidth: "none",
   } as const;
   const metricRows = getMetricRows(response, effectiveMetadata, bodyText);
   const showJsonPreview = isJsonContent(contentType, response.body, bodyFormat);
@@ -870,7 +875,9 @@ export function ResponseInspector({
           headingLevel={3}
           className="flex min-h-0 flex-col *:last:min-h-0 *:last:flex-1"
         >
-          <div className="h-full overflow-auto rounded-(--aw-radius-md) bg-well p-3 shadow-inset">
+          <div
+            className={`h-full overflow-auto rounded-(--aw-radius-md) bg-well p-3 shadow-inset ${JSON_TREE_LAYOUT}`}
+          >
             <JsonViewer
               key={treeKey}
               data={treeData}
@@ -1010,7 +1017,7 @@ export function ResponseInspector({
             className="flex min-h-0 flex-col *:last:min-h-0 *:last:flex-1"
           >
             <div
-              className={`h-full overflow-auto rounded-(--aw-radius-md) bg-well p-3 shadow-inset ${JSON_TREE_ACTION_RESET}`}
+              className={`h-full overflow-auto rounded-(--aw-radius-md) bg-well p-3 shadow-inset ${JSON_TREE_ACTION_RESET} ${JSON_TREE_LAYOUT}`}
             >
               <JsonViewer
                 key={treeKey}

@@ -1,5 +1,7 @@
 import { z } from "zod"
-import { RunSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, unknownKeyError } from "@shared/zod-schemas"
+import { RunSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, RunOverviewSchema, RunWorkflowDetailSchema, RunOperationsSchema, unknownKeyError } from "@shared/zod-schemas"
+import { RUN_OVERVIEW_MAX_RUNS } from "../../services/run_overview_service"
+import { RUN_OVERVIEW_MAX_WORKFLOW_IDS } from "@shared/run-overview/limits"
 import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
 import { ifFound, listResult } from "./common"
@@ -8,6 +10,7 @@ import {
   EVIDENCE_PREVIEW_MAX_BYTES,
   NODE_DETAIL_MAX_LIMIT,
   RUN_HISTORY_DEFAULT_LIMIT,
+  MCP_OVERVIEW_RUNS_PER_WORKFLOW,
   RUN_HISTORY_MAX_LIMIT,
   RUN_WAIT_DEFAULT_MS,
   RUN_WAIT_MAX_MS,
@@ -326,6 +329,109 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
       ...(i.workflowId !== undefined ? { workflowId: i.workflowId } : {}),
       ...(i.status !== undefined ? { status: i.status } : {}),
     }, i.limit ?? RUN_HISTORY_DEFAULT_LIMIT, i.cursor),
+  })
+
+  // The Home page, and an agent's "what is failing here": every project and
+  // workflow with its recent runs, latest run first. Summary fields only.
+  router.register("runs", "overview", {
+    input: z
+      .object({
+        workspaceId: ws,
+        environmentId: z
+          .string()
+          .min(1)
+          .nullable()
+          .optional()
+          .describe("Only runs against this environment. null covers every environment; omitted uses the environment with the most runs in the last 7 days, which the response's environmentId names."),
+        runsPerWorkflow: z
+          .number()
+          .int()
+          .min(1)
+          .max(RUN_OVERVIEW_MAX_RUNS)
+          .optional()
+          .describe(`Marks returned per workflow and project, most recent (max ${RUN_OVERVIEW_MAX_RUNS}; default ${RUN_OVERVIEW_MAX_RUNS}, or ${MCP_OVERVIEW_RUNS_PER_WORKFLOW} for agents). Pace, flaky and failingSince always use the last ${RUN_OVERVIEW_MAX_RUNS} runs.`),
+        workflowIds: z
+          .array(z.string().min(1))
+          .min(1)
+          .max(RUN_OVERVIEW_MAX_WORKFLOW_IDS)
+          .optional()
+          .describe(`Read only these workflows (at most ${RUN_OVERVIEW_MAX_WORKFLOW_IDS}); ids that do not exist are left out. Much cheaper in a large workspace. Only their projects are returned, each listing just the named workflows, and a project's lastRunAt then covers just those. Omitted reads every workflow.`),
+      })
+      .strict(),
+    output: RunOverviewSchema,
+    handle: ({ workspaceId, environmentId, runsPerWorkflow, workflowIds }) => {
+      if (deps.runOverview === undefined) throw new ValidationError("The run overview is unavailable")
+      return deps.runOverview.get(workspaceId, {
+        ...(environmentId !== undefined ? { environmentId } : {}),
+        ...(runsPerWorkflow !== undefined ? { runsPerWorkflow } : {}),
+        ...(workflowIds !== undefined ? { workflowIds } : {}),
+      })
+    },
+  })
+
+  // Renderer only (not on the MCP whitelist): the expanded Home row for one
+  // workflow — its marks, per-step timings for the displayed runs and edit
+  // markers. Read on demand so the overview itself stays summary-only.
+  router.register("runs", "workflowDetail", {
+    input: z
+      .object({
+        workspaceId: ws,
+        workflowId: z.string().min(1),
+        environmentId: z
+          .string()
+          .min(1)
+          .nullable()
+          .optional()
+          .describe("Only runs against this environment. null covers every environment; omitted uses the environment with the most runs in the last 7 days, which the response's environmentId names."),
+        runsPerWorkflow: z
+          .number()
+          .int()
+          .min(1)
+          .max(RUN_OVERVIEW_MAX_RUNS)
+          .optional()
+          .describe(`Most recent runs and marks to include (default and max ${RUN_OVERVIEW_MAX_RUNS}).`),
+      })
+      .strict(),
+    output: RunWorkflowDetailSchema,
+    handle: ({ workspaceId, workflowId, environmentId, runsPerWorkflow }) => {
+      if (deps.runOverview === undefined) throw new ValidationError("The run workflow detail is unavailable")
+      return deps.runOverview.workflowDetail(workspaceId, workflowId, {
+        ...(environmentId !== undefined ? { environmentId } : {}),
+        ...(runsPerWorkflow !== undefined ? { runsPerWorkflow } : {}),
+      })
+    },
+  })
+
+  // Recent API operations by call activity: identity, callers, latency per
+  // 3-hour slot over 7 days, usual/slower pace and call/failure counts. Same
+  // environment semantics and run cap as the overview; metadata only.
+  router.register("runs", "operations", {
+    input: z
+      .object({
+        workspaceId: ws,
+        environmentId: z
+          .string()
+          .min(1)
+          .nullable()
+          .optional()
+          .describe("Only runs against this environment. null covers every environment; omitted uses the environment with the most runs in the last 7 days, which the response's environmentId names."),
+        runsPerWorkflow: z
+          .number()
+          .int()
+          .min(1)
+          .max(RUN_OVERVIEW_MAX_RUNS)
+          .optional()
+          .describe(`Newest runs per workflow to read node timings from (default and max ${RUN_OVERVIEW_MAX_RUNS}).`),
+      })
+      .strict(),
+    output: RunOperationsSchema,
+    handle: ({ workspaceId, environmentId, runsPerWorkflow }) => {
+      if (deps.runOverview === undefined) throw new ValidationError("The run operations report is unavailable")
+      return deps.runOverview.operations(workspaceId, {
+        ...(environmentId !== undefined ? { environmentId } : {}),
+        ...(runsPerWorkflow !== undefined ? { runsPerWorkflow } : {}),
+      })
+    },
   })
 
   router.register("runs", "listByWorkflow", {

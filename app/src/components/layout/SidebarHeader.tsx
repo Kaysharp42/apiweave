@@ -122,6 +122,7 @@ export function SidebarHeader({
 
   const getNavLabel = (): string => {
     switch (selectedNav) {
+      case "home":
       case "workflows":
         return "Workflows";
       case "projects":
@@ -193,8 +194,13 @@ export function SidebarHeader({
 
   const importItems =
     selectedNav === "projects" ? collectionImportItems : workflowImportItems;
-  const showActions = selectedNav === "workflows" || selectedNav === "projects";
-  const showSearch = selectedNav === "workflows" || selectedNav === "projects";
+  // Beside Home the sidebar shows the workflow list, with its own actions.
+  const showsList =
+    selectedNav === "home" ||
+    selectedNav === "workflows" ||
+    selectedNav === "projects";
+  const showActions = showsList;
+  const showSearch = showsList;
 
   return (
     <>

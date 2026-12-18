@@ -13,6 +13,8 @@ export interface RunTimelineViewProps {
    * falls back to the id.
    */
   readonly nodeLabels?: Readonly<Record<string, string>>;
+  /** Node id → how long that step usually takes, shown quietly beside a passed step's own time. */
+  readonly usualMs?: Readonly<Record<string, number>>;
   /** Called with the node id when a row becomes selected, never when it clears. */
   readonly onRowSelect?: (nodeId: string) => void;
   /**

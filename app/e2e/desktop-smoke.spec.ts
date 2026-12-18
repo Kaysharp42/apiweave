@@ -11,19 +11,28 @@ test.describe("desktop renderer smoke", () => {
     await installDesktopIpc(page);
   });
 
-  test("boots through the IPC bridge into the personal workspace", async ({
+  test("boots through the IPC bridge into the personal workspace's Home", async ({
     page,
   }) => {
     await navigateDesktop(page, "/app");
 
-    await expect(page).toHaveURL(/#\/personal\/workflows$/);
+    await expect(page).toHaveURL(/#\/personal\/home$/);
+    await expect(
+      page.getByRole("heading", { name: "Nothing has run yet" }),
+    ).toBeVisible();
     await expect(
       sidebarWorkflowButton(page, DESKTOP_WORKFLOW.name),
     ).toBeVisible();
+    const main = page.getByRole("main");
+    await expect(main.getByRole("button", { name: "New workflow" })).toBeVisible();
+    await expect(main.getByRole("button", { name: "Start tutorial" })).toBeVisible();
+    await expect(main.getByRole("button", { name: /Open from git/ })).toBeVisible();
+    await expect(main.getByText("Shortcuts", { exact: true })).toBeVisible();
   });
 
   test("opens a canonical workflow on the ReactFlow canvas", async ({ page }) => {
     await navigateDesktop(page, "/personal/workflows");
+    await expect(page).toHaveURL(/#\/personal\/personal\/home$/);
 
     await sidebarWorkflowButton(page, DESKTOP_WORKFLOW.name).click();
 

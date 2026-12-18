@@ -4,6 +4,7 @@ import { RevisionSchema } from "./RevisionSchema"
 import { ResolvedSecretInfoSchema } from "./ResolvedSecretInfoSchema"
 import { RunIterationSchema } from "./RunIterationSchema"
 import { RunResultSchema } from "./RunResultSchema"
+import { RunStartedBySchema } from "./RunStartedBySchema"
 import { TimestampSchema } from "./TimestampSchema"
 
 export const RunSchema = z
@@ -14,6 +15,8 @@ export const RunSchema = z
     selectedEnvironmentId: z.string().nullable().optional(),
     status: z.enum(["pending", "running", "completed", "failed", "cancelled", "interrupted"]),
     trigger: z.enum(["manual", "schedule"]),
+    /** Who started the run: the user, an agent, a project run or a calling run. Null on a run recorded before it was tracked. */
+    startedBy: RunStartedBySchema.nullable().optional(),
     variables: z.record(z.string(), JsonValueSchema).default({}),
     results: z.array(RunResultSchema).default([]),
     startedAt: TimestampSchema.nullable().optional(),

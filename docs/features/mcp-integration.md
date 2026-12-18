@@ -408,6 +408,8 @@ same.
 - `runs_wait`
 - `runs_get`
 - `runs_getNodeResult`
+- `runs_overview`
+- `runs_operations`
 - `runs_history`
 - `runs_cancel`
 
@@ -432,6 +434,35 @@ do that from the dialog, which saves an empty secret in the scope it already
 sits in. `runs_checkInputs` asks the same question for one workflow without
 starting a run. The canvas's Run button, the project page's Run and
 `apiweave run` make the same check; the CLI exits `2` and names what is missing.
+
+`runs_overview` is the Home page as data: every project and workflow in a
+workspace, latest run first, each with its recent runs oldest to newest:
+status, start, duration, environment, who started it (`startedBy`: you, an
+agent, a project run or a calling run) and the failure message. A data-driven or
+load run counts as one entry. A `skipped` entry is a project run that stopped
+before reaching that workflow. Each workflow also carries `pace`: `usualMs`
+(median of passing runs over 7 days, same environment; null with fewer than 3
+passes), `recentMs` (median of the last 5 passing runs), `slower`/
+`slowerSince`, `failingSince`, and `flips`/`flaky` from pass↔fail changes. It
+covers the environment with the most runs in the last 7 days unless
+`environmentId` names another, or is `null` for all of them. Over MCP it
+returns the last 5 runs per workflow unless `runsPerWorkflow` asks for more (up
+to 30); `pace` is always measured over the last 30 runs, so `flaky` and
+`failingSince` do not depend on how many runs are returned. `workflowIds` (up
+to 50) narrows it to those workflows and their projects, which is much cheaper
+on a large workspace; a project's `lastRunAt` then covers only the named
+workflows.
+
+`runs_operations` is Home's **By API call** tab as data: each API operation
+recent runs called (the method and path from the node's `openapiMeta`, or else
+from its URL with the host and base variable dropped and variables as
+`{name}`), the workflows and node ids that call it, the median latency per
+3-hour slot over the last 7 days, `usualMs`/`recentMs`/`slower`/`slowerSince`
+by the same rule as workflow pace, the environment those times were measured
+in, and call and failure counts. It takes the same `environmentId` as
+`runs_overview`, and reads at most the newest 30 runs per workflow, so a
+workflow that runs often covers less than 7 days. Calls are matched to
+operations through each workflow as it is now.
 
 `runs_history` is the one run query: filter by workflow or status, newest
 first; the latest run is `limit: 1`, the latest failure adds `status: "failed"`.
@@ -649,7 +680,9 @@ Every run is announced to the renderer on an unkeyed `apiweave:run-started`
 channel carrying the run's workspace and workflow ids. The canvas showing that
 workflow adopts the run and streams its progress; a canvas that opens a workflow
 whose run is already in flight picks it up on mount, so nodes that finished
-before it opened are painted at the end of the run rather than live.
+before it opened are painted at the end of the run rather than live. Its finish
+is announced the same way on `apiweave:run-finished`, with its final status,
+which is how Home updates for runs it never saw start.
 
 If the workflow is not the one on screen, the app raises a notice naming it with
 a way to open it — it never switches the user's canvas on its own. A run of a

@@ -69,14 +69,56 @@ interface DesktopIpcOptions {
   readonly workflow?: unknown;
   /** Seeded before the app boots — e.g. `autoSaveEnabled: "false"`. */
   readonly storage?: Readonly<Record<string, string>>;
+  /** What `runs.overview` answers (the Home page). Defaults to the workflow, never run. */
+  readonly runOverview?: unknown;
+  /** What `environments.list` answers. Defaults to none. */
+  readonly environments?: readonly unknown[];
+  /** What `runs.operations` answers (Home's By API call tab). Defaults to no calls. */
+  readonly runOperations?: unknown;
+  /** What `runs.workflowDetail` answers, by workflow id (an expanded Home row). Unlisted ids fail with not_found. */
+  readonly runWorkflowDetails?: Readonly<Record<string, unknown>>;
+  /** What `runs.get` answers, by run id. Unlisted ids fail with not_found. */
+  readonly runs?: Readonly<Record<string, unknown>>;
+  /** What `workflows.listRevisions` answers. Defaults to none kept. */
+  readonly workflowRevisions?: readonly unknown[];
+  /** What `workflows.getRevision` answers, by revision id. Unlisted ids fail with not_found. */
+  readonly workflowRevision?: Readonly<Record<string, unknown>>;
+}
+
+/** The Home page's overview for one workflow that has never run, outside any project. */
+function neverRunOverview(workflow: { readonly workflowId: string; readonly name: string }): unknown {
+  return {
+    workspaceId: DESKTOP_WORKSPACE.workspaceId,
+    environmentId: null,
+    runsPerWorkflow: 30,
+    groups: [
+      {
+        projectId: null,
+        name: null,
+        lastRunAt: null,
+        marks: [],
+        latestProjectRun: null,
+        workflows: [
+          {
+            workflowId: workflow.workflowId,
+            name: workflow.name,
+            lastRunAt: null,
+            marks: [],
+            pace: { usualMs: null, recentMs: null, slower: false, slowerSince: null, failingSince: null, flips: 0, flaky: false },
+          },
+        ],
+      },
+    ],
+  };
 }
 
 export async function installDesktopIpc(
   page: Page,
   options: DesktopIpcOptions = {},
 ): Promise<void> {
+  const workflow = (options.workflow ?? DESKTOP_WORKFLOW) as { readonly workflowId: string; readonly name: string };
   await page.addInitScript(
-    ({ workflow, workspace, storage }) => {
+    ({ workflow, workspace, storage, runOverview, runOperations, environments, runWorkflowDetails, runs, workflowRevisions, workflowRevision }) => {
       // App settings are read from localStorage on first render, so a test that
       // needs autosave off has to write it before the bundle runs.
       for (const [key, value] of Object.entries(storage)) {
@@ -112,8 +154,44 @@ export async function installDesktopIpc(
             ["environments", "projects", "runs"].includes(domain) &&
             action.startsWith("list")
           ) {
-            data = { items: [], total: 0 };
+            data =
+              domain === "environments"
+                ? { items: environments, total: environments.length }
+                : { items: [], total: 0 };
             handled = true;
+          }
+          if (domain === "runs" && action === "overview") {
+            data = runOverview;
+            handled = true;
+          }
+          if (domain === "runs" && action === "operations") {
+            data = runOperations;
+            handled = true;
+          }
+          if (domain === "runs" && action === "workflowDetail") {
+            const { workflowId } = payload as { readonly workflowId: string };
+            if (workflowId in runWorkflowDetails) {
+              data = runWorkflowDetails[workflowId];
+              handled = true;
+            }
+          }
+          if (domain === "workflows" && action === "listRevisions") {
+            data = workflowRevisions;
+            handled = true;
+          }
+          if (domain === "workflows" && action === "getRevision") {
+            const { revisionId } = payload as { readonly revisionId: string };
+            if (revisionId in workflowRevision) {
+              data = workflowRevision[revisionId];
+              handled = true;
+            }
+          }
+          if (domain === "runs" && action === "get") {
+            const { runId } = payload as { readonly runId: string };
+            if (runId in runs) {
+              data = runs[runId];
+              handled = true;
+            }
           }
           if (
             domain === "runs" &&
@@ -142,9 +220,20 @@ export async function installDesktopIpc(
       };
     },
     {
-      workflow: options.workflow ?? DESKTOP_WORKFLOW,
+      workflow,
       workspace: DESKTOP_WORKSPACE,
       storage: options.storage ?? {},
+      runOverview: options.runOverview ?? neverRunOverview(workflow),
+      environments: options.environments ?? [],
+      runOperations: options.runOperations ?? {
+        workspaceId: DESKTOP_WORKSPACE.workspaceId,
+        environmentId: null,
+        operations: [],
+      },
+      runWorkflowDetails: options.runWorkflowDetails ?? {},
+      runs: options.runs ?? {},
+      workflowRevisions: options.workflowRevisions ?? [],
+      workflowRevision: options.workflowRevision ?? {},
     },
   );
 }
@@ -154,10 +243,7 @@ export async function navigateDesktop(page: Page, path: string): Promise<void> {
   await page.waitForLoadState("domcontentloaded");
 }
 
-/**
- * A workflow's row in the sidebar. Scoped to the sidebar landmark because the
- * welcome screen's Recent list carries a button with the same name.
- */
+/** A workflow's row in the sidebar, scoped to the sidebar landmark. */
 export function sidebarWorkflowButton(page: Page, name: string): Locator {
   return page
     .getByRole("complementary", { name: "Sidebar" })

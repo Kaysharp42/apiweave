@@ -399,7 +399,7 @@ test.describe("git sync status", () => {
     await installGitBridge(page, SETTLED);
     await navigateDesktop(page, "/personal/personal/workflows");
 
-    // The empty workspace page's own Open from git… button.
+    // Home's own Open from git… button.
     await page.getByRole("button", { name: /Open from git/ }).click();
     const dialog = page.getByRole("dialog", { name: "Open workspace from git" });
     await dialog.getByRole("combobox", { name: "Repository" }).selectOption({ label: "acme/api-tests (private)" });

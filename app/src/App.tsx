@@ -57,6 +57,7 @@ const AppSettingsPage = lazyNamed(
   "AppSettingsPage",
 );
 const TutorialPage = lazy(() => import("./pages/TutorialPage"));
+const HomePage = lazyNamed(() => import("./pages/HomePage"), "HomePage");
 
 // Reopen the workspace the user last had selected, as long as it still
 // exists. Falls back to the personal workspace (then the first available)
@@ -91,10 +92,10 @@ async function resolveDefaultWorkspacePath(
       slug: "personal",
       isPersonal: true,
     });
-    return "/personal/workflows";
+    return "/personal/home";
   }
 
-  return `/${workspace.slug}/workflows`;
+  return `/${workspace.slug}/home`;
 }
 
 function DefaultWorkspaceRedirect() {
@@ -353,11 +354,11 @@ function App() {
                   through. */}
               <Route
                 path="/:orgSlug/personal"
-                element={<Navigate to="workflows" replace />}
+                element={<Navigate to="home" replace />}
               />
               <Route
                 path="/:orgSlug/:workspaceSlug"
-                element={<Navigate to="workflows" replace />}
+                element={<Navigate to="home" replace />}
               />
 
               {/* Everything that shows the app chrome. One shell element for
@@ -373,6 +374,23 @@ function App() {
                 <Route
                   path="/:workspaceSlug/workflows/:workflowId"
                   element={<CanvasRoute />}
+                />
+                {/* Home, where a workspace opens: its recent runs. */}
+                <Route
+                  path="/:workspaceSlug/home"
+                  element={
+                    <WorkspacePageRoute navState="home">
+                      <HomePage />
+                    </WorkspacePageRoute>
+                  }
+                />
+                <Route
+                  path="/:orgSlug/:workspaceSlug/home"
+                  element={
+                    <WorkspacePageRoute navState="home">
+                      <HomePage />
+                    </WorkspacePageRoute>
+                  }
                 />
                 <Route
                   path="/:workspaceSlug/tutorials"

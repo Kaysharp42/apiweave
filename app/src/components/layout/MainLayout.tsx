@@ -9,6 +9,7 @@ import { Allotment, LayoutPriority } from "allotment";
 import "allotment/dist/style.css";
 import { SidebarDock } from "./SidebarDock";
 import { Workspace } from "./Workspace";
+import { WorkspaceDialogs } from "./WorkspaceDialogs";
 import { StatusBar } from "./StatusBar";
 import { AgentSessionsProvider } from "../../contexts/AgentSessionsContext";
 import useCanvasSurfaceStore from "../../stores/CanvasSurfaceStore";
@@ -121,8 +122,8 @@ function ShellContent({ children }: { readonly children: ReactNode }) {
   // One content column, built once and handed to whichever branch renders.
   //
   // There is no shell strip above it: the top row is the route's own — the tab
-  // bar, the canvas welcome screen, the page head, or the update banner when it
-  // shows — and each of those is the drag surface (see Workspace and TabBar).
+  // bar, the page head, or the update banner when it shows — and each of those
+  // is the drag surface (see Workspace and TabBar).
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
       {/* Renders nothing unless there is an update to act on. It is a strip of
@@ -176,6 +177,8 @@ function ShellContent({ children }: { readonly children: ReactNode }) {
             On a page route only the run is reported; the run-follow pill is
             moved up to stay clear of it. */}
         <StatusBar canvasVisible={!isCanvasCovered} />
+
+        <WorkspaceDialogs />
       </main>
     </div>
   );

@@ -6,6 +6,7 @@ import type { EnvironmentService } from "../../services/environment_service"
 import type { NodePresetService } from "../../services/node_preset_service"
 import type { RunService } from "../../services/run_service"
 import type { ProjectRunService } from "../../services/project_run_service"
+import type { RunOverviewService } from "../../services/run_overview_service"
 import type { SecretService } from "../../services/secret_service"
 import type { ProjectExportService } from "../../services/project_export_service"
 import type { ImportService } from "../../services/import_service"
@@ -39,6 +40,8 @@ export interface HandlerDeps {
   readonly grpcDiscovery?: GrpcDiscoveryService
   /** Absent where nothing executes runs (a test router without a scheduler). */
   readonly projectRuns?: ProjectRunService
+  /** The workspace's recent runs by project and workflow (the Home page). Absent: the route refuses. */
+  readonly runOverview?: RunOverviewService
   /** Snapshot baselines, for accepting the response a run just produced. Absent: the route refuses. */
   readonly snapshots?: SnapshotRepository
   /** Screenshots and other run evidence. Absent: the artifact read refuses. */

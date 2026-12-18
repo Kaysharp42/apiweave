@@ -4,7 +4,7 @@
 
 ## What APIWeave Is
 
-APIWeave is a local-first desktop app. There is no server to run, no account to create, no deployment to plan. You download the installer, run it, and the app opens on your workspace: with no workflow tab open, the middle column shows **Welcome to APIWeave** with **New workflow**, **Start tutorial** (or **Continue tutorial**), **Open from git…**, and the workspace's recent workflows. Everything — workflows, environments, secrets, run history — lives on your machine in a single SQLite database under your user data directory.
+APIWeave is a local-first desktop app. There is no server to run, no account to create, no deployment to plan. You download the installer, run it, and the app opens on your workspace's Home page: what ran recently and what is failing, with **New workflow**, **Start tutorial** (or **Continue tutorial**), **Open from git…**, and the shortcut hints. With no workflow tab open, the workflows route also opens Home, with the workflow list in the sidebar. Everything — workflows, environments, secrets, run history — lives on your machine in a single SQLite database under your user data directory.
 
 Work is organized locally into **workspaces**: a personal workspace is created for you, and you can create more. No account is required, and everything stays on your computer.
 
@@ -52,7 +52,7 @@ None for this page. This is the navigation hub. If you have not installed APIWea
 
 - [Installation](getting-started/installation.md): the installers, first launch, the update banner, uninstalling, and where your data lives.
 - [Your First Workflow](getting-started/first-workflow.md): send a GET request and check the response status in five steps.
-- [Tour of the App](features/app-tour.md): the sidebar, tabs, right panel, status bar, empty state, command palette, keyboard shortcuts, and every Settings page.
+- [Tour of the App](features/app-tour.md): the sidebar, tabs, right panel, status bar, Home, command palette, keyboard shortcuts, and every Settings page.
 - [Concepts](getting-started/concepts.md): the vocabulary the rest of the docs use, from workflow and node to extractor and secret.
 
 ## Build

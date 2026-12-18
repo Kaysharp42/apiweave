@@ -264,6 +264,7 @@ describe("buildJUnitReport — project run", () => {
   const projectRun: ProjectRun = {
     projectRunId: "prun_1",
     projectId: "proj_1",
+    workspaceId: "ws-1",
     environmentId: null,
     status: "failed",
     startedAt: "2026-07-06T10:00:00.000Z",

@@ -52,6 +52,9 @@ export const RUN_VARIABLES_BUDGET_BYTES = 8 * 1024
 
 /** Default/maximum bounded wait for run observation (`runs.create` waitMs, `runs.wait`). */
 export const RUN_WAIT_DEFAULT_MS = 10_000
+
+/** Marks per workflow `runs_overview` returns over MCP when the agent does not ask for more. */
+export const MCP_OVERVIEW_RUNS_PER_WORKFLOW = 5
 export const RUN_WAIT_MAX_MS = 30_000
 
 /**

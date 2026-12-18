@@ -1,3 +1,5 @@
+import type { KeyboardEventHandler, Ref } from "react";
+
 export interface SearchInputProps {
   value?: string;
   onChange: (value: string) => void;
@@ -5,4 +7,6 @@ export interface SearchInputProps {
   size?: "xs" | "sm" | "md";
   className?: string;
   autoFocus?: boolean;
+  inputRef?: Ref<HTMLInputElement>;
+  onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
 }

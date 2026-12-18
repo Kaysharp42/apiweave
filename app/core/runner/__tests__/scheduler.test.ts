@@ -82,6 +82,9 @@ describe("RunScheduler", () => {
 
       const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
       expect(runs.getById(runId)).toBeDefined()
+      // Who started it is stored when it is queued: an agent, or else the user.
+      const agentRunId = scheduler.enqueue({ workspaceId: ws, workflowId: wf, agent: "claude-code" })
+      expect(runs.getById(agentRunId)?.startedBy).toEqual({ kind: "agent", name: "claude-code" })
 
       await new Promise((resolve) => setTimeout(resolve, 300))
 
@@ -366,7 +369,11 @@ describe("RunScheduler", () => {
 
       const persistedRun = runs.getById(runId)
       expect(persistedRun?.status).toBe("completed")
+      expect(persistedRun?.startedBy).toEqual({ kind: "user" })
       expect(persistedRun?.variables).toMatchObject({ callerId: "sub-value" })
+      // The sub-run in the target's history records the run that called it.
+      const [subRun] = runs.listByWorkflow(target.workflowId, ws).items
+      expect(subRun?.startedBy).toEqual({ kind: "call", parentRunId: runId })
       const callResult = persistedRun?.results.find((r) => r.nodeId === "call1")
       expect(callResult?.status).toBe("passed")
       expect(callResult?.subWorkflow).toMatchObject({

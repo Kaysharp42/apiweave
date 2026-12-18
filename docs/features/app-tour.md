@@ -15,7 +15,7 @@
 - [The canvas area](#the-canvas-area)
 - [The right panel](#the-right-panel)
 - [The status bar](#the-status-bar)
-- [The empty state](#the-empty-state)
+- [Home with no workflow open](#home-with-no-workflow-open)
 - [The command palette](#the-command-palette)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Settings](#settings)
@@ -58,16 +58,17 @@ The sidebar is 248px wide when expanded and 68px when collapsed to an icon rail.
 Two things change the sidebar without changing your preference:
 
 - Below 1024px of window width the sidebar is always the rail. The desktop window cannot be dragged narrower than 800px, so this is mostly the browser build.
-- In the rail, choosing **Workflows**, **Projects** or **Agents** opens the sidebar as a temporary overlay over the canvas, and Escape or a click outside closes it again. **Settings** is the exception: it is a page in the middle column, and covering it with the sidebar would hide it, so it navigates instead.
+- In the rail, choosing **Workflows**, **Projects** or **Agents** opens the sidebar as a temporary overlay over the canvas, and Escape or a click outside closes it again. **Home** and **Settings** are the exceptions: each is a page in the middle column, and covering it with the sidebar would hide it, so they navigate instead.
 
 Only **Collapse** and `Ctrl+B` on a wide window change the saved preference. A section click in the rail never costs you the rail you chose.
 
 ### Navigation rows
 
-Four rows sit at the top of the sidebar, in this order:
+Five rows sit at the top of the sidebar, in this order:
 
 | Row | What it opens |
 | --- | --- |
+| **Home** | The workspace's latest runs by project and workflow, in the middle column, with the workflow list beside it. A workspace opens here. See [Runs](runs.md#home-every-workflows-latest-runs). |
 | **Workflows** | The workflow list for the current workspace |
 | **Projects** | The project list, each project expandable into its workflows |
 | **Agents** | The agent roster and its settings |
@@ -182,17 +183,19 @@ A small display-only bar floats at the bottom centre of the canvas. It reports t
 
 Saving is a 700ms debounce after your last edit, plus a **Save** button on the toolbar and `Ctrl+S`, which both flush immediately. Auto-save is on by default; **Settings › Canvas › Auto-save** turns the debounce off, and `Ctrl+S` still writes at once. See [Saving and unsaved changes](canvas.md#saving-and-unsaved-changes).
 
-## The empty state
+## Home with no workflow open
 
-With no workflow tab open, the middle column shows **Welcome to APIWeave** instead of a canvas:
+With no workflow tab open, the middle column shows the workspace's **Home** page instead of a canvas, with the workflow list beside it. Choosing **Workflows** with no tab open keeps you on Home and shows the workflow list; opening a workflow from the sidebar or from Home shows the canvas. Home also carries these actions:
 
-- **Recent** lists the five most recently updated workflows in the workspace; choosing one opens its tab.
-- **New workflow** is the primary action.
+- **New workflow** is the primary action; it creates a workflow and opens its tab on the canvas.
 - **Start tutorial**, or **Continue tutorial** once you have opened a lesson, goes to the lesson library.
 - **Open from git…** clones a workspace repository; see [Git Workflows](../guides/git-workflows.md#open-a-workspace-from-git).
-- A row of shortcut hints: New, Cycle, Close, Shortcuts.
 
-On an open workflow whose canvas has no nodes, a **Nothing here yet** hint points at **Add nodes** and **Import**.
+All three sit at the top of Home, beside the **Environment** picker; in a narrow window the tutorial and git buttons show as icons, named when you point at them. With no workflows yet, they move into the card in the middle of the page instead.
+
+- A row of shortcut hints below the runs: New, Cycle, Close, Shortcuts, and Search once there are runs to search.
+
+Closing the last tab, deleting or moving the open workflow, or opening a workflows URL with no tab lands on Home. On an open workflow whose canvas has no nodes, a **Nothing here yet** hint points at **Add nodes** and **Import**.
 
 ## The command palette
 

@@ -27,12 +27,21 @@ test.beforeEach(async ({ page }) => {
  */
 async function openWorkflowTab(page: Page): Promise<void> {
   await navigateDesktop(page, WORKSPACE_PATH);
-  const entry = page.getByRole("button", {
-    name: new RegExp(DESKTOP_WORKFLOW.name),
-  }).first();
+  const toggle = page.getByRole("button", { name: "Toggle sidebar" });
+  const openedOverlay = await toggle.isVisible();
+  if (openedOverlay) await toggle.click();
+  const rowScope = openedOverlay
+    ? page.getByRole("dialog", { name: "Sidebar" })
+    : page.getByRole("complementary", { name: "Sidebar" });
+  const entry = rowScope
+    .getByRole("button", { name: new RegExp(DESKTOP_WORKFLOW.name) })
+    .first();
   await entry.waitFor({ state: "visible", timeout: 30_000 });
   await entry.click();
   await page.waitForSelector(".react-flow__node", { timeout: 30_000 });
+  if (await page.getByRole("dialog", { name: "Sidebar" }).isVisible()) {
+    await page.keyboard.press("Escape");
+  }
 }
 
 test.describe("tutorial library", () => {

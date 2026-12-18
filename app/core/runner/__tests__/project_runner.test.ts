@@ -254,8 +254,12 @@ describe("ProjectRunner", () => {
       cancel: (runId) => scheduler.cancel(runId),
       whenFinished: (runId) => scheduler.whenFinished(runId),
     }
-    await makeRunner({ scheduler: spy }).start({ workspaceId, projectId, environmentId: null, agent: "claude-code" }).done
+    const final = await makeRunner({ scheduler: spy }).start({ workspaceId, projectId, environmentId: null, agent: "claude-code" }).done
     expect(agents).toEqual(["claude-code", "claude-code"])
+    // Each workflow's run records the project run that started it, and the agent behind that.
+    for (const item of final.items) {
+      expect(runs.getById(item.runId!)?.startedBy).toEqual({ kind: "project", projectRunId: final.projectRunId, agent: "claude-code" })
+    }
   })
 
   it("refuses a project or environment from another workspace, and a project with nothing enabled", () => {

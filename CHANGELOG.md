@@ -9,6 +9,29 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Home shows every workflow's latest runs.** A workspace now opens on **Home**, the new first row of the sidebar. Its title says what is failing, or that everything passed. Below it, each project and its workflows are listed latest run first, each with a strip of its last 30 runs: a bar for a pass, a cross for a failure, and a dash where a project run stopped before reaching the workflow. A project with a failure opens on its own. Opening a workflow lists its recent runs with who started them, the environment, the time taken and the failure. Clicking a run opens it on the canvas. The page starts on the environment with the most runs in the last 7 days, and refreshes as runs start and finish, including runs already going when it opens; if a refresh fails it keeps what it has and says so ([#283](https://github.com/Kaysharp42/apiweave/issues/283)).
+- **A run records who started it.** You, an agent (by its name), a project run, or a workflow that called it. Runs from earlier versions show no one.
+- **Home fits both tables to the window.** Each page shows up to 10 rows, including project headings. Search and filters cover all pages.
+- **`runs_overview` gives agents the same view.** Every project and workflow with its recent runs, latest run first, as summary fields only. It returns the last 5 runs per workflow unless asked for more, and measures pace over the last 30 whatever it returns. `workflowIds` narrows it to up to 50 workflows. Home itself re-reads only the workflows that just ran, so a busy project run does not re-read the whole workspace each time.
+- **Home shows when a workflow got slower.** Each passing run's mark is as tall as the time it took, and each workflow shows its **Usual** time (the median of its passes over 7 days, in the same environment) and what changed: **+490ms slower since 7:11 AM**, **Failing since …** or **Flaky**. A project with a slowdown opens on its own. **All**, **Failing** and **Slower** filter the list, **Sort** orders it, and <kbd>/</kbd> searches it by name.
+- **Open a workflow on Home to see where its time went.** A chart of its last 30 runs marks each edit with ◆ and who made it, each recent run shows a bar per step, and the chosen run shows its full failure and its steps as a waterfall with each step's usual time. Arrow keys move between runs, <kbd>Enter</kbd> or <kbd>O</kbd> opens one on the canvas.
+- **Act on a failed run from Home.** **Rerun failed steps** (<kbd>R</kbd>) reruns it in the environment it ran in, or with none if it ran with none. **Compare with last pass** lists each node changed since the version the last passing run used, and who edited it; every version a run used is now kept in version history, so an edit, run, edit loop never loses the one that passed. **Hand to** *agent* gives the run to your default agent to investigate.
+- **Home's By API call tab.** The same runs grouped by the request they make (method and path), across workflows: response time over the last 7 days, usual and recent time with the same slower rule, the workflows that call it, and calls and failures. Agents read it as `runs_operations`.
+- **Home is coloured by result.** Passed runs are green bars, failures red and slowdowns amber, on the strips, the chart and each run's step bars; the Status column reads green, red or amber; and a wide window shows each workflow's pass rate over its recent runs (green from 95%, amber from 80%, red below).
+- **Every run status has its own shape** on Home's strips and chart, so none is told apart by colour alone, and text cut short on Home shows in full when you point at it.
+
+### Changed
+
+- **The Workflows row's icon is now a workflow glyph.** The house icon moved to Home.
+
+### Fixed
+
+- **A node's response stays readable in a small window.** The Response panel scrolls when the window is too short to show it, and the response tree no longer squeezes a value into one character per line: each value keeps a readable width, text wraps between words, and the tree uses the panel's full width, scrolling sideways when nesting runs out of room.
+
 ## [1.5.1] — 2026-12-14
 
 ### Fixed

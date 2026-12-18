@@ -4,7 +4,10 @@ import { Braces, FileCode } from "lucide-react";
 import { OutputPanelFrame } from "./OutputPanelFrame";
 import type { StatusBadgeProps } from "../../types";
 import type { NodeOutputPanelProps } from "../../types/NodeOutputPanelProps";
-import { JSON_EDITOR_THEME } from "../../constants/jsonEditorTheme";
+import {
+  JSON_EDITOR_THEME,
+  JSON_TREE_LAYOUT,
+} from "../../constants/jsonEditorTheme";
 import {
   JSON_TREE_ACTION_RESET,
   JSON_TREE_COPY_BUTTON,
@@ -86,11 +89,12 @@ export function NodeOutputPanel({
 
         {showTree ? (
           <div
-            className={`min-h-0 flex-1 overflow-auto rounded-(--aw-radius-md) bg-well p-3 shadow-inset ${JSON_TREE_ACTION_RESET}`}
+            className={`min-h-0 flex-1 overflow-auto rounded-(--aw-radius-md) bg-well p-3 shadow-inset ${JSON_TREE_ACTION_RESET} ${JSON_TREE_LAYOUT}`}
           >
             <JsonViewer
               data={output}
               collapse={false}
+              maxWidth="none"
               showCollectionCount={true}
               showClipboardButton={false}
               customButtons={NODE_OUTPUT_TREE_CUSTOM_BUTTONS}

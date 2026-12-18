@@ -10,6 +10,7 @@
 ## Table of Contents
 
 - [Run and Cancel](#run-and-cancel)
+- [Home: Every Workflow's Latest Runs](#home-every-workflows-latest-runs)
 - [Open the Runs Tab](#open-the-runs-tab)
 - [The Run List](#the-run-list)
 - [The Run View](#the-run-view)
@@ -40,6 +41,70 @@ The floating status bar at the bottom centre of the canvas reports the active ta
 | `Last run interrupted · 12s` | The app closed or restarted before the run finished. |
 
 The bar is display-only. A save state follows the run state while the canvas is in front; on a page route the bar shows the run alone.
+
+## Home: Every Workflow's Latest Runs
+
+**Home** is the first row of the sidebar, and where a workspace opens. It shows what ran in the workspace and what is failing, without opening a canvas.
+
+The title is a sentence about the workspace, such as "1 workflow is failing on staging" or "All 12 workflows passed their last run", with the failing workflows named under it. Below it, each project is a row with its workflows under it, and workflows outside any project are grouped under **Not in a project**. Projects and workflows come latest run first.
+
+Both Home tables show up to 10 rows per page, fewer in a short window. Project headings count as rows. Use the arrows below the table to move between pages. Search and filters cover all pages. Expanded workflow details can scroll.
+
+Each row has a strip of its recent runs, the newest at the right edge. Every strip ends in the same column, so the newest runs line up down the page. Each mark has its own shape, so none is told apart by colour alone:
+
+| Mark | Meaning |
+|---|---|
+| Green bar | The run passed. Its height is the time it took; amber when it belongs to a slowdown |
+| Red cross | The run failed |
+| Amber ring | The run is running |
+| Clock | The run is queued |
+| Slashed circle | The run was cancelled |
+| Triangle | The run was interrupted, for example by the app closing |
+| Dash | A project run stopped before it reached this workflow |
+
+A data-driven or load run is one mark, failed if any iteration failed. A project's strip shows its project runs. The **Status** column gives the last run's result in words, in the result's colour (green **Passed**, red for a failure, amber while running or slower): the failure message, **Running**, **Not reached at …**, or for a project **Stopped at Create order**. On a wide window a workflow's Status also shows the share of its last runs that passed, as a percentage chip: green from 95%, amber from 80%, red below. It leaves out cancelled, interrupted and unfinished runs, and appears once two runs have passed or failed. Text cut short anywhere on Home shows in full when you point at it.
+
+### Pace
+
+Each workflow also has a **Usual** time: the median of its passing runs over the last 7 days, in the same environment, once it has at least 3. The **Change** column says what moved: **+490ms slower since 7:11 AM** (amber) when the last 5 passes take at least 1.3 times the usual and at least 50 ms longer, **Failing since …**, or **Flaky** when it flipped between pass and fail 3 or more times in its last 30 runs.
+
+A project opens on its own when one of its workflows, or its last project run, failed or got slower; the others stay closed until you open them. A closed project whose workflows pass but flip between pass and fail says so: **Passing · 1 flaky**. **All**, **Failing** and **Slower** filter the list, **Sort** orders it by latest run, name, slowest change or failing first, and the search field (press <kbd>/</kbd>) finds workflows and projects by name. Home remembers the filter and sort for each workspace.
+
+### Open a Workflow
+
+Click a workflow to open it in place:
+
+- **Run chart**: its last 30 runs by the time they took, with a ◆ between two runs where the workflow was edited, and who edited it (**You** or an agent's name).
+- **Recent runs**, newest first: when each ran, who started it (**You**, an agent's name, **Project run**, or **Called by a workflow**), the environment, the time taken, the failure, and a bar per step showing where the time went.
+- **The chosen run**: its full failure message, and its steps as a waterfall, each passed step with its usual time beside it.
+
+Click a run in the chart or the list to choose it. A failed run offers:
+
+- **Rerun failed steps** reruns it from the failed step in the environment it ran in (or with no environment, if it ran with none), keeping the earlier steps' results. Like the canvas, it checks for missing values first.
+- **Compare with last pass** lists each node added, removed or changed since the version the last passing run used, with the settings that changed and who edited it since. A version a run used is always kept; other versions only every few minutes, and old ones are pruned. So it says when it compares the closest kept version instead, and when the workflow was not edited at all, so the cause lies outside it: the environment, a secret or the API. To go back to that version, use **Version history** on the canvas.
+- **Hand to** *agent* launches your default agent on the workflow with the run and its failure as its task, in the agent panel. Before you have chosen a folder for agents, it reads **Hand to an agent…** and asks for one first.
+
+**Open on canvas** opens the workflow with its **Runs** tab on that run. Clicking a mark on a strip does the same.
+
+| Key | Action |
+|---|---|
+| <kbd>↑</kbd> / <kbd>↓</kbd> | Choose the newer or older run in the list |
+| <kbd>←</kbd> / <kbd>→</kbd>, <kbd>Home</kbd> / <kbd>End</kbd> | Choose the older or newer run, or the oldest or newest, on the chart |
+| <kbd>Enter</kbd> or <kbd>O</kbd> | Open the chosen run on the canvas |
+| <kbd>R</kbd> | Rerun a failed run's failed steps |
+| <kbd>/</kbd> | Search Home; <kbd>Esc</kbd> clears it |
+
+### By API Call
+
+The **By API call** tab groups the same runs by the request they make instead of by workflow. An API call is the method and path from the node's OpenAPI operation, or else from its URL with the host and base variable removed and other variables kept as `{name}`, so `DELETE {{env.BASE_URL}}/users/{{id}}` is `DELETE /users/{id}`. Calls to it from different workflows count together.
+
+Each row lists the workflows that call it (click one to open it), the median response time per 3 hours over the last 7 days, its **Usual** and **Recent** time with the same **slower** rule as workflows, and how many calls ran and failed. Under **All environments**, the times come from one environment, named under the line; the call counts cover all of them. Timings follow the workflows as they are now: when a node's URL changes, its earlier timings count under the new one.
+
+### Environment and Live Updates
+
+The **Environment** picker starts on the environment with the most runs in the last 7 days; choose **All environments** to see every run. Home refreshes on its own as runs start and finish, wherever they were started, including runs an agent starts and runs already going when you open Home. If a refresh fails, Home keeps the runs it has and says they may be out of date, with **Try again**.
+
+Runs recorded before this version show no "started by".
 
 ## Open the Runs Tab
 

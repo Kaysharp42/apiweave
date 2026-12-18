@@ -209,6 +209,27 @@ describe("AgentLaunchButton", () => {
     });
   });
 
+  /** Home's hand-off: the button names the action, and every launch carries the run's task. */
+  it("hands off a given task on every launch, under its own verb", async () => {
+    const onEmbeddedSession = vi.fn();
+    render(
+      <AgentLaunchButton
+        scopeKind="workflow"
+        scopeId="wf-1"
+        compact
+        verb="Hand to"
+        defaultPrompt="Find out why run-7 failed"
+        onEmbeddedSession={onEmbeddedSession}
+      />,
+    );
+    const trigger = await screen.findByRole("button", { name: "Hand to Alpha" });
+    await userEvent.click(trigger);
+    await userEvent.click(trigger);
+    await waitFor(() => expect(agentsMock.launchEmbedded).toHaveBeenCalledTimes(2));
+    expect(agentsMock.launchEmbedded).toHaveBeenLastCalledWith(expect.objectContaining({ prompt: "Find out why run-7 failed" }));
+    expect(onEmbeddedSession).toHaveBeenCalledWith("s1");
+  });
+
   /**
    * The sidebar's project rows clip a popover on both axes, so compact drops
    * the menu — and a failure there has to reach a toast instead of the error
@@ -227,6 +248,17 @@ describe("AgentLaunchButton", () => {
     });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Agent options" })).toBeNull();
+  });
+
+  it("keeps the hand-off verb on the folder prompt before a folder is set", async () => {
+    agentsMock.resolveLocalPath.mockResolvedValue(NO_FOLDER);
+    agentsMock.chooseLocalPath.mockResolvedValue(null);
+    render(<AgentLaunchButton scopeKind="workflow" scopeId="wf-1" compact verb="Hand to" />);
+
+    await userEvent.click(await screen.findByRole("button", { name: "Hand to an agent…" }));
+
+    expect(agentsMock.chooseLocalPath).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Set folder" })).toBeNull();
   });
 
   /**

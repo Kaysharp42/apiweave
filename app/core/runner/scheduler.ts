@@ -8,6 +8,7 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { RunIteration } from "@shared/types/RunIteration"
 import type { Run } from "@shared/types/Run"
 import type { RunResumeRequest } from "@shared/types/RunResumeRequest"
+import type { RunStartedBy } from "@shared/types/RunStartedBy"
 import type { Workflow } from "@shared/types/Workflow"
 import type { RunRepository } from "../repositories/RunRepository"
 import type { WorkflowRepository } from "../repositories/WorkflowRepository"
@@ -29,6 +30,14 @@ import { BROWSER_STEP_PREFIX, BrowserSession, type BrowserLaunchSettings } from 
 import { inspectPage, type InspectedPage } from "./browser/inspect"
 
 const DEFAULT_CONCURRENCY_CAP = 4
+
+/** Who started a queued run, as stored with it: a project run wins, then an agent, else the user. */
+function startedByOf(request: Pick<EnqueueRequest, "agent" | "projectRunId">): RunStartedBy {
+  if (request.projectRunId !== undefined) {
+    return { kind: "project", projectRunId: request.projectRunId, ...(request.agent !== undefined ? { agent: request.agent } : {}) }
+  }
+  return request.agent !== undefined ? { kind: "agent", name: request.agent } : { kind: "user" }
+}
 
 /**
  * The run error of an agent-started run the user did not allow to send
@@ -185,6 +194,8 @@ export interface EnqueueRequest {
   readonly selectedEnvironmentId?: string | null
   /** Set when an agent started the run over MCP: the client's name. */
   readonly agent?: string
+  /** Set when the run is one workflow of a project run; stored with the run as who started it. */
+  readonly projectRunId?: string
   /** The data row this run reads as `{{data.<column>}}`. Held in memory only, never stored with the run. */
   readonly data?: Readonly<Record<string, JsonValue>>
   /** Where the run sits in a data-driven run; stored with the run. */
@@ -295,6 +306,7 @@ export class RunScheduler {
       // read at enqueue would call a run that ran the current graph stale.
       ...(variables ? { variables } : {}),
       selectedEnvironmentId: inheritedEnvironmentId,
+      startedBy: startedByOf(request),
       ...(request.iteration ? { iteration: request.iteration } : {}),
       ...(resume
         ? { resumeFromRunId: resume.sourceRunId, resumeFromNodeIds: resume.entries, resumeMode: request.resume?.nodeId ? "single" : "all-failed" }
@@ -592,6 +604,7 @@ export class RunScheduler {
               workspaceId: run.workspaceId,
               workflowId,
               selectedEnvironmentId,
+              startedBy: { kind: "call", parentRunId: run.runId },
               // The sub-run executes the snapshot this run read when it started,
               // so it records that revision — a child patched mid-run is not what
               // ran, however new the stored workflow is by now.

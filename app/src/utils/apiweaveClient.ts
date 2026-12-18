@@ -7,6 +7,7 @@ import type {
 import type { RunProgressEvent } from "@shared/types/RunProgressEvent";
 import type { AppInfo } from "@shared/types/AppInfo";
 import type { RunHistoryPage } from "@shared/types/RunHistoryPage";
+import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
 import type { RunInputCheck } from "@shared/types/RunInputCheck";
 import type { RunInputsMissingEvent } from "@shared/types/RunInputsMissingEvent";
@@ -19,6 +20,9 @@ import type { NodeSearchPage } from "@shared/types/NodeSearchPage";
 import type { LoadRun } from "@shared/types/LoadRun";
 import type { IterationRow } from "@shared/iteration-data/iterationData";
 import type { ProjectRun } from "@shared/types/ProjectRun";
+import type { RunOperations } from "@shared/types/RunOperations";
+import type { RunOverview } from "@shared/types/RunOverview";
+import type { RunWorkflowDetail } from "@shared/types/RunWorkflowDetail";
 import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview";
 import type { PostmanImportResult } from "@shared/types/PostmanImportResult";
 import type { ReportFormat } from "@shared/types/ReportFormat";
@@ -128,6 +132,9 @@ type IpcBridge = {
   ) => () => void;
   readonly onRunStarted?: (
     callback: (event: RunStartedEvent) => void,
+  ) => () => void;
+  readonly onRunFinished?: (
+    callback: (event: RunFinishedEvent) => void,
   ) => () => void;
   readonly onRunInputsMissing?: (
     callback: (event: RunInputsMissingEvent) => void,
@@ -719,6 +726,39 @@ export const apiweave = {
       readonly limit?: number;
       readonly cursor?: string;
     }) => invoke<RunHistoryPage>("runs", "history", input),
+    /**
+     * Every project and workflow with its recent runs, latest run first: the
+     * Home page. `environmentId` omitted uses the workspace's busiest
+     * environment this week; null covers every environment. `workflowIds`
+     * reads only those workflows (and their projects' run marks): the
+     * refresh after a run, instead of the whole workspace.
+     */
+    overview: (input: {
+      readonly workspaceId: string;
+      readonly environmentId?: string | null;
+      readonly workflowIds?: readonly string[];
+    }) => invoke<RunOverview>("runs", "overview", input),
+    /**
+     * One workflow's on-demand detail for its expanded Home row: marks,
+     * per-step timings for the displayed runs and edit markers.
+     */
+    workflowDetail: (input: {
+      readonly workspaceId: string;
+      readonly workflowId: string;
+      readonly environmentId?: string | null;
+      readonly runsPerWorkflow?: number;
+    }) => invoke<RunWorkflowDetail>("runs", "workflowDetail", input),
+    /**
+     * Recent API operations by call activity: identity, callers, latency per
+     * 3-hour slot over 7 days, usual/slower pace and call/failure counts.
+     * `environmentId` omitted uses the workspace's busiest environment this
+     * week; null covers every environment.
+     */
+    operations: (input: {
+      readonly workspaceId: string;
+      readonly environmentId?: string | null;
+      readonly runsPerWorkflow?: number;
+    }) => invoke<RunOperations>("runs", "operations", input),
     delete: (workspaceId: string, runId: string) =>
       invoke<null>("runs", "delete", { workspaceId, runId }),
     clearHistory: (workspaceId: string, workflowId: string) =>
@@ -939,6 +979,17 @@ export function onRunStarted(
   callback: (event: RunStartedEvent) => void,
 ): () => void {
   return getIpcBridge().onRunStarted?.(callback) ?? (() => undefined);
+}
+
+/**
+ * Subscribe to every run that reaches a terminal status, whoever started it and
+ * whether or not this renderer saw it start. Unkeyed by design; see
+ * `RUN_FINISHED_CHANNEL`.
+ */
+export function onRunFinished(
+  callback: (event: RunFinishedEvent) => void,
+): () => void {
+  return getIpcBridge().onRunFinished?.(callback) ?? (() => undefined);
 }
 
 /**

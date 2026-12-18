@@ -68,6 +68,24 @@
 }
 
 /*
+  Column templates of Home's tables (the run table sizes its own from its rows). Each has a narrow template and a wide
+  one, applied from the table's `@4xl` container breakpoint (`@4xl:*-wide`),
+  because a one-off bracket value per row would drift from the others.
+*/
+@utility run-marks-cols {
+  grid-template-columns: 6.5rem 1rem minmax(0, 8rem) 4.5rem minmax(0, 1fr);
+}
+@utility run-marks-cols-wide {
+  grid-template-columns: 6.5rem 1rem minmax(0, 9rem) minmax(0, 7rem) 4.5rem minmax(0, 10rem) minmax(0, 1fr);
+}
+@utility run-operations-cols {
+  grid-template-columns: minmax(0, 1fr) 9rem minmax(0, 7rem) 3.5rem;
+}
+@utility run-operations-cols-wide {
+  grid-template-columns: minmax(0, 1fr) 9rem 4.5rem 4.5rem minmax(0, 12rem) 3.5rem 4.5rem;
+}
+
+/*
   The app toggles dark mode with the `.dark` class on <html>, so Tailwind's
   `dark:` variant must follow the class rather than the media query.
 */

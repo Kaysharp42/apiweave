@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { rmSync, readFileSync } from "node:fs"
@@ -181,6 +181,35 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
     }
   })
 
+  it("publishes the recent API operations report as a read-only tool beside the overview", () => {
+    expect(MCP_TOOLS.find((spec) => toolName(spec) === "runs_operations")).toMatchObject({
+      domain: "runs",
+      action: "operations",
+      intent: "read",
+    })
+    expect(MCP_TOOLS.find((spec) => toolName(spec) === "runs_overview")).toMatchObject({ intent: "read" })
+  })
+
+  it("returns a few marks per workflow from runs_overview unless the agent asks for more, and says what that does not change", async () => {
+    const dispatch = vi.spyOn(router, "dispatch")
+    const client = await connectClient()
+    await client.callTool({ name: "runs_overview", arguments: { workspaceId: "w" } })
+    await client.callTool({ name: "runs_overview", arguments: { workspaceId: "w", runsPerWorkflow: 12 } })
+    await client.callTool({ name: "runs_operations", arguments: { workspaceId: "w" } })
+    await client.close()
+
+    const payloadOf = (action: string): Record<string, unknown>[] =>
+      dispatch.mock.calls.filter(([request]) => request.action === action).map(([request]) => request.payload as Record<string, unknown>)
+    expect(payloadOf("overview").map((payload) => payload["runsPerWorkflow"])).toEqual([5, 12])
+    // Operations samples are the run window itself, so it keeps its own default.
+    expect(payloadOf("operations")[0]).not.toHaveProperty("runsPerWorkflow")
+    const description = MCP_TOOLS.find((spec) => toolName(spec) === "runs_overview")?.description ?? ""
+    expect(description).toMatch(/default 5/)
+    expect(description).toMatch(/last 30 runs/)
+    expect(description).toMatch(/workflowIds \(at most 50\)/)
+    expect(MCP_TOOLS.find((spec) => toolName(spec) === "runs_operations")?.description).toMatch(/current graph/)
+  })
+
   it("publishes project runs: start and cancel as writes, reads as reads, and the agent approval stated", () => {
     const byName = new Map(MCP_TOOLS.map((spec) => [toolName(spec), spec]))
     // Starting one sends real requests, like runs_create; it never deletes anything.
@@ -238,6 +267,9 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       // Deleting run history is irreversible and the user's call alone.
       "runs.delete",
       "runs.clearHistory",
+      // Expanded Home workflow detail is the renderer's on-demand read; the
+      // overview stays the agent-facing summary.
+      "runs.workflowDetail",
       // Phase 6: runs.history is the one run query (workspace/workflow/status
       // filtering, newest first, limit 1 for latest). The IPC handlers stay for
       // the renderer and debug-context; they are just not agent tools.
