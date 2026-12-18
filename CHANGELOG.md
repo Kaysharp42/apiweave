@@ -9,7 +9,9 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
-## [1.6.0] — 2026-12-18
+## [1.6.1] — 2026-12-18
+
+The 1.6.0 build was withdrawn before publication. This release includes all changes since 1.5.1.
 
 ### Added
 
@@ -30,6 +32,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Opening a workflow or selecting Projects while the workspace loads keeps your selection.** A delayed redirect to Home could hide the canvas or switch the sidebar back to Workflows.
 - **A node's response stays readable in a small window.** The Response panel scrolls when the window is too short to show it, and the response tree no longer squeezes a value into one character per line: each value keeps a readable width, text wraps between words, and the tree uses the panel's full width, scrolling sideways when nesting runs out of room.
 
 ## [1.5.1] — 2026-12-14
@@ -2302,7 +2305,7 @@ clean install. There is no automatic upgrade path from the retired stack. See
 [Installation](docs/getting-started/installation.md) and
 [Architecture](docs/reference/architecture.md) for the current product.
 
-[1.6.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.6.0
+[1.6.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.6.1
 [1.5.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.5.1
 [1.5.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.5.0
 [1.4.2]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.4.2
