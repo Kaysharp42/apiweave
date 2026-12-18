@@ -11,12 +11,11 @@ const OPERATIONS_REFRESH_MS = 5000;
  * The workspace's API operations with their response times, loaded only while
  * `enabled` (the By API call tab is open) and kept current like the overview.
  *
- * `environmentId` omitted asks for the default environment; null covers every
- * environment. An answer that arrives after a newer request is dropped.
+ * The overview resolves the default once for both tabs. Null covers every environment.
  */
 export function useRunOperations(
   workspaceId: string,
-  environmentId: string | null | undefined,
+  environmentId: string | null,
   enabled: boolean,
 ): RunOperationsState {
   const [operations, setOperations] = useState<RunOperations | null>(null);
@@ -28,15 +27,13 @@ export function useRunOperations(
     if (!workspaceId || !enabled) return;
     const id = ++request.current;
     try {
-      const next = await apiweave.runs.operations({
-        workspaceId,
-        ...(environmentId !== undefined ? { environmentId } : {}),
-      });
+      const next = await apiweave.runs.operations({ workspaceId, environmentId });
       if (id !== request.current) return;
       setOperations(next);
       setError(null);
     } catch (err: unknown) {
       if (id !== request.current) return;
+      setOperations(null);
       setError(err instanceof Error && err.message ? err.message : "Failed to load API calls.");
     } finally {
       if (id === request.current) setIsLoading(false);
@@ -44,6 +41,8 @@ export function useRunOperations(
   }, [workspaceId, environmentId, enabled]);
 
   useEffect(() => {
+    setOperations(null);
+    setError(null);
     setIsLoading(true);
     void reload();
   }, [reload]);

@@ -122,7 +122,7 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
   // The search box exists only once there are workflows; until then `/` is not Home's to consume.
   const hasSearch = overview?.groups.some((group) => group.workflows.length > 0) ?? false;
   useKeyboardShortcuts(hasSearch ? { onFocusSearch: () => searchRef.current?.focus() } : {});
-  const operationsState = useRunOperations(workspaceId, environmentChoice, tab === "operations");
+  const operationsState = useRunOperations(workspaceId, overview?.environmentId ?? null, tab === "operations" && overview !== null);
   const openWorkflowRun = useOpenWorkflowRun(workspaceId);
   const showNewWorkflowPrompt = useWorkspaceDialogsStore(
     (state) => state.showNewWorkflowPrompt,

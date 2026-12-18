@@ -441,6 +441,17 @@ describe("HomePage", () => {
     expect(await screen.findByRole("heading", { name: "1 workflow is failing" })).toBeInTheDocument();
   });
 
+  it("hides staging runs when switching to dev fails", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+    apiMock.runs.overview.mockRejectedValueOnce(new Error("database is locked"));
+    await user.click(screen.getByRole("button", { name: "Environment: staging" }));
+    await user.click(await screen.findByRole("option", { name: "dev" }));
+    await screen.findByText("database is locked");
+    expect(screen.queryByText("Create order")).not.toBeInTheDocument();
+  });
+
   it("refreshes when a run in this workspace starts and when it finishes", async () => {
     renderPage();
     await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
@@ -836,7 +847,7 @@ describe("HomePage", () => {
     it("lists each call with its trend, change in words, calls and failures, and remembers the tab", async () => {
       await openOperations();
       const table = await screen.findByRole("region", { name: "Response times by API call" });
-      expect(apiMock.runs.operations).toHaveBeenCalledWith({ workspaceId: "ws-1" });
+      expect(apiMock.runs.operations).toHaveBeenCalledWith({ workspaceId: "ws-1", environmentId: "env-staging" });
       expect(within(table).getByText("/orders")).toBeInTheDocument();
       expect(within(table).getByText("/products/{id}")).toBeInTheDocument();
       expect(within(table).getByText(/^\+500ms slower since /)).toBeInTheDocument();
@@ -879,11 +890,24 @@ describe("HomePage", () => {
       expect(await screen.findByText("/orders")).toBeInTheDocument();
     });
 
+    it("hides staging calls when loading dev fails and lets the user retry", async () => {
+      const user = await openOperations();
+      await screen.findByText("/orders");
+      apiMock.runs.overview.mockResolvedValue(overview("env-dev"));
+      apiMock.runs.operations.mockRejectedValueOnce(new Error("database is locked"));
+      await user.click(screen.getByRole("button", { name: "Environment: staging" }));
+      await user.click(await screen.findByRole("option", { name: "dev" }));
+      await screen.findByText("database is locked");
+      expect(screen.queryByText("/orders")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    });
+
     it("across every environment, names where each call's times were measured", async () => {
       const user = await openOperations();
       const table = await screen.findByRole("region", { name: "Response times by API call" });
       expect(within(table).queryByText("on staging")).not.toBeInTheDocument();
 
+      apiMock.runs.overview.mockResolvedValue(overview(null));
       apiMock.runs.operations.mockResolvedValue({ ...operations(), environmentId: null });
       await user.click(screen.getByRole("button", { name: "Environment: staging" }));
       await user.click(await screen.findByRole("option", { name: "All environments" }));

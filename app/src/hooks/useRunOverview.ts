@@ -81,6 +81,10 @@ export function useRunOverview(
   }, [workspaceId, environmentId, show, fail]);
 
   useEffect(() => {
+    // Never offer runs from the previous environment under the new picker label.
+    shown.current = null;
+    setOverview(null);
+    setError(null);
     setIsLoading(true);
     void reload();
   }, [reload]);

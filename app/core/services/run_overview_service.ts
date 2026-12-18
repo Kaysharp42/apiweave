@@ -108,7 +108,8 @@ export class RunOverviewService {
     )
 
     const workflowOf = (identity: WorkflowIdentity, skipped: readonly RunOverviewMark[]): RunOverviewWorkflow => {
-      const runMarks = (recent.get(identity.workflowId) ?? []).map(runMark)
+      // Reverse newest-first rows before the stable time sort so ties keep history's newest mark last.
+      const runMarks = (recent.get(identity.workflowId) ?? []).map(runMark).reverse()
       const allMarks = [...runMarks, ...skipped].sort(byTime).slice(-RUN_OVERVIEW_MAX_RUNS)
       const pace = computeRunPace({
         marks: allMarks,
@@ -131,7 +132,7 @@ export class RunOverviewService {
       const workflows = sortLatestFirst(
         inProjectOrder(project, members).map((identity) => workflowOf(identity, skippedMarks(runs, identity.workflowId))),
       )
-      const marks = runs.map(projectRunMark).sort(byTime).slice(-runsPerWorkflow)
+      const marks = runs.map(projectRunMark).reverse().slice(-runsPerWorkflow)
       return {
         projectId: project.collectionId,
         name: project.name,
@@ -200,6 +201,7 @@ export class RunOverviewService {
     const recent = this.deps.runs
       .listRecentRunsByWorkflow(workspaceId, runsPerWorkflow, filter, [workflowId])
       .map(runMark)
+      .reverse()
     const project =
       workflow.collectionId == null ? undefined : this.deps.collections.getById(workflow.collectionId)
     const skipped =
@@ -320,7 +322,7 @@ function skippedMarks(projectRuns: readonly ProjectRun[], workflowId: string): R
     projectRun.items
       .filter((item) => item.workflowId === workflowId && item.status === "skipped")
       .map((): RunOverviewMark => ({ ...projectRunMark(projectRun), status: "skipped", durationMs: null })),
-  )
+  ).reverse()
 }
 
 /** A project's members in its saved run order, then any not in that order by name. */

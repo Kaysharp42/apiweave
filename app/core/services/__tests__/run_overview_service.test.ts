@@ -43,6 +43,18 @@ beforeEach(() => {
 
 afterEach(() => db.close())
 
+it("keeps history's latest run last in both strips when timestamps tie", async () => {
+  const { workspaceId } = workspaces.create({ name: "Shop", slug: "shop" })
+  const { workflowId } = workflows.create({ workspaceId, name: "Order" })
+  seedRun(workspaceId, workflowId, minutesAgo(1), null)
+  seedRun(workspaceId, workflowId, minutesAgo(1), null, "failed")
+  const latest = runs.getLatestRun(workflowId, workspaceId)!.runId
+  const overview = await service.get(workspaceId, { runsPerWorkflow: 1 })
+  const detail = await service.workflowDetail(workspaceId, workflowId)
+  expect(overview.groups[0]?.workflows[0]?.marks[0]?.runId).toBe(latest)
+  expect(detail.marks.at(-1)?.runId).toBe(latest)
+})
+
 function seedRun(
   workspaceId: string,
   workflowId: string,

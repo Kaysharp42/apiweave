@@ -53,6 +53,14 @@ function seedRun(workflowId: string, seed: SeedRun): string {
 const minute = (n: number): string => new Date(Date.UTC(2026, 11, 15, 10, n)).toISOString()
 
 describe("RunRepository — who started a run", () => {
+  it("reads just the broadcast identity for a run iteration", () => {
+    const { workflowId } = workflows.create({ workspaceId, name: "wf" })
+    const iteration = { groupId: "group", index: 1, count: 2 }
+    const runId = seedRun(workflowId, { at: minute(1), iteration })
+    expect(runs.getEventIdentity(runId)).toEqual({ runId, workspaceId, workflowId, iteration })
+    expect(runs.getEventIdentity("missing")).toBeUndefined()
+  })
+
   it("stores startedBy and reads it back on full and summary rows; an old row reads null", () => {
     const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
     const agentRun = runs.create({ workspaceId, workflowId, startedBy: { kind: "agent", name: "claude-code" } }).runId
@@ -169,6 +177,14 @@ describe("RunRepository.listRecentRunsByWorkflow", () => {
 })
 
 describe("RunRepository.listPassingDurations", () => {
+  it("keeps recent passes per environment even outside the baseline window", () => {
+    const { workflowId } = workflows.create({ workspaceId, name: "wf" })
+    seedRun(workflowId, { at: minute(1), environmentId: "staging" })
+    seedRun(workflowId, { at: minute(2), environmentId: "dev" })
+    seedRun(workflowId, { at: minute(3), environmentId: "staging", status: "failed" })
+    expect(runs.listPassingDurations(workspaceId, minute(10), 1).map((row) => row.environmentId)).toEqual(["staging", "dev"])
+  })
+
   it("returns passing run groups since the window plus each workflow's newest 5, grouped and workspace-scoped", () => {
     const first = workflows.create({ workspaceId, name: "first" }).workflowId
     const second = workflows.create({ workspaceId, name: "second" }).workflowId

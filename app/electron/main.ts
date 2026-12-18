@@ -72,7 +72,6 @@ import type { McpStatus } from "@shared/types/McpStatus"
 import type { WorkflowChangedEvent } from "@shared/types/WorkflowChangedEvent"
 import type { AgentWriteEvent } from "@shared/types/AgentWriteEvent"
 import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent"
-import type { RunStartedEvent } from "@shared/types/RunStartedEvent"
 import type { RunInputsMissingEvent } from "@shared/types/RunInputsMissingEvent"
 import type { OAuthTokenRequest } from "@shared/types/OAuthTokenRequest"
 import {
@@ -705,16 +704,10 @@ if (!hasSingleInstanceLock) {
       // canvas learns it should be showing one. The workflow identity is
       // resolved here because `run.started` does not carry it.
       if (event.kind !== "run.started" && event.kind !== "run.finished") return
-      const run = runs.getById(event.runId)
-      if (run === undefined) return
-      const identity = {
-        runId: run.runId,
-        workspaceId: run.workspaceId,
-        workflowId: run.workflowId,
-        iteration: run.iteration ?? null,
-      }
+      const identity = runs.getEventIdentity(event.runId)
+      if (identity === undefined) return
       if (event.kind === "run.started") {
-        mainWindow.webContents.send(RUN_STARTED_CHANNEL, identity satisfies RunStartedEvent)
+        mainWindow.webContents.send(RUN_STARTED_CHANNEL, identity)
       } else {
         mainWindow.webContents.send(RUN_FINISHED_CHANNEL, {
           ...identity,

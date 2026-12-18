@@ -4,6 +4,7 @@ import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
 import type { RunIteration } from "@shared/types/RunIteration"
+import type { RunStartedEvent } from "@shared/types/RunStartedEvent"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { RunStartedBy } from "@shared/types/RunStartedBy"
 import type { RunnerNodeStatus } from "@shared/types/RunnerNodeStatus"
@@ -248,6 +249,21 @@ export class RunRepository {
     return getMapped<RunRow, Run>(this.store, `SELECT ${COLUMNS} FROM runs WHERE id = ?`, [runId], rowToRun)
   }
 
+  /** Start and finish broadcasts need no node results, bodies or variables. */
+  public getEventIdentity(runId: string): RunStartedEvent | undefined {
+    const row = this.store.get<Pick<RunSummaryQueryRow, "workspace_id" | "workflow_id" | "iteration_json">>(
+      "SELECT workspace_id, workflow_id, response_metadata_json -> '$.iteration' AS iteration_json FROM runs WHERE id = ?",
+      [runId],
+    )
+    if (row === undefined) return undefined
+    return {
+      runId,
+      workspaceId: row.workspace_id,
+      workflowId: row.workflow_id,
+      iteration: normalizeIteration(parseJsonColumn(row.iteration_json)),
+    }
+  }
+
   // Reads are scoped by workspace as well as workflow: RunService authorizes the
   // caller's workspaceId but the workflowId is caller-supplied, so binding both
   // columns stops a caller from reading another workspace's runs via a foreign
@@ -414,7 +430,7 @@ export class RunRepository {
 
   /**
    * Passing (every iteration completed) run groups of a workspace for pace:
-   * groups that started since `since` (ISO), plus each workflow's newest
+   * groups that started since `since` (ISO), plus each workflow and environment's newest
    * `recentPerWorkflow` passing groups even when older, in ONE query. A
    * data-driven or load run counts once with its group elapsed time, the way
    * {@link listRecentRunsByWorkflow} and retention count it. `environmentId`
@@ -449,7 +465,7 @@ export class RunRepository {
         "FROM r WHERE grp IS NOT NULL GROUP BY workflow_id, grp" +
         "), p AS (" +
         "SELECT workflow_id, run_count, at, group_started, group_completed, environment_id, own_duration, " +
-        "row_number() OVER (PARTITION BY workflow_id ORDER BY newest_created DESC, newest_id DESC) AS recent_position " +
+        "row_number() OVER (PARTITION BY workflow_id, environment_id ORDER BY newest_created DESC, newest_id DESC) AS recent_position " +
         "FROM g WHERE incomplete_count = 0" +
         ") SELECT workflow_id, run_count, at, group_started, group_completed, environment_id, own_duration " +
         "FROM p WHERE at >= ? OR recent_position <= ? ORDER BY workflow_id, at ASC",
