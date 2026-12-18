@@ -48,6 +48,8 @@ The bar is display-only. A save state follows the run state while the canvas is 
 
 The title is a sentence about the workspace, such as "1 workflow is failing on staging" or "All 12 workflows passed their last run", with the failing workflows named under it. Below it, each project is a row with its workflows under it, and workflows outside any project are grouped under **Not in a project**. Projects and workflows come latest run first.
 
+Both Home tables show up to 10 rows per page, fewer in a short window. Project headings count as rows. Use the arrows below the table to move between pages. Search and filters cover all pages. Expanded workflow details can scroll.
+
 Each row has a strip of its recent runs, the newest at the right edge. Every strip ends in the same column, so the newest runs line up down the page. Each mark has its own shape, so none is told apart by colour alone:
 
 | Mark | Meaning |

@@ -88,6 +88,7 @@ export type { UseRunRefreshOptions } from "./UseRunRefreshOptions";
 export type { UseRunWorkflowDetailResult } from "./UseRunWorkflowDetailResult";
 export type { RunOverviewColumns } from "./RunOverviewColumns";
 export type { RunOverviewTableProps } from "./RunOverviewTableProps";
+export type { PagedRowsProps } from "./PagedRowsProps";
 export type { RunOverviewTableRow } from "./RunOverviewTableRow";
 export type { RunOverviewFilter } from "./RunOverviewFilter";
 export type { RunOverviewSort } from "./RunOverviewSort";

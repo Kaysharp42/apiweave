@@ -367,6 +367,7 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
     return (
       <Card flush>
         <RunOperationsTable
+          key={`${operationsFilter}:${operationsQueryText}`}
           operations={visibleOperations}
           allEnvironments={operationsState.operations.environmentId === null}
           environmentName={environmentName}
@@ -510,7 +511,8 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
               <RunOverviewTable
                 overview={shownOverview}
                 filter={filter}
-                searchActive={workflowQueryText !== ""}
+                query={workflowQueryText}
+                sort={sort}
                 environmentName={environmentName}
                 onOpenRun={(workflowId, runId) => void openWorkflowRun(workflowId, runId)}
                 onOpenWorkflow={(workflowId) => void openWorkflowRun(workflowId)}

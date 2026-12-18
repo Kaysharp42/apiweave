@@ -2,6 +2,7 @@ import { TrendingUp } from "lucide-react";
 import { Badge } from "../atoms/Badge";
 import { TruncatedText } from "../atoms/TruncatedText";
 import { RunLatencySparkline } from "../molecules/RunLatencySparkline";
+import { PagedRows } from "../molecules/PagedRows";
 import { NodePaletteMethodBadge } from "../../constants/NodePalette";
 import { formatRunDuration } from "../../utils/formatRunTime";
 import { describeOperationTrend, operationFailureText, operationSlowerText } from "../../utils/runOperationText";
@@ -47,13 +48,13 @@ export function RunOperationsTable({ operations, allEnvironments, environmentNam
         <span className={`${WIDE_ONLY} text-right`}>Calls</span>
         <span className="text-right">Failed</span>
       </div>
-      {operations.map((operation) => {
+      <PagedRows rows={operations} rowHeight={3.5}>{(operation) => {
         const slower = operationSlowerText(operation);
         const shown = operation.workflows.slice(0, SHOWN_WORKFLOWS);
         const hidden = operation.workflows.slice(SHOWN_WORKFLOWS);
         const measuredIn = allEnvironments ? measuredWhere(operation.environmentId, environmentName) : undefined;
         return (
-          <div key={operation.label} className={`${GRID} min-h-14 border-t border-border/50 py-2 hover:bg-surface-hover`}>
+          <div key={operation.label} className={`${GRID} h-14 border-t border-border/50 hover:bg-surface-hover`}>
             <div className="min-w-0">
               <div className="flex min-w-0 items-center gap-2">
                 <Badge variant="ghost" size="sm" className={`min-w-12 justify-center border font-mono ${NodePaletteMethodBadge[operation.method] ?? FALLBACK_METHOD_CLASS}`}>
@@ -61,7 +62,7 @@ export function RunOperationsTable({ operations, allEnvironments, environmentNam
                 </Badge>
                 <TruncatedText className="font-mono text-body font-medium">{operation.path}</TruncatedText>
               </div>
-              <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-text-secondary">
+              <p className="mt-0.5 flex min-w-0 items-center gap-x-1 whitespace-nowrap text-xs text-text-secondary">
                 {shown.map((workflow, index) => (
                   <span key={workflow.workflowId} className="inline-flex min-w-0 items-center">
                     <button
@@ -113,7 +114,7 @@ export function RunOperationsTable({ operations, allEnvironments, environmentNam
             </span>
           </div>
         );
-      })}
+      }}</PagedRows>
     </section>
   );
 }

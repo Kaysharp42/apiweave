@@ -1,5 +1,4 @@
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, FolderOpen, TrendingUp, Workflow } from "lucide-react";
 import type { RunOverviewGroup } from "@shared/types/RunOverviewGroup";
 import type { RunOverviewMark } from "@shared/types/RunOverviewMark";
@@ -26,7 +25,7 @@ import {
   slowMarkIndexes,
   workflowStatusText,
 } from "../../utils/runOverviewText";
-import { PageScrollerContext } from "../../contexts/PageScrollerContext";
+import { PagedRows } from "../molecules/PagedRows";
 import type { RunOverviewTableProps } from "../../types/RunOverviewTableProps";
 import type { RunOverviewTableRow } from "../../types/RunOverviewTableRow";
 import type { RunPaceChange } from "../../types/RunPaceChange";
@@ -42,10 +41,6 @@ import type { RunPaceChange } from "../../types/RunPaceChange";
 const GRID = "grid grid-cols-(--overview-cols) items-center gap-x-3 px-4 @4xl:grid-cols-(--overview-cols-wide)";
 const WIDE_ONLY = "hidden @4xl:block";
 const LOOSE_KEY = "__not-in-a-project__";
-/** Each row's height before it is measured: a project's 52px, a workflow's 44px, the no-workflows note; each plus its 1px rule. */
-const ROW_ESTIMATE: Record<RunOverviewTableRow["kind"], number> = { group: 53, workflow: 45, empty: 33 };
-/** Rows drawn past each edge of the view, so a scroll or a Tab to the next row finds it already there. */
-const OVERSCAN_ROWS = 10;
 
 const TOGGLE =
   "flex min-w-0 items-center gap-2 rounded-(--aw-radius-sm) text-left focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
@@ -114,30 +109,10 @@ function groupKey(group: RunOverviewGroup): string {
  * stays closed when it is all passing, until the user opens or closes it, and
  * every shown group stays open while a focus filter is active. A workflow opens
  * into its recent runs; a run (a mark, or a row of that list) opens on the canvas.
- *
- * A workspace can hold hundreds of workflows, each with a strip of up to a
- * hundred marks, so only the rows near the page's scrolled view are drawn
- * (plus any open workflow and the focused row); the page scrolls the whole
- * table's height as before.
  */
-export function RunOverviewTable({ overview, filter, searchActive = false, environmentName, onOpenRun, onOpenWorkflow, onOpenProject }: RunOverviewTableProps) {
+export function RunOverviewTable({ overview, filter, query, sort, environmentName, onOpenRun, onOpenWorkflow, onOpenProject }: RunOverviewTableProps) {
   const [groupChoice, setGroupChoice] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [openWorkflows, setOpenWorkflows] = useState<ReadonlySet<string>>(new Set());
-  const [focusedKey, setFocusedKey] = useState<string | null>(null);
-  const scroller = useContext(PageScrollerContext);
-  const listRef = useRef<HTMLDivElement>(null);
-  // Where the list starts in the scroller's content; what sits above it (the title, a notice) can change height.
-  const [scrollMargin, setScrollMargin] = useState(0);
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    if (scroller === null || list === null) return;
-    const measure = () =>
-      setScrollMargin(Math.round(list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop));
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(scroller.firstElementChild ?? scroller);
-    return () => observer.disconnect();
-  }, [scroller]);
   // Measured in the page's font once it has loaded, so a late web font does not leave the columns sized to its fallback.
   const [fontsLoaded, setFontsLoaded] = useState(false);
   useLayoutEffect(() => {
@@ -148,7 +123,7 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
     [overview, fontsLoaded],
   );
   const slots = overview.runsPerWorkflow;
-  const filterActive = filter !== "all" || searchActive;
+  const filterActive = filter !== "all" || query !== "";
 
   const describe = (mark: RunOverviewMark, isProject = false): string => describeRunMark(mark, environmentName, isProject);
 
@@ -161,13 +136,13 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
       return next;
     });
 
-  const workflowRow = (workflow: RunOverviewWorkflow) => {
+  const workflowRow = (workflow: RunOverviewWorkflow, continuedProject?: string) => {
     const open = openWorkflows.has(workflow.workflowId);
     const latest = latestRunMark(workflow);
     const change = paceChange(workflow);
     return (
-      <div key={workflow.workflowId} className="border-t border-border/50">
-        <div className={`${GRID} h-11 hover:bg-surface-hover ${open ? "bg-surface-hover/50" : ""}`}>
+      <div key={workflow.workflowId}>
+        <div className={`${GRID} h-11 border-t border-border/50 hover:bg-surface-hover ${open ? "bg-surface-hover/50" : ""}`}>
           <RunStatusGlyph status={latest?.status ?? "none"} />
           <button
             type="button"
@@ -176,7 +151,10 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
             className={`${TOGGLE} pl-5`}
           >
             <Chevron open={open} />
-            <TruncatedText className="text-body font-medium text-text-primary">{workflow.name}</TruncatedText>
+            <span className="min-w-0">
+              {continuedProject && <TruncatedText className="block text-2xs text-text-muted">{continuedProject}</TruncatedText>}
+              <TruncatedText className="block text-body font-medium text-text-primary">{workflow.name}</TruncatedText>
+            </span>
           </button>
           {columns.strip && <RunStrip
             marks={workflow.marks}
@@ -217,7 +195,7 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
     const status = projectStatusText(group);
     const name = group.name ?? "Not in a project";
     return (
-      <div className={`${GRID} h-13 border-t border-border hover:bg-surface-hover`}>
+      <div key={groupKey(group)} className={`${GRID} h-11 border-t border-border hover:bg-surface-hover`}>
         <RunStatusGlyph status={groupStatus(group)} />
         <button type="button" aria-expanded={open} onClick={() => toggleGroup(group, open)} className={TOGGLE}>
           <Chevron open={open} />
@@ -257,36 +235,11 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
   for (const group of overview.groups) {
     const key = groupKey(group);
     const open = filterActive || (groupChoice.get(key) ?? needsAttention(group));
-    rows.push({ kind: "group", key, group, open });
+    rows.push({ kind: "group", group, open });
     if (!open) continue;
-    if (group.workflows.length === 0) rows.push({ kind: "empty", key: `${key}:empty` });
-    for (const workflow of group.workflows) rows.push({ kind: "workflow", key: workflow.workflowId, workflow });
+    if (group.workflows.length === 0) rows.push({ kind: "empty", group });
+    for (const workflow of group.workflows) rows.push({ kind: "workflow", workflow, group });
   }
-
-  // An open workflow keeps its panel's state, and a focused row its focus, while scrolled out of view.
-  const pinned = rows.flatMap((row, index) =>
-    row.key === focusedKey || (row.kind === "workflow" && openWorkflows.has(row.key)) ? [index] : [],
-  );
-  const pinnedKey = pinned.join(",");
-  const rangeExtractor = useCallback(
-    (range: Range) => {
-      const drawn = new Set(defaultRangeExtractor(range));
-      for (const index of pinnedKey === "" ? [] : pinnedKey.split(",").map(Number)) {
-        if (index < range.count) drawn.add(index);
-      }
-      return [...drawn].sort((left, right) => left - right);
-    },
-    [pinnedKey],
-  );
-  const virtualizer = useVirtualizer({
-    count: rows.length,
-    getScrollElement: () => scroller,
-    estimateSize: (index) => ROW_ESTIMATE[rows[index]?.kind ?? "workflow"],
-    getItemKey: (index) => rows[index]?.key ?? index,
-    overscan: OVERSCAN_ROWS,
-    scrollMargin,
-    rangeExtractor,
-  });
 
   return (
     <section
@@ -306,31 +259,14 @@ export function RunOverviewTable({ overview, filter, searchActive = false, envir
         {columns.change && <span className={WIDE_ONLY}>Change</span>}
         <span />
       </div>
-      {/* Only the rows near the scrolled view are drawn; the list keeps the height of all of them. */}
-      <div ref={listRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
-        {virtualizer.getVirtualItems().map((item) => {
-          const row = rows[item.index];
-          if (row === undefined) return null;
-          return (
-            <div
-              key={item.key}
-              ref={virtualizer.measureElement}
-              data-index={item.index}
-              onFocus={() => setFocusedKey(row.key)}
-              className="absolute left-0 top-0 w-full"
-              style={{ transform: `translateY(${item.start - scrollMargin}px)` }}
-            >
-              {row.kind === "group" ? (
-                groupRow(row.group, row.open)
-              ) : row.kind === "workflow" ? (
-                workflowRow(row.workflow)
-              ) : (
-                <p className="border-t border-border/50 px-4 py-2 pl-14 text-xs text-text-muted">No workflows in this project.</p>
-              )}
-            </div>
-          );
-        })}
-      </div>
+      <PagedRows key={`${filter}:${sort}:${query}`} rows={rows} rowHeight={2.75}>
+        {(row, index) => {
+          if (row.kind === "group") return groupRow(row.group, row.open);
+          const project = index === 0 ? row.group.name ?? "Not in a project" : undefined;
+          if (row.kind === "workflow") return workflowRow(row.workflow, project);
+          return <p key={`${groupKey(row.group)}:empty`} className="border-t border-border/50 px-4 py-2 pl-14 text-xs text-text-muted">No workflows in {project ?? "this project"}.</p>;
+        }}
+      </PagedRows>
     </section>
   );
 }

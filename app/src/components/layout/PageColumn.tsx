@@ -29,8 +29,7 @@ const COLUMN_WIDTH: Record<NonNullable<PageColumnProps["size"]>, string> = {
  * scrollers that do not reach the window floor (the tutorial library's list).
  *
  * A scrolling column hands its scroller to its content through
- * `PageScrollerContext`, so a long list (Home's run table) can draw only the
- * rows in view while the page scrolls as one.
+ * `PageScrollerContext`, so paginated tables can fit the available height.
  */
 export function PageColumn({
   head,

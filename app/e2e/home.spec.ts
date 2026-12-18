@@ -500,7 +500,7 @@ test.describe("Home", () => {
     });
   }
 
-  test("draws only the workflows in view when a project holds hundreds, and still counts, finds and tabs to all of them", async ({ page }) => {
+  test("pages through visible project and workflow rows and searches every page", async ({ page }) => {
     await openHome(page, "dark", OPERATIONS, BULK_OVERVIEW);
     const section = page.getByRole("region", { name: "Recent runs by project and workflow" });
     const bulkRows = section.getByRole("button", { name: /^Bulk check \d+$/ });
@@ -509,26 +509,49 @@ test.describe("Home", () => {
 
     await section.getByRole("button", { name: /^Bulk/ }).click();
     await expect(bulkRows.first()).toHaveText("Bulk check 1");
-    const drawn = await bulkRows.count();
-    expect(drawn).toBeGreaterThan(5);
-    expect(drawn).toBeLessThan(60);
-
-    // Tab walks on past the rows first drawn: a row's name, then its Open on canvas.
-    await bulkRows.first().focus();
-    for (let step = 0; step < 2 * 70; step += 1) await page.keyboard.press("Tab");
-    await expect(page.locator(":focus")).toHaveAccessibleName("Bulk check 71");
-    await expect(page.locator(":focus")).toBeInViewport();
-
-    // Scrolled to the end, the oldest is drawn; the page is as tall as every row.
-    await section.evaluate((element) => {
-      const scroller = element.closest(".overflow-y-auto");
-      if (scroller !== null) scroller.scrollTop = scroller.scrollHeight;
-    });
-    await expect(section.getByRole("button", { name: `Bulk check ${BULK_COUNT}`, exact: true })).toBeInViewport();
+    const pager = section.getByRole("navigation", { name: "Pagination" });
+    await expect(section.locator("button[aria-expanded]")).toHaveCount(10);
+    await expect(pager).toBeInViewport();
+    const firstPageCount = await bulkRows.count();
+    await pager.getByRole("button", { name: "Next page" }).press("Enter");
+    await expect(section.getByRole("button", { name: `Bulk Bulk check ${firstPageCount + 1}`, exact: true })).toBeVisible();
+    await pager.getByRole("button", { name: "Previous page" }).click();
+    await expect(bulkRows.first()).toHaveText("Bulk check 1");
+    await page.setViewportSize({ width: 800, height: 560 });
+    await expect.poll(() => section.locator("button[aria-expanded]").count()).toBeLessThan(10);
+    await expect.poll(() => section.evaluate((element) => {
+      const scroller = element.closest(".overflow-y-auto")!;
+      return scroller.scrollHeight - scroller.clientHeight;
+    })).toBe(0);
+    await pager.getByRole("button", { name: "Last page" }).click();
+    await expect(section.getByText(`Bulk check ${BULK_COUNT}`, { exact: true })).toBeInViewport();
 
     // A search reaches any of them.
     await page.getByRole("textbox", { name: "Find a workflow" }).fill("Bulk check 150");
     await expect(bulkRows).toHaveText(["Bulk check 150"]);
+    await expect(pager).toHaveCount(0);
+  });
+
+  test("fits API calls and pagination in short windows", async ({ page }) => {
+    const operations = Array.from({ length: 21 }, (_, index) => ({
+      ...OPERATIONS.operations[1]!, path: `/items/${index}`, label: `GET /items/${index}`,
+    }));
+    await openOperations(page, "dark", { ...OPERATIONS, operations });
+    const table = page.getByRole("region", { name: "Response times by API call" });
+    const calls = table.getByText(/^\/items\//);
+    await expect(calls).toHaveCount(10);
+    await table.getByRole("button", { name: "Next page" }).click();
+    await expect(calls.first()).toHaveText("/items/10");
+    await table.getByRole("button", { name: "Last page" }).click();
+    await expect(calls).toHaveText(["/items/20"]);
+    await table.getByRole("button", { name: "First page" }).click();
+    await page.setViewportSize({ width: 800, height: 560 });
+    await expect.poll(() => calls.count()).toBeLessThan(10);
+    await expect.poll(() => table.evaluate((element) => {
+      const scroller = element.closest(".overflow-y-auto")!;
+      return scroller.scrollHeight - scroller.clientHeight;
+    })).toBe(0);
+    await expect(table.getByRole("navigation")).toBeInViewport();
   });
 
   test("shows a long failure message in full, on hover and in the opened run", async ({ page }) => {
