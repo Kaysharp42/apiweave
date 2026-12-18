@@ -221,15 +221,9 @@ test.describe("floating chrome", () => {
       .getByRole("button", { name: /Build and run your first workflow/ })
       .click();
     await page.getByRole("button", { name: "Follow along" }).click();
-    // The tutorial page's own exit, not the companion's header action (which
-    // exists only when the companion covers content). Dispatch the click: under
-    // a loaded suite the route re-render can detach the button while Playwright
-    // is still waiting to action it, even though the navigation went through.
-    await page
-      .getByRole("button", { name: "Back to workspace" })
-      .first()
-      .dispatchEvent("click");
+    // Follow along already navigates back to the workspace.
     await expect(page).toHaveURL(new RegExp(`${WORKSPACE_PATH}$`));
+    await expect(page.getByRole("complementary", { name: "Follow along" })).toBeVisible();
     await page.waitForSelector(".react-flow__node");
 
     // A live run engages following; the zoom control then suspends it, which
