@@ -340,7 +340,8 @@ function App() {
   return (
     <AppContext.Provider value={appContextValue}>
       <PaletteProvider>
-        <HashRouter>
+        {/* Commit the empty-canvas redirect before a sidebar action can race it. */}
+        <HashRouter useTransitions={false}>
           <Routes>
             <Route path="/" element={<Navigate to="/app" replace />} />
 
