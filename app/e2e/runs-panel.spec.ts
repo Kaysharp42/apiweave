@@ -137,10 +137,10 @@ declare global {
 /** The desktop IPC mock, plus a run stream and a mutable live run. */
 async function installRunsIpc(
   page: Page,
-  options: { getLatestDelayMs?: number; alreadyRunning?: boolean } = {},
+  options: { adoptionLookupDelayMs?: number; alreadyRunning?: boolean } = {},
 ): Promise<void> {
   await page.addInitScript(
-    ({ workflow, workspace, finishedResults, getLatestDelayMs, alreadyRunning }) => {
+    ({ workflow, workspace, finishedResults, adoptionLookupDelayMs, alreadyRunning }) => {
       const listeners: { runId: string; callback: (event: unknown) => void }[] =
         [];
       const startedListeners: ((event: unknown) => void)[] = [];
@@ -289,12 +289,12 @@ async function installRunsIpc(
           }
           if (
             `${domain}.${action}` === "runs.history" &&
-            getLatestDelayMs !== undefined &&
+            adoptionLookupDelayMs !== undefined &&
             query.limit === 1 &&
             query.status === undefined
           ) {
             await new Promise((resolve) =>
-              setTimeout(resolve, getLatestDelayMs),
+              setTimeout(resolve, adoptionLookupDelayMs),
             );
           }
           const route = routes[`${domain}.${action}`];
@@ -350,7 +350,7 @@ async function installRunsIpc(
       workflow: WORKFLOW,
       workspace: DESKTOP_WORKSPACE,
       finishedResults: FINISHED_RESULTS,
-      getLatestDelayMs: options.getLatestDelayMs,
+      adoptionLookupDelayMs: options.adoptionLookupDelayMs,
       alreadyRunning: options.alreadyRunning ?? false,
     },
   );
@@ -544,7 +544,7 @@ test.describe("Runs tab", () => {
     // mount-time `runs.history` is slow, as it is on a cold store. Loading
     // the selected run before that check settles would paint the record and
     // then have the adopted live run overwrite it.
-    await installRunsIpc(page, { getLatestDelayMs: 4000, alreadyRunning: true });
+    await installRunsIpc(page, { adoptionLookupDelayMs: 4000, alreadyRunning: true });
     // The paint is overwritten within seconds, so a retrying assertion would
     // wait it out; latch the first sight of the record's failure chip instead.
     await page.addInitScript(() => {

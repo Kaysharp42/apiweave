@@ -2,19 +2,17 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Node } from "@xyflow/react";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
+import type { RunHistoryPage, RunSummary } from "@shared/types";
 import useWorkflowPolling from "./useWorkflowPolling";
 import useRunStatusStore from "../stores/RunStatusStore";
 import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
 import type { RunInputCheck } from "@shared/types/RunInputCheck";
 
-type HistoryRun = {
-  runId: string;
-  status: string;
-  failedNodes?: string[];
-  iteration?: { groupId: string; index: number; count: number } | null;
-};
+type HistoryRun = Partial<RunSummary>;
 
-type HistoryPage = { items: HistoryRun[]; nextCursor: null };
+type HistoryPage = Pick<RunHistoryPage, "nextCursor"> & {
+  items: HistoryRun[];
+};
 
 const onRunStartedMock = vi.hoisted(() => vi.fn());
 const onRunProgressMock = vi.hoisted(() => vi.fn());
