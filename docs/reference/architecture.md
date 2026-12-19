@@ -127,7 +127,7 @@ The SQLite database holds everything APIWeave needs to keep working across page 
 - **Projects**: ordered groups of workflows.
 - **Workflows**: node graphs, edges, variables, and per-workflow settings.
 - **Workflow revisions**: gzipped snapshots of a workflow taken before a write replaces it (newest 50 per workflow, up to 90 days). Local only.
-- **Runs**: execution history and overall status, with one row per node result. Each workflow keeps its newest 100 runs, a data-driven run's iterations counting as one; older finished runs are pruned when a run finishes.
+- **Runs**: execution history and overall status, with one row per node result. Each workflow keeps its newest 100 runs, a data-driven or load run's iterations counting as one; older finished runs are pruned when a run finishes, or for a load run once when it starts and once when its last iteration settles.
 - **Environments**: variable maps, scope, and any pinned OpenAPI/Swagger URL.
 - **Node presets**: workspace-scoped saved node configurations.
 - **Secrets**: scope, metadata, key id, and sealed ciphertext. No plaintext, no read API.

@@ -1106,7 +1106,7 @@ describe("RunScheduler", () => {
       const wf = seedWorkflow(ws)
       seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
       const ids = Array.from({ length: 5 }, (_, i) => {
-        const runId = runs.create({ workspaceId: ws, workflowId: wf, iteration: { groupId: "g", index: i, count: 5, load: true } }).runId
+        const runId = runs.create({ workspaceId: ws, workflowId: wf, iteration: { groupId: "g", index: i + 1, count: 5, load: true } }).runId
         return runId
       })
       runs.pruneHistory(wf)
