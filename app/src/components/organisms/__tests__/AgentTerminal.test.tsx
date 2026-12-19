@@ -1,5 +1,5 @@
 import { act, render } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentOutputEvent } from "@shared/types/AgentOutputEvent";
 
 /**
@@ -28,7 +28,7 @@ const {
     readonly writes: FakeWrite[];
     readonly disposed: boolean;
     readonly focusCalls: number;
-    readonly options: { disableStdin?: boolean; screenReaderMode?: boolean };
+    readonly options: { disableStdin?: boolean; screenReaderMode?: boolean; fontFamily?: string };
     readonly customKeyHandler: ((event: KeyboardEvent) => boolean) | null;
     loadAddon: (addon: unknown) => void;
     onData: (listener: (data: string) => void) => { dispose: () => void };
@@ -50,9 +50,9 @@ vi.mock("@xterm/xterm", () => ({
     // Counted rather than latched: "focused again" is the whole point of the
     // focus request, and a boolean cannot tell a second call from the first.
     focusCalls = 0
-    options: { disableStdin?: boolean; screenReaderMode?: boolean } = {}
+    options: { disableStdin?: boolean; screenReaderMode?: boolean; fontFamily?: string } = {}
     customKeyHandler: ((event: KeyboardEvent) => boolean) | null = null
-    constructor(options: { disableStdin?: boolean }) {
+    constructor(options: { disableStdin?: boolean; fontFamily?: string }) {
       this.options = { ...options }
       terminalInstances.push(this)
     }
@@ -427,5 +427,61 @@ describe("AgentTerminal", () => {
     await act(async () => {})
     expect(resizeMock).toHaveBeenCalledTimes(2)
     expect(resizeMock).toHaveBeenLastCalledWith("session-1", 80, 24)
+  })
+
+  describe("web font load", () => {
+    let resolveLoad: () => void = () => undefined
+
+    afterEach(() => {
+      delete (document as { fonts?: unknown }).fonts
+    })
+
+    it("re-fits once when the bundled font finishes loading", async () => {
+      Object.defineProperty(document, "fonts", {
+        configurable: true,
+        value: { load: vi.fn(() => new Promise<unknown[]>((r) => { resolveLoad = () => r([]) })) },
+      })
+      render(<AgentTerminal sessionId="session-1" />)
+      await act(async () => {})
+      expect(resizeMock).toHaveBeenCalledTimes(1)
+      expect(resizeMock).toHaveBeenCalledWith("session-1", 80, 24)
+
+      terminalInstances[0]!.cols = 100
+      await act(async () => {
+        resolveLoad()
+      })
+
+      expect(resizeMock).toHaveBeenCalledTimes(2)
+      expect(resizeMock).toHaveBeenLastCalledWith("session-1", 100, 24)
+      expect(terminalInstances[0]!.options.fontFamily).toContain('"JetBrains Mono"')
+    })
+
+    it("does not resize when the font is already loaded", async () => {
+      Object.defineProperty(document, "fonts", {
+        configurable: true,
+        value: { load: vi.fn(() => Promise.resolve([])) },
+      })
+      render(<AgentTerminal sessionId="session-1" />)
+      await act(async () => {})
+
+      expect(resizeMock).toHaveBeenCalledTimes(1)
+    })
+
+    it("does nothing when the font loads after unmount", async () => {
+      Object.defineProperty(document, "fonts", {
+        configurable: true,
+        value: { load: vi.fn(() => new Promise<unknown[]>((r) => { resolveLoad = () => r([]) })) },
+      })
+      const { unmount } = render(<AgentTerminal sessionId="session-1" />)
+      await act(async () => {})
+      unmount()
+      terminalInstances[0]!.cols = 100
+      await act(async () => {
+        resolveLoad()
+      })
+
+      expect(resizeMock).toHaveBeenCalledTimes(1)
+      expect(terminalInstances[0]!.options.fontFamily).toContain('"JetBrains Mono"')
+    })
   })
 })
