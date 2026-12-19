@@ -14,6 +14,7 @@ import {
   formatRunDuration,
   formatRunRelativeTime,
 } from "../../utils/formatRunTime";
+import { formatRunIteration } from "../../utils/formatRunIteration";
 import { isLiveRunStatus } from "../../utils/runViewFacts";
 import { IconButton } from "../atoms/IconButton";
 import { ActionMenu } from "../molecules/ActionMenu";
@@ -49,9 +50,7 @@ function RunViewMeta({ facts }: { readonly facts: RunViewFacts }) {
       {iteration !== null && (
         <span className="flex items-center gap-1">
           <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>
-            Iteration {iteration.index}/{iteration.count}
-          </span>
+          <span>{formatRunIteration(iteration)}</span>
         </span>
       )}
       {status === "failed" && failedCount > 0 && (

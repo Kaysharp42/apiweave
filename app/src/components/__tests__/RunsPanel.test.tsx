@@ -323,6 +323,40 @@ describe("RunsPanel", () => {
     ).toBeNull();
   });
 
+  it("labels a load run in the list and its view header as Load run", async () => {
+    const loadIteration = {
+      groupId: "g-2",
+      index: 7,
+      count: 2000,
+      load: true as const,
+    };
+    vi.mocked(apiweave.runs.history).mockResolvedValue({
+      items: [
+        {
+          ...summary("run-data"),
+          iteration: { groupId: "g-1", index: 1, count: 3 },
+        },
+        { ...summary("run-load"), iteration: loadIteration },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) =>
+        ({ ...record(runId), iteration: loadIteration }) as never,
+    );
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+
+    expect(screen.getAllByText("Load run")).toHaveLength(1);
+    expect(screen.getByText("Iteration 1/3")).toBeInTheDocument();
+    expect(screen.queryByText("Iteration 7/2000")).toBeNull();
+
+    await userEvent.click(rowButtons()[1]!);
+    await screen.findByRole("button", { name: "All runs" });
+    expect(screen.getByText("Load run")).toBeInTheDocument();
+    expect(screen.queryByText(/Iteration/)).toBeNull();
+  });
+
   it("does not follow a parallel load group to another iteration", async () => {
     const iteration = (index: number) => ({
       groupId: "g-1",
