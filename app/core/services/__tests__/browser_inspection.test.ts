@@ -65,6 +65,8 @@ class FakeTrigger implements RunTrigger {
   public hasBrowserSteps(): boolean {
     return true
   }
+
+  public pruneHistory(): void {}
 }
 
 const PAGE: InspectedPage = { url: "http://app.test/login", title: "Sign in", ariaSnapshot: '- heading "Sign in" [level=1]\n- button "Sign in"' }

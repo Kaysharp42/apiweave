@@ -684,7 +684,6 @@ export class RunRepository {
    * {@link RUN_HISTORY_RETENTION_PER_WORKFLOW} groups, live rows counting, deleting only terminal rows.
    * The load coordinator calls this when a load group starts and when it ends.
    */
-  // fallow-ignore-next-line unused-class-member -- called by the load coordinator through the scheduler; no direct caller in this module.
   public pruneHistory(workflowId: string): void {
     pruneWorkflowHistory(this.store, workflowId)
   }
