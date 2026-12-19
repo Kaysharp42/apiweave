@@ -10,6 +10,9 @@ const TERMINAL_NODE_STATUSES: ReadonlySet<string> = new Set([
   "skipped",
 ]);
 
+/** Longest a live run's record is allowed to go without being re-read from progress events. */
+const LIVE_REFRESH_WINDOW_MS = 250;
+
 type ReadOutcome = { run: Run } | { message: string };
 
 /** One read of the record; a failure is a message, not a throw. */
@@ -33,8 +36,9 @@ async function readRun(
  * The first load of a run shows its spinner; while that run is pending or
  * running the same record is fetched again in place as nodes finish and when
  * the run ends, so the timeline fills without a spinner flash or a closed
- * details card. At most one request is in flight plus one trailing request, so
- * a burst of node events costs two reads, not one per node.
+ * details card. Progress-driven reads are limited to one per 250 ms, a
+ * finished run is read immediately, and at most one request is in flight plus
+ * one trailing request.
  *
  * A `null` id (no run selected) fetches nothing and clears what was there. A
  * late answer for a run that is no longer selected is dropped, so a slow
@@ -57,6 +61,15 @@ export function useRunRecord(
   const requestSeq = useRef(0);
   const inFlight = useRef(false);
   const queued = useRef(false);
+  const lastReadAt = useRef(0);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelRefresh = useCallback(() => {
+    if (refreshTimer.current !== null) {
+      clearTimeout(refreshTimer.current);
+      refreshTimer.current = null;
+    }
+  }, []);
 
   const applyOutcome = useCallback(
     (outcome: ReadOutcome, initial: boolean) => {
@@ -77,6 +90,7 @@ export function useRunRecord(
       if (workspaceId === null || runId === null) return;
       const seq = requestSeq.current;
       inFlight.current = true;
+      lastReadAt.current = Date.now();
       if (initial) {
         setLoading(true);
         setError(null);
@@ -94,7 +108,7 @@ export function useRunRecord(
     [workspaceId, runId, applyOutcome],
   );
 
-  const refetch = useCallback(() => {
+  const readNow = useCallback(() => {
     if (inFlight.current) {
       queued.current = true;
       return;
@@ -102,31 +116,60 @@ export function useRunRecord(
     void load(false);
   }, [load]);
 
+  /** A terminal node status: at most one read per window. */
+  const refreshSoon = useCallback(() => {
+    if (refreshTimer.current !== null) return; // one is already scheduled
+    const wait = Math.max(
+      0,
+      LIVE_REFRESH_WINDOW_MS - (Date.now() - lastReadAt.current),
+    );
+    if (wait === 0) {
+      readNow();
+      return;
+    }
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = null;
+      readNow();
+    }, wait);
+  }, [readNow]);
+
+  /** The run ended: read now and drop any scheduled read. */
+  const refreshNow = useCallback(() => {
+    cancelRefresh();
+    readNow();
+  }, [cancelRefresh, readNow]);
+
   useEffect(() => {
     requestSeq.current += 1;
     inFlight.current = false;
     queued.current = false;
+    cancelRefresh();
+    lastReadAt.current = 0;
     setRun(null);
     setError(null);
     setLoading(workspaceId !== null && runId !== null);
     if (workspaceId === null || runId === null) return;
     void load(true);
-  }, [workspaceId, runId, attempt, load]);
+  }, [workspaceId, runId, attempt, load, cancelRefresh]);
 
   const isLive =
     run === null || run.status === "pending" || run.status === "running";
   useEffect(() => {
     if (workspaceId === null || runId === null || !isLive) return;
-    return onRunProgress(runId, (event) => {
-      if (
-        event.kind === "run.finished" ||
-        (event.kind === "node.status" &&
-          TERMINAL_NODE_STATUSES.has(event.status))
+    const unsubscribe = onRunProgress(runId, (event) => {
+      if (event.kind === "run.finished") refreshNow();
+      else if (
+        event.kind === "node.status" &&
+        TERMINAL_NODE_STATUSES.has(event.status)
       ) {
-        refetch();
+        refreshSoon();
       }
     });
-  }, [workspaceId, runId, isLive, refetch]);
+    return () => {
+      unsubscribe();
+      cancelRefresh();
+    };
+  }, [workspaceId, runId, isLive, refreshNow, refreshSoon, cancelRefresh]);
 
   const retry = useCallback(() => {
     setAttempt((current) => current + 1);
