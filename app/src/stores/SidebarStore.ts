@@ -76,6 +76,7 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
       workflows: [],
       allWorkflows: [],
       projects: [],
+      isRefreshing: false,
     });
     if (workspaceId) {
       void get().fetchProjects();
@@ -94,6 +95,8 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
 
     try {
       const data = await apiweave.workflows.list(activeWorkspaceId, false);
+      // Switched workspace while this was in flight: its rows belong to the old one.
+      if (get().activeWorkspaceId !== activeWorkspaceId) return;
       set({ workflows: [...data.items], isRefreshing: false });
     } catch (err) {
       sidebarLog.error("error fetching workflows", err);
@@ -106,6 +109,8 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
     if (!activeWorkspaceId) return;
     try {
       const data = await apiweave.projects.list(activeWorkspaceId);
+      // Switched workspace while this was in flight: its rows belong to the old one.
+      if (get().activeWorkspaceId !== activeWorkspaceId) return;
       set({ projects: [...data.items], isRefreshing: false });
     } catch (err) {
       sidebarLog.error("error fetching projects", err);
@@ -135,6 +140,8 @@ const useSidebarStore = create<SidebarState>()((set, get) => ({
     }
     try {
       const data = await apiweave.workflows.list(activeWorkspaceId, true);
+      // Switched workspace while this was in flight: its rows belong to the old one.
+      if (get().activeWorkspaceId !== activeWorkspaceId) return;
       set({ allWorkflows: [...data.items], isRefreshing: false });
     } catch (err) {
       sidebarLog.error("error fetching workflows", err);

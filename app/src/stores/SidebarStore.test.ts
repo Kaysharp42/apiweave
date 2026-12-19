@@ -9,6 +9,16 @@ vi.mock("../utils/apiweaveClient", () => ({
 }));
 
 import useSidebarStore from "./SidebarStore";
+import { apiweave } from "../utils/apiweaveClient";
+import type { Project } from "../types/Project";
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
 
 function makeWorkflow(overrides: Partial<Workflow> = {}): Workflow {
   return {
@@ -114,5 +124,73 @@ describe("SidebarStore.applyWorkflowChange", () => {
     // Nothing on screen is stale, so there is nothing to refetch.
     expect(state.workflowVersion).toBe(0);
     expect(state.workflows).toHaveLength(1);
+  });
+});
+
+describe("SidebarStore late responses", () => {
+  beforeEach(() => {
+    vi.mocked(apiweave.workflows.list).mockReset().mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(apiweave.projects.list).mockReset().mockResolvedValue({ items: [], total: 0 });
+    useSidebarStore.setState({
+      workflows: [],
+      allWorkflows: [],
+      projects: [],
+      activeWorkspaceId: "ws1",
+      isRefreshing: false,
+    });
+  });
+
+  it("ignores workflows that arrive after a workspace switch", async () => {
+    const pending = deferred<{ items: Workflow[]; total: number }>();
+    vi.mocked(apiweave.workflows.list).mockImplementationOnce(() => pending.promise);
+
+    const fetchPromise = useSidebarStore.getState().fetchWorkflows();
+    useSidebarStore.getState().setActiveWorkspaceId("ws2");
+    pending.resolve({ items: [makeWorkflow({ workspaceId: "ws1" })], total: 1 });
+    await fetchPromise;
+
+    expect(useSidebarStore.getState().workflows).toEqual([]);
+  });
+
+  it("ignores all workflows that arrive after a workspace switch", async () => {
+    const pending = deferred<{ items: Workflow[]; total: number }>();
+    vi.mocked(apiweave.workflows.list).mockImplementationOnce(() => pending.promise);
+
+    const fetchPromise = useSidebarStore.getState().fetchAllWorkflows();
+    useSidebarStore.getState().setActiveWorkspaceId("ws2");
+    pending.resolve({ items: [makeWorkflow({ workspaceId: "ws1" })], total: 1 });
+    await fetchPromise;
+
+    expect(useSidebarStore.getState().allWorkflows).toEqual([]);
+  });
+
+  it("ignores projects that arrive after a workspace switch", async () => {
+    const pending = deferred<{ items: Project[]; total: number }>();
+    vi.mocked(apiweave.projects.list).mockImplementationOnce(() => pending.promise);
+
+    const fetchPromise = useSidebarStore.getState().fetchProjects();
+    useSidebarStore.getState().setActiveWorkspaceId("ws2");
+    pending.resolve({
+      items: [
+        {
+          id: "p1",
+          collectionId: "p1",
+          name: "Project",
+          workflowCount: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      total: 1,
+    });
+    await fetchPromise;
+
+    expect(useSidebarStore.getState().projects).toEqual([]);
+  });
+
+  it("clears the refreshing flag when switching to no workspace", () => {
+    useSidebarStore.setState({ activeWorkspaceId: "ws1", isRefreshing: true });
+    useSidebarStore.getState().setActiveWorkspaceId(null);
+    expect(useSidebarStore.getState().isRefreshing).toBe(false);
   });
 });
