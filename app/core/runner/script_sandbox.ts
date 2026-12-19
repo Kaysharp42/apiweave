@@ -249,12 +249,39 @@ function spawnScriptWorker(): Worker {
  * run pays that per row. Reuse carries nothing over — every script still gets a
  * fresh WebAssembly instance — and an idle worker is unref'd, so it never keeps
  * the CLI or the app from exiting.
- * ponytail: never trimmed; it holds as many workers as scripts ever ran at once,
- * which the scheduler's concurrency bounds. Add an idle timeout if that grows.
+ * Each idle worker holds tens of MiB of WebAssembly memory, so after
+ * SCRIPT_WORKER_IDLE_MS without a script starting or finishing all but one are
+ * terminated (one stays warm; restarting costs ~30 ms).
  */
+export const SCRIPT_WORKER_IDLE_MS = 30_000
 const idleWorkers: Worker[] = []
+let expiry: NodeJS.Timeout | undefined
+
+/** The workers waiting for a script. A read-only view, for tests. */
+export function idleScriptWorkers(): readonly Worker[] {
+  return idleWorkers
+}
+
+function cancelExpiry(): void {
+  if (expiry !== undefined) clearTimeout(expiry)
+  expiry = undefined
+}
+
+/** (Re)start the quiet period; nothing to reclaim while at most one worker idles. */
+function scheduleExpiry(): void {
+  cancelExpiry()
+  if (idleWorkers.length <= 1) return
+  expiry = setTimeout(() => {
+    expiry = undefined
+    // Newest stays: it is the one acquireWorker pops next. Taken out of the
+    // list first, so no script can be handed a worker that is being terminated.
+    for (const worker of idleWorkers.splice(0, idleWorkers.length - 1)) void worker.terminate()
+  }, SCRIPT_WORKER_IDLE_MS)
+  expiry.unref()
+}
 
 function acquireWorker(): Worker {
+  cancelExpiry()
   const idle = idleWorkers.pop()
   if (idle) {
     idle.ref()
@@ -290,6 +317,7 @@ export function runScript(run: ScriptRun, signal?: AbortSignal): Promise<ScriptR
       if (reusable) {
         worker.unref()
         idleWorkers.push(worker)
+        scheduleExpiry()
       } else {
         void worker.terminate()
       }
