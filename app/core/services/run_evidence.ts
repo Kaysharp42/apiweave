@@ -5,7 +5,7 @@ import type { NodeEvidence } from "@shared/types/NodeEvidence"
 import type { NodeEvidencePage } from "@shared/types/NodeEvidencePage"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
-import type { RunHistoryCursor } from "../repositories/RunRepository"
+import type { RunHistoryCursor, RunNodeResultSelection } from "../repositories/RunRepository"
 import { EVIDENCE_PREVIEW_DEFAULT_BYTES, INLINE_RESULT_BUDGET_BYTES, CALL_EVIDENCE_MAX_ITERATIONS, truncateUtf8, truncateUtf8Marked } from "./read_budgets"
 import { scopeAriaSnapshot } from "./aria_scope"
 import { isAbsoluteUrl, sanitizeAgentReadValue, sanitizeUrlForExport } from "./secret_utils"
@@ -85,7 +85,7 @@ const ALL_SECTIONS: readonly EvidenceSection[] = EVIDENCE_SECTIONS
  * Bodies and a browser step's ARIA snapshot are previewed, never echoed whole:
  * every preview states its total size and whether it was cut.
  */
-export function buildNodeEvidencePage(run: Run, selection: EvidenceSelection): NodeEvidencePage {
+export function buildNodeEvidencePage(run: RunNodeResultSelection, selection: EvidenceSelection): NodeEvidencePage {
   const wanted = new Set(selection.sections ?? ALL_SECTIONS)
   const maxBytes = selection.maxBytes ?? EVIDENCE_PREVIEW_DEFAULT_BYTES
   const results = new Map(run.results.map((result) => [result.nodeId, result]))
