@@ -246,6 +246,16 @@ describe("CanvasToolbar load run", () => {
 
     expect(screen.queryByRole("menuitem", { name: /Load run/ })).not.toBeInTheDocument();
   });
+
+  it("shows Load run rather than an iteration for a load run", () => {
+    renderToolbar({
+      isRunning: true,
+      iteration: { groupId: "g", index: 1734, count: 2000, load: true },
+    });
+
+    expect(screen.getByText("Load run")).toBeInTheDocument();
+    expect(screen.queryByText(/Iteration/)).toBeNull();
+  });
 });
 
 describe("CanvasToolbar at the compact density", () => {
