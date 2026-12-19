@@ -1146,10 +1146,11 @@ if (!hasSingleInstanceLock) {
 
     // Settings > Browser. Off the router like network:*: which browser runs and
     // whether a window appears on the user's screen is the user's call, never an
-    // agent's. `listInstalled` launches and closes each candidate to find out.
+    // agent's. `listInstalled` launches and closes each candidate to find out;
+    // results are cached for a minute and `force` re-checks.
     ipcMain.handle(BROWSER_CHANNELS.getSettings, requireTrustedSender(() => browserSettings.get()))
     ipcMain.handle(BROWSER_CHANNELS.setSettings, requireTrustedSender((settings: unknown) => browserSettings.save(settings)))
-    ipcMain.handle(BROWSER_CHANNELS.listInstalled, requireTrustedSender(() => detectInstalledBrowsers()))
+    ipcMain.handle(BROWSER_CHANNELS.listInstalled, requireTrustedSender((force: unknown) => detectInstalledBrowsers({ force: force === true })))
 
     // Recording. Off the router for a sharper reason still: it opens a window
     // on the user's screen and sees every key typed into it. The steps go to
