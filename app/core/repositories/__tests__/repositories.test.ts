@@ -333,14 +333,52 @@ describe("RunRepository", () => {
     const { runId } = seedRun()
     expect(runs.getById(runId)?.status).toBe("pending")
 
-    const running = runs.updateStatus(runId, "running")
+    expect(runs.updateStatus(runId, "running")).toBe(true)
+    const running = runs.getById(runId)
     expect(running?.status).toBe("running")
     expect(running?.startedAt).toEqual(expect.any(String))
     expect(running?.completedAt).toBeNull()
+    const startedAt = running?.startedAt
 
-    const done = runs.updateStatus(runId, "completed")
+    expect(runs.updateStatus(runId, "running")).toBe(true)
+    expect(runs.getById(runId)?.startedAt).toBe(startedAt)
+
+    expect(runs.updateStatus(runId, "completed")).toBe(true)
+    const done = runs.getById(runId)
     expect(done?.completedAt).toEqual(expect.any(String))
     expect(done?.duration).toBeGreaterThanOrEqual(0)
+  })
+
+  it("keeps an earlier error when a later status write passes none", () => {
+    const { runId } = seedRun()
+    expect(runs.updateStatus(runId, "failed", "kaboom")).toBe(true)
+    expect(runs.updateStatus(runId, "cancelled")).toBe(true)
+    expect(runs.getById(runId)?.error).toBe("kaboom")
+  })
+
+  it("returns false and writes nothing for a missing run id", () => {
+    expect(runs.updateStatus("nope", "completed")).toBe(false)
+  })
+
+  it("leaves per-node results and node statuses untouched on a status write", () => {
+    const { runId } = seedRun()
+    runs.upsertNodeResult(runId, { nodeId: "a", status: "passed", duration: 1 })
+    runs.appendNodeStatus(runId, "a", { status: "passed" })
+    const before = runs.getById(runId)
+
+    expect(runs.updateStatus(runId, "completed")).toBe(true)
+
+    const after = runs.getById(runId)
+    expect(after?.results).toEqual(before?.results)
+    expect(after?.nodeStatuses).toEqual(before?.nodeStatuses)
+  })
+
+  it("reads a run's status alone, or undefined for a missing id", () => {
+    const { runId } = seedRun()
+    expect(runs.getStatus(runId)).toBe("pending")
+    expect(runs.updateStatus(runId, "running")).toBe(true)
+    expect(runs.getStatus(runId)).toBe("running")
+    expect(runs.getStatus("nope")).toBeUndefined()
   })
 
   it("records the workflow revision a run executes after it was created", () => {

@@ -404,9 +404,9 @@ export class RunScheduler {
    * fails before its first await. Rejects for a run that does not exist.
    */
   public whenFinished(runId: string): Promise<RunTerminalStatus> {
-    const run = this.deps.runs.getById(runId)
-    if (run === undefined) return Promise.reject(new NotFoundError(`run ${runId} not found`))
-    if (run.status !== "pending" && run.status !== "running") return Promise.resolve(run.status)
+    const status = this.deps.runs.getStatus(runId)
+    if (status === undefined) return Promise.reject(new NotFoundError(`run ${runId} not found`))
+    if (status !== "pending" && status !== "running") return Promise.resolve(status)
     return new Promise((resolve) => {
       const waiters = this.finishWaiters.get(runId) ?? []
       waiters.push(resolve)
