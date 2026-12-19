@@ -216,6 +216,9 @@ describe("RunService — field-level writes (decision #6b)", () => {
     // Terminal transition must NOT wipe the per-node progress.
     expect(finalized?.nodeStatuses).toEqual({ n1: { status: "passed" }, n2: { status: "failed" } })
     expect(finalized?.completedAt).toEqual(expect.any(String))
+
+    const cancelled = await runService.cancel(ws, run.runId)
+    expect(cancelled.status).toBe("cancelled")
   })
 })
 
