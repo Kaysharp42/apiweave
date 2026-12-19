@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { initDatabase } from "../../db"
+import { initDatabase, RUN_HISTORY_RETENTION_PER_WORKFLOW } from "../../db"
 import type { InitializedDatabase } from "../../db"
 import { AgentRunApprovalRepository, EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import { AGENT_RUN_DENIED_ERROR, RunScheduler, requestDestinations, safeErrorClass, type AgentRunApprovalRequest, type SchedulerDeps } from "../scheduler"
@@ -14,6 +14,8 @@ import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import { startFakeOAuthServer } from "./oauth_fake_server"
 import { startServer as startAuthServer } from "./auth_test_servers"
 import { encodeStoredToken } from "../oauth"
+import { startLoadRun } from "../load"
+import { startIterations } from "../iterations"
 
 let db: InitializedDatabase
 let workspaces: WorkspaceRepository
@@ -1038,6 +1040,160 @@ describe("RunScheduler", () => {
       expect(runs.getById(running.runId)?.status).toBe("interrupted")
       expect(runs.getById(pending.runId)?.status).toBe("interrupted")
       expect(runs.getById(completed.runId)?.status).toBe("completed")
+    })
+  })
+
+  describe("load run history retention", () => {
+    const at = (runId: string, second: number): void =>
+      db.kvStore.set("UPDATE runs SET createdAt = ? WHERE id = ?", [new Date(Date.UTC(2020, 0, 1, 0, 0, second)).toISOString(), runId])
+    const groupCount = (workflowId: string): number =>
+      db.kvStore.get<{ n: number }>(
+        "SELECT count(DISTINCT coalesce(response_metadata_json ->> '$.iteration.groupId', id)) AS n FROM runs WHERE workflow_id = ?",
+        [workflowId],
+      )!.n
+    function seedSingles(ws: string, wf: string, n: number): string[] {
+      const ids: string[] = []
+      for (let i = 0; i < n; i += 1) {
+        const runId = runs.create({ workspaceId: ws, workflowId: wf, status: "completed" }).runId
+        at(runId, i)
+        ids.push(runId)
+      }
+      return ids
+    }
+    const startLoad = (scheduler: RunScheduler, ws: string, wf: string, iterations: number, concurrency: number) =>
+      startLoadRun(scheduler, { workspaceId: ws, workflowId: wf }, [{}], { iterations, concurrency }, [], new Map())
+
+    it("S1: prunes on group entry and exit, keeping the newest 100 groups", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const singles = seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const spy = vi.spyOn(runs, "pruneHistory")
+      const scheduler = makeScheduler()
+      const handle = startLoad(scheduler, ws, wf, 20, 4)
+
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(runs.getById(singles[0]!)).toBeUndefined()
+
+      await handle.done
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const loadRows = runs.listByWorkflow(wf, ws).items.filter((run) => run.iteration?.groupId === handle.groupId)
+      expect(loadRows).toHaveLength(20)
+      for (const row of loadRows) {
+        expect(row.iteration?.load).toBe(true)
+        expect(row.status).toBe("completed")
+      }
+      expect(runs.getById(singles[1]!)).toBeDefined()
+    })
+
+    it("S2: two concurrent load groups both keep all their rows", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      seedSingles(ws, wf, 99)
+      const scheduler = makeScheduler()
+      const first = startLoad(scheduler, ws, wf, 10, 3)
+      const second = startLoad(scheduler, ws, wf, 10, 3)
+      await Promise.all([first.done, second.done])
+
+      expect(groupCount(wf)).toBeLessThanOrEqual(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const rows = runs.listByWorkflow(wf, ws).items
+      expect(rows.filter((run) => run.iteration?.groupId === first.groupId)).toHaveLength(10)
+      expect(rows.filter((run) => run.iteration?.groupId === second.groupId)).toHaveLength(10)
+    })
+
+    it("S3: a crash after the last finish leaves the group intact", () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const ids = Array.from({ length: 5 }, (_, i) => {
+        const runId = runs.create({ workspaceId: ws, workflowId: wf, iteration: { groupId: "g", index: i, count: 5, load: true } }).runId
+        return runId
+      })
+      runs.pruneHistory(wf)
+      for (const runId of ids) {
+        runs.updateStatus(runId, "running")
+        runs.updateStatus(runId, "completed")
+      }
+
+      expect(makeScheduler().reconcileOnStartup()).toBe(0)
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      for (const runId of ids) expect(runs.getById(runId)).toBeDefined()
+    })
+
+    it("S4: a crash mid-load reconciles without pruning, and a later run prunes normally", () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const singles = seedSingles(ws, wf, 99)
+      const statuses = ["pending", "running", "running"] as const
+      const loadIds = statuses.map((status, i) =>
+        runs.create({
+          workspaceId: ws,
+          workflowId: wf,
+          status,
+          iteration: { groupId: "g", index: i + 1, count: 3, load: true },
+        }).runId,
+      )
+
+      expect(makeScheduler().reconcileOnStartup()).toBe(3)
+      for (const runId of loadIds) {
+        expect(runs.getById(runId)?.status).toBe("interrupted")
+        expect(runs.getById(runId)).toBeDefined()
+      }
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+
+      const next = runs.create({ workspaceId: ws, workflowId: wf }).runId
+      runs.updateStatus(next, "completed")
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(runs.getById(singles[0]!)).toBeUndefined()
+    })
+
+    it("S5: deleting finished rows mid-load leaves the load loop and group consistent", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws, 50)
+      const scheduler = makeScheduler()
+      const handle = startLoad(scheduler, ws, wf, 6, 2)
+      await new Promise((r) => setTimeout(r, 120))
+      runs.deleteByWorkflow(wf, ws)
+      await expect(handle.done).resolves.toBeDefined()
+      const remaining = runs.listByWorkflow(wf, ws).items.filter((run) => run.iteration?.groupId === handle.groupId)
+      for (const run of remaining) expect(["completed", "failed", "cancelled", "interrupted"]).toContain(run.status)
+    })
+
+    it("S6: a data-driven control run still prunes per iteration", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const singles = seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const scheduler = makeScheduler()
+      const handle = startIterations(scheduler, { workspaceId: ws, workflowId: wf }, [{}, {}, {}])
+      const result = await handle.done
+
+      expect(runs.getById(singles[0]!)).toBeUndefined()
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      for (const runId of result.runIds) {
+        const iteration = runs.getById(runId)?.iteration
+        expect(iteration?.load).toBeUndefined()
+        expect("load" in (iteration ?? {})).toBe(false)
+      }
+    })
+
+    it("S7: cancelling the group's running rows ends the load as cancelled and prunes twice", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws, 2000)
+      seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const scheduler = makeScheduler()
+      const spy = vi.spyOn(runs, "pruneHistory")
+      const handle = startLoad(scheduler, ws, wf, 8, 2)
+      await new Promise((r) => setTimeout(r, 100))
+
+      for (const run of runs.listByWorkflow(wf, ws).items) {
+        if (run.status === "running" && run.iteration?.groupId === handle.groupId) scheduler.cancel(run.runId)
+      }
+      const result = await handle.done
+      expect(result.status).toBe("cancelled")
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(spy).toHaveBeenCalledTimes(2)
+      const loadRows = runs.listByWorkflow(wf, ws).items.filter((run) => run.iteration?.load === true)
+      for (const run of loadRows) expect(["completed", "failed", "cancelled", "interrupted"]).toContain(run.status)
     })
   })
 
