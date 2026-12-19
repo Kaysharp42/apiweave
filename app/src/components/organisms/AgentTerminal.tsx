@@ -180,7 +180,12 @@ export function AgentTerminal({
     // ── geometry ────────────────────────────────────────────────────────
     // The PTY is told the size after the fit, never before: the child renders
     // to whatever geometry it was last given, and a stale one is a TUI drawn to
-    // the wrong width.
+    // the wrong width. Only a change is forwarded, because each call crosses
+    // IPC and resolves the session.
+    // Last geometry sent to the PTY. Local to this effect run, so a rebuilt terminal
+    // (new session, or a resumed one remounted by the dock key) sends its size again.
+    let sentCols = -1;
+    let sentRows = -1;
     const syncSize = (): void => {
       if (disposed) return;
       try {
@@ -190,7 +195,11 @@ export function AgentTerminal({
         // hidden tab. The observer fires again when it gets one.
         return;
       }
-      void agents.resize(sessionId, terminal.cols, terminal.rows);
+      const { cols, rows } = terminal;
+      if (cols === sentCols && rows === sentRows) return;
+      sentCols = cols;
+      sentRows = rows;
+      void agents.resize(sessionId, cols, rows);
     };
     const observer = new ResizeObserver(syncSize);
     observer.observe(wrapper);
