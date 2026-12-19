@@ -3,6 +3,7 @@ import { GitMerge, Filter, Clock, ArrowRight, ArrowLeft } from "lucide-react";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
 import { MergeNodeBody, branchWord } from "./MergeNodeBody";
+import { useIncomingBranches } from "../../hooks/useNodeBranches";
 import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import type { MergeNodeProps, MergeResult } from "../../types/MergeNodeProps";
 
@@ -61,22 +62,23 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
   const mergeStrategy = config.mergeStrategy ?? "all";
   const status = executionStatus ?? data.status ?? "idle";
   const result = executionResult ?? data.result;
+  const incomingBranches = useIncomingBranches(id);
+  const incomingCount = incomingBranches.length;
 
   const icon = useMemo(() => <GitMerge className="w-4 h-4" />, []);
 
   const typeChip = useMemo(() => {
-    if (!(data.incomingBranchCount && data.incomingBranchCount > 1))
-      return null;
+    if (!(incomingCount > 1)) return null;
 
     return (
       <NodeChip
         icon={<ArrowLeft className="w-3 h-3" />}
-        title={`Merging ${data.incomingBranchCount} branches`}
+        title={`Merging ${incomingCount} branches`}
       >
-        {data.incomingBranchCount}
+        {incomingCount}
       </NodeChip>
     );
-  }, [data.incomingBranchCount]);
+  }, [incomingCount]);
 
   const {
     icon: stratIcon,
@@ -84,8 +86,6 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
     rest: stratRest,
   } =
     STRATEGY_META[mergeStrategy as MergeStrategy] ?? STRATEGY_META.all;
-
-  const branchCount = data.incomingBranchCount ?? 0;
 
   const resultLine = mergeResultLine(status, result);
 
@@ -105,7 +105,7 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
       restLine={{ operation: stratRest, prose: true }}
       activityLine={{
         operation: "waiting on",
-        argument: `${branchCount} ${branchWord(branchCount)}`,
+        argument: `${incomingCount} ${branchWord(incomingCount)}`,
       }}
       {...(resultLine && { resultSummary: resultLine })}
       progress={status === "running" ? "indeterminate" : null}
@@ -115,7 +115,7 @@ const MergeNode = ({ id, data, selected = false }: MergeNodeProps) => {
         isExpanded ? (
           <MergeNodeBody
             id={id}
-            data={data}
+            incomingBranches={incomingBranches}
             result={result}
             strategyIcon={stratIcon}
             strategyDescription={stratDesc}

@@ -1,5 +1,4 @@
 import type { NodeStatus } from "./NodeStatus";
-import type { BranchInfo } from "./BranchInfo";
 import type { MergeResult } from "./MergeResult";
 
 export interface MergeNodeData {
@@ -11,6 +10,4 @@ export interface MergeNodeData {
   executionResult?: MergeResult;
   status?: NodeStatus;
   result?: MergeResult;
-  incomingBranchCount?: number;
-  incomingBranches?: BranchInfo[];
 }

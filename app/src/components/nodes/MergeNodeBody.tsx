@@ -9,7 +9,6 @@ import { NodeChip } from "../atoms/flow/NodeChip";
 import { OpenNodeEditorButton } from "../atoms/flow/OpenNodeEditorButton";
 import type {
   BranchInfo,
-  MergeNodeData,
   MergeResult,
 } from "../../types/MergeNodeProps";
 
@@ -133,19 +132,19 @@ function IncomingBranches({
 /** The expanded merge node: its strategy, any warning, and the outcome or the branch mapping. */
 export function MergeNodeBody({
   id,
-  data,
+  incomingBranches,
   result,
   strategyIcon,
   strategyDescription,
 }: {
   id: string;
-  data: MergeNodeData;
+  incomingBranches: BranchInfo[];
   result: MergeResult | undefined;
   strategyIcon: ReactNode;
   strategyDescription: string;
 }) {
   const mergedCount = result?.branchCount;
-  const incomingCount = data.incomingBranchCount;
+  const incomingCount = incomingBranches.length;
   return (
     <div className="space-y-2 p-3">
       {/* The strategy is read here and changed in the modal: a select
@@ -179,8 +178,8 @@ export function MergeNodeBody({
         <MergeOutcome result={result} mergedCount={mergedCount} />
       )}
 
-      {incomingCount && incomingCount > 1 && !result && (
-        <IncomingBranches count={incomingCount} branches={data.incomingBranches} />
+      {incomingCount > 1 && !result && (
+        <IncomingBranches count={incomingCount} branches={incomingBranches} />
       )}
     </div>
   );
