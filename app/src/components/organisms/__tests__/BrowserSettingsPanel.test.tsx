@@ -14,7 +14,25 @@ describe("BrowserSettingsPanel", () => {
   beforeEach(() => {
     vi.mocked(browser.getSettings).mockResolvedValue({ showBrowser: false });
     vi.mocked(browser.setSettings).mockImplementation(async (settings) => settings);
+    vi.mocked(browser.listInstalled).mockReset();
     vi.mocked(browser.listInstalled).mockResolvedValue(["msedge"]);
+  });
+
+  it("checks installed browsers on mount without forcing", async () => {
+    render(<BrowserSettingsPanel />);
+
+    await screen.findByRole("button", { name: /^Browser:/ });
+    expect(browser.listInstalled).toHaveBeenCalledWith();
+  });
+
+  it("re-checks with force when Check again is clicked", async () => {
+    const user = userEvent.setup();
+    render(<BrowserSettingsPanel />);
+
+    const button = await screen.findByRole("button", { name: "Check again" });
+    await user.click(button);
+
+    expect(browser.listInstalled).toHaveBeenLastCalledWith(true);
   });
 
   it("names the browser Automatic picks and marks the ones that did not start", async () => {
