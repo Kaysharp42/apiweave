@@ -753,6 +753,33 @@ export default function useRunCamera({
     frameRef.current = requestAnimationFrame(() => stepRef.current());
   }, []);
 
+  /** Mid-mount, a canvas with no size yet, or no run to follow: wait rather
+   * than giving up on the run; otherwise hand the frame its inputs. */
+  const waitForViewport = useCallback(() => {
+    const instance = instanceRef.current;
+    const box = readViewportBox(containerRef.current, minimapVisible);
+    const fronts = frontsRef.current;
+    const now = Date.now();
+
+    if (box) measuredRef.current = true;
+    if (instance && box && fronts) return { instance, box, fronts, now };
+
+    lastFrameAtRef.current = now;
+    if (!box && measuredRef.current) {
+      if (endingRef.current) {
+        release();
+        return null;
+      }
+      wakeRef.current = setTimeout(() => {
+        wakeRef.current = null;
+        schedule();
+      }, COLLAPSED_RECHECK_MS);
+      return null;
+    }
+    frameRef.current = requestAnimationFrame(() => stepRef.current());
+    return null;
+  }, [containerRef, minimapVisible, release, schedule]);
+
   const step = useCallback(() => {
     frameRef.current = null;
     if (!followingRef.current || suspendedRef.current) return;
@@ -760,34 +787,9 @@ export default function useRunCamera({
     // frames, but a callback that had fired is allowed to find out here.
     if (coveredRef.current) return;
 
-    const instance = instanceRef.current;
-    const box = readViewportBox(containerRef.current, minimapVisible);
-    const fronts = frontsRef.current;
-    const now = Date.now();
-
-    if (box) measuredRef.current = true;
-
-    // Mid-mount, or a canvas with no size yet: come back next frame rather than
-    // giving up on the run.
-    if (!instance || !box || !fronts) {
-      lastFrameAtRef.current = now;
-      // Measured before and collapsed now (zero height or width without the
-      // cover flag): nothing is on screen, so wait on a slow timer rather than
-      // frames. Never measured: first mount, keep retrying every frame.
-      if (!box && measuredRef.current) {
-        if (endingRef.current) {
-          release();
-          return;
-        }
-        wakeRef.current = setTimeout(() => {
-          wakeRef.current = null;
-          schedule();
-        }, COLLAPSED_RECHECK_MS);
-        return;
-      }
-      frameRef.current = requestAnimationFrame(step);
-      return;
-    }
+    const ready = waitForViewport();
+    if (!ready) return;
+    const { instance, box, fronts, now } = ready;
 
     const elapsed = elapsedSince(lastFrameAtRef.current, now);
     lastFrameAtRef.current = now;
@@ -840,7 +842,7 @@ export default function useRunCamera({
     }
 
     frameRef.current = requestAnimationFrame(step);
-  }, [collectPoints, containerRef, instanceRef, minimapVisible, release, schedule, suspend]);
+  }, [collectPoints, containerRef, instanceRef, minimapVisible, release, schedule, suspend, waitForViewport]);
 
   useEffect(() => {
     stepRef.current = step;
