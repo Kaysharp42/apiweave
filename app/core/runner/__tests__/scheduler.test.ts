@@ -157,6 +157,23 @@ describe("RunScheduler", () => {
        expect(events.filter((e) => e.kind === "node.status" && (e.nodeId === "frame" || e.nodeId === "note"))).toEqual([])
     })
 
+    it("persists three sequential nodes' statuses in execution order and bumps the run rev", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws, 1)
+      const scheduler = makeScheduler()
+      const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+      const revAfterCreate = runs.getById(runId)?.rev ?? 0
+
+      expect(await scheduler.whenFinished(runId)).toBe("completed")
+      const run = runs.getById(runId)
+      const statuses = run?.nodeStatuses ?? {}
+      expect(Object.keys(statuses)).toEqual(["start", "delay1", "end"])
+      for (const entry of Object.values(statuses)) {
+        expect(entry).toEqual(expect.objectContaining({ status: expect.stringMatching(/^(passed|failed|skipped)$/) }))
+      }
+      expect(run?.rev ?? 0).toBeGreaterThan(revAfterCreate)
+    })
+
     // Regression: `runs_create` echoed `selectedEnvironmentId: null` even when
     // the workflow had one set, so an MCP agent triggering a run without an
     // explicit env left `{{env.*}}` placeholders as literal text and got a
@@ -875,6 +892,9 @@ describe("RunScheduler", () => {
       expect(result("flaky")?.error).toBe(`Failed after 2 attempts: ${refused}`)
       expect(result("poll")?.error).toBe(`Condition not met after 2 attempts: ${refused}`)
       expect(result("poll")?.attempts?.map((attempt) => attempt.error)).toEqual([refused, refused])
+      const statusKeys = Object.keys(runs.getById(runId)?.nodeStatuses ?? {})
+      expect(statusKeys.filter((nodeId) => nodeId === "flaky")).toHaveLength(1)
+      expect(statusKeys.indexOf("flaky")).toBeGreaterThanOrEqual(0)
     })
   })
 
