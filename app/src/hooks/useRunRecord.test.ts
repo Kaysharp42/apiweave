@@ -186,7 +186,7 @@ describe("useRunRecord", () => {
     expect(result.current.run?.status).toBe("failed");
   });
 
-  it("coalesces a burst of node events into one trailing request", async () => {
+  it("throttles a burst of node events to one read per window", async () => {
     vi.useFakeTimers();
     let resolveRefetch: (value: never) => void = () => undefined;
     vi.mocked(apiweave.runs.get)
@@ -276,9 +276,7 @@ describe("useRunRecord", () => {
     act(() => listener?.(finished("completed")));
     await flush(0);
 
-    expect(vi.mocked(apiweave.runs.get).mock.calls.length).toBeLessThanOrEqual(
-      12,
-    );
+    expect(vi.mocked(apiweave.runs.get).mock.calls.length).toBe(8);
     expect(result.current.run?.status).toBe("completed");
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -349,9 +347,15 @@ describe("useRunRecord", () => {
 
   it("reads immediately when the last node fails and the run finishes", async () => {
     vi.useFakeTimers();
+    let resolveFinish: (value: never) => void = () => undefined;
     vi.mocked(apiweave.runs.get)
       .mockResolvedValueOnce(record("run-1", "running") as never)
-      .mockResolvedValue(record("run-1", "failed") as never);
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFinish = resolve as (value: never) => void;
+          }),
+      );
     let listener: ((event: RunProgressEvent) => void) | undefined;
     vi.mocked(onRunProgress).mockImplementation((_runId, callback) => {
       listener = callback;
@@ -365,11 +369,18 @@ describe("useRunRecord", () => {
     act(() => listener?.(nodeFailed("node-1", 1)));
     expect(apiweave.runs.get).toHaveBeenCalledTimes(0);
     act(() => listener?.(finished("failed")));
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await flush(250);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveFinish(record("run-1", "failed") as never);
+      await Promise.resolve();
+    });
     await flush(0);
     expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
     expect(result.current.run?.status).toBe("failed");
-    await flush(250);
-    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 
