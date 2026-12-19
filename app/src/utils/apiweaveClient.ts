@@ -711,18 +711,12 @@ export const apiweave = {
       }),
     listByWorkspace: (workspaceId: string) =>
       invoke<ListResult<IpcRun>>("runs", "listByWorkspace", { workspaceId }),
-    getLatest: (workspaceId: string, workflowId: string) =>
-      invoke<IpcRun | null>("runs", "getLatest", { workspaceId, workflowId }),
-    getLatestFailed: (workspaceId: string, workflowId: string) =>
-      invoke<IpcRun | null>("runs", "getLatestFailed", {
-        workspaceId,
-        workflowId,
-      }),
     cancel: (workspaceId: string, runId: string) =>
       invoke<IpcRun>("runs", "cancel", { workspaceId, runId }),
     history: (input: {
       readonly workspaceId: string;
       readonly workflowId?: string;
+      readonly status?: RunHistoryPage["items"][number]["status"];
       readonly limit?: number;
       readonly cursor?: string;
     }) => invoke<RunHistoryPage>("runs", "history", input),

@@ -400,8 +400,6 @@ async function installRunnableIpc(
             ],
             nextCursor: null,
           }),
-        "runs.getLatest": () => ok(null),
-        "runs.getLatestFailed": () => ok(null),
         "secrets.list": () => ok([]),
         "environments.list": () => ok({ items: environments, total: environments.length }),
       };
