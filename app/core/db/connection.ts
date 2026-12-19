@@ -83,12 +83,16 @@ export function initDatabase(options: InitDatabaseOptions | string): Initialized
         getLogger("database").warn("startup VACUUM failed; continuing without compaction", error)
       }
     }
+    const kvStore = new SyncStore(opened)
     return {
       database: opened,
       databasePath,
-      kvStore: new SyncStore(opened),
+      kvStore,
       schemaVersion,
-      close: () => opened.close(),
+      close: () => {
+        kvStore.clearStatements()
+        opened.close()
+      },
     }
   } catch (error) {
     database?.close()
