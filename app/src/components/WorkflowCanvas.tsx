@@ -121,7 +121,6 @@ import {
   withAbsolutePositions,
 } from "../utils/canvasGroups";
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema";
-import { useNodeBranchCounts } from "../hooks/useNodeBranchCounts";
 import { useSwaggerRefresh } from "../hooks/useSwaggerRefresh";
 import {
   CanvasCornerGutter,
@@ -578,12 +577,6 @@ function WorkflowCanvas({
     edges,
     setNodes,
     setEdges,
-  });
-
-  useNodeBranchCounts({
-    edges,
-    nodes,
-    setNodes,
   });
 
   const { isSwaggerRefreshing, handleManualSwaggerRefresh } = useSwaggerRefresh(

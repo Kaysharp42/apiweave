@@ -19,5 +19,4 @@ export interface WebsocketNodeData {
     messages?: { data: string; type?: "text" | "binary"; delayMs?: number }[];
     finishConditions?: StreamFinishCondition[];
   };
-  branchCount?: number;
 }
