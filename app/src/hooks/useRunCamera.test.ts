@@ -1119,6 +1119,7 @@ describe("while another page covers the canvas", () => {
 
     expect(instance.setViewport).toHaveBeenCalled();
     expect(result.current.isFollowing).toBe(true);
+    expect(result.current.isSuspended).toBe(false);
   });
 
   it("releases a run that settles while covered", () => {
@@ -1171,13 +1172,22 @@ describe("while another page covers the canvas", () => {
   });
 
   it("cancels a pending handoff timer", () => {
-    const { result } = setup();
+    // Two live branches: the one not followed keeps the handoff deadline alive.
+    const top = makeNode("top", PITCH);
+    const bottom = makeNode("bottom", PITCH, 460);
+    const { result } = setup(
+      [start, top, bottom],
+      WORKING_ZOOM,
+      [link("start", "top"), link("start", "bottom")],
+    );
 
     act(() => {
       result.current.camera.onRunStart(["start"]);
-      result.current.camera.onNodeShown("near", "running");
+      result.current.camera.onNodeShown("top", "running");
+      result.current.camera.onNodeShown("bottom", "running");
     });
-    settle();
+    frames(1200);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
     act(() => {
       useCanvasSurfaceStore.setState({ isCovered: true });
     });
@@ -1199,13 +1209,35 @@ describe("while another page covers the canvas", () => {
     expect(raf).not.toHaveBeenCalled();
     raf.mockClear();
     frames(5000);
-    expect(raf.mock.calls.length).toBeLessThanOrEqual(10);
+    // one frame per 500 ms recheck
+    expect(raf.mock.calls.length).toBeLessThanOrEqual(11);
     expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
 
     instance.setViewport.mockClear();
     size.height = CANVAS.height;
     frames(600);
     expect(instance.setViewport).toHaveBeenCalled();
+  });
+
+  it("releases a run that settles while the canvas is collapsed", () => {
+    const { result, size } = setupMutable();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(100);
+    size.height = 0;
+    frames(32);
+    act(() => {
+      result.current.camera.onRunSettled();
+    });
+    frames(32);
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+    frames(5000);
+
+    expect(result.current.isFollowing).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(raf).not.toHaveBeenCalled();
   });
 
   it("leaves no timers when unmounted", () => {
