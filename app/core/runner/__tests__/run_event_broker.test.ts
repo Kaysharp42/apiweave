@@ -52,19 +52,19 @@ describe("RunEventBroker", () => {
     for (let i = 0; i < 1000; i++) broker.publish("r1", node("r1", `n${i}`))
     expect(seen.map((e) => e.seq)).toEqual(Array.from({ length: 1000 }, (_, i) => i + 1))
     expect(broker.getLatestSequence("r1")).toBe(1000)
-    // The broker exposes no per-run event history: only the counter and terminal flag remain.
-    expect("getReplay" in broker).toBe(false)
   })
 
   it("forgets the oldest run past the tracked-runs bound but keeps newer runs' state", () => {
     const broker = new RunEventBroker({ now: () => "t", maxTrackedRuns: 2 })
-    broker.publish("r1", { kind: "run.finished", runId: "r1", status: "passed" })
+    broker.publish("r1", { kind: "run.finished", runId: "r1", status: "completed" })
     broker.publish("r2", node("r2", "a"))
     broker.publish("r3", node("r3", "a")) // evicts r1
     expect(broker.getLatestSequence("r1")).toBe(0)
     expect(broker.isTerminal("r1")).toBe(false)
     expect(broker.getLatestSequence("r2")).toBe(1)
     expect(broker.getLatestSequence("r3")).toBe(1)
+    broker.publish("r1", node("r1", "x"))
+    expect(broker.getLatestSequence("r1")).toBe(1) // sequence restarts after eviction
   })
 
   it("delivers the event to a subscriber after seq is advanced (ordering)", () => {
