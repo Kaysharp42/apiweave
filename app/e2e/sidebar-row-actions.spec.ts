@@ -159,11 +159,10 @@ async function installBridge(
         "environments.list": () => ({ items: [seed.env], total: 1 }),
         "secrets.list": () => [],
       };
-      // Run history is polled under several suffixes (`listRecent`,
-      // `getLatestForWorkflow`, …), so these match on the prefix.
+      // Run history reads are spread across the UI, so match on the prefix.
       const prefixed: ReadonlyArray<readonly [string, () => unknown]> = [
         ["runs.list", () => list],
-        ["runs.getLatest", () => null],
+        ["runs.history", () => ({ items: [], nextCursor: null })],
       ];
       window.__APIWEAVE_IPC__ = {
         invoke: async (domain, action, payload) => {

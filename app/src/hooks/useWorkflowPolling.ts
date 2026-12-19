@@ -349,7 +349,7 @@ interface UseWorkflowPollingResult {
   /** Load a recorded run onto the canvas; false when it could not be read or a live run took the canvas first. */
   loadHistoricalRun: (run: { runId: string }) => Promise<boolean>;
   /**
-   * True once the mount-time `runs.getLatest` check has finished. A jump waits
+   * True once the mount-time `runs.history` check has finished. A jump waits
    * for it: loading a past run just before this canvas adopts the run already
    * in flight would paint the requested record and then overwrite it.
    */
@@ -440,14 +440,20 @@ export default function useWorkflowPolling({
 
     setIsResumeLoading(true);
     try {
-      const run = await apiweave.runs.getLatestFailed(workspaceId, workflowId);
+      const page = await apiweave.runs.history({
+        workspaceId,
+        workflowId,
+        status: "failed",
+        limit: 1,
+      });
+      const run = page.items[0];
       if (!run) {
         latestFailedRunRef.current = null;
         setLatestFailedRun(null);
         return { runId: null, failedNodes: [] };
       }
 
-      const failedNodes = (run.failedNodes ?? []).map((nodeId) => {
+      const failedNodes = run.failedNodes.map((nodeId) => {
         const node = nodesRef.current.find((candidate) => candidate.id === nodeId);
         const label = (node?.data as { label?: unknown } | undefined)?.label;
         return {
@@ -981,7 +987,8 @@ export default function useWorkflowPolling({
     let cancelled = false;
     void (async () => {
       try {
-        const run = await apiweave.runs.getLatest(workspaceId, workflowId);
+        const page = await apiweave.runs.history({ workspaceId, workflowId, limit: 1 });
+        const run = page.items[0];
         if (cancelled || !run) return;
         if (run.status !== "running" && run.status !== "pending") return;
         if (!canAdoptRun(run.runId)) return;
