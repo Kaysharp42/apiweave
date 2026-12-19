@@ -278,15 +278,9 @@ export function projectRunSnapshot(value: unknown, latestSequence = 0): Record<s
 function projectSnapshotNodes(source: z.infer<typeof RunSnapshotSourceSchema>): Record<string, JsonValue> {
   const nodes: Record<string, { status?: string; statusCode?: number; expectedStatus?: number | number[]; durationMs?: number }> = {}
   for (const [nodeId, entry] of Object.entries(source.nodeStatuses)) {
-    if (typeof entry === "string") {
-      nodes[nodeId] = { status: entry }
-      continue
-    }
-    if (!isRecord(entry)) continue
-    const node: { status?: string; statusCode?: number } = {}
-    if (typeof entry["status"] === "string") node.status = entry["status"]
-    if (typeof entry["statusCode"] === "number") node.statusCode = entry["statusCode"]
-    nodes[nodeId] = node
+    const trimmed = trimNodeStatus(entry)
+    if (trimmed === undefined) continue
+    nodes[nodeId] = typeof trimmed === "string" ? { status: trimmed } : trimmed
   }
   for (const result of source.results) {
     const node = (nodes[result.nodeId] ??= {})
@@ -298,6 +292,16 @@ function projectSnapshotNodes(source: z.infer<typeof RunSnapshotSourceSchema>): 
     if (result.expectedStatus !== undefined) node.expectedStatus = result.expectedStatus
   }
   return nodes as Record<string, JsonValue>
+}
+
+/** A node status entry trimmed to the snapshot's metadata-only fields. */
+export function trimNodeStatus(entry: unknown): string | { status?: string; statusCode?: number } | undefined {
+  if (typeof entry === "string") return entry
+  if (!isRecord(entry)) return undefined
+  const node: { status?: string; statusCode?: number } = {}
+  if (typeof entry["status"] === "string") node.status = entry["status"]
+  if (typeof entry["statusCode"] === "number") node.statusCode = entry["statusCode"]
+  return node
 }
 
 function isRecord(value: unknown): value is Record<string, JsonValue> {

@@ -3,8 +3,9 @@ import { RunSchema } from "@shared/zod-schemas/RunSchema"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import type { Workflow } from "@shared/types/Workflow"
-import type { RunRepository, RunSnapshotSource } from "../../repositories"
-import { projectRunSnapshot, projectRunToolResult } from "../run-projection"
+import type { RunRepository } from "../../repositories"
+import type { RunSnapshotResultRow, RunSnapshotSource } from "../../repositories/RunRepository"
+import { projectRunSnapshot, projectRunToolResult, trimNodeStatus } from "../run-projection"
 import { jsonUtf8Bytes, prettyJsonUtf8Bytes, toolResultBody } from "./measurements"
 import { createMcpBenchmarkRuntime, openMcpBenchmarkClient } from "./services"
 import type { McpFixturePayloadMeasurement, McpFixtureScenario, McpTaskFixture } from "./types"
@@ -212,15 +213,8 @@ function createRunFixture(workflow: Workflow): Run {
 function runSnapshotSource(run: Run): RunSnapshotSource {
   const nodeStatuses: Record<string, string | { status?: string; statusCode?: number }> = {}
   for (const [nodeId, entry] of Object.entries(run.nodeStatuses)) {
-    if (typeof entry === "string") {
-      nodeStatuses[nodeId] = entry
-      continue
-    }
-    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue
-    const trimmed: { status?: string; statusCode?: number } = {}
-    if (typeof entry["status"] === "string") trimmed.status = entry["status"]
-    if (typeof entry["statusCode"] === "number") trimmed.statusCode = entry["statusCode"]
-    nodeStatuses[nodeId] = trimmed
+    const trimmed = trimNodeStatus(entry)
+    if (trimmed !== undefined) nodeStatuses[nodeId] = trimmed
   }
   return {
     runId: run.runId,
@@ -232,20 +226,22 @@ function runSnapshotSource(run: Run): RunSnapshotSource {
     duration: run.duration ?? null,
     hasError: Boolean(run.error || run.failureMessage),
     nodeStatuses,
-    results: run.results.map((result) => {
-      const response =
-        typeof result.response === "object" && result.response !== null && !Array.isArray(result.response)
-          ? result.response
-          : null
-      const statusCode = response?.["statusCode"]
-      return {
-        nodeId: result.nodeId,
-        status: result.status,
-        duration: result.duration,
-        ...(typeof statusCode === "number" ? { statusCode } : {}),
-        ...(result.expectedStatus !== undefined ? { expectedStatus: result.expectedStatus } : {}),
-      }
-    }),
+    results: run.results.map(snapshotResultOf),
+  }
+}
+
+function snapshotResultOf(result: RunResult): RunSnapshotResultRow {
+  const response =
+    typeof result.response === "object" && result.response !== null && !Array.isArray(result.response)
+      ? result.response
+      : null
+  const statusCode = response?.["statusCode"]
+  return {
+    nodeId: result.nodeId,
+    status: result.status,
+    duration: result.duration,
+    ...(typeof statusCode === "number" ? { statusCode } : {}),
+    ...(result.expectedStatus !== undefined ? { expectedStatus: result.expectedStatus } : {}),
   }
 }
 

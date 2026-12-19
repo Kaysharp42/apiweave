@@ -366,63 +366,6 @@ export class RunRepository {
       )
       if (header === undefined) return undefined
       const duration = parseJsonColumn(header.duration_json)
-      const error = parseJsonColumn(header.error_json)
-      const failureMessage = parseJsonColumn(header.failure_message_json)
-
-      const statusRows = tx.query<RunSnapshotStatusRow>(
-        "SELECT node_id, json_type(entry_json) AS entry_type, " +
-          "CASE WHEN json_type(entry_json) = 'text' THEN entry_json ->> '$' END AS bare, " +
-          "entry_json -> '$.status' AS status_json, entry_json -> '$.statusCode' AS status_code_json " +
-          "FROM run_node_statuses WHERE run_id = ? ORDER BY rowid",
-        [runId],
-      )
-      const statusEntries: Array<[string, string | { status?: string; statusCode?: number }]> = []
-      for (const row of statusRows) {
-        if (row.entry_type === "text") {
-          statusEntries.push([row.node_id, row.bare])
-          continue
-        }
-        if (row.entry_type !== "object") continue
-        const status = parseJsonColumn(row.status_json)
-        const statusCode = parseJsonColumn(row.status_code_json)
-        const entry: { status?: string; statusCode?: number } = {}
-        if (typeof status === "string") entry.status = status
-        if (typeof statusCode === "number") entry.statusCode = statusCode
-        statusEntries.push([row.node_id, entry])
-      }
-      // Object.fromEntries makes a `__proto__` node id an own key, as JSON.parse does.
-      const nodeStatuses = Object.fromEntries(statusEntries)
-
-      const resultRows = tx.query<RunSnapshotResultRowQuery>(
-        "SELECT result_json -> '$.nodeId' AS node_id_json, result_json -> '$.status' AS status_json, " +
-          "result_json -> '$.duration' AS duration_json, result_json -> '$.response.statusCode' AS status_code_json, " +
-          "result_json -> '$.expectedStatus' AS expected_status_json " +
-          "FROM run_node_results WHERE run_id = ? ORDER BY rowid",
-        [runId],
-      )
-      const results: RunSnapshotResultRow[] = []
-      for (const row of resultRows) {
-        // Same leaf schemas as RunResultSchema, checked in TS because SQLite's
-        // `->` maps JSON true to integer 1 in typed accessors. A row invalid only
-        // in fields this read no longer selects (an unknown key under `.strict()`,
-        // bad attempts/scripts/browser/timestamps/assertions) is dropped by
-        // normalizeRunResults but kept here; the runner never writes such rows.
-        const nodeId = RunResultSchema.shape.nodeId.safeParse(parseJsonColumn(row.node_id_json))
-        const status = RunResultSchema.shape.status.safeParse(parseJsonColumn(row.status_json))
-        const duration = RunResultSchema.shape.duration.safeParse(parseJsonColumn(row.duration_json))
-        const expectedValue = row.expected_status_json === null ? undefined : parseJsonColumn(row.expected_status_json)
-        const expectedStatus = RunResultSchema.shape.expectedStatus.safeParse(expectedValue)
-        if (!nodeId.success || !status.success || !duration.success || !expectedStatus.success) continue
-        const statusCode = parseJsonColumn(row.status_code_json)
-        results.push({
-          nodeId: nodeId.data,
-          status: status.data,
-          duration: duration.data,
-          ...(typeof statusCode === "number" ? { statusCode } : {}),
-          ...(expectedStatus.data !== undefined ? { expectedStatus: expectedStatus.data } : {}),
-        })
-      }
-
       return {
         runId: header.id,
         workspaceId: header.workspace_id,
@@ -433,11 +376,9 @@ export class RunRepository {
         duration: typeof duration === "number" ? duration : null,
         // Redaction never turns a non-empty error string into an empty one, so
         // computing presence here is equivalent to computing it after redaction.
-        hasError: Boolean(
-          (typeof error === "string" ? error : null) || (typeof failureMessage === "string" ? failureMessage : null),
-        ),
-        nodeStatuses,
-        results,
+        hasError: hasNonEmptyError(parseJsonColumn(header.error_json), parseJsonColumn(header.failure_message_json)),
+        nodeStatuses: readSnapshotNodeStatuses(tx, runId),
+        results: readSnapshotResults(tx, runId),
       }
     })
   }
@@ -1162,6 +1103,71 @@ function normalizeStartedBy(value: unknown): RunStartedBy | null {
 /** A JSON column read with `->` (JSON text, or NULL when the key is absent), parsed. */
 function parseJsonColumn(text: string | null): unknown {
   return text === null ? null : parseJson<unknown>(text)
+}
+
+function hasNonEmptyError(error: unknown, failureMessage: unknown): boolean {
+  return (typeof error === "string" && error.length > 0) || (typeof failureMessage === "string" && failureMessage.length > 0)
+}
+
+function readSnapshotNodeStatuses(tx: KVStore, runId: string): RunSnapshotSource["nodeStatuses"] {
+  const rows = tx.query<RunSnapshotStatusRow>(
+    "SELECT node_id, json_type(entry_json) AS entry_type, " +
+      "CASE WHEN json_type(entry_json) = 'text' THEN entry_json ->> '$' END AS bare, " +
+      "entry_json -> '$.status' AS status_json, entry_json -> '$.statusCode' AS status_code_json " +
+      "FROM run_node_statuses WHERE run_id = ? ORDER BY rowid",
+    [runId],
+  )
+  const entries: Array<[string, string | { status?: string; statusCode?: number }]> = []
+  for (const row of rows) {
+    const entry = snapshotStatusEntry(row)
+    if (entry !== undefined) entries.push([row.node_id, entry])
+  }
+  // Object.fromEntries makes a `__proto__` node id an own key, as JSON.parse does.
+  return Object.fromEntries(entries)
+}
+
+function snapshotStatusEntry(row: RunSnapshotStatusRow): string | { status?: string; statusCode?: number } | undefined {
+  if (row.entry_type === "text") return row.bare
+  if (row.entry_type !== "object") return undefined
+  const status = parseJsonColumn(row.status_json)
+  const statusCode = parseJsonColumn(row.status_code_json)
+  const entry: { status?: string; statusCode?: number } = {}
+  if (typeof status === "string") entry.status = status
+  if (typeof statusCode === "number") entry.statusCode = statusCode
+  return entry
+}
+
+function readSnapshotResults(tx: KVStore, runId: string): RunSnapshotResultRow[] {
+  const rows = tx.query<RunSnapshotResultRowQuery>(
+    "SELECT result_json -> '$.nodeId' AS node_id_json, result_json -> '$.status' AS status_json, " +
+      "result_json -> '$.duration' AS duration_json, result_json -> '$.response.statusCode' AS status_code_json, " +
+      "result_json -> '$.expectedStatus' AS expected_status_json " +
+      "FROM run_node_results WHERE run_id = ? ORDER BY rowid",
+    [runId],
+  )
+  const results: RunSnapshotResultRow[] = []
+  for (const row of rows) {
+    // Same leaf schemas as RunResultSchema, checked in TS because SQLite's
+    // `->` maps JSON true to integer 1 in typed accessors. A row invalid only
+    // in fields this read no longer selects (an unknown key under `.strict()`,
+    // bad attempts/scripts/browser/timestamps/assertions) is dropped by
+    // normalizeRunResults but kept here; the runner never writes such rows.
+    const nodeId = RunResultSchema.shape.nodeId.safeParse(parseJsonColumn(row.node_id_json))
+    const status = RunResultSchema.shape.status.safeParse(parseJsonColumn(row.status_json))
+    const duration = RunResultSchema.shape.duration.safeParse(parseJsonColumn(row.duration_json))
+    const expectedValue = row.expected_status_json === null ? undefined : parseJsonColumn(row.expected_status_json)
+    const expectedStatus = RunResultSchema.shape.expectedStatus.safeParse(expectedValue)
+    if (!nodeId.success || !status.success || !duration.success || !expectedStatus.success) continue
+    const statusCode = parseJsonColumn(row.status_code_json)
+    results.push({
+      nodeId: nodeId.data,
+      status: status.data,
+      duration: duration.data,
+      ...(typeof statusCode === "number" ? { statusCode } : {}),
+      ...(expectedStatus.data !== undefined ? { expectedStatus: expectedStatus.data } : {}),
+    })
+  }
+  return results
 }
 
 function normalizeRunResults(value: unknown): RunResult[] {
