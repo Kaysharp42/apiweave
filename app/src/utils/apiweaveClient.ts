@@ -1409,8 +1409,8 @@ export const browser = {
   setSettings: (settings: BrowserSettings): Promise<BrowserSettings> =>
     getBrowserBridge()?.setSettings(settings).catch(unwrapRemoteError) ??
     browserDesktopOnly(),
-  listInstalled: (): Promise<readonly BrowserChannel[]> =>
-    getBrowserBridge()?.listInstalled().catch(unwrapRemoteError) ??
+  listInstalled: (force?: boolean): Promise<readonly BrowserChannel[]> =>
+    getBrowserBridge()?.listInstalled(force).catch(unwrapRemoteError) ??
     browserDesktopOnly(),
   startRecording: (request: BrowserRecordingRequest): Promise<BrowserRecordingStatus> =>
     getBrowserBridge()?.startRecording(request).catch(unwrapRemoteError) ??

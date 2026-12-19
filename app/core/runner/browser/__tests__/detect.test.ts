@@ -1,7 +1,7 @@
-import { beforeAll, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
-import { detectInstalledBrowsers } from "../detect"
+import { detectInstalledBrowsers, invalidateInstalledBrowsers } from "../detect"
 
 /** The order detect() tries and reports in. */
 const PREFERENCE: readonly BrowserChannel[] = ["chrome", "msedge", "chromium"]
@@ -11,6 +11,10 @@ let available: BrowserChannel | undefined
 beforeAll(async () => {
   available = await findTestBrowser()
 }, BROWSER_SEARCH_TIMEOUT_MS)
+
+beforeEach(() => {
+  invalidateInstalledBrowsers()
+})
 
 describe("detectInstalledBrowsers", () => {
   it("reports each browser that starts, once, in preference order", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {

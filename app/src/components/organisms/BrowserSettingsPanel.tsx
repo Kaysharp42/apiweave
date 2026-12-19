@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Card } from "../molecules/Card";
+import { Button } from "../atoms/Button";
 import { SettingsLoadingCard } from "./SettingsLoadingCard";
 import { Notice } from "../molecules/Notice";
 import { SettingRow } from "../molecules/SettingRow";
@@ -41,6 +42,13 @@ export function BrowserSettingsPanel() {
     null,
   );
   const [error, setError] = useState<string | null>(null);
+
+  const check = (force: boolean): void => {
+    setInstalled(null);
+    void browser
+      .listInstalled(force)
+      .then(setInstalled, () => setInstalled([]));
+  };
 
   useEffect(() => {
     void browser
@@ -106,7 +114,20 @@ export function BrowserSettingsPanel() {
   ];
 
   return (
-    <Card title="Browser steps" flush>
+    <Card
+      title="Browser steps"
+      flush
+      footer={
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={installed === null}
+          onClick={() => check(true)}
+        >
+          Check again
+        </Button>
+      }
+    >
       <div className="divide-y divide-border">
         <SettingRow
           title="Browser"
