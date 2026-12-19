@@ -2,17 +2,29 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Node } from "@xyflow/react";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
+import type { RunHistoryPage, RunSummary } from "@shared/types";
 import useWorkflowPolling from "./useWorkflowPolling";
 import useRunStatusStore from "../stores/RunStatusStore";
 import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
 import type { RunInputCheck } from "@shared/types/RunInputCheck";
 
+type HistoryRun = Partial<RunSummary>;
+
+type HistoryPage = Pick<RunHistoryPage, "nextCursor"> & {
+  items: HistoryRun[];
+};
+
 const onRunStartedMock = vi.hoisted(() => vi.fn());
 const onRunProgressMock = vi.hoisted(() => vi.fn());
-const getLatestMock = vi.hoisted(() => vi.fn());
+const historyMock = vi.hoisted(() => vi.fn());
 const createIterationsMock = vi.hoisted(() => vi.fn());
 const createMock = vi.hoisted(() => vi.fn());
-const getLatestFailedMock = vi.hoisted(() => vi.fn());
+const latestRun = vi.hoisted(() => ({
+  value: undefined as HistoryRun | undefined,
+}));
+const failedRun = vi.hoisted(() => ({
+  value: undefined as HistoryRun | undefined,
+}));
 // Every value set unless a test says otherwise: the run gate asks before each run.
 const checkInputsMock = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ workspaceId: "ws1", workflowId: "wf1", workflowName: "Login", environment: null, missing: [] }),
@@ -22,8 +34,7 @@ const toastErrorMock = vi.hoisted(() => vi.fn());
 vi.mock("../utils/apiweaveClient", () => ({
   apiweave: {
     runs: {
-      getLatest: getLatestMock,
-      getLatestFailed: getLatestFailedMock,
+      history: historyMock,
       get: vi.fn().mockResolvedValue({ runId: "r", results: [] }),
       checkInputs: checkInputsMock,
       create: createMock,
@@ -97,13 +108,24 @@ function setup(
   return { camera, ...view };
 }
 
+function defaultHistory(): void {
+  historyMock.mockReset();
+  latestRun.value = undefined;
+  failedRun.value = undefined;
+  historyMock.mockImplementation(
+    async (input: { status?: string }): Promise<HistoryPage> => {
+      const run = input.status === "failed" ? failedRun.value : latestRun.value;
+      return { items: run ? [run] : [], nextCursor: null };
+    },
+  );
+}
+
 describe("useWorkflowPolling — adopting a run it did not start", () => {
   beforeEach(() => {
     onRunStartedMock.mockReset();
     onRunProgressMock.mockReset();
     onRunProgressMock.mockReturnValue(() => undefined);
-    getLatestMock.mockReset();
-    getLatestMock.mockResolvedValue(undefined);
+    defaultHistory();
     useRunStatusStore.setState({ byWorkflow: {} });
   });
 
@@ -185,7 +207,7 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
 
   it("picks up a run already in flight when the canvas mounts", async () => {
     captureRunStarted();
-    getLatestMock.mockResolvedValue({ runId: "run-inflight", status: "running" });
+    latestRun.value = { runId: "run-inflight", status: "running" };
     const { camera, result } = setup();
 
     await waitFor(() => expect(result.current.currentRunId).toBe("run-inflight"));
@@ -198,19 +220,21 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
 
   it("reports when the mount-time in-progress check has settled", async () => {
     captureRunStarted();
-    let settle: (run: undefined) => void = () => {};
-    getLatestMock.mockImplementationOnce(
-      () =>
-        new Promise<undefined>((resolve) => {
-          settle = resolve;
-        }),
+    let settle: () => void = () => {};
+    const pending = new Promise<HistoryPage>((resolve) => {
+      settle = () => resolve({ items: [], nextCursor: null });
+    });
+    historyMock.mockImplementation((input: { status?: string }) =>
+      input.status === "failed"
+        ? Promise.resolve({ items: [], nextCursor: null })
+        : pending,
     );
     const { result } = setup();
 
     expect(result.current.hasCheckedInProgressRun).toBe(false);
 
     await act(async () => {
-      settle(undefined);
+      settle();
     });
     await waitFor(() =>
       expect(result.current.hasCheckedInProgressRun).toBe(true),
@@ -247,12 +271,94 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
 
   it("leaves the canvas alone when the latest run has already finished", async () => {
     captureRunStarted();
-    getLatestMock.mockResolvedValue({ runId: "run-done", status: "completed" });
+    latestRun.value = { runId: "run-done", status: "completed" };
     const { result } = setup();
 
-    await waitFor(() => expect(getLatestMock).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(historyMock).toHaveBeenCalledWith({
+        workspaceId: "ws1",
+        workflowId: "wf1",
+        limit: 1,
+      }),
+    );
     expect(result.current.currentRunId).toBeNull();
     expect(onRunProgressMock).not.toHaveBeenCalled();
+  });
+
+  it("asks history for one summary row for the latest and latest failed lookups", async () => {
+    captureRunStarted();
+    const { result } = setup();
+
+    await waitFor(() =>
+      expect(historyMock).toHaveBeenCalledWith({
+        workspaceId: "ws1",
+        workflowId: "wf1",
+        limit: 1,
+      }),
+    );
+    await waitFor(() =>
+      expect(historyMock).toHaveBeenCalledWith({
+        workspaceId: "ws1",
+        workflowId: "wf1",
+        status: "failed",
+        limit: 1,
+      }),
+    );
+    await waitFor(() =>
+      expect(result.current.hasCheckedInProgressRun).toBe(true),
+    );
+  });
+
+  it("adopts a running latest summary with its iteration", async () => {
+    captureRunStarted();
+    latestRun.value = {
+      runId: "run-iter",
+      status: "running",
+      iteration: { groupId: "grp", index: 2, count: 3 },
+    };
+    const { result } = setup();
+
+    await waitFor(() => expect(result.current.currentRunId).toBe("run-iter"));
+    expect(result.current.currentIteration).toEqual({
+      groupId: "grp",
+      index: 2,
+      count: 3,
+    });
+  });
+
+  it("adopts the latest run even when the failed-run lookup never settles", async () => {
+    captureRunStarted();
+    historyMock.mockImplementation((input: { status?: string }) => {
+      if (input.status === "failed") return new Promise<HistoryPage>(() => {});
+      return Promise.resolve({
+        items: [{ runId: "run-independent", status: "running" }],
+        nextCursor: null,
+      });
+    });
+    const { result } = setup();
+
+    await waitFor(() =>
+      expect(result.current.currentRunId).toBe("run-independent"),
+    );
+    await waitFor(() =>
+      expect(result.current.hasCheckedInProgressRun).toBe(true),
+    );
+  });
+
+  it("still marks the in-progress check settled when history rejects", async () => {
+    captureRunStarted();
+    historyMock.mockImplementation((input: { status?: string }) => {
+      if (input.status === "failed") {
+        return Promise.resolve({ items: [], nextCursor: null });
+      }
+      return Promise.reject(new Error("history unavailable"));
+    });
+    const { result } = setup();
+
+    await waitFor(() =>
+      expect(result.current.hasCheckedInProgressRun).toBe(true),
+    );
+    expect(result.current.currentRunId).toBeNull();
   });
 });
 
@@ -266,8 +372,7 @@ describe("useWorkflowPolling — running with data", () => {
     onRunStartedMock.mockReset();
     onRunProgressMock.mockReset();
     onRunProgressMock.mockReturnValue(() => undefined);
-    getLatestMock.mockReset();
-    getLatestMock.mockResolvedValue(undefined);
+    defaultHistory();
     createIterationsMock.mockReset();
     toastErrorMock.mockReset();
   });
@@ -326,8 +431,7 @@ describe("useWorkflowPolling — the run gate refuses a run that reads unset val
 
   beforeEach(() => {
     captureRunStarted();
-    getLatestMock.mockReset();
-    getLatestMock.mockResolvedValue(undefined);
+    defaultHistory();
     createMock.mockReset();
     createMock.mockResolvedValue({ runId: "run-1", iteration: null });
     toastErrorMock.mockReset();
@@ -378,8 +482,7 @@ describe("useWorkflowPolling — the run gate refuses a branch that could never 
     captureRunStarted();
     onRunProgressMock.mockReset();
     onRunProgressMock.mockReturnValue(() => undefined);
-    getLatestMock.mockReset();
-    getLatestMock.mockResolvedValue(undefined);
+    defaultHistory();
     createMock.mockReset();
     createMock.mockResolvedValue({ runId: "run-1", iteration: null });
     toastErrorMock.mockReset();
@@ -527,12 +630,14 @@ describe("useWorkflowPolling — rerunning part of a workflow", () => {
     captureRunStarted();
     onRunProgressMock.mockReset();
     onRunProgressMock.mockReturnValue(() => undefined);
-    getLatestMock.mockReset();
-    getLatestMock.mockResolvedValue(undefined);
+    defaultHistory();
     createMock.mockReset();
     createMock.mockResolvedValue({ runId: "rerun-1", iteration: null });
-    getLatestFailedMock.mockReset();
-    getLatestFailedMock.mockResolvedValue({ runId: "failed-1", failedNodes: ["http-1"] });
+    failedRun.value = {
+      runId: "failed-1",
+      status: "failed",
+      failedNodes: ["http-1"],
+    };
   });
 
   it("runs from a node, reusing the latest run unless told which", async () => {
@@ -559,5 +664,26 @@ describe("useWorkflowPolling — rerunning part of a workflow", () => {
     await waitFor(() =>
       expect(createMock).toHaveBeenCalledWith({ workspaceId: "ws1", workflowId: "wf1", resume: { fromRunId: "failed-1" } }),
     );
+  });
+
+  it("offers no failed-step menu when there is no failed run", async () => {
+    let settleFailed: () => void = () => {};
+    historyMock.mockImplementation((input: { status?: string }) => {
+      if (input.status !== "failed") {
+        return Promise.resolve({ items: [], nextCursor: null });
+      }
+      return new Promise<HistoryPage>((resolve) => {
+        settleFailed = () => resolve({ items: [], nextCursor: null });
+      });
+    });
+    const { result } = setup();
+
+    await waitFor(() => expect(result.current.isResumeLoading).toBe(true));
+    await act(async () => {
+      settleFailed();
+    });
+    await waitFor(() => expect(result.current.isResumeLoading).toBe(false));
+    expect(result.current.resumeOptions).toEqual([]);
+    expect(result.current.resumeSourceRunId).toBeNull();
   });
 });

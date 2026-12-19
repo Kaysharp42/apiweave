@@ -115,8 +115,7 @@ async function installBridge(
           items: [seed.projectA, seed.projectB],
           total: 2,
         }),
-        "runs.getLatest": () => null,
-        "runs.getLatestFailed": () => null,
+        "runs.history": () => ({ items: [], nextCursor: null }),
       };
       const answerFor = (
         domain: string,

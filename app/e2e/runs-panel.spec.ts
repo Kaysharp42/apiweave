@@ -137,10 +137,10 @@ declare global {
 /** The desktop IPC mock, plus a run stream and a mutable live run. */
 async function installRunsIpc(
   page: Page,
-  options: { getLatestDelayMs?: number; alreadyRunning?: boolean } = {},
+  options: { adoptionLookupDelayMs?: number; alreadyRunning?: boolean } = {},
 ): Promise<void> {
   await page.addInitScript(
-    ({ workflow, workspace, finishedResults, getLatestDelayMs, alreadyRunning }) => {
+    ({ workflow, workspace, finishedResults, adoptionLookupDelayMs, alreadyRunning }) => {
       const listeners: { runId: string; callback: (event: unknown) => void }[] =
         [];
       const startedListeners: ((event: unknown) => void)[] = [];
@@ -213,6 +213,20 @@ async function installRunsIpc(
       });
 
       type Route = (input?: unknown) => { ok: true; data: unknown };
+      type HistoryQuery = { readonly limit?: number; readonly status?: string };
+      const asQuery = (input: unknown): HistoryQuery =>
+        (input ?? {}) as HistoryQuery;
+      const historyPage = (
+        items: ReturnType<typeof makeSummary>[],
+        query: HistoryQuery,
+      ) => ({
+        items: items
+          .filter(
+            (item) => query.status === undefined || item.status === query.status,
+          )
+          .slice(0, query.limit),
+        nextCursor: null,
+      });
       const routes: Record<string, Route> = {
         "workspaces.list": () => ok([workspace]),
         "workflows.list": () => ok({ items: [workflow], total: 1 }),
@@ -233,36 +247,34 @@ async function installRunsIpc(
               ? liveRun()
               : finishedRun(),
           ),
-        "runs.history": () =>
-          ok({
-            items: [
-              makeSummary("run-panel-live", liveStatus, "2026-07-20T00:01:00.000Z"),
-              makeSummary("run-panel-finished", "failed", "2026-07-20T00:00:00.000Z"),
-            ],
-            nextCursor: null,
-          }),
-        "runs.getLatest": () =>
+        "runs.history": (input) =>
           ok(
-            alreadyRunning
-              ? makeSummary("run-panel-live", liveStatus, "2026-07-20T00:01:00.000Z")
-              : null,
+            historyPage(
+              [
+                makeSummary("run-panel-live", liveStatus, "2026-07-20T00:01:00.000Z"),
+                makeSummary("run-panel-finished", "failed", "2026-07-20T00:00:00.000Z"),
+              ],
+              asQuery(input),
+            ),
           ),
-        "runs.getLatestFailed": () => ok(null),
         "secrets.list": () => ok([]),
         "environments.list": () => ok({ items: [], total: 0 }),
       };
 
       window.__APIWEAVE_IPC__ = {
         invoke: async (domain: string, action: string, input?: unknown) => {
+          const query = asQuery(input);
           // The history shows only the finished run until a run starts; after
           // that the live run's row leads the list.
           if (`${domain}.${action}` === "runs.history" && !startedRun) {
-            return ok({
-              items: [
-                makeSummary("run-panel-finished", "failed", "2026-07-20T00:00:00.000Z"),
-              ],
-              nextCursor: null,
-            });
+            return ok(
+              historyPage(
+                [
+                  makeSummary("run-panel-finished", "failed", "2026-07-20T00:00:00.000Z"),
+                ],
+                query,
+              ),
+            );
           }
           if (`${domain}.${action}` === "runs.create") {
             startedRun = true;
@@ -276,11 +288,13 @@ async function installRunsIpc(
             }
           }
           if (
-            `${domain}.${action}` === "runs.getLatest" &&
-            getLatestDelayMs !== undefined
+            `${domain}.${action}` === "runs.history" &&
+            adoptionLookupDelayMs !== undefined &&
+            query.limit === 1 &&
+            query.status === undefined
           ) {
             await new Promise((resolve) =>
-              setTimeout(resolve, getLatestDelayMs),
+              setTimeout(resolve, adoptionLookupDelayMs),
             );
           }
           const route = routes[`${domain}.${action}`];
@@ -336,7 +350,7 @@ async function installRunsIpc(
       workflow: WORKFLOW,
       workspace: DESKTOP_WORKSPACE,
       finishedResults: FINISHED_RESULTS,
-      getLatestDelayMs: options.getLatestDelayMs,
+      adoptionLookupDelayMs: options.adoptionLookupDelayMs,
       alreadyRunning: options.alreadyRunning ?? false,
     },
   );
@@ -527,10 +541,10 @@ test.describe("Runs tab", () => {
     page,
   }) => {
     // An agent's run is in flight when the canvas mounts, and the canvas's
-    // mount-time `runs.getLatest` is slow, as it is on a cold store. Loading
+    // mount-time `runs.history` is slow, as it is on a cold store. Loading
     // the selected run before that check settles would paint the record and
     // then have the adopted live run overwrite it.
-    await installRunsIpc(page, { getLatestDelayMs: 4000, alreadyRunning: true });
+    await installRunsIpc(page, { adoptionLookupDelayMs: 4000, alreadyRunning: true });
     // The paint is overwritten within seconds, so a retrying assertion would
     // wait it out; latch the first sight of the record's failure chip instead.
     await page.addInitScript(() => {
