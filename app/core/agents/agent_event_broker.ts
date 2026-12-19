@@ -23,9 +23,9 @@ type SessionState = TrackedState
  * mode of that one. Two reasons, and the first is the one that matters: the run
  * broker is also consumed by the MCP bridge's resource subscriptions, so a local
  * agent watching run progress would start receiving notifications about agent
- * processes, including its own. The second is that its state is per *run* and
- * carries a replay buffer these events do not need — an agent's replay is its
- * terminal scrollback, which lives in the PTY host.
+ * processes, including its own. The second is that its state is per *session*
+ * and its lifecycle differs: a resumed session reuses its id, so the terminal
+ * flag is reset on agent.started.
  *
  * Exactly-once terminal matters here for a concrete race: killing a session
  * makes the host report an exit, and a host that dies while doing it reports a
