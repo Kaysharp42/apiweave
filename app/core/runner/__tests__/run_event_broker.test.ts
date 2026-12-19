@@ -45,13 +45,35 @@ describe("RunEventBroker", () => {
     expect(broker.isTerminal("r1")).toBe(true)
   })
 
-  it("bounds the per-run replay buffer", () => {
-    const broker = new RunEventBroker({ now: () => "t", maxReplayEventsPerRun: 3 })
-    for (let i = 0; i < 10; i++) broker.publish("r1", node("r1", `n${i}`))
-    const replay = broker.getReplay("r1")
-    expect(replay).toHaveLength(3)
-    // Keeps the most recent events; sequence keeps climbing regardless of trim.
-    expect(replay.map((e) => e.seq)).toEqual([8, 9, 10])
+  it("keeps sequencing monotonic across many events without retaining them", () => {
+    const broker = new RunEventBroker({ now: () => "t" })
+    const seen: RunProgressEvent[] = []
+    broker.subscribe((e) => seen.push(e))
+    for (let i = 0; i < 1000; i++) broker.publish("r1", node("r1", `n${i}`))
+    expect(seen.map((e) => e.seq)).toEqual(Array.from({ length: 1000 }, (_, i) => i + 1))
+    expect(broker.getLatestSequence("r1")).toBe(1000)
+  })
+
+  it("forgets the oldest run past the tracked-runs bound but keeps newer runs' state", () => {
+    const broker = new RunEventBroker({ now: () => "t", maxTrackedRuns: 2 })
+    broker.publish("r1", { kind: "run.finished", runId: "r1", status: "completed" })
+    broker.publish("r2", node("r2", "a"))
+    broker.publish("r3", node("r3", "a")) // evicts r1
+    expect(broker.getLatestSequence("r1")).toBe(0)
+    expect(broker.isTerminal("r1")).toBe(false)
+    expect(broker.getLatestSequence("r2")).toBe(1)
+    expect(broker.getLatestSequence("r3")).toBe(1)
+    broker.publish("r1", node("r1", "x"))
+    expect(broker.getLatestSequence("r1")).toBe(1) // sequence restarts after eviction
+  })
+
+  it("delivers the event to a subscriber after seq is advanced (ordering)", () => {
+    const broker = new RunEventBroker({ now: () => "t" })
+    const during: number[] = []
+    broker.subscribe((e) => during.push(broker.getLatestSequence(e.runId) - e.seq))
+    broker.publish("r1", node("r1", "a"))
+    broker.publish("r1", node("r1", "b"))
+    expect(during).toEqual([0, 0]) // a listener sees latestSequence already equal to its own event's seq
   })
 
   it("stops delivering after unsubscribe", () => {
