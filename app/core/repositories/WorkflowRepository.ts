@@ -1,5 +1,6 @@
 import type { KVStore, SqliteRow } from "../db"
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowListItem } from "@shared/types/WorkflowListItem"
 import type { WorkflowChangedEvent } from "@shared/types/WorkflowChangedEvent"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
@@ -90,6 +91,25 @@ const GET_BY_ID_SQL = `SELECT ${COLUMNS} FROM workflows WHERE id = ?`
 /** `update`'s no-op guard compares every column it writes, so its read adds `slug` to {@link COLUMNS}. */
 const GET_BY_ID_FOR_UPDATE_SQL = `SELECT ${COLUMNS}, slug FROM workflows WHERE id = ?`
 
+/** Where the one project-attachment test lives: `collectionId` is a settings_json key, null or absent when unattached. */
+const COLLECTION_ID = "json_extract(settings_json, '$.collectionId')"
+
+/**
+ * `listItems`: the sidebar's rows, projected inside SQLite so no graph crosses
+ * into JS. `json_array_length` counts nodes; the subquery gathers each Call
+ * Workflow node's string target (mirrors the renderer's `departingCallTargets`).
+ */
+const LIST_ITEMS_SQL = `SELECT id, workspace_id, name, rev,
+  json_extract(settings_json, '$.description') AS description,
+  ${COLLECTION_ID} AS collection_id,
+  json_extract(settings_json, '$.selectedEnvironmentId') AS selected_environment_id,
+  COALESCE(json_array_length(graph_json, '$.nodes'), 0) AS node_count,
+  (SELECT json_group_array(json_extract(node.value, '$.config.targetWorkflowId'))
+     FROM json_each(graph_json, '$.nodes') AS node
+     WHERE json_extract(node.value, '$.type') = 'workflow'
+       AND json_type(node.value, '$.config.targetWorkflowId') = 'text') AS call_target_ids
+FROM workflows WHERE workspace_id = ?`
+
 /** `listCallers`: workflows holding a Call Workflow node whose `targetWorkflowId` is the second parameter. */
 const LIST_CALLERS_SQL = `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? AND EXISTS (
   SELECT 1 FROM json_each(graph_json, '$.nodes')
@@ -106,6 +126,18 @@ interface WorkflowRow extends SqliteRow {
   readonly rev: number
   readonly createdAt: string
   readonly updatedAt: string
+}
+
+interface WorkflowListItemRow extends SqliteRow {
+  readonly id: string
+  readonly workspace_id: string
+  readonly name: string
+  readonly rev: number
+  readonly description: string | null
+  readonly collection_id: string | null
+  readonly selected_environment_id: string | null
+  readonly node_count: number
+  readonly call_target_ids: string
 }
 
 /** The stored form of every column an `update` writes; its no-op guard compares against this row. */
@@ -191,30 +223,35 @@ export class WorkflowRepository {
    * List a workspace's workflows, newest first. `includeAttached=false` (the
    * default "Workflows" tab) hides workflows already grouped under a project;
    * `true` (the "Projects" view) returns every one.
-   *
-   * ponytail: collectionId lives in settings_json, so the attachment filter
-   * runs in JS after an indexed workspace_id fetch — fine at desktop scale
-   * (a workspace holds tens–hundreds of workflows). Promote collectionId to a
-   * real column if a workspace ever holds enough to matter.
    */
   public listByWorkspace(workspaceId: string, includeAttached = false): { items: readonly Workflow[]; total: number } {
-    const all = queryMapped(
+    const items = queryMapped(
       this.store,
-      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? ORDER BY createdAt DESC, id DESC`,
+      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ?${includeAttached ? "" : ` AND ${COLLECTION_ID} IS NULL`} ORDER BY createdAt DESC, id DESC`,
       [workspaceId],
       rowToWorkflow,
     )
-    const items = includeAttached ? all : all.filter((workflow) => workflow.collectionId == null)
     return { items, total: items.length }
   }
 
   public listByCollection(workspaceId: string, collectionId: string): { items: readonly Workflow[]; total: number } {
     const items = queryMapped(
       this.store,
-      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? ORDER BY createdAt DESC, id DESC`,
-      [workspaceId],
+      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? AND ${COLLECTION_ID} = ? ORDER BY createdAt DESC, id DESC`,
+      [workspaceId, collectionId],
       rowToWorkflow,
-    ).filter((workflow) => workflow.collectionId === collectionId)
+    )
+    return { items, total: items.length }
+  }
+
+  /** The sidebar's rows, newest first; `includeAttached=false` hides workflows already in a project. */
+  public listItems(workspaceId: string, includeAttached = false): { items: readonly WorkflowListItem[]; total: number } {
+    const items = queryMapped(
+      this.store,
+      `${LIST_ITEMS_SQL}${includeAttached ? "" : ` AND ${COLLECTION_ID} IS NULL`} ORDER BY createdAt DESC, id DESC`,
+      [workspaceId],
+      rowToListItem,
+    )
     return { items, total: items.length }
   }
 
@@ -298,7 +335,10 @@ export class WorkflowRepository {
   }
 
   public countByCollection(workspaceId: string, collectionId: string): number {
-    return this.listByCollection(workspaceId, collectionId).total
+    return this.store.get<{ count: number } & SqliteRow>(
+      `SELECT COUNT(*) AS count FROM workflows WHERE workspace_id = ? AND ${COLLECTION_ID} = ?`,
+      [workspaceId, collectionId],
+    )?.count ?? 0
   }
 
   /**
@@ -551,6 +591,20 @@ function canonicalWorkflow(graph: WorkflowGraph): WorkflowGraph {
  */
 function requestTemplates(templates: readonly JsonValue[] | undefined): readonly JsonValue[] {
   return (templates ?? []).filter((template) => !isWorkflowBoundaryNode(template))
+}
+
+function rowToListItem(row: WorkflowListItemRow): WorkflowListItem {
+  return {
+    workflowId: row.id,
+    workspaceId: row.workspace_id,
+    name: row.name,
+    description: row.description,
+    collectionId: row.collection_id,
+    selectedEnvironmentId: row.selected_environment_id,
+    rev: row.rev,
+    nodeCount: row.node_count,
+    callTargetIds: parseJson<string[]>(row.call_target_ids),
+  }
 }
 
 function rowToWorkflow(row: WorkflowRow): Workflow {

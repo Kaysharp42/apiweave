@@ -126,6 +126,29 @@ export async function installDesktopIpc(
         // The pre-namespace key, still read as a fallback.
         localStorage.setItem(key.replace(/^apiweave:v1:/, ""), value);
       }
+      const toItem = (w: { readonly [key: string]: unknown }) => ({
+        workflowId: w.workflowId,
+        workspaceId: w.workspaceId,
+        name: w.name,
+        description: w.description ?? null,
+        collectionId: w.collectionId ?? null,
+        selectedEnvironmentId: w.selectedEnvironmentId ?? null,
+        rev: w.rev ?? 0,
+        nodeCount: Array.isArray(w.nodes) ? w.nodes.length : 0,
+        callTargetIds: Array.isArray(w.nodes)
+          ? w.nodes.flatMap((node) => {
+              if (typeof node !== "object" || node === null) return [];
+              const n = node as {
+                type?: unknown;
+                config?: { targetWorkflowId?: unknown };
+              };
+              return n.type === "workflow" &&
+                typeof n.config?.targetWorkflowId === "string"
+                ? [n.config.targetWorkflowId]
+                : [];
+            })
+        : [],
+      });
       window.__APIWEAVE_IPC__ = {
         invoke: async (domain, action, payload) => {
           let data: unknown = null;
@@ -141,6 +164,10 @@ export async function installDesktopIpc(
           }
           if (domain === "workflows" && action === "list") {
             data = { items: [workflow], total: 1 };
+            handled = true;
+          }
+          if (domain === "workflows" && action === "listItems") {
+            data = { items: [toItem({ ...workflow })], total: 1 };
             handled = true;
           }
           if (

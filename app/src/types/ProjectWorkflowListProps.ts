@@ -1,5 +1,5 @@
 import type { ProjectItemProps } from "./ProjectItemProps";
-import type { Workflow } from "./Workflow";
+import type { WorkflowListItem } from "./WorkflowListItem";
 
 /** The workflows under an expanded project row, and the ways to add one. */
 export interface ProjectWorkflowListProps
@@ -19,7 +19,7 @@ export interface ProjectWorkflowListProps
   > {
   projectId: string;
   /** The project's own workflows. */
-  workflows: Workflow[];
+  workflows: WorkflowListItem[];
   /** Workflows the Assign menu can move into the project. */
-  unassignedWorkflows: Workflow[];
+  unassignedWorkflows: WorkflowListItem[];
 }

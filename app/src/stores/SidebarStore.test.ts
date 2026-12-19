@@ -1,16 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Workflow } from "../types/Workflow";
+import type { WorkflowListItem } from "../types/WorkflowListItem";
+import type { Project } from "../types/Project";
 
 vi.mock("../utils/apiweaveClient", () => ({
   apiweave: {
-    workflows: { list: vi.fn().mockResolvedValue({ items: [], total: 0 }) },
+    workflows: {
+      list: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+      listItems: vi.fn().mockResolvedValue({ items: [], total: 0 }),
+    },
     projects: { list: vi.fn().mockResolvedValue({ items: [], total: 0 }) },
   },
 }));
 
 import useSidebarStore from "./SidebarStore";
 import { apiweave } from "../utils/apiweaveClient";
-import type { Project } from "../types/Project";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -39,6 +43,21 @@ function makeWorkflow(overrides: Partial<Workflow> = {}): Workflow {
   } as Workflow;
 }
 
+function makeItem(overrides: Partial<WorkflowListItem> = {}): WorkflowListItem {
+  return {
+    workflowId: "wf1",
+    workspaceId: "ws1",
+    name: "Workflow",
+    description: null,
+    collectionId: null,
+    selectedEnvironmentId: null,
+    rev: 1,
+    nodeCount: 0,
+    callTargetIds: [],
+    ...overrides,
+  };
+}
+
 describe("SidebarStore.applyWorkflowChange", () => {
   beforeEach(() => {
     useSidebarStore.setState({
@@ -50,9 +69,9 @@ describe("SidebarStore.applyWorkflowChange", () => {
   });
 
   it("patches a cached row in place without a refetch", () => {
-    const cached = makeWorkflow();
+    const cached = makeItem();
     useSidebarStore.setState({
-      workflows: [cached, makeWorkflow({ workflowId: "wf2" })],
+      workflows: [cached, makeItem({ workflowId: "wf2" })],
       allWorkflows: [cached],
     });
 
@@ -66,8 +85,40 @@ describe("SidebarStore.applyWorkflowChange", () => {
     expect(state.workflowVersion).toBe(0);
   });
 
+  it("stores the projected list row for a change with call nodes", () => {
+    useSidebarStore.setState({
+      workflows: [makeItem()],
+      allWorkflows: [makeItem()],
+    });
+
+    useSidebarStore.getState().applyWorkflowChange(
+      makeWorkflow({
+        nodes: [
+          {
+            nodeId: "n1",
+            type: "http-request",
+            position: { x: 0, y: 0 },
+          },
+          { nodeId: "n2", type: "start", position: { x: 0, y: 0 } },
+          { nodeId: "n3", type: "end", position: { x: 0, y: 0 } },
+          {
+            nodeId: "n4",
+            type: "workflow",
+            position: { x: 0, y: 0 },
+            config: { targetWorkflowId: "wf-target" },
+          },
+        ] as Workflow["nodes"],
+      }),
+    );
+
+    const state = useSidebarStore.getState();
+    expect(state.workflows[0]?.nodeCount).toBe(4);
+    expect(state.workflows[0]?.callTargetIds).toEqual(["wf-target"]);
+    expect("nodes" in state.workflows[0]!).toBe(false);
+  });
+
   it("drops a row that became attached to a project from the flat list", () => {
-    const cached = makeWorkflow();
+    const cached = makeItem();
     useSidebarStore.setState({ workflows: [cached], allWorkflows: [cached] });
 
     useSidebarStore
@@ -85,7 +136,7 @@ describe("SidebarStore.applyWorkflowChange", () => {
   });
 
   it("drops a row that moved to another workspace from both lists", () => {
-    const cached = makeWorkflow();
+    const cached = makeItem();
     useSidebarStore.setState({ workflows: [cached], allWorkflows: [cached] });
 
     useSidebarStore
@@ -102,7 +153,7 @@ describe("SidebarStore.applyWorkflowChange", () => {
     // under the flat section, at a position only the server can decide.
     useSidebarStore.setState({
       workflows: [],
-      allWorkflows: [makeWorkflow({ collectionId: "project-1" })],
+      allWorkflows: [makeItem({ collectionId: "project-1" })],
     });
 
     useSidebarStore
@@ -114,7 +165,7 @@ describe("SidebarStore.applyWorkflowChange", () => {
 
   it("ignores a row cached in neither list", () => {
     useSidebarStore.setState({
-      workflows: [makeWorkflow({ workflowId: "wf-other" })],
+      workflows: [makeItem({ workflowId: "wf-other" })],
       allWorkflows: [],
     });
 
@@ -127,10 +178,14 @@ describe("SidebarStore.applyWorkflowChange", () => {
   });
 });
 
-describe("SidebarStore late responses", () => {
+describe("SidebarStore fetches", () => {
   beforeEach(() => {
-    vi.mocked(apiweave.workflows.list).mockReset().mockResolvedValue({ items: [], total: 0 });
-    vi.mocked(apiweave.projects.list).mockReset().mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(apiweave.workflows.listItems)
+      .mockReset()
+      .mockResolvedValue({ items: [], total: 0 });
+    vi.mocked(apiweave.projects.list)
+      .mockReset()
+      .mockResolvedValue({ items: [], total: 0 });
     useSidebarStore.setState({
       workflows: [],
       allWorkflows: [],
@@ -140,25 +195,43 @@ describe("SidebarStore late responses", () => {
     });
   });
 
+  it("fetches the unattached and full lists through listItems", async () => {
+    await useSidebarStore.getState().fetchWorkflows();
+    await useSidebarStore.getState().fetchAllWorkflows();
+    expect(apiweave.workflows.listItems).toHaveBeenCalledWith("ws1", false);
+    expect(apiweave.workflows.listItems).toHaveBeenCalledWith("ws1", true);
+    expect(apiweave.workflows.list).not.toHaveBeenCalled();
+  });
+
   it("ignores workflows that arrive after a workspace switch", async () => {
-    const pending = deferred<{ items: Workflow[]; total: number }>();
-    vi.mocked(apiweave.workflows.list).mockImplementationOnce(() => pending.promise);
+    const pending = deferred<{ items: WorkflowListItem[]; total: number }>();
+    vi.mocked(apiweave.workflows.listItems).mockImplementationOnce(
+      () => pending.promise,
+    );
 
     const fetchPromise = useSidebarStore.getState().fetchWorkflows();
     useSidebarStore.getState().setActiveWorkspaceId("ws2");
-    pending.resolve({ items: [makeWorkflow({ workspaceId: "ws1" })], total: 1 });
+    pending.resolve({
+      items: [makeItem({ workspaceId: "ws1" })],
+      total: 1,
+    });
     await fetchPromise;
 
     expect(useSidebarStore.getState().workflows).toEqual([]);
   });
 
   it("ignores all workflows that arrive after a workspace switch", async () => {
-    const pending = deferred<{ items: Workflow[]; total: number }>();
-    vi.mocked(apiweave.workflows.list).mockImplementationOnce(() => pending.promise);
+    const pending = deferred<{ items: WorkflowListItem[]; total: number }>();
+    vi.mocked(apiweave.workflows.listItems).mockImplementationOnce(
+      () => pending.promise,
+    );
 
     const fetchPromise = useSidebarStore.getState().fetchAllWorkflows();
     useSidebarStore.getState().setActiveWorkspaceId("ws2");
-    pending.resolve({ items: [makeWorkflow({ workspaceId: "ws1" })], total: 1 });
+    pending.resolve({
+      items: [makeItem({ workspaceId: "ws1" })],
+      total: 1,
+    });
     await fetchPromise;
 
     expect(useSidebarStore.getState().allWorkflows).toEqual([]);
@@ -166,7 +239,9 @@ describe("SidebarStore late responses", () => {
 
   it("ignores projects that arrive after a workspace switch", async () => {
     const pending = deferred<{ items: Project[]; total: number }>();
-    vi.mocked(apiweave.projects.list).mockImplementationOnce(() => pending.promise);
+    vi.mocked(apiweave.projects.list).mockImplementationOnce(
+      () => pending.promise,
+    );
 
     const fetchPromise = useSidebarStore.getState().fetchProjects();
     useSidebarStore.getState().setActiveWorkspaceId("ws2");

@@ -498,6 +498,8 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       // A whole project written in one transaction from untyped collection JSON.
       "projects.previewPostman",
       "projects.importPostman",
+      // The renderer sidebar's graph-free rows; agents use workflows_search.
+      "workflows.listItems",
     ]) {
       expect(published.has(excluded), excluded).toBe(false)
       expect(router.getRegistration(...(excluded.split(".") as [string, string])), excluded).toBeDefined()

@@ -62,6 +62,7 @@ export type { BeautifyButtonProps } from "./BeautifyButtonProps";
 export type { ExtractorFormProps } from "./ExtractorFormProps";
 export type { SecretsPanelProps } from "./SecretsPanelProps";
 export type { Workflow } from "./Workflow";
+export type { WorkflowListItem } from "./WorkflowListItem";
 export type { CanvasNode } from "./CanvasNode";
 export type { CanvasEdge } from "./CanvasEdge";
 export type { NodeType } from "./NodeType";

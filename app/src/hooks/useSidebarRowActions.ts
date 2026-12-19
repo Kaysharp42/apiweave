@@ -10,6 +10,7 @@ import type { Project } from "../types/Project";
 import type { SidebarRowActions } from "../types/SidebarRowActions";
 import type { SidebarRowActionsParams } from "../types/SidebarRowActionsParams";
 import type { Workflow } from "../types/Workflow";
+import type { WorkflowListItem } from "../types/WorkflowListItem";
 
 /**
  * Follow a moved workflow's open tab into its new workspace.
@@ -56,11 +57,12 @@ export function useSidebarRowActions(
   } = params;
   const showWorkflow = useShowWorkflow();
   const [renameProject, setRenameProject] = useState<Project | null>(null);
-  const [renameWorkflow, setRenameWorkflow] = useState<Workflow | null>(null);
+  const [renameWorkflow, setRenameWorkflow] =
+    useState<WorkflowListItem | null>(null);
   const [moveWorkflowToProject, setMoveWorkflowToProject] =
-    useState<Workflow | null>(null);
+    useState<WorkflowListItem | null>(null);
   const [moveWorkflowToWorkspace, setMoveWorkflowToWorkspace] =
-    useState<Workflow | null>(null);
+    useState<WorkflowListItem | null>(null);
   const [moveProjectToWorkspace, setMoveProjectToWorkspace] =
     useState<Project | null>(null);
 
@@ -108,7 +110,7 @@ export function useSidebarRowActions(
     }
   };
 
-  const duplicateWorkflow = async (workflow: Workflow): Promise<void> => {
+  const duplicateWorkflow = async (workflow: WorkflowListItem): Promise<void> => {
     const scope = scoped("Select a workspace before duplicating workflows.");
     if (!scope) return;
     try {
@@ -211,8 +213,27 @@ export function useSidebarRowActions(
         projectId,
         targetWorkspaceId,
       );
-      for (const member of members) {
-        relocateOpenTab(member, targetWorkspaceId);
+      // A list row carries no graph and `openTab` replaces the tab's workflow with
+      // what it is given, so an open tab is re-read from where it now lives.
+      const openIds = new Set(
+        useTabStore.getState().tabs.map((tab) => tab.workflowId),
+      );
+      const moved = await Promise.allSettled(
+        members
+          .filter((member) => openIds.has(member.workflowId))
+          .map((member) =>
+            apiweave.workflows.get(targetWorkspaceId, member.workflowId),
+          ),
+      );
+      for (const result of moved) {
+        if (result.status === "fulfilled") {
+          relocateOpenTab(result.value, targetWorkspaceId);
+        } else {
+          getLogger("SidebarRowActions").error(
+            "Error re-reading moved workflow:",
+            result.reason,
+          );
+        }
       }
       onProjectLeft(projectId);
       toast.success(`"${name}" moved to the selected workspace`);

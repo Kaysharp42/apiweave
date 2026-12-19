@@ -212,10 +212,35 @@ async function installRunsIpc(
         failedNodes: ["assert-token"],
       });
 
+      const toItem = (w: { readonly [key: string]: unknown }) => ({
+        workflowId: w.workflowId,
+        workspaceId: w.workspaceId,
+        name: w.name,
+        description: w.description ?? null,
+        collectionId: w.collectionId ?? null,
+        selectedEnvironmentId: w.selectedEnvironmentId ?? null,
+        rev: w.rev ?? 0,
+        nodeCount: Array.isArray(w.nodes) ? w.nodes.length : 0,
+        callTargetIds: Array.isArray(w.nodes)
+          ? w.nodes.flatMap((node) => {
+              if (typeof node !== "object" || node === null) return [];
+              const n = node as {
+                type?: unknown;
+                config?: { targetWorkflowId?: unknown };
+              };
+              return n.type === "workflow" &&
+                typeof n.config?.targetWorkflowId === "string"
+                ? [n.config.targetWorkflowId]
+                : [];
+            })
+        : [],
+      });
       type Route = (input?: unknown) => { ok: true; data: unknown };
       const routes: Record<string, Route> = {
         "workspaces.list": () => ok([workspace]),
         "workflows.list": () => ok({ items: [workflow], total: 1 }),
+        "workflows.listItems": () =>
+          ok({ items: [toItem(workflow as { readonly [key: string]: unknown })], total: 1 }),
         "workflows.get": () => ok(workflow),
         "workflows.update": () => ok(workflow),
         "runs.checkInputs": () =>

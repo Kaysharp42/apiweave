@@ -1,6 +1,6 @@
 import { getSidebarItemLabel } from "./sidebarItemLabel";
 import type { ScopedEnvironment } from "../types/ScopedEnvironment";
-import type { Workflow } from "../types/Workflow";
+import type { WorkflowListItem } from "../types/WorkflowListItem";
 import type { WorkflowRowLabels } from "../types/WorkflowRowLabels";
 
 /**
@@ -15,7 +15,7 @@ import type { WorkflowRowLabels } from "../types/WorkflowRowLabels";
  * per-workflow pick there, and this row reflects what the canvas will use.
  */
 export function workflowRowLabels(
-  workflow: Workflow,
+  workflow: Pick<WorkflowListItem, "workflowId" | "name">,
   environments: readonly ScopedEnvironment[],
 ): WorkflowRowLabels {
   const environmentId = localStorage.getItem(
