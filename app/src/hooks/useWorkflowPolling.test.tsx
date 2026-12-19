@@ -18,6 +18,7 @@ const checkInputsMock = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ workspaceId: "ws1", workflowId: "wf1", workflowName: "Login", environment: null, missing: [] }),
 );
 const toastErrorMock = vi.hoisted(() => vi.fn());
+const toastSuccessMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../utils/apiweaveClient", () => ({
   apiweave: {
@@ -36,7 +37,7 @@ vi.mock("../utils/apiweaveClient", () => ({
 }));
 
 vi.mock("sonner", () => ({
-  toast: { error: toastErrorMock, info: vi.fn(), success: vi.fn() },
+  toast: { error: toastErrorMock, info: vi.fn(), success: toastSuccessMock },
 }));
 
 type Listener = (event: RunStartedEvent) => void;
@@ -270,6 +271,7 @@ describe("useWorkflowPolling — running with data", () => {
     getLatestMock.mockResolvedValue(undefined);
     createIterationsMock.mockReset();
     toastErrorMock.mockReset();
+    toastSuccessMock.mockReset();
   });
 
   it("runs once per row of a CSV file and shows which iteration is on screen", async () => {
@@ -309,6 +311,38 @@ describe("useWorkflowPolling — running with data", () => {
 
     expect(createIterationsMock).not.toHaveBeenCalled();
     expect(toastErrorMock).toHaveBeenCalledWith(expect.stringContaining("array of objects"));
+  });
+
+  it("announces a data run's end", async () => {
+    const listener = captureRunStarted();
+    setup();
+
+    await act(async () => {
+      listener()({ runId: "run-2", workspaceId: "ws1", workflowId: "wf1", iteration: { groupId: "grp", index: 2, count: 2 } });
+    });
+
+    const progress = onRunProgressMock.mock.calls[0]![1] as (event: { kind: string; runId: string; status: string }) => void;
+    await act(async () => {
+      progress({ kind: "run.finished", runId: "run-2", status: "completed" });
+    });
+
+    expect(toastSuccessMock).toHaveBeenCalledWith(expect.stringContaining("Data run finished"));
+  });
+
+  it("stays silent about a load run's end", async () => {
+    const listener = captureRunStarted();
+    setup();
+
+    await act(async () => {
+      listener()({ runId: "run-2", workspaceId: "ws1", workflowId: "wf1", iteration: { groupId: "grp", index: 2, count: 2, load: true } });
+    });
+
+    const progress = onRunProgressMock.mock.calls[0]![1] as (event: { kind: string; runId: string; status: string }) => void;
+    await act(async () => {
+      progress({ kind: "run.finished", runId: "run-2", status: "completed" });
+    });
+
+    expect(toastSuccessMock).not.toHaveBeenCalled();
   });
 });
 
