@@ -98,9 +98,21 @@ export function useFollowLiveRun(
       }
       return;
     }
-    if (followsLiveRun && followedLiveRunRef.current === viewRunId && hasNextIteration) return;
+    if (
+      followsLiveRun &&
+      followedLiveRunRef.current === viewRunId &&
+      hasNextIteration
+    )
+      return;
     followedLiveRunRef.current = null;
-  }, [followsLiveRun, hasNextIteration, isLiveCanvas, liveRunId, shownRunId, viewRunId]);
+  }, [
+    followsLiveRun,
+    hasNextIteration,
+    isLiveCanvas,
+    liveRunId,
+    shownRunId,
+    viewRunId,
+  ]);
 
   const previousShownRunRef = useRef(shownRunId);
   useEffect(() => {

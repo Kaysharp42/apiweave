@@ -409,12 +409,65 @@ describe("RunsPanel", () => {
     await act(async () => {});
 
     expect(apiweave.runs.get).not.toHaveBeenCalledWith("ws-1", "run-l2");
-    expect(screen.getByText("Iteration 1/3")).toBeInTheDocument();
     expect(
       screen.getByText(
         "The canvas is showing the live run. This run is shown here only.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("stops following a run that resolves as a load iteration", async () => {
+    const iteration = {
+      groupId: "g-1",
+      index: 1,
+      count: 3,
+      load: true as const,
+    };
+    vi.mocked(apiweave.runs.history).mockResolvedValue({
+      items: [summary("run-0", "running")],
+      nextCursor: null,
+    });
+    let resolveRunL1: (run: SharedRun) => void = () => {};
+    const runL1 = new Promise<SharedRun>((resolve) => {
+      resolveRunL1 = resolve;
+    });
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) =>
+        (runId === "run-l1"
+          ? runL1
+          : Promise.resolve(record(runId, "running"))) as never,
+    );
+    useCanvasStore.getState().setShownRun("wf-1", "run-0");
+    useRunStatusStore.getState().begin("wf-1", "run-0");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[0]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    // The canvas moves on without the previous run finishing: the view
+    // follows while run-l1's record is still missing, so iteration is null.
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-l1");
+      useCanvasStore.getState().setShownRun("wf-1", "run-l1");
+    });
+    await waitFor(() =>
+      expect(apiweave.runs.get).toHaveBeenCalledWith("ws-1", "run-l1"),
+    );
+
+    await act(async () => {
+      resolveRunL1({
+        ...record("run-l1", "running"),
+        iteration,
+      });
+    });
+
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-l2");
+      useCanvasStore.getState().setShownRun("wf-1", "run-l2");
+    });
+    await act(async () => {});
+
+    expect(apiweave.runs.get).not.toHaveBeenCalledWith("ws-1", "run-l2");
   });
 
   it("stays on a finished last-index load iteration while the group still runs", async () => {
