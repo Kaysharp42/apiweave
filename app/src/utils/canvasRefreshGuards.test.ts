@@ -33,6 +33,8 @@ describe("canApplyBackgroundRefresh", () => {
         hydrationVersionAtRequest: 3,
         hydrationVersionNow: 3,
         tabIsDirty: false,
+        tabRevision: 4,
+        fetchedRevision: 5,
       }),
     ).toBe(true);
   });
@@ -43,6 +45,8 @@ describe("canApplyBackgroundRefresh", () => {
         hydrationVersionAtRequest: 3,
         hydrationVersionNow: 3,
         tabIsDirty: true,
+        tabRevision: 4,
+        fetchedRevision: 5,
       }),
     ).toBe(false);
   });
@@ -53,8 +57,46 @@ describe("canApplyBackgroundRefresh", () => {
         hydrationVersionAtRequest: 3,
         hydrationVersionNow: 4,
         tabIsDirty: false,
+        tabRevision: 4,
+        fetchedRevision: 5,
       }),
     ).toBe(false);
+  });
+
+  it("drops a read at the revision the tab already holds", () => {
+    expect(
+      canApplyBackgroundRefresh({
+        hydrationVersionAtRequest: 3,
+        hydrationVersionNow: 3,
+        tabIsDirty: false,
+        tabRevision: 5,
+        fetchedRevision: 5,
+      }),
+    ).toBe(false);
+  });
+
+  it("drops a read older than the tab, which a save overtook", () => {
+    expect(
+      canApplyBackgroundRefresh({
+        hydrationVersionAtRequest: 3,
+        hydrationVersionNow: 3,
+        tabIsDirty: false,
+        tabRevision: 6,
+        fetchedRevision: 5,
+      }),
+    ).toBe(false);
+  });
+
+  it("applies when the tab holds no workflow", () => {
+    expect(
+      canApplyBackgroundRefresh({
+        hydrationVersionAtRequest: 3,
+        hydrationVersionNow: 3,
+        tabIsDirty: false,
+        tabRevision: undefined,
+        fetchedRevision: 5,
+      }),
+    ).toBe(true);
   });
 });
 

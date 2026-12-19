@@ -33,14 +33,20 @@ export function shouldActOnDetach({
  * Applying it over an edit would discard that edit, and the `markClean` that
  * comes with it would take the dirty flag too — the only signal the edit was
  * never saved. A bumped hydration version means a live snapshot already landed,
- * which makes this read the older of the two.
+ * which makes this read the older of the two. A read at or below the revision
+ * the tab already holds carries nothing newer: at the same revision it changes
+ * nothing and applying it would re-measure the whole canvas; below it, a save
+ * landed while the read was in flight and the read would revert it.
  */
 export function canApplyBackgroundRefresh({
   hydrationVersionAtRequest,
   hydrationVersionNow,
   tabIsDirty,
+  tabRevision,
+  fetchedRevision,
 }: BackgroundRefreshInput): boolean {
   if (tabIsDirty) return false;
+  if (tabRevision !== undefined && fetchedRevision <= tabRevision) return false;
   return hydrationVersionNow === hydrationVersionAtRequest;
 }
 

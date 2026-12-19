@@ -260,6 +260,7 @@ export type { SwaggerRefreshResult } from "./SwaggerRefreshResult";
 export type { WorkflowJsonData } from "./WorkflowJsonData";
 export type { HydratedBaseline } from "./HydratedBaseline";
 export type { HTTPRequestNodeProps } from "./HTTPRequestNodeProps";
+export type { HttpFileUploadsProps } from "./HttpFileUploadsProps";
 export type { HTTPRequestNodeData } from "./HTTPRequestNodeData";
 export type { SchemaWarning } from "./SchemaWarning";
 export type { AssertionNodeProps } from "./AssertionNodeProps";
