@@ -653,6 +653,8 @@ export class RunRepository {
    * and patches `duration`/`error` into the metadata blob — it never rewrites
    * `node_statuses_json`/`extracted_variables_json`, so per-node progress patched
    * by {@link appendNodeStatus} is never clobbered by a status transition.
+   * A load run's iterations skip history pruning here; the load coordinator
+   * prunes once per group instead.
    */
   public updateStatus(runId: string, status: Run["status"], error?: string): Run | undefined {
     const existing = this.getById(runId)
@@ -671,9 +673,20 @@ export class RunRepository {
           "response_metadata_json = json_set(response_metadata_json, '$.duration', ?, '$.error', ?) WHERE id = ?",
         [status, startedAt, completedAt, duration, error ?? existing.error ?? null, runId],
       )
-      if (terminal) pruneWorkflowHistory(tx, existing.workflowId)
+      // A load run's iterations are pruned by the load coordinator, once per group, not once per iteration.
+      if (terminal && existing.iteration?.load !== true) pruneWorkflowHistory(tx, existing.workflowId)
     })
     return this.getById(runId)
+  }
+
+  /**
+   * Apply history retention to a workflow now: keep the newest
+   * {@link RUN_HISTORY_RETENTION_PER_WORKFLOW} groups, live rows counting, deleting only terminal rows.
+   * The load coordinator calls this when a load group starts and when it ends.
+   */
+  // fallow-ignore-next-line unused-class-member -- called by the load coordinator through the scheduler; no direct caller in this module.
+  public pruneHistory(workflowId: string): void {
+    pruneWorkflowHistory(this.store, workflowId)
   }
 
   /**
@@ -876,6 +889,8 @@ function workflowScopeClause(workflowIds: readonly string[] | undefined): string
  * workflow, counting a data-driven run's iterations as one run; delete older
  * finished ones. Node results and side-table bodies go with them through the
  * FK cascade. Live runs are never pruned, but they do count toward the newest N.
+ * A terminal write of a load run's iteration skips this; the load coordinator
+ * calls it once on group entry and once on group exit.
  *
  * ponytail: scans the workflow's runs with a JSON extract on each finish;
  * add an expression index on the group key if long histories make it slow.
