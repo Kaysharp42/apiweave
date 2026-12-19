@@ -122,6 +122,7 @@ export function BrowserSettingsPanel() {
           variant="secondary"
           size="sm"
           disabled={installed === null}
+          loading={installed === null}
           onClick={() => check(true)}
         >
           Check again
