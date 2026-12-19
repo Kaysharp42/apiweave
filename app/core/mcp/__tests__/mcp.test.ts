@@ -250,6 +250,9 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       "secrets.moveToScope",
       "runs.report",
       "projects.runReport",
+      // The run resource reads this narrow snapshot through the router with
+      // redaction on; agents read runs through runs_get instead.
+      "runs.getSnapshot",
       // A background run per row; an agent passes one row per runs_create.
       "runs.createIterations",
       // A load run fans the workflow out as up to thousands of parallel real
@@ -2762,6 +2765,32 @@ describe("MCP resources — read-only safe run snapshot", () => {
     await client.close()
   })
 
+  it("reads the narrow snapshot without loading the full run record; runs_get still does", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "narrow",
+    })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    runRepository.appendNodeStatus(run.runId, "n1", { status: "passed", statusCode: 200, variables: { token: "x" } })
+    runRepository.upsertNodeResult(run.runId, {
+      nodeId: "n1",
+      status: "passed",
+      duration: 12,
+      response: { statusCode: 200, body: { secret: "x".repeat(4096) } },
+    })
+
+    const getById = vi.spyOn(runRepository, "getById")
+    const client = await connectClient()
+    await client.readResource({ uri: runUri(workspace.workspaceId, run.runId) })
+    expect(getById).not.toHaveBeenCalled()
+
+    await client.callTool({ name: "runs_get", arguments: { workspaceId: workspace.workspaceId, runId: run.runId } })
+    expect(getById).toHaveBeenCalled()
+    getById.mockRestore()
+    await client.close()
+  })
+
   it("hides a run in another workspace (existence-hiding read)", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
@@ -2822,6 +2851,40 @@ describe("MCP resources — live subscriptions over the run event broker", () =>
     const snapshot = JSON.parse((read.contents[0] as { text: string }).text) as { latestSequence: number }
     expect(snapshot.latestSequence).toBe(broker.getLatestSequence(runId))
     expect(snapshot.latestSequence).toBeGreaterThan(0)
+    await client.close()
+  })
+
+  it("delivers every running and terminal node transition and the read sees the persisted status", async () => {
+    const broker = new RunEventBroker({ now: () => "t" })
+    const { workspaceId, runId } = await seedRun()
+    const uri = runUri(workspaceId, runId)
+
+    const client = await connectClientWithBroker(broker)
+    const notified: string[] = []
+    client.setNotificationHandler(ResourceUpdatedNotificationSchema, (note) => {
+      notified.push(note.params.uri)
+    })
+    await client.subscribeResource({ uri })
+
+    const readNodes = async (): Promise<Record<string, { status?: string; statusCode?: number }>> => {
+      const read = await client.readResource({ uri })
+      const snapshot = JSON.parse((read.contents[0] as { text: string }).text) as {
+        nodes: Record<string, { status?: string; statusCode?: number }>
+      }
+      return snapshot.nodes
+    }
+
+    runRepository.appendNodeStatus(runId, "n1", { status: "running", variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "running", variables: {} })
+    await tick()
+    expect(notified.filter((u) => u === uri)).toHaveLength(1)
+    expect((await readNodes())["n1"]).toEqual({ status: "running" })
+
+    runRepository.appendNodeStatus(runId, "n1", { status: "passed", statusCode: 200, variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "passed", variables: {} })
+    await tick()
+    expect(notified.filter((u) => u === uri)).toHaveLength(2)
+    expect((await readNodes())["n1"]).toEqual({ status: "passed", statusCode: 200 })
     await client.close()
   })
 

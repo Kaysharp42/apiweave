@@ -237,6 +237,36 @@ describe("RunService — field-level writes (decision #6b)", () => {
   })
 })
 
+describe("RunService — narrow run snapshot", () => {
+  it("returns the snapshot for a visible workspace and hides a foreign or unknown run", async () => {
+    const wsA = seedWorkspace("a")
+    const wsB = seedWorkspace("b")
+    const workflowA = workflows.create({ workspaceId: wsA, name: "wf-a" })
+    const workflowB = workflows.create({ workspaceId: wsB, name: "wf-b" })
+    const service = new RunService(runs, scopeResolver)
+    const runA = await service.createRun(wsA, { workflowId: workflowA.workflowId })
+    const runB = await service.createRun(wsB, { workflowId: workflowB.workflowId })
+    service.appendNodeStatus(runA.runId, "n1", { status: "running", variables: { token: "x" } })
+
+    await expect(service.getSnapshot(wsA, runA.runId)).resolves.toMatchObject({
+      runId: runA.runId,
+      workspaceId: wsA,
+      workflowId: workflowA.workflowId,
+      nodeStatuses: { n1: { status: "running" } },
+    })
+    await expect(service.getSnapshot(wsA, runB.runId)).rejects.toMatchObject({
+      code: "not_found",
+      message: `run ${runB.runId} not found`,
+    })
+    await expect(service.getSnapshot(wsA, "missing-run")).rejects.toMatchObject({ code: "not_found" })
+    await expect(service.getSnapshot("ws-unknown", runA.runId)).rejects.toMatchObject({
+      code: "not_found",
+      message: expect.stringContaining("workspace"),
+    })
+    await expect(service.get("ws-unknown", runA.runId)).rejects.toMatchObject({ code: "not_found" })
+  })
+})
+
 describe("EnvironmentService — variable ops", () => {
   it("sets and deletes variables within scope", async () => {
     const ws = seedWorkspace("a")

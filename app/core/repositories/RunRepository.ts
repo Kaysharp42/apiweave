@@ -136,6 +136,34 @@ export interface RunNodeResultSelection {
   readonly results: readonly RunResult[]
 }
 
+/** One node's metadata-only result for the MCP run snapshot: no bodies, headers or error text. */
+export interface RunSnapshotResultRow {
+  readonly nodeId: string
+  readonly status: RunnerNodeStatus
+  readonly duration: number
+  readonly statusCode?: number
+  readonly expectedStatus?: number | number[]
+}
+
+/**
+ * A run header with metadata-only node statuses and results, read in one
+ * snapshot for the MCP run resource. Never carries response bodies, variables,
+ * URLs or error text.
+ */
+export interface RunSnapshotSource {
+  readonly runId: string
+  readonly workspaceId: string
+  readonly workflowId: string
+  readonly status: Run["status"]
+  readonly startedAt: string | null
+  readonly completedAt: string | null
+  readonly duration: number | null
+  readonly hasError: boolean
+  /** Keyed by node id on purpose: the router's redaction pass treats ids as it does for `runs.get`. */
+  readonly nodeStatuses: Readonly<Record<string, string | { readonly status?: string; readonly statusCode?: number }>>
+  readonly results: readonly RunSnapshotResultRow[]
+}
+
 /** One node's duration from a passing run in a pace window, for the usual per-step baseline. */
 export interface PassingNodeDurationRow {
   readonly nodeId: string
@@ -314,6 +342,102 @@ export class RunRepository {
         workflowId: header.workflow_id,
         status: header.status as Run["status"],
         results: normalizeRunResults(rows.map((row) => parseJson<unknown>(row.result_json))),
+      }
+    })
+  }
+
+  /**
+   * The narrow run snapshot the MCP run resource reads: header fields,
+   * metadata-only node statuses and metadata-only results, all in ONE
+   * transaction so a live run's header and rows agree. Run id and workspace are
+   * bound together, so a foreign or unknown run is `undefined`
+   * (existence-hiding). Bodies, response metadata, variables and error text are
+   * never selected out of SQLite.
+   */
+  public getRunSnapshot(runId: string, workspaceId: string): RunSnapshotSource | undefined {
+    return this.store.transaction((tx) => {
+      const header = tx.get<RunSnapshotHeaderRow>(
+        "SELECT id, workspace_id, workflow_id, status, startedAt, completedAt, " +
+          "response_metadata_json -> '$.duration' AS duration_json, " +
+          "response_metadata_json -> '$.error' AS error_json, " +
+          "response_metadata_json -> '$.failureMessage' AS failure_message_json " +
+          "FROM runs WHERE id = ? AND workspace_id = ?",
+        [runId, workspaceId],
+      )
+      if (header === undefined) return undefined
+      const duration = parseJsonColumn(header.duration_json)
+      const error = parseJsonColumn(header.error_json)
+      const failureMessage = parseJsonColumn(header.failure_message_json)
+
+      const statusRows = tx.query<RunSnapshotStatusRow>(
+        "SELECT node_id, json_type(entry_json) AS entry_type, " +
+          "CASE WHEN json_type(entry_json) = 'text' THEN entry_json ->> '$' END AS bare, " +
+          "entry_json -> '$.status' AS status_json, entry_json -> '$.statusCode' AS status_code_json " +
+          "FROM run_node_statuses WHERE run_id = ? ORDER BY rowid",
+        [runId],
+      )
+      const statusEntries: Array<[string, string | { status?: string; statusCode?: number }]> = []
+      for (const row of statusRows) {
+        if (row.entry_type === "text") {
+          statusEntries.push([row.node_id, row.bare])
+          continue
+        }
+        if (row.entry_type !== "object") continue
+        const status = parseJsonColumn(row.status_json)
+        const statusCode = parseJsonColumn(row.status_code_json)
+        const entry: { status?: string; statusCode?: number } = {}
+        if (typeof status === "string") entry.status = status
+        if (typeof statusCode === "number") entry.statusCode = statusCode
+        statusEntries.push([row.node_id, entry])
+      }
+      // Object.fromEntries makes a `__proto__` node id an own key, as JSON.parse does.
+      const nodeStatuses = Object.fromEntries(statusEntries)
+
+      const resultRows = tx.query<RunSnapshotResultRowQuery>(
+        "SELECT result_json -> '$.nodeId' AS node_id_json, result_json -> '$.status' AS status_json, " +
+          "result_json -> '$.duration' AS duration_json, result_json -> '$.response.statusCode' AS status_code_json, " +
+          "result_json -> '$.expectedStatus' AS expected_status_json " +
+          "FROM run_node_results WHERE run_id = ? ORDER BY rowid",
+        [runId],
+      )
+      const results: RunSnapshotResultRow[] = []
+      for (const row of resultRows) {
+        // Same leaf schemas as RunResultSchema, checked in TS because SQLite's
+        // `->` maps JSON true to integer 1 in typed accessors. A row invalid only
+        // in fields this read no longer selects (an unknown key under `.strict()`,
+        // bad attempts/scripts/browser/timestamps/assertions) is dropped by
+        // normalizeRunResults but kept here; the runner never writes such rows.
+        const nodeId = RunResultSchema.shape.nodeId.safeParse(parseJsonColumn(row.node_id_json))
+        const status = RunResultSchema.shape.status.safeParse(parseJsonColumn(row.status_json))
+        const duration = RunResultSchema.shape.duration.safeParse(parseJsonColumn(row.duration_json))
+        const expectedValue = row.expected_status_json === null ? undefined : parseJsonColumn(row.expected_status_json)
+        const expectedStatus = RunResultSchema.shape.expectedStatus.safeParse(expectedValue)
+        if (!nodeId.success || !status.success || !duration.success || !expectedStatus.success) continue
+        const statusCode = parseJsonColumn(row.status_code_json)
+        results.push({
+          nodeId: nodeId.data,
+          status: status.data,
+          duration: duration.data,
+          ...(typeof statusCode === "number" ? { statusCode } : {}),
+          ...(expectedStatus.data !== undefined ? { expectedStatus: expectedStatus.data } : {}),
+        })
+      }
+
+      return {
+        runId: header.id,
+        workspaceId: header.workspace_id,
+        workflowId: header.workflow_id,
+        status: header.status as Run["status"],
+        startedAt: header.startedAt,
+        completedAt: header.completedAt,
+        duration: typeof duration === "number" ? duration : null,
+        // Redaction never turns a non-empty error string into an empty one, so
+        // computing presence here is equivalent to computing it after redaction.
+        hasError: Boolean(
+          (typeof error === "string" ? error : null) || (typeof failureMessage === "string" ? failureMessage : null),
+        ),
+        nodeStatuses,
+        results,
       }
     })
   }
@@ -1160,6 +1284,34 @@ interface NodeSelectionHeaderRow extends SqliteRow {
 
 interface NodeResultJsonRow extends SqliteRow {
   readonly result_json: string
+}
+
+interface RunSnapshotHeaderRow extends SqliteRow {
+  readonly id: string
+  readonly workspace_id: string
+  readonly workflow_id: string
+  readonly status: string
+  readonly startedAt: string | null
+  readonly completedAt: string | null
+  readonly duration_json: string | null
+  readonly error_json: string | null
+  readonly failure_message_json: string | null
+}
+
+interface RunSnapshotStatusRow extends SqliteRow {
+  readonly node_id: string
+  readonly entry_type: string | null
+  readonly bare: string
+  readonly status_json: string | null
+  readonly status_code_json: string | null
+}
+
+interface RunSnapshotResultRowQuery extends SqliteRow {
+  readonly node_id_json: string | null
+  readonly status_json: string | null
+  readonly duration_json: string | null
+  readonly status_code_json: string | null
+  readonly expected_status_json: string | null
 }
 
 function rowToNodeTiming(row: NodeTimingQueryRow): RunNodeTimingRow | null {

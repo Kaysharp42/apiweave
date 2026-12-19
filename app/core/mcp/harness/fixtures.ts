@@ -3,7 +3,7 @@ import { RunSchema } from "@shared/zod-schemas/RunSchema"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import type { Workflow } from "@shared/types/Workflow"
-import type { RunRepository } from "../../repositories"
+import type { RunRepository, RunSnapshotSource } from "../../repositories"
 import { projectRunSnapshot, projectRunToolResult } from "../run-projection"
 import { jsonUtf8Bytes, prettyJsonUtf8Bytes, toolResultBody } from "./measurements"
 import { createMcpBenchmarkRuntime, openMcpBenchmarkClient } from "./services"
@@ -68,7 +68,9 @@ export async function measureFixturePayloads(): Promise<readonly McpFixturePaylo
       const run = createRunFixture(workflow)
       measurements.push(measure(`workflow-${nodeCount}`, "workflow", workflow))
       measurements.push(measure(`run-tool-${nodeCount}`, "runToolProjection", projectRunToolResult(run)))
-      measurements.push(measure(`run-resource-${nodeCount}`, "runResourceProjection", projectRunSnapshot(run)))
+      measurements.push(
+        measure(`run-resource-${nodeCount}`, "runResourceProjection", projectRunSnapshot(runSnapshotSource(run))),
+      )
       seedFixtureRuns(runtime.repositories.runs, workflow)
       for (const { payload, toolName } of MEASURED_PAYLOADS) {
         const result = await connection.client.callTool({
@@ -204,6 +206,47 @@ function createRunFixture(workflow: Workflow): Run {
       response: { statusCode: 200 },
     })),
   })
+}
+
+/** What `runs.getSnapshot` would return for this unpersisted fixture run. */
+function runSnapshotSource(run: Run): RunSnapshotSource {
+  const nodeStatuses: Record<string, string | { status?: string; statusCode?: number }> = {}
+  for (const [nodeId, entry] of Object.entries(run.nodeStatuses)) {
+    if (typeof entry === "string") {
+      nodeStatuses[nodeId] = entry
+      continue
+    }
+    if (typeof entry !== "object" || entry === null || Array.isArray(entry)) continue
+    const trimmed: { status?: string; statusCode?: number } = {}
+    if (typeof entry["status"] === "string") trimmed.status = entry["status"]
+    if (typeof entry["statusCode"] === "number") trimmed.statusCode = entry["statusCode"]
+    nodeStatuses[nodeId] = trimmed
+  }
+  return {
+    runId: run.runId,
+    workspaceId: run.workspaceId,
+    workflowId: run.workflowId,
+    status: run.status,
+    startedAt: run.startedAt ?? null,
+    completedAt: run.completedAt ?? null,
+    duration: run.duration ?? null,
+    hasError: Boolean(run.error || run.failureMessage),
+    nodeStatuses,
+    results: run.results.map((result) => {
+      const response =
+        typeof result.response === "object" && result.response !== null && !Array.isArray(result.response)
+          ? result.response
+          : null
+      const statusCode = response?.["statusCode"]
+      return {
+        nodeId: result.nodeId,
+        status: result.status,
+        duration: result.duration,
+        ...(typeof statusCode === "number" ? { statusCode } : {}),
+        ...(result.expectedStatus !== undefined ? { expectedStatus: result.expectedStatus } : {}),
+      }
+    }),
+  }
 }
 
 function scenario(

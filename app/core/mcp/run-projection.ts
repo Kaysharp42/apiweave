@@ -1,4 +1,5 @@
-import { RunSchema } from "@shared/zod-schemas"
+import type { z } from "zod"
+import { RunSchema, RunSnapshotSourceSchema } from "@shared/zod-schemas"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
@@ -255,26 +256,28 @@ const TERMINAL_STATUSES: ReadonlySet<Run["status"]> = new Set([
  * an event stream, so the snapshot carries current state only.
  */
 export function projectRunSnapshot(value: unknown, latestSequence = 0): Record<string, JsonValue> {
-  const run = RunSchema.parse(value)
+  // Receives post-redaction data from runs.getSnapshot (a narrow, metadata-only
+  // source, not a full Run) and re-parses it so the projection validates what it prints.
+  const source = RunSnapshotSourceSchema.parse(value)
   return {
-    runId: run.runId,
-    workspaceId: run.workspaceId,
-    workflowId: run.workflowId,
-    status: run.status,
-    terminal: TERMINAL_STATUSES.has(run.status),
+    runId: source.runId,
+    workspaceId: source.workspaceId,
+    workflowId: source.workflowId,
+    status: source.status,
+    terminal: TERMINAL_STATUSES.has(source.status),
     latestSequence,
-    startedAt: run.startedAt ?? null,
-    completedAt: run.completedAt ?? null,
-    durationMs: run.duration ?? null,
-    hasError: Boolean(run.error || run.failureMessage),
-    nodes: projectSnapshotNodes(run),
+    startedAt: source.startedAt ?? null,
+    completedAt: source.completedAt ?? null,
+    durationMs: source.duration ?? null,
+    hasError: source.hasError,
+    nodes: projectSnapshotNodes(source),
   }
 }
 
 /** Merge per-node status/statusCode (nodeStatuses) with durationMs (results). */
-function projectSnapshotNodes(run: Run): Record<string, JsonValue> {
+function projectSnapshotNodes(source: z.infer<typeof RunSnapshotSourceSchema>): Record<string, JsonValue> {
   const nodes: Record<string, { status?: string; statusCode?: number; expectedStatus?: number | number[]; durationMs?: number }> = {}
-  for (const [nodeId, entry] of Object.entries(run.nodeStatuses)) {
+  for (const [nodeId, entry] of Object.entries(source.nodeStatuses)) {
     if (typeof entry === "string") {
       nodes[nodeId] = { status: entry }
       continue
@@ -285,12 +288,11 @@ function projectSnapshotNodes(run: Run): Record<string, JsonValue> {
     if (typeof entry["statusCode"] === "number") node.statusCode = entry["statusCode"]
     nodes[nodeId] = node
   }
-  for (const result of run.results) {
+  for (const result of source.results) {
     const node = (nodes[result.nodeId] ??= {})
     if (result.status) node.status = result.status
     node.durationMs = result.duration
-    const response = isRecord(result.response) ? result.response : null
-    if (typeof response?.["statusCode"] === "number") node.statusCode = response["statusCode"]
+    if (typeof result.statusCode === "number") node.statusCode = result.statusCode
     // Configured expectedStatus, so a matched negative test (a passed node
     // showing e.g. a 409) is legible directly from the snapshot.
     if (result.expectedStatus !== undefined) node.expectedStatus = result.expectedStatus
