@@ -169,6 +169,7 @@ describe("startLoadRun", () => {
     expect(prunes).toHaveLength(2)
     expect(prunes[1]).toBeGreaterThan(lastIndex(fast.state.events, "clear:"))
     expect(prunes[1]).toBeGreaterThan(lastIndex(fast.state.events, "enqueue:"))
+    expect(fast.state.cleared[0]).toBe("run5")
 
     const slow = fakeScheduler(60)
     const inOrder = await startLoadRun(slow.scheduler, { workspaceId: "w", workflowId: "f" }, [{}], { iterations: 6, concurrency: 6 }, [], info).done
@@ -224,9 +225,10 @@ describe("startLoadRun", () => {
   })
 
   it("L9: a failing prune never rejects done or fails the run", async () => {
-    const { scheduler } = fakeScheduler(5, new Set(), { pruneThrows: true })
+    const { scheduler, state } = fakeScheduler(5, new Set(), { pruneThrows: true })
     const result = await startLoadRun(scheduler, { workspaceId: "w", workflowId: "f" }, [{}], { iterations: 5, concurrency: 2 }, [], info).done
     expect(result).toMatchObject({ status: "completed", iterationCount: 5 })
+    expect(state.prunedWorkflows).toEqual(["f", "f"])
   })
 
   it("L10: two load runs on different workflows prune each workflow exactly twice", async () => {
