@@ -47,6 +47,7 @@ import type { ClosingMove } from "../types/ClosingMove";
 import type { RunCameraHandle } from "../types/RunCameraHandle";
 import type { RunFrontsState } from "../types/RunFrontsState";
 import type { SeenRunNode } from "../types/SeenRunNode";
+import useCanvasSurfaceStore from "../stores/CanvasSurfaceStore";
 
 /** The slice of the ReactFlow instance the camera drives. Narrow on purpose:
  * the canvas captures the instance through `onInit`, and this says exactly what
@@ -110,6 +111,11 @@ interface UseRunCameraResult {
 /** Shortest wake the handoff timer will bother setting; below this the deadline
  * has effectively already passed. */
 const MIN_WAKE_MS = 16;
+
+/** How often a canvas that was measured and then collapsed (a zero-height resize
+ * that is not a cover) is looked at again. A timer, not frames: nothing is
+ * visible, so nothing is owed a frame. */
+const COLLAPSED_RECHECK_MS = 500;
 
 /** Cameras are motion, and motion is the thing a reduced-motion preference is
  * about — but refusing to move at all would hide the run rather than calm it.
@@ -597,7 +603,8 @@ function scheduleHandoff(
  * moving, or while a finished node is still fading out of the aim — and any event
  * restarts it. A run that spends thirty seconds waiting on one request costs no
  * frames at all; the one decision that has no event to prompt it, handing off from
- * a branch that has gone quiet, gets a timer instead of a spin.
+ * a branch that has gone quiet, gets a timer instead of a spin. The loop also
+ * stops while the canvas is covered and resumes on return.
  */
 // fallow-ignore-next-line complexity -- every point of this score is hook-density: one per ref or callback declaration, and the hook's own cyclomatic complexity is 1. The refs are the camera's state (following, suspended, ending, the motion, the fronts, the frame and wake handles), and every decision made from them lives in the pure module-level functions above, in `utils/runCamera` and in `utils/runFronts`. Collapsing them into one record would move the same state behind a second name without removing a branch.
 export default function useRunCamera({
@@ -669,6 +676,14 @@ export default function useRunCamera({
    * read back is a frame or so behind the value written.
    */
   const writtenRef = useRef<Viewport[]>([]);
+  const isCovered = useCanvasSurfaceStore((state) => state.isCovered);
+  /** Same fact as a ref for frames and timers. Seeded from the store so a run that
+   * starts on a covered canvas never schedules its first frame. */
+  const coveredRef = useRef(useCanvasSurfaceStore.getState().isCovered);
+  /** The canvas has had a real size during this run. A zero size before that is
+   * first-mount measurement and is retried every frame; after it, it is a
+   * collapse and is waited out on a slow timer. */
+  const measuredRef = useRef(false);
 
   const cancelFrame = useCallback(() => {
     if (frameRef.current !== null) {
@@ -697,6 +712,7 @@ export default function useRunCamera({
     followingRef.current = false;
     suspendedRef.current = false;
     endingRef.current = false;
+    measuredRef.current = false;
     engageRef.current = false;
     motionRef.current = null;
     writtenRef.current = [];
@@ -726,6 +742,7 @@ export default function useRunCamera({
    * loop and the things that restart it are not defined in terms of each other. */
   const schedule = useCallback(() => {
     if (!followingRef.current || suspendedRef.current) return;
+    if (coveredRef.current) return;
     if (frameRef.current !== null) return;
     if (wakeRef.current !== null) {
       clearTimeout(wakeRef.current);
@@ -739,16 +756,31 @@ export default function useRunCamera({
   const step = useCallback(() => {
     frameRef.current = null;
     if (!followingRef.current || suspendedRef.current) return;
+    // Covered while this frame was already in flight: the cover effect cancels
+    // frames, but a callback that had fired is allowed to find out here.
+    if (coveredRef.current) return;
 
     const instance = instanceRef.current;
     const box = readViewportBox(containerRef.current, minimapVisible);
     const fronts = frontsRef.current;
     const now = Date.now();
 
+    if (box) measuredRef.current = true;
+
     // Mid-mount, or a canvas with no size yet: come back next frame rather than
     // giving up on the run.
     if (!instance || !box || !fronts) {
       lastFrameAtRef.current = now;
+      // Measured before and collapsed now (zero height or width without the
+      // cover flag): nothing is on screen, so wait on a slow timer rather than
+      // frames. Never measured: first mount, keep retrying every frame.
+      if (!box && measuredRef.current) {
+        wakeRef.current = setTimeout(() => {
+          wakeRef.current = null;
+          schedule();
+        }, COLLAPSED_RECHECK_MS);
+        return;
+      }
       frameRef.current = requestAnimationFrame(step);
       return;
     }
@@ -810,6 +842,25 @@ export default function useRunCamera({
     stepRef.current = step;
   }, [step]);
 
+  useEffect(() => {
+    coveredRef.current = isCovered;
+
+    if (isCovered) {
+      // Nothing is visible: no frames, no handoff timer. A run that was only
+      // finishing its closing move has nothing left to show, so it is released.
+      cancelFrame();
+      movingRef.current = false;
+      setIsCameraMoving(false);
+      if (endingRef.current) release();
+      return;
+    }
+
+    // Back on screen: a live, un-suspended run is followed again. `schedule`
+    // is a no-op for anything else, and resets the frame clock so the time spent
+    // covered is not integrated as one step.
+    schedule();
+  }, [isCovered, cancelFrame, release, schedule]);
+
   const resume = useCallback(() => {
     if (!followingRef.current || !suspendedRef.current) return;
 
@@ -866,6 +917,7 @@ export default function useRunCamera({
         followingRef.current = true;
         suspendedRef.current = locked;
         endingRef.current = false;
+        measuredRef.current = false;
         motionRef.current = null;
         writtenRef.current = [];
         engageRef.current = true;
@@ -894,10 +946,11 @@ export default function useRunCamera({
         if (!followingRef.current) return;
 
         // Nothing more will arrive, so the camera finishes whatever it was doing
-        // and lets go. If the user has taken over there is nothing to finish —
-        // the camera is not the one holding it.
+        // and lets go. If the user has taken over, or the canvas is covered
+        // (nothing is on screen to finish), there is nothing to finish —
+        // release at once.
         endingRef.current = true;
-        if (suspendedRef.current) {
+        if (suspendedRef.current || coveredRef.current) {
           release();
           return;
         }
