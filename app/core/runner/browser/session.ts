@@ -1,5 +1,6 @@
 import type { Browser, BrowserContextOptions, Page } from "playwright-core"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
+import { invalidateInstalledBrowsers } from "./detect"
 
 /** How a run's browser is started. */
 export interface BrowserLaunchSettings {
@@ -175,9 +176,11 @@ export async function launchBrowser(settings: BrowserLaunchSettings): Promise<Br
       })
     } catch (error) {
       if (isMissingBrowser(error)) continue
+      invalidateInstalledBrowsers()
       throw new BrowserSessionError(`${CHANNEL_NAMES[channel]} could not be started: ${firstLine(error)}`)
     }
   }
+  invalidateInstalledBrowsers()
   throw new BrowserSessionError(
     settings.channel !== undefined
       ? `${CHANNEL_NAMES[settings.channel]} was not found on this machine. Choose another browser in Settings → Browser, or pass --browser to apiweave run.`

@@ -14,8 +14,8 @@ import type { BrowserSettings } from "./BrowserSettings"
 export interface BrowserBridge {
   readonly getSettings: () => Promise<BrowserSettings>
   readonly setSettings: (settings: BrowserSettings) => Promise<BrowserSettings>
-  /** Channels that actually start on this machine, in preference order. */
-  readonly listInstalled: () => Promise<readonly BrowserChannel[]>
+  /** Channels that actually start on this machine, in preference order. `force` skips the short-lived cache. */
+  readonly listInstalled: (force?: boolean) => Promise<readonly BrowserChannel[]>
   /** Open a browser on the start page and record what the user does into steps. One recording at a time. */
   readonly startRecording: (request: BrowserRecordingRequest) => Promise<BrowserRecordingStatus>
   /** Stop the recording; its `ended` event follows. */
