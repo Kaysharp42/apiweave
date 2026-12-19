@@ -9,7 +9,7 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import type { RunStartedBy } from "@shared/types/RunStartedBy"
 import type { RunnerNodeStatus } from "@shared/types/RunnerNodeStatus"
 import { generateId } from "../id"
-import { filteredSetSnapshot, getMapped, insertAndRead, keysetRows, parseJson, queryMapped, toJson } from "./helpers"
+import { filteredSetSnapshot, getMapped, keysetRows, mustExist, parseJson, queryMapped, toJson } from "./helpers"
 import { AssertionEvaluationSchema } from "@shared/zod-schemas/AssertionEvaluationSchema"
 import { RunnerNodeStatusSchema } from "@shared/zod-schemas/RunnerNodeStatusSchema"
 import { RunResultSchema } from "@shared/zod-schemas/RunResultSchema"
@@ -167,10 +167,14 @@ export type BodyStorage = "inline" | "side"
 const TERMINAL_STATUSES: ReadonlySet<Run["status"]> = new Set(["completed", "failed", "cancelled", "interrupted"])
 const TERMINAL_SQL = "status IN ('completed', 'failed', 'cancelled', 'interrupted')"
 
-// Node results live one row per node in `run_node_results`; a full-run read
-// stitches them back into one array in completion order.
+// Node results and node statuses live one row per node in `run_node_results`
+// and `run_node_statuses`; a full-run read stitches them back into the array
+// and object the run type carries.
 const COLUMNS =
-  "id, workspace_id, workflow_id, status, node_statuses_json, extracted_variables_json, response_metadata_json, startedAt, completedAt, workflow_rev, rev, createdAt, updatedAt, " +
+  "id, workspace_id, workflow_id, status, " +
+  "(SELECT '{' || coalesce(group_concat(json_quote(node_id) || ':' || entry_json, ',' ORDER BY rowid), '') || '}' " +
+  "FROM run_node_statuses WHERE run_id = runs.id) AS node_statuses_json, " +
+  "extracted_variables_json, response_metadata_json, startedAt, completedAt, workflow_rev, rev, createdAt, updatedAt, " +
   "(SELECT '[' || coalesce(group_concat(result_json, ',' ORDER BY rowid), '') || ']' FROM run_node_results WHERE run_id = runs.id) AS results_json"
 
 interface RunRow extends SqliteRow {
@@ -233,24 +237,24 @@ export class RunRepository {
       resolvedSecrets: [],
       iteration: input.iteration ?? null,
     }
-    const readBack = (): Run | undefined => this.getById(id)
-    return insertAndRead(
-      this.store,
-      "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, node_statuses_json, extracted_variables_json, response_metadata_json, workflow_rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [
-        id,
-        input.workspaceId,
-        input.workflowId,
-        input.workspaceId,
-        input.status ?? "pending",
-        toJson(input.nodeStatuses ?? {}),
-        toJson(input.variables ?? {}),
-        toJson(metadata),
-        input.workflowRev ?? null,
-      ],
-      readBack,
-      `run ${id} missing after insert`,
-    )
+    const nodeStatuses = input.nodeStatuses ?? {}
+    this.store.transaction((tx) => {
+      tx.set(
+        "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, extracted_variables_json, response_metadata_json, workflow_rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          id,
+          input.workspaceId,
+          input.workflowId,
+          input.workspaceId,
+          input.status ?? "pending",
+          toJson(input.variables ?? {}),
+          toJson(metadata),
+          input.workflowRev ?? null,
+        ],
+      )
+      replaceNodeStatuses(tx, id, nodeStatuses)
+    })
+    return mustExist(this.getById(id), `run ${id} missing after insert`)
   }
 
   public getById(runId: string): Run | undefined {
@@ -323,7 +327,7 @@ export class RunRepository {
 
   /**
    * Bounded, per-node-result-free history query with deterministic keyset
-   * ordering. Skips `node_statuses_json` and `extracted_variables_json`
+   * ordering. Skips node statuses and `extracted_variables_json`
    * entirely, lifts the three metadata leaves a history row needs
    * (`trigger`, `duration`, `failedNodes`) out of `response_metadata_json` in
    * SQL, and counts node results without reading them — selecting the blob and
@@ -666,7 +670,7 @@ export class RunRepository {
    *
    * Field-level write (decision #6b): touches only the status/timestamp columns
    * and patches `duration`/`error` into the metadata blob — it never rewrites
-   * `node_statuses_json`/`extracted_variables_json`, so per-node progress patched
+   * node statuses or `extracted_variables_json`, so per-node progress written
    * by {@link appendNodeStatus} is never clobbered by a status transition.
    * Returns false, writing nothing, for a run that does not exist; callers that need the run read it themselves.
    * A load run's iterations skip history pruning here; the load coordinator
@@ -717,17 +721,18 @@ export class RunRepository {
   }
 
   /**
-   * JSON-patch one node's status entry into `node_statuses_json` (decision #6b):
-   * a targeted `json_set` on that single column, NOT a whole-row replace. The
-   * executor (Task 14) calls this per node completion; concurrent status/variable
-   * writes never race on the whole row.
+   * Upsert one node's status entry into `run_node_statuses` (decision #6b): a
+   * single-row write, so a transition never re-parses or rewrites earlier
+   * entries. The executor (Task 14) calls this per node completion; a trigger
+   * on the table bumps the run's rev/updatedAt. A run that no longer exists
+   * stores nothing.
    */
   public appendNodeStatus(runId: string, nodeId: string, entry: JsonValue): void {
-    this.store.set("UPDATE runs SET node_statuses_json = json_set(node_statuses_json, ?, json(?)) WHERE id = ?", [
-      `$.${JSON.stringify(nodeId)}`,
-      toJson(entry),
-      runId,
-    ])
+    this.store.set(
+      "INSERT INTO run_node_statuses (run_id, node_id, entry_json) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM runs WHERE id = ?) " +
+        "ON CONFLICT(run_id, node_id) DO UPDATE SET entry_json = excluded.entry_json",
+      [runId, nodeId, toJson(entry), runId],
+    )
   }
 
   /**
@@ -863,10 +868,9 @@ export class RunRepository {
     }
     this.store.transaction((tx) => {
       tx.set(
-        "UPDATE runs SET status = ?, node_statuses_json = ?, extracted_variables_json = ?, response_metadata_json = ?, startedAt = ?, completedAt = ? WHERE id = ?",
+        "UPDATE runs SET status = ?, extracted_variables_json = ?, response_metadata_json = ?, startedAt = ?, completedAt = ? WHERE id = ?",
         [
           run.status,
-          toJson(run.nodeStatuses),
           toJson(run.variables),
           toJson(metadata),
           run.startedAt ?? null,
@@ -875,7 +879,15 @@ export class RunRepository {
         ],
       )
       replaceNodeResults(tx, run.runId, run.results)
+      replaceNodeStatuses(tx, run.runId, run.nodeStatuses)
     })
+  }
+}
+
+function replaceNodeStatuses(store: KVStore, runId: string, statuses: Readonly<Record<string, JsonValue>>): void {
+  store.delete("DELETE FROM run_node_statuses WHERE run_id = ?", [runId])
+  for (const [nodeId, entry] of Object.entries(statuses)) {
+    store.set("INSERT INTO run_node_statuses (run_id, node_id, entry_json) VALUES (?, ?, ?)", [runId, nodeId, toJson(entry)])
   }
 }
 
