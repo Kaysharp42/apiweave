@@ -16,6 +16,7 @@ import {
   MiniMapSize,
 } from "../constants/CanvasChrome";
 import type { CameraViewport } from "../types/CameraViewport";
+import useCanvasSurfaceStore from "../stores/CanvasSurfaceStore";
 
 /**
  * The hook's job is *what* the camera is aimed at and *when* it is allowed to
@@ -173,6 +174,7 @@ function zoomsSeen(instance: Instance): number[] {
 }
 
 beforeEach(() => {
+  useCanvasSurfaceStore.setState({ isCovered: false });
   vi.useFakeTimers({
     toFake: [
       "setTimeout",
@@ -186,6 +188,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  useCanvasSurfaceStore.setState({ isCovered: false });
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -1049,6 +1052,274 @@ describe("useRunCamera", () => {
 
     expect(instance.setViewport).not.toHaveBeenCalled();
     expect(result.current.isFollowing).toBe(true);
+  });
+});
+
+function setupMutable() {
+  const size = { width: CANVAS.width, height: CANVAS.height };
+  const instance = makeInstance();
+  const container = {
+    getBoundingClientRect: () =>
+      ({ width: size.width, height: size.height }) as DOMRect,
+  } as HTMLElement;
+  const rendered = renderHook(() =>
+    useRunCamera({
+      instanceRef: { current: instance },
+      nodesRef: { current: allNodes },
+      edgesRef: { current: allEdges },
+      containerRef: { current: container },
+    }),
+  );
+  return { ...rendered, instance, size };
+}
+
+describe("while another page covers the canvas", () => {
+  it("stops asking for frames and timers during a live run", () => {
+    const { result } = setup();
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+      result.current.camera.onNodeShown("near", "running");
+    });
+    frames(100);
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    raf.mockClear();
+    frames(5000);
+
+    expect(raf).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(result.current.isFollowing).toBe(true);
+    expect(result.current.isCameraMoving).toBe(false);
+  });
+
+  it("resumes following a still-live run on return", () => {
+    const { result, instance } = setup();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+      result.current.camera.onNodeShown("near", "running");
+    });
+    frames(100);
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    frames(5000);
+    instance.setViewport.mockClear();
+
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: false });
+    });
+    act(() => {
+      result.current.camera.onNodeShown("mid", "running");
+    });
+    frames(500);
+
+    expect(instance.setViewport).toHaveBeenCalled();
+    expect(result.current.isFollowing).toBe(true);
+  });
+
+  it("releases a run that settles while covered", () => {
+    const { result, instance } = setup();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+      result.current.camera.onNodeShown("near", "running");
+    });
+    frames(100);
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    raf.mockClear();
+    act(() => {
+      result.current.camera.onRunSettled();
+    });
+
+    expect(result.current.isFollowing).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    frames(5000);
+    expect(raf).not.toHaveBeenCalled();
+
+    instance.setViewport.mockClear();
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: false });
+    });
+    frames(500);
+    expect(raf).not.toHaveBeenCalled();
+    expect(instance.setViewport).not.toHaveBeenCalled();
+  });
+
+  it("releases a closing move in flight when covered", () => {
+    const { result } = setup();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(100);
+    act(() => {
+      result.current.camera.onRunSettled();
+    });
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+
+    expect(result.current.isFollowing).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels a pending handoff timer", () => {
+    const { result } = setup();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+      result.current.camera.onNodeShown("near", "running");
+    });
+    settle();
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("waits out a measured canvas that collapses to zero height", () => {
+    const { result, instance, size } = setupMutable();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(100);
+
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+    size.height = 0;
+    frames(32);
+    expect(raf).not.toHaveBeenCalled();
+    raf.mockClear();
+    frames(5000);
+    expect(raf.mock.calls.length).toBeLessThanOrEqual(10);
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
+
+    instance.setViewport.mockClear();
+    size.height = CANVAS.height;
+    frames(600);
+    expect(instance.setViewport).toHaveBeenCalled();
+  });
+
+  it("leaves no timers when unmounted", () => {
+    const covered = setup();
+    act(() => {
+      covered.result.current.camera.onRunStart(["start"]);
+    });
+    frames(16);
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    covered.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const uncovered = setup();
+    act(() => {
+      uncovered.result.current.camera.onRunStart(["start"]);
+    });
+    frames(16);
+    expect(uncovered.result.current.isFollowing).toBe(true);
+    uncovered.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("survives repeated navigation with at most one frame outstanding", () => {
+    const { result } = setup();
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+
+    for (let visit = 0; visit < 5; visit += 1) {
+      act(() => {
+        useCanvasSurfaceStore.setState({ isCovered: true });
+      });
+      frames(200);
+      act(() => {
+        useCanvasSurfaceStore.setState({ isCovered: false });
+      });
+      frames(50);
+    }
+
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
+    settle();
+    act(() => {
+      result.current.camera.onRunSettled();
+    });
+    settle();
+    expect(result.current.isFollowing).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("still retries every frame on an initial-mount zero size", () => {
+    const { result, instance, size } = setupMutable();
+    size.width = 0;
+    size.height = 0;
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(160);
+
+    expect(raf.mock.calls.length).toBeGreaterThan(3);
+    expect(instance.setViewport).not.toHaveBeenCalled();
+
+    size.width = CANVAS.width;
+    size.height = CANVAS.height;
+    frames(200);
+    expect(instance.setViewport).toHaveBeenCalled();
+  });
+
+  it("starts without frames when a run begins while covered", () => {
+    const { result, instance } = setup();
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(1000);
+
+    expect(raf).not.toHaveBeenCalled();
+    expect(result.current.isFollowing).toBe(true);
+
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: false });
+    });
+    frames(200);
+    expect(instance.setViewport).toHaveBeenCalled();
+  });
+
+  it("keeps user suspension across a cover", () => {
+    const { result, instance } = setup();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(100);
+    act(() => {
+      result.current.suspend();
+    });
+    instance.setViewport.mockClear();
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: false });
+    });
+    frames(500);
+
+    expect(result.current.isSuspended).toBe(true);
+    expect(instance.setViewport).not.toHaveBeenCalled();
   });
 });
 
