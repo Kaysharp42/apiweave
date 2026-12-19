@@ -5,6 +5,7 @@ import type { CanvasHistoryControls } from "../types/CanvasHistoryControls";
 import type { CanvasHistoryEntry } from "../types/CanvasHistoryEntry";
 import type { CanvasNode } from "../types/CanvasNode";
 import {
+  canvasHistorySignature,
   captureCanvasHistory,
   recordCanvasHistory,
 } from "../utils/canvasHistory";
@@ -52,6 +53,7 @@ export default function useCanvasHistory({
 }: UseCanvasHistoryParams): CanvasHistoryControls {
   const entriesRef = useRef<readonly CanvasHistoryEntry[]>([]);
   const indexRef = useRef(-1);
+  const headSigRef = useRef<string | null>(null);
   const [reach, setReach] = useState({ canUndo: false, canRedo: false });
 
   const liveRef = useRef({ nodes, edges, variables });
@@ -73,7 +75,9 @@ export default function useCanvasHistory({
   useEffect(() => {
     if (!enabled) return;
     const { nodes: n, edges: e, variables: v } = liveRef.current;
-    entriesRef.current = [captureCanvasHistory(n, e, v)];
+    const baseline = captureCanvasHistory(n, e, v);
+    entriesRef.current = [baseline];
+    headSigRef.current = canvasHistorySignature(baseline);
     indexRef.current = 0;
     sync();
   }, [resetKey, enabled, sync]);
@@ -85,11 +89,13 @@ export default function useCanvasHistory({
       const next = recordCanvasHistory(
         entriesRef.current,
         indexRef.current,
+        headSigRef.current,
         captureCanvasHistory(n, e, v),
       );
       if (next.entries === entriesRef.current) return;
       entriesRef.current = next.entries;
       indexRef.current = next.index;
+      headSigRef.current = next.sig;
       sync();
     }, RECORD_DEBOUNCE_MS);
     return () => clearTimeout(timer);
@@ -101,6 +107,7 @@ export default function useCanvasHistory({
       const entry = entriesRef.current[target];
       if (!entry) return;
       indexRef.current = target;
+      headSigRef.current = canvasHistorySignature(entry);
       // Applying moves the cursor first, so the record timer this triggers
       // finds the entry it just restored and stays quiet.
       applyRef.current(entry);
