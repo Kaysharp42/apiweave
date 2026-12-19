@@ -23,8 +23,8 @@ function panelClassName(
     // Focused by code only (see `useFocusOnOpen`); a container, not
     // a control, so it draws no ring.
     "w-full rounded-(--aw-radius-xl) bg-surface-float shadow-float focus:outline-none",
-    "transition duration-chrome-normal ease-chrome motion-reduce:transition-none",
-    "data-closed:scale-99 data-closed:opacity-0 data-enter:data-closed:translate-y-1.5 data-leave:duration-chrome-fast",
+    "transition duration-chrome-normal ease-chrome motion-reduce:transition-none data-leave:duration-chrome-fast",
+    "data-closed:scale-99 data-closed:opacity-0 data-enter:data-closed:translate-y-1.5",
     "flex flex-col",
     size === "fullscreen" ? "h-[90vh]" : "max-h-[90vh]",
     SIZE_CLASSES[size] ?? SIZE_CLASSES.md,
