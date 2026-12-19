@@ -1,4 +1,5 @@
 import { Badge } from "../atoms/Badge";
+import { formatRunIteration } from "../../utils/formatRunIteration";
 import { CanvasToolbarRunButton } from "./CanvasToolbarRunButton";
 import { CanvasToolbarRunMenu } from "./CanvasToolbarRunMenu";
 import { CanvasToolbarRunWithData } from "./CanvasToolbarRunWithData";
@@ -26,7 +27,7 @@ export function CanvasToolbarRunControls({
           className="shrink-0"
           aria-live="polite"
         >
-          Iteration {iteration.index}/{iteration.count}
+          {formatRunIteration(iteration)}
         </Badge>
       )}
 

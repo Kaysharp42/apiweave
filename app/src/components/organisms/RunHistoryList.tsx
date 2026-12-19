@@ -14,6 +14,7 @@ import {
 import type { RunSummary } from "@shared/types/RunSummary";
 import { RUN_STATUS_BADGE } from "../../constants/runStatus";
 import { formatRunDuration, formatRunRelativeTime } from "../../utils/formatRunTime";
+import { formatRunIteration } from "../../utils/formatRunIteration";
 import { IconButton } from "../atoms/IconButton";
 import { Button } from "../atoms/Button";
 import { Spinner } from "../atoms/Spinner";
@@ -97,9 +98,7 @@ function RunRowMeta({
         <MetaPart>
           <span className="flex items-center gap-1">
             <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>
-              Iteration {run.iteration.index}/{run.iteration.count}
-            </span>
+            <span>{formatRunIteration(run.iteration)}</span>
           </span>
         </MetaPart>
       )}
