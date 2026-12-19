@@ -220,6 +220,21 @@ describe("RunService — field-level writes (decision #6b)", () => {
     const cancelled = await runService.cancel(ws, run.runId)
     expect(cancelled.status).toBe("cancelled")
   })
+
+  it("upserts a node reported twice through the service, keeping its first-seen position", async () => {
+    const ws = seedWorkspace("a")
+    const workflow = workflows.create({ workspaceId: ws, name: "wf" })
+    const runService = new RunService(runs, scopeResolver)
+    const run = await runService.createRun(ws, { workflowId: workflow.workflowId })
+
+    runService.appendNodeStatus(run.runId, "n1", { status: "running" })
+    runService.appendNodeStatus(run.runId, "n2", { status: "passed" })
+    runService.appendNodeStatus(run.runId, "n1", { status: "passed" })
+
+    const stored = runs.getById(run.runId)!
+    expect(stored.nodeStatuses).toEqual({ n1: { status: "passed" }, n2: { status: "passed" } })
+    expect(Object.keys(stored.nodeStatuses)).toEqual(["n1", "n2"])
+  })
 })
 
 describe("EnvironmentService — variable ops", () => {
