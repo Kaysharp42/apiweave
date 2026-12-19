@@ -158,7 +158,12 @@
       "grantFileProtocolExtraPrivileges": false
     },
     "files": [
-      "dist/desktop/**/*"
+      "dist/desktop/**/*",
+      "!**/*.map",
+      "!node_modules/better-sqlite3/deps/**",
+      "!node_modules/better-sqlite3/src/**",
+      "!node_modules/better-sqlite3/binding.gyp",
+      "!node_modules/node-pty/prebuilds/**/*.pdb"
     ],
     "extraResources": [
       {
@@ -180,6 +185,12 @@
         "nsis",
         "msi"
       ],
+      "files": [
+        "dist/desktop/**/*",
+        "!**/*.map",
+        "!node_modules/better-sqlite3/prebuilds/!(win32-${arch}).node",
+        "!node_modules/node-pty/prebuilds/!(win32-${arch})/**"
+      ],
       "icon": "build/icon.ico"
     },
     "nsis": {
@@ -194,6 +205,12 @@
         "pacman"
       ],
       "category": "Development",
+      "files": [
+        "dist/desktop/**/*",
+        "!**/*.map",
+        "!node_modules/better-sqlite3/prebuilds/!(linux-${arch}|linuxmusl-${arch}).node",
+        "!node_modules/node-pty/prebuilds/**"
+      ],
       "icon": "build/icon.png"
     },
     "pacman": {
@@ -209,6 +226,12 @@
       "target": [
         "dmg",
         "zip"
+      ],
+      "files": [
+        "dist/desktop/**/*",
+        "!**/*.map",
+        "!node_modules/better-sqlite3/prebuilds/!(darwin-${arch}).node",
+        "!node_modules/node-pty/prebuilds/!(darwin-${arch})/**"
       ],
       "icon": "build/icon.icns",
       "hardenedRuntime": true,
