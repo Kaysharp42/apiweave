@@ -2693,6 +2693,75 @@ describe("MCP resources — read-only safe run snapshot", () => {
     await client.close()
   })
 
+  it("pins the exact snapshot payload across redaction and node-status/result merging", async () => {
+    const secret = "resource-secret-must-never-cross-mcp"
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "snapshot-parity",
+    })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    runRepository.update(run.runId, {
+      status: "failed",
+      duration: 1234,
+      startedAt: "2026-07-27T12:00:00.000Z",
+      completedAt: "2026-07-27T12:00:01.234Z",
+      variables: { token: secret, nested: { password: secret } },
+      error: secret,
+      failureMessage: `failed with ${secret}`,
+      nodeStatuses: {
+        login: { status: "passed", statusCode: 200, variables: { token: secret } },
+        fetch: "passed",
+        token: "passed",
+        password: { status: "failed", statusCode: 401, variables: { password: secret } },
+        kek: { status: "passed", statusCode: 200 },
+        statusOnly: { status: "running", variables: { body: secret } },
+        nullEntry: null,
+        numberEntry: 7,
+      },
+      results: [
+        {
+          nodeId: "login",
+          status: "passed",
+          duration: 184,
+          request: { method: "GET", url: `https://user:${secret}@example.test/?token=${secret}` },
+          response: { statusCode: 200, headers: { authorization: `Bearer ${secret}` }, body: { token: secret } },
+        },
+        {
+          nodeId: "password",
+          status: "failed",
+          duration: 42,
+          expectedStatus: 201,
+          response: { statusCode: 401, body: { password: secret } },
+        },
+        {
+          nodeId: "resultOnly",
+          status: "passed",
+          duration: 12,
+          expectedStatus: [200, 201],
+          response: { statusCode: true, body: "x".repeat(2048), headers: { authorization: `Bearer ${secret}` } },
+        },
+      ],
+    })
+
+    const client = await connectClient()
+    const uri = runUri(workspace.workspaceId, run.runId)
+    const result = await client.readResource({ uri })
+    const content = result.contents[0] as { text: string }
+    expect(content.text).not.toContain(secret)
+    expect(content.text).toBe(
+      `{"runId":"${run.runId}","workspaceId":"${workspace.workspaceId}","workflowId":"${workflow.workflowId}",`
+      + "\"status\":\"failed\",\"terminal\":true,\"latestSequence\":0,"
+      + "\"startedAt\":\"2026-07-27T12:00:00.000Z\",\"completedAt\":\"2026-07-27T12:00:01.234Z\",\"durationMs\":1234,\"hasError\":true,"
+      + "\"nodes\":{\"login\":{\"status\":\"passed\",\"statusCode\":200,\"durationMs\":184},"
+      + "\"fetch\":{\"status\":\"passed\"},\"token\":{\"status\":\"<SECRET>\"},"
+      + "\"password\":{\"status\":\"failed\",\"statusCode\":401,\"durationMs\":42,\"expectedStatus\":201},"
+      + "\"statusOnly\":{\"status\":\"running\"},"
+      + "\"resultOnly\":{\"status\":\"passed\",\"durationMs\":12,\"expectedStatus\":[200,201]}}}",
+    )
+    await client.close()
+  })
+
   it("hides a run in another workspace (existence-hiding read)", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
