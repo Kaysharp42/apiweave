@@ -1,10 +1,19 @@
 /*
+  Tailwind is imported in its three parts, so that `styles/preflight.css`
+  replaces the stock preflight. It is an exact copy whose universal border reset
+  also sets the theme hairline, so a bare `border` is not `currentcolor` and no
+  second universal rule is needed. The drift test is
+  `styles/__tests__/universal-rules.test.ts`.
+
   Scan only what the renderer renders. Without `source(none)` Tailwind 4 walks
   the whole base directory (`core/`, `electron/`, `shared/`, docs), where
   Tailwind 3 read `./index.html` and the source files under `./src` only. Paths
   are relative to this file (`app/src/index.css`).
 */
-@import "tailwindcss" source(none);
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "./styles/preflight.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
 
 /* Design system base styles (tokens, fonts, scrollbars) */
 @import "./styles/base.css" layer(base);
@@ -353,22 +362,6 @@
 */
 @theme {
   --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
-}
-
-/*
-  A bare `border` takes the theme's hairline token. Tailwind 4's default is
-  currentcolor, which turns a borderless-looking divider into a line in the
-  text colour; `--color-border` (above) is the alpha-of-tint hairline and it
-  follows the theme. Everything with an explicit `border-*` is unaffected.
-*/
-@layer base {
-  *,
-  ::after,
-  ::before,
-  ::backdrop,
-  ::file-selector-button {
-    border-color: rgb(var(--aw-tint-rgb) / var(--aw-a-border));
-  }
 }
 
 /* ──────────────────────────────────────────────

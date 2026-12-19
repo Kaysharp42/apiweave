@@ -771,12 +771,17 @@ pre,
   font-variation-settings: normal;
 }
 
-/* Smooth transitions for theme switching */
-*,
-*::before,
-*::after {
-  transition-property: background-color, border-color, color;
-  transition-duration: 0ms; /* default off — enable per-element */
+/* No element transitions unless it opts in with a `transition*` utility (the
+   initial `transition-duration` is 0s). Under reduced motion, index.css forces
+   every duration to 0.01ms; this keeps the property list colour-only there, so
+   the initial `all` does not start a transition for every property on every
+   element. Base layer: utilities still override it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-property: background-color, border-color, color;
+  }
 }
 
 /* Scrollbar styling — one system for the whole app.

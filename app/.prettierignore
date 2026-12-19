@@ -1,0 +1,2 @@
+# Exact copy of tailwindcss/preflight.css plus one line; pinned by src/styles/__tests__/universal-rules.test.ts
+src/styles/preflight.css
