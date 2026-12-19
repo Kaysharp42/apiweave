@@ -1,6 +1,7 @@
 import { z } from "zod"
 import {
   WorkflowSchema,
+  WorkflowListItemSchema,
   WorkflowNodeSchema,
   WorkflowEdgeSchema,
   JsonValueSchema,
@@ -322,6 +323,12 @@ export function registerWorkflowHandlers(router: IpcRouter, deps: HandlerDeps): 
     input: z.object({ workspaceId: ws, includeAttached: z.boolean().optional() }).strict(),
     output: listResult(WorkflowSchema),
     handle: (i) => workflows.list(i.workspaceId, i.includeAttached),
+  })
+
+  router.register("workflows", "listItems", {
+    input: z.object({ workspaceId: ws, includeAttached: z.boolean().optional() }).strict(),
+    output: listResult(WorkflowListItemSchema),
+    handle: (i) => workflows.listItems(i.workspaceId, i.includeAttached),
   })
 
   router.register("workflows", "search", {

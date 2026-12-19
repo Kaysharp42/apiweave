@@ -8,7 +8,7 @@ import { projectRowMenuItems, workflowRowMenuItems } from "../rowContextMenus";
 import type {
   Project,
   ProjectItemProps,
-  Workflow,
+  WorkflowListItem,
   WorkflowRowLabels,
 } from "../../../../types";
 
@@ -38,21 +38,19 @@ const PROJECT: Project = {
   updatedAt: "2026-07-20T00:00:00.000Z",
 };
 
-const WORKFLOW: Workflow = {
+const WORKFLOW: WorkflowListItem = {
   workflowId: "workflow-row",
   workspaceId: "workspace-1",
   name: "Place order",
-  nodes: [],
-  edges: [],
-  variables: {},
-  tags: [],
-  nodeTemplates: [],
+  description: null,
+  collectionId: null,
+  selectedEnvironmentId: null,
   rev: 0,
-  createdAt: "2026-07-20T00:00:00.000Z",
-  updatedAt: "2026-07-20T00:00:00.000Z",
+  nodeCount: 4,
+  callTargetIds: [],
 };
 
-const LOOSE_WORKFLOW: Workflow = {
+const LOOSE_WORKFLOW: WorkflowListItem = {
   ...WORKFLOW,
   workflowId: "workflow-loose",
   name: "Review order",
@@ -65,7 +63,7 @@ const LABELS: WorkflowRowLabels = {
 };
 
 function renderProjectItem(
-  workflows: Workflow[] = [],
+  workflows: WorkflowListItem[] = [],
   handlers: Partial<
     Pick<ProjectItemProps, "onOpenProject" | "onExportProject" | "onToggle">
   > = {},
@@ -98,7 +96,7 @@ function renderProjectItem(
 
 function renderWorkflowItem(
   isActive = false,
-  onDuplicateWorkflow: (workflow: Workflow) => void = noop,
+  onDuplicateWorkflow: (workflow: WorkflowListItem) => void = noop,
 ): void {
   render(
     <WorkflowItem
@@ -145,6 +143,13 @@ describe("sidebar row context menus", () => {
       destructive: true,
       separated: true,
     });
+  });
+});
+
+describe("workflow row badges", () => {
+  it("shows the row's node count", () => {
+    renderWorkflowItem();
+    expect(screen.getByText("4 nodes")).toBeInTheDocument();
   });
 });
 

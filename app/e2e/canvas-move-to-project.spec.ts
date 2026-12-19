@@ -93,11 +93,35 @@ async function installBridge(
       // preselect the project it landed in.
       let current: { readonly [key: string]: unknown } = { ...seed.workflow };
       const list = { items: [] as unknown[], total: 0 };
+      const toItem = (w: { readonly [key: string]: unknown }) => ({
+        workflowId: w.workflowId,
+        workspaceId: w.workspaceId,
+        name: w.name,
+        description: w.description ?? null,
+        collectionId: w.collectionId ?? null,
+        selectedEnvironmentId: w.selectedEnvironmentId ?? null,
+        rev: w.rev ?? 0,
+        nodeCount: Array.isArray(w.nodes) ? w.nodes.length : 0,
+        callTargetIds: Array.isArray(w.nodes)
+          ? w.nodes.flatMap((node) => {
+              if (typeof node !== "object" || node === null) return [];
+              const n = node as {
+                type?: unknown;
+                config?: { targetWorkflowId?: unknown };
+              };
+              return n.type === "workflow" &&
+                typeof n.config?.targetWorkflowId === "string"
+                ? [n.config.targetWorkflowId]
+                : [];
+            })
+        : [],
+      });
 
       // Answers by `domain.action`; the move is written back into `current`.
       const answers: Record<string, (payload: unknown) => unknown> = {
         "workspaces.list": () => [seed.workspace],
         "workflows.list": () => ({ items: [current], total: 1 }),
+        "workflows.listItems": () => ({ items: [toItem(current)], total: 1 }),
         "workflows.get": () => current,
         "workflows.update": () => current,
         "workflows.attachToCollection": (payload) => {

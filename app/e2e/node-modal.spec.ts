@@ -49,9 +49,35 @@ async function openNodeModal(page: Page): Promise<void> {
     const bridge = window.__APIWEAVE_IPC__;
     if (!bridge) return;
     const invoke = bridge.invoke;
+    const toItem = (w: { readonly [key: string]: unknown }) => ({
+      workflowId: w.workflowId,
+      workspaceId: w.workspaceId,
+      name: w.name,
+      description: w.description ?? null,
+      collectionId: w.collectionId ?? null,
+      selectedEnvironmentId: w.selectedEnvironmentId ?? null,
+      rev: w.rev ?? 0,
+      nodeCount: Array.isArray(w.nodes) ? w.nodes.length : 0,
+      callTargetIds: Array.isArray(w.nodes)
+        ? w.nodes.flatMap((node) => {
+            if (typeof node !== "object" || node === null) return [];
+            const n = node as {
+              type?: unknown;
+              config?: { targetWorkflowId?: unknown };
+            };
+            return n.type === "workflow" &&
+              typeof n.config?.targetWorkflowId === "string"
+              ? [n.config.targetWorkflowId]
+              : [];
+          })
+        : [],
+    });
     bridge.invoke = async (domain, action, payload) => {
       if (domain === "workflows" && action === "list") {
         return { ok: true as const, data: { items: [workflow], total: 1 } };
+      }
+      if (domain === "workflows" && action === "listItems") {
+        return { ok: true as const, data: { items: [toItem({ ...workflow })], total: 1 } };
       }
       if (
         domain === "workflows" &&

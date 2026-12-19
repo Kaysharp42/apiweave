@@ -22,7 +22,7 @@ import useEnvironmentStore from "../../stores/EnvironmentStore";
 import useTabStore from "../../stores/TabStore";
 import { apiweave } from "../../utils/apiweaveClient";
 import { createBlankWorkflow } from "../../utils/createBlankWorkflow";
-import type { Workflow } from "../../types/Workflow";
+import type { WorkflowListItem } from "../../types/WorkflowListItem";
 import type { Project } from "../../types/Project";
 import { noteLocalWorkflowRemoval } from "../../utils/localWorkflowRemovals";
 import { projectInWorkspace } from "../../utils/projectInWorkspace";
@@ -215,7 +215,7 @@ export function Sidebar({
     }
   };
 
-  const handleWorkflowClick = async (workflow: Workflow) => {
+  const handleWorkflowClick = async (workflow: WorkflowListItem) => {
     if (!isScopeReady || !workspaceId) {
       toast.error("Select a workspace before opening workflows.");
       return;
@@ -231,7 +231,7 @@ export function Sidebar({
     }
   };
 
-  const handleExportWorkflow = (workflow: Workflow) => {
+  const handleExportWorkflow = (workflow: WorkflowListItem) => {
     setExportingWorkflowId(workflow.workflowId);
     setExportingWorkflowName(workflow.name);
   };

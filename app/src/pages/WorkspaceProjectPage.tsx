@@ -24,6 +24,7 @@ import { useShowWorkflow } from "../hooks/useShowWorkflow";
 import { toast } from "sonner";
 import type { Project } from "../types/Project";
 import type { Workflow } from "../types/Workflow";
+import type { WorkflowListItem } from "../types/WorkflowListItem";
 
 interface ProjectWithWorkflows {
   project: Project;
@@ -57,7 +58,7 @@ export function WorkspaceProjectPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [showCreatePrompt, setShowCreatePrompt] = useState(false);
-  const [allWorkflows, setAllWorkflows] = useState<Workflow[]>([]);
+  const [allWorkflows, setAllWorkflows] = useState<WorkflowListItem[]>([]);
 
   const orgSlugValue = currentOrg?.slug ?? orgSlug ?? "personal";
   const wsSlugValue = currentWorkspace?.slug ?? workspaceSlug ?? "";
@@ -78,7 +79,7 @@ export function WorkspaceProjectPage() {
             currentWorkspace.workspaceId,
             projectId,
           ),
-          apiweave.workflows.list(currentWorkspace.workspaceId),
+          apiweave.workflows.listItems(currentWorkspace.workspaceId),
         ]);
       setData({ project: projectRes, workflows: [...projectWorkflows] });
       setAllWorkflows([...allWorkflowsRes.items]);

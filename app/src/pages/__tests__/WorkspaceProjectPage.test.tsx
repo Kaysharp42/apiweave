@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectRun } from "@shared/types/ProjectRun";
 import type { Workflow } from "@shared/types/Workflow";
+import type { WorkflowListItem } from "@shared/types/WorkflowListItem";
 import type { ScopedEnvironment } from "../../types";
 
 type Listener = (run: ProjectRun) => void;
@@ -21,7 +22,7 @@ const { apiMock, listeners, workspaceFixture } = vi.hoisted(() => ({
       cancelRun: vi.fn(),
       runReport: vi.fn(),
     },
-    workflows: { list: vi.fn(), create: vi.fn(), get: vi.fn() },
+    workflows: { listItems: vi.fn(), create: vi.fn(), get: vi.fn() },
     environments: { list: vi.fn() },
   },
   listeners: [] as ((run: ProjectRun) => void)[],
@@ -108,6 +109,20 @@ const project = {
   updatedAt: "2026-10-01T10:00:00.000Z",
 };
 
+function item(w: Workflow): WorkflowListItem {
+  return {
+    workflowId: w.workflowId,
+    workspaceId: w.workspaceId,
+    name: w.name,
+    description: w.description ?? null,
+    collectionId: w.collectionId ?? null,
+    selectedEnvironmentId: w.selectedEnvironmentId ?? null,
+    rev: w.rev,
+    nodeCount: w.nodes.length,
+    callTargetIds: [],
+  };
+}
+
 const projectWorkflow = workflow("wf-1", "Auth", "p-1");
 const unassignedBilling = workflow("wf-2", "Billing", null);
 const otherProjectOrders = workflow("wf-3", "Orders", "p-2");
@@ -167,8 +182,12 @@ beforeEach(() => {
   apiMock.projects.get.mockResolvedValue(project);
   apiMock.projects.listWorkflows.mockResolvedValue([projectWorkflow]);
   apiMock.projects.addWorkflow.mockResolvedValue(null);
-  apiMock.workflows.list.mockResolvedValue({
-    items: [projectWorkflow, unassignedBilling, otherProjectOrders],
+  apiMock.workflows.listItems.mockResolvedValue({
+    items: [
+      item(projectWorkflow),
+      item(unassignedBilling),
+      item(otherProjectOrders),
+    ],
     total: 3,
   });
   apiMock.projects.listRuns.mockResolvedValue({ items: [], total: 0 });
