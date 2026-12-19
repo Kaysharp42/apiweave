@@ -775,6 +775,10 @@ export default function useRunCamera({
       // cover flag): nothing is on screen, so wait on a slow timer rather than
       // frames. Never measured: first mount, keep retrying every frame.
       if (!box && measuredRef.current) {
+        if (endingRef.current) {
+          release();
+          return;
+        }
         wakeRef.current = setTimeout(() => {
           wakeRef.current = null;
           schedule();
