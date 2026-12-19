@@ -14,8 +14,17 @@ interface FakeWrite {
   readonly drain?: () => void;
 }
 
-const { terminalInstances, attachOutputMock, setPausedMock, hasScreenReaderMock } = vi.hoisted(() => ({
+const {
+  terminalInstances,
+  attachOutputMock,
+  setPausedMock,
+  hasScreenReaderMock,
+  resizeMock,
+  resizeObservers,
+} = vi.hoisted(() => ({
   terminalInstances: [] as {
+    cols: number;
+    rows: number;
     readonly writes: FakeWrite[];
     readonly disposed: boolean;
     readonly focusCalls: number;
@@ -28,6 +37,8 @@ const { terminalInstances, attachOutputMock, setPausedMock, hasScreenReaderMock 
   attachOutputMock: vi.fn(),
   setPausedMock: vi.fn(),
   hasScreenReaderMock: vi.fn(),
+  resizeMock: vi.fn(),
+  resizeObservers: [] as { callback: ResizeObserverCallback }[],
 }))
 
 vi.mock("@xterm/xterm", () => ({
@@ -97,13 +108,16 @@ vi.mock("../../../utils/apiweaveClient", () => ({
   agents: {
     setPaused: setPausedMock,
     write: vi.fn().mockResolvedValue(undefined),
-    resize: vi.fn().mockResolvedValue(undefined),
+    resize: resizeMock,
     attachOutput: attachOutputMock,
   },
   desktop: { hasScreenReader: hasScreenReaderMock },
 }))
 
 class FakeResizeObserver {
+  constructor(callback: ResizeObserverCallback) {
+    resizeObservers.push({ callback })
+  }
   observe = (): void => undefined
   unobserve = (): void => undefined
   disconnect = (): void => undefined
@@ -125,9 +139,11 @@ function outputEvent(sessionId: string, data: string): AgentOutputEvent {
 beforeEach(() => {
   vi.clearAllMocks()
   terminalInstances.length = 0
+  resizeObservers.length = 0
   attachOutputMock.mockImplementation(() => Promise.resolve(() => undefined))
   setPausedMock.mockResolvedValue(undefined)
   hasScreenReaderMock.mockReturnValue(false)
+  resizeMock.mockResolvedValue(undefined)
 })
 
 describe("AgentTerminal", () => {
@@ -343,5 +359,73 @@ describe("AgentTerminal", () => {
     expect(handler?.({ key: "Tab", shiftKey: true } as KeyboardEvent)).toBe(false)
     expect(handler?.({ key: "Tab", ctrlKey: true } as KeyboardEvent)).toBe(true)
     expect(handler?.({ key: "Enter" } as KeyboardEvent)).toBe(true)
+  })
+
+  /**
+   * Every resize call crosses IPC and makes the service resolve the session and
+   * workspace, so only real geometry changes may be forwarded — but the first
+   * size after a terminal is built always is one.
+   */
+  it("sends the first fitted size once", async () => {
+    render(<AgentTerminal sessionId="session-1" />)
+    await act(async () => {})
+
+    expect(resizeMock).toHaveBeenCalledTimes(1)
+    expect(resizeMock).toHaveBeenCalledWith("session-1", 80, 24)
+  })
+
+  it("does not resend an unchanged size", async () => {
+    render(<AgentTerminal sessionId="session-1" />)
+    await act(async () => {})
+
+    for (let i = 0; i < 3; i += 1) {
+      act(() => {
+        resizeObservers[0]?.callback([], {} as ResizeObserver)
+      })
+    }
+
+    expect(resizeMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("sends exactly one resize when the geometry changes", async () => {
+    render(<AgentTerminal sessionId="session-1" />)
+    await act(async () => {})
+    terminalInstances[0]!.cols = 100
+
+    act(() => {
+      resizeObservers[0]?.callback([], {} as ResizeObserver)
+      resizeObservers[0]?.callback([], {} as ResizeObserver)
+    })
+    expect(resizeMock).toHaveBeenCalledTimes(2)
+    expect(resizeMock).toHaveBeenLastCalledWith("session-1", 100, 24)
+
+    terminalInstances[0]!.rows = 30
+    act(() => {
+      resizeObservers[0]?.callback([], {} as ResizeObserver)
+    })
+    expect(resizeMock).toHaveBeenCalledTimes(3)
+    expect(resizeMock).toHaveBeenLastCalledWith("session-1", 100, 30)
+  })
+
+  it("sends the size again for a replaced session", async () => {
+    const { rerender } = render(<AgentTerminal sessionId="session-1" />)
+    await act(async () => {})
+    expect(resizeMock).toHaveBeenCalledTimes(1)
+
+    rerender(<AgentTerminal sessionId="session-2" />)
+    await act(async () => {})
+    expect(resizeMock).toHaveBeenCalledTimes(2)
+    expect(resizeMock).toHaveBeenLastCalledWith("session-2", 80, 24)
+  })
+
+  it("sends the size again for a remounted terminal", async () => {
+    const { rerender } = render(<AgentTerminal key="a" sessionId="session-1" />)
+    await act(async () => {})
+    expect(resizeMock).toHaveBeenCalledTimes(1)
+
+    rerender(<AgentTerminal key="b" sessionId="session-1" />)
+    await act(async () => {})
+    expect(resizeMock).toHaveBeenCalledTimes(2)
+    expect(resizeMock).toHaveBeenLastCalledWith("session-1", 80, 24)
   })
 })
