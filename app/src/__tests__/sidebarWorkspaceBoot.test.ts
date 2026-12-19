@@ -18,14 +18,12 @@ function makeWorkflow(id: string, name: string) {
     workflowId: id,
     workspaceId: "ws-personal",
     name,
-    nodes: [],
-    edges: [],
-    variables: {},
-    tags: [],
-    nodeTemplates: [],
+    description: null,
+    collectionId: null,
+    selectedEnvironmentId: null,
+    nodeCount: 0,
+    callTargetIds: [],
     rev: 0,
-    createdAt: "2026-06-18T00:00:00Z",
-    updatedAt: "2026-06-18T00:00:00Z",
   };
 }
 
@@ -69,7 +67,7 @@ describe("sidebar workspace boot", () => {
       expect(invoke).toHaveBeenCalledWith("projects", "list", {
         workspaceId: "ws-A",
       });
-      expect(invoke).toHaveBeenCalledWith("workflows", "list", {
+      expect(invoke).toHaveBeenCalledWith("workflows", "listItems", {
         workspaceId: "ws-A",
         includeAttached: false,
       });
@@ -107,7 +105,7 @@ describe("sidebar workspace boot", () => {
       expect(invoke).toHaveBeenCalledWith("projects", "list", {
         workspaceId: "ws-B",
       });
-      expect(invoke).toHaveBeenCalledWith("workflows", "list", {
+      expect(invoke).toHaveBeenCalledWith("workflows", "listItems", {
         workspaceId: "ws-B",
         includeAttached: false,
       });

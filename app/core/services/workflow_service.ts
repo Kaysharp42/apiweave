@@ -1,4 +1,5 @@
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowListItem } from "@shared/types/WorkflowListItem"
 import type { AssertionItem } from "@shared/types/AssertionItem"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { NodeSearchPage } from "@shared/types/NodeSearchPage"
@@ -516,6 +517,15 @@ export class WorkflowService {
   ): Promise<{ items: readonly Workflow[]; total: number }> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     return this.workflows.listByWorkspace(workspaceId, includeAttached)
+  }
+
+  /** The sidebar's graph-free rows; same scope, order and attachment filter as {@link list}. */
+  async listItems(
+    workspaceId: string,
+    includeAttached = false,
+  ): Promise<{ items: readonly WorkflowListItem[]; total: number }> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    return this.workflows.listItems(workspaceId, includeAttached)
   }
 
   /** The workspace's workflows that call `workflowId` through a Call Workflow node. */

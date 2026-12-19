@@ -356,12 +356,37 @@ async function installRunnableIpc(
       const listeners: ((event: unknown) => void)[] = [];
       const ok = (data: unknown) => ({ ok: true as const, data });
 
+      const toItem = (w: { readonly [key: string]: unknown }) => ({
+        workflowId: w.workflowId,
+        workspaceId: w.workspaceId,
+        name: w.name,
+        description: w.description ?? null,
+        collectionId: w.collectionId ?? null,
+        selectedEnvironmentId: w.selectedEnvironmentId ?? null,
+        rev: w.rev ?? 0,
+        nodeCount: Array.isArray(w.nodes) ? w.nodes.length : 0,
+        callTargetIds: Array.isArray(w.nodes)
+          ? w.nodes.flatMap((node) => {
+              if (typeof node !== "object" || node === null) return [];
+              const n = node as {
+                type?: unknown;
+                config?: { targetWorkflowId?: unknown };
+              };
+              return n.type === "workflow" &&
+                typeof n.config?.targetWorkflowId === "string"
+                ? [n.config.targetWorkflowId]
+                : [];
+            })
+        : [],
+      });
       // A `domain.action` lookup rather than an if-chain. The chain was one
       // branch per route, so every route the harness learned to answer pushed
       // its complexity up; a table stays flat no matter how many it grows.
       const routes: Record<string, () => { ok: true; data: unknown }> = {
         "workspaces.list": () => ok([workspace]),
         "workflows.list": () => ok({ items: [workflow], total: 1 }),
+        "workflows.listItems": () =>
+          ok({ items: [toItem(workflow as { readonly [key: string]: unknown })], total: 1 }),
         "workflows.get": () => ok(workflow),
         "workflows.update": () => ok(workflow),
         "workflows.importOpenapiUrl": () =>

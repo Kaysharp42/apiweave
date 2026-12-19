@@ -1,5 +1,5 @@
 import type { Project } from "./Project";
-import type { Workflow } from "./Workflow";
+import type { WorkflowListItem } from "./WorkflowListItem";
 
 /**
  * The rename/move actions a sidebar row offers, as one object.
@@ -13,19 +13,19 @@ export interface SidebarRowActions {
    * Copy a workflow as "<name> (copy)" and open the copy. It needs no dialog,
    * so it sits beside `targets`/`open`/`close`/`submit` rather than in them.
    */
-  readonly duplicateWorkflow: (workflow: Workflow) => Promise<void>;
+  readonly duplicateWorkflow: (workflow: WorkflowListItem) => Promise<void>;
   readonly targets: {
     readonly renameProject: Project | null;
-    readonly renameWorkflow: Workflow | null;
-    readonly moveWorkflowToProject: Workflow | null;
-    readonly moveWorkflowToWorkspace: Workflow | null;
+    readonly renameWorkflow: WorkflowListItem | null;
+    readonly moveWorkflowToProject: WorkflowListItem | null;
+    readonly moveWorkflowToWorkspace: WorkflowListItem | null;
     readonly moveProjectToWorkspace: Project | null;
   };
   readonly open: {
     readonly renameProject: (project: Project) => void;
-    readonly renameWorkflow: (workflow: Workflow) => void;
-    readonly moveWorkflowToProject: (workflow: Workflow) => void;
-    readonly moveWorkflowToWorkspace: (workflow: Workflow) => void;
+    readonly renameWorkflow: (workflow: WorkflowListItem) => void;
+    readonly moveWorkflowToProject: (workflow: WorkflowListItem) => void;
+    readonly moveWorkflowToWorkspace: (workflow: WorkflowListItem) => void;
     readonly moveProjectToWorkspace: (project: Project) => void;
   };
   readonly close: {

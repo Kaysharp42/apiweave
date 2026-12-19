@@ -290,6 +290,93 @@ describe("WorkflowRepository", () => {
 
     expect(workflows.listByCollection(workspaceId, "col-1").total).toBe(1)
     expect(workflows.countByCollection(workspaceId, "col-1")).toBe(1)
+
+    // Another workspace's row under the same collectionId must not leak in.
+    const otherWorkspace = seedWorkspace()
+    workflows.create({ workspaceId: otherWorkspace, name: "foreign", collectionId: "col-1" })
+    expect(workflows.listByCollection(workspaceId, "col-1").total).toBe(1)
+    expect(workflows.countByCollection(workspaceId, "col-1")).toBe(1)
+    expect(workflows.listByCollection(otherWorkspace, "col-1").total).toBe(1)
+  })
+
+  it("listItems projects: same ids, order and attachment filter as listByWorkspace", () => {
+    const workspaceId = seedWorkspace()
+    const loose = workflows.create({ workspaceId, name: "loose" })
+    const grouped = workflows.create({ workspaceId, name: "grouped", collectionId: "col-1" })
+
+    for (const includeAttached of [false, true]) {
+      const list = workflows.listByWorkspace(workspaceId, includeAttached)
+      const items = workflows.listItems(workspaceId, includeAttached)
+      expect(items.items.map((item) => item.workflowId)).toEqual(list.items.map((row) => row.workflowId))
+      expect(items.total).toBe(list.total)
+    }
+    expect(workflows.listItems(workspaceId).items.map((item) => item.workflowId)).toEqual([loose.workflowId])
+    expect(workflows.listItems(workspaceId, true).items.map((item) => item.workflowId).sort()).toEqual(
+      [loose.workflowId, grouped.workflowId].sort(),
+    )
+  })
+
+  it("listItems projects every sidebar field without the graph", () => {
+    const workspaceId = seedWorkspace()
+    const full = workflows.create({
+      workspaceId,
+      name: "calls",
+      description: "Calls two workflows",
+      collectionId: "col-1",
+      selectedEnvironmentId: "env-1",
+      nodes: [
+        { nodeId: "c1", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: "wf-2" } },
+        { nodeId: "c2", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: "wf-3" } },
+        { nodeId: "c3", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: "wf-2" } },
+        { nodeId: "c4", type: "workflow", position: { x: 0, y: 0 }, config: { targetWorkflowId: null } },
+        { nodeId: "s1", type: "start", position: { x: 0, y: 0 } },
+      ],
+    })
+    const plain = workflows.create({ workspaceId, name: "plain" })
+
+    const items = workflows.listItems(workspaceId, true).items
+    expect(items.find((item) => item.workflowId === full.workflowId)).toEqual({
+      workflowId: full.workflowId,
+      workspaceId,
+      name: "calls",
+      description: "Calls two workflows",
+      collectionId: "col-1",
+      selectedEnvironmentId: "env-1",
+      rev: full.rev,
+      nodeCount: 5,
+      callTargetIds: ["wf-2", "wf-3", "wf-2"],
+    })
+    expect(items.find((item) => item.workflowId === plain.workflowId)).toEqual({
+      workflowId: plain.workflowId,
+      workspaceId,
+      name: "plain",
+      description: null,
+      collectionId: null,
+      selectedEnvironmentId: null,
+      rev: plain.rev,
+      nodeCount: 0,
+      callTargetIds: [],
+    })
+  })
+
+  it("listItems orders newest first with the id tie-break", () => {
+    const workspaceId = seedWorkspace()
+    const a = workflows.create({ workspaceId, name: "A" })
+    const b = workflows.create({ workspaceId, name: "B" })
+    const c = workflows.create({ workspaceId, name: "C" })
+    db.kvStore.set("UPDATE workflows SET createdAt = '2026-01-01T00:00:00.000Z' WHERE id IN (?, ?, ?)", [
+      a.workflowId,
+      b.workflowId,
+      c.workflowId,
+    ])
+    expect(workflows.listItems(workspaceId).items.map((item) => item.name)).toEqual(
+      workflows.listByWorkspace(workspaceId).items.map((row) => row.name),
+    )
+    db.kvStore.set("UPDATE workflows SET createdAt = CASE id WHEN ? THEN '2026-01-01T00:00:01.000Z' WHEN ? THEN '2026-01-01T00:00:02.000Z' ELSE '2026-01-01T00:00:03.000Z' END", [
+      a.workflowId,
+      b.workflowId,
+    ])
+    expect(workflows.listItems(workspaceId).items.map((item) => item.name)).toEqual(["C", "B", "A"])
   })
 
   it("scopes getByIdInWorkspace and cascades when its workspace is deleted", () => {

@@ -13,6 +13,7 @@ import type { RunInputCheck } from "@shared/types/RunInputCheck";
 import type { RunInputsMissingEvent } from "@shared/types/RunInputsMissingEvent";
 import type { RunIteration } from "@shared/types/RunIteration";
 import type { RunResumeRequest } from "@shared/types/RunResumeRequest";
+import type { WorkflowListItem } from "@shared/types/WorkflowListItem";
 import type { WorkflowRevision } from "@shared/types/WorkflowRevision";
 import type { WorkflowRevisionSummary } from "@shared/types/WorkflowRevisionSummary";
 import type { WorkflowSearchPage } from "@shared/types/WorkflowSearchPage";
@@ -332,6 +333,12 @@ export const apiweave = {
       invoke<Workflow>("workflows", "get", { workspaceId, workflowId }),
     list: (workspaceId: string, includeAttached?: boolean) =>
       invoke<ListResult<Workflow>>("workflows", "list", {
+        workspaceId,
+        includeAttached,
+      }),
+    /** The sidebar's rows — identity, project, revision, node count and move-warning references, no graph. Newest first. */
+    listItems: (workspaceId: string, includeAttached?: boolean) =>
+      invoke<ListResult<WorkflowListItem>>("workflows", "listItems", {
         workspaceId,
         includeAttached,
       }),
