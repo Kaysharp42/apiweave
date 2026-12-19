@@ -317,10 +317,10 @@ export function runScript(run: ScriptRun, signal?: AbortSignal): Promise<ScriptR
       if (reusable) {
         worker.unref()
         idleWorkers.push(worker)
-        scheduleExpiry()
       } else {
         void worker.terminate()
       }
+      scheduleExpiry()
       resolve(result)
     }
     const cancel = (): void => finish(failed("Script cancelled"), false)

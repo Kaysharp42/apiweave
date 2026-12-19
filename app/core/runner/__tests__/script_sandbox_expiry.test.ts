@@ -25,6 +25,7 @@ describe("script sandbox — idle worker expiry", () => {
   afterEach(async () => {
     vi.advanceTimersByTime(SCRIPT_WORKER_IDLE_MS)
     vi.useRealTimers()
+    vi.restoreAllMocks()
     await Promise.all(idleScriptWorkers().map((worker) => worker.terminate()))
   })
 
@@ -62,7 +63,7 @@ describe("script sandbox — idle worker expiry", () => {
     expect(idleScriptWorkers().length).toBe(1)
   }, 10_000)
 
-  it("leaves a busy worker untouched", async () => {
+  it("a running script postpones expiry", async () => {
     await burst(3)
     const slow = run("const end = Date.now() + 300\nwhile (Date.now() < end) {}\nconsole.log('done')", { timeoutMs: 5000 })
     vi.advanceTimersByTime(SCRIPT_WORKER_IDLE_MS * 2)
@@ -115,5 +116,18 @@ describe("script sandbox — idle worker expiry", () => {
     const { outcome } = await pending
     expect(outcome.error).toBe("Script cancelled")
     expect(idleScriptWorkers().length).toBe(0)
+  }, 10_000)
+
+  it("restarts expiry after a cancelled script finishes", async () => {
+    await burst(3)
+    expect(idleScriptWorkers().length).toBe(3)
+    const controller = new AbortController()
+    const pending = run("while (true) {}", { timeoutMs: 5000 }, controller.signal)
+    queueMicrotask(() => controller.abort())
+    const { outcome } = await pending
+    expect(outcome.error).toBe("Script cancelled")
+    expect(idleScriptWorkers().length).toBe(2)
+    vi.advanceTimersByTime(SCRIPT_WORKER_IDLE_MS)
+    expect(idleScriptWorkers().length).toBe(1)
   }, 10_000)
 })
