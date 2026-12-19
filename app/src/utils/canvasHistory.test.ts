@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasNode } from "../types/CanvasNode";
-import { captureCanvasHistory, recordCanvasHistory } from "./canvasHistory";
+import {
+  CANVAS_HISTORY_DEPTH,
+  canvasHistorySignature,
+  captureCanvasHistory,
+  recordCanvasHistory,
+} from "./canvasHistory";
 
 function graph(count: number): CanvasNode[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -16,13 +21,15 @@ const edges: CanvasEdge[] = [
   { id: "e0", source: "n0", target: "n1", type: "custom" },
 ];
 
+const sigOf = (state: { sig: string | null }) => state.sig;
+
 describe("canvasHistory", () => {
   // The regression that will actually happen: a run writes status into every
   // node, and if that reaches the ring the user's last edit is 40 undos back.
   it("records nothing when a run writes status into every node", () => {
     const nodes = graph(40);
     const before = captureCanvasHistory(nodes, edges, {});
-    const state = recordCanvasHistory([], -1, before);
+    const state = recordCanvasHistory([], -1, null, before);
 
     const afterRun = nodes.map((node) => ({
       ...node,
@@ -39,12 +46,14 @@ describe("canvasHistory", () => {
     const next = recordCanvasHistory(
       state.entries,
       state.index,
+      state.sig,
       captureCanvasHistory(afterRun, edges, {}),
     );
 
     expect(next.entries).toHaveLength(1);
     expect(next.entries).toBe(state.entries);
     expect(next.index).toBe(0);
+    expect(sigOf(next)).toBe(sigOf(state));
   });
 
   it("records a real edit and restores the persisted shape", () => {
@@ -52,6 +61,7 @@ describe("canvasHistory", () => {
     const first = recordCanvasHistory(
       [],
       -1,
+      null,
       captureCanvasHistory(nodes, edges, {}),
     );
 
@@ -59,6 +69,7 @@ describe("canvasHistory", () => {
     const second = recordCanvasHistory(
       first.entries,
       first.index,
+      first.sig,
       captureCanvasHistory(moved, edges, {}),
     );
 
@@ -72,11 +83,13 @@ describe("canvasHistory", () => {
     const first = recordCanvasHistory(
       [],
       -1,
+      null,
       captureCanvasHistory(nodes, edges, { token: "a" }),
     );
     const second = recordCanvasHistory(
       first.entries,
       first.index,
+      first.sig,
       captureCanvasHistory(nodes, edges, { token: "b" }),
     );
 
@@ -87,12 +100,14 @@ describe("canvasHistory", () => {
     let state = recordCanvasHistory(
       [],
       -1,
+      null,
       captureCanvasHistory(graph(1), edges, {}),
     );
     for (let i = 1; i < 5; i++) {
       state = recordCanvasHistory(
         state.entries,
         state.index,
+        state.sig,
         captureCanvasHistory(graph(1 + i), edges, {}),
         3,
       );
@@ -105,10 +120,90 @@ describe("canvasHistory", () => {
     const rewound = recordCanvasHistory(
       state.entries,
       0,
+      canvasHistorySignature(state.entries[0]!),
       captureCanvasHistory(graph(9), edges, {}),
       3,
     );
     expect(rewound.entries).toHaveLength(2);
     expect(rewound.index).toBe(1);
+  });
+
+  it("ignores an identical snapshot", () => {
+    const nodes = graph(2);
+    const first = recordCanvasHistory(
+      [],
+      -1,
+      null,
+      captureCanvasHistory(nodes, edges, {}),
+    );
+    const next = recordCanvasHistory(
+      first.entries,
+      first.index,
+      first.sig,
+      captureCanvasHistory(graph(2), edges, {}),
+    );
+
+    expect(next.entries).toBe(first.entries);
+    expect(next.index).toBe(first.index);
+    expect(next.sig).toBe(first.sig);
+  });
+
+  it("past entries carry no serialised copy", () => {
+    let state = recordCanvasHistory(
+      [],
+      -1,
+      null,
+      captureCanvasHistory(graph(1), edges, {}),
+    );
+    for (let i = 1; i < 5; i++) {
+      state = recordCanvasHistory(
+        state.entries,
+        state.index,
+        state.sig,
+        captureCanvasHistory(graph(1 + i), edges, {}),
+      );
+    }
+
+    expect(state.entries).toHaveLength(5);
+    for (const entry of state.entries) {
+      expect(Object.keys(entry).sort()).toEqual([
+        "edges",
+        "nodes",
+        "variables",
+      ]);
+    }
+  });
+
+  it("signature matches a fresh capture after a restore", () => {
+    const state = recordCanvasHistory(
+      [],
+      -1,
+      null,
+      captureCanvasHistory(graph(1), edges, {}),
+    );
+
+    expect(canvasHistorySignature(state.entries[0]!)).toBe(
+      canvasHistorySignature(captureCanvasHistory(graph(1), edges, {})),
+    );
+  });
+
+  it("caps the ring at the default depth", () => {
+    let state = recordCanvasHistory(
+      [],
+      -1,
+      null,
+      captureCanvasHistory(graph(1), edges, {}),
+    );
+    for (let i = 1; i < 60; i++) {
+      state = recordCanvasHistory(
+        state.entries,
+        state.index,
+        state.sig,
+        captureCanvasHistory(graph(1 + i), edges, {}),
+      );
+    }
+
+    expect(state.entries).toHaveLength(CANVAS_HISTORY_DEPTH);
+    expect(state.index).toBe(49);
   });
 });
