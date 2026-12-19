@@ -152,9 +152,9 @@ function snapshotReadOf(input: BrowserInspectInput): SnapshotRead {
  * `mergeExtractedVariables`, `completeRun`) are NOT re-checked per call — the
  * run was checked at
  * `createRun`, and re-resolving scope on every node completion is pure overhead.
- * They delegate to the repository's JSON-patch methods (decision #6b): each write
- * touches a single column, never a whole-row replace. Emitting IPC events for these
- * is not this service's concern.
+ * They delegate to the repository's field-level writes (decision #6b): each
+ * write touches only its own row or column, never a whole-row replace. Emitting
+ * IPC events for these is not this service's concern.
  */
 export class RunService {
   private readonly createDedup = new Map<string, { canonical: string; runId: string }>()
@@ -454,7 +454,7 @@ export class RunService {
 
   // --- Executor-internal progress writes (field-level, decision #6b) ---
 
-  /** Patch one node's status entry into the run — targeted column write, not whole-row. */
+  /** Upsert one node's status entry for the run — single-row write, not whole-row. */
   appendNodeStatus(runId: string, nodeId: string, entry: JsonValue): void {
     this.runs.appendNodeStatus(runId, nodeId, entry)
   }
