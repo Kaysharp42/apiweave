@@ -28,19 +28,34 @@ export interface GitStatusFactsRead {
  *
  * Only the service's own writes are seen: a command someone runs by hand in a
  * clone shows in the status after the service next writes.
+ *
+ * Simultaneous reads of one key share a single computation, so a burst of
+ * callers pays for one pair of git processes rather than one each.
  */
 export class GitStatusFactsCache {
   private generation = 0
   private writing = 0
   private readonly entries = new Map<string, GitStatusFacts>()
+  private readonly inflight = new Map<string, Promise<GitStatusFactsRead>>()
 
   async read(key: string, compute: () => Promise<GitStatusFactsRead>): Promise<GitStatusFacts> {
-    const cached = this.writing === 0 ? this.entries.get(key) : undefined
+    // A write is running: serve nothing, share nothing, keep nothing.
+    if (this.writing !== 0) return (await compute()).facts
+    const cached = this.entries.get(key)
     if (cached !== undefined) return cached
     const generation = this.generation
-    const { facts, cacheable } = await compute()
-    if (cacheable && this.writing === 0 && generation === this.generation) this.entries.set(key, facts)
-    return facts
+    const slot = `${generation}\n${key}`
+    const shared = this.inflight.get(slot)
+    if (shared !== undefined) return (await shared).facts
+    const pending = compute()
+    this.inflight.set(slot, pending)
+    try {
+      const { facts, cacheable } = await pending
+      if (cacheable && this.writing === 0 && generation === this.generation) this.entries.set(key, facts)
+      return facts
+    } finally {
+      if (this.inflight.get(slot) === pending) this.inflight.delete(slot)
+    }
   }
 
   /** Run `work`, which may move a ref or replace a clone: every entry is stale from its start to its end. */
@@ -58,6 +73,7 @@ export class GitStatusFactsCache {
   private invalidate(): void {
     this.generation += 1
     this.entries.clear()
+    this.inflight.clear()
   }
 }
 
