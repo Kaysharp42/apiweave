@@ -287,7 +287,7 @@ describe("useHydration canvasMatchesBaseline", () => {
     );
 
     // The canvas re-renders with rebuilt (still pre-hydration) arrays in the
-    // same commit the workflow arrives in, as useNodeBranchCounts does.
+    // same commit the workflow arrives in, as a derived-state hook would.
     rerender({ workflow: startEndWorkflow(), nodes: [], edges: [] });
 
     expect(result.current.canvasMatchesBaseline()).toBe(false);

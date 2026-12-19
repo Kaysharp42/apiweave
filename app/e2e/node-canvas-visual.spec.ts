@@ -990,6 +990,18 @@ test.describe("node layer behaviour", () => {
     await installRunnableIpc(page, { workflow: WORKFLOW, theme: "dark" });
   });
 
+  test("a merge node counts its incoming edges from the canvas", async ({
+    page,
+  }) => {
+    await openCanvas(page, CHECKOUT_FIXTURE);
+    // e6 and e7 both enter merge-1; nothing writes the count into node data.
+    await expect(
+      page
+        .locator('.react-flow__node[data-id="merge-1"]')
+        .getByTitle("Merging 2 branches"),
+    ).toBeVisible();
+  });
+
   test("failure keeps its glow after the run ends; success settles", async ({
     page,
   }) => {

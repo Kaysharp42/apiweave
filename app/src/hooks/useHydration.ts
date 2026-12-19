@@ -7,8 +7,8 @@ import type { WorkflowCanvasEdgeData } from "../types/WorkflowCanvasEdgeData";
 import type { HydratedBaseline } from "../types/HydratedBaseline";
 
 // The only two `data` fields `workflowToCanvas` rebuilds from persisted state.
-// Everything else a node carries — the last run's status/result, the branch
-// counts, the swagger warning — exists nowhere but the live canvas.
+// Everything else a node carries — the last run's status/result, the swagger
+// warning — exists nowhere but the live canvas.
 const PERSISTED_NODE_DATA_KEYS = new Set(["label", "config"]);
 
 /**

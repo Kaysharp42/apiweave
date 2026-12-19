@@ -1,17 +1,36 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ReactFlowProvider } from "@xyflow/react";
+import { ReactFlowProvider, type Edge } from "@xyflow/react";
 import MergeNode from "./MergeNode";
 import useCanvasStore from "../../stores/CanvasStore";
 import type { MergeNodeData } from "../../types";
 
-function mount(data: MergeNodeData) {
+function mount(data: MergeNodeData, edges: Edge[] = []) {
+  if (edges.length === 0) {
+    return render(
+      <ReactFlowProvider>
+        <MergeNode id="merge-1" data={data} />
+      </ReactFlowProvider>,
+    );
+  }
   return render(
-    <ReactFlowProvider>
+    <ReactFlowProvider
+      initialNodes={[
+        { id: "src-a", position: { x: 0, y: 0 }, data: {} },
+        { id: "src-b", position: { x: 0, y: 0 }, data: {} },
+        { id: "merge-1", position: { x: 0, y: 0 }, data: {} },
+      ]}
+      initialEdges={edges}
+    >
       <MergeNode id="merge-1" data={data} />
     </ReactFlowProvider>,
   );
 }
+
+const TWO_INCOMING: Edge[] = [
+  { id: "e1", source: "src-a", target: "merge-1" },
+  { id: "e2", source: "src-b", target: "merge-1" },
+];
 
 function expand() {
   fireEvent.click(screen.getByTitle("Expand"));
@@ -84,13 +103,16 @@ describe("MergeNode", () => {
   });
 
   it("states the incoming count once and the merged count once", () => {
-    const { container } = mount({
-      incomingBranchCount: 2,
-      executionStatus: "success",
-      executionResult: { branchCount: 2 },
-    });
+    const { container } = mount(
+      {
+        executionStatus: "success",
+        executionResult: { branchCount: 2 },
+      },
+      TWO_INCOMING,
+    );
 
     // The header chip is the configuration fact: how many inputs it expects.
+    expect(screen.getByTitle("Merging 2 branches")).toBeInTheDocument();
     expect(
       container.querySelector("[data-node-chips]")?.textContent,
     ).toContain("2");
@@ -102,5 +124,15 @@ describe("MergeNode", () => {
     expect(
       screen.queryByRole("group", { name: "Node metrics" }),
     ).toBeNull();
+  });
+
+  it("lists both incoming branches before a run", () => {
+    mount({}, TWO_INCOMING);
+    expand();
+
+    expect(screen.getByText("src-a")).toBeInTheDocument();
+    expect(screen.getByText("src-b")).toBeInTheDocument();
+    expect(screen.getByText("prev[0]")).toBeInTheDocument();
+    expect(screen.getByText("prev[1]")).toBeInTheDocument();
   });
 });

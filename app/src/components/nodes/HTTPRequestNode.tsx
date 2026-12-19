@@ -8,6 +8,7 @@ import {
   useFloating,
 } from "@floating-ui/react";
 import { useNodeConfigPatch } from "../../hooks/useNodeConfigPatch";
+import { useOutgoingBranchCount } from "../../hooks/useNodeBranches";
 import { useWorkflow } from "../../contexts/WorkflowContext";
 import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import { BaseNode } from "../atoms/flow/BaseNode";
@@ -473,6 +474,7 @@ const HttpFileUploads = ({ fileUploads, onUpdate }: HttpFileUploadsProps) => {
 
 const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
   const updateNodeData = useNodeConfigPatch(id);
+  const branchCount = useOutgoingBranchCount(id);
 
   const method = (data.config?.method ?? "GET") as HttpMethod;
 
@@ -496,12 +498,12 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
         {data.schemaRefreshWarning && (
           <SchemaWarningBadge warning={data.schemaRefreshWarning} />
         )}
-        {data.branchCount !== undefined && data.branchCount > 1 && (
+        {branchCount > 1 && (
           <NodeChip
             icon={<Snowflake className="h-3 w-3" />}
-            title={`${data.branchCount} parallel branches`}
+            title={`${branchCount} parallel branches`}
           >
-            {data.branchCount}x
+            {branchCount}x
           </NodeChip>
         )}
         {attemptCount !== undefined && attemptCount > 1 && (
@@ -514,7 +516,7 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
         )}
       </>
     ),
-    [data.branchCount, data.schemaRefreshWarning, attemptCount],
+    [branchCount, data.schemaRefreshWarning, attemptCount],
   );
 
   const status = data.executionStatus ?? "idle";
