@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { chunkForModule } from "../renderer_chunks"
+import { RENDERER_CODE_SPLITTING_GROUPS, chunkForModule } from "../renderer_chunks"
 
 const MODULES = "/work/app/node_modules"
 
@@ -61,5 +61,24 @@ describe("chunkForModule", () => {
     expect(chunkForModule(`${MODULES}/@xyflow/react/dist/esm/index.js`)).toBe("vendor-react")
     expect(chunkForModule(`${MODULES}/monaco-editor/esm/vs/base/common/react-router/index.js`)).toBe("vendor-react")
     expect(chunkForModule(`${MODULES}/some-package/node_modules/react-dom/index.js`)).toBe("vendor-react-dom")
+  })
+})
+
+describe("RENDERER_CODE_SPLITTING_GROUPS", () => {
+  it("gives Vite's preload helper its own highest-priority group", () => {
+    const [helper, ...rest] = RENDERER_CODE_SPLITTING_GROUPS
+    if (helper === undefined || !(helper.test instanceof RegExp)) {
+      throw new Error("preload-helper group must declare a regex test")
+    }
+    expect(helper.name).toBe("preload-helper")
+    for (const group of rest) expect(helper.priority ?? 0).toBeGreaterThan(group.priority ?? 0)
+    expect(helper.test.test("/w/app/node_modules/vite/preload-helper.js")).toBe(true)
+    expect(helper.test.test("\u0000vite/preload-helper.js")).toBe(true)
+    expect(helper.test.test("/w/app/src/preload-helper-extra.ts")).toBe(false)
+  })
+
+  it("leaves every other module to chunkForModule", () => {
+    const last = RENDERER_CODE_SPLITTING_GROUPS[RENDERER_CODE_SPLITTING_GROUPS.length - 1]
+    expect(last?.name).toBe(chunkForModule)
   })
 })
