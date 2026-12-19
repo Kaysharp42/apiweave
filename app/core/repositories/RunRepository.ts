@@ -199,6 +199,14 @@ interface RunRow extends SqliteRow {
   readonly results_json: string
 }
 
+/** The columns a status transition needs: no node results, variables or node statuses. */
+interface RunStatusHeaderRow extends SqliteRow {
+  readonly workflow_id: string
+  readonly startedAt: string | null
+  readonly completedAt: string | null
+  readonly response_metadata_json: string
+}
+
 /** Everything on a Run that has no dedicated column or table rides in this blob. */
 interface RunMetadata {
   readonly selectedEnvironmentId: string | null
@@ -304,6 +312,13 @@ export class RunRepository {
         results: normalizeRunResults(rows.map((row) => parseJson<unknown>(row.result_json))),
       }
     })
+  }
+
+  /** A run's status alone — no results, variables or metadata parsed. */
+  public getStatus(runId: string): Run["status"] | undefined {
+    return this.store.get<{ status: string } & SqliteRow>("SELECT status FROM runs WHERE id = ?", [runId])?.status as
+      | Run["status"]
+      | undefined
   }
 
   // Reads are scoped by workspace as well as workflow: RunService authorizes the
@@ -695,30 +710,33 @@ export class RunRepository {
    * and patches `duration`/`error` into the metadata blob — it never rewrites
    * `node_statuses_json`/`extracted_variables_json`, so per-node progress patched
    * by {@link appendNodeStatus} is never clobbered by a status transition.
+   * Returns false, writing nothing, for a run that does not exist; callers that need the run read it themselves.
    * A load run's iterations skip history pruning here; the load coordinator
    * prunes once per group instead.
    */
-  public updateStatus(runId: string, status: Run["status"], error?: string): Run | undefined {
-    const existing = this.getById(runId)
-    if (existing === undefined) {
-      return undefined
-    }
-    const now = new Date().toISOString()
-    const startedAt = status === "running" && existing.startedAt == null ? now : existing.startedAt ?? null
-    const terminal = TERMINAL_STATUSES.has(status)
-    const completedAt = terminal ? now : existing.completedAt ?? null
-    const duration =
-      terminal && startedAt != null ? Date.parse(completedAt ?? now) - Date.parse(startedAt) : existing.duration ?? null
-    this.store.transaction((tx) => {
+  public updateStatus(runId: string, status: Run["status"], error?: string): boolean {
+    return this.store.transaction((tx) => {
+      const header = tx.get<RunStatusHeaderRow>(
+        "SELECT workflow_id, startedAt, completedAt, response_metadata_json FROM runs WHERE id = ?",
+        [runId],
+      )
+      if (header === undefined) return false
+      const metadata = normalizeRunMetadata(parseJson<unknown>(header.response_metadata_json))
+      const now = new Date().toISOString()
+      const startedAt = status === "running" && header.startedAt == null ? now : header.startedAt
+      const terminal = TERMINAL_STATUSES.has(status)
+      const completedAt = terminal ? now : header.completedAt
+      const duration =
+        terminal && startedAt != null ? Date.parse(completedAt ?? now) - Date.parse(startedAt) : metadata.duration
       tx.set(
         "UPDATE runs SET status = ?, startedAt = ?, completedAt = ?, " +
           "response_metadata_json = json_set(response_metadata_json, '$.duration', ?, '$.error', ?) WHERE id = ?",
-        [status, startedAt, completedAt, duration, error ?? existing.error ?? null, runId],
+        [status, startedAt, completedAt, duration, error ?? metadata.error ?? null, runId],
       )
       // A load run's iterations are pruned by the load coordinator, once per group, not once per iteration.
-      if (terminal && existing.iteration?.load !== true) pruneWorkflowHistory(tx, existing.workflowId)
+      if (terminal && metadata.iteration?.load !== true) pruneWorkflowHistory(tx, header.workflow_id)
+      return true
     })
-    return this.getById(runId)
   }
 
   /**
@@ -788,7 +806,7 @@ export class RunRepository {
       readonly failedNodes: readonly string[]
       readonly failureMessage: string | null
     },
-  ): Run | undefined {
+  ): void {
     this.store.transaction((tx) => {
       const updated = tx.set(
         "UPDATE runs SET extracted_variables_json = json(?), " +
@@ -797,7 +815,6 @@ export class RunRepository {
       )
       if (updated.changes > 0) replaceNodeResults(tx, runId, evidence.results)
     })
-    return this.getById(runId)
   }
 
   /**

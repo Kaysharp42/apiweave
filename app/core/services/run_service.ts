@@ -429,7 +429,7 @@ export class RunService {
     // the scheduler doesn't track (already terminal, or no scheduler), this write
     // is the whole cancel.
     this.trigger?.cancel(runId)
-    const updated = this.runs.updateStatus(runId, "cancelled")
+    const updated = this.runs.updateStatus(runId, "cancelled") ? this.runs.getById(runId) : undefined
     if (updated === undefined) throw new NotFoundError(`run ${runId} not found`)
     return updated
   }
@@ -466,7 +466,7 @@ export class RunService {
 
   /** Transition the run to a terminal status (completed/failed/cancelled/interrupted). */
   completeRun(runId: string, status: Run["status"], error?: string): Run | undefined {
-    return this.runs.updateStatus(runId, status, error)
+    return this.runs.updateStatus(runId, status, error) ? this.runs.getById(runId) : undefined
   }
 
   /**
