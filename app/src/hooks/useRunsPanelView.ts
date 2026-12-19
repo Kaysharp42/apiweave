@@ -63,11 +63,14 @@ export function useRunViewTarget(
  * Whether the canvas's run is the truth: only while the view was already
  * following the live run. A new live run (or the next data-driven iteration)
  * that begins while a past run is open leaves that past run in place.
+ * `followsLiveRun` is false for a load run's iteration: parallel iterations
+ * have no successor to follow.
  */
 export function useFollowLiveRun(
   viewRunId: string | null,
   setViewRunId: Dispatch<SetStateAction<string | null>>,
   signals: ReturnType<typeof useCanvasRunSignals>,
+  followsLiveRun: boolean,
   hasNextIteration: boolean,
 ) {
   const { shownRunId, isLiveCanvas, liveRunId } = signals;
@@ -83,17 +86,21 @@ export function useFollowLiveRun(
   useEffect(() => {
     if (isLiveCanvas) {
       if (
+        followsLiveRun &&
         viewRunId !== null &&
         viewRunId === shownRunId &&
         viewRunId === liveRunId
       ) {
         followedLiveRunRef.current = viewRunId;
+      } else if (!followsLiveRun && followedLiveRunRef.current === viewRunId) {
+        // The record resolved as a load iteration after the mark was set.
+        followedLiveRunRef.current = null;
       }
       return;
     }
-    if (followedLiveRunRef.current === viewRunId && hasNextIteration) return;
+    if (followsLiveRun && followedLiveRunRef.current === viewRunId && hasNextIteration) return;
     followedLiveRunRef.current = null;
-  }, [hasNextIteration, isLiveCanvas, liveRunId, shownRunId, viewRunId]);
+  }, [followsLiveRun, hasNextIteration, isLiveCanvas, liveRunId, shownRunId, viewRunId]);
 
   const previousShownRunRef = useRef(shownRunId);
   useEffect(() => {
