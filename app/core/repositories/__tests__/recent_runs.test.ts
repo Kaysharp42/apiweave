@@ -258,6 +258,171 @@ describe("RunRepository.listPassingDurations", () => {
   })
 })
 
+describe("RunRepository overview aggregation parity", () => {
+  it("recent runs: mixed history, failure-preferred representatives, caps, filters and scope", () => {
+    const wf = workflows.create({ workspaceId, name: "wf" }).workflowId
+    const plainNoEnv = seedRun(wf, { at: minute(0), environmentId: null })
+    const plain1 = seedRun(wf, { at: minute(1), environmentId: "env-a" })
+    const g1 = [2, 3, 4].map((n, index) =>
+      seedRun(wf, { at: minute(n), environmentId: "env-a", iteration: { groupId: "g1", index: index + 1, count: 3 } }),
+    )
+    const g2 = [5, 6, 7].map((n, index) =>
+      seedRun(wf, {
+        at: minute(n),
+        status: n === 7 ? "completed" : "failed",
+        environmentId: "env-a",
+        iteration: { groupId: "g2", index: index + 1, count: 3 },
+      }),
+    )
+    const g3 = [8, 8].map((n, index) =>
+      seedRun(wf, {
+        at: minute(n),
+        status: "failed",
+        environmentId: "env-a",
+        iteration: { groupId: "g3", index: index + 1, count: 2 },
+      }),
+    )
+    const g4First = seedRun(wf, { at: minute(9), environmentId: "env-a", iteration: { groupId: "g4", index: 1, count: 2 } })
+    const g4Live = seedRun(wf, {
+      at: minute(10),
+      status: "running",
+      environmentId: "env-a",
+      iteration: { groupId: "g4", index: 2, count: 2 },
+    })
+    const plainFailed = seedRun(wf, { at: minute(11), status: "failed", failureMessage: "boom", environmentId: "env-b" })
+    const tieA = seedRun(wf, { at: minute(12), environmentId: "env-a" })
+    const tieB = seedRun(wf, { at: minute(12), environmentId: "env-a" })
+    const [tieLow, tieHigh] = [tieA, tieB].sort()
+    const [g3Low, g3High] = g3.sort()
+
+    const g2Duration = Date.parse(minute(7)) + 100 - Date.parse(minute(5))
+    const g1Duration = Date.parse(minute(4)) + 100 - Date.parse(minute(2))
+    const expected = [
+      { runId: tieHigh, status: "completed", iterationCount: 1, startedAt: minute(12), duration: 100 },
+      { runId: tieLow, status: "completed", iterationCount: 1, startedAt: minute(12), duration: 100 },
+      { runId: plainFailed, status: "failed", iterationCount: 1, startedAt: minute(11), duration: 100 },
+      { runId: g4Live, status: "running", iterationCount: 2, startedAt: minute(9), duration: null },
+      { runId: g3High, status: "failed", iterationCount: 2, startedAt: minute(8), duration: 100 },
+      { runId: g2[1], status: "failed", iterationCount: 3, startedAt: minute(5), duration: g2Duration },
+      { runId: g1[2], status: "completed", iterationCount: 3, startedAt: minute(2), duration: g1Duration },
+      { runId: plain1, status: "completed", iterationCount: 1, startedAt: minute(1), duration: 100 },
+      { runId: plainNoEnv, status: "completed", iterationCount: 1, startedAt: minute(0), duration: 100 },
+    ]
+    expect(g3Low).not.toBe(g3High)
+    expect(g4First).not.toBe(g4Live)
+
+    const wfRows = runs.listRecentRunsByWorkflow(workspaceId, 30).filter((row) => row.workflowId === wf)
+    expect(wfRows.map((row) => ({
+      runId: row.runId,
+      status: row.status,
+      iterationCount: row.iterationCount,
+      startedAt: row.startedAt,
+      duration: row.duration,
+    }))).toEqual(expected)
+    expect(wfRows.find((row) => row.runId === plainFailed)?.failureMessage).toBe("boom")
+
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 3).filter((row) => row.workflowId === wf).map((row) => row.runId))
+      .toEqual(expected.slice(0, 3).map((row) => row.runId))
+
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, "env-a").filter((row) => row.workflowId === wf).map((row) => row.runId))
+      .toEqual(expected.filter((row) => row.runId !== plainFailed && row.runId !== plainNoEnv).map((row) => row.runId))
+
+    // Mixed createdAt width: the representative key compares raw text with a separator below every timestamp character.
+    const wf2 = workflows.create({ workspaceId, name: "wf2" }).workflowId
+    const w1 = seedRun(wf2, {
+      at: "2026-12-15T10:20:00Z",
+      environmentId: "env-a",
+      iteration: { groupId: "gw", index: 1, count: 2 },
+    })
+    seedRun(wf2, {
+      at: "2026-12-15T10:20:00.500Z",
+      environmentId: "env-a",
+      iteration: { groupId: "gw", index: 2, count: 2 },
+    })
+    const wf2Rows = runs.listRecentRunsByWorkflow(workspaceId, 30, undefined, [wf2])
+    expect(wf2Rows).toHaveLength(1)
+    expect(wf2Rows[0]).toMatchObject({ runId: w1, iterationCount: 2 })
+
+    const other = workflows.create({ workspaceId, name: "other" }).workflowId
+    const otherRun = seedRun(other, { at: minute(13), environmentId: "env-a" })
+    const unscoped = runs.listRecentRunsByWorkflow(workspaceId, 30)
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, undefined, [wf]))
+      .toEqual(unscoped.filter((row) => row.workflowId === wf))
+    expect(runs.listRecentRunsByWorkflow(workspaceId, 30, undefined, [other]).map((row) => row.runId)).toEqual([otherRun])
+  })
+
+  it("passing durations: windows, groups, environments and scope", () => {
+    const wf = workflows.create({ workspaceId, name: "wf" }).workflowId
+    for (const [n, duration] of [[1, 11], [2, 22], [3, 33]] as const) {
+      seedRun(wf, { at: minute(n), environmentId: "env-a", duration })
+    }
+    seedRun(wf, { at: minute(4), status: "failed", environmentId: "env-a" })
+    seedRun(wf, { at: minute(5), environmentId: "env-a", duration: 50 })
+    for (const [index, n] of [6, 7, 8].entries()) {
+      seedRun(wf, {
+        at: minute(n),
+        environmentId: "env-a",
+        duration: 100,
+        iteration: { groupId: "p", index: index + 1, count: 3 },
+      })
+    }
+    seedRun(wf, {
+      at: minute(9),
+      environmentId: "env-a",
+      duration: 100,
+      iteration: { groupId: "q", index: 1, count: 2 },
+    })
+    seedRun(wf, {
+      at: minute(10),
+      status: "failed",
+      environmentId: "env-a",
+      duration: 100,
+      iteration: { groupId: "q", index: 2, count: 2 },
+    })
+    seedRun(wf, {
+      at: minute(11),
+      environmentId: "env-a",
+      duration: 100,
+      iteration: { groupId: "r", index: 1, count: 2 },
+    })
+    seedRun(wf, {
+      at: minute(12),
+      status: "running",
+      environmentId: "env-a",
+      duration: 100,
+      iteration: { groupId: "r", index: 2, count: 2 },
+    })
+    seedRun(wf, { at: minute(1), environmentId: "env-b", duration: 44 })
+    seedRun(wf, { at: minute(14), environmentId: "env-b", duration: 55 })
+    seedRun(wf, { at: minute(15), environmentId: "env-b", duration: 66 })
+    seedRun(wf, { at: minute(2), environmentId: "env-c", duration: 88 })
+    seedRun(wf, { at: minute(16), environmentId: null, duration: 77 })
+
+    const pDuration = Date.parse(minute(8)) + 100 - Date.parse(minute(6))
+    const rows = runs.listPassingDurations(workspaceId, minute(5), 1)
+    expect(rows.map((row) => [row.at, row.environmentId, row.durationMs])).toEqual([
+      [minute(2), "env-c", 88],
+      [minute(5), "env-a", 50],
+      [minute(6), "env-a", pDuration],
+      [minute(14), "env-b", 55],
+      [minute(15), "env-b", 66],
+      [minute(16), null, 77],
+    ])
+
+    expect(runs.listPassingDurations(workspaceId, minute(5), 1, "env-a").map((row) => [row.at, row.environmentId, row.durationMs]))
+      .toEqual([
+        [minute(5), "env-a", 50],
+        [minute(6), "env-a", pDuration],
+      ])
+    expect(runs.listPassingDurations(workspaceId, minute(5), 1, "env-b").map((row) => [row.at, row.environmentId, row.durationMs]))
+      .toEqual([
+        [minute(14), "env-b", 55],
+        [minute(15), "env-b", 66],
+      ])
+    expect(runs.listPassingDurations(workspaceId, minute(5), 1, undefined, [wf])).toEqual(rows)
+  })
+})
+
 describe("RunRepository.listNodeTimings", () => {
   it("returns only node identity, status, duration and order for the scoped workflow's runs, never bodies or secrets", () => {
     const workflowId = workflows.create({ workspaceId, name: "wf" }).workflowId
