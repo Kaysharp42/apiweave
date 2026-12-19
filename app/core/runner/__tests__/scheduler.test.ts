@@ -1568,14 +1568,17 @@ describe("RunScheduler", () => {
       }).workflowId
       const scheduler = makeScheduler()
 
-      const runId = scheduler.enqueue({ workspaceId: ws, workflowId })
-      expect(await scheduler.whenFinished(runId)).toBe("failed")
-      server.close()
+      try {
+        const runId = scheduler.enqueue({ workspaceId: ws, workflowId })
+        expect(await scheduler.whenFinished(runId)).toBe("failed")
 
-      const run = runs.getById(runId)
-      expect(run?.error).toBe("Workflow execution failed in 1 node")
-      expect(run?.failureMessage).toBe("Workflow execution failed in 1 node")
-      expect(run?.failedNodes).toEqual(["assert_1"])
+        const run = runs.getById(runId)
+        expect(run?.error).toBe("Workflow execution failed in 1 node")
+        expect(run?.failureMessage).toBe("Workflow execution failed in 1 node")
+        expect(run?.failedNodes).toEqual(["assert_1"])
+      } finally {
+        server.close()
+      }
     })
 
     it("records a cancelled run with a completedAt and its final results", async () => {
@@ -1599,7 +1602,7 @@ describe("RunScheduler", () => {
       await expect(scheduler.whenFinished("nope")).rejects.toBeInstanceOf(NotFoundError)
     })
 
-    it("never reconstructs a full run from the database during execution", async () => {
+    it("reconstructs a full run only for create and executeRun", async () => {
       const ws = seedWorkspace()
       const wf = seedWorkflow(ws)
       const scheduler = makeScheduler()
