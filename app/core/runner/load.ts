@@ -20,7 +20,9 @@ import type { LoadRunSettings } from "@shared/types/LoadRunSettings"
  * Retention is bounded on purpose: as each iteration finishes its results are
  * folded into {@link LoadStatsAccumulator} and then cleared, so a load run keeps
  * the first failure per node plus aggregate statistics — never every iteration's
- * full response.
+ * full response. History is pruned once when the group starts and once when
+ * its last iteration has settled, not on every iteration (iterations carry
+ * `load: true`, which tells the repository not to).
  */
 
 export interface LoadScheduler {
@@ -34,6 +36,8 @@ export interface LoadScheduler {
   ensureConcurrency(count: number): void
   /** Whether the workflow, or any workflow it calls, has browser steps. */
   hasBrowserSteps(workflowId: string, workspaceId: string): boolean
+  /** Apply the workflow's history retention now: a load run does it on entry and once its last iteration settles. */
+  pruneHistory(workflowId: string): void
 }
 
 /** Most iterations one load run may launch, whatever the data or duration says. */
@@ -124,6 +128,15 @@ export function startLoadRun(
     let aborted: RunTerminalStatus | null = null
     let launched = 0
 
+    // Retention self-heals at the next prune, and `done` must never reject.
+    const prune = (): void => {
+      try {
+        scheduler.pruneHistory(request.workflowId)
+      } catch {
+        // The next prune of this workflow removes whatever is left.
+      }
+    }
+
     const allowed = (): number => {
       if (options.rampUpMs === undefined) return concurrency
       const elapsed = Date.now() - start
@@ -155,7 +168,7 @@ export function startLoadRun(
         const runId = scheduler.enqueue({
           ...request,
           data: rows[index % rows.length]!,
-          iteration: { groupId, index: index + 1, count: total },
+          iteration: { groupId, index: index + 1, count: total, load: true },
         })
         firstRunId ??= runId
         launched += 1
@@ -184,6 +197,7 @@ export function startLoadRun(
     durationTimer?.unref?.()
 
     launch()
+    prune() // entry: iteration 1's row exists, so the live group counts toward the newest 100
 
     let seen = version
     while (running > 0) {
@@ -193,6 +207,7 @@ export function startLoadRun(
 
     if (rampInterval !== null) clearInterval(rampInterval)
     if (durationTimer !== null) clearTimeout(durationTimer)
+    prune() // exit: nothing launches any more and every iteration has settled, been folded and cleared
 
     const elapsedMs = Date.now() - start
     const nodeStats = accumulator.finish(elapsedMs)

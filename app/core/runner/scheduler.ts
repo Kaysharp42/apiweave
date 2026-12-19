@@ -370,6 +370,12 @@ export class RunScheduler {
     this.deps.runs.clearNodeResults(runId)
   }
 
+  /** Apply the workflow's history retention now: a load run does it on entry and once its last iteration settles. */
+  // fallow-ignore-next-line unused-class-member -- implements LoadScheduler; load runs call it through the interface.
+  public pruneHistory(workflowId: string): void {
+    this.deps.runs.pruneHistory(workflowId)
+  }
+
   public cancel(runId: string): boolean {
     const controller = this.activeRuns.get(runId)
     if (controller) {
