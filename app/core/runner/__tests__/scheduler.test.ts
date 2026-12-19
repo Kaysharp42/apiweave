@@ -893,8 +893,7 @@ describe("RunScheduler", () => {
       expect(result("poll")?.error).toBe(`Condition not met after 2 attempts: ${refused}`)
       expect(result("poll")?.attempts?.map((attempt) => attempt.error)).toEqual([refused, refused])
       const statusKeys = Object.keys(runs.getById(runId)?.nodeStatuses ?? {})
-      expect(statusKeys.filter((nodeId) => nodeId === "flaky")).toHaveLength(1)
-      expect(statusKeys.indexOf("flaky")).toBeGreaterThanOrEqual(0)
+      expect(statusKeys.slice(0, 2)).toEqual(["start", "flaky"])
     })
   })
 
