@@ -23,6 +23,12 @@ const PERSISTED_NODE_DATA_KEYS = new Set(["label", "config"]);
  *
  * Persisted fields still win. Only nodes that survived the reload keep their
  * canvas state; nodes the reload removed are simply gone.
+ *
+ * Unchanged nodes are returned as the same object so React Flow keeps their
+ * internals and does not re-measure them. Changed nodes keep their last
+ * measurement and their selection: selection is canvas-only state, like run
+ * status. A node whose sockets depend on its config must call
+ * `useUpdateNodeInternals`, as GrpcNode does.
  */
 export function preserveCanvasRuntimeState(
   loadedNodes: Node<WorkflowCanvasNodeData>[],
@@ -30,25 +36,46 @@ export function preserveCanvasRuntimeState(
 ): Node<WorkflowCanvasNodeData>[] {
   if (previousNodes.length === 0) return loadedNodes;
 
-  const previousDataById = new Map(
-    previousNodes.map((node) => [node.id, node.data]),
-  );
-
+  const previousById = new Map(previousNodes.map((node) => [node.id, node]));
   return loadedNodes.map((node) => {
-    const previousData = previousDataById.get(node.id);
-    if (!previousData) return node;
+    const previous = previousById.get(node.id);
+    if (!previous) return node;
+    if (persistedContentEquals(node, previous)) return previous;
 
     const canvasOnly: WorkflowCanvasNodeData = {};
     let hasCanvasOnly = false;
-    for (const [key, value] of Object.entries(previousData)) {
+    for (const [key, value] of Object.entries(previous.data)) {
       if (PERSISTED_NODE_DATA_KEYS.has(key)) continue;
       canvasOnly[key] = value;
       hasCanvasOnly = true;
     }
-    if (!hasCanvasOnly) return node;
-
-    return { ...node, data: { ...canvasOnly, ...node.data } };
+    return {
+      ...node,
+      ...(previous.measured ? { measured: previous.measured } : {}),
+      ...(previous.selected ? { selected: true } : {}),
+      data: hasCanvasOnly ? { ...canvasOnly, ...node.data } : node.data,
+    };
   });
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return left === right || canonicalJson(left) === canonicalJson(right);
+}
+
+function persistedContentEquals(
+  loaded: Node<WorkflowCanvasNodeData>,
+  previous: Node<WorkflowCanvasNodeData>,
+): boolean {
+  return (
+    loaded.type === previous.type &&
+    loaded.parentId === previous.parentId &&
+    loaded.position.x === previous.position.x &&
+    loaded.position.y === previous.position.y &&
+    loaded.width === previous.width &&
+    loaded.height === previous.height &&
+    loaded.data.label === previous.data.label &&
+    sameJson(loaded.data.config, previous.data.config)
+  );
 }
 
 /**

@@ -380,4 +380,214 @@ describe("preserveCanvasRuntimeState", () => {
 
     expect(merged[0]).toBe(loaded[0]);
   });
+
+  it("keeps the previous node object when persisted content is unchanged", () => {
+    const loaded = [
+      {
+        id: "n1",
+        type: "http-request",
+        position: { x: 1, y: 2 },
+        data: { label: "Call", config: { url: "a", method: "GET" } },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+    const previous = [
+      {
+        id: "n1",
+        type: "http-request",
+        position: { x: 1, y: 2 },
+        measured: { width: 200, height: 80 },
+        selected: true,
+        data: {
+          label: "Call",
+          config: { method: "GET", url: "a" },
+          executionStatus: "success",
+        },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+
+    const merged = preserveCanvasRuntimeState(loaded, previous);
+
+    expect(merged[0]).toBe(previous[0]);
+  });
+
+  it("keeps the previous node object for an undo-style entry sharing config", () => {
+    const config = { url: "a" };
+    const loaded = [
+      {
+        id: "n1",
+        type: "http-request",
+        position: { x: 1, y: 2 },
+        data: { config },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+    const previous = [
+      {
+        id: "n1",
+        type: "http-request",
+        position: { x: 1, y: 2 },
+        data: { config },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+
+    const merged = preserveCanvasRuntimeState(loaded, previous);
+
+    expect(merged[0]).toBe(previous[0]);
+  });
+
+  it("returns a new object storing the loaded frame size while keeping measurement", () => {
+    const loaded = [
+      {
+        id: "f1",
+        type: "group",
+        position: { x: 0, y: 0 },
+        width: 400,
+        height: 300,
+        data: { config: {} },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+    const previous = [
+      {
+        id: "f1",
+        type: "group",
+        position: { x: 0, y: 0 },
+        width: 300,
+        height: 300,
+        measured: { width: 300, height: 300 },
+        data: { config: {} },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+
+    const merged = preserveCanvasRuntimeState(loaded, previous);
+
+    expect(merged[0]).not.toBe(previous[0]);
+    expect(merged[0]?.width).toBe(400);
+    expect(merged[0]?.measured).toEqual({ width: 300, height: 300 });
+  });
+
+  it("keeps measurement, selection and canvas-only data when config changes", () => {
+    const loadedConfig = { url: "b" };
+    const loaded = [
+      {
+        id: "n1",
+        type: "http-request",
+        position: { x: 1, y: 2 },
+        data: { config: loadedConfig },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+    const previous = [
+      {
+        id: "n1",
+        type: "http-request",
+        position: { x: 1, y: 2 },
+        measured: { width: 200, height: 80 },
+        selected: true,
+        data: {
+          config: { url: "a" },
+          executionStatus: "success",
+        },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+
+    const merged = preserveCanvasRuntimeState(loaded, previous);
+
+    expect(merged[0]).not.toBe(previous[0]);
+    expect(merged[0]?.measured).toEqual({ width: 200, height: 80 });
+    expect(merged[0]?.selected).toBe(true);
+    expect(merged[0]?.data.config).toBe(loadedConfig);
+    expect(merged[0]?.data.executionStatus).toBe("success");
+    expect(merged[0]?.data).not.toBe(previous[0]?.data);
+  });
+
+  it("keeps measurement when only position changes", () => {
+    const loaded = [
+      {
+        id: "n1",
+        type: "http-request",
+        position: { x: 5, y: 6 },
+        data: { config: {} },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+    const previous = [
+      {
+        id: "n1",
+        type: "http-request",
+        position: { x: 1, y: 2 },
+        measured: { width: 200, height: 80 },
+        data: { config: {} },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+
+    const merged = preserveCanvasRuntimeState(loaded, previous);
+
+    expect(merged[0]).not.toBe(previous[0]);
+    expect(merged[0]?.position).toEqual({ x: 5, y: 6 });
+    expect(merged[0]?.measured).toEqual({ width: 200, height: 80 });
+  });
+
+  it("omits selected when the previous node was not selected", () => {
+    const loaded = [
+      {
+        id: "n1",
+        type: "http-request",
+        position: { x: 1, y: 2 },
+        data: { config: { url: "b" } },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+    const previous = [
+      {
+        id: "n1",
+        type: "http-request",
+        position: { x: 1, y: 2 },
+        data: { config: { url: "a" } },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+
+    const merged = preserveCanvasRuntimeState(loaded, previous);
+
+    expect("selected" in (merged[0] ?? {})).toBe(false);
+  });
+
+  it("keeps identity only for unchanged nodes in a mixed list", () => {
+    const loaded = [
+      {
+        id: "unchanged",
+        type: "http-request",
+        position: { x: 0, y: 0 },
+        data: { config: { url: "a" } },
+      },
+      {
+        id: "changed",
+        type: "http-request",
+        position: { x: 0, y: 0 },
+        data: { config: { url: "b" } },
+      },
+      {
+        id: "new",
+        type: "http-request",
+        position: { x: 0, y: 0 },
+        data: { config: {} },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+    const previous = [
+      {
+        id: "unchanged",
+        type: "http-request",
+        position: { x: 0, y: 0 },
+        data: { config: { url: "a" }, executionStatus: "success" },
+      },
+      {
+        id: "changed",
+        type: "http-request",
+        position: { x: 0, y: 0 },
+        data: { config: { url: "a" }, executionStatus: "error" },
+      },
+    ] as Node<WorkflowCanvasNodeData>[];
+
+    const merged = preserveCanvasRuntimeState(loaded, previous);
+
+    expect(merged[0]).toBe(previous[0]);
+    expect(merged[1]).not.toBe(previous[1]);
+    expect(merged[1]?.data.executionStatus).toBe("error");
+    expect(merged[2]).toBe(loaded[2]);
+  });
 });
