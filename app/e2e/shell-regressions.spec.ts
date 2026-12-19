@@ -65,12 +65,37 @@ async function installShellIpc(
       const baseInvoke = bridge.invoke.bind(bridge);
       const ok = (data: unknown) => ({ ok: true as const, data });
       let listener: ((event: unknown) => void) | null = null;
+      const toItem = (w: { readonly [key: string]: unknown }) => ({
+        workflowId: w.workflowId,
+        workspaceId: w.workspaceId,
+        name: w.name,
+        description: w.description ?? null,
+        collectionId: w.collectionId ?? null,
+        selectedEnvironmentId: w.selectedEnvironmentId ?? null,
+        rev: w.rev ?? 0,
+        nodeCount: Array.isArray(w.nodes) ? w.nodes.length : 0,
+        callTargetIds: Array.isArray(w.nodes)
+          ? w.nodes.flatMap((node) => {
+              if (typeof node !== "object" || node === null) return [];
+              const n = node as {
+                type?: unknown;
+                config?: { targetWorkflowId?: unknown };
+              };
+              return n.type === "workflow" &&
+                typeof n.config?.targetWorkflowId === "string"
+                ? [n.config.targetWorkflowId]
+                : [];
+            })
+        : [],
+      });
 
       // Answered here, keyed `domain.action`; everything else reaches the real bridge.
       const answers: Record<string, () => { ok: true; data: unknown }> = {};
       if (workflows !== null) {
         answers["workflows.list"] = () =>
           ok({ items: workflows, total: workflows.length });
+        answers["workflows.listItems"] = () =>
+          ok({ items: workflows.map((w) => toItem(w as { readonly [key: string]: unknown })), total: workflows.length });
       }
       if (runningRun) {
         answers["runs.checkInputs"] = () =>

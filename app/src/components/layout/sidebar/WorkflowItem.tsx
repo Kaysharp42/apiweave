@@ -88,7 +88,7 @@ export function WorkflowItem({
             </div>
 
             <WorkflowItemBadges
-              nodeCount={workflow.nodes?.length ?? 0}
+              nodeCount={workflow.nodeCount}
               labels={labels}
             />
           </div>

@@ -15,8 +15,10 @@ import type {
   PromptDialogProps,
   ScopeContext,
   Workflow,
+  WorkflowListItem,
   WorkflowListProps,
 } from "../types";
+import { toWorkflowListItem } from "../utils/toWorkflowListItem";
 type TestIpcBridge = NonNullable<Window["__APIWEAVE_IPC__"]>;
 
 const mocks = vi.hoisted(() => ({
@@ -62,18 +64,16 @@ vi.mock("../components/layout/SidebarFooter", () => ({
 
 vi.mock("../components/layout/sidebar/WorkflowList", () => ({
   WorkflowList: (props: WorkflowListProps) => {
-    const workflow: Workflow = {
+    const workflow: WorkflowListItem = {
       workflowId: "wf-open",
       workspaceId: "ws-personal",
       name: "Open Me",
-      nodes: [],
-      edges: [],
-      variables: {},
-      tags: [],
-      nodeTemplates: [],
+      description: null,
+      collectionId: null,
+      selectedEnvironmentId: null,
       rev: 0,
-      createdAt: "2026-06-18T00:00:00Z",
-      updatedAt: "2026-06-18T00:00:00Z",
+      nodeCount: 0,
+      callTargetIds: [],
     };
 
     return (
@@ -188,8 +188,8 @@ function installBridge(
     if (key === "workflows.get")
       return { ok: true, data: makeWorkflow("wf-open", "Open Me") };
     if (key === "workflows.create") return { ok: true, data: workflow };
-    if (key === "workflows.list")
-      return { ok: true, data: { items: [workflow], total: 1 } };
+    if (key === "workflows.listItems")
+      return { ok: true, data: { items: [toWorkflowListItem(workflow)], total: 1 } };
     if (key === "workflows.delete") return { ok: true, data: null };
     if (key === "workflows.duplicate") return duplicateResult;
     return { ok: true, data: { items: [], total: 0 } };
@@ -219,7 +219,7 @@ describe("sidebar workflow IPC calls", () => {
 
     await useSidebarStore.getState().fetchWorkflows();
 
-    expect(invoke).toHaveBeenCalledWith("workflows", "list", {
+    expect(invoke).toHaveBeenCalledWith("workflows", "listItems", {
       workspaceId: "ws-1",
       includeAttached: false,
     });

@@ -1,9 +1,10 @@
 import type { Workflow } from "./Workflow";
+import type { WorkflowListItem } from "./WorkflowListItem";
 import type { Project } from "./Project";
 
 export interface SidebarState {
-  workflows: Workflow[];
-  allWorkflows: Workflow[];
+  workflows: WorkflowListItem[];
+  allWorkflows: WorkflowListItem[];
   /** Workspace-scoped projects (fetched from /api/workspaces/{id}/projects). */
   projects: Project[];
   isRefreshing: boolean;
@@ -15,7 +16,8 @@ export interface SidebarState {
   setSearchQuery: (q: string) => void;
   signalWorkflowsRefresh: () => void;
   /**
-   * Merge one authoritative workflow into the cached lists in place. A live
+   * Merge the row projected from one authoritative workflow into the cached
+   * lists in place. A live
    * canvas update only needs the row it changed — a full refetch here would
    * replace the visible list on every applied snapshot.
    * Falls back to the refresh signal only when the change moves the row into a

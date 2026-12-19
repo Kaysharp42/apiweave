@@ -159,6 +159,60 @@ describe("IPC handlers — dispatch envelope + scope check + validate (QA: task-
     expect(current).toMatchObject({ variables: { from: "canvas" }, rev: agentEdit.rev + 1 })
   })
 
+  it("round-trips workflows.listItems with the attachment filter and no graph keys", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workspaceId = workspace.workspaceId
+    const loose = await ok<{ workflowId: string }>("workflows", "create", { workspaceId, name: "loose" })
+    const attached = workflowRepo.create({ workspaceId, name: "attached", collectionId: "col-1" })
+
+    const defaultList = await ok<{ items: Array<Record<string, unknown>>; total: number }>("workflows", "listItems", {
+      workspaceId,
+    })
+    expect(defaultList.total).toBe(1)
+    expect(defaultList.items.map((item) => item.workflowId)).toEqual([loose.workflowId])
+    for (const item of defaultList.items) {
+      expect(item).not.toHaveProperty("nodes")
+      expect(item).not.toHaveProperty("edges")
+      expect(item).not.toHaveProperty("variables")
+    }
+
+    const all = await ok<{ items: Array<{ workflowId: string }>; total: number }>("workflows", "listItems", {
+      workspaceId,
+      includeAttached: true,
+    })
+    expect(all.total).toBe(2)
+    expect(all.items.map((item) => item.workflowId).sort()).toEqual([loose.workflowId, attached.workflowId].sort())
+  })
+
+  it("keeps workflows.listItems payload bounded for 100 workflows of 50 nodes", async () => {
+    const workspace = await ok<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workspaceId = workspace.workspaceId
+    const nodes = Array.from({ length: 50 }, (_, i) => ({
+      nodeId: `n-${i}`,
+      type: "http-request",
+      position: { x: 0, y: 0 },
+      config: { method: "GET", url: "https://api.example.test/items" },
+    }))
+    for (let i = 0; i < 100; i += 1) {
+      workflowRepo.create({ workspaceId, name: `wf-${i}`, nodes: nodes as never, edges: [] })
+    }
+
+    const items = await ok("workflows", "listItems", { workspaceId })
+    const full = await ok("workflows", "list", { workspaceId })
+    const itemsJson = JSON.stringify(items)
+    expect(itemsJson.length).toBeLessThan(50 * 1024)
+    expect(itemsJson.length).toBeLessThan(0.05 * JSON.stringify(full).length)
+  })
+
+  it("returns not_found for an unknown workspace on workflows.listItems", async () => {
+    const res = await router.dispatch({
+      domain: "workflows",
+      action: "listItems",
+      payload: { workspaceId: "ws-nope" },
+    })
+    expect(res).toMatchObject({ ok: false, error: { code: "not_found" } })
+  })
+
   it("returns not_found for an unknown workspace (existence-hiding, never denied)", async () => {
     const res = await router.dispatch({
       domain: "workflows",

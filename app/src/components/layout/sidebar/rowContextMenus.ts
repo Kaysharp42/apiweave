@@ -14,7 +14,7 @@ import type {
   ContextMenuOrigin,
   Project,
   ProjectItemProps,
-  Workflow,
+  WorkflowListItem,
   WorkflowItemProps,
 } from "../../../types";
 
@@ -89,7 +89,7 @@ function deleteItem(label: string, onSelect: () => void): ContextMenuItem {
 }
 
 export function workflowRowMenuItems(
-  workflow: Workflow,
+  workflow: WorkflowListItem,
   actions: WorkflowActions,
 ): ContextMenuItem[] {
   return [

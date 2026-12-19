@@ -123,6 +123,29 @@ async function installBridge(
       }
       window.__E2E_CALLS__ = [];
       const list = { items: [] as unknown[], total: 0 };
+      const toItem = (w: { readonly [key: string]: unknown }) => ({
+        workflowId: w.workflowId,
+        workspaceId: w.workspaceId,
+        name: w.name,
+        description: w.description ?? null,
+        collectionId: w.collectionId ?? null,
+        selectedEnvironmentId: w.selectedEnvironmentId ?? null,
+        rev: w.rev ?? 0,
+        nodeCount: Array.isArray(w.nodes) ? w.nodes.length : 0,
+        callTargetIds: Array.isArray(w.nodes)
+          ? w.nodes.flatMap((node) => {
+              if (typeof node !== "object" || node === null) return [];
+              const n = node as {
+                type?: unknown;
+                config?: { targetWorkflowId?: unknown };
+              };
+              return n.type === "workflow" &&
+                typeof n.config?.targetWorkflowId === "string"
+                ? [n.config.targetWorkflowId]
+                : [];
+            })
+        : [],
+      });
       // `get` and `update` answer for the workflow the renderer names: the
       // sidebar opens one by id, and a rename echoes that row back.
       const byId = (payload: unknown) =>
@@ -136,6 +159,10 @@ async function installBridge(
         "workspaces.list": () => [seed.personal, seed.team],
         "workflows.list": () => ({
           items: [seed.loose, seed.attached],
+          total: 2,
+        }),
+        "workflows.listItems": () => ({
+          items: [toItem({ ...seed.loose }), toItem({ ...seed.attached })],
           total: 2,
         }),
         "workflows.get": (payload) => byId(payload),
