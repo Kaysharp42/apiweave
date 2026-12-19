@@ -193,11 +193,8 @@ export async function installDesktopIpc(
               handled = true;
             }
           }
-          if (
-            domain === "runs" &&
-            (action === "getLatest" || action === "getLatestFailed")
-          ) {
-            data = null;
+          if (domain === "runs" && action === "history") {
+            data = { items: [], nextCursor: null };
             handled = true;
           }
           if (domain === "secrets" && action === "list") {
