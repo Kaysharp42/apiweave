@@ -133,6 +133,7 @@ describe("GitStatusFactsCache", () => {
     expect(await cache.read("a", read(2))).toEqual(facts(2))
     slow.release()
     expect(await stale).toEqual(facts(1))
+    expect(slow.compute).toHaveBeenCalledTimes(1)
     expect(await cache.read("a", read(3))).toEqual(facts(2))
   })
 
