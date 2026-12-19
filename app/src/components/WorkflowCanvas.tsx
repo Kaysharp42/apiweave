@@ -740,17 +740,21 @@ function WorkflowCanvas({
         const reloadedWorkflow = WorkflowSchema.parse(
           await apiweave.workflows.get(scope.workspaceId, workflowId),
         );
-        if (
-          options?.onlyIfPristine &&
-          !canApplyBackgroundRefresh({
-            hydrationVersionAtRequest: hydrationAtRequest,
-            hydrationVersionNow: hydrationVersionRef.current,
-            tabIsDirty:
-              useTabStore.getState().tabs.find((t) => t.id === workflowId)
-                ?.isDirty === true,
-          })
-        ) {
-          return;
+        if (options?.onlyIfPristine) {
+          const tab = useTabStore
+            .getState()
+            .tabs.find((t) => t.id === workflowId);
+          if (
+            !canApplyBackgroundRefresh({
+              hydrationVersionAtRequest: hydrationAtRequest,
+              hydrationVersionNow: hydrationVersionRef.current,
+              tabIsDirty: tab?.isDirty === true,
+              tabRevision: tab?.workflow?.rev,
+              fetchedRevision: reloadedWorkflow.rev,
+            })
+          ) {
+            return;
+          }
         }
         showWorkflow(workflowToCanvas(reloadedWorkflow), reloadedWorkflow);
       } catch (err) {
@@ -853,7 +857,8 @@ function WorkflowCanvas({
   // frozen while they are in the background and live updates only reach the
   // open one. One authoritative fetch when the canvas mounts bounds how stale
   // a tab can be when the user comes back to it — but it must not overwrite
-  // what the user does in the meantime, hence `onlyIfPristine`.
+  // what the user does in the meantime, hence `onlyIfPristine`. A read no newer
+  // than the revision the tab already holds is dropped, not applied.
   const mountedRef = useRef(false);
   useEffect(() => {
     if (mountedRef.current) return;

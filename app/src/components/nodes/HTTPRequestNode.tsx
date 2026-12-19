@@ -15,6 +15,7 @@ import { NodeChip } from "../atoms/flow/NodeChip";
 import { IconButton } from "../atoms/IconButton";
 import FileUploadSection from "../FileUploadSection";
 import type { FileUpload } from "../../types/FileUpload";
+import type { HttpFileUploadsProps } from "../../types/HttpFileUploadsProps";
 import {
   Puzzle,
   Trash2,
@@ -459,9 +460,19 @@ const ResponsePreview = ({ result, status }: ResponsePreviewProps) => {
   );
 };
 
+const HttpFileUploads = ({ fileUploads, onUpdate }: HttpFileUploadsProps) => {
+  const { availableVariables } = useWorkflow();
+  return (
+    <FileUploadSection
+      fileUploads={fileUploads}
+      onUpdate={onUpdate}
+      variables={availableVariables}
+    />
+  );
+};
+
 const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
   const updateNodeData = useNodeConfigPatch(id);
-  const { availableVariables } = useWorkflow();
 
   const method = (data.config?.method ?? "GET") as HttpMethod;
 
@@ -761,12 +772,11 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
                 />
               </div>
 
-              <FileUploadSection
+              <HttpFileUploads
                 fileUploads={data.config?.fileUploads ?? []}
                 onUpdate={(files: FileUpload[]) =>
                   updateNodeData("fileUploads", files)
                 }
-                variables={availableVariables}
               />
             </div>
 

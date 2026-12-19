@@ -6,12 +6,13 @@ import useCanvasStore from "../../stores/CanvasStore";
 import type { HTTPRequestNodeData } from "../../types";
 
 const patch = vi.fn();
+const useWorkflowSpy = vi.hoisted(() => vi.fn(() => ({ availableVariables: {} })));
 vi.mock("../../hooks/useNodeConfigPatch", () => ({
   useNodeConfigPatch: () => patch,
 }));
 vi.mock("../../contexts/WorkflowContext", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../contexts/WorkflowContext")>()),
-  useWorkflow: () => ({ availableVariables: {} }),
+  useWorkflow: useWorkflowSpy,
 }));
 
 function renderNode(data: HTTPRequestNodeData) {
@@ -29,7 +30,18 @@ function expand() {
 describe("HTTPRequestNode", () => {
   beforeEach(() => {
     patch.mockReset();
+    useWorkflowSpy.mockClear();
     useCanvasStore.setState({ expandedNodeIds: new Set<string>() });
+  });
+
+  it("does not subscribe to workflow variables until expanded", () => {
+    renderNode({
+      config: { method: "GET", url: "https://api.test" },
+    });
+    expect(useWorkflowSpy).not.toHaveBeenCalled();
+
+    expand();
+    expect(useWorkflowSpy).toHaveBeenCalled();
   });
 
   it("names the method in words, with no method colour anywhere", () => {
