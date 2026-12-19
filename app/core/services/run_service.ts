@@ -416,8 +416,9 @@ export class RunService {
    */
   async getNodeEvidence(workspaceId: string, runId: string, selection: EvidenceSelection): Promise<NodeEvidencePage> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
-    const run = this.mustGet(workspaceId, runId)
-    return buildNodeEvidencePage(run, selection)
+    const source = this.runs.getNodeResults(runId, workspaceId, selection.nodeIds)
+    if (source === undefined) throw new NotFoundError(`run ${runId} not found`)
+    return buildNodeEvidencePage(source, selection)
   }
 
   async cancel(workspaceId: string, runId: string): Promise<Run> {

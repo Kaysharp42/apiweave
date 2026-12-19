@@ -127,6 +127,15 @@ export interface RunNodeTimingRow {
   readonly order: number
 }
 
+/** What node evidence needs of a run: its header and only the requested node results. */
+export interface RunNodeResultSelection {
+  readonly runId: string
+  readonly workflowId: string
+  readonly status: Run["status"]
+  /** Normalized results of the requested nodes that exist, in completion (rowid) order. */
+  readonly results: readonly RunResult[]
+}
+
 /** One node's duration from a passing run in a pace window, for the usual per-step baseline. */
 export interface PassingNodeDurationRow {
   readonly nodeId: string
@@ -262,6 +271,39 @@ export class RunRepository {
       workflowId: row.workflow_id,
       iteration: normalizeIteration(parseJsonColumn(row.iteration_json)),
     }
+  }
+
+  /**
+   * The header of one run and only the named nodes' results, for targeted
+   * evidence. Run id and workspace are bound together, so a foreign or unknown
+   * run is `undefined` (existence-hiding). Header and rows are read in ONE
+   * transaction (one snapshot), so a live run's status never disagrees with its
+   * rows. Every id is bound, never spliced. Rows go through the same
+   * normalization as {@link getById}, so a row the full read would drop is
+   * absent here too. A node with no stored row (not run yet, cleared, invalid)
+   * is simply not in `results`; the caller reports it as missing.
+   */
+  public getNodeResults(runId: string, workspaceId: string, nodeIds: readonly string[]): RunNodeResultSelection | undefined {
+    const ids = [...new Set(nodeIds)]
+    return this.store.transaction((tx) => {
+      const header = tx.get<NodeSelectionHeaderRow>(
+        "SELECT id, workflow_id, status FROM runs WHERE id = ? AND workspace_id = ?",
+        [runId, workspaceId],
+      )
+      if (header === undefined) return undefined
+      const rows = ids.length === 0
+        ? []
+        : tx.query<NodeResultJsonRow>(
+            `SELECT result_json FROM run_node_results WHERE run_id = ? AND node_id IN (${ids.map(() => "?").join(", ")}) ORDER BY rowid`,
+            [runId, ...ids],
+          )
+      return {
+        runId: header.id,
+        workflowId: header.workflow_id,
+        status: header.status as Run["status"],
+        results: normalizeRunResults(rows.map((row) => parseJson<unknown>(row.result_json))),
+      }
+    })
   }
 
   // Reads are scoped by workspace as well as workflow: RunService authorizes the
@@ -1092,6 +1134,16 @@ interface OperationNodeTimingQueryRow extends SqliteRow {
   readonly node_id: SqliteValue
   readonly status: SqliteValue
   readonly duration_ms: SqliteValue
+}
+
+interface NodeSelectionHeaderRow extends SqliteRow {
+  readonly id: string
+  readonly workflow_id: string
+  readonly status: string
+}
+
+interface NodeResultJsonRow extends SqliteRow {
+  readonly result_json: string
 }
 
 function rowToNodeTiming(row: NodeTimingQueryRow): RunNodeTimingRow | null {
