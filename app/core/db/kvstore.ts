@@ -1,4 +1,4 @@
-import type { Database, RunResult, SqliteNamedParameters, SqliteParameters, SqliteRow, SqliteValue } from "./sqlite-types"
+import type { Database, RunResult, SqliteNamedParameters, SqliteParameters, SqliteRow, SqliteStatement, SqliteValue } from "./sqlite-types"
 
 export interface KVStore {
   get<Row extends SqliteRow>(sql: string, params?: SqliteParameters): Row | undefined
@@ -9,11 +9,15 @@ export interface KVStore {
   exec(sql: string): void
 }
 
+const MAX_CACHED_STATEMENTS = 256
+
 export class SyncStore implements KVStore {
+  private readonly statements = new Map<string, SqliteStatement>()
+
   public constructor(private readonly database: Database) {}
 
   public get<Row extends SqliteRow>(sql: string, params?: SqliteParameters): Row | undefined {
-    const statement = this.database.prepare<Row>(sql)
+    const statement = this.prepare<Row>(sql)
     return params === undefined ? statement.get() : statement.get(...bind(params))
   }
 
@@ -26,7 +30,7 @@ export class SyncStore implements KVStore {
   }
 
   public query<Row extends SqliteRow>(sql: string, params?: SqliteParameters): readonly Row[] {
-    const statement = this.database.prepare<Row>(sql)
+    const statement = this.prepare<Row>(sql)
     return params === undefined ? statement.all() : statement.all(...bind(params))
   }
 
@@ -38,9 +42,32 @@ export class SyncStore implements KVStore {
     this.database.exec(sql)
   }
 
+  /** Drop cached statements; call before the database closes. */
+  public clearStatements(): void {
+    this.statements.clear()
+  }
+
   private run(sql: string, params?: SqliteParameters): RunResult {
-    const statement = this.database.prepare(sql)
+    const statement = this.prepare(sql)
     return params === undefined ? statement.run() : statement.run(...bind(params))
+  }
+
+  // Map iteration order is insertion order: delete + set on a hit keeps the
+  // most recently used entry last, so the first key is always the LRU one.
+  private prepare<Row extends SqliteRow = SqliteRow>(sql: string): SqliteStatement<Row> {
+    const cached = this.statements.get(sql)
+    if (cached !== undefined) {
+      this.statements.delete(sql)
+      this.statements.set(sql, cached)
+      return cached as SqliteStatement<Row>
+    }
+    const statement = this.database.prepare(sql)
+    this.statements.set(sql, statement)
+    if (this.statements.size > MAX_CACHED_STATEMENTS) {
+      const oldest = this.statements.keys().next()
+      if (oldest.done !== true) this.statements.delete(oldest.value)
+    }
+    return statement as SqliteStatement<Row>
   }
 }
 
