@@ -1,7 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Run as SharedRun } from "@shared/types/Run";
-import type { RunProgressEvent } from "@shared/types/RunProgressEvent";
+import type {
+  RunProgressEvent,
+  RunTerminalStatus,
+} from "@shared/types/RunProgressEvent";
 
 vi.mock("../utils/apiweaveClient", () => ({
   apiweave: { runs: { get: vi.fn() } },
@@ -38,11 +41,55 @@ function record(
   } as SharedRun;
 }
 
+async function flush(ms = 0) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+function nodePassed(nodeId: string, seq: number): RunProgressEvent {
+  return {
+    kind: "node.status",
+    runId: "run-1",
+    nodeId,
+    status: "passed",
+    variables: {},
+    seq,
+    ts: "2026-09-16T10:00:01.000Z",
+  };
+}
+
+function nodeFailed(nodeId: string, seq: number): RunProgressEvent {
+  return {
+    kind: "node.status",
+    runId: "run-1",
+    nodeId,
+    status: "failed",
+    variables: {},
+    seq,
+    ts: "2026-09-16T10:00:01.000Z",
+  };
+}
+
+function finished(status: RunTerminalStatus): RunProgressEvent {
+  return {
+    kind: "run.finished",
+    runId: "run-1",
+    status,
+    seq: 1000,
+    ts: "2026-09-16T10:00:02.000Z",
+  };
+}
+
 describe("useRunRecord", () => {
   beforeEach(() => {
     vi.mocked(apiweave.runs.get).mockReset();
-    vi.mocked(onRunProgress).mockClear();
+    vi.mocked(onRunProgress).mockReset();
     vi.mocked(onRunProgress).mockReturnValue(() => {});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("fetches the run named by the ids", async () => {
@@ -109,7 +156,9 @@ describe("useRunRecord", () => {
   });
 
   it("refetches a running run as nodes finish, and stops after the run ends", async () => {
+    vi.useFakeTimers();
     vi.mocked(apiweave.runs.get)
+      .mockResolvedValueOnce(record("run-1", "running") as never)
       .mockResolvedValueOnce(record("run-1", "running") as never)
       .mockResolvedValue(record("run-1", "failed") as never);
     let listener: ((event: RunProgressEvent) => void) | undefined;
@@ -120,38 +169,25 @@ describe("useRunRecord", () => {
     });
 
     const { result } = renderHook(() => useRunRecord("ws-1", "run-1"));
-    await waitFor(() => expect(result.current.run?.status).toBe("running"));
+    await flush(0);
+    expect(result.current.run?.status).toBe("running");
     expect(onRunProgress).toHaveBeenCalledWith("run-1", expect.any(Function));
 
     vi.mocked(apiweave.runs.get).mockClear();
-    act(() =>
-      listener?.({
-        kind: "node.status",
-        runId: "run-1",
-        nodeId: "node-1",
-        status: "passed",
-        variables: {},
-        seq: 1,
-        ts: "2026-09-16T10:00:01.000Z",
-      }),
-    );
-    await waitFor(() => expect(apiweave.runs.get).toHaveBeenCalledTimes(1));
+    act(() => listener?.(nodePassed("node-1", 1)));
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(0);
+    await flush(250);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
 
-    act(() =>
-      listener?.({
-        kind: "run.finished",
-        runId: "run-1",
-        status: "failed",
-        seq: 2,
-        ts: "2026-09-16T10:00:02.000Z",
-      }),
-    );
-    await waitFor(() => expect(apiweave.runs.get).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(unsubscribe).toHaveBeenCalled());
+    act(() => listener?.(finished("failed")));
+    await flush(0);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(2);
+    expect(unsubscribe).toHaveBeenCalled();
     expect(result.current.run?.status).toBe("failed");
   });
 
   it("coalesces a burst of node events into one trailing request", async () => {
+    vi.useFakeTimers();
     let resolveRefetch: (value: never) => void = () => undefined;
     vi.mocked(apiweave.runs.get)
       .mockResolvedValueOnce(record("run-1", "running") as never)
@@ -169,30 +205,31 @@ describe("useRunRecord", () => {
     });
 
     const { result } = renderHook(() => useRunRecord("ws-1", "run-1"));
-    await waitFor(() => expect(result.current.run?.status).toBe("running"));
+    await flush(0);
+    expect(result.current.run?.status).toBe("running");
     vi.mocked(apiweave.runs.get).mockClear();
 
-    const pass = {
-      kind: "node.status" as const,
-      runId: "run-1",
-      nodeId: "node-1",
-      status: "passed" as const,
-      variables: {},
-      seq: 1,
-      ts: "2026-09-16T10:00:01.000Z",
-    };
-    act(() => listener?.(pass));
-    act(() => listener?.({ ...pass, nodeId: "node-2", seq: 2 }));
+    act(() => listener?.(nodePassed("node-1", 1)));
+    act(() => listener?.(nodePassed("node-2", 2)));
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(0);
+    await flush(250);
     expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
 
+    act(() => listener?.(nodePassed("node-3", 3)));
     await act(async () => {
-      resolveRefetch(record("run-1", "failed") as never);
+      resolveRefetch(record("run-1", "running") as never);
       await Promise.resolve();
     });
-    await waitFor(() => expect(apiweave.runs.get).toHaveBeenCalledTimes(2));
+    await flush(0);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
+
+    await flush(250);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(2);
+    expect(result.current.run?.status).toBe("failed");
   });
 
   it("does not show the spinner on a live refetch", async () => {
+    vi.useFakeTimers();
     vi.mocked(apiweave.runs.get).mockResolvedValue(
       record("run-1", "running") as never,
     );
@@ -203,23 +240,214 @@ describe("useRunRecord", () => {
     });
 
     const { result } = renderHook(() => useRunRecord("ws-1", "run-1"));
-    await waitFor(() => expect(result.current.run).not.toBeNull());
+    await flush(0);
+    expect(result.current.run).not.toBeNull();
     expect(result.current.loading).toBe(false);
 
-    act(() =>
-      listener?.({
-        kind: "node.status",
-        runId: "run-1",
-        nodeId: "node-1",
-        status: "passed",
-        variables: {},
-        seq: 1,
-        ts: "2026-09-16T10:00:01.000Z",
-      }),
+    act(() => listener?.(nodePassed("node-1", 1)));
+    expect(result.current.loading).toBe(false);
+    await flush(250);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(2);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("bounds a 20-node live burst to at most 12 reads", async () => {
+    vi.useFakeTimers();
+    let completed = false;
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) =>
+        record(runId, completed ? "completed" : "running") as never,
     );
-    expect(result.current.loading).toBe(false);
-    await waitFor(() => expect(apiweave.runs.get).toHaveBeenCalledTimes(2));
-    expect(result.current.loading).toBe(false);
+    let listener: ((event: RunProgressEvent) => void) | undefined;
+    vi.mocked(onRunProgress).mockImplementation((_runId, callback) => {
+      listener = callback;
+      return () => {};
+    });
+
+    const { result } = renderHook(() => useRunRecord("ws-1", "run-1"));
+    await flush(0);
+    expect(result.current.run?.status).toBe("running");
+
+    for (let node = 0; node < 20; node += 1) {
+      act(() => listener?.(nodePassed(`node-${node}`, node + 1)));
+      await flush(80);
+    }
+    completed = true;
+    act(() => listener?.(finished("completed")));
+    await flush(0);
+
+    expect(vi.mocked(apiweave.runs.get).mock.calls.length).toBeLessThanOrEqual(
+      12,
+    );
+    expect(result.current.run?.status).toBe("completed");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("reads the first record immediately and a finish immediately", async () => {
+    vi.useFakeTimers();
+    vi.mocked(apiweave.runs.get)
+      .mockResolvedValueOnce(record("run-1", "running") as never)
+      .mockResolvedValue(record("run-1", "failed") as never);
+    let listener: ((event: RunProgressEvent) => void) | undefined;
+    vi.mocked(onRunProgress).mockImplementation((_runId, callback) => {
+      listener = callback;
+      return () => {};
+    });
+
+    const { result } = renderHook(() => useRunRecord("ws-1", "run-1"));
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
+    await flush(0);
+    expect(result.current.run?.status).toBe("running");
+
+    vi.mocked(apiweave.runs.get).mockClear();
+    act(() => listener?.(nodePassed("node-1", 1)));
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(0);
+    act(() => listener?.(finished("failed")));
+    await flush(0);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
+    expect(result.current.run?.status).toBe("failed");
+  });
+
+  it("queues one trailing read when the run finishes during an in-flight read", async () => {
+    vi.useFakeTimers();
+    let resolveRefetch: (value: never) => void = () => undefined;
+    vi.mocked(apiweave.runs.get)
+      .mockResolvedValueOnce(record("run-1", "running") as never)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveRefetch = resolve as (value: never) => void;
+          }),
+      )
+      .mockResolvedValue(record("run-1", "completed") as never);
+    let listener: ((event: RunProgressEvent) => void) | undefined;
+    vi.mocked(onRunProgress).mockImplementation((_runId, callback) => {
+      listener = callback;
+      return () => {};
+    });
+
+    const { result } = renderHook(() => useRunRecord("ws-1", "run-1"));
+    await flush(0);
+    vi.mocked(apiweave.runs.get).mockClear();
+
+    act(() => listener?.(nodePassed("node-1", 1)));
+    await flush(250);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
+
+    act(() => listener?.(finished("completed")));
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveRefetch(record("run-1", "running") as never);
+      await Promise.resolve();
+    });
+    await flush(0);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(2);
+    expect(result.current.run?.status).toBe("completed");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("reads immediately when the last node fails and the run finishes", async () => {
+    vi.useFakeTimers();
+    vi.mocked(apiweave.runs.get)
+      .mockResolvedValueOnce(record("run-1", "running") as never)
+      .mockResolvedValue(record("run-1", "failed") as never);
+    let listener: ((event: RunProgressEvent) => void) | undefined;
+    vi.mocked(onRunProgress).mockImplementation((_runId, callback) => {
+      listener = callback;
+      return () => {};
+    });
+
+    const { result } = renderHook(() => useRunRecord("ws-1", "run-1"));
+    await flush(0);
+    vi.mocked(apiweave.runs.get).mockClear();
+
+    act(() => listener?.(nodeFailed("node-1", 1)));
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(0);
+    act(() => listener?.(finished("failed")));
+    await flush(0);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
+    expect(result.current.run?.status).toBe("failed");
+    await flush(250);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("clears a pending refresh timer on unmount", async () => {
+    vi.useFakeTimers();
+    vi.mocked(apiweave.runs.get).mockResolvedValue(
+      record("run-1", "running") as never,
+    );
+    let listener: ((event: RunProgressEvent) => void) | undefined;
+    vi.mocked(onRunProgress).mockImplementation((_runId, callback) => {
+      listener = callback;
+      return () => {};
+    });
+
+    const { unmount } = renderHook(() => useRunRecord("ws-1", "run-1"));
+    await flush(0);
+    vi.mocked(apiweave.runs.get).mockClear();
+
+    act(() => listener?.(nodePassed("node-1", 1)));
+    expect(vi.getTimerCount()).toBe(1);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await flush(1000);
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(0);
+  });
+
+  it("clears a pending refresh timer when the run changes", async () => {
+    vi.useFakeTimers();
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) => record(runId, "running") as never,
+    );
+    let listener: ((event: RunProgressEvent) => void) | undefined;
+    vi.mocked(onRunProgress).mockImplementation((_runId, callback) => {
+      listener = callback;
+      return () => {};
+    });
+
+    const { rerender } = renderHook(
+      ({ runId }: { runId: string }) => useRunRecord("ws-1", runId),
+      { initialProps: { runId: "run-1" } },
+    );
+    await flush(0);
+    act(() => listener?.(nodePassed("node-1", 1)));
+    expect(vi.getTimerCount()).toBe(1);
+
+    rerender({ runId: "run-2" });
+    await flush(1000);
+
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(2);
+    expect(apiweave.runs.get).toHaveBeenCalledWith("ws-1", "run-1");
+    expect(apiweave.runs.get).toHaveBeenCalledWith("ws-1", "run-2");
+    expect(
+      vi.mocked(apiweave.runs.get).mock.calls.filter(([, id]) => id === "run-1"),
+    ).toHaveLength(1);
+  });
+
+  it("clears a pending refresh timer on retry", async () => {
+    vi.useFakeTimers();
+    vi.mocked(apiweave.runs.get).mockResolvedValue(
+      record("run-1", "running") as never,
+    );
+    let listener: ((event: RunProgressEvent) => void) | undefined;
+    vi.mocked(onRunProgress).mockImplementation((_runId, callback) => {
+      listener = callback;
+      return () => {};
+    });
+
+    const { result } = renderHook(() => useRunRecord("ws-1", "run-1"));
+    await flush(0);
+    vi.mocked(apiweave.runs.get).mockClear();
+
+    act(() => listener?.(nodePassed("node-1", 1)));
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => result.current.retry());
+    await flush(1000);
+
+    expect(apiweave.runs.get).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("reports an IpcError's message, and clears the record when closed", async () => {
