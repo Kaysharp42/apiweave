@@ -3,7 +3,7 @@ import type { AriaScope } from "@shared/types/AriaScope"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { NodeEvidencePage } from "@shared/types/NodeEvidencePage"
 import type { RunResumeRequest } from "@shared/types/RunResumeRequest"
-import type { RunCreate, RunRepository, RunSummaryRow } from "../repositories"
+import type { RunCreate, RunRepository, RunSnapshotSource, RunSummaryRow } from "../repositories"
 import { buildNodeEvidencePage, openHistoryCursor, sealHistoryCursor, type EvidenceSelection } from "./run_evidence"
 import { RUN_WAIT_DEFAULT_MS, RUN_WAIT_MAX_MS } from "./read_budgets"
 import type { BrowserInspection } from "@shared/types/BrowserInspection"
@@ -152,9 +152,9 @@ function snapshotReadOf(input: BrowserInspectInput): SnapshotRead {
  * `mergeExtractedVariables`, `completeRun`) are NOT re-checked per call — the
  * run was checked at
  * `createRun`, and re-resolving scope on every node completion is pure overhead.
- * They delegate to the repository's JSON-patch methods (decision #6b): each write
- * touches a single column, never a whole-row replace. Emitting IPC events for these
- * is not this service's concern.
+ * They delegate to the repository's field-level writes (decision #6b): each
+ * write touches only its own row or column, never a whole-row replace. Emitting
+ * IPC events for these is not this service's concern.
  */
 export class RunService {
   private readonly createDedup = new Map<string, { canonical: string; runId: string }>()
@@ -349,6 +349,14 @@ export class RunService {
     return this.mustGet(workspaceId, runId)
   }
 
+  /** Metadata-only snapshot for the MCP run resource; same authorization and not-found hiding as `get`. */
+  async getSnapshot(workspaceId: string, runId: string): Promise<RunSnapshotSource> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const snapshot = this.runs.getRunSnapshot(runId, workspaceId)
+    if (snapshot === undefined) throw new NotFoundError(`run ${runId} not found`)
+    return snapshot
+  }
+
   async listByWorkflow(workspaceId: string, workflowId: string): Promise<{ items: readonly Run[]; total: number }> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     return this.runs.listByWorkflow(workflowId, workspaceId)
@@ -429,7 +437,7 @@ export class RunService {
     // the scheduler doesn't track (already terminal, or no scheduler), this write
     // is the whole cancel.
     this.trigger?.cancel(runId)
-    const updated = this.runs.updateStatus(runId, "cancelled")
+    const updated = this.runs.updateStatus(runId, "cancelled") ? this.runs.getById(runId) : undefined
     if (updated === undefined) throw new NotFoundError(`run ${runId} not found`)
     return updated
   }
@@ -454,7 +462,7 @@ export class RunService {
 
   // --- Executor-internal progress writes (field-level, decision #6b) ---
 
-  /** Patch one node's status entry into the run — targeted column write, not whole-row. */
+  /** Upsert one node's status entry for the run — single-row write, not whole-row. */
   appendNodeStatus(runId: string, nodeId: string, entry: JsonValue): void {
     this.runs.appendNodeStatus(runId, nodeId, entry)
   }
@@ -466,7 +474,7 @@ export class RunService {
 
   /** Transition the run to a terminal status (completed/failed/cancelled/interrupted). */
   completeRun(runId: string, status: Run["status"], error?: string): Run | undefined {
-    return this.runs.updateStatus(runId, status, error)
+    return this.runs.updateStatus(runId, status, error) ? this.runs.getById(runId) : undefined
   }
 
   /**

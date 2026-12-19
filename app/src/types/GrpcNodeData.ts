@@ -18,5 +18,4 @@ export interface GrpcNodeData {
     metadata?: KeyValuePair[];
     expectedStatus?: string;
   };
-  branchCount?: number;
 }

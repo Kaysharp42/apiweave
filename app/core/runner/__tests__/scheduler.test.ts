@@ -16,6 +16,7 @@ import { startServer as startAuthServer } from "./auth_test_servers"
 import { encodeStoredToken } from "../oauth"
 import { startLoadRun } from "../load"
 import { startIterations } from "../iterations"
+import { NotFoundError } from "../../ipc/errors"
 
 let db: InitializedDatabase
 let workspaces: WorkspaceRepository
@@ -154,6 +155,23 @@ describe("RunScheduler", () => {
       expect(runs.getById(runId)?.status).toBe("completed")
       expect(Object.keys(runs.getById(runId)?.nodeStatuses ?? {})).toEqual(["start", "end"])
        expect(events.filter((e) => e.kind === "node.status" && (e.nodeId === "frame" || e.nodeId === "note"))).toEqual([])
+    })
+
+    it("persists three sequential nodes' statuses in execution order and bumps the run rev", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws, 1)
+      const scheduler = makeScheduler()
+      const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+      const revAfterCreate = runs.getById(runId)?.rev ?? 0
+
+      expect(await scheduler.whenFinished(runId)).toBe("completed")
+      const run = runs.getById(runId)
+      const statuses = run?.nodeStatuses ?? {}
+      expect(Object.keys(statuses)).toEqual(["start", "delay1", "end"])
+      for (const entry of Object.values(statuses)) {
+        expect(entry).toEqual(expect.objectContaining({ status: expect.stringMatching(/^(passed|failed|skipped)$/) }))
+      }
+      expect(run?.rev ?? 0).toBeGreaterThan(revAfterCreate)
     })
 
     // Regression: `runs_create` echoed `selectedEnvironmentId: null` even when
@@ -874,6 +892,8 @@ describe("RunScheduler", () => {
       expect(result("flaky")?.error).toBe(`Failed after 2 attempts: ${refused}`)
       expect(result("poll")?.error).toBe(`Condition not met after 2 attempts: ${refused}`)
       expect(result("poll")?.attempts?.map((attempt) => attempt.error)).toEqual([refused, refused])
+      const statusKeys = Object.keys(runs.getById(runId)?.nodeStatuses ?? {})
+      expect(statusKeys.slice(0, 2)).toEqual(["start", "flaky"])
     })
   })
 
@@ -1507,6 +1527,115 @@ describe("RunScheduler", () => {
       expect(await finished).toBe("cancelled")
 
       await expect(scheduler.whenFinished("nope")).rejects.toThrow("not found")
+    })
+  })
+
+  describe("terminal bookkeeping", () => {
+    it("records timestamps and a clear error on a completed run", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const scheduler = makeScheduler()
+
+      const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+      expect(await scheduler.whenFinished(runId)).toBe("completed")
+
+      const run = runs.getById(runId)
+      expect(run?.status).toBe("completed")
+      expect(run?.startedAt).toEqual(expect.any(String))
+      expect(run?.completedAt).toEqual(expect.any(String))
+      expect(run?.duration).toBeGreaterThanOrEqual(0)
+      expect(run?.error).toBeNull()
+    })
+
+    it("records failure evidence for a failed run", async () => {
+      const ws = seedWorkspace()
+      const { createServer } = await import("node:http")
+      const server = createServer((_req, res) => {
+        res.setHeader("content-type", "application/json")
+        res.end(JSON.stringify({ value: 42 }))
+      })
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+      const port = (server.address() as { port: number }).port
+      const workflowId = workflows.create({
+        workspaceId: ws,
+        name: "assertion-evidence-wf",
+        nodes: [
+          { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+          {
+            nodeId: "http_1",
+            type: "http-request",
+            position: { x: 1, y: 0 },
+            config: { method: "GET", url: `http://127.0.0.1:${port}/value` },
+          },
+          {
+            nodeId: "assert_1",
+            type: "assertion",
+            position: { x: 2, y: 0 },
+            config: {
+              assertions: [
+                { source: "prev", path: "response.body.value", operator: "equals", expectedValue: 99 },
+              ],
+            },
+          },
+          { nodeId: "end", type: "end", position: { x: 3, y: 0 } },
+        ],
+        edges: [
+          { edgeId: "e1", source: "start", target: "http_1" },
+          { edgeId: "e2", source: "http_1", target: "assert_1" },
+          { edgeId: "e3", source: "assert_1", target: "end" },
+        ],
+      }).workflowId
+      const scheduler = makeScheduler()
+
+      try {
+        const runId = scheduler.enqueue({ workspaceId: ws, workflowId })
+        expect(await scheduler.whenFinished(runId)).toBe("failed")
+
+        const run = runs.getById(runId)
+        expect(run?.error).toBe("Workflow execution failed in 1 node")
+        expect(run?.failureMessage).toBe("Workflow execution failed in 1 node")
+        expect(run?.failedNodes).toEqual(["assert_1"])
+      } finally {
+        server.close()
+      }
+    })
+
+    it("records a cancelled run with a completedAt and its final results", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws, 2000)
+      const scheduler = makeScheduler()
+
+      const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(scheduler.cancel(runId)).toBe(true)
+      expect(await scheduler.whenFinished(runId)).toBe("cancelled")
+
+      const run = runs.getById(runId)
+      expect(run?.status).toBe("cancelled")
+      expect(run?.completedAt).toEqual(expect.any(String))
+      expect(run?.results.find((result) => result.nodeId === "delay1")?.status).toBe("skipped")
+    })
+
+    it("rejects whenFinished for an unknown id with NotFoundError", async () => {
+      const scheduler = makeScheduler()
+      await expect(scheduler.whenFinished("nope")).rejects.toBeInstanceOf(NotFoundError)
+    })
+
+    it("reconstructs a full run only for create and executeRun", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const scheduler = makeScheduler()
+      const get = vi.spyOn(db.kvStore, "get")
+      const query = vi.spyOn(db.kvStore, "query")
+      try {
+        const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+        expect(await scheduler.whenFinished(runId)).toBe("completed")
+        const fullReads = [...get.mock.calls, ...query.mock.calls].filter(([sql]) => String(sql).includes("results_json")).length
+        expect(fullReads).toBe(2) // create()'s read-back + executeRun's getById
+      } finally {
+        get.mockRestore()
+        query.mockRestore()
+      }
     })
   })
 

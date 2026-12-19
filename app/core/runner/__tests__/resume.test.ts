@@ -89,6 +89,8 @@ describe("rerun from a node", () => {
     const rerun = await run(workflowId, { nodeId: "profile" })
 
     expect(rerun.status).toBe("completed")
+    expect(rerun.startedAt).not.toBeNull()
+    expect(rerun.completedAt).not.toBeNull()
     expect(paths()).toEqual(["/users/42"])
     expect(api.received[0]!.url).toBe("/users/42?from=42")
     expect(rerun.resumeFromRunId).toBe(source.runId)

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ReactFlowProvider } from "@xyflow/react";
+import { ReactFlowProvider, type Edge } from "@xyflow/react";
 import HTTPRequestNode from "./HTTPRequestNode";
 import useCanvasStore from "../../stores/CanvasStore";
 import type { HTTPRequestNodeData } from "../../types";
@@ -15,9 +15,17 @@ vi.mock("../../contexts/WorkflowContext", async (importOriginal) => ({
   useWorkflow: useWorkflowSpy,
 }));
 
-function renderNode(data: HTTPRequestNodeData) {
+function renderNode(data: HTTPRequestNodeData, edges: Edge[] = []) {
   return render(
-    <ReactFlowProvider>
+    <ReactFlowProvider
+      initialNodes={[
+        { id: "http-1", position: { x: 0, y: 0 }, data: {} },
+        { id: "a", position: { x: 0, y: 0 }, data: {} },
+        { id: "b", position: { x: 0, y: 0 }, data: {} },
+        { id: "c", position: { x: 0, y: 0 }, data: {} },
+      ]}
+      initialEdges={edges}
+    >
       <HTTPRequestNode id="http-1" data={data} />
     </ReactFlowProvider>,
   );
@@ -89,17 +97,23 @@ describe("HTTPRequestNode", () => {
   });
 
   it("shows branch and attempt counts as neutral chips", () => {
-    renderNode({
-      config: { method: "GET", url: "https://api.test" },
-      branchCount: 3,
-      executionResult: {
-        statusCode: 200,
-        attempts: [
-          { duration: 40, statusCode: 503 },
-          { duration: 35, statusCode: 200 },
-        ],
+    renderNode(
+      {
+        config: { method: "GET", url: "https://api.test" },
+        executionResult: {
+          statusCode: 200,
+          attempts: [
+            { duration: 40, statusCode: 503 },
+            { duration: 35, statusCode: 200 },
+          ],
+        },
       },
-    });
+      [
+        { id: "e1", source: "http-1", target: "a" },
+        { id: "e2", source: "http-1", target: "b" },
+        { id: "e3", source: "http-1", target: "c" },
+      ],
+    );
     const branches = screen.getByTitle("3 parallel branches");
     const attempts = screen.getByTitle("Sent 2 times");
     for (const chip of [branches, attempts]) {
@@ -108,15 +122,19 @@ describe("HTTPRequestNode", () => {
     }
   });
 
-  it("renders no chip for a zero branch count", () => {
-    const { container } = renderNode({
-      config: { method: "GET", url: "https://api.test" },
-      branchCount: 0,
-    });
-    // `0 && ...` renders a literal 0 in React; the branch chip needs a count
-    // above one.
-    expect(container.textContent).not.toContain("HTTP request0");
-    expect(screen.queryByTitle("0 parallel branches")).toBeNull();
+  it("renders no branch chip for zero or one outgoing edge", () => {
+    const oneEdge: Edge[] = [{ id: "e1", source: "http-1", target: "a" }];
+    for (const edges of [[], oneEdge]) {
+      const { container, unmount } = renderNode(
+        { config: { method: "GET", url: "https://api.test" } },
+        edges,
+      );
+      // `0 && ...` renders a literal 0 in React; the branch chip needs a count
+      // above one.
+      expect(container.textContent).not.toContain("HTTP request0");
+      expect(screen.queryByTitle(/parallel branches/)).toBeNull();
+      unmount();
+    }
   });
 
   it("names each extractor's delete button and patches the extractors", () => {

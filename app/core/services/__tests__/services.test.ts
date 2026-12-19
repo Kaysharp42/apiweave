@@ -216,6 +216,54 @@ describe("RunService — field-level writes (decision #6b)", () => {
     // Terminal transition must NOT wipe the per-node progress.
     expect(finalized?.nodeStatuses).toEqual({ n1: { status: "passed" }, n2: { status: "failed" } })
     expect(finalized?.completedAt).toEqual(expect.any(String))
+
+    const cancelled = await runService.cancel(ws, run.runId)
+    expect(cancelled.status).toBe("cancelled")
+  })
+
+  it("upserts a node reported twice through the service, keeping its first-seen position", async () => {
+    const ws = seedWorkspace("a")
+    const workflow = workflows.create({ workspaceId: ws, name: "wf" })
+    const runService = new RunService(runs, scopeResolver)
+    const run = await runService.createRun(ws, { workflowId: workflow.workflowId })
+
+    runService.appendNodeStatus(run.runId, "n1", { status: "running" })
+    runService.appendNodeStatus(run.runId, "n2", { status: "passed" })
+    runService.appendNodeStatus(run.runId, "n1", { status: "passed" })
+
+    const stored = runs.getById(run.runId)!
+    expect(stored.nodeStatuses).toEqual({ n1: { status: "passed" }, n2: { status: "passed" } })
+    expect(Object.keys(stored.nodeStatuses)).toEqual(["n1", "n2"])
+  })
+})
+
+describe("RunService — narrow run snapshot", () => {
+  it("returns the snapshot for a visible workspace and hides a foreign or unknown run", async () => {
+    const wsA = seedWorkspace("a")
+    const wsB = seedWorkspace("b")
+    const workflowA = workflows.create({ workspaceId: wsA, name: "wf-a" })
+    const workflowB = workflows.create({ workspaceId: wsB, name: "wf-b" })
+    const service = new RunService(runs, scopeResolver)
+    const runA = await service.createRun(wsA, { workflowId: workflowA.workflowId })
+    const runB = await service.createRun(wsB, { workflowId: workflowB.workflowId })
+    service.appendNodeStatus(runA.runId, "n1", { status: "running", variables: { token: "x" } })
+
+    await expect(service.getSnapshot(wsA, runA.runId)).resolves.toMatchObject({
+      runId: runA.runId,
+      workspaceId: wsA,
+      workflowId: workflowA.workflowId,
+      nodeStatuses: { n1: { status: "running" } },
+    })
+    await expect(service.getSnapshot(wsA, runB.runId)).rejects.toMatchObject({
+      code: "not_found",
+      message: `run ${runB.runId} not found`,
+    })
+    await expect(service.getSnapshot(wsA, "missing-run")).rejects.toMatchObject({ code: "not_found" })
+    await expect(service.getSnapshot("ws-unknown", runA.runId)).rejects.toMatchObject({
+      code: "not_found",
+      message: expect.stringContaining("workspace"),
+    })
+    await expect(service.get("ws-unknown", runA.runId)).rejects.toMatchObject({ code: "not_found" })
   })
 })
 

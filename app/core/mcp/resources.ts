@@ -13,9 +13,10 @@ import { encodeMcpResult } from "./result-encoding"
 /**
  * MCP resources — read-only, safe run snapshots the agent can pull for context
  * (plan §4.3). Like tools, a resource read dispatches through the shared IPC
- * router (`runs.get`) with `redactSecrets` on, so authorization and
+ * router (`runs.getSnapshot`) with `redactSecrets` on, so authorization and
  * secret-safety are inherited from the service path, not re-implemented. The
- * projection is metadata-only; no bodies/headers/cookies/URLs/values cross MCP.
+ * snapshot action reads only metadata-only leaves from SQLite, stays off the
+ * MCP tool whitelist, and no bodies/headers/cookies/URLs/values cross MCP.
  *
  * When a {@link RunEventBroker} is supplied (Phase 6), the server advertises
  * resource-subscription capability: a client `resources/subscribe` on a run URI
@@ -64,7 +65,7 @@ export function registerResources(server: McpServer, router: IpcRouter, broker?:
     async (uri, variables): Promise<ReadResourceResult> => {
       const { workspaceId, runId } = decodeRunUriVars(variables)
       const result = await router.dispatch(
-        { domain: "runs", action: "get", payload: { workspaceId, runId } },
+        { domain: "runs", action: "getSnapshot", payload: { workspaceId, runId } },
         { redactSecrets: true },
       )
       // Existence-hiding: any authorization/lookup failure surfaces as the router's
@@ -102,10 +103,10 @@ function registerRunSubscriptions(server: McpServer, broker: RunEventBroker): vo
         if (event.runId !== runId) return
         // Fire-and-forget: the notification is only a change signal; the client
         // re-reads the resource for the newer snapshot/sequence.
-        // ponytail: no explicit outbound-notification queue/cap — the volume is
-        // naturally bounded by run transitions (≈ node count per run) and the
-        // SDK's SSE stream handles write buffering. Add coalescing only if a
-        // pathological workflow floods a slow client.
+        // ponytail: no coalescing or outbound-notification cap — reads are now
+        // narrow, the volume is naturally bounded by run transitions (≈ node
+        // count per run) and the SDK's SSE stream handles write buffering. Add
+        // trailing-edge coalescing only if a pathological workflow floods a slow client.
         void low.sendResourceUpdated({ uri })
       })
       unsubByUri.set(uri, unsub)

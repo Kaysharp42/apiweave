@@ -32,13 +32,15 @@ export function useRunsPanelController(workflowId: string | undefined) {
 
   const facts = deriveRunViewFacts(history.runs, viewRunId, record.run);
   const { iteration } = facts;
-  // The main process starts a data-driven run's next iteration only after the
-  // previous one has finished, so the canvas can report that iteration's
-  // terminal phase before the next one begins.
+  // A data-driven run's iterations run one after another, so the view follows
+  // each to the next. A load run's iterations run in parallel: there is no
+  // "next" one, so none is followed.
+  const followsIterations = iteration === null || iteration.load !== true;
   useFollowLiveRun(
     viewRunId,
     setViewRunId,
     signals,
+    followsIterations,
     iteration !== null && iteration.index < iteration.count,
   );
 

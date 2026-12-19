@@ -9,7 +9,7 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import type { RunStartedBy } from "@shared/types/RunStartedBy"
 import type { RunnerNodeStatus } from "@shared/types/RunnerNodeStatus"
 import { generateId } from "../id"
-import { filteredSetSnapshot, getMapped, insertAndRead, keysetRows, parseJson, queryMapped, toJson } from "./helpers"
+import { filteredSetSnapshot, getMapped, keysetRows, mustExist, parseJson, queryMapped, toJson } from "./helpers"
 import { AssertionEvaluationSchema } from "@shared/zod-schemas/AssertionEvaluationSchema"
 import { RunnerNodeStatusSchema } from "@shared/zod-schemas/RunnerNodeStatusSchema"
 import { RunResultSchema } from "@shared/zod-schemas/RunResultSchema"
@@ -136,6 +136,34 @@ export interface RunNodeResultSelection {
   readonly results: readonly RunResult[]
 }
 
+/** One node's metadata-only result for the MCP run snapshot: no bodies, headers or error text. */
+export interface RunSnapshotResultRow {
+  readonly nodeId: string
+  readonly status: RunnerNodeStatus
+  readonly duration: number
+  readonly statusCode?: number
+  readonly expectedStatus?: number | number[]
+}
+
+/**
+ * A run header with metadata-only node statuses and results, read in one
+ * snapshot for the MCP run resource. Never carries response bodies, variables,
+ * URLs or error text.
+ */
+export interface RunSnapshotSource {
+  readonly runId: string
+  readonly workspaceId: string
+  readonly workflowId: string
+  readonly status: Run["status"]
+  readonly startedAt: string | null
+  readonly completedAt: string | null
+  readonly duration: number | null
+  readonly hasError: boolean
+  /** Keyed by node id on purpose: the router's redaction pass treats ids as it does for `runs.get`. */
+  readonly nodeStatuses: Readonly<Record<string, string | { readonly status?: string; readonly statusCode?: number }>>
+  readonly results: readonly RunSnapshotResultRow[]
+}
+
 /** One node's duration from a passing run in a pace window, for the usual per-step baseline. */
 export interface PassingNodeDurationRow {
   readonly nodeId: string
@@ -176,10 +204,14 @@ export type BodyStorage = "inline" | "side"
 const TERMINAL_STATUSES: ReadonlySet<Run["status"]> = new Set(["completed", "failed", "cancelled", "interrupted"])
 const TERMINAL_SQL = "status IN ('completed', 'failed', 'cancelled', 'interrupted')"
 
-// Node results live one row per node in `run_node_results`; a full-run read
-// stitches them back into one array in completion order.
+// Node results and node statuses live one row per node in `run_node_results`
+// and `run_node_statuses`; a full-run read stitches them back into the array
+// and object the run type carries.
 const COLUMNS =
-  "id, workspace_id, workflow_id, status, node_statuses_json, extracted_variables_json, response_metadata_json, startedAt, completedAt, workflow_rev, rev, createdAt, updatedAt, " +
+  "id, workspace_id, workflow_id, status, " +
+  "(SELECT '{' || coalesce(group_concat(json_quote(node_id) || ':' || entry_json, ',' ORDER BY rowid), '') || '}' " +
+  "FROM run_node_statuses WHERE run_id = runs.id) AS node_statuses_json, " +
+  "extracted_variables_json, response_metadata_json, startedAt, completedAt, workflow_rev, rev, createdAt, updatedAt, " +
   "(SELECT '[' || coalesce(group_concat(result_json, ',' ORDER BY rowid), '') || ']' FROM run_node_results WHERE run_id = runs.id) AS results_json"
 
 interface RunRow extends SqliteRow {
@@ -197,6 +229,14 @@ interface RunRow extends SqliteRow {
   readonly createdAt: string
   readonly updatedAt: string
   readonly results_json: string
+}
+
+/** The columns a status transition needs: no node results, variables or node statuses. */
+interface RunStatusHeaderRow extends SqliteRow {
+  readonly workflow_id: string
+  readonly startedAt: string | null
+  readonly completedAt: string | null
+  readonly response_metadata_json: string
 }
 
 /** Everything on a Run that has no dedicated column or table rides in this blob. */
@@ -234,24 +274,24 @@ export class RunRepository {
       resolvedSecrets: [],
       iteration: input.iteration ?? null,
     }
-    const readBack = (): Run | undefined => this.getById(id)
-    return insertAndRead(
-      this.store,
-      "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, node_statuses_json, extracted_variables_json, response_metadata_json, workflow_rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [
-        id,
-        input.workspaceId,
-        input.workflowId,
-        input.workspaceId,
-        input.status ?? "pending",
-        toJson(input.nodeStatuses ?? {}),
-        toJson(input.variables ?? {}),
-        toJson(metadata),
-        input.workflowRev ?? null,
-      ],
-      readBack,
-      `run ${id} missing after insert`,
-    )
+    const nodeStatuses = input.nodeStatuses ?? {}
+    this.store.transaction((tx) => {
+      tx.set(
+        "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, extracted_variables_json, response_metadata_json, workflow_rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          id,
+          input.workspaceId,
+          input.workflowId,
+          input.workspaceId,
+          input.status ?? "pending",
+          toJson(input.variables ?? {}),
+          toJson(metadata),
+          input.workflowRev ?? null,
+        ],
+      )
+      replaceNodeStatuses(tx, id, nodeStatuses)
+    })
+    return mustExist(this.getById(id), `run ${id} missing after insert`)
   }
 
   public getById(runId: string): Run | undefined {
@@ -306,6 +346,50 @@ export class RunRepository {
     })
   }
 
+  /**
+   * The narrow run snapshot the MCP run resource reads: header fields,
+   * metadata-only node statuses and metadata-only results, all in ONE
+   * transaction so a live run's header and rows agree. Run id and workspace are
+   * bound together, so a foreign or unknown run is `undefined`
+   * (existence-hiding). Bodies, response metadata, variables and error text are
+   * never selected out of SQLite.
+   */
+  public getRunSnapshot(runId: string, workspaceId: string): RunSnapshotSource | undefined {
+    return this.store.transaction((tx) => {
+      const header = tx.get<RunSnapshotHeaderRow>(
+        "SELECT id, workspace_id, workflow_id, status, startedAt, completedAt, " +
+          "response_metadata_json -> '$.duration' AS duration_json, " +
+          "response_metadata_json -> '$.error' AS error_json, " +
+          "response_metadata_json -> '$.failureMessage' AS failure_message_json " +
+          "FROM runs WHERE id = ? AND workspace_id = ?",
+        [runId, workspaceId],
+      )
+      if (header === undefined) return undefined
+      const duration = parseJsonColumn(header.duration_json)
+      return {
+        runId: header.id,
+        workspaceId: header.workspace_id,
+        workflowId: header.workflow_id,
+        status: header.status as Run["status"],
+        startedAt: header.startedAt,
+        completedAt: header.completedAt,
+        duration: typeof duration === "number" ? duration : null,
+        // Redaction never turns a non-empty error string into an empty one, so
+        // computing presence here is equivalent to computing it after redaction.
+        hasError: hasNonEmptyError(parseJsonColumn(header.error_json), parseJsonColumn(header.failure_message_json)),
+        nodeStatuses: readSnapshotNodeStatuses(tx, runId),
+        results: readSnapshotResults(tx, runId),
+      }
+    })
+  }
+
+  /** A run's status alone — no results, variables or metadata parsed. */
+  public getStatus(runId: string): Run["status"] | undefined {
+    return this.store.get<{ status: string } & SqliteRow>("SELECT status FROM runs WHERE id = ?", [runId])?.status as
+      | Run["status"]
+      | undefined
+  }
+
   // Reads are scoped by workspace as well as workflow: RunService authorizes the
   // caller's workspaceId but the workflowId is caller-supplied, so binding both
   // columns stops a caller from reading another workspace's runs via a foreign
@@ -350,7 +434,7 @@ export class RunRepository {
 
   /**
    * Bounded, per-node-result-free history query with deterministic keyset
-   * ordering. Skips `node_statuses_json` and `extracted_variables_json`
+   * ordering. Skips node statuses and `extracted_variables_json`
    * entirely, lifts the three metadata leaves a history row needs
    * (`trigger`, `duration`, `failedNodes`) out of `response_metadata_json` in
    * SQL, and counts node results without reading them — selecting the blob and
@@ -428,38 +512,28 @@ export class RunRepository {
     const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
     const workflowClause = workflowScopeClause(workflowIds)
     const rows = this.store.query<RecentRunQueryRow>(
-      // Most runs are no iteration's: each is its own group and its own mark, so
-      // only iterations go through grouping and the pick of a representative —
-      // grouping every run sorted the whole workspace twice more. MATERIALIZED:
-      // `r` is read three times; inlined, SQLite would re-scan and re-parse it.
-      // The metadata is read last, for the kept marks only.
-      "WITH r AS MATERIALIZED (" +
-        "SELECT id, workflow_id, status, createdAt, startedAt, completedAt, workflow_rev, " +
-        `${RUN_ITERATION_GROUP_SQL} AS grp FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause}` +
-        "), iterations AS (" +
-        "SELECT workflow_id, grp, count(*) AS run_count, sum(status = 'failed') AS failed_count, " +
+      // One pass: a plain run is a group of one. The representative of a group
+      // is its failed iteration if any, then the newest, then the largest id:
+      // the largest key "failed(0|1) || createdAt || char(1) || id". char(1)
+      // sorts below any timestamp character, so BINARY comparison equals
+      // ORDER BY (failed) DESC, createdAt DESC, id DESC whatever createdAt's
+      // width; the id is what follows the separator. The metadata is read
+      // last, for the kept marks only.
+      "WITH g AS (" +
+        "SELECT workflow_id, count(*) AS run_count, sum(status = 'failed') AS failed_count, " +
         "sum(status IN ('pending', 'running')) AS live_count, min(startedAt) AS group_started, max(completedAt) AS group_completed, " +
-        "max(createdAt) AS group_created, max(id) AS group_newest_id " +
-        "FROM r WHERE grp IS NOT NULL GROUP BY workflow_id, grp" +
-        "), iteration_picks AS (" +
-        "SELECT r.id, r.workflow_id, r.status, r.createdAt, r.startedAt, r.workflow_rev, i.run_count, i.failed_count, i.live_count, " +
-        "i.group_started, i.group_completed, i.group_created, i.group_newest_id, " +
-        "row_number() OVER (PARTITION BY r.workflow_id, r.grp ORDER BY (r.status = 'failed') DESC, r.createdAt DESC, r.id DESC) AS pick " +
-        "FROM r JOIN iterations i ON i.workflow_id = r.workflow_id AND i.grp = r.grp" +
-        "), marks AS (" +
-        "SELECT id, workflow_id, status, createdAt, startedAt, workflow_rev, 1 AS run_count, status = 'failed' AS failed_count, " +
-        "status IN ('pending', 'running') AS live_count, startedAt AS group_started, completedAt AS group_completed, " +
-        "createdAt AS group_created, id AS group_newest_id FROM r WHERE grp IS NULL " +
-        "UNION ALL SELECT id, workflow_id, status, createdAt, startedAt, workflow_rev, run_count, failed_count, live_count, " +
-        "group_started, group_completed, group_created, group_newest_id FROM iteration_picks WHERE pick = 1" +
+        "max(createdAt) AS group_created, max(id) AS group_newest_id, " +
+        "max((status = 'failed') || createdAt || char(1) || id) AS pick_key " +
+        `FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause} GROUP BY workflow_id, ${RUN_GROUP_SQL}` +
         "), positioned AS (" +
-        "SELECT *, row_number() OVER (PARTITION BY workflow_id ORDER BY group_created DESC, group_newest_id DESC) AS position FROM marks" +
-        ") SELECT p.id, p.workflow_id, p.status, p.createdAt, p.startedAt, p.workflow_rev, " +
+        "SELECT *, substr(pick_key, instr(pick_key, char(1)) + 1) AS pick_id, " +
+        "row_number() OVER (PARTITION BY workflow_id ORDER BY group_created DESC, group_newest_id DESC) AS position FROM g" +
+        ") SELECT x.id, p.workflow_id, x.status, x.createdAt, x.startedAt, x.workflow_rev, " +
         "x.response_metadata_json ->> '$.duration' AS duration, x.response_metadata_json ->> '$.selectedEnvironmentId' AS environment_id, " +
         "x.response_metadata_json ->> '$.failureMessage' AS failure_message, x.response_metadata_json ->> '$.error' AS error, " +
         "x.response_metadata_json -> '$.startedBy' AS started_by_json, " +
         "p.run_count, p.failed_count, p.live_count, p.group_started, p.group_completed " +
-        "FROM positioned p JOIN runs x ON x.id = p.id WHERE p.position <= ? ORDER BY p.workflow_id, p.position",
+        "FROM positioned p JOIN runs x ON x.id = p.pick_id WHERE p.position <= ? ORDER BY p.workflow_id, p.position",
       [
         workspaceId,
         ...(environmentId === undefined ? [] : [environmentId]),
@@ -487,31 +561,27 @@ export class RunRepository {
     workflowIds?: readonly string[],
   ): readonly PassingRunRow[] {
     if (workflowIds?.length === 0) return []
-    const environmentClause = environmentId === undefined ? "" : "AND response_metadata_json ->> '$.selectedEnvironmentId' = ?"
+    const environmentClause = environmentId === undefined ? "" : `AND ${RUN_ENVIRONMENT_SQL} = ?`
     const workflowClause = workflowScopeClause(workflowIds)
+    // Filtered: every kept row is in `environmentId`, so it is bound rather than re-extracted from each row.
+    const environmentColumn = environmentId === undefined ? `max(${RUN_ENVIRONMENT_SQL})` : "?"
     const rows = this.store.query<PassingRunQueryRow>(
-      // A run that is no iteration is its own group; only iterations are grouped,
-      // as in listRecentRunsByWorkflow.
-      "WITH r AS MATERIALIZED (" +
-        "SELECT id, workflow_id, status, startedAt, completedAt, createdAt, " +
-        "response_metadata_json ->> '$.selectedEnvironmentId' AS environment_id, " +
-        "json_extract(response_metadata_json, '$.duration') AS duration, " +
-        `${RUN_ITERATION_GROUP_SQL} AS grp FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause}` +
-        "), g AS (" +
-        "SELECT workflow_id, 1 AS run_count, status != 'completed' AS incomplete_count, coalesce(startedAt, createdAt) AS at, " +
-        "startedAt AS group_started, completedAt AS group_completed, createdAt AS newest_created, id AS newest_id, environment_id, " +
-        "duration AS own_duration FROM r WHERE grp IS NULL " +
-        "UNION ALL SELECT workflow_id, count(*) AS run_count, sum(status != 'completed') AS incomplete_count, " +
+      // One pass: a run that is no iteration is a group of one. `duration` is
+      // read only for the kept single-run groups; a multi-run group is timed
+      // from its first start to its last finish.
+      "WITH g AS (" +
+        "SELECT workflow_id, count(*) AS run_count, sum(status != 'completed') AS incomplete_count, " +
         "min(coalesce(startedAt, createdAt)) AS at, min(startedAt) AS group_started, max(completedAt) AS group_completed, " +
-        "max(createdAt) AS newest_created, max(id) AS newest_id, max(environment_id) AS environment_id, max(duration) AS own_duration " +
-        "FROM r WHERE grp IS NOT NULL GROUP BY workflow_id, grp" +
+        `max(createdAt) AS newest_created, max(id) AS newest_id, ${environmentColumn} AS environment_id ` +
+        `FROM runs WHERE workspace_id = ? ${environmentClause} ${workflowClause} GROUP BY workflow_id, ${RUN_GROUP_SQL}` +
         "), p AS (" +
-        "SELECT workflow_id, run_count, at, group_started, group_completed, environment_id, own_duration, " +
-        "row_number() OVER (PARTITION BY workflow_id, environment_id ORDER BY newest_created DESC, newest_id DESC) AS recent_position " +
+        "SELECT *, row_number() OVER (PARTITION BY workflow_id, environment_id ORDER BY newest_created DESC, newest_id DESC) AS recent_position " +
         "FROM g WHERE incomplete_count = 0" +
-        ") SELECT workflow_id, run_count, at, group_started, group_completed, environment_id, own_duration " +
-        "FROM p WHERE at >= ? OR recent_position <= ? ORDER BY workflow_id, at ASC",
+        ") SELECT p.workflow_id, p.run_count, p.at, p.group_started, p.group_completed, p.environment_id, " +
+        "CASE WHEN p.run_count = 1 THEN x.response_metadata_json ->> '$.duration' END AS own_duration " +
+        "FROM p JOIN runs x ON x.id = p.newest_id WHERE p.at >= ? OR p.recent_position <= ? ORDER BY p.workflow_id, p.at ASC",
       [
+        ...(environmentId === undefined ? [] : [environmentId]), // the `? AS environment_id` in the select list comes first
         workspaceId,
         ...(environmentId === undefined ? [] : [environmentId]),
         ...(workflowIds ?? []),
@@ -693,32 +763,35 @@ export class RunRepository {
    *
    * Field-level write (decision #6b): touches only the status/timestamp columns
    * and patches `duration`/`error` into the metadata blob — it never rewrites
-   * `node_statuses_json`/`extracted_variables_json`, so per-node progress patched
+   * node statuses or `extracted_variables_json`, so per-node progress written
    * by {@link appendNodeStatus} is never clobbered by a status transition.
+   * Returns false, writing nothing, for a run that does not exist; callers that need the run read it themselves.
    * A load run's iterations skip history pruning here; the load coordinator
    * prunes once per group instead.
    */
-  public updateStatus(runId: string, status: Run["status"], error?: string): Run | undefined {
-    const existing = this.getById(runId)
-    if (existing === undefined) {
-      return undefined
-    }
-    const now = new Date().toISOString()
-    const startedAt = status === "running" && existing.startedAt == null ? now : existing.startedAt ?? null
-    const terminal = TERMINAL_STATUSES.has(status)
-    const completedAt = terminal ? now : existing.completedAt ?? null
-    const duration =
-      terminal && startedAt != null ? Date.parse(completedAt ?? now) - Date.parse(startedAt) : existing.duration ?? null
-    this.store.transaction((tx) => {
+  public updateStatus(runId: string, status: Run["status"], error?: string): boolean {
+    return this.store.transaction((tx) => {
+      const header = tx.get<RunStatusHeaderRow>(
+        "SELECT workflow_id, startedAt, completedAt, response_metadata_json FROM runs WHERE id = ?",
+        [runId],
+      )
+      if (header === undefined) return false
+      const metadata = normalizeRunMetadata(parseJson<unknown>(header.response_metadata_json))
+      const now = new Date().toISOString()
+      const startedAt = status === "running" && header.startedAt == null ? now : header.startedAt
+      const terminal = TERMINAL_STATUSES.has(status)
+      const completedAt = terminal ? now : header.completedAt
+      const duration =
+        terminal && startedAt != null ? Date.parse(completedAt ?? now) - Date.parse(startedAt) : metadata.duration
       tx.set(
         "UPDATE runs SET status = ?, startedAt = ?, completedAt = ?, " +
           "response_metadata_json = json_set(response_metadata_json, '$.duration', ?, '$.error', ?) WHERE id = ?",
-        [status, startedAt, completedAt, duration, error ?? existing.error ?? null, runId],
+        [status, startedAt, completedAt, duration, error ?? metadata.error ?? null, runId],
       )
       // A load run's iterations are pruned by the load coordinator, once per group, not once per iteration.
-      if (terminal && existing.iteration?.load !== true) pruneWorkflowHistory(tx, existing.workflowId)
+      if (terminal && metadata.iteration?.load !== true) pruneWorkflowHistory(tx, header.workflow_id)
+      return true
     })
-    return this.getById(runId)
   }
 
   /**
@@ -741,17 +814,18 @@ export class RunRepository {
   }
 
   /**
-   * JSON-patch one node's status entry into `node_statuses_json` (decision #6b):
-   * a targeted `json_set` on that single column, NOT a whole-row replace. The
-   * executor (Task 14) calls this per node completion; concurrent status/variable
-   * writes never race on the whole row.
+   * Upsert one node's status entry into `run_node_statuses` (decision #6b): a
+   * single-row write, so a transition never re-parses or rewrites earlier
+   * entries. The executor (Task 14) calls this per node completion; a trigger
+   * on the table bumps the run's rev/updatedAt. A run that no longer exists
+   * stores nothing.
    */
   public appendNodeStatus(runId: string, nodeId: string, entry: JsonValue): void {
-    this.store.set("UPDATE runs SET node_statuses_json = json_set(node_statuses_json, ?, json(?)) WHERE id = ?", [
-      `$.${JSON.stringify(nodeId)}`,
-      toJson(entry),
-      runId,
-    ])
+    this.store.set(
+      "INSERT INTO run_node_statuses (run_id, node_id, entry_json) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM runs WHERE id = ?) " +
+        "ON CONFLICT(run_id, node_id) DO UPDATE SET entry_json = excluded.entry_json",
+      [runId, nodeId, toJson(entry), runId],
+    )
   }
 
   /**
@@ -788,7 +862,7 @@ export class RunRepository {
       readonly failedNodes: readonly string[]
       readonly failureMessage: string | null
     },
-  ): Run | undefined {
+  ): void {
     this.store.transaction((tx) => {
       const updated = tx.set(
         "UPDATE runs SET extracted_variables_json = json(?), " +
@@ -797,7 +871,6 @@ export class RunRepository {
       )
       if (updated.changes > 0) replaceNodeResults(tx, runId, evidence.results)
     })
-    return this.getById(runId)
   }
 
   /**
@@ -888,10 +961,9 @@ export class RunRepository {
     }
     this.store.transaction((tx) => {
       tx.set(
-        "UPDATE runs SET status = ?, node_statuses_json = ?, extracted_variables_json = ?, response_metadata_json = ?, startedAt = ?, completedAt = ? WHERE id = ?",
+        "UPDATE runs SET status = ?, extracted_variables_json = ?, response_metadata_json = ?, startedAt = ?, completedAt = ? WHERE id = ?",
         [
           run.status,
-          toJson(run.nodeStatuses),
           toJson(run.variables),
           toJson(metadata),
           run.startedAt ?? null,
@@ -900,7 +972,15 @@ export class RunRepository {
         ],
       )
       replaceNodeResults(tx, run.runId, run.results)
+      replaceNodeStatuses(tx, run.runId, run.nodeStatuses)
     })
+  }
+}
+
+function replaceNodeStatuses(store: KVStore, runId: string, statuses: Readonly<Record<string, JsonValue>>): void {
+  store.delete("DELETE FROM run_node_statuses WHERE run_id = ?", [runId])
+  for (const [nodeId, entry] of Object.entries(statuses)) {
+    store.set("INSERT INTO run_node_statuses (run_id, node_id, entry_json) VALUES (?, ?, ?)", [runId, nodeId, toJson(entry)])
   }
 }
 
@@ -919,6 +999,7 @@ function replaceNodeResults(store: KVStore, runId: string, results: readonly Run
 // run for retention; any other run is its own group.
 const RUN_ITERATION_GROUP_SQL = "response_metadata_json ->> '$.iteration.groupId'"
 const RUN_GROUP_SQL = `coalesce(${RUN_ITERATION_GROUP_SQL}, id)`
+const RUN_ENVIRONMENT_SQL = "response_metadata_json ->> '$.selectedEnvironmentId'"
 
 /** `AND workflow_id IN (?, …)` for a scoped read; empty when unscoped. Bind the ids after the clause's predecessors. */
 function workflowScopeClause(workflowIds: readonly string[] | undefined): string {
@@ -1022,6 +1103,71 @@ function normalizeStartedBy(value: unknown): RunStartedBy | null {
 /** A JSON column read with `->` (JSON text, or NULL when the key is absent), parsed. */
 function parseJsonColumn(text: string | null): unknown {
   return text === null ? null : parseJson<unknown>(text)
+}
+
+function hasNonEmptyError(error: unknown, failureMessage: unknown): boolean {
+  return (typeof error === "string" && error.length > 0) || (typeof failureMessage === "string" && failureMessage.length > 0)
+}
+
+function readSnapshotNodeStatuses(tx: KVStore, runId: string): RunSnapshotSource["nodeStatuses"] {
+  const rows = tx.query<RunSnapshotStatusRow>(
+    "SELECT node_id, json_type(entry_json) AS entry_type, " +
+      "CASE WHEN json_type(entry_json) = 'text' THEN entry_json ->> '$' END AS bare, " +
+      "entry_json -> '$.status' AS status_json, entry_json -> '$.statusCode' AS status_code_json " +
+      "FROM run_node_statuses WHERE run_id = ? ORDER BY rowid",
+    [runId],
+  )
+  const entries: Array<[string, string | { status?: string; statusCode?: number }]> = []
+  for (const row of rows) {
+    const entry = snapshotStatusEntry(row)
+    if (entry !== undefined) entries.push([row.node_id, entry])
+  }
+  // Object.fromEntries makes a `__proto__` node id an own key, as JSON.parse does.
+  return Object.fromEntries(entries)
+}
+
+function snapshotStatusEntry(row: RunSnapshotStatusRow): string | { status?: string; statusCode?: number } | undefined {
+  if (row.entry_type === "text") return row.bare
+  if (row.entry_type !== "object") return undefined
+  const status = parseJsonColumn(row.status_json)
+  const statusCode = parseJsonColumn(row.status_code_json)
+  const entry: { status?: string; statusCode?: number } = {}
+  if (typeof status === "string") entry.status = status
+  if (typeof statusCode === "number") entry.statusCode = statusCode
+  return entry
+}
+
+function readSnapshotResults(tx: KVStore, runId: string): RunSnapshotResultRow[] {
+  const rows = tx.query<RunSnapshotResultRowQuery>(
+    "SELECT result_json -> '$.nodeId' AS node_id_json, result_json -> '$.status' AS status_json, " +
+      "result_json -> '$.duration' AS duration_json, result_json -> '$.response.statusCode' AS status_code_json, " +
+      "result_json -> '$.expectedStatus' AS expected_status_json " +
+      "FROM run_node_results WHERE run_id = ? ORDER BY rowid",
+    [runId],
+  )
+  const results: RunSnapshotResultRow[] = []
+  for (const row of rows) {
+    // Same leaf schemas as RunResultSchema, checked in TS because SQLite's
+    // `->` maps JSON true to integer 1 in typed accessors. A row invalid only
+    // in fields this read no longer selects (an unknown key under `.strict()`,
+    // bad attempts/scripts/browser/timestamps/assertions) is dropped by
+    // normalizeRunResults but kept here; the runner never writes such rows.
+    const nodeId = RunResultSchema.shape.nodeId.safeParse(parseJsonColumn(row.node_id_json))
+    const status = RunResultSchema.shape.status.safeParse(parseJsonColumn(row.status_json))
+    const duration = RunResultSchema.shape.duration.safeParse(parseJsonColumn(row.duration_json))
+    const expectedValue = row.expected_status_json === null ? undefined : parseJsonColumn(row.expected_status_json)
+    const expectedStatus = RunResultSchema.shape.expectedStatus.safeParse(expectedValue)
+    if (!nodeId.success || !status.success || !duration.success || !expectedStatus.success) continue
+    const statusCode = parseJsonColumn(row.status_code_json)
+    results.push({
+      nodeId: nodeId.data,
+      status: status.data,
+      duration: duration.data,
+      ...(typeof statusCode === "number" ? { statusCode } : {}),
+      ...(expectedStatus.data !== undefined ? { expectedStatus: expectedStatus.data } : {}),
+    })
+  }
+  return results
 }
 
 function normalizeRunResults(value: unknown): RunResult[] {
@@ -1144,6 +1290,34 @@ interface NodeSelectionHeaderRow extends SqliteRow {
 
 interface NodeResultJsonRow extends SqliteRow {
   readonly result_json: string
+}
+
+interface RunSnapshotHeaderRow extends SqliteRow {
+  readonly id: string
+  readonly workspace_id: string
+  readonly workflow_id: string
+  readonly status: string
+  readonly startedAt: string | null
+  readonly completedAt: string | null
+  readonly duration_json: string | null
+  readonly error_json: string | null
+  readonly failure_message_json: string | null
+}
+
+interface RunSnapshotStatusRow extends SqliteRow {
+  readonly node_id: string
+  readonly entry_type: string | null
+  readonly bare: string
+  readonly status_json: string | null
+  readonly status_code_json: string | null
+}
+
+interface RunSnapshotResultRowQuery extends SqliteRow {
+  readonly node_id_json: string | null
+  readonly status_json: string | null
+  readonly duration_json: string | null
+  readonly status_code_json: string | null
+  readonly expected_status_json: string | null
 }
 
 function rowToNodeTiming(row: NodeTimingQueryRow): RunNodeTimingRow | null {

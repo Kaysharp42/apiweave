@@ -1,15 +1,13 @@
 import { act, render } from "@testing-library/react";
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Workflow } from "@shared/types/Workflow";
 import type { WorkflowChangedEvent } from "@shared/types/WorkflowChangedEvent";
 import { workflowToCanvas } from "../adapters/workflowCanvas";
 import { PaletteProvider } from "../contexts/PaletteContext";
-import type { CanvasWorkflowState } from "../types/CanvasWorkflowState";
 import { WorkflowProvider, useWorkflow } from "../contexts/WorkflowContext";
 import useAutoSave from "./useAutoSave";
 import useExtractorRegistration from "./useExtractorRegistration";
-import { useNodeBranchCounts } from "./useNodeBranchCounts";
 import useWorkflowLiveUpdates from "./useWorkflowLiveUpdates";
 
 const onWorkflowChangedMock = vi.hoisted(() => vi.fn());
@@ -66,20 +64,8 @@ function CanvasWiring({
   const [workflow, setWorkflow] = useState(initial);
   const [graph, setGraph] = useState(() => workflowToCanvas(initial));
   const [hydration, setHydration] = useState(0);
-  const setNodes = useCallback<
-    React.Dispatch<React.SetStateAction<CanvasWorkflowState["nodes"]>>
-  >(
-    (next) =>
-      setGraph((current) => {
-        const nodes = typeof next === "function" ? next(current.nodes) : next;
-        return nodes === current.nodes ? current : { ...current, nodes };
-      }),
-    [],
-  );
 
   useExtractorRegistration(graph.nodes, registerExtractors);
-  // Writes branch counts — display state — onto every node's `data`.
-  useNodeBranchCounts({ nodes: graph.nodes, edges: graph.edges, setNodes });
   useWorkflowLiveUpdates({
     workspaceId: "ws1",
     workflowId: "wf1",

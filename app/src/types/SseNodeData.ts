@@ -18,5 +18,4 @@ export interface SseNodeData {
     headers?: KeyValuePair[];
     finishConditions?: StreamFinishCondition[];
   };
-  branchCount?: number;
 }

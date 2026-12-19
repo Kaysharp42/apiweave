@@ -250,6 +250,9 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       "secrets.moveToScope",
       "runs.report",
       "projects.runReport",
+      // The run resource reads this narrow snapshot through the router with
+      // redaction on; agents read runs through runs_get instead.
+      "runs.getSnapshot",
       // A background run per row; an agent passes one row per runs_create.
       "runs.createIterations",
       // A load run fans the workflow out as up to thousands of parallel real
@@ -2693,6 +2696,101 @@ describe("MCP resources — read-only safe run snapshot", () => {
     await client.close()
   })
 
+  it("pins the exact snapshot payload across redaction and node-status/result merging", async () => {
+    const secret = "resource-secret-must-never-cross-mcp"
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "snapshot-parity",
+    })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    runRepository.update(run.runId, {
+      status: "failed",
+      duration: 1234,
+      startedAt: "2026-07-27T12:00:00.000Z",
+      completedAt: "2026-07-27T12:00:01.234Z",
+      variables: { token: secret, nested: { password: secret } },
+      error: secret,
+      failureMessage: `failed with ${secret}`,
+      nodeStatuses: {
+        login: { status: "passed", statusCode: 200, variables: { token: secret } },
+        fetch: "passed",
+        token: "passed",
+        password: { status: "failed", statusCode: 401, variables: { password: secret } },
+        kek: { status: "passed", statusCode: 200 },
+        statusOnly: { status: "running", variables: { body: secret } },
+        nullEntry: null,
+        numberEntry: 7,
+      },
+      results: [
+        {
+          nodeId: "login",
+          status: "passed",
+          duration: 184,
+          request: { method: "GET", url: `https://user:${secret}@example.test/?token=${secret}` },
+          response: { statusCode: 200, headers: { authorization: `Bearer ${secret}` }, body: { token: secret } },
+        },
+        {
+          nodeId: "password",
+          status: "failed",
+          duration: 42,
+          expectedStatus: 201,
+          response: { statusCode: 401, body: { password: secret } },
+        },
+        {
+          nodeId: "resultOnly",
+          status: "passed",
+          duration: 12,
+          expectedStatus: [200, 201],
+          response: { statusCode: true, body: "x".repeat(2048), headers: { authorization: `Bearer ${secret}` } },
+        },
+      ],
+    })
+
+    const client = await connectClient()
+    const uri = runUri(workspace.workspaceId, run.runId)
+    const result = await client.readResource({ uri })
+    const content = result.contents[0] as { text: string }
+    expect(content.text).not.toContain(secret)
+    expect(content.text).toBe(
+      `{"runId":"${run.runId}","workspaceId":"${workspace.workspaceId}","workflowId":"${workflow.workflowId}",`
+      + "\"status\":\"failed\",\"terminal\":true,\"latestSequence\":0,"
+      + "\"startedAt\":\"2026-07-27T12:00:00.000Z\",\"completedAt\":\"2026-07-27T12:00:01.234Z\",\"durationMs\":1234,\"hasError\":true,"
+      + "\"nodes\":{\"login\":{\"status\":\"passed\",\"statusCode\":200,\"durationMs\":184},"
+      + "\"fetch\":{\"status\":\"passed\"},\"token\":{\"status\":\"<SECRET>\"},"
+      + "\"password\":{\"status\":\"failed\",\"statusCode\":401,\"durationMs\":42,\"expectedStatus\":201},"
+      + "\"statusOnly\":{\"status\":\"running\"},"
+      + "\"resultOnly\":{\"status\":\"passed\",\"durationMs\":12,\"expectedStatus\":[200,201]}}}",
+    )
+    await client.close()
+  })
+
+  it("reads the narrow snapshot without loading the full run record; runs_get still does", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "narrow",
+    })
+    const run = runRepository.create({ workspaceId: workspace.workspaceId, workflowId: workflow.workflowId })
+    runRepository.appendNodeStatus(run.runId, "n1", { status: "passed", statusCode: 200, variables: { token: "x" } })
+    runRepository.upsertNodeResult(run.runId, {
+      nodeId: "n1",
+      status: "passed",
+      duration: 12,
+      response: { statusCode: 200, body: { secret: "x".repeat(4096) } },
+    })
+
+    const getById = vi.spyOn(runRepository, "getById")
+    const client = await connectClient()
+    await client.readResource({ uri: runUri(workspace.workspaceId, run.runId) })
+    expect(getById).not.toHaveBeenCalled()
+
+    await client.callTool({ name: "runs_get", arguments: { workspaceId: workspace.workspaceId, runId: run.runId } })
+    expect(getById).toHaveBeenCalled()
+    getById.mockRestore()
+    await client.close()
+  })
+
   it("hides a run in another workspace (existence-hiding read)", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
@@ -2753,6 +2851,40 @@ describe("MCP resources — live subscriptions over the run event broker", () =>
     const snapshot = JSON.parse((read.contents[0] as { text: string }).text) as { latestSequence: number }
     expect(snapshot.latestSequence).toBe(broker.getLatestSequence(runId))
     expect(snapshot.latestSequence).toBeGreaterThan(0)
+    await client.close()
+  })
+
+  it("delivers every running and terminal node transition and the read sees the persisted status", async () => {
+    const broker = new RunEventBroker({ now: () => "t" })
+    const { workspaceId, runId } = await seedRun()
+    const uri = runUri(workspaceId, runId)
+
+    const client = await connectClientWithBroker(broker)
+    const notified: string[] = []
+    client.setNotificationHandler(ResourceUpdatedNotificationSchema, (note) => {
+      notified.push(note.params.uri)
+    })
+    await client.subscribeResource({ uri })
+
+    const readNodes = async (): Promise<Record<string, { status?: string; statusCode?: number }>> => {
+      const read = await client.readResource({ uri })
+      const snapshot = JSON.parse((read.contents[0] as { text: string }).text) as {
+        nodes: Record<string, { status?: string; statusCode?: number }>
+      }
+      return snapshot.nodes
+    }
+
+    runRepository.appendNodeStatus(runId, "n1", { status: "running", variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "running", variables: {} })
+    await tick()
+    expect(notified.filter((u) => u === uri)).toHaveLength(1)
+    expect((await readNodes())["n1"]).toEqual({ status: "running" })
+
+    runRepository.appendNodeStatus(runId, "n1", { status: "passed", statusCode: 200, variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "passed", variables: {} })
+    await tick()
+    expect(notified.filter((u) => u === uri)).toHaveLength(2)
+    expect((await readNodes())["n1"]).toEqual({ status: "passed", statusCode: 200 })
     await client.close()
   })
 
