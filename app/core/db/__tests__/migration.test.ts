@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { initDatabase, readMigrations, ThreadStore } from "../index"
 import { vacuumIfFragmented } from "../maintenance"
 import { CONTENT_TABLES, STATE_ONLY_TABLES } from "../migrations"
+import { RunRepository } from "../../repositories"
 import type { InitializedDatabase } from "../index"
 import type { BetterSqlite3Factory, SqliteRow } from "../sqlite-types"
 
@@ -54,6 +55,7 @@ describe("database migrations", () => {
         "project_runs",
         "run_artifacts",
         "run_node_results",
+        "run_node_statuses",
         "run_responses",
         "runs",
         "secrets_metadata",
@@ -253,6 +255,68 @@ describe("database migrations", () => {
     }
   })
 
+  it("moves each run's node statuses into one row per node, in first-seen order, byte-identical", () => {
+    const tempRoot = makeTempRoot()
+    const databasePath = path.join(tempRoot, "statuses-upgrade.db")
+    const old = initDatabase({ databasePath, migrationsPath: copyMigrations(tempRoot, 34) })
+    seedRunParentRows(old)
+    const run1Statuses =
+      '{"zeta":{"status":"passed","variables":{"token":"a\\"b","n":1,"nested":{"x":[1,null]}}},"alpha":"passed","we.ird \\"id\\"\\\\ é":{"status":"failed"},"num":7,"flag":true,"off":false,"nothing":null}'
+    for (const [id, statuses] of [
+      ["run-1", run1Statuses],
+      ["run-2", "{}"],
+      ["run-3", "not json"],
+      ["run-4", "[1,2]"],
+    ] as const) {
+      old.kvStore.set(
+        "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, node_statuses_json) VALUES (?, 'workspace-1', 'workflow-1', 'workspace-1', 'completed', ?)",
+        [id, statuses],
+      )
+    }
+    const rev = old.kvStore.query("SELECT id, rev, updatedAt FROM runs ORDER BY id")
+    old.close()
+
+    const upgraded = initDatabase({ databasePath })
+    try {
+      const runs = new RunRepository(upgraded.kvStore)
+      expect(JSON.stringify(runs.getById("run-1")?.nodeStatuses)).toBe(run1Statuses)
+      expect(Object.keys(runs.getById("run-1")?.nodeStatuses ?? {})).toEqual([
+        "zeta",
+        "alpha",
+        'we.ird "id"\\ é',
+        "num",
+        "flag",
+        "off",
+        "nothing",
+      ])
+      expect(runs.getById("run-2")?.nodeStatuses).toEqual({})
+      expect(runs.getById("run-3")?.nodeStatuses).toEqual({})
+      expect(runs.getById("run-4")?.nodeStatuses).toEqual({})
+      expect(upgraded.kvStore.query("SELECT node_id FROM run_node_statuses WHERE run_id = 'run-1' ORDER BY rowid")).toEqual([
+        { node_id: "zeta" },
+        { node_id: "alpha" },
+        { node_id: 'we.ird "id"\\ é' },
+        { node_id: "num" },
+        { node_id: "flag" },
+        { node_id: "off" },
+        { node_id: "nothing" },
+      ])
+      const columns = upgraded.kvStore.query("SELECT name FROM pragma_table_info('runs')").map((row) => row["name"])
+      expect(columns).not.toContain("node_statuses_json")
+      expect(upgraded.kvStore.query("SELECT id, rev, updatedAt FROM runs ORDER BY id")).toEqual(rev)
+      expect(upgraded.database.pragma("foreign_key_check")).toEqual([])
+
+      const before = runs.getById("run-1")!
+      runs.appendNodeStatus("run-1", "alpha", { status: "failed" })
+      const after = runs.getById("run-1")!
+      expect(Object.keys(after.nodeStatuses)).toEqual(Object.keys(before.nodeStatuses))
+      expect(after.nodeStatuses["alpha"]).toEqual({ status: "failed" })
+      expect(after.rev).toBe(before.rev + 1)
+    } finally {
+      upgraded.close()
+    }
+  })
+
   it("upgrades a v8 database with Team bindings, outbox rows and a linked account", () => {
     const tempRoot = makeTempRoot()
     const databasePath = path.join(tempRoot, "team-binding-upgrade.db")
@@ -327,8 +391,13 @@ describe("database migrations", () => {
           workspaces: (before["workspaces"] ?? []).map(({ origin: _origin, syncMode: _syncMode, ...row }) => row),
           app_settings: (before["app_settings"] ?? []).filter((row) => !String(row["key"]).startsWith("cloud.")),
           // Added after the fixture's version: an existing run's revision is unknown.
-          runs: (before["runs"] ?? []).map((row) => ({ ...row, workflow_rev: null })),
+          // Node statuses moved from a column to `run_node_statuses` after it too.
+          runs: (before["runs"] ?? []).map((row) => ({
+            ...Object.fromEntries(Object.entries(row).filter(([key]) => key !== "node_statuses_json")),
+            workflow_rev: null,
+          })),
           // Created after the fixture's version, so they start empty.
+          run_node_statuses: [],
           workspace_git: [],
           workspace_merge: [],
           workspace_merge_pick: [],
@@ -371,7 +440,13 @@ describe("database migrations", () => {
             "idx_runs_workflow_rev",
           ].sort(),
         )
-        expect(schemaObjects(upgraded, "trigger")).toEqual(triggersBefore.filter((name) => name !== "scoped_keys_touch"))
+        expect(schemaObjects(upgraded, "trigger")).toEqual(
+          [
+            ...triggersBefore.filter((name) => name !== "scoped_keys_touch"),
+            "run_node_statuses_touch_insert",
+            "run_node_statuses_touch_update",
+          ].sort(),
+        )
       } finally {
         upgraded.close()
       }
@@ -403,6 +478,7 @@ describe("database migrations", () => {
         "runs",
         "run_responses",
         "run_node_results",
+        "run_node_statuses",
         "run_artifacts",
         "project_runs",
         "node_presets",
@@ -424,6 +500,9 @@ describe("database migrations", () => {
         upgraded.kvStore.set("INSERT INTO workspace_git (workspace_id) VALUES (?)", ["ws-cloud"])
         upgraded.kvStore.set("INSERT INTO run_artifacts (id, run_id, node_id, kind, mime, body, size) VALUES (?, ?, ?, ?, ?, ?, ?)", [
           "artifact-1", "run-1", "browser-1", "screenshot", "image/jpeg", Buffer.from("jpeg"), 4,
+        ])
+        upgraded.kvStore.set("INSERT INTO run_node_statuses (run_id, node_id, entry_json) VALUES (?, ?, ?)", [
+          "run-1", "http-1", '{"status":"passed"}',
         ])
         upgraded.kvStore.set(
           "INSERT INTO workspace_merge (workspace_id, base_commit, our_commit, their_commit) VALUES (?, ?, ?, ?)",

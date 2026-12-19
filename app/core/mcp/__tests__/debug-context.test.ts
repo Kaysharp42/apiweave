@@ -515,6 +515,39 @@ describe("Phase 3 — empty, denied and stale cases are explicit", () => {
     expect(context.totalRelevantNodeCount).toBe(0)
   })
 
+  it("reads persisted node statuses from the repository for pending-node analysis", async () => {
+    const workspaceId = await seedWorkspace()
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId,
+      name: "statused",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "check", type: "http-request", position: { x: 100, y: 0 }, config: { method: "GET", url: "https://example.test/check" } },
+        { nodeId: "end", type: "end", position: { x: 200, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "check" },
+        { edgeId: "e2", source: "check", target: "end" },
+      ],
+    })
+    const run = runRepository.create({ workspaceId, workflowId: workflow.workflowId })
+    runRepository.appendNodeStatus(run.runId, "check", { status: "passed" })
+    runRepository.update(run.runId, {
+      status: "completed",
+      results: [
+        { nodeId: "start", status: "passed", duration: 1 },
+        { nodeId: "end", status: "passed", duration: 1 },
+      ],
+      failedNodes: [],
+    })
+
+    const context = await debugContext({ workspaceId, workflowId: workflow.workflowId, runId: run.runId })
+    expect(context.diagnosis.status).toBe("complete")
+    if (context.diagnosis.status === "complete") {
+      expect(context.diagnosis.items.map((item) => item.code)).not.toContain("nodes_not_executed")
+    }
+  })
+
   it("hides workflows outside the workspace", async () => {
     const seed = await seedFailure()
     const error = await dispatchErr("workflows", "debugContext", {
