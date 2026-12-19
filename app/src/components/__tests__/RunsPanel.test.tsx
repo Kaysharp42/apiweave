@@ -323,6 +323,232 @@ describe("RunsPanel", () => {
     ).toBeNull();
   });
 
+  it("does not follow a parallel load group to another iteration", async () => {
+    const iteration = (index: number) => ({
+      groupId: "g-1",
+      index,
+      count: 3,
+      load: true as const,
+    });
+    vi.mocked(apiweave.runs.history)
+      .mockResolvedValueOnce({
+        items: [
+          { ...summary("run-l1", "running"), iteration: iteration(1) },
+          { ...summary("run-l2", "running"), iteration: iteration(2) },
+        ],
+        nextCursor: null,
+      })
+      .mockResolvedValue({
+        items: [
+          { ...summary("run-l1", "completed"), iteration: iteration(1) },
+          { ...summary("run-l2", "running"), iteration: iteration(2) },
+        ],
+        nextCursor: null,
+      });
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) =>
+        ({
+          ...record(runId, "running"),
+          iteration: iteration(runId === "run-l1" ? 1 : 2),
+        }) as never,
+    );
+    useCanvasStore.getState().setShownRun("wf-1", "run-l1");
+    useRunStatusStore.getState().begin("wf-1", "run-l1");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[0]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    act(() =>
+      useRunStatusStore.getState().finish("wf-1", "run-l1", "completed"),
+    );
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-l2");
+      useCanvasStore.getState().setShownRun("wf-1", "run-l2");
+    });
+    await act(async () => {});
+
+    expect(apiweave.runs.get).not.toHaveBeenCalledWith("ws-1", "run-l2");
+    expect(
+      screen.getByRole("button", { name: "More actions for run run-l1" }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not follow a load group even while the previous iteration still reports running", async () => {
+    const iteration = (index: number) => ({
+      groupId: "g-1",
+      index,
+      count: 3,
+      load: true as const,
+    });
+    vi.mocked(apiweave.runs.history).mockResolvedValue({
+      items: [
+        { ...summary("run-l1", "running"), iteration: iteration(1) },
+        { ...summary("run-l2", "running"), iteration: iteration(2) },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) =>
+        ({
+          ...record(runId, "running"),
+          iteration: iteration(runId === "run-l1" ? 1 : 2),
+        }) as never,
+    );
+    useCanvasStore.getState().setShownRun("wf-1", "run-l1");
+    useRunStatusStore.getState().begin("wf-1", "run-l1");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[0]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-l2");
+      useCanvasStore.getState().setShownRun("wf-1", "run-l2");
+    });
+    await act(async () => {});
+
+    expect(apiweave.runs.get).not.toHaveBeenCalledWith("ws-1", "run-l2");
+    expect(
+      screen.getByText(
+        "The canvas is showing the live run. This run is shown here only.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("stops following a run that resolves as a load iteration", async () => {
+    const iteration = {
+      groupId: "g-1",
+      index: 1,
+      count: 3,
+      load: true as const,
+    };
+    vi.mocked(apiweave.runs.history).mockResolvedValue({
+      items: [summary("run-0", "running")],
+      nextCursor: null,
+    });
+    let resolveRunL1: (run: SharedRun) => void = () => {};
+    const runL1 = new Promise<SharedRun>((resolve) => {
+      resolveRunL1 = resolve;
+    });
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) =>
+        (runId === "run-l1"
+          ? runL1
+          : Promise.resolve(record(runId, "running"))) as never,
+    );
+    useCanvasStore.getState().setShownRun("wf-1", "run-0");
+    useRunStatusStore.getState().begin("wf-1", "run-0");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[0]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    // The canvas moves on without the previous run finishing: the view
+    // follows while run-l1's record is still missing, so iteration is null.
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-l1");
+      useCanvasStore.getState().setShownRun("wf-1", "run-l1");
+    });
+    await waitFor(() =>
+      expect(apiweave.runs.get).toHaveBeenCalledWith("ws-1", "run-l1"),
+    );
+
+    await act(async () => {
+      resolveRunL1({
+        ...record("run-l1", "running"),
+        iteration,
+      });
+    });
+
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-l2");
+      useCanvasStore.getState().setShownRun("wf-1", "run-l2");
+    });
+    await act(async () => {});
+
+    expect(apiweave.runs.get).not.toHaveBeenCalledWith("ws-1", "run-l2");
+  });
+
+  it("stays on a finished last-index load iteration while the group still runs", async () => {
+    const iteration = (index: number) => ({
+      groupId: "g-1",
+      index,
+      count: 3,
+      load: true as const,
+    });
+    vi.mocked(apiweave.runs.history).mockResolvedValue({
+      items: [
+        { ...summary("run-l1", "running"), iteration: iteration(1) },
+        { ...summary("run-l3", "completed"), iteration: iteration(3) },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) =>
+        ({
+          ...record(runId, runId === "run-l3" ? "completed" : "running"),
+          iteration: iteration(runId === "run-l3" ? 3 : 1),
+        }) as never,
+    );
+    useCanvasStore.getState().setShownRun("wf-1", "run-l1");
+    useRunStatusStore.getState().begin("wf-1", "run-l1");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[1]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-l2");
+      useCanvasStore.getState().setShownRun("wf-1", "run-l2");
+    });
+    await act(async () => {});
+
+    expect(apiweave.runs.get).not.toHaveBeenCalledWith("ws-1", "run-l2");
+    expect(
+      screen.getByRole("button", { name: "More actions for run run-l3" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps an opened load iteration after the group finishes and a plain run starts", async () => {
+    const iteration = (index: number) => ({
+      groupId: "g-1",
+      index,
+      count: 3,
+      load: true as const,
+    });
+    vi.mocked(apiweave.runs.history).mockResolvedValue({
+      items: [
+        { ...summary("run-l1", "completed"), iteration: iteration(1) },
+        { ...summary("run-l2", "completed"), iteration: iteration(2) },
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(apiweave.runs.get).mockImplementation(
+      async (_workspaceId, runId) =>
+        ({
+          ...record(runId, "completed"),
+          iteration: iteration(runId === "run-l2" ? 2 : 1),
+        }) as never,
+    );
+    useCanvasStore.getState().setShownRun("wf-1", "run-l1");
+    render(<RunsPanel />);
+    await screen.findByRole("list", { name: "Run history" });
+    await userEvent.click(rowButtons()[0]!);
+    await screen.findByRole("button", { name: "All runs" });
+
+    act(() => {
+      useRunStatusStore.getState().begin("wf-1", "run-plain");
+      useCanvasStore.getState().setShownRun("wf-1", "run-plain");
+    });
+    await act(async () => {});
+
+    expect(apiweave.runs.get).not.toHaveBeenCalledWith("ws-1", "run-plain");
+    expect(
+      screen.getByRole("button", { name: "More actions for run run-l1" }),
+    ).toBeInTheDocument();
+  });
+
   it("stays on the finished run when a later run starts after the live one ended", async () => {
     useCanvasStore.getState().setShownRun("wf-1", "run-2");
     useRunStatusStore.getState().begin("wf-1", "run-2");
