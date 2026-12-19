@@ -435,6 +435,60 @@ describe("RunRepository", () => {
     expect(JSON.stringify(run?.results[0]?.assertions)).not.toContain("sensitive-value")
   })
 
+  it("getNodeResults returns undefined for unknown runs and foreign workspaces", () => {
+    const { runId } = seedRun()
+    const otherWorkspaceId = seedWorkspace()
+    expect(runs.getNodeResults("unknown-run", otherWorkspaceId, ["n"])).toBeUndefined()
+    expect(runs.getNodeResults(runId, otherWorkspaceId, ["n"])).toBeUndefined()
+  })
+
+  it("getNodeResults returns the header and no results for an empty node id list", () => {
+    const { workspaceId, workflowId, runId } = seedRun()
+    expect(runs.getNodeResults(runId, workspaceId, [])).toEqual({
+      runId,
+      workflowId,
+      status: "pending",
+      results: [],
+    })
+  })
+
+  it("getNodeResults binds requested ids safely, keeps rowid order, ignores unknown ids and dedups", () => {
+    const { workspaceId, runId } = seedRun()
+    const ids = ["a'b", "100%", "x'; DROP TABLE runs; --", "other"]
+    for (const nodeId of ids) runs.upsertNodeResult(runId, { nodeId, status: "passed", duration: 1 })
+    const selected = runs.getNodeResults(runId, workspaceId, [
+      "x'; DROP TABLE runs; --",
+      "missing",
+      "a'b",
+      "x'; DROP TABLE runs; --",
+      "100%",
+    ])
+    expect(selected?.results.map((result) => result.nodeId)).toEqual([
+      "a'b",
+      "100%",
+      "x'; DROP TABLE runs; --",
+    ])
+    expect(selected?.results.map((result) => result.nodeId)).not.toContain("other")
+    expect(runs.getById(runId)).toBeDefined()
+  })
+
+  it("getNodeResults normalizes legacy aggregate assertions like the full read", () => {
+    const { workspaceId, runId } = seedRun()
+    db.kvStore.set("INSERT INTO run_node_results (run_id, node_id, result_json) VALUES (?, ?, ?)", [
+      runId,
+      "assert_1",
+      JSON.stringify({
+        nodeId: "assert_1",
+        status: "failed",
+        duration: 4,
+        assertions: [{ outcome: "fail", message: "actual: sensitive-value" }],
+      }),
+    ])
+    const selected = runs.getNodeResults(runId, workspaceId, ["assert_1"])
+    expect(selected?.results[0]).toEqual(runs.getById(runId)?.results[0])
+    expect(JSON.stringify(selected?.results[0]?.assertions)).not.toContain("sensitive-value")
+  })
+
   it("reads an old run row whose metadata blob is empty", () => {
     const { runId } = seedRun()
     db.kvStore.set("UPDATE runs SET response_metadata_json = '{}' WHERE id = ?", [runId])
