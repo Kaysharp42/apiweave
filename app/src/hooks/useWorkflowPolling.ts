@@ -557,7 +557,8 @@ export default function useWorkflowPolling({
       stopStream();
       runFinishedRef.current = true;
       const iteration = currentIterationRef.current;
-      if (iteration !== null) {
+      if (iteration !== null && !iteration.load) {
+        // A load run reports through announceLoadResult, not this data-run summary.
         const tally =
           iterationFailuresRef.current?.groupId === iteration.groupId
             ? iterationFailuresRef.current
