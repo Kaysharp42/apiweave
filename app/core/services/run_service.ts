@@ -3,7 +3,7 @@ import type { AriaScope } from "@shared/types/AriaScope"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { NodeEvidencePage } from "@shared/types/NodeEvidencePage"
 import type { RunResumeRequest } from "@shared/types/RunResumeRequest"
-import type { RunCreate, RunRepository, RunSummaryRow } from "../repositories"
+import type { RunCreate, RunRepository, RunSnapshotSource, RunSummaryRow } from "../repositories"
 import { buildNodeEvidencePage, openHistoryCursor, sealHistoryCursor, type EvidenceSelection } from "./run_evidence"
 import { RUN_WAIT_DEFAULT_MS, RUN_WAIT_MAX_MS } from "./read_budgets"
 import type { BrowserInspection } from "@shared/types/BrowserInspection"
@@ -347,6 +347,14 @@ export class RunService {
   async get(workspaceId: string, runId: string): Promise<Run> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     return this.mustGet(workspaceId, runId)
+  }
+
+  /** Metadata-only snapshot for the MCP run resource; same authorization and not-found hiding as `get`. */
+  async getSnapshot(workspaceId: string, runId: string): Promise<RunSnapshotSource> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const snapshot = this.runs.getRunSnapshot(runId, workspaceId)
+    if (snapshot === undefined) throw new NotFoundError(`run ${runId} not found`)
+    return snapshot
   }
 
   async listByWorkflow(workspaceId: string, workflowId: string): Promise<{ items: readonly Run[]; total: number }> {

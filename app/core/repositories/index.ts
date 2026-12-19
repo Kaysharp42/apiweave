@@ -27,6 +27,7 @@ export type {
   RunNodeTimingRow,
   PassingNodeDurationRow,
   OperationNodeTimingRow,
+  RunSnapshotSource,
 } from "./RunRepository"
 export { ProjectRunRepository } from "./ProjectRunRepository"
 export type { ProjectRunCreate } from "./ProjectRunRepository"

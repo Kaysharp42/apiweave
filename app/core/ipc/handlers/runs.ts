@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { RunSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, RunOverviewSchema, RunWorkflowDetailSchema, RunOperationsSchema, unknownKeyError } from "@shared/zod-schemas"
+import { RunSchema, RunSnapshotSourceSchema, JsonValueSchema, RunHistoryPageSchema, NodeEvidencePageSchema, RunResumeRequestSchema, RunArtifactSchema, AriaScopeSchema, RunInputCheckSchema, RunOverviewSchema, RunWorkflowDetailSchema, RunOperationsSchema, unknownKeyError } from "@shared/zod-schemas"
 import { RUN_OVERVIEW_MAX_RUNS } from "../../services/run_overview_service"
 import { RUN_OVERVIEW_MAX_WORKFLOW_IDS } from "@shared/run-overview/limits"
 import type { IpcRouter } from "../router"
@@ -255,6 +255,16 @@ export function registerRunHandlers(router: IpcRouter, deps: HandlerDeps): void 
     input: getRunInput,
     output: RunSchema,
     handle: (i) => runs.get(i.workspaceId, i.runId),
+  })
+
+  // Off the MCP tool whitelist: the run resource reads this narrow snapshot
+  // through the router so auth, existence-hiding and redaction stay on the
+  // shared path. `nodeStatuses` stays keyed by node id on purpose so redaction
+  // treats node ids exactly as it does for `runs.get`.
+  router.register("runs", "getSnapshot", {
+    input: runIdInput,
+    output: RunSnapshotSourceSchema,
+    handle: (i) => runs.getSnapshot(i.workspaceId, i.runId),
   })
 
   // Failure evidence a `browser` node stored (a screenshot). Read-only, and
