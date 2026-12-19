@@ -599,6 +599,127 @@ describe("RunRepository storage and retention", () => {
     for (const runId of singles.slice(1)) expect(runs.getById(runId)).toBeDefined()
   })
 
+  const at = (runId: string, second: number): void =>
+    db.kvStore.set("UPDATE runs SET createdAt = ? WHERE id = ?", [new Date(Date.UTC(2030, 0, 1, 0, 0, second)).toISOString(), runId])
+  const groupCount = (workflowId: string): number =>
+    count("SELECT count(DISTINCT coalesce(response_metadata_json ->> '$.iteration.groupId', id)) AS n FROM runs WHERE workflow_id = ?", [workflowId])
+  function seedSingles(workspaceId: string, workflowId: string, n: number): string[] {
+    const singles: string[] = []
+    for (let i = 0; i < n; i += 1) {
+      const runId = runs.create({ workspaceId, workflowId }).runId
+      at(runId, i)
+      runs.updateStatus(runId, "completed")
+      singles.push(runId)
+    }
+    return singles
+  }
+
+  it("skips history pruning when a load run iteration finishes", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const { runId } = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } })
+    at(runId, 1000)
+    runs.updateStatus(runId, "running")
+    runs.updateStatus(runId, "completed")
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+    expect(runs.getById(singles[0]!)).toBeDefined()
+  })
+
+  it("prunes history when a data-driven iteration finishes", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const { runId } = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1 } })
+    at(runId, 1000)
+    runs.updateStatus(runId, "completed")
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    expect(runs.getById(singles[0]!)).toBeUndefined()
+  })
+
+  it("prunes on demand, keeping the newest groups, live rows and other workflows", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const other = workflows.create({ workspaceId, name: "other" }).workflowId
+    const otherRun = runs.create({ workspaceId, workflowId: other }).runId
+    runs.updateStatus(otherRun, "completed")
+    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    for (const runId of singles.slice(0, 2)) {
+      runs.upsertNodeResult(runId, { nodeId: "n", status: "passed", duration: 1 })
+      runs.putNodeBody(runId, "n", Buffer.alloc(SIDE_TABLE_THRESHOLD_BYTES, "x"))
+    }
+    const live = runs.create({ workspaceId, workflowId, status: "running" }).runId
+    at(live, 500)
+    const liveLoad = runs.create({ workspaceId, workflowId, status: "running", iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
+    at(liveLoad, 501)
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 2)
+
+    runs.pruneHistory(workflowId)
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    expect(runs.getById(live)).toBeDefined()
+    expect(runs.getById(liveLoad)).toBeDefined()
+    for (const runId of singles.slice(0, 2)) {
+      expect(runs.getById(runId)).toBeUndefined()
+      expect(count("SELECT count(*) AS n FROM run_node_results WHERE run_id = ?", [runId])).toBe(0)
+      expect(count("SELECT count(*) AS n FROM run_responses WHERE run_id = ?", [runId])).toBe(0)
+    }
+    expect(runs.getById(otherRun)).toBeDefined()
+  })
+
+  it("lets a load group finish without pruning, then prunes once on demand", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const loadIds: string[] = []
+    for (let i = 0; i < 150; i += 1) {
+      const runId = runs.create({ workspaceId, workflowId, iteration: { groupId: "load", index: i + 1, count: 150, load: true } }).runId
+      at(runId, 1000 + i)
+      runs.updateStatus(runId, "completed")
+      loadIds.push(runId)
+    }
+    for (const runId of loadIds) expect(runs.getById(runId)).toBeDefined()
+    for (const runId of singles) expect(runs.getById(runId)).toBeDefined()
+
+    runs.pruneHistory(workflowId)
+    for (const runId of loadIds) expect(runs.getById(runId)).toBeDefined()
+    expect(runs.getById(singles[0]!)).toBeUndefined()
+    for (const runId of singles.slice(1)) expect(runs.getById(runId)).toBeDefined()
+  })
+
+  it("does not prune when a load iteration is interrupted or cancelled", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const interrupted = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
+    at(interrupted, 1000)
+    runs.updateStatus(interrupted, "interrupted")
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+    const cancelled = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
+    at(cancelled, 1001)
+    runs.updateStatus(cancelled, "cancelled")
+    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+  })
+
+  it("round-trips the load marker on iterations", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const loadRun = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 2, load: true } }).runId
+    expect(runs.getById(loadRun)?.iteration?.load).toBe(true)
+    expect(runs.getEventIdentity(loadRun)?.iteration?.load).toBe(true)
+    const summary = runs.listRunSummaries(workspaceId, { workflowId }, undefined, 10).items.find((row) => row.runId === loadRun)
+    expect(summary?.iteration?.load).toBe(true)
+
+    const dataRun = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 2, count: 2 } }).runId
+    expect(runs.getById(dataRun)?.iteration).toEqual({ groupId: "g", index: 2, count: 2 })
+  })
+
+  it("pruneHistory deletes nothing when there is little or no history", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    expect(runs.pruneHistory(workflowId)).toBeUndefined()
+    const ids = Array.from({ length: 5 }, (_, i) => {
+      const runId = runs.create({ workspaceId, workflowId }).runId
+      at(runId, i)
+      runs.updateStatus(runId, "completed")
+      return runId
+    })
+    runs.pruneHistory(workflowId)
+    for (const runId of ids) expect(runs.getById(runId)).toBeDefined()
+  })
+
   it("deletes one finished run or clears a workflow's finished runs, scoped to the workspace, sparing live runs", () => {
     const { workspaceId, workflowId } = seedWorkflow()
     const done = runs.create({ workspaceId, workflowId }).runId
