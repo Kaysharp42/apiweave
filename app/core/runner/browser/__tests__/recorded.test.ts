@@ -172,6 +172,29 @@ describe("RecordingConverter rules", () => {
     expect(add("setInputFiles")).toHaveLength(1)
   })
 
+  it("characterizes the upload leak from a real file chooser payload", () => {
+    const recording = converter()
+    // Playwright's recorder sends a chosen file as a fill with the fake path, not setInputFiles.
+    const upload = recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: 'internal:role=button[name="Choose File"i]', text: "C:\\fakepath\\example.pdf" },
+      onMainPage: true,
+    })
+    // Characterization of the current leak: M0.3 will flip these to assert no fake path
+    // and the upload warning.
+    expect(upload.steps).toEqual([
+      {
+        stepId: "step-1",
+        config: {
+          action: "fill",
+          locator: { kind: "role", role: "button", name: "Choose File" },
+          value: "C:\\fakepath\\example.pdf",
+        },
+      },
+    ])
+    expect(upload.warnings).toEqual([])
+  })
+
   it("does not record a step whose locator shows a secret, or an address that contains one", () => {
     const recording = converter({ env: {}, secrets: { TOKEN: "tok-123456" } })
     const click = recording.apply({ kind: "added", action: { name: "click", selector: 'internal:text="Key tok-123456"i' }, onMainPage: true })
