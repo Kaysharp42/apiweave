@@ -7,7 +7,15 @@ import {
 const locator = { kind: "role", role: "button", name: "Upload" } as const
 
 describe("BrowserNeedsReviewReasonSchema", () => {
-  it.each(["upload", "image-map", "popup", "unsupported-check", "click-unmeasured"] as const)(
+  it.each([
+    "upload",
+    "image-map",
+    "popup",
+    "unsupported-check",
+    "click-unmeasured",
+    "processing-error",
+    "unsupported-action",
+  ] as const)(
     "accepts reason %s",
     (reason) => {
       expect(BrowserNeedsReviewReasonSchema.safeParse(reason).success).toBe(true)
@@ -39,7 +47,15 @@ describe("BrowserNodeDataSchema needs-review", () => {
     ).toBe(true)
   })
 
-  it.each(["upload", "image-map", "popup", "unsupported-check", "click-unmeasured"] as const)(
+  it.each([
+    "upload",
+    "image-map",
+    "popup",
+    "unsupported-check",
+    "click-unmeasured",
+    "processing-error",
+    "unsupported-action",
+  ] as const)(
     "accepts needs-review with reason %s",
     (reason) => {
       expect(

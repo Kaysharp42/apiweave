@@ -69,6 +69,7 @@ describe.each(ENGINES)("%s fixture loop", (engine) => {
     beforeAll(async () => {
       if (engine === "chromium" && channel === undefined) return
       configs = await recordFixture(engine, server, fixture, channel)
+      expectServerState(server, fixture)
       workflow = serialize(configs)
     }, BROWSER_TEST_TIMEOUT_MS)
 
@@ -123,6 +124,13 @@ describe.each(ENGINES)("%s fixture loop", (engine) => {
             await replayFixture(engine, server, stripped.file, withoutGaps, channel)
           } finally {
             fs.rmSync(stripped.dir, { recursive: true, force: true })
+          }
+          if (fixture.name === "selectNone") {
+            expect(server.writes()).toEqual([{ path: "/selected", row: null, body: ["a", "b"] }])
+            expect(judge(server, fixture)).toEqual({
+              ok: false,
+              reason: "missing write POST /selected []",
+            })
           }
           expectMissingWrite(server, fixture)
           return

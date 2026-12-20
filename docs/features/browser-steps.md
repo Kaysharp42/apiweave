@@ -139,7 +139,7 @@ The element the recorder picked becomes the same structured locator the node edi
 
 ![A recorded password step marked needs secret, with its Save as secret action](https://apiweave.app/media/screens/browser-needs-secret.webp)
 
-**Saved for review.** An interaction the recorder cannot capture safely is still saved as a **Needs review** step, with a warning toast once per recording, so the gap stays visible on the canvas, after the workflow is reopened, and in exports and Git. That covers actions in a popup or new tab, the toolbar's checkbox-state and ARIA snapshot checks, file uploads, clicks on an image map's `<area>`, and canvas clicks whose position cannot be measured. See [Needs review](#needs-review).
+**Saved for review.** An interaction the recorder cannot capture safely is still saved as a **Needs review** step, with a warning toast once per recording, so the gap stays visible on the canvas, after the workflow is reopened, and in exports and Git. That covers actions in a popup or new tab, the toolbar's checkbox-state and ARIA snapshot checks, file uploads, clicks on an image map's `<area>`, canvas clicks whose position cannot be measured, actions that could not be processed, and actions APIWeave has no step for. See [Needs review](#needs-review).
 
 **Known limitation.** Input sent in the first moments after a page loads, before Playwright's recorder has installed its listeners, is not recorded. Wait for the page to finish loading before acting. Planned fix: **Start** will report **Recording** only once the listeners confirm.
 
@@ -186,6 +186,10 @@ A Needs review node keeps a **Needs review** badge on the canvas. The toolbar su
 | `popup` | An action happened in a new window or tab. No locator is stored |
 | `unsupported-check` | A recorder toolbar check APIWeave has no step for, such as checkbox state or an ARIA snapshot |
 | `click-unmeasured` | A canvas click whose position could not be measured |
+| `processing-error` | A recorded action could not be processed. Re-record from here, or replace it with a step |
+| `unsupported-action` | APIWeave cannot replay this action, such as clearing all choices in a multi-select or a single click action with a `clickCount` above three. Use **Replace with step**, or **Delete** if the action is unnecessary |
+
+When processing an action received from Playwright fails, the recorder adds a blocking `processing-error` step and warns once per recording; a failure while editing a recorded step replaces the partial fill.
 
 **Runs refuse a Needs review step.** Both the desktop app and `apiweave run` (CI) stop before the first step with the error diagnostic `browser_needs_review`, which names the step and its reason: `Needs review (<reason>): <label>. Repair or delete it before running.` On the CLI, the run exits with code 1.
 
@@ -415,7 +419,7 @@ The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chr
 - **No visual diffs.** Steps compare text, values and visibility, not pixels.
 - **No saved login state.** Every run starts signed out, so sign in with steps, ideally once, in a sub-workflow called through **Call workflow**.
 - **The proxy and client certificates reach the browser; trusted CAs do not.** `Settings > Network`'s proxy and client certificates are used by browser steps, recording, re-pick and re-record. A certificate is presented only to the exact host it names: without a port it covers port 443, and a wildcard host entry is skipped, so narrow one to its host. Trusted CAs are not passed to the browser, which uses its own trust store, so a dev server with a private CA needs that CA installed there, or `--insecure` on the CLI. A client certificate does not make the browser trust that CA either.
-- **Recording covers one page.** Actions in a popup or a new tab, the toolbar's checkbox-state and ARIA snapshot checks, file uploads, image-map `<area>` clicks and clicks whose canvas position cannot be measured are saved as Needs review steps instead of usable steps; each shows a warning toast once per recording. See [Needs review](#needs-review).
+- **Recording covers one page.** Actions in a popup or a new tab, the toolbar's checkbox-state and ARIA snapshot checks, file uploads, image-map `<area>` clicks, clicks whose canvas position cannot be measured, actions that could not be processed and actions APIWeave has no step for are saved as Needs review steps instead of usable steps; each shows a warning toast once per recording. See [Needs review](#needs-review).
 - **A recording always clicks OK on a dialog.** Record the flow, then set the step that opened the dialog to **Click Cancel** and re-record or edit the steps after it.
 - **Re-record replaces a straight line of browser steps.** It stops at another kind of step, a branch or a merge; the steps after that are kept. The new steps go back into the recording frame the replaced step was in; a step in a group you made gets a fresh `Re-recorded …` frame, and the group goes if the replacement leaves it empty.
 - **A re-pick, re-record or record-after needs the steps it replays to pass.** Fix or re-pick the failing step first, from the first failure.

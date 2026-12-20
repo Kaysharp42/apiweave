@@ -121,4 +121,31 @@ const imageMap: Fixture = {
   expected: [{ path: "/map/A", row: null, body: null }],
 }
 
-export const FIXTURES: readonly Fixture[] = [rowA02, canvasZone, pageEscape, imageMap]
+const selectNone: Fixture = {
+  name: "selectNone",
+  path: "/select-none",
+  steps: 2,
+  expectedExitCode: 1,
+  expectedNeedsReview: ["unsupported-action"],
+  html: () => `<!doctype html><meta charset="utf-8"><title>Select none</title>
+<label for="tags">Tags</label>
+<select id="tags" multiple><option value="a">A</option><option value="b">B</option><option value="c">C</option></select>
+<script>(() => {
+  ${POST_SCRIPT}
+  const select = document.getElementById("tags")
+  select.addEventListener("change", () => {
+    const values = Array.from(select.selectedOptions).map((option) => option.value)
+    post("/selected", values)
+  })
+})()</script>`,
+  drive: async (page) => {
+    await page.getByLabel("Tags").selectOption(["a", "b"])
+    await page.getByLabel("Tags").selectOption([])
+  },
+  expected: [
+    { path: "/selected", row: null, body: ["a", "b"] },
+    { path: "/selected", row: null, body: [] },
+  ],
+}
+
+export const FIXTURES: readonly Fixture[] = [rowA02, canvasZone, pageEscape, imageMap, selectNone]

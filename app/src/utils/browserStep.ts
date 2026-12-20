@@ -20,6 +20,8 @@ const NEEDS_REVIEW_REASON_TEXT: Readonly<Record<BrowserNeedsReviewReason, string
   popup: "This step opened a popup window, which cannot be replayed yet.",
   "unsupported-check": "This check could not be recorded automatically, so choose what the step should check.",
   "click-unmeasured": "This click's position could not be measured, so it cannot be replayed reliably.",
+  "processing-error": "This recorded action could not be processed. Re-record from here or replace it with a step.",
+  "unsupported-action": "This recorded action has no matching step in APIWeave. Replace with step or Delete.",
 };
 
 /** The short reason named in a needs-review step's canvas line. */
@@ -29,6 +31,8 @@ const NEEDS_REVIEW_SUMMARY: Readonly<Record<BrowserNeedsReviewReason, string>> =
   popup: "popup window",
   "unsupported-check": "unsupported check",
   "click-unmeasured": "click position",
+  "processing-error": "processing error",
+  "unsupported-action": "unsupported action",
 };
 
 export function needsReviewReasonText(reason: BrowserNeedsReviewReason): string {

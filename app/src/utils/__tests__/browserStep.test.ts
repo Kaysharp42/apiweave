@@ -21,6 +21,8 @@ describe("browser step draft", () => {
     { action: "needs-review", reason: "upload", locator: { kind: "label", value: "Receipt" } },
     { action: "needs-review", reason: "popup" },
     { action: "needs-review", reason: "click-unmeasured", locator: role, timeoutMs: 5000, description: "Check the target", continueOnFail: true },
+    { action: "needs-review", reason: "processing-error", locator: role },
+    { action: "needs-review", reason: "unsupported-action", locator: role },
     { action: "extract", locator: { kind: "css", value: "a.order" }, from: "attribute", attribute: "data-id", variable: "orderId" },
     { action: "extract", from: "title", variable: "pageTitle", description: "Remember the title", continueOnFail: true },
   ])("round-trips %j unchanged", (config) => {
@@ -38,9 +40,20 @@ describe("browser step draft", () => {
   });
 
   it("explains every needs-review reason in plain words", () => {
-    for (const reason of ["upload", "image-map", "popup", "unsupported-check", "click-unmeasured"] as const) {
+    for (const reason of [
+      "upload",
+      "image-map",
+      "popup",
+      "unsupported-check",
+      "click-unmeasured",
+      "processing-error",
+      "unsupported-action",
+    ] as const) {
       expect(needsReviewReasonText(reason)).not.toBe("");
     }
+    expect(needsReviewReasonText("processing-error")).toContain("Re-record");
+    expect(needsReviewReasonText("unsupported-action")).toContain("Replace");
+    expect(needsReviewReasonText("unsupported-action")).toContain("Delete");
   });
 
   it("keeps a half-typed locator when the panel reopens", () => {
@@ -92,6 +105,14 @@ describe("browser step draft", () => {
     expect(browserStepSummary({ action: "needs-review", reason: "upload" })).toEqual({
       operation: "needs review",
       argument: "file upload",
+    });
+    expect(browserStepSummary({ action: "needs-review", reason: "processing-error" })).toEqual({
+      operation: "needs review",
+      argument: "processing error",
+    });
+    expect(browserStepSummary({ action: "needs-review", reason: "unsupported-action" })).toEqual({
+      operation: "needs review",
+      argument: "unsupported action",
     });
   });
 });

@@ -1,6 +1,6 @@
 import type { BrowserContext, Page } from "playwright-core"
 import { within } from "./capture"
-import type { RecorderAction } from "./recorded"
+import type { RecorderAction } from "./recorder_adapter"
 
 /** Registry key of the page-world observer, passed into both page functions. */
 const OBSERVER_KEY = "apiweave.recording.pageKeyObserver"

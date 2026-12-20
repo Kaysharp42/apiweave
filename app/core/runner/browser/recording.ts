@@ -4,13 +4,10 @@ import { within } from "./capture"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import {
   RecordingConverter,
-  readRecorderAction,
-  readRecorderSignal,
-  readRecorderText,
   readsField,
   type ConverterOutput,
-  type RecorderAction,
 } from "./recorded"
+import { classifyRecorderAction, classifyRecorderSignal, type RawActionClass, type RecorderAction } from "./recorder_adapter"
 import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
@@ -64,6 +61,18 @@ export interface NewRecordingOptions extends RecordingOptions {
   /** Which browser, and whether it shows: a recording is headed except in tests. */
   readonly launch: BrowserLaunchSettings
   readonly startUrl: string
+}
+
+/** What receipt-time work produced for one action: page queries still resolving, derived state and its page id. */
+interface ActionReceipt {
+  readonly field: Promise<SensitiveFieldFlags> | undefined
+  readonly imageMap: Promise<boolean> | undefined
+  readonly pageLevel: Promise<boolean> | undefined
+  readonly position: ReturnType<typeof recordedCanvasPosition> | undefined
+  readonly improved: Promise<string> | undefined
+  readonly before: PageState | null
+  readonly unhandled: Promise<boolean> | null
+  readonly popupId: string | undefined
 }
 
 /** How long opening the start page may take. */
@@ -352,14 +361,68 @@ export class BrowserRecording {
     if (!this.accepting) return
     // The first page the recorder reports is the one the run will drive.
     this.mainPage ??= page
-    const action = readRecorderAction(raw)
-    if (action === null) return
+    const onMainPage = page === this.mainPage
+    const classified = this.classifyAction(raw)
+    if (classified.kind === "malformed") {
+      this.enqueueFailure(kind)
+      return
+    }
+    if (classified.kind === "noise") {
+      this.lastActionAt = Date.now()
+      this.enqueue(() => this.report(this.converter.noise()), kind)
+      return
+    }
+    if (classified.kind === "unsupported") {
+      this.lastActionAt = Date.now()
+      const popupId = onMainPage ? undefined : this.popupIdFor(page)
+      this.enqueue(
+        () => this.report(this.converter.unsupported(classified, popupId)),
+        kind,
+        classified.action,
+        Promise.resolve(true),
+      )
+      return
+    }
+    this.receiveAction(kind, page, raw, classified.action, classified.ref, onMainPage)
+  }
+
+  /** Validate a raw action; a classifier that throws is treated like a malformed payload so it cannot escape the listener. */
+  private classifyAction(raw: unknown): RawActionClass {
+    try {
+      return classifyRecorderAction(raw)
+    } catch {
+      return { kind: "malformed" }
+    }
+  }
+
+  private receiveAction(
+    kind: "added" | "updated",
+    page: Page,
+    raw: unknown,
+    action: RecorderAction,
+    ref: string | undefined,
+    onMainPage: boolean,
+  ): void {
     // Read here, at receipt, not in the queue: a dialog is judged on how long
     // after the action Playwright sent it, and the queue may lag behind that.
     this.lastActionAt = Date.now()
-    const onMainPage = page === this.mainPage
-    const popupId = onMainPage ? undefined : this.popupIdFor(page)
-    const ref = readRecorderText(raw, "ref") ?? undefined
+    try {
+      const receipt = this.receiptWork(kind, page, raw, action, ref, onMainPage)
+      this.enqueue(() => this.handle(kind, page, action, onMainPage, receipt), kind, action, receipt.unhandled)
+    } catch {
+      this.enqueueFailure(kind, action)
+    }
+  }
+
+  /** Ask the page at receipt about the action; a synchronous failure becomes a processing-error gap. */
+  private receiptWork(
+    kind: "added" | "updated",
+    page: Page,
+    raw: unknown,
+    action: RecorderAction,
+    ref: string | undefined,
+    onMainPage: boolean,
+  ): ActionReceipt {
     // Asked of the page now, not when the queue reaches the event: a click's
     // outcome check holds the queue for a moment, and by then the field may
     // be gone — a password field read too late would count as one not found,
@@ -374,17 +437,61 @@ export class BrowserRecording {
     // A positioned click keeps the recorder's raw selector and has its target
     // measured now, while the action is still the one the user made.
     const position = this.clickPosition(page, action, onMainPage, ref)
-    const selector = this.improvedSelectorAtReceipt(page, action, onMainPage, actedPath, position !== undefined)
+    const improved = this.improvedSelectorAtReceipt(page, action, onMainPage, actedPath, position !== undefined)
     const before = this.pageBeforeAction(kind, action, onMainPage, actedPath, raw)
-    // This action joins the queue's tally until its own turn: a check made
-    // meanwhile would show what this one did too, or the text it types.
     const unhandled = this.outcomeTracker(page, action, onMainPage)
-    if (unhandled !== null) this.waitingOutcomes.add(unhandled)
+    return { field, imageMap, pageLevel, position, improved, before, unhandled, popupId: onMainPage ? undefined : this.popupIdFor(page) }
+  }
+
+  /** Queue a processing-error gap for an event that could not be classified or read, pending on any page. */
+  private enqueueFailure(kind: "added" | "updated", action?: RecorderAction): void {
+    this.enqueue(() => this.report(this.converter.processingError(kind, action)), kind, action, Promise.resolve(true))
+  }
+
+  /**
+   * Queue one recorder job, in order. Replacing the swallow here is what keeps
+   * a failed conversion from dropping its action: its failure is reported as
+   * one processing-error gap instead. A pending change is tracked from receipt
+   * until the job reaches the front of the queue.
+   */
+  private enqueue(
+    job: () => void | Promise<void>,
+    kind: "added" | "updated",
+    action?: RecorderAction,
+    pending: Promise<boolean> | null = null,
+  ): void {
+    if (pending !== null) this.waitingOutcomes.add(pending)
     this.queue = this.queue
-      .then(() =>
-        this.handle(kind, page, action, onMainPage, field, selector, before, unhandled, position, pageLevel, imageMap, popupId),
-      )
-      .catch(() => undefined)
+      .then(() => {
+        if (pending !== null) this.waitingOutcomes.delete(pending)
+        return job()
+      })
+      .catch(() => {
+        this.reportProcessingError(kind, action)
+      })
+  }
+
+  /** Queue a signal job; its failure becomes a gap that leaves the current step alone. */
+  private enqueueSignal(job: () => void | Promise<void>): void {
+    this.queue = this.queue
+      .then(job)
+      .catch(() => {
+        this.reportFailure(() => this.converter.signalProcessingError())
+      })
+  }
+
+  /** Report a processing-error gap; the only failure left swallowed is reporting itself. */
+  private reportProcessingError(kind: "added" | "updated", action?: RecorderAction): void {
+    this.reportFailure(() => this.converter.processingError(kind, action))
+  }
+
+  /** Report one failure gap, swallowing a failure to report it. */
+  private reportFailure(build: () => ConverterOutput): void {
+    try {
+      this.report(build())
+    } catch {
+      // There is no listener left to tell.
+    }
   }
 
   /** A stable id for a non-main page, so the converter records one popup step for each. */
@@ -429,7 +536,7 @@ export class BrowserRecording {
     ref: string | undefined,
   ): ReturnType<typeof recordedCanvasPosition> | undefined {
     if (!onMainPage || action.name !== "click" || action.position == null || action.selector === undefined) return undefined
-    return recordedCanvasPosition(page, action.selector, action.position, this.canvasObserverKey, ref)
+    return recordedCanvasPosition(page, action.selector, action.position, this.canvasObserverKey, ref).catch(() => null)
   }
 
   /** Ask for a sturdier selector unless the raw selector stays, the page is elsewhere, or a click keeps its point. */
@@ -484,10 +591,11 @@ export class BrowserRecording {
    * Whether this action may still change what a check under way would read. A
    * fill or a choice does: its text may be what the page goes on to show. A
    * click does unless it only puts the cursor in a text field, or happens
-   * inside an iframe, whose snapshot is another document.
+   * inside an iframe, whose snapshot is another document. An action on a
+   * popup counts too: it can change the main page through its opener.
    */
   private async mayChangeOutcome(page: Page, action: RecorderAction, onMainPage: boolean): Promise<boolean> {
-    if (!onMainPage) return false
+    if (!onMainPage) return true
     const selector = action.selector
     if (selector !== undefined && selector.includes(ENTER_FRAME)) return false
     if (action.name !== "click" || selector === undefined) return true
@@ -497,11 +605,19 @@ export class BrowserRecording {
   /** A signal (`dialog`…) goes through the same queue, so it follows the action Playwright sent it after. */
   private receiveSignal(page: Page, raw: unknown): void {
     if (!this.accepting) return
-    const name = readRecorderSignal(raw)
-    if (name === null) return
-    const onMainPage = page === this.mainPage
-    const isRecent = this.lastActionAt !== null && Date.now() - this.lastActionAt <= DIALOG_WINDOW_MS
-    this.queue = this.queue.then(() => this.report(this.converter.signal(name, onMainPage, isRecent))).catch(() => undefined)
+    try {
+      const signal = classifyRecorderSignal(raw)
+      if (signal.kind === "noise") return
+      if (signal.kind === "malformed") {
+        this.enqueueSignal(() => this.report(this.converter.signalProcessingError()))
+        return
+      }
+      const onMainPage = page === this.mainPage
+      const isRecent = this.lastActionAt !== null && Date.now() - this.lastActionAt <= DIALOG_WINDOW_MS
+      this.enqueueSignal(() => this.report(this.converter.signal("dialog", onMainPage, isRecent)))
+    } catch {
+      this.enqueueSignal(() => this.report(this.converter.signalProcessingError()))
+    }
   }
 
   private async handle(
@@ -509,21 +625,13 @@ export class BrowserRecording {
     page: Page,
     action: RecorderAction,
     onMainPage: boolean,
-    field: Promise<SensitiveFieldFlags> | undefined,
-    improved: Promise<string> | undefined,
-    before: PageState | null,
-    unhandled: Promise<boolean> | null,
-    position: ReturnType<typeof recordedCanvasPosition> | undefined,
-    pageLevel: Promise<boolean> | undefined,
-    imageMap: Promise<boolean> | undefined,
-    popupId: string | undefined,
+    receipt: ActionReceipt,
   ): Promise<void> {
-    if (unhandled !== null) this.waitingOutcomes.delete(unhandled)
-    const flags = await field
-    const selector = improved === undefined ? action.selector : await improved
-    const resolvedPosition = await position
-    const resolvedPageLevel = await pageLevel
-    const resolvedImageMap = await imageMap
+    const flags = await receipt.field
+    const selector = receipt.improved === undefined ? action.selector : await receipt.improved
+    const resolvedPosition = await receipt.position
+    const resolvedPageLevel = await receipt.pageLevel
+    const resolvedImageMap = await receipt.imageMap
     const output = this.converter.apply({
       kind,
       action: selector === undefined || selector === action.selector ? action : { ...action, selector },
@@ -532,14 +640,32 @@ export class BrowserRecording {
       ...(resolvedPosition === undefined ? {} : { position: resolvedPosition }),
       ...(resolvedPageLevel === undefined ? {} : { pageLevel: resolvedPageLevel }),
       ...(resolvedImageMap === true ? { isImageMap: true } : {}),
-      ...(popupId === undefined ? {} : { popupId }),
+      ...(receipt.popupId === undefined ? {} : { popupId: receipt.popupId }),
     })
     this.report(output)
     // A click into a text field only puts the cursor where the user types
     // next, and a click inside an iframe was made in another document: neither
-    // earns a check of what it did.
-    const earnsOutcome = unhandled !== null && changesPage(kind, action) && (await unhandled)
-    if (before !== null && output.steps.length > 0 && earnsOutcome) await this.checkOutcome(page, before)
+    // earns a check of what it did. An automatic check is best effort: its
+    // failure drops only the check, never the step just reported.
+    await this.checkOutcomeAfterAction(page, kind, action, receipt.before, receipt.unhandled, output.steps.length)
+  }
+
+  /** Run the automatic check for an action that changed the page; a failure drops only the check. */
+  private async checkOutcomeAfterAction(
+    page: Page,
+    kind: "added" | "updated",
+    action: RecorderAction,
+    before: PageState | null,
+    unhandled: Promise<boolean> | null,
+    steps: number,
+  ): Promise<void> {
+    if (before === null || steps === 0) return
+    try {
+      const earnsOutcome = unhandled !== null && changesPage(kind, action) && (await unhandled)
+      if (earnsOutcome) await this.checkOutcome(page, before)
+    } catch {
+      // The step stays; only its automatic outcome check is dropped.
+    }
   }
 
   /**
@@ -595,21 +721,25 @@ export class BrowserRecording {
    * a missing one means the step after the click is never checked.
    */
   private isTextField(page: Page, selector: string): Promise<boolean> {
-    const answer = page
-      .locator(selector)
-      .first()
-      .evaluate(
-        (element) => {
-          const role = element.getAttribute("role")
-          if (role === "textbox" || role === "searchbox") return true
-          if (element instanceof HTMLTextAreaElement) return true
-          if (element instanceof HTMLInputElement) return ["text", "search", "email", "password", "tel", "url", "number"].includes(element.type)
-          return element instanceof HTMLElement && element.isContentEditable
-        },
-        undefined,
-        { timeout: 1_000 },
-      )
-    return within(answer, 1_500, false)
+    try {
+      const answer = page
+        .locator(selector)
+        .first()
+        .evaluate(
+          (element) => {
+            const role = element.getAttribute("role")
+            if (role === "textbox" || role === "searchbox") return true
+            if (element instanceof HTMLTextAreaElement) return true
+            if (element instanceof HTMLInputElement) return ["text", "search", "email", "password", "tel", "url", "number"].includes(element.type)
+            return element instanceof HTMLElement && element.isContentEditable
+          },
+          undefined,
+          { timeout: 1_000 },
+        )
+      return within(answer, 1_500, false)
+    } catch {
+      return Promise.resolve(false)
+    }
   }
 
   /**
@@ -637,7 +767,7 @@ export class BrowserRecording {
       : within(betterSelector(page, selector, isClick), IMPROVE_TIMEOUT_MS, selector)
     // The page may navigate while the answer is being found, and what it named
     // was on the page the user acted on.
-    const improved = answered.then((chosen) => (this.leftPath(page, actedPath) ? selector : chosen))
+    const improved = answered.then((chosen) => (this.leftPath(page, actedPath) ? selector : chosen)).catch(() => selector)
     this.lastImproved = { key, answer: improved }
     return improved
   }
