@@ -5,6 +5,9 @@ import { BrowserClickPositionSchema, BrowserNodeDataSchema } from "@shared/zod-s
 import { parseRecordedSelector } from "./selector_parse"
 import { containsSecret, showsSecret, templateCheck, templateFill, templateUrl, type RecordingValues } from "./recording_values"
 
+/** A raw click point with finite coordinates. */
+type RawClickPoint = { readonly x: number; readonly y: number }
+
 /**
  * The fields of a Playwright recorder action this converter reads. Playwright
  * sends more — `ariaSnapshot` holds the whole page with every typed value, the
@@ -27,7 +30,7 @@ export interface RecorderAction {
   /** `assertText`: true for "contains", false for the whole text. */
   readonly substring?: boolean
   /** A click's raw point. Absent when not sent, null when malformed. */
-  readonly position?: { readonly x: number; readonly y: number } | null
+  readonly position?: RawClickPoint | null
 }
 
 /** One recorder event, as the recording hands it over. */
@@ -69,18 +72,16 @@ export interface ConverterOutput {
 }
 
 /** A raw click point with finite coordinates, or null when the pair is malformed. */
-function readRawClickPoint(raw: unknown): { readonly x: number; readonly y: number } | null {
+function readRawClickPoint(raw: unknown): RawClickPoint | null {
   if (typeof raw !== "object" || raw === null) return null
-  const point = raw as Record<string, unknown>
-  const x = point["x"]
-  const y = point["y"]
+  const { x, y } = raw as Record<string, unknown>
   if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) return null
   return { x, y }
 }
 
 /** Resolve a supplied raw click point against its optional validated measurement. */
 function resolveClickPosition(
-  raw: { readonly x: number; readonly y: number } | null,
+  raw: RawClickPoint | null,
   measurement: unknown,
 ): NonNullable<RecorderEvent["position"]> {
   if (raw === null) return { status: "unmeasured", x: 0, y: 0, reason: "size-unread" }
@@ -281,6 +282,35 @@ interface StepState {
   sent?: string
 }
 
+/** Record the click position an event carries, preserving a previous one when the update omits its raw point. */
+function applyClickPosition(state: StepState, event: RecorderEvent): void {
+  if (event.action.name !== "click") return
+  if (event.action.position !== undefined) {
+    state.position = resolveClickPosition(event.action.position, event.position)
+    return
+  }
+  if (event.kind !== "added" || event.position === undefined) return
+  const parsed = BrowserClickPositionSchema.safeParse(event.position)
+  if (parsed.success) state.position = parsed.data
+}
+
+/** Build a click step's config from its resolved point, modifiers and button. */
+function clickConfig(state: StepState, locator: BrowserLocator): BrowserNodeData {
+  const { action } = state
+  const modifiers = modifierKeys(action.modifiers)
+  const clickCount = Math.min(action.clickCount ?? 1, 3)
+  const button = action.button === "right" || action.button === "middle" ? action.button : undefined
+  return {
+    action: "click",
+    locator,
+    ...(state.position === undefined ? {} : { position: state.position }),
+    ...(button === undefined ? {} : { button }),
+    ...(clickCount > 1 ? { clickCount } : {}),
+    ...(modifiers.length > 0 ? { modifiers } : {}),
+    ...dialogField(state),
+  }
+}
+
 /**
  * Turns Playwright recorder events into browser steps, one event at a time,
  * so the canvas can show each step as the user records it.
@@ -352,14 +382,7 @@ export class RecordingConverter {
     if (this.skippingUpload && event.kind === "updated") return { steps: [], warnings }
     const state = event.kind === "updated" && this.current !== null ? this.current : this.place(event.action, warnings)
     if (state === null) return { steps: [], warnings }
-    if (event.action.name === "click") {
-      if (event.action.position !== undefined) {
-        state.position = resolveClickPosition(event.action.position, event.position)
-      } else if (event.kind === "added" && event.position !== undefined) {
-        const parsed = BrowserClickPositionSchema.safeParse(event.position)
-        if (parsed.success) state.position = parsed.data
-      }
-    }
+    applyClickPosition(state, event)
     state.action = event.action
     state.isPassword ||= event.isPassword === true
     if (event.action.name === "press" && event.pageLevel !== undefined) state.pageLevel = event.pageLevel
@@ -556,21 +579,8 @@ export class RecordingConverter {
   private convertOnElement(state: StepState, locator: BrowserLocator): Converted {
     const { action } = state
     switch (action.name) {
-      case "click": {
-        const modifiers = modifierKeys(action.modifiers)
-        const clickCount = Math.min(action.clickCount ?? 1, 3)
-        const button = action.button === "right" || action.button === "middle" ? action.button : undefined
-        const config: BrowserNodeData = {
-          action: "click",
-          locator,
-          ...(state.position === undefined ? {} : { position: state.position }),
-          ...(button === undefined ? {} : { button }),
-          ...(clickCount > 1 ? { clickCount } : {}),
-          ...(modifiers.length > 0 ? { modifiers } : {}),
-          ...dialogField(state),
-        }
-        return this.checked(config, action)
-      }
+      case "click":
+        return this.checked(clickConfig(state, locator), action)
       case "fill":
         return this.convertFill(state, locator)
       case "check":

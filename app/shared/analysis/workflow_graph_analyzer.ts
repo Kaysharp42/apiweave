@@ -1061,6 +1061,40 @@ export function browserParallelNodeIds<N extends { readonly nodeId: string; read
   return [...parallel].sort()
 }
 
+type BrowserStepNode = Extract<WorkflowNode, { type: "browser" }>
+
+/** Shapes the browser steps that sit at one end of the chain, not reaching or reached by another step. */
+function chainBoundarySteps(
+  steps: readonly BrowserStepNode[],
+  reaches: (step: BrowserStepNode, other: BrowserStepNode) => boolean,
+): BrowserStepNode[] {
+  return steps.filter((step) => !steps.some((other) => other !== step && reaches(step, other)))
+}
+
+/** Runs one per-step browser finding, collecting those the rule reports. */
+function addBrowserStepDiagnostics(
+  steps: readonly BrowserStepNode[],
+  diagnostics: WorkflowDiagnostic[],
+  rule: (step: BrowserStepNode) => WorkflowDiagnostic | null,
+): void {
+  for (const step of steps) {
+    const found = rule(step)
+    if (found !== null) diagnostics.push(found)
+  }
+}
+
+/** A browser step diagnostic: every one is an execution finding about one step. */
+function browserStepDiagnostic(
+  nodeId: string,
+  code: WorkflowDiagnosticCode,
+  severity: WorkflowDiagnostic["severity"],
+  message: string,
+  evidence: Readonly<Record<string, JsonValue>>,
+  remediation: WorkflowDiagnostic["remediation"],
+): WorkflowDiagnostic {
+  return diagnostic(code, severity, "execution", [nodeId], message, evidence, remediation)
+}
+
 /**
  * Browser steps share one page, so they must run one after another:
  *  - two nodes that drive the page neither of which reaches the other would act
@@ -1080,7 +1114,7 @@ export function browserParallelNodeIds<N extends { readonly nodeId: string; read
  * which only a caller that can read other workflows knows.
  */
 function addBrowserDiagnostics(workflow: WorkflowGraphInput, diagnostics: WorkflowDiagnostic[]): void {
-  const steps = workflow.nodes.filter((node): node is Extract<WorkflowNode, { type: "browser" }> => node.type === "browser")
+  const steps = workflow.nodes.filter((node): node is BrowserStepNode => node.type === "browser")
   if (steps.length === 0 && !workflow.nodes.some((node) => node.type === "workflow")) return
   const browserStepWorkflowIds = new Set(workflow.browserStepWorkflowIds ?? [])
   const drivesBrowser = (node: WorkflowNode): boolean => {
@@ -1107,72 +1141,64 @@ function addBrowserDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workfl
   const { nodesById, predecessors, successors } = buildGraph(workflow.nodes, workflow.edges)
   const downstream = new Map(steps.map((step) => [step.nodeId, traverse([step.nodeId], successors)]))
 
+  addBrowserChainStartDiagnostics(steps, downstream, nodesById, predecessors, diagnostics)
+  addBrowserStepDiagnostics(steps, diagnostics, browserSelectorFallbackDiagnostic)
+  addBrowserStepDiagnostics(steps, diagnostics, browserFillFilePathDiagnostic)
+  addBrowserStepDiagnostics(steps, diagnostics, browserClickPositionDiagnostic)
+  addUncheckedChainEndDiagnostics(steps, downstream, nodesById, drivesBrowser, diagnostics)
+}
+
+/** First browser steps that do not open a page, unless a Call Workflow before them may have. */
+function addBrowserChainStartDiagnostics(
+  steps: readonly BrowserStepNode[],
+  downstream: ReadonlyMap<string, ReadonlySet<string>>,
+  nodesById: ReadonlyMap<string, WorkflowNode>,
+  predecessors: ReadonlyMap<string, ReadonlySet<string>>,
+  diagnostics: WorkflowDiagnostic[],
+): void {
   // The chain's first steps: those no other browser step reaches.
-  const firsts = steps.filter((step) => !steps.some((other) => other !== step && downstream.get(other.nodeId)!.has(step.nodeId)))
-  for (const first of firsts) {
+  for (const first of chainBoundarySteps(steps, (step, other) => downstream.get(other.nodeId)!.has(step.nodeId))) {
     if (first.config?.action === "navigate" || first.config === undefined) continue
     const upstream = traverse([first.nodeId], predecessors)
     const calledBefore = [...upstream].some((id) => id !== first.nodeId && nodesById.get(id)?.type === "workflow")
     if (calledBefore) continue
-    diagnostics.push(diagnostic(
-      "browser_chain_starts_without_navigate",
-      "warning",
-      "execution",
-      [first.nodeId],
+    diagnostics.push(browserStepDiagnostic(first.nodeId, "browser_chain_starts_without_navigate", "warning",
       "The first browser step is not a navigate, so it runs on an empty page.",
-      { action: first.config.action },
-      { kind: "add_navigate_step", nodeId: first.nodeId },
-    ))
+      { action: first.config.action }, { kind: "add_navigate_step", nodeId: first.nodeId }))
   }
+}
 
-  for (const step of steps) {
-    const config = step.config
-    if (config === undefined || !("locator" in config) || !usesSelectorFallback(config.locator)) continue
-    // A positioned click keeps its recorded selector by design: its point is
-    // element-relative, and the target changes only by re-recording.
-    if (config.action === "click" && config.position !== undefined) continue
-    diagnostics.push(diagnostic(
-      "browser_selector_fallback",
-      "notice",
-      "execution",
-      [step.nodeId],
-      "This step finds its element with a raw recorded selector or a CSS selector picked by position (nth), which breaks easily; prefer a role, label, text or test id locator.",
-      { action: config.action },
-      { kind: "replace_locator", nodeId: step.nodeId },
-    ))
-  }
+/** A browser step that locates an element with a raw or nth selector. */
+function browserSelectorFallbackDiagnostic(step: BrowserStepNode): WorkflowDiagnostic | null {
+  const config = step.config
+  if (config === undefined || !("locator" in config) || !usesSelectorFallback(config.locator)) return null
+  // A positioned click keeps its recorded selector by design: its point is
+  // element-relative, and the target changes only by re-recording.
+  if (config.action === "click" && config.position !== undefined) return null
+  return browserStepDiagnostic(step.nodeId, "browser_selector_fallback", "notice",
+    "This step finds its element with a raw recorded selector or a CSS selector picked by position (nth), which breaks easily; prefer a role, label, text or test id locator.",
+    { action: config.action }, { kind: "replace_locator", nodeId: step.nodeId })
+}
 
-  for (const step of steps) {
-    const config = step.config
-    if (config?.action !== "fill" || !config.value.startsWith(BROWSER_FILE_INPUT_PREFIX)) continue
-    diagnostics.push(diagnostic(
-      "browser_fill_file_path",
-      "warning",
-      "execution",
-      [step.nodeId],
-      "The recorder captured a file name from a file input; browser steps cannot upload files, so delete this step.",
-      { action: "fill" },
-      { kind: "remove_step", nodeId: step.nodeId },
-    ))
-  }
+/** A fill that holds the browser's recording placeholder path instead of a file upload. */
+function browserFillFilePathDiagnostic(step: BrowserStepNode): WorkflowDiagnostic | null {
+  const config = step.config
+  if (config?.action !== "fill" || !config.value.startsWith(BROWSER_FILE_INPUT_PREFIX)) return null
+  return browserStepDiagnostic(step.nodeId, "browser_fill_file_path", "warning",
+    "The recorder captured a file name from a file input; browser steps cannot upload files, so delete this step.",
+    { action: "fill" }, { kind: "remove_step", nodeId: step.nodeId })
+}
 
-  for (const step of steps) {
-    const config = step.config
-    if (config?.action !== "click" || config.position?.status !== "unmeasured") continue
-    const parsed = BrowserClickPositionSchema.safeParse(config.position)
-    const reason = parsed.success && parsed.data.status === "unmeasured" ? parsed.data.reason : undefined
-    diagnostics.push(diagnostic(
-      "browser_click_position_unmeasured",
-      "error",
-      "execution",
-      [step.nodeId],
-      "This click's canvas position was not measured, so replay will not guess where to click. Re-record the click.",
-      reason === undefined ? { action: "click" } : { action: "click", reason },
-      { kind: "re_record_step", nodeId: step.nodeId },
-    ))
-  }
-
-  addUncheckedChainEndDiagnostics(steps, downstream, nodesById, drivesBrowser, diagnostics)
+/** A click recorded without a measured canvas position, which replay refuses to guess. */
+function browserClickPositionDiagnostic(step: BrowserStepNode): WorkflowDiagnostic | null {
+  const config = step.config
+  if (config?.action !== "click" || config.position?.status !== "unmeasured") return null
+  const parsed = BrowserClickPositionSchema.safeParse(config.position)
+  const reason = parsed.success && parsed.data.status === "unmeasured" ? parsed.data.reason : undefined
+  return browserStepDiagnostic(step.nodeId, "browser_click_position_unmeasured", "error",
+    "This click's canvas position was not measured, so replay will not guess where to click. Re-record the click.",
+    reason === undefined ? { action: "click" } : { action: "click", reason },
+    { kind: "re_record_step", nodeId: step.nodeId })
 }
 
 /**
@@ -1181,13 +1207,13 @@ function addBrowserDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workfl
  * carries the chain on — and an `expect-*` or `extract` is a check itself.
  */
 function addUncheckedChainEndDiagnostics(
-  steps: readonly Extract<WorkflowNode, { type: "browser" }>[],
+  steps: readonly BrowserStepNode[],
   downstream: ReadonlyMap<string, ReadonlySet<string>>,
   nodesById: ReadonlyMap<string, WorkflowNode>,
   drivesBrowser: (node: WorkflowNode) => boolean,
   diagnostics: WorkflowDiagnostic[],
 ): void {
-  const lasts = steps.filter((step) => !steps.some((other) => other !== step && downstream.get(step.nodeId)!.has(other.nodeId)))
+  const lasts = chainBoundarySteps(steps, (step, other) => downstream.get(step.nodeId)!.has(other.nodeId))
   for (const last of lasts) {
     const action = last.config?.action
     if (action === undefined || action.startsWith("expect-") || action === "extract") continue
@@ -1196,15 +1222,9 @@ function addUncheckedChainEndDiagnostics(
       return node !== undefined && (node.type === "assertion" || drivesBrowser(node))
     })
     if (checkedAfter) continue
-    diagnostics.push(diagnostic(
-      "browser_chain_without_check",
-      "notice",
-      "execution",
-      [last.nodeId],
+    diagnostics.push(browserStepDiagnostic(last.nodeId, "browser_chain_without_check", "notice",
       "The browser steps end without a check, so the run passes as long as the last action does not error; add an expect step that proves the outcome.",
-      { action },
-      { kind: "add_check_step", nodeId: last.nodeId },
-    ))
+      { action }, { kind: "add_check_step", nodeId: last.nodeId }))
   }
 }
 

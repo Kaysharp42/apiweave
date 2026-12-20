@@ -594,6 +594,23 @@ export function retryDelayMs(retry: HttpRetryConfig, attempt: number): number {
   return Math.min(base, retry.maxIntervalMs ?? Number.POSITIVE_INFINITY)
 }
 
+/** Refusal message for a workflow graph with a cycle, naming the nodes around it. */
+function cycleRefusalMessage(names: readonly string[]): string {
+  return `Workflow contains a cycle: ${[...names, names[0] ?? ""].join(" → ")}`
+}
+
+/** Refusal message for browser steps on parallel branches, which would share one page and interleave. */
+function parallelBrowserRefusalMessage(names: readonly string[]): string {
+  return `${BROWSER_STEP_PREFIX} these nodes drive the run's page but are on parallel branches, ` +
+    `so their steps would interleave: ${names.join(", ")}; chain them one after another`
+}
+
+/** Refusal message for a click recorded without a measured canvas position. */
+function unmeasuredClickRefusalMessage(names: readonly string[]): string {
+  return `${BROWSER_STEP_PREFIX} this click's canvas position was not measured, ` +
+    `so replay will not guess where to click; re-record the click: ${names.join(", ")}`
+}
+
 /**
  * The failure message for a JSON-RPC response that carries an `error` member,
  * or `undefined` when it does not. Per JSON-RPC 2.0 the error is an object
@@ -744,9 +761,7 @@ export class WorkflowExecutor {
     // (edited over MCP or in the JSON editor) fails here before any request.
     const cycle = findCycles(successorMap(edges))[0]
     if (cycle) {
-      const names = [...cycle, cycle[0]!].map((id) => nodes.get(id)?.label || id)
-      const message = `Workflow contains a cycle: ${names.join(" → ")}`
-      this.refuseBeforeRun(cycle, message)
+      this.refuseBeforeRun(cycle, nodes, cycleRefusalMessage)
       return this.buildOutput(caseName, startedAt, seed, "failed")
     }
 
@@ -758,11 +773,7 @@ export class WorkflowExecutor {
     if (workflow.nodes.some((node) => node.type === "browser" || node.type === "workflow")) {
       const parallelNodeIds = browserParallelNodeIds(workflow.nodes, edges, (node) => this.drivesBrowser(node))
       if (parallelNodeIds.length > 0) {
-        const names = parallelNodeIds.map((id) => nodes.get(id)?.label || id)
-        const message =
-          `${BROWSER_STEP_PREFIX} these nodes drive the run's page but are on parallel branches, ` +
-          `so their steps would interleave: ${names.join(", ")}; chain them one after another`
-        this.refuseBeforeRun(parallelNodeIds, message)
+        this.refuseBeforeRun(parallelNodeIds, nodes, parallelBrowserRefusalMessage)
         return this.buildOutput(caseName, startedAt, seed, "failed")
       }
     }
@@ -806,11 +817,7 @@ export class WorkflowExecutor {
       })
       .sort()
     if (unmeasuredClickNodeIds.length > 0) {
-      const names = unmeasuredClickNodeIds.map((id) => nodes.get(id)?.label || id)
-      const message =
-        `${BROWSER_STEP_PREFIX} this click's canvas position was not measured, ` +
-        `so replay will not guess where to click; re-record the click: ${names.join(", ")}`
-      this.refuseBeforeRun(unmeasuredClickNodeIds, message)
+      this.refuseBeforeRun(unmeasuredClickNodeIds, nodes, unmeasuredClickRefusalMessage)
       return this.buildOutput(caseName, startedAt, seed, "failed")
     }
 
@@ -920,7 +927,13 @@ export class WorkflowExecutor {
    * that caused it, with an error result so reports and agents show the reason
    * instead of a generic "Node failed".
    */
-  private refuseBeforeRun(nodeIds: readonly string[], message: string): void {
+  private refuseBeforeRun(
+    nodeIds: readonly string[],
+    nodes: ReadonlyMap<string, WorkflowNode>,
+    messageFor: (names: readonly string[]) => string,
+  ): void {
+    const names = nodeIds.map((id) => nodes.get(id)?.label || id)
+    const message = messageFor(names)
     this.hasFailures = true
     this.firstErrorMessage = message
     for (const id of nodeIds) {
