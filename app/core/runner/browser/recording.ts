@@ -15,6 +15,7 @@ import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
 import { installCanvasObserver, recordedCanvasPosition } from "./canvas_position"
+import { installPageKeyObserver, isPageKey } from "./page_key"
 import { installPasswordObserver, isSensitiveField, type SensitiveFieldFlags } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
@@ -191,6 +192,7 @@ export class BrowserRecording {
     try {
       const context = await browser.newContext(contextOptions(options.launch))
       recording = new BrowserRecording(browser, context, options, false)
+      await installPageKeyObserver(context)
       await installPasswordObserver(context)
       await installCanvasObserver(context, recording.canvasObserverKey)
       await recording.listen()
@@ -228,6 +230,7 @@ export class BrowserRecording {
     disarmDialog(page)
     const recording = new BrowserRecording(browser, context, options, true)
     try {
+      await installPageKeyObserver(context, page)
       await installPasswordObserver(context, page)
       await installCanvasObserver(context, recording.canvasObserverKey, page)
       recording.watch(page)
@@ -332,6 +335,12 @@ export class BrowserRecording {
       readsField(action) && onMainPage && action.selector !== undefined
         ? isSensitiveField(page, action.selector, readRecorderText(raw, "ref") ?? undefined)
         : undefined
+    // Asked at receipt: a page-level key handler may already have replaced the
+    // page text and moved focus by the time the queue reaches this event.
+    const pageLevel =
+      onMainPage && action.name === "press"
+        ? isPageKey(page, action, readRecorderText(raw, "ref") ?? undefined)
+        : undefined
     // The path the page was on when the user acted, read before the selector is
     // improved: a navigation the action itself caused has moved the page by now.
     const actedPath = this.pathAsActed()
@@ -351,7 +360,7 @@ export class BrowserRecording {
     const unhandled = affectsOutcome(action) ? this.mayChangeOutcome(page, action, onMainPage) : null
     if (unhandled !== null) this.waitingOutcomes.add(unhandled)
     this.queue = this.queue
-      .then(() => this.handle(kind, page, action, onMainPage, field, selector, before, unhandled, position))
+      .then(() => this.handle(kind, page, action, onMainPage, field, selector, before, unhandled, position, pageLevel))
       .catch(() => undefined)
   }
 
@@ -408,17 +417,20 @@ export class BrowserRecording {
     before: PageState | null,
     unhandled: Promise<boolean> | null,
     position: ReturnType<typeof recordedCanvasPosition> | undefined,
+    pageLevel: Promise<boolean> | undefined,
   ): Promise<void> {
     if (unhandled !== null) this.waitingOutcomes.delete(unhandled)
     const flags = await field
     const selector = improved === undefined ? action.selector : await improved
     const resolvedPosition = await position
+    const resolvedPageLevel = await pageLevel
     const output = this.converter.apply({
       kind,
       action: selector === undefined || selector === action.selector ? action : { ...action, selector },
       onMainPage,
       ...(flags === undefined ? {} : { isPassword: flags.isPassword, isFile: flags.isFile }),
       ...(resolvedPosition === undefined ? {} : { position: resolvedPosition }),
+      ...(resolvedPageLevel === undefined ? {} : { pageLevel: resolvedPageLevel }),
     })
     this.report(output)
     // A click into a text field only puts the cursor where the user types

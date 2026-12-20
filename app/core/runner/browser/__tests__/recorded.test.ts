@@ -713,6 +713,122 @@ describe("RecordingConverter click positions", () => {
   })
 })
 
+describe("RecordingConverter page-level presses", () => {
+  const textSelector = 'internal:text="Order review record"i'
+  const textLocator = { kind: "text", value: "Order review record" } as const
+
+  it("drops the locator of a page-level press for a text selector and literal body", () => {
+    for (const selector of [textSelector, "body", "html"]) {
+      const recording = converter()
+      const output = recording.apply({
+        kind: "added",
+        action: { name: "press", key: "Escape", selector },
+        onMainPage: true,
+        pageLevel: true,
+      })
+      expect(output).toEqual({
+        steps: [{ stepId: "step-1", config: { action: "press", key: "Escape" } }],
+        warnings: [],
+      })
+      expect(JSON.stringify(output)).not.toContain("Order review")
+    }
+  })
+
+  it("keeps the locator when pageLevel is false or absent", () => {
+    const action = { name: "press", key: "Escape", selector: textSelector } as const
+    expect(
+      converter().apply({ kind: "added", action, onMainPage: true, pageLevel: false }).steps[0]?.config,
+    ).toEqual({ action: "press", key: "Escape", locator: textLocator })
+    expect(converter().apply({ kind: "added", action, onMainPage: true }).steps[0]?.config).toEqual({
+      action: "press",
+      key: "Escape",
+      locator: textLocator,
+    })
+    expect(
+      converter().apply({
+        kind: "added",
+        action: { name: "press", key: "Escape", selector: "body" },
+        onMainPage: true,
+      }).steps[0]?.config,
+    ).toEqual({ action: "press", key: "Escape", locator: { kind: "css", value: "body" } })
+  })
+
+  it("keeps modifiers on a press without a pageLevel answer", () => {
+    const [step] = converter().apply({
+      kind: "added",
+      action: { name: "press", key: "a", selector: "body", modifiers: 2 },
+      onMainPage: true,
+    }).steps
+    expect(step?.config).toEqual({
+      action: "press",
+      key: "ControlOrMeta+a",
+      locator: { kind: "css", value: "body" },
+    })
+  })
+
+  it("drops an improved role selector when pageLevel is true", () => {
+    const recording = converter()
+    const output = recording.apply({
+      kind: "added",
+      action: { name: "press", key: "Enter", selector: 'internal:role=textbox[name="Query"i]' },
+      onMainPage: true,
+      pageLevel: true,
+    })
+    expect(output).toEqual({
+      steps: [{ stepId: "step-1", config: { action: "press", key: "Enter" } }],
+      warnings: [],
+    })
+  })
+
+  it("still applies a dialog field to a page-level press", () => {
+    const recording = converter()
+    const [press] = recording.apply({
+      kind: "added",
+      action: { name: "press", key: "Enter", selector: "body" },
+      onMainPage: true,
+      pageLevel: true,
+    }).steps
+    const output = recording.signal("dialog", true, true)
+    expect(output.warnings).toHaveLength(1)
+    expect(output.steps).toEqual([
+      { stepId: press?.stepId, config: { action: "press", key: "Enter", dialog: "accept" } },
+    ])
+  })
+
+  it("keeps pageLevel across updates of the same press and treats a later false as authoritative", () => {
+    const recording = converter()
+    const action = { name: "press", key: "Escape", selector: textSelector }
+    const [added] = recording.apply({ kind: "added", action, onMainPage: true, pageLevel: true }).steps
+    expect(added?.config).toEqual({ action: "press", key: "Escape" })
+
+    const [updated] = recording.apply({
+      kind: "updated",
+      action: { ...action, key: "Tab" },
+      onMainPage: true,
+    }).steps
+    expect(updated?.stepId).toBe(added?.stepId)
+    expect(updated?.config).toEqual({ action: "press", key: "Tab" })
+
+    const [cleared] = recording.apply({ kind: "updated", action, onMainPage: true, pageLevel: false }).steps
+    expect(cleared?.stepId).toBe(added?.stepId)
+    expect(cleared?.config).toEqual({ action: "press", key: "Escape", locator: textLocator })
+  })
+
+  it("does not drop a page-level press because its dropped selector would show a secret", () => {
+    const recording = converter({ env: {}, secrets: { TOKEN: "tok-123456" } })
+    const output = recording.apply({
+      kind: "added",
+      action: { name: "press", key: "Escape", selector: 'internal:text="Key tok-123456"i' },
+      onMainPage: true,
+      pageLevel: true,
+    })
+    expect(output).toEqual({
+      steps: [{ stepId: "step-1", config: { action: "press", key: "Escape" } }],
+      warnings: [],
+    })
+  })
+})
+
 describe("templateCheck", () => {
   const values: RecordingValues = { env: { TEST_EMAIL: "ada@acme.test", SHORT: "ab" }, secrets: { TOKEN: "tok-123456", PIN: "12" } }
 

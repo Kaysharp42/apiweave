@@ -42,6 +42,8 @@ export interface RecorderEvent {
   readonly isFile?: boolean
   /** A separate, validated click measurement queued by the recording. */
   readonly position?: NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]>
+  /** For a main-page press: whether the recording judged it a page-level key. */
+  readonly pageLevel?: boolean
 }
 
 /** The recorder actions whose field the recording asks the page about: is it a password, or a file? */
@@ -271,6 +273,8 @@ interface StepState {
   unsetSecret?: string
   /** The last update was held back because it ended in the start of a secret. */
   withheld: boolean
+  /** For a press: whether it was judged a page-level key, kept across its updates. */
+  pageLevel?: boolean
   /** The page showed a dialog after this click or key press, and the recording clicked OK. */
   acceptsDialog?: true
   /** The config last sent, so an update that changes nothing sends nothing. */
@@ -358,6 +362,7 @@ export class RecordingConverter {
     }
     state.action = event.action
     state.isPassword ||= event.isPassword === true
+    if (event.action.name === "press" && event.pageLevel !== undefined) state.pageLevel = event.pageLevel
     return { steps: this.emit(state, warnings), warnings }
   }
 
@@ -499,14 +504,22 @@ export class RecordingConverter {
       const url = templateUrl(action.url, this.values)
       return url === null ? { kind: "skip", warning: "secretUrl" } : this.checked({ action: "navigate", url }, action)
     }
-    const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
-    if (locator === null) return { kind: "skip", warning: "element" }
     if (action.name === "press") {
       if (action.key === undefined) return { kind: "skip" }
       const key = [...modifierKeys(action.modifiers), action.key].join("+")
+      if (state.pageLevel === true) {
+        // The locator is dropped deliberately: the selector held page text and
+        // is not part of the step, so it is not judged as text that might show
+        // a secret either.
+        return this.checked({ action: "press", key, ...dialogField(state) }, { name: action.name })
+      }
+      const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
+      if (locator === null) return { kind: "skip", warning: "element" }
       const config: BrowserNodeData = { action: "press", key, ...(locator === undefined ? {} : { locator }), ...dialogField(state) }
       return this.checked(config, action)
     }
+    const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
+    if (locator === null) return { kind: "skip", warning: "element" }
     if (locator === undefined) return { kind: "skip" }
     if (action.name.startsWith("assert")) return this.convertCheck(state, locator)
     return this.convertOnElement(state, locator)
