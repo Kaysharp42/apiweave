@@ -817,6 +817,7 @@ Clear every \`error\` before running.
 | \`browser_chain_starts_without_navigate\` | the first step of the chain is not a \`navigate\`, so it runs on an empty page (warning) |
 | \`browser_selector_fallback\` | the locator is a raw recorder \`selector\` or \`css\` picked by \`nth\`, which works but breaks easily (notice) — prefer a role, label or test id |
 | \`browser_chain_without_check\` | the last browser step is an action, not an \`expect-*\` or \`extract\`, and no assertion follows it, so the run passes as long as that action does not error (notice) — add an expect step that proves the outcome, such as the confirmation message or the next page's address |
+| \`browser_fill_file_path\` | the fill's value is the browser's file-input placeholder path, captured by the recorder for a file upload; browser steps cannot upload files — delete the step (warning) |
 
 ## Run-correlated (pass a \`runId\`)
 

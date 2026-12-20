@@ -9,6 +9,13 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- **Check older two-stage sign-in recordings for passwords.** When a login reuses the same test ID — by replacing the field or changing its type — earlier recordings may hold literal passwords. The recorder now stores `{{secrets.NAME}}` instead. Review **Type into a field** steps, replace literal passwords with `{{secrets.NAME}}`, and rotate any exposed password.
+- **Delete upload fills from older recordings.** The recorder no longer saves a file name from a file input. A new warning flags fills that captured the browser's file-input placeholder path; delete that **Type into a field** step, since browser steps cannot upload files.
+
 ## [1.6.1] — 2026-12-18
 
 The 1.6.0 build was withdrawn before publication. This release includes all changes since 1.5.1.
