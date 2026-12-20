@@ -522,30 +522,35 @@ export class RecordingConverter {
 
   private convert(state: StepState): Converted {
     const { action } = state
-    if (action.name === "navigate") {
-      if (action.url === undefined) return { kind: "skip" }
-      const url = templateUrl(action.url, this.values)
-      return url === null ? { kind: "skip", warning: "secretUrl" } : this.checked({ action: "navigate", url }, action)
-    }
-    if (action.name === "press") {
-      if (action.key === undefined) return { kind: "skip" }
-      const key = [...modifierKeys(action.modifiers), action.key].join("+")
-      if (state.pageLevel === true) {
-        // The locator is dropped deliberately: the selector held page text and
-        // is not part of the step, so it is not judged as text that might show
-        // a secret either.
-        return this.checked({ action: "press", key, ...dialogField(state) }, { name: action.name })
-      }
-      const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
-      if (locator === null) return { kind: "skip", warning: "element" }
-      const config: BrowserNodeData = { action: "press", key, ...(locator === undefined ? {} : { locator }), ...dialogField(state) }
-      return this.checked(config, action)
-    }
+    if (action.name === "navigate") return this.convertNavigate(action)
+    if (action.name === "press") return this.convertPress(state)
     const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
     if (locator === null) return { kind: "skip", warning: "element" }
     if (locator === undefined) return { kind: "skip" }
     if (action.name.startsWith("assert")) return this.convertCheck(state, locator)
     return this.convertOnElement(state, locator)
+  }
+
+  private convertNavigate(action: RecorderAction): Converted {
+    if (action.url === undefined) return { kind: "skip" }
+    const url = templateUrl(action.url, this.values)
+    return url === null ? { kind: "skip", warning: "secretUrl" } : this.checked({ action: "navigate", url }, action)
+  }
+
+  private convertPress(state: StepState): Converted {
+    const { action } = state
+    if (action.key === undefined) return { kind: "skip" }
+    const key = [...modifierKeys(action.modifiers), action.key].join("+")
+    if (state.pageLevel === true) {
+      // The locator is dropped deliberately: the selector held page text and
+      // is not part of the step, so it is not judged as text that might show
+      // a secret either.
+      return this.checked({ action: "press", key, ...dialogField(state) }, { name: action.name })
+    }
+    const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
+    if (locator === null) return { kind: "skip", warning: "element" }
+    const config: BrowserNodeData = { action: "press", key, ...(locator === undefined ? {} : { locator }), ...dialogField(state) }
+    return this.checked(config, action)
   }
 
   /**
