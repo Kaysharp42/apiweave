@@ -36,11 +36,24 @@ export interface RecorderEvent {
   readonly onMainPage: boolean
   /** For a fill or a value check: whether the field is an `<input type="password">`. Asked of the page by the recording. */
   readonly isPassword?: boolean
+  /** For a fill or a value check: true when the recording found a file field, even when the payload has no fake path. */
+  readonly isFile?: boolean
 }
 
-/** The recorder actions whose field the recording asks the page about: is it a password? */
+/** The recorder actions whose field the recording asks the page about: is it a password, or a file? */
 export function readsField(action: RecorderAction): boolean {
   return action.name === "fill" || action.name === "assertValue"
+}
+
+/** Browsers' stand-in path for a chosen file (verified in Chromium and Firefox): a drive letter, then `\fakepath\`. */
+const FAKE_FILE_PATH = /^[a-z]:\\fakepath\\/i
+
+/** Whether an event reports a file choice, by flag or by that fake path. */
+function uploadEvent(event: RecorderEvent): boolean {
+  const { action } = event
+  if (action.name === "setInputFiles") return true
+  if (!readsField(action)) return false
+  return event.isFile === true || FAKE_FILE_PATH.test(action.text ?? "") || FAKE_FILE_PATH.test(action.value ?? "")
 }
 
 /** What one event changed: steps to insert or replace, in order, and messages for the user. */
@@ -258,6 +271,14 @@ export class RecordingConverter {
   private sawFirstPage: boolean
   private readonly warned = new Set<keyof typeof WARNINGS>()
   private unsetCount = 0
+  /**
+   * An upload was skipped and its `updated` events may still be arriving.
+   * If an update arrives without a path or flag, it still belongs to the
+   * skipped upload, so updates are dropped until the next added action.
+   */
+  private skippingUpload = false
+  /** Basenames of skipped uploads, kept in memory only so automatic outcome checks never record one. */
+  private readonly uploadNames = new Set<string>()
 
   public constructor(
     private readonly values: RecordingValues,
@@ -282,6 +303,15 @@ export class RecordingConverter {
       this.warn("popup", warnings)
       return { steps: [], warnings }
     }
+    if (event.kind === "added") this.skippingUpload = false
+    if (uploadEvent(event)) {
+      this.rememberUpload(event)
+      this.current = null
+      this.skippingUpload = true
+      this.warn("upload", warnings)
+      return { steps: [], warnings }
+    }
+    if (this.skippingUpload && event.kind === "updated") return { steps: [], warnings }
     const state = event.kind === "updated" && this.current !== null ? this.current : this.place(event.action, warnings)
     if (state === null) return { steps: [], warnings }
     state.action = event.action
@@ -363,6 +393,22 @@ export class RecordingConverter {
     })
   }
 
+  /** What an automatic outcome check must not record: typed values plus the basenames of skipped uploads. */
+  public avoidedTexts(): string[] {
+    return [...this.typedValues(), ...this.uploadNames]
+  }
+
+  /** Keep only the selected file's basename in memory, never its path or a step. */
+  private rememberUpload(event: RecorderEvent): void {
+    const { action } = event
+    if (!readsField(action)) return
+    for (const value of [action.text, action.value]) {
+      if (value === undefined || (!event.isFile && !FAKE_FILE_PATH.test(value))) continue
+      const name = value.slice(Math.max(value.lastIndexOf("/"), value.lastIndexOf("\\")) + 1)
+      if (name !== "") this.uploadNames.add(name)
+    }
+  }
+
   /** The step a newly added action becomes, or null when it becomes none. */
   private place(action: RecorderAction, warnings: string[]): StepState | null {
     this.current = null
@@ -410,7 +456,6 @@ export class RecordingConverter {
       const url = templateUrl(action.url, this.values)
       return url === null ? { kind: "skip", warning: "secretUrl" } : this.checked({ action: "navigate", url }, action)
     }
-    if (action.name === "setInputFiles") return { kind: "skip", warning: "upload" }
     const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
     if (locator === null) return { kind: "skip", warning: "element" }
     if (action.name === "press") {

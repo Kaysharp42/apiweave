@@ -13,7 +13,7 @@ import {
 import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
-import { installPasswordObserver, isSensitiveField } from "./password_observer"
+import { installPasswordObserver, isSensitiveField, type SensitiveFieldFlags } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
 import { BrowserSessionError, contextOptions, launchBrowser, type BrowserLaunchSettings } from "./session"
@@ -323,7 +323,7 @@ export class BrowserRecording {
     // Asked of the page now, not when the queue reaches the event: a click's
     // outcome check holds the queue for a moment, and by then the field may
     // be gone — a password field read too late would count as one not found.
-    const isPassword =
+    const field =
       readsField(action) && onMainPage && action.selector !== undefined
         ? isSensitiveField(page, action.selector, readRecorderText(raw, "ref") ?? undefined)
         : undefined
@@ -336,7 +336,7 @@ export class BrowserRecording {
     // meanwhile would show what this one did too, or the text it types.
     const unhandled = affectsOutcome(action) ? this.mayChangeOutcome(page, action, onMainPage) : null
     if (unhandled !== null) this.waitingOutcomes.add(unhandled)
-    this.queue = this.queue.then(() => this.handle(kind, page, action, onMainPage, isPassword, selector, before, unhandled)).catch(() => undefined)
+    this.queue = this.queue.then(() => this.handle(kind, page, action, onMainPage, field, selector, before, unhandled)).catch(() => undefined)
   }
 
   /**
@@ -387,19 +387,19 @@ export class BrowserRecording {
     page: Page,
     action: RecorderAction,
     onMainPage: boolean,
-    passwordAnswer: Promise<boolean> | undefined,
+    field: Promise<SensitiveFieldFlags> | undefined,
     improved: Promise<string> | undefined,
     before: PageState | null,
     unhandled: Promise<boolean> | null,
   ): Promise<void> {
     if (unhandled !== null) this.waitingOutcomes.delete(unhandled)
-    const isPassword = await passwordAnswer
+    const flags = await field
     const selector = improved === undefined ? action.selector : await improved
     const output = this.converter.apply({
       kind,
       action: selector === undefined || selector === action.selector ? action : { ...action, selector },
       onMainPage,
-      ...(isPassword === undefined ? {} : { isPassword }),
+      ...(flags === undefined ? {} : { isPassword: flags.isPassword, isFile: flags.isFile }),
     })
     this.report(output)
     // A click into a text field only puts the cursor where the user types
@@ -426,7 +426,7 @@ export class BrowserRecording {
     // action did, or nothing of what this one will, so no check here rather
     // than one pinned on the wrong step.
     if ((await Promise.all([...this.waitingOutcomes])).some((changes) => changes)) return
-    const check = outcomeCheck(before, after, this.converter.typedValues(), this.options.values)
+    const check = outcomeCheck(before, after, this.converter.avoidedTexts(), this.options.values)
     if (check === null) return
     if (check.probe !== null) {
       const count = await within(buildLocator(page, check.probe, (text) => text).count(), OBSERVE_MAX_MS, 0)
