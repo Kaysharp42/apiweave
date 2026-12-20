@@ -179,7 +179,7 @@ Each node has exactly one `action`. The table lists the action name as the workf
 | Action | Fields | What it does |
 | --- | --- | --- |
 | Open a page (`navigate`) | `url` | `page.goto(url, { waitUntil: "load" })`. The URL must be an absolute `http://` or `https://` address. Default timeout 30 seconds |
-| Click (`click`) | `locator`, plus optional `button` (`left`, `right`, `middle`), `clickCount` (1 to 3; 2 is a double-click), `modifiers` (`Alt`, `Control`, `ControlOrMeta`, `Meta`, `Shift`) and `dialog` | Clicks the element |
+| Click (`click`) | `locator`, optional `position`, `button` (`left`, `right`, `middle`), `clickCount` (1 to 3; 2 is a double-click), `modifiers` (`Alt`, `Control`, `ControlOrMeta`, `Meta`, `Shift`) and `dialog` | Clicks the element; with a measured canvas `position`, clicks that point inside the canvas |
 | Type into a field (`fill`) | `locator`, `value` | Replaces the field's contents with `value`; empty clears it. The only field on any step that accepts `{{secrets.*}}` |
 | Press a key (`press`) | `key`, optional `locator`, `dialog` | Presses a Playwright key name such as `Enter`, `Tab`, `Escape`, `ArrowDown`, or a chord such as `Control+A`. With a locator the element is focused first; without one the page's keyboard is used |
 | Choose an option (`select`) | `locator`, `values` | Selects one option by its value or its visible label. Several values select several options of a multi-select |
@@ -199,6 +199,10 @@ Every step also takes these three fields:
 | `timeoutMs` | The longest the step keeps trying, in milliseconds (100 to 300000). Default 10000, or 30000 for **Open a page** |
 | `description` | Free text for the reader. A recorded step is titled after its action and target (`Fill Email`, `Click Continuer`); a step added by hand uses its label or the action's own words. A placeholder in the title reads as the variable or secret name |
 | `continueOnFail` | Whether a failed step lets the run continue down its outgoing edge. The run is still marked failed |
+
+**Clicking a canvas.** A click on a `<canvas>` records the point it landed on relative to the canvas's padding box, in CSS pixels: `{ "status": "measured", "x": 20, "y": 50, "width": 200, "height": 100 }`. Replay clicks that point instead of the centre; a click with no `position` still clicks the centre.
+
+Replay requires the recorded `width` and `height` within 1px. A resized, transformed or CSS-zoomed canvas, or one with a fractional padding-box origin, is refused because the point would drift (especially on Firefox). If the recorder cannot measure the point—`size-unread`, `transformed`, `zoomed` or `not-canvas`—it saves `"status": "unmeasured"` with that `reason` instead of guessing. The graph check reports `browser_click_position_unmeasured` as an error and a run refuses to guess. To change a canvas target, use **Re-record from here** with no CSS transform or zoom; **Re-pick element** is unavailable for canvas clicks.
 
 **Waiting.** Playwright waits for the element to exist, become visible and become clickable before acting, so a step does not need a Delay in front of it. `expect-*` steps keep reading the page until the condition holds or `timeoutMs` runs out, then fail with what was expected and what the page showed last.
 
@@ -291,15 +295,16 @@ Placeholders work in every text field of a step: the URL, a fill's value, expect
 
 Browser steps share one page, so they must form **one ordered chain**: any two browser steps in a workflow are connected by a path. HTTP, assertion, delay and merge nodes may branch around them freely; the browser steps themselves cannot. A **Call workflow** node whose target has browser steps, directly or through further calls, drives the same page, so it is part of the chain too: two such calls on parallel branches, or one beside a browser step, are the same error.
 
-The graph check reports five things. An agent sees them from `workflow_diagnose`, and from the `diagnosis` member of every graph write.
+The graph check reports six things. An agent sees them from `workflow_diagnose`, and from the `diagnosis` member of every graph write.
 
 | Code | Severity | Meaning |
 | --- | --- | --- |
 | `browser_parallel_branches` | error | Two page-driving nodes are on parallel branches, so neither reaches the other. Connect them into one chain. Counts `browser` steps and Call workflow nodes whose target has browser steps |
 | `browser_chain_starts_without_navigate` | warning | The first browser step is not **Open a page**, so it runs on a blank page. Add a navigate step, or ignore it when a Call workflow before it opens the page |
-| `browser_selector_fallback` | notice | A step finds its element with a raw recorder `selector`, which breaks easily. Replace it with a role, label or test id locator |
+| `browser_selector_fallback` | notice | A step finds its element with a raw recorder `selector`, which breaks easily. Replace it with a role, label or test id locator. Positioned canvas clicks are exempt — re-record to change the target |
 | `browser_chain_without_check` | notice | The last browser step is an action rather than a check (`expect-*` or `extract`), and no assertion follows it, so the run passes as long as that action does not error. Add an expect step that proves the outcome |
 | `browser_fill_file_path` | warning | A fill's value is the browser's file-input placeholder path, captured by the recorder for a file upload. Browser steps cannot upload files, so delete the step |
+| `browser_click_position_unmeasured` | error | A click was recorded without a measured canvas position. Replay refuses to guess where to click: re-record the click |
 
 Steps on the **pass** and **fail** sides of one assertion are allowed. A run takes one side of the assertion, so those steps never run together; the check knows the difference between that and a genuine parallel branch.
 
@@ -415,6 +420,7 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 - **If `browser_chain_starts_without_navigate` appears**, the first browser step acts on a blank page. Add **Open a page** at the start of the chain.
 - **If `browser_chain_without_check` appears**, the flow ends on a click or a typed value, so a run passes even if the page did not do what it should. Add **Check it is visible** on the confirmation the page shows, or **Check the page address** of the page it lands on.
 - **If `browser_fill_file_path` appears**, the step holds the browser's file-input placeholder value that the recorder captured for a file upload. Browser steps cannot upload files, so delete the step; there is no browser step that adds a file to a file input.
+- **If `browser_click_position_unmeasured` appears**, the click was recorded without a measurable canvas position. Replay refuses to guess where to click: use **Re-record from here** with no CSS transform or zoom; **Re-pick element** is unavailable for canvas clicks.
 - **If a load run is refused with `A load run cannot run a workflow with browser steps`**, run the workflow normally or from the CLI; load runs are for HTTP timing.
 - **If a For each node fails with `a for-each with concurrency above 1 cannot call a workflow with browser steps`**, set its concurrency to 1, or move the browser steps out of the target.
 - **If a step passed on your machine and fails in CI**, the page content differs, not the browser: run with `--headed` locally to watch the same steps, and check the environment the CI run selects.

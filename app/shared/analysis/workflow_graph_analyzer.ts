@@ -12,6 +12,7 @@ import type { WorkflowNode } from "../types/WorkflowNode"
 import { withoutCanvasOnlyNodes } from "../graph/frames"
 import { duplicateConnections } from "../graph/edgeConnection"
 import { AssertionOperatorSchema } from "../zod-schemas/AssertionOperatorSchema"
+import { BrowserClickPositionSchema } from "../zod-schemas/BrowserNodeDataSchema"
 import { assertionExpectedProblem, operatorTakesNoExpectedValue } from "./assertion_expected"
 import { AssertionSourceSchema } from "../zod-schemas/AssertionSourceSchema"
 import { DYNAMIC_FUNCTION_NAMES } from "../constants/dynamicFunctions"
@@ -385,6 +386,7 @@ export const WORKFLOW_DIAGNOSTIC_CODES = [
   "browser_selector_fallback",
   "browser_chain_without_check",
   "browser_fill_file_path",
+  "browser_click_position_unmeasured",
   // Run-correlated
   "run_result_unknown_node",
   "http_request_failed",
@@ -1069,7 +1071,9 @@ export function browserParallelNodeIds<N extends { readonly nodeId: string; read
  *  - a chain that ends on an action proves nothing: the run passes as long as
  *    the action does not error;
  *  - a fill whose value is the browser's recorded file-input placeholder path
- *    cannot upload a file and is flagged for deletion.
+ *    cannot upload a file and is flagged for deletion;
+ *  - a click whose canvas position was recorded unmeasured is an error to
+ *    re-record, since replay refuses to guess where to click.
  *
  * A Call Workflow node into a workflow with browser steps drives the same page,
  * so it is part of the chain: `browserStepWorkflowIds` names those targets,
@@ -1124,6 +1128,9 @@ function addBrowserDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workfl
   for (const step of steps) {
     const config = step.config
     if (config === undefined || !("locator" in config) || !usesSelectorFallback(config.locator)) continue
+    // A positioned click keeps its recorded selector by design: its point is
+    // element-relative, and the target changes only by re-recording.
+    if (config.action === "click" && config.position !== undefined) continue
     diagnostics.push(diagnostic(
       "browser_selector_fallback",
       "notice",
@@ -1146,6 +1153,22 @@ function addBrowserDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workfl
       "The recorder captured a file name from a file input; browser steps cannot upload files, so delete this step.",
       { action: "fill" },
       { kind: "remove_step", nodeId: step.nodeId },
+    ))
+  }
+
+  for (const step of steps) {
+    const config = step.config
+    if (config?.action !== "click" || config.position?.status !== "unmeasured") continue
+    const parsed = BrowserClickPositionSchema.safeParse(config.position)
+    const reason = parsed.success && parsed.data.status === "unmeasured" ? parsed.data.reason : undefined
+    diagnostics.push(diagnostic(
+      "browser_click_position_unmeasured",
+      "error",
+      "execution",
+      [step.nodeId],
+      "This click's canvas position was not measured, so replay will not guess where to click. Re-record the click.",
+      reason === undefined ? { action: "click" } : { action: "click", reason },
+      { kind: "re_record_step", nodeId: step.nodeId },
     ))
   }
 

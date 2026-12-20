@@ -363,6 +363,15 @@ function isResponseNodeType(type: string | undefined): boolean {
   return type !== undefined && RESPONSE_NODE_TYPES.has(type)
 }
 
+/** A recorded browser click whose canvas position was never measured: replay refuses to guess it. */
+function isUnmeasuredClick(node: WorkflowNode): boolean {
+  const config = node.config
+  if (node.type !== "browser" || config === undefined || config["action"] !== "click") return false
+  const position = config["position"]
+  if (position === null || typeof position !== "object") return false
+  return (position as Readonly<Record<string, unknown>>)["status"] === "unmeasured"
+}
+
 /**
  * The body as text, or null when it is binary (stored base64). A textual
  * Content-Type (text/*, JSON, XML, form) is always text, decoded with its
@@ -737,12 +746,7 @@ export class WorkflowExecutor {
     if (cycle) {
       const names = [...cycle, cycle[0]!].map((id) => nodes.get(id)?.label || id)
       const message = `Workflow contains a cycle: ${names.join(" → ")}`
-      this.hasFailures = true
-      this.firstErrorMessage = message
-      for (const id of cycle) {
-        this.failedNodes.add(id)
-        this.updateNodeStatus(id, "failed", { status: "error", error: message })
-      }
+      this.refuseBeforeRun(cycle, message)
       return this.buildOutput(caseName, startedAt, seed, "failed")
     }
 
@@ -758,12 +762,7 @@ export class WorkflowExecutor {
         const message =
           `${BROWSER_STEP_PREFIX} these nodes drive the run's page but are on parallel branches, ` +
           `so their steps would interleave: ${names.join(", ")}; chain them one after another`
-        this.hasFailures = true
-        this.firstErrorMessage = message
-        for (const id of parallelNodeIds) {
-          this.failedNodes.add(id)
-          this.updateNodeStatus(id, "failed", { status: "error", error: message })
-        }
+        this.refuseBeforeRun(parallelNodeIds, message)
         return this.buildOutput(caseName, startedAt, seed, "failed")
       }
     }
@@ -780,6 +779,40 @@ export class WorkflowExecutor {
       entryNodeIds = [startNode.nodeId]
     }
     this.resumeEntryIds = new Set(options.resume ? entryNodeIds : [])
+
+    // A click recorded without a measured canvas position cannot be replayed
+    // safely — it refuses to guess where to click. Refuse the whole run before
+    // any node executes, whichever node's `continueOnFail` is set. Only nodes
+    // this run would actually reach are checked, so a replay that stops before
+    // the click (Re-record from here) still replays the earlier steps, and a
+    // rerun from a later node leaves the unmeasured click seeded.
+    const scheduled = new Set<string>()
+    const pending = [...entryNodeIds]
+    while (pending.length > 0) {
+      const id = pending.pop()!
+      if (scheduled.has(id) || id === this.stopBeforeNodeId) continue
+      const node = nodes.get(id)
+      if (node === undefined) continue
+      scheduled.add(id)
+      if (id === this.stopAfterNodeId) continue
+      for (const edge of edges) {
+        if (edge.source === id) pending.push(edge.target)
+      }
+    }
+    const unmeasuredClickNodeIds = [...scheduled]
+      .filter((id) => {
+        const node = nodes.get(id)
+        return node !== undefined && isUnmeasuredClick(node)
+      })
+      .sort()
+    if (unmeasuredClickNodeIds.length > 0) {
+      const names = unmeasuredClickNodeIds.map((id) => nodes.get(id)?.label || id)
+      const message =
+        `${BROWSER_STEP_PREFIX} this click's canvas position was not measured, ` +
+        `so replay will not guess where to click; re-record the click: ${names.join(", ")}`
+      this.refuseBeforeRun(unmeasuredClickNodeIds, message)
+      return this.buildOutput(caseName, startedAt, seed, "failed")
+    }
 
     if (options.cancelSignal?.aborted) {
       return this.buildOutput(caseName, startedAt, seed, "failed")
@@ -880,6 +913,22 @@ export class WorkflowExecutor {
       this.firstErrorMessage = String(error)
     }
     throw error
+  }
+
+  /**
+   * Refuse a run before any node executes: record the refusal on every node
+   * that caused it, with an error result so reports and agents show the reason
+   * instead of a generic "Node failed".
+   */
+  private refuseBeforeRun(nodeIds: readonly string[], message: string): void {
+    this.hasFailures = true
+    this.firstErrorMessage = message
+    for (const id of nodeIds) {
+      const result: NodeResult = { status: "error", duration: 0, error: message }
+      this.results.set(id, result)
+      this.failedNodes.add(id)
+      this.updateNodeStatus(id, "failed", result)
+    }
   }
 
   /**

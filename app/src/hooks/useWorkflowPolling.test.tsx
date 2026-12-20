@@ -612,6 +612,59 @@ describe("useWorkflowPolling — the run gate refuses a branch that could never 
     expect(message).toContain("z-assert: An assertion edge must use the pass or fail source handle.");
   });
 
+  it("refuses a browser click whose canvas position was not measured and marks the click", async () => {
+    const nodes: Node[] = [
+      start(),
+      {
+        id: "open",
+        type: "browser",
+        position: { x: 100, y: 0 },
+        data: { config: { action: "navigate", url: "https://example.test/" } },
+      },
+      {
+        id: "hit",
+        type: "browser",
+        position: { x: 200, y: 0 },
+        data: {
+          config: {
+            action: "click",
+            locator: { kind: "role", role: "button", name: "Delete" },
+            position: { status: "unmeasured", x: 20, y: 50, reason: "size-unread" },
+          },
+        },
+      },
+      {
+        id: "saved",
+        type: "browser",
+        position: { x: 300, y: 0 },
+        data: {
+          config: {
+            action: "expect-visible",
+            locator: { kind: "role", role: "status", name: "Saved" },
+          },
+        },
+      },
+      end(),
+    ];
+    const { box, view } = canvas(nodes, [
+      { id: "e1", source: "start-1", target: "open" },
+      { id: "e2", source: "open", target: "hit" },
+      { id: "e3", source: "hit", target: "saved" },
+      { id: "e4", source: "saved", target: "a-end" },
+    ]);
+
+    await act(async () => {
+      await view.result.current.runWorkflow();
+    });
+
+    expect(createMock).not.toHaveBeenCalled();
+    expect(box.nodes.find((node) => node.id === "hit")?.data["invalid"]).toBe(true);
+    expect(box.nodes.find((node) => node.id === "open")?.data["invalid"]).toBeUndefined();
+    const message = toastErrorMock.mock.calls[0]?.[0] as string;
+    expect(message).toContain("Run blocked: invalid workflow");
+    expect(message).toContain("hit: This click's canvas position was not measured");
+  });
+
   it("still starts a run when the only error is a missing end node", async () => {
     const nodes: Node[] = [
       start(),

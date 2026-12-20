@@ -1261,6 +1261,29 @@ describe("browser steps", () => {
     })
   }
   const diagnose = (workflow: Workflow) => analyzeWorkflowGraph(workflow).diagnostics
+  /** Analyzer input without schema validation, for a persisted graph the current schema rejects. */
+  function browserGraph(
+    nodes: ReadonlyArray<{ nodeId: string; type: string; config?: Record<string, unknown> }>,
+    edges: ReadonlyArray<[string, string, string?]>,
+  ): Workflow {
+    return {
+      workflowId: "workflow-browser",
+      workspaceId: "workspace-1",
+      name: "Web",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        ...nodes.map((node) => ({ position: { x: 0, y: 0 }, ...node })),
+        { nodeId: "end", type: "end", position: { x: 0, y: 0 }, config: {} },
+      ],
+      edges: edges.map(([source, target, sourceHandle], index) => ({ edgeId: `e${index}`, source, target, ...(sourceHandle ? { sourceHandle } : {}) })),
+      variables: {},
+      tags: [],
+      nodeTemplates: [],
+      rev: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    } as unknown as Workflow
+  }
   /** The same check, with the Call Workflow targets the caller could read that have browser steps. */
   const diagnoseWithCalls = (workflow: Workflow, browserStepWorkflowIds: readonly string[]) =>
     analyzeWorkflowGraph({ ...workflow, browserStepWorkflowIds }).diagnostics
@@ -1382,6 +1405,51 @@ describe("browser steps", () => {
       [["start", "open"], ["open", "raw"], ["raw", "end"]],
     )
     expect(diagnose(workflow).find((item) => item.code === "browser_selector_fallback")).toMatchObject({ severity: "notice", nodeIds: ["raw"] })
+  })
+
+  it("skips browser_selector_fallback for positioned clicks, while an ordinary click with the same raw selector still notes it", () => {
+    const raw = { kind: "selector", value: "internal:role=button[name=\"Hit\"i]" }
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        {
+          nodeId: "raw-measured",
+          type: "browser",
+          config: {
+            action: "click",
+            locator: raw,
+            position: { status: "measured", x: 20, y: 50, width: 200, height: 100 },
+          },
+        },
+        {
+          nodeId: "raw-unmeasured",
+          type: "browser",
+          config: {
+            action: "click",
+            locator: raw,
+            position: { status: "unmeasured", x: 20, y: 50, reason: "transformed" },
+          },
+        },
+        { nodeId: "raw-ordinary", type: "browser", config: { action: "click", locator: raw } },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [
+        ["start", "open"],
+        ["open", "raw-measured"],
+        ["raw-measured", "raw-unmeasured"],
+        ["raw-unmeasured", "raw-ordinary"],
+        ["raw-ordinary", "saved"],
+        ["saved", "end"],
+      ],
+    )
+    const notices = diagnose(workflow).filter((item) => item.code === "browser_selector_fallback")
+    expect(notices).toEqual([
+      expect.objectContaining({
+        severity: "notice",
+        nodeIds: ["raw-ordinary"],
+        remediation: { kind: "replace_locator", nodeId: "raw-ordinary" },
+      }),
+    ])
   })
 
   it("notes CSS that picks its element by position, but not plain CSS or a positioned role", () => {
@@ -1514,6 +1582,96 @@ describe("browser steps", () => {
       [["start", "open"], ["open", "step"], ["step", "saved"], ["saved", "end"]],
     )
     expect(diagnose(workflow).map((item) => item.code)).not.toContain("browser_fill_file_path")
+  })
+
+  it.each(["size-unread", "transformed", "zoomed", "not-canvas"] as const)(
+    "refuses an unmeasured canvas click position (%s) and asks to re-record the click",
+    (reason) => {
+      const workflow = browserWorkflow(
+        [
+          { nodeId: "open", type: "browser", config: nav },
+          {
+            nodeId: "hit",
+            type: "browser",
+            config: {
+              action: "click",
+              locator: { kind: "role", role: "button", name: "Hit" },
+              position: { status: "unmeasured", x: 20, y: 50, reason },
+            },
+          },
+          { nodeId: "saved", type: "browser", config: saved },
+        ],
+        [["start", "open"], ["open", "hit"], ["hit", "saved"], ["saved", "end"]],
+      )
+      const diagnostic = diagnose(workflow).find((item) => item.code === "browser_click_position_unmeasured")
+      expect(diagnostic).toMatchObject({
+        code: "browser_click_position_unmeasured",
+        severity: "error",
+        category: "execution",
+        nodeIds: ["hit"],
+        evidence: { action: "click", reason },
+        remediation: { kind: "re_record_step", nodeId: "hit" },
+      })
+      expect(diagnostic?.message).toBe(
+        "This click's canvas position was not measured, so replay will not guess where to click. Re-record the click.",
+      )
+      expect(analyzeWorkflowGraph(workflow).summary.errors).toBe(1)
+    },
+  )
+
+  it("leaves an ordinary click and a measured canvas click unaffected", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "ordinary", type: "browser", config: click("Save") },
+        {
+          nodeId: "measured",
+          type: "browser",
+          config: {
+            action: "click",
+            locator: click("Draw").locator,
+            position: { status: "measured", x: 20, y: 50, width: 200, height: 100 },
+          },
+        },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [["start", "open"], ["open", "ordinary"], ["ordinary", "measured"], ["measured", "saved"], ["saved", "end"]],
+    )
+    expect(diagnose(workflow).map((item) => item.code)).not.toContain("browser_click_position_unmeasured")
+    expect(analyzeWorkflowGraph(workflow).summary.errors).toBe(0)
+  })
+
+  it("does not echo an unmeasured click's coordinates or an unexpected reason", () => {
+    const workflow = browserGraph(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        {
+          nodeId: "hit",
+          type: "browser",
+          config: {
+            action: "click",
+            locator: { kind: "role", role: "button", name: "Hit" },
+            position: { status: "unmeasured", x: 1234.5, y: 9876.25, reason: "size-unread /home/alice/private.txt" },
+          },
+        },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [["start", "open"], ["open", "hit"], ["hit", "saved"], ["saved", "end"]],
+    )
+    const diagnostic = diagnose(workflow).find((item) => item.code === "browser_click_position_unmeasured")
+    expect(diagnostic).toMatchObject({
+      severity: "error",
+      nodeIds: ["hit"],
+      evidence: { action: "click" },
+    })
+    expect(diagnostic?.message).toBe(
+      "This click's canvas position was not measured, so replay will not guess where to click. Re-record the click.",
+    )
+    expect(Object.keys(diagnostic?.evidence ?? {})).toEqual(["action"])
+    const serialized = JSON.stringify(diagnostic)
+    expect(serialized).not.toContain("1234.5")
+    expect(serialized).not.toContain("9876.25")
+    expect(serialized).not.toContain("private.txt")
   })
 
   it("counts an extract step as the producer of its variable", () => {

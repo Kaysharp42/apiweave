@@ -17,6 +17,8 @@ describe("browser step draft", () => {
     { action: "expect-url", url: "/dashboard", match: "contains" },
     { action: "expect-value", locator: { kind: "label", value: "Query" }, value: "abc" },
     { action: "expect-value", locator: { kind: "label", value: "Query" }, value: "ab", match: "contains" },
+    { action: "click", locator: role, position: { status: "measured", x: 20, y: 50, width: 300, height: 150 } },
+    { action: "click", locator: role, position: { status: "unmeasured", x: 20, y: 50, reason: "size-unread" } },
     { action: "extract", locator: { kind: "css", value: "a.order" }, from: "attribute", attribute: "data-id", variable: "orderId" },
     { action: "extract", from: "title", variable: "pageTitle", description: "Remember the title", continueOnFail: true },
   ])("round-trips %j unchanged", (config) => {
@@ -44,6 +46,39 @@ describe("browser step draft", () => {
   it("starts a new step from defaults for a missing or unknown config", () => {
     expect(draftFromConfig(undefined)).toEqual(emptyDraft("click"));
     expect(draftFromConfig({ action: "teleport" }).action).toBe("click");
+    expect(draftFromConfig(undefined).position).toBeUndefined();
+  });
+
+  it("omits position from an ordinary click", () => {
+    expect(configFromDraft(emptyDraft("click"))).toEqual({ action: "click", locator: { kind: "role", role: "button", name: "" } });
+    expect(draftFromConfig({ action: "click", locator: role }).position).toBeUndefined();
+  });
+
+  it("keeps an invalid stored position instead of turning the click into a centre click", () => {
+    const invalid = { action: "click", locator: role, position: { status: "measured", x: 300, y: 50, width: 300, height: 150 } };
+    expect(configFromDraft(draftFromConfig(invalid))).toEqual(invalid);
+  });
+
+  it("stores position only on click, leaving other actions unaffected", () => {
+    const draft = { ...draftFromConfig({ action: "click", locator: role, position: { status: "measured", x: 20, y: 50, width: 300, height: 150 } }), action: "fill" as const, value: "hello" };
+    expect(configFromDraft(draft)).toEqual({ action: "fill", locator: role, value: "hello" });
+  });
+
+  it("shows a positioned click's point in its summary", () => {
+    expect(
+      browserStepSummary({
+        action: "click",
+        locator: role,
+        position: { status: "measured", x: 20, y: 50, width: 300, height: 150 },
+      }),
+    ).toEqual({ operation: "click", argument: "at 20, 50" });
+    expect(
+      browserStepSummary({
+        action: "click",
+        locator: role,
+        position: { status: "unmeasured", x: 20, y: 50, reason: "zoomed" },
+      }),
+    ).toEqual({ operation: "click", argument: "at 20, 50" });
   });
 });
 

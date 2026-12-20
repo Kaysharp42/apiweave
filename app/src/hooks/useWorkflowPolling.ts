@@ -731,7 +731,9 @@ export default function useWorkflowPolling({
       // time rather than mid-edit: the per-rule `assertion` validity that
       // `assertion_validate` covers, plus a branch edge whose source node has
       // no such output (`stream_edge_handle_invalid`,
-      // `assertion_branch_handle_invalid`). A handle is not a mid-drag state —
+      // `assertion_branch_handle_invalid`), and a browser click whose recorded
+      // canvas position was never measured (`browser_click_position_unmeasured`),
+      // which replay refuses to guess. A handle is not a mid-drag state —
       // ReactFlow only offers the sockets a node draws, so a hand-made
       // connection always carries the right one — and a branch wired to a
       // nonexistent output is drawn but silently never run. Topology errors
@@ -751,6 +753,7 @@ export default function useWorkflowPolling({
         (d) =>
           d.severity === "error" &&
           (BRANCH_HANDLE_CODES.has(d.code) ||
+            d.code === "browser_click_position_unmeasured" ||
             (d.category === "assertion" &&
               d.code !== "assertion_source_missing" &&
               d.code !== "assertion_source_ambiguous")),

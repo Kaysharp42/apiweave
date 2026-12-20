@@ -55,7 +55,10 @@ export function canRepick(graph: CanvasGraph, nodeId: string): boolean {
   if (!isBrowser(node) || config === undefined) return false;
   // Main refuses a re-pick unless the whole step parses and names an element, so
   // the menu must not offer one that would be refused.
-  if (!BrowserNodeDataSchema.safeParse(config).success || !("locator" in config)) return false;
+  const parsed = BrowserNodeDataSchema.safeParse(config);
+  if (!parsed.success || !("locator" in config)) return false;
+  // A positioned click's target is read-only: changing it means re-recording.
+  if (parsed.data.action === "click" && parsed.data.position !== undefined) return false;
   return hasBrowserStepBefore(graph, nodeId);
 }
 

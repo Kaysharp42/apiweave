@@ -5,6 +5,7 @@ import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
 import { SECRET_PLACEHOLDER, redactUrlForRunHistory } from "../../services/secret_utils"
 import { rememberSecretField, within } from "./capture"
+import { measureCanvas } from "./canvas_position"
 import { buildLocator } from "./locator"
 import { pollUntil } from "./poll"
 import { BROWSER_STEP_PREFIX } from "./session"
@@ -365,8 +366,59 @@ async function expectSelected(
   )
 }
 
+type ClickOptions = Pick<NonNullable<Parameters<Locator["click"]>[0]>, "button" | "clickCount" | "modifiers">
+
+/**
+ * Replay a click at the recorded element-relative position on one handle:
+ * verify the target size before and after a trial click, then click once
+ * without retrying. Modifiers are left off the trial because Playwright
+ * presses them even during a trial.
+ */
+async function clickAtPosition(
+  element: Locator,
+  recorded: NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]>,
+  options: ClickOptions,
+  timeout: number,
+): Promise<void> {
+  if (recorded.status === "unmeasured") {
+    // The executor preflight refuses these first; this guard stays because `perform` is exported and called directly.
+    throw new StepFailure("this click was recorded without measuring its target's size, so its position cannot be replayed safely; re-record this step")
+  }
+  const deadline = Date.now() + timeout
+  const remaining = (): number => {
+    const ms = deadline - Date.now()
+    if (ms <= 0) throw new StepFailure(`the click did not finish within ${seconds(timeout)}`)
+    return ms
+  }
+  const position = { x: recorded.x, y: recorded.y }
+  const verify = (measured: Awaited<ReturnType<typeof measureCanvas>>): void => {
+    if ("reason" in measured) {
+      throw new StepFailure(`the target could not be measured for the recorded click position (${measured.reason}); re-record this step`)
+    }
+    if (Math.abs(recorded.width - measured.width) > 1 || Math.abs(recorded.height - measured.height) > 1) {
+      throw new StepFailure(
+        `the target's size changed since recording (recorded ${recorded.width}x${recorded.height}, now ${measured.width}x${measured.height}); re-record this step`,
+      )
+    }
+    if (recorded.x < 0 || recorded.y < 0 || recorded.x >= measured.width || recorded.y >= measured.height) {
+      throw new StepFailure(
+        `the recorded click position (${recorded.x}, ${recorded.y}) is outside the target's current size ${measured.width}x${measured.height}; re-record this step`,
+      )
+    }
+  }
+  const handle = await element.elementHandle({ timeout: remaining() })
+  try {
+    verify(await measureCanvas(handle, remaining()))
+    await handle.click({ position, trial: true, timeout: remaining() })
+    verify(await measureCanvas(handle, remaining()))
+    await handle.click({ ...options, position, timeout: remaining() })
+  } finally {
+    await handle.dispose().catch(() => undefined)
+  }
+}
+
 // fallow-ignore-next-line complexity -- one case per browser action: the switch is the action table
-async function perform(page: Page, config: BrowserNodeData, ctx: BrowserStepContext, timeout: number): Promise<Compared> {
+export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserStepContext, timeout: number): Promise<Compared> {
   const locate = (locator: BrowserLocator): Locator => buildLocator(page, locator, (text) => resolveValue(ctx, text, false))
   switch (config.action) {
     case "navigate": {
@@ -387,12 +439,13 @@ async function perform(page: Page, config: BrowserNodeData, ctx: BrowserStepCont
     case "click": {
       const element = locate(config.locator)
       armDialog(page, config.dialog)
-      await element.click({
-        timeout,
+      const options: ClickOptions = {
         ...(config.button !== undefined ? { button: config.button } : {}),
         ...(config.clickCount !== undefined ? { clickCount: config.clickCount } : {}),
         ...(config.modifiers !== undefined ? { modifiers: [...config.modifiers] } : {}),
-      })
+      }
+      if (config.position === undefined) await element.click({ ...options, timeout })
+      else await clickAtPosition(element, config.position, options, timeout)
       return {}
     }
     case "fill": {

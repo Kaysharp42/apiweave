@@ -14,6 +14,8 @@ const node = (id: string, type: string, config: Record<string, unknown> = {}, pa
 const open = (id: string, parentId?: string): CanvasNode => node(id, "browser", { action: "navigate", url: "https://dev.test/" }, parentId);
 const click = (id: string, parentId?: string): CanvasNode =>
   node(id, "browser", { action: "click", locator: { kind: "role", role: "button", name: id } }, parentId);
+const positionedClick = (id: string, position: Record<string, unknown>): CanvasNode =>
+  node(id, "browser", { action: "click", locator: { kind: "role", role: "button", name: id }, position });
 const edge = (source: string, target: string, sourceHandle?: string): CanvasEdge => ({
   id: `${source}-${target}`,
   source,
@@ -77,6 +79,19 @@ describe("canRepick", () => {
       ),
     };
     expect(canRepick(invalid, "a")).toBe(false);
+  });
+
+  it.each([
+    ["measured", { status: "measured", x: 20, y: 50, width: 200, height: 100 }],
+    ["unmeasured", { status: "unmeasured", x: 20, y: 50, reason: "size-unread" }],
+  ])("is not offered on a click with a %s position, since its target is read-only; re-record still is", (_status, position) => {
+    const graph = workflow();
+    const next: CanvasGraph = {
+      ...graph,
+      nodes: graph.nodes.map((candidate) => (candidate.id === "a" ? positionedClick("a", position) : candidate)),
+    };
+    expect(canRepick(next, "a")).toBe(false);
+    expect(canRerecordFrom(next, "a")).toBe(true);
   });
 });
 
