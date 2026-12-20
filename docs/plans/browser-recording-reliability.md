@@ -1,137 +1,192 @@
 # Browser recording reliability: legacy and modern sites
 
-**Status:** Proposed · 20 December 2026 · Baseline `c92fe537` · Follow-up to the [browser steps plan](browser-steps-plan.md)
+**Status:** Proposed · revised 20 December 2026 · Baseline `c92fe537` · Follow-up to the [browser steps plan](browser-steps-plan.md)
 
-**First delivery:** prevent password disclosure when a form reuses a field, and turn the reproduction into a regression test. Ship that fix independently of Firefox and the other improvements.
+**First delivery (M0):** stop the two leaks this research reproduced — a password typed into a reused field is stored as text, and a chosen upload's file name is stored in a broken step. Ship M0 on its own, before Firefox or any new capability.
 
-The goal is to record a real task once, replay it against a fresh browser, and verify the same result. A user who clicks **Edit** on order A02 should still edit A02 after a table sort. If the recorder cannot establish which order the user meant, replay must stop before clicking.
+The goal is to record a real task once, replay it in a fresh browser, and reach the same result. A user who clicks **Edit** on order A02 should still edit A02 after the table is sorted. If the recorder cannot establish which order the user meant, replay stops before clicking.
+
+## What "bulletproof" means here
+
+No recorder captures every site automatically, and this plan does not promise that. It promises four things, on every supported engine:
+
+1. **No leaks.** A secret, a typed password or a private file name never reaches a workflow, a result, a log, a report or an export.
+2. **No false passes.** A run never reports success when the page did not do what the recording did.
+3. **No guessed actions.** When the target, the page or the outcome is uncertain, replay stops before acting and says why.
+4. **No silent gaps.** Every user action becomes a step, an intentional merge, or a visible **Needs review** step that blocks the run until repaired.
+
+Each interaction is published as **automatic**, **guided** (the user confirms or picks), **manual checkpoint** (a human must act, e.g. CAPTCHA) or **unsupported**, per engine. Support is never claimed from a site's age or framework.
 
 ## Decisions
 
-- Target sites that work in current Chromium and **Playwright Firefox**, including HTML from the 2000s and 2010s. Keep installed Chrome and Edge. Exclude Internet Explorer, IE mode, obsolete plug-ins and stock Firefox. WebKit is outside this plan.
-- Keep recording automatic. When an action cannot be captured faithfully, mark the exact gap and offer guided repair. Never switch to a different target, force a click, or retry a possibly completed submission to make a run pass.
-- Preserve one editable node per action or check, one ordered browser chain, a fresh profile per run, and the same runner for desktop and CLI. Multiple pages share a context and execute in sequence.
-- Recording, file selection and repair remain privileged desktop actions. Keep the existing workflow save, undo and secret mechanisms. An agent, imported workflow or web page cannot grant itself access to local files, credentials or browser settings.
+- Target sites that work in current Chromium (installed Chrome, Edge, Playwright Chromium) and **Playwright Firefox**, including HTML from the 2000s and 2010s. Exclude Internet Explorer and IE mode, ActiveX, Flash, Java applets, stock Firefox and WebKit.
+- A site that depends on APIs modern browsers removed — `window.showModalDialog` (removed in Chrome 43 and Firefox 56), plug-ins, `document.all`-only scripts that never ran outside IE — fails for a person in the same browser, and is listed as unsupported rather than worked around.
+- Keep recording automatic. When an action cannot be captured faithfully, record a **Needs review** step at that position and offer guided repair. Never switch target, force a click or retry a possibly completed submission to make a run pass.
+- Keep one editable node per action or check, one ordered browser chain, a fresh profile per run, and one runner for desktop and CLI. Several pages share a context and run in sequence.
+- Recording, file selection, credentials and repair stay privileged desktop actions. An agent, an imported workflow or a web page cannot grant itself files, credentials or browser settings.
 
-## Evidence from this checkout
+## Evidence
 
-The [current feature guide](../features/browser-steps.md) and [limitations](../reference/known-limitations.md#browser-steps) describe a one-page recorder. The implementation uses `playwright-core` **1.64.1**, including private `_startRecording` and `_stopRecording` methods. The targeted baseline passed **363 tests in 25 files** with `APIWEAVE_TEST_BROWSER=chromium`.
+The recorder uses `playwright-core` **1.64.1** and its private `_startRecording`. The targeted baseline passed **363 tests in 25 files**; the full suite passed **7,361 tests** (3 skipped). Every probe below ran headless on Linux against synthetic loopback pages, with no real accounts. They are observations, not coverage claims.
 
-I also served ten synthetic HTML cases over loopback on Linux. A temporary harness drove `BrowserRecording.start`, collected the latest config for each step ID, and ran the steps in a fresh `BrowserSession` with `runBrowserStep`. The pages set their title to report what actually happened. The harness used a two-second replay timeout per step, no real accounts, and no workflow persistence. These are observations from small headless probes, not coverage claims for whole frameworks.
+### End-to-end probes (record with `BrowserRecording`, replay with `runBrowserStep`)
 
-| Case | Chromium 156.0.8078.4 result | Regression to keep |
-| --- | --- | --- |
-| Two-stage form replaces a text field with a password field under the same `data-testid` | The second fill reached the recording listener as a literal synthetic password. Capture only; no replay. | Inspect **every** emitted update, including partial typing. |
-| No-doctype table with three identical Edit buttons; reorder rows before replay | Correctly selected A02 using a row-scoped locator. | Also remove A02 and duplicate it. Neither case may activate another row. |
-| `<frameset>` with named `<frame>` panes and inline `onclick` | Submit in `main` replayed correctly. | Add nested, navigated and cross-origin panes; verify the changed pane. |
-| Input whose `onkeyup` copies text to the title | Replay passed but the title stayed empty. | Assert the handler's output alongside the field value. |
-| 300 × 100 canvas; left zone ends at x=80 | Click at (20, 50) replayed on the right and passed. | Assert the selected zone. Resize or move the control and test refusal where geometry is uncertain. |
-| Button inside an open shadow root | Replayed correctly. | Retain coverage across host replacement. |
-| CSS menu visible only on hover | Captured the child click alone; replay timed out. | Verify the menu opens first. |
-| Login popup that updates its opener | Recording warned and omitted the popup action; replay rejected the new window. | Check both the popup action and authenticated state on the original page. |
-| File input populated with Playwright `setInputFiles` | Recorded a `fill` with a fake path, then failed. | Exercise the native chooser separately. This observation concerns programmatic selection. |
-| Link with the `download` attribute | Recorded a click with no download assertion. | Make a canceled download fail the workflow. |
+| Case | Chromium 156 | Firefox 157 | Regression to keep |
+| --- | --- | --- | --- |
+| Text field replaced by a password field under the same `data-testid` | **Password emitted as literal text** | Same | No partial or whole marker reaches the listener. |
+| Native file chooser, then pick a file | **`fill` step holding `C:\fakepath\<file name>`**, no warning; replay fails | Same | No file name in any step; a blocking gap instead. |
+| No-doctype table, three identical **Edit** buttons, rows reordered | Correct row (row-scoped locator) | Correct | Remove and duplicate A02: no other row is touched. |
+| `<frameset>` with named panes and inline `onclick` | Correct | Correct | Nested, navigated and cross-origin panes. |
+| Open shadow root button | Correct | Correct | Host replaced between steps. |
+| `onkeyup` handler copies the text | Replay **passes**, handler never runs | Same | Assert the handler's output, not only the value. |
+| Canvas, click at (20, 50), left zone ends at x=80 | Replay clicks the centre and **passes** | Same | Assert the zone. |
+| `<input type="image">`, click at (20, 50) | Form sends `x=150` on replay | Same | Assert the submitted coordinates. |
+| Image map `<area>` | Recorded as an `alt` locator; replay **times out** | Same | Click the mapped region, or stop at record time. |
+| CSS hover menu | Child click only; replay times out | Same | Menu opens before the click. |
+| Popup login that updates its opener | Popup actions dropped with a warning; replay rejects the window | Same | Authenticated state back on the opener. |
+| `download` link | Click recorded, no download check | Same | A cancelled download fails. |
+| Escape pressed on the page | `press` step whose locator is **the whole body text** | Same | Page-level key press without a locator. |
+| Range slider, date input, right-click with the page's own menu | Correct | Correct | Keep. |
+| HTTP Basic intranet page | 401; APIWeave has no way to supply credentials | Same | Credentials per origin from a secret. |
 
-**Firefox feasibility.** In a temporary in-memory build I changed only the launch engine to Playwright Firefox 157.0 (revision 1555). The recorder produced actions for the same fixtures, including the password problem. All nine attempted replays failed on the initial navigation step. `step.ts` calls `newCDPSession` after an action to find extra tabs; Firefox explicitly rejects that call. This also means a failure can be reported **after** an action took effect.
+**Firefox replay.** With only the launch engine switched, every Firefox replay failed on its first step: `step.ts` asks Chromium's CDP for extra tabs after each action, and Firefox rejects `newCDPSession`. A failure is then reported *after* the action already ran. Replacing that check with an immediate `context.pages()` count made most cases pass but let the popup login **pass while signed out** — the popup had not appeared yet. Tab tracking must be event-based and armed before the action.
 
-In a second experiment I replaced the CDP check in memory with an immediate count of `context.pages()`. The table, frameset and shadow-root cases then replayed correctly, but the login click **passed with the user still signed out**. The count missed the popup. This rules out a simple page-count replacement. The keyboard and canvas errors also reproduced. Direct Playwright experiments on both engines confirmed that `pressSequentially` triggered the key handler, and that the recorder supplied `position: { x: 20, y: 50 }` for the canvas. Passing that position to `click` selected the correct zone.
+### Root causes, by layer
 
-**Legacy image buttons need their own test.** A separate Playwright probe in both engines used `<input type="image" name="region">` sized 300 × 100. Clicking at (20, 50) produced `region.x=20&region.y=50` in the form data. A center click produced `region.x=150&region.y=50`. Both recorder events for the original click omitted `position`. Preserving Playwright's canvas position alone cannot fix this case. Capture the offset at the image when possible, or mark the step for guided repair before replay.
+The pinned Playwright recorder is a black box APIWeave cannot change. Each gap is fixed in the layer APIWeave owns.
 
-### Where to change the product
+| Layer | Cause (verified) | Consequence | Fixed in |
+| --- | --- | --- | --- |
+| Playwright recorder | Computes a click `position` only when the target is a `<canvas>` | Image buttons, image maps, SVG and sliders replay at the centre | M1, M9 |
+| Playwright recorder | Emits no `press` for single characters, Backspace or Delete: typing becomes one `fill` | Key-driven fields (`onkeyup`, masks, live search) replay without their events | M7 |
+| Playwright recorder | Never emits `hover` in this recording mode | Hover menus lose their opening step; the feature guide claimed otherwise (fixed in this revision) | M9 |
+| Playwright recorder | A picked file arrives as `fill` with `C:\fakepath\<name>`, not `setInputFiles` | File name stored; the converter's upload warning never fires | M0 |
+| Converter (`recording.ts`, `recorded.ts`) | Password status cached per selector for the whole recording | A field replaced under the same selector keeps the first answer | M0 |
+| Converter | `readRecorderAction` drops `position`; a page-level key press keeps a body-text locator; several cases skip with no warning; queue errors are swallowed | Wrong replays and invisible gaps | M1, M2 |
+| Runner (`step.ts`, `session.ts`) | CDP-only tab check; `fill` only; centre clicks; no `httpCredentials`, `locale` or `timezoneId` | Firefox cannot run; legacy auth and locale-dependent text fail | M1, M3–M5 |
+| Tests | `recorded.test.ts` feeds a hand-written `setInputFiles` payload that the real recorder never sends | A passing test hid the upload leak | M2 |
 
-| Area | Starting points under `app/` | Finding |
-| --- | --- | --- |
-| Capture | [recording.ts](../../app/core/runner/browser/recording.ts), [recorded.ts](../../app/core/runner/browser/recorded.ts), [recording_values.ts](../../app/core/runner/browser/recording_values.ts) | Password status is cached by selector for the session. The event reader drops position. Some conversion cases silently skip, and queue errors can disappear. Dialogs are accepted automatically. |
-| Target and outcome | [selector_parse.ts](../../app/core/runner/browser/selector_parse.ts), [better_selector.ts](../../app/core/runner/browser/better_selector.ts), [locator.ts](../../app/core/runner/browser/locator.ts), [outcome_check.ts](../../app/core/runner/browser/outcome_check.ts) | One CSS frame is structured; more complex paths can survive as raw selectors. Frame actions miss automatic checks. A changed path or a small set of landmarks drives most automatic checks. |
-| Replay | [session.ts](../../app/core/runner/browser/session.ts), [step.ts](../../app/core/runner/browser/step.ts), [capture.ts](../../app/core/runner/browser/capture.ts) | One page, Chromium launch, CDP tab cleanup, ordinary `fill`, center clicks. Secret fills already check page and owning frame hosts. Preserve those checks. |
-| Repair and delivery | [browser_recording_service.ts](../../app/core/services/browser_recording_service.ts), [browser_replay.ts](../../app/core/services/browser_replay.ts), [useBrowserRecording.ts](../../app/src/hooks/useBrowserRecording.ts) | Re-pick, re-record and insert already exist. Extend these, including recovery after reload. A temporary toast cannot identify a missing step later. |
+### Where the code lives
 
-## Delivery sequence
+| Area | Starting points under `app/` |
+| --- | --- |
+| Capture | [recording.ts](../../app/core/runner/browser/recording.ts), [recorded.ts](../../app/core/runner/browser/recorded.ts), [recording_values.ts](../../app/core/runner/browser/recording_values.ts) |
+| Targets and outcomes | [selector_parse.ts](../../app/core/runner/browser/selector_parse.ts), [better_selector.ts](../../app/core/runner/browser/better_selector.ts), [locator.ts](../../app/core/runner/browser/locator.ts), [outcome_check.ts](../../app/core/runner/browser/outcome_check.ts) |
+| Replay | [session.ts](../../app/core/runner/browser/session.ts), [step.ts](../../app/core/runner/browser/step.ts), [capture.ts](../../app/core/runner/browser/capture.ts) |
+| Schema | [BrowserNodeDataSchema.ts](../../app/shared/zod-schemas/BrowserNodeDataSchema.ts), [BrowserChannelSchema.ts](../../app/shared/zod-schemas/BrowserChannelSchema.ts) |
+| Repair and canvas | [browser_recording_service.ts](../../app/core/services/browser_recording_service.ts), [browser_replay.ts](../../app/core/services/browser_replay.ts), [useBrowserRecording.ts](../../app/src/hooks/useBrowserRecording.ts) |
 
-Each phase ends in a usable change with its own tests. Add new actions only when recording, editing, validation, execution, diagnostics, export and CLI replay work together.
+## Milestones
 
-### 1. Protect sensitive input and remove unsafe defaults
+Each milestone ships on its own, leaves the product working, and adds a capability only when recording, editing, validation, replay, diagnostics, export and the CLI all handle it. Sizes are rough: **S** a few days, **M** about a week, **L** several weeks.
 
-1. Reproduce the two-stage form in `core/runner/browser/__tests__/recording.test.ts`: type ordinary text, replace the element with a password input with the same test ID, then type a unique synthetic marker. Repeat on navigation, same-node type changes, frame replacement and fast submit. Assert that no partial or whole marker reaches the listener, even before Stop.
-2. Remove session-wide reuse of a negative password classification. Classify each edit at the point of input, scoped to the actual document, frame and field. A selector lookup after a re-render alone cannot prove what the user typed into. If identity or sensitivity is uncertain, withhold the value and require a secret. Keep an edit sensitive through a show-password toggle. Handle password autocomplete, OTP and user-designated private fields. Keep secret resolution in main.
-3. Identify file inputs before text conversion even if the event says `fill`. Until upload support ships, show a blocking gap. Discard paths, filenames and payloads. Apply the same caution to prompt values, login callback parameters, checks and generated locator text.
-4. Replace unconditional OK for `confirm`, `prompt` and `beforeunload` with a bounded desktop decision. Capture the actual choice, scope it to its page and trigger, and cancel safely on timeout or Stop. Unexpected replay dialogs must be resolved safely and reported. Cover page-load and delayed dialogs, consecutive dialogs, Cancel and prompt defaults. Keep sensitive prompt answers out of configs.
+### M0 — Stop the leaks (S)
 
-**Exit:** the original reproduction fails before the fix and passes afterward. Test synthetic markers across UI events, auto-save, logs, run results, screenshots, ARIA, CLI reports, agent reads, Git and exports. Inspect pixels with controlled test patterns or omit the screenshot if safe masking cannot be established. A canceled confirmation produces zero writes on the fixture server.
+1. **Password per event.** Remove the per-selector cache in `isPasswordField`. Classify each `fill` event against the element it actually targets, at receipt, and treat a field as sensitive if it *ever* was `type="password"` during the edit (a show-password toggle keeps it sensitive). When the page cannot answer, keep today's rule: count it as a password.
+2. **File inputs.** Before converting a `fill`, ask the page whether its target is `<input type="file">` (the same at-receipt question as the password check). If so — or if the text starts with `C:\fakepath\` — drop the value and emit the upload warning. Until M9, an upload becomes a **Needs review** step once M2 lands.
+3. **Tests from real payloads.** Reproduce both cases with the real recorder in `recording.test.ts`: the two-stage form (replacement under the same test ID, same-node type change, navigation, fast submit) and a file chosen through Playwright's `filechooser`. Assert that no synthetic marker or file name reaches the listener, even before Stop. Replace the hand-written `setInputFiles` unit case with the payload the recorder really sends.
+4. **Existing workflows.** Literal passwords already recorded cannot be found after the fact; say so in the release notes, naming the two-stage-form pattern. A `fill` value starting with `C:\fakepath\` is flagged by the workflow analyzer so users can find and delete it.
 
-### 2. Make gaps visible and prove replay outcomes
+**Exit:** both reproductions fail before the fix and pass after it, in Chromium and Firefox. A grep for the markers across auto-save, run results, logs, CLI reports and exports finds nothing.
 
-- Turn the probes into permanent local fixtures. Record realistic input, stop, serialize through the actual schema, reopen, replay in a clean browser and compare independent page or server state. Count writes and record the affected row ID. Include negative controls where the same click succeeds but the app does nothing.
-- Keep one adapter around the pinned recorder. Validate incoming action and signal shapes. Distinguish known noise, merged input, accepted steps, unsupported actions and processing failures. Add safe reason codes and sequence numbers. A malformed event, dropped update or failed handler must never leave an earlier partial value looking complete.
-- Keep a blocking, editable **Needs review** entry at the missing action's position through auto-save, reload, export and import. Offer **Re-pick element**, **Re-record from here**, **Insert step** or explicit removal. Refuse unresolved recordings before execution in desktop and CI. Report skipped observations separately from missing user actions.
-- Test rapid typing, consecutive clicks, keyboard-triggered clicks, Stop immediately after input, page close, crash, slow observers, renderer reload and cancellation during re-record. Drain pending updates in order with a deadline. If final delivery cannot be proved, mark the recording incomplete. Preserve undo and avoid reviving deleted steps.
+### M1 — Replay fidelity quick wins (S)
 
-**Exit:** every expected fixture interaction has a step, an intentional merge or a visible explanation. Intentional gaps survive reopening; interrupted flows cannot report success. Changing the fixture to ignore a submission causes the test to fail.
+- **Canvas position.** Read `position` in `readRecorderAction` for `click`; add an optional element-relative `position` to the `click` schema; pass it to `locator.click`. Refuse at run time when the element's size differs from the recorded size by more than a small tolerance, rather than scaling silently (recorded size goes in the step).
+- **Page-level key presses.** A `press` whose selector targets `body`/`html`, or whose text locator is the page's entire text, becomes a locator-less `press` (`page.keyboard`).
+- **Docs.** The feature guide no longer claims hover is recorded (done in this revision).
 
-**Example repair:** after Stop the user sees “12 steps recorded · 1 needs review”. Selecting the issue focuses the gap between **Open menu** and **Choose report**. If two menu items match, show “Two reports match in the main frame. Choose the one you used.” Re-pick highlights the target without clicking it. Show the proposed scope, require confirmation and apply one undoable edit through `WorkflowContext`. If repair requires a replay, preview which earlier steps will run before asking for approval.
+**Exit:** the canvas and Escape probes replay correctly in both engines.
 
-### 3. Run the same flows in Chromium and Firefox
+### M2 — Visible gaps and a proving harness (M)
 
-- Add `firefox` to [BrowserChannelSchema](../../app/shared/zod-schemas/BrowserChannelSchema.ts), detection, launch, settings, CLI `--browser`, test selection and packaging smoke tests. Use `firefox.launch()` with the matching Playwright browser. Show explicit setup instructions and a recheck if missing; keep downloads opt-in. Never silently change an explicitly selected engine.
-- Move tab tracking to the session. Subscribe to context `page`, opener `popup`, navigation and close events **before** actions. Deduplicate by page identity. Until multi-page steps ship, fail clearly on unexpected pages. Preserve the slow-window case in [executor_browser.test.ts](../../app/core/runner/__tests__/executor_browser.test.ts#L562). Checking `context.pages()` only when a click returns can miss a slow popup.
-- Treat late, closed and unowned pages as explicit test cases. Test an initial response delayed past the action, `about:blank` followed by a redirect, a popup that closes immediately and two simultaneous windows. Evaluate context navigation requests as an early signal only: some arrive before a frame exists. Retain the Chromium guard until the replacement passes its timing tests. Do not advertise Firefox parity where observation is incomplete.
-- Verify headed recording and toolbar assertions, attach, re-pick, headless replay, screenshot masking, proxy settings, exact-origin client certificates and cancellation on both engines. Report unsupported capabilities before a run. Include Chromium → Firefox and Firefox → Chromium replay for shared controls.
+- **Fixture harness.** Turn the probes into permanent fixtures: a loopback server that counts writes and records which row changed, a recorder driven through realistic input, the steps serialized through the real schema, reopened, replayed in a clean browser, and judged by server state, not by "no error". Each fixture has a negative control in which the app ignores the action and the test must fail. Every later milestone adds its cases here.
+- **Needs review step.** Add `action: "needs-review"` to `BrowserNodeDataSchema`, with a reason code (`upload`, `image-map`, `popup`, `hover-menu`, `unsupported-check`, `processing-error`, …) and the locator when known. It is an ordinary node, so auto-save, undo, export, Git and MCP reads carry it with no extra plumbing. The first users are the M0 upload gap, a click on an image map `<area>` (which otherwise times out on replay), popup actions and the toolbar checks with no step. The analyzer refuses to run a workflow that contains one, in desktop and CLI. Its menu offers **Re-pick element**, **Re-record from here**, **Replace with step** and **Delete**. Toasts stay, but they are no longer the only record of a gap.
+- **Recorder adapter.** One module validates every raw action and signal. It distinguishes known noise, merged input, accepted steps, unsupported actions and handler failures. A failure inside the queue becomes a **Needs review** step instead of disappearing.
+- **Stop and crash.** Test Stop right after typing, page close, browser crash and renderer reload mid-recording. Pending updates drain in order within a deadline; if delivery cannot be proved, the recording ends with a **Needs review** step saying so.
 
-**Exit:** both required browser jobs launch real binaries and fail if unavailable. A normal navigation, login, repair and CLI replay succeed on each. A delayed unexpected window cannot redirect actions to the wrong page.
+**Example repair:** after Stop the toolbar reads "12 steps recorded · 1 needs review". Selecting it frames the step between **Open menu** and **Choose report**. Re-pick highlights the target without clicking it and applies one undoable edit through `WorkflowContext`. If repair replays earlier steps, the dialog lists them first, because they run for real.
 
-### 4. Identify controls reliably on old and changing pages
+**Exit:** every expected fixture interaction has a step, a merge or a **Needs review** step; gaps survive reopen and export; a fixture that ignores its submission fails.
 
-- Prefer unique role/name, labels and stable test IDs. For sparse HTML evaluate stable `id`, form and field `name`, control type, image `alt`, `title`, fieldset legend and row/header context. Include clickable table cells, image buttons, image maps, links with inline JavaScript, repeated forms and duplicate IDs. Avoid storing inline scripts, hidden form state or volatile session IDs.
-- Confirm the candidate resolves to the original element or its intended interactive ancestor at capture. For repeated controls, require the right container as well as the button. Test generated ASP.NET/JSF IDs, reordered grids, translated labels, non-ASCII values and Windows-1252 pages. Treat unstable indices, CSS paths and truncated text as repair hints where identity is weak.
-- Resolve each frame in order, including named `frame`, nested `iframe`, cross-origin frames and frames replaced after a postback. Scope checks, pickers, secret classification and diagnostics to the same frame. Use open shadow roots where supported. If a closed root exposes no stable external control, flag it.
-- Before dispatch require one valid target in the expected context. Stop for conflicting identity, multiple candidates, an unexpected origin or a missing frame. Use Playwright's strict actions and bounded waits; avoid `.first()`, `force`, fuzzy substitutions and screen-coordinate fallbacks. Revalidate after detachment. For unsafe ambiguity, stop the dependent chain even when ordinary assertion failures can continue.
+### M3 — Engine-neutral page tracking (M)
 
-**Exit:** moving A02 still edits A02 exactly once. Removing or duplicating A02, swapping frame origins or replacing a target with a different action causes zero unintended writes. Desktop names the failing scope and offers repair; CI identifies the same step without confidential text.
+- Move tab tracking from `step.ts` into `BrowserSession`. Subscribe to the context's `page` event and each page's `popup` and `close` events at launch, so a window opened during a step is known even if its first response is slow. Deduplicate by page identity.
+- Until M8, a step that opens a page still fails clearly, closes it and keeps the original page — now on both engines.
+- Cases: response delayed past the action, `about:blank` then redirect, a popup that closes itself, two windows at once, the existing slow-window test in [executor_browser.test.ts](../../app/core/runner/__tests__/executor_browser.test.ts#L562). Keep the CDP check on Chromium until the event-based version passes all of them, then delete it.
 
-### 5. Preserve input behavior and wait for meaningful changes
+**Exit:** a delayed unexpected window cannot let a step pass or redirect the next step, in either engine.
 
-- Keep ordinary `fill` for normal fields. Add an editable sequential typing option for key-driven widgets, with defined clearing, focus and blur behavior. Detect strong evidence such as an inline key handler; offer guided selection when listeners are opaque. Test masked dates, autocomplete, delegated handlers, Enter/Tab/Shift+Tab, shortcuts, IME composition, paste, autofill, Unicode, rich text, selection and edit-in-place. Never persist a character-by-character key log.
-- Preserve focus clicks that open a picker or change state. Merge plain focus and typing only when safe. Cover radio buttons, checkbox-state checks, native multi-select, custom listboxes, date pickers, range controls and `onchange` auto-submit. Validate committed values or observable effects after re-render.
-- Exercise normal form submits, `form.submit()`, `__doPostBack`, partial panel updates, redirects, history back/forward, reload, hash routing, hydration, overlays and virtualized lists. Replay the initiating gesture once. Do not synthesize a second submit or store hidden state as a step.
-- Capture an outcome in the affected document: route, heading, dialog, changed field, selected row, new page, completed download or explicit user check. Separate readiness from success. Prefer bounded conditions over fixed sleeps and network silence. Exclude user data, ephemeral markup and sensitive URL parts. Distinguish `/paid` from `/paid-later` and `?next=/paid`.
-- When attribution is unclear, offer **Add check** at that point. A recorded action with no verified effect should say so. A timeout after a possible write must say **Outcome unknown** and require review before any repeat.
+### M4 — Playwright Firefox (M)
 
-**Exit:** the key-handler fixture, a same-URL form postback and a delayed SPA wizard achieve the same final state across varying delays. Suppressing the expected response fails the check. No duplicate submissions.
+- Add `firefox` to `BrowserChannelSchema`, detection, launch (`firefox.launch()`), Settings › Browser, the CLI's `--browser`, `findTestBrowser` and the packaged smoke test. An explicitly chosen engine is never silently swapped.
+- **Installation.** Playwright drives only its own patched Firefox, about 110 MB, tied to the pinned `playwright-core` revision: every Playwright bump means a new download. Settings shows the exact command and a **Check again** button, and may offer an explicit **Install** that runs `playwright-core`'s own `install firefox` with Electron in Node mode. Nothing downloads without a click.
+- Verify on both engines: headed recording and the toolbar's checks, attach for re-record, re-pick, screenshot masking, the proxy, exact-origin client certificates and cancellation. Record in one engine and replay in the other for the shared fixtures.
+- CI installs Firefox next to Chromium and runs the browser fixtures with each engine required (`APIWEAVE_TEST_BROWSER`), so a missing binary fails instead of skipping.
 
-**Combined legacy acceptance test:** open a no-doctype order system with named navigation and content frames. Select a customer using a keyboard-driven search. Choose a country that posts the form and replaces the city list. Select a city, edit order A02 after a sort, and submit via an image button. Verify the exact customer, city, order and image coordinates on the test server, one committed change, and a confirmation in the content frame. Repeat with a delayed partial update, then with A02 removed. The last case must stop without writing.
+**Exit:** login, repair and CLI replay pass on both engines in CI.
 
-### 6. Follow login, tabs and popups
+### M5 — Legacy environments (M)
 
-Use the session's page tracking to assign logical page IDs. Tie a new page to the action that opened it and arm the wait before dispatch. Track switches, named-window reuse, closures and returns to the opener. Never pick the most recent tab by index. Keep the workflow sequential and make page scope visible on relevant steps. Preserve page identity through nested workflows, inspection, re-pick and re-record.
+Old intranets fail before the first click for reasons a recorder cannot see.
 
-Test redirect and popup SSO with two local origins, `target="_blank"`, `noopener`, child-to-parent messages, popup self-close, session expiry, denied login and a blocked popup. Check the authenticated state back on the application. Apply host approvals to the actual page and owning frame before any sensitive transfer. Avoid persisted login state, tokens or callback codes. MFA, CAPTCHA, hardware keys and operating-system prompts may require a human checkpoint; identify that requirement before unattended CI executes the flow.
+- **HTTP authentication.** Basic and Digest prompts are not page content: nothing typed into them is recorded, and a headless run gets a 401. Add browser sign-in credentials per **origin** — username from the environment, password from a secret — passed as Playwright's `httpCredentials` array with `origin` always set, so credentials never go to another host that answers 401. A recording that meets a 401 with `WWW-Authenticate` on the main page says which origin needs credentials. NTLM and Negotiate (Windows integrated sign-in) need Chromium's `--auth-server-allowlist` and Firefox's `network.negotiate-auth.trusted-uris`; prove them on a Windows domain test machine before claiming them.
+- **Locale and time zone.** A run uses the machine's locale, so a check recorded on a French desktop (`20/12/2026`, `1 234,50 €`) fails on an English CI runner. Store the recording's `locale` and `timezoneId` with the workflow's browser settings and apply them to every run and replay. Fixture: the same date and amount check in two locales.
+- **Certificates and encodings.** Keep the documented trust limits; add fixtures for a self-signed intranet with `--insecure`, and for Windows-1252 and Shift_JIS pages whose names reach locators.
+- **Permissions.** Geolocation, notification and clipboard prompts are denied by default in a Playwright context. A page that needs one is listed in the run result; granting is an explicit per-workflow setting.
 
-**Exit:** login returns to the correct window and the next action reaches the correct account. An extra window, missing callback or wrong destination stops safely. The repair preview warns that replaying prior steps can repeat real side effects.
+**Exit:** a Basic-auth intranet records and replays with a secret, and the two-locale fixture passes on a runner set to the other locale.
 
-### 7. Support files, hover and complex gestures
+### M6 — Controls on old and changing pages (L)
+
+- Prefer unique role and name, labels and stable test IDs. For sparse HTML, evaluate stable `id`, form and field `name`, control type, image `alt`, `title`, fieldset legend and row or header context. Cover clickable cells, image buttons, links with `javascript:` URLs, repeated forms, duplicate IDs, and generated ASP.NET or JSF IDs. Never store inline scripts, hidden form state or session IDs.
+- At capture, confirm that the chosen locator resolves to the element the user touched or its intended control. For repeated controls, require the right container too. Indices, CSS paths and truncated text are repair hints, not identities.
+- Resolve frames one level at a time — named `frame`, nested and cross-origin `iframe`, frames replaced after a postback — and scope checks, pickers and secret classification to the same frame. Today one CSS frame is structured and deeper paths survive as raw selectors.
+- Before acting, require exactly one target in the expected frame and origin. Stop on several candidates, a missing frame or an unexpected origin. No `.first()`, `force` or coordinate fallback. Evaluate Playwright's `locateOnlyVisible` context option for pages with hidden template rows, applied identically to recording and replay.
+
+**Exit:** A02 moved is edited once; A02 removed, duplicated, or behind a swapped frame origin causes zero writes and names the failing scope.
+
+### M7 — Typing and outcomes (L)
+
+- **Key-driven fields.** Add a per-step "type key by key" option that replays with `pressSequentially`. Turn it on at record time when the field has key listeners: an `addInitScript` observer, present in every frame on both engines, notes `keydown`/`keypress`/`keyup` listeners and inline `on*` attributes per element and answers the same at-receipt question as the password check. The observer reports booleans only — never keys, values or clipboard contents. CDP's listener inspection is rejected because Firefox lacks it. Cover masks, live search, autocomplete, IME composition, paste and rich text.
+- **Postbacks and partial updates.** Cover `form.submit()`, `__doPostBack`, `onchange` auto-submit, UpdatePanel-style partial updates, redirects, back and forward, hash routing and hydration. The initiating gesture is replayed once; no second submit is synthesized.
+- **Outcome checks.** Extend automatic checks to the document the action changed (today an action inside a frame gets none), and to changed fields and selected rows, not only paths and landmarks. Match paths on segments (`/paid` is not `/paid-later`), exclude test data and sensitive URL parts, and prefer bounded conditions to sleeps or network idle. A timeout after a possible write reads **Outcome unknown** and requires review before a rerun.
+
+**Combined legacy acceptance test:** a no-doctype order system with named navigation and content frames, behind Basic auth. Pick a customer with a key-driven search, choose a country that posts back and replaces the city list, choose a city, edit order A02 after a sort, and submit with an image button. The server confirms the customer, city, order and coordinates, exactly one write, and a confirmation in the content frame. Repeat with a delayed partial update, then with A02 removed: the last run stops without writing.
+
+### M8 — Windows, dialogs and login (L)
+
+- **Pages.** Using M3's tracking, give each page a logical ID, tie a new page to the step that opened it, arm the wait before acting, and record switches, closes and returns to the opener. Never pick "the newest tab". Page scope shows on each step and survives Call workflow, inspection, re-pick and re-record.
+- **Login.** Fixtures with two local origins: redirect and popup SSO, `target="_blank"`, `noopener`, child-to-parent messages, popup self-close, session expiry, denied login and a blocked popup. Success is the authenticated state back on the application. Host approvals apply to the page and frame that receive a secret. MFA, CAPTCHA, hardware keys and OS prompts are **manual checkpoints**, flagged before an unattended CI run starts.
+- **Dialogs.** Today every `confirm` and `prompt` is answered OK while recording, so a user cannot record the Cancel path and a confirmation they did not mean still runs. Show the dialog's message and **OK / Cancel** in APIWeave's recording bar (the page is blocked meanwhile), answer with the user's choice, and cancel on timeout or Stop. A `prompt` answer goes through the same templating as a fill. Replay answers as recorded and reports an unexpected dialog.
+
+**Exit:** login returns to the right window and the next step acts as the right account; an extra window, missing callback or wrong destination stops safely; a cancelled confirmation causes zero writes.
+
+### M9 — Files, hover and gestures (L)
 
 | Interaction | Capture and replay | Proof required |
 | --- | --- | --- |
-| Upload | Map file chooser or file-input activity to a named fixture binding. Resolve via explicit desktop selection or CI configuration. Restrict file access to approved bindings and destinations. | Single, multiple, replacement, cancel, missing binding and unauthorized destination. No local path, filename from a private file or bytes in the workflow. |
-| Download | Arm the event before the trigger, wait for completion, optionally verify size or expected content in a controlled temporary location, then clean up. | Missing, canceled, zero-byte when unexpected, delayed and multiple downloads. No silent success from the click alone. |
-| Hover, scroll, drag | Retain hover that reveals a used control and scroll that loads needed content. Offer explicit capture when ambiguous. Prefer source and destination locators for drag. | CSS flyout, nested scroller, virtualized row, sortable list and canceled drag. Verify resulting selection or order. |
-| Canvas, image map, SVG, slider | Prefer addressable elements. Preserve element-relative position when meaningful; check dimensions, scale, clipping and target identity. Require review when the same pixels could mean something else. | Left/right fixture, zoom, resize, CSS transforms and nested frame. A changed coordinate system must never cause a guessed click. |
+| Upload | The M0 gap becomes an `upload` step bound to a named fixture: a file chosen explicitly in the desktop app, or a path given to the CLI. File access is limited to those bindings. | Single, multiple, replace, cancel, missing binding. No path, private file name or bytes in the workflow. |
+| Download | Arm the event before the trigger, wait for completion, optionally check size or content in a temporary folder, then delete it. | Missing, cancelled, empty and delayed downloads fail. |
+| Hover | Playwright emits no hover in this mode, so APIWeave offers it: the M7 observer notes that a clicked element became visible only under a hovered ancestor, and the recording inserts that hover — or marks **Needs review** when it cannot tell which ancestor. | CSS flyout, nested menu, menu that closes on a timer. |
+| Image buttons, image maps, SVG, sliders | Capture the element-relative offset through the observer (the recorder only gives one for canvas). An `<area>` replays as a click on its `<img>` at the centre of its shape. Refuse when the element's size changed. | Coordinates submitted, map region reached, zoom and resize refused. |
+| Drag, scroll | Source and destination locators for drag; scroll only when it loads content a later step needs. | Sortable list order, virtualized row, cancelled drag. |
 
-Use public Playwright events first. Where the recorder omits evidence, test a narrowly scoped `addInitScript` observer for field type, focus, composition, hover and pointer boundaries. Treat page messages as untrusted, bound their size and rate, and reconcile them with recorder actions. No general DOM dumps, clipboard collection or raw pointer stream. If events cannot be correlated reliably, use guided capture. Freehand drawing and opaque remote desktops need separate proof before claiming support.
+Page messages from the observer are untrusted: bounded in size and rate, reconciled with recorder actions, and never a DOM dump or raw pointer stream. Freehand drawing and remote-desktop canvases need their own proof before any claim.
 
 ## Release gates
 
-1. **Per change:** run the relevant fixtures on Chromium and Playwright Firefox with an explicitly required engine. Extend [quality.yml](../../.github/workflows/quality.yml) so the binaries are installed before those tests. Retain Chrome CLI smoke coverage. Run `npm test`, `npm run typecheck`, `npm run lint`, `npm run build:app` and installer verification from `app/`.
-2. **Per release:** test headed recording and headless replay on Windows, macOS and Linux; smoke-test installed Chrome and Edge where available. Include fresh installs, missing binaries, managed proxies and a packaged desktop-to-CLI export. Re-capture sanitized recorder payloads on every Playwright upgrade.
-3. **Proposed reliability bar:** 30 consecutive fresh runs per engine for the critical login, reordered table, postback, keyboard, popup and file journeys with seeded timing variation. No retries to hide failures. Report passes, failures, skipped cases, unsupported actions, unexpected gaps and wrong outcomes separately. Require zero unintended writes, exposed test secrets, duplicate actions or false passes in the suite. This threshold is a regression gate, not a universal guarantee.
-4. **Real-site validation:** with permission, repeat representative tasks on a legacy intranet, a server-rendered business app and a dynamic SPA in disposable test environments. Use dedicated accounts and reversible test data. Record the browser, OS, outcome, repairs needed and sanitized failure reason. Turn each reproducible failure into a local fixture.
-5. **User-facing contract:** update the feature guide, known limitations, browser settings, CLI help, tutorials and MCP authoring guidance with each capability. Publish coverage as **automatic**, **guided**, **manual checkpoint** or **unsupported** per engine. Never claim support for a site based on its publication year.
+1. **Every change:** the fixtures run on Chromium and Playwright Firefox with the engine required; `npm test`, `npm run typecheck`, `npm run lint` and `npm run build:app` pass from `app/`; installer verification when packaging changes. The Chrome CLI smoke job stays.
+2. **Every release:** headed recording and headless replay on Windows, macOS and Linux; installed Chrome and Edge smoke tests; a packaged desktop-to-CLI export; fresh install with the browser missing. Every Playwright upgrade re-captures sanitized recorder payloads and re-runs the M0 leak tests before anything else.
+3. **Reliability bar:** 30 consecutive fresh runs per engine of the login, reordered table, postback, key-driven search, popup and upload journeys, with seeded timing variation and no retries. Zero unintended writes, leaked markers, duplicate actions or false passes. Passes, failures, unsupported actions and unexpected gaps are reported separately. This is a regression gate, not a universal guarantee.
+4. **Real sites:** with permission, a legacy intranet, a server-rendered business app and an SPA, in disposable environments with test accounts. Each reproducible failure becomes a fixture.
+5. **Contract:** the feature guide, known limitations, Settings, CLI help, tutorials and the MCP guide are updated with each capability, using the four support levels above.
 
 ## Research behind the decisions
 
-- [MDN: quirks and standards modes](https://developer.mozilla.org/en-US/docs/Web/HTML/Guides/Quirks_mode_and_standards_mode), [form submission](https://developer.mozilla.org/en-US/docs/Web/API/HTMLFormElement/submit_event), [image submit coordinates](https://developer.mozilla.org/en-US/docs/Glossary/Submit_button) and [Microsoft: ASP.NET partial updates](https://learn.microsoft.com/en-us/aspnet/web-forms/overview/older-versions-getting-started/aspnet-ajax/understanding-partial-page-updates-with-asp-net-ajax) inform the legacy fixtures.
-- [Playwright: browsers](https://playwright.dev/docs/browsers), [BrowserContext](https://playwright.dev/docs/api/class-browsercontext), [request timing](https://playwright.dev/docs/api/class-request#request-frame) and [pages](https://playwright.dev/docs/pages) document the patched Firefox build, Chromium-only CDP, frame initialization and popup timing.
-- [Code generation](https://playwright.dev/docs/codegen-intro), [locators](https://playwright.dev/docs/locators), [FrameLocator](https://playwright.dev/docs/api/class-framelocator) and [actionability](https://playwright.dev/docs/actionability) inform target selection, strictness and the limits of shadow DOM support.
-- [Input actions](https://playwright.dev/docs/input), [navigation and hydration](https://playwright.dev/docs/navigations), [MDN input events](https://developer.mozilla.org/en-US/docs/Web/API/Element/input_event) and [Chrome Recorder's reference](https://developer.chrome.com/docs/devtools/recorder/reference) inform keyboard, hover and guided capture decisions.
-- [Dialogs](https://playwright.dev/docs/dialogs), [authentication](https://playwright.dev/docs/auth), [downloads](https://playwright.dev/docs/downloads) and the [HTML file-input specification](https://html.spec.whatwg.org/multipage/input.html#fakepath-srsly) cover blocking prompts, sensitive session state, download lifetime and fake paths.
+- Playwright 1.64.1's bundled recorder (`playwright-core/lib/coreBundle.js`: `positionForEvent`, `_shouldGenerateKeyPressFor`, `onInput`) and the probes above establish what the recorder emits.
+- [MDN: quirks and standards modes](https://developer.mozilla.org/en-US/docs/Web/HTML/Guides/Quirks_mode_and_standards_mode), [form submission](https://developer.mozilla.org/en-US/docs/Web/API/HTMLFormElement/submit_event), [image submit coordinates](https://developer.mozilla.org/en-US/docs/Glossary/Submit_button), [Firefox 56 removing `showModalDialog`](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/56) and [ASP.NET partial updates](https://learn.microsoft.com/en-us/aspnet/web-forms/overview/older-versions-getting-started/aspnet-ajax/understanding-partial-page-updates-with-asp-net-ajax) inform the legacy fixtures and exclusions.
+- [Playwright: browsers](https://playwright.dev/docs/browsers), [BrowserContext](https://playwright.dev/docs/api/class-browsercontext), [request timing](https://playwright.dev/docs/api/class-request#request-frame) and [pages](https://playwright.dev/docs/pages) cover the patched Firefox, Chromium-only CDP and popup timing.
+- [Browser context options](https://playwright.dev/docs/api/class-browser#browser-new-context) document `httpCredentials` with per-origin entries, `locale`, `timezoneId`, `permissions` and `locateOnlyVisible`.
+- [Code generation](https://playwright.dev/docs/codegen-intro), [locators](https://playwright.dev/docs/locators), [FrameLocator](https://playwright.dev/docs/api/class-framelocator) and [actionability](https://playwright.dev/docs/actionability) inform target selection and strictness.
+- [Input actions](https://playwright.dev/docs/input), [navigation and hydration](https://playwright.dev/docs/navigations), [MDN input events](https://developer.mozilla.org/en-US/docs/Web/API/Element/input_event) and [Chrome Recorder's reference](https://developer.chrome.com/docs/devtools/recorder/reference) inform typing, hover and guided capture.
+- [Dialogs](https://playwright.dev/docs/dialogs), [authentication](https://playwright.dev/docs/auth), [downloads](https://playwright.dev/docs/downloads) and the [HTML file-input specification](https://html.spec.whatwg.org/multipage/input.html#fakepath-srsly) cover blocking prompts, session state, downloads and fake paths.
