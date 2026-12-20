@@ -201,16 +201,22 @@ async function captureRecordedClicks(engine: Engine): Promise<RecordedClicks> {
     if (box === null) throw new Error("canvas has no bounding box")
     await page.mouse.click(box.x + CLICK.x, box.y + CLICK.y)
   }
+  // The recorder's overlay marks its script as installed in this document; input sent earlier is never seen.
+  const recorderReady = (): Promise<unknown> => page.waitForSelector("x-pw-glass", { state: "attached", timeout: WAIT_MS })
   try {
+    await recorderReady()
     await clickCanvas()
     await waitForClick(1)
     await page.goto(`${base}/canvas-grow?run=record-grow-${engine}`, { waitUntil: "load" })
+    await recorderReady()
     await clickCanvas()
     await waitForClick(2)
     await page.goto(`${base}/canvas-rotated?run=record-rotated-${engine}`, { waitUntil: "load" })
+    await recorderReady()
     await clickCanvas()
     await waitForClick(3)
     await page.goto(`${base}/button?run=record-button-${engine}`, { waitUntil: "load" })
+    await recorderReady()
     await page.getByTestId(BUTTON_ID).click()
     await waitForClick(4)
   } finally {

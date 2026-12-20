@@ -174,6 +174,8 @@ async function capture(
     }
   }
   try {
+    // The recorder's overlay marks its script as installed; a key pressed earlier is never seen.
+    await page.waitForSelector("x-pw-glass", { state: "attached", timeout: WAIT_MS })
     await drive(page, steps, warnings)
   } finally {
     await recording.stop()
