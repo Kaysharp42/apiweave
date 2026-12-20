@@ -64,7 +64,7 @@ The pinned Playwright recorder is a black box APIWeave cannot change. Each gap i
 | Converter (`recording.ts`, `recorded.ts`) | Password status cached per selector for the whole recording | A field replaced under the same selector keeps the first answer | M0 |
 | Converter | `readRecorderAction` drops `position`; a page-level key press keeps a body-text locator; several cases skip with no warning; queue errors are swallowed | Wrong replays and invisible gaps | M1, M2 |
 | Runner (`step.ts`, `session.ts`) | CDP-only tab check; `fill` only; centre clicks; no `httpCredentials`, `locale` or `timezoneId` | Firefox cannot run; legacy auth and locale-dependent text fail | M1, M3–M5 |
-| Tests | `recorded.test.ts` feeds a hand-written `setInputFiles` payload that the real recorder never sends | A passing test hid the upload leak | M2 |
+| Tests | `recorded.test.ts` feeds a hand-written `setInputFiles` payload that the real recorder never sends | A passing test hid the upload leak | M0 |
 
 ### Where the code lives
 
@@ -76,15 +76,45 @@ The pinned Playwright recorder is a black box APIWeave cannot change. Each gap i
 | Schema | [BrowserNodeDataSchema.ts](../../app/shared/zod-schemas/BrowserNodeDataSchema.ts), [BrowserChannelSchema.ts](../../app/shared/zod-schemas/BrowserChannelSchema.ts) |
 | Repair and canvas | [browser_recording_service.ts](../../app/core/services/browser_recording_service.ts), [browser_replay.ts](../../app/core/services/browser_replay.ts), [useBrowserRecording.ts](../../app/src/hooks/useBrowserRecording.ts) |
 
+## Agent assignments
+
+**GPT-6.3 Astra (main session)** orchestrates all milestones and release gates. Astra assigns files, sequences dependencies, passes Opus's briefs to DeepSeek Flash subagents, verifies results, integrates approved changes, commits and reports progress. Only independent tasks with separate file ownership may run in parallel.
+
+Repeat this cycle for **each numbered task** below, including any smaller steps Opus identifies:
+
+1. **Design — Opus (`claude-agent/opus`).** Give Astra an implementation brief with the files, expected behavior, interface changes, named tests, negative controls and verification commands. For bugs, specify how to reproduce the failure first.
+2. **Implement — DeepSeek Flash (`opencode-go/deepseek-v4.1-flash`).** Write the tests, code and documentation in the brief. Return the diff and test results, including evidence of the original failure. Send unresolved design questions through Astra to Opus.
+3. **Review — a fresh Opus session (`claude-agent/opus`).** Check the diff and evidence against the brief and the four guarantees. Return **approved** or **changes required** with specific findings. Astra routes fixes to Flash, reruns affected checks and requests another independent Opus review. Dependent work waits for approval. Missing evidence or an unavailable model blocks the task.
+
+| Scope | Tasks | Design | Implementation | Review per task |
+| --- | --- | --- | --- | --- |
+| M0 | 1. Real recorder reproductions; 2. Passwords; 3. File inputs; 4. Existing workflows | Opus | DeepSeek Flash | Opus |
+| M1 | 1. Canvas position; 2. Page-level keys. Hover docs already corrected in `e98e7b01`. | Opus | DeepSeek Flash | Opus |
+| M2 | 1. Fixture harness; 2. Needs review and repair; 3. Recorder adapter; 4. Stop and crash | Opus | DeepSeek Flash | Opus |
+| M3 | 1. Page tracking; 2. Unexpected windows; 3. Slow-window tests and CDP removal | Opus | DeepSeek Flash | Opus |
+| M4 | 1. Firefox selection and launch; 2. Installation; 3. Cross-engine verification; 4. CI | Opus | DeepSeek Flash | Opus |
+| M5 | 1. HTTP authentication; 2. Locale and time zone; 3. Certificates and encodings; 4. Permissions | Opus | DeepSeek Flash | Opus |
+| M6 | 1. Stable locators; 2. Target confirmation; 3. Frames; 4. Target and origin checks | Opus | DeepSeek Flash | Opus |
+| M7 | 1. Key-driven fields; 2. Postbacks; 3. Outcome checks; 4. Combined legacy test | Opus | DeepSeek Flash | Opus |
+| M8 | 1. Page identity and scope; 2. Login and host approvals; 3. Dialogs | Opus | DeepSeek Flash | Opus |
+| M9 | 1. Upload; 2. Download; 3. Hover; 4. Image controls, SVG, sliders and M7 coordinates; 5. Drag and scroll | Opus | DeepSeek Flash | Opus |
+| Release gates | 1. Change checks; 2. Release checks; 3. Reliability runs; 4. Authorized sites; 5. Documentation | Opus | DeepSeek Flash | Opus |
+
+Use the targeted probes until M2 adds the shared harness. Opus reviews M0's failing reproductions before the fixes; Astra verifies they pass before committing M0. Apply the observer safety requirements to every M9 task that uses page messages.
+
+### Session compaction
+
+Astra checks the main session's context usage at handoffs and requests compaction at the recurring **250,000-token ceiling** each time the context grows to that size. Honor an earlier automatic trigger: the current main session measured **231,200 tokens**, though that can vary. Astra maintains the checkpoint from the first handoff, refreshes it before long operations and at each handoff, and checks usage more frequently from **200,000 tokens** so mid-task compaction is safe. Track the current task, approved steps, outstanding findings, active agents and file ownership, changed files, commits, test results, blockers and next action in the checkpoint. Omit secrets and raw recorder data. After compaction, reconcile the checkpoint with this plan and the working tree before dispatching more work.
+
 ## Milestones
 
 Each milestone ships on its own, leaves the product working, and adds a capability only when recording, editing, validation, replay, diagnostics, export and the CLI all handle it. Sizes are rough: **S** a few days, **M** about a week, **L** several weeks.
 
 ### M0 — Stop the leaks (S)
 
-1. **Password per event.** Remove the per-selector cache in `isPasswordField`. Classify each `fill` event against the element it actually targets, at receipt, and treat a field as sensitive if it *ever* was `type="password"` during the edit (a show-password toggle keeps it sensitive). When the page cannot answer, keep today's rule: count it as a password.
-2. **File inputs.** Before converting a `fill`, ask the page whether its target is `<input type="file">` (the same at-receipt question as the password check). If so — or if the text starts with `C:\fakepath\` — drop the value and emit the upload warning. Until M9, an upload becomes a **Needs review** step once M2 lands.
-3. **Tests from real payloads.** Reproduce both cases with the real recorder in `recording.test.ts`: the two-stage form (replacement under the same test ID, same-node type change, navigation, fast submit) and a file chosen through Playwright's `filechooser`. Assert that no synthetic marker or file name reaches the listener, even before Stop. Replace the hand-written `setInputFiles` unit case with the payload the recorder really sends.
+1. **Tests from real payloads.** Reproduce both cases with the real recorder in `recording.test.ts`: the two-stage form (replacement under the same test ID, same-node type change, navigation, fast submit) and a file chosen through Playwright's `filechooser`. Assert that no synthetic marker or file name reaches the listener, even before Stop. Replace the hand-written `setInputFiles` unit case with the payload the recorder really sends.
+2. **Password per event.** Remove the per-selector cache in `isPasswordField`. Classify each `fill` event against the element it actually targets, at receipt, and treat a field as sensitive if it *ever* was `type="password"` during the edit (a show-password toggle keeps it sensitive). When the page cannot answer, keep today's rule: count it as a password.
+3. **File inputs.** Before converting a `fill`, ask the page whether its target is `<input type="file">` (the same at-receipt question as the password check). If so — or if the text starts with `C:\fakepath\` — drop the value and emit the upload warning. M2 adds a blocking **Needs review** step until M9 supports uploads.
 4. **Existing workflows.** Literal passwords already recorded cannot be found after the fact; say so in the release notes, naming the two-stage-form pattern. A `fill` value starting with `C:\fakepath\` is flagged by the workflow analyzer so users can find and delete it.
 
 **Exit:** both reproductions fail before the fix and pass after it, in Chromium and Firefox. A grep for the markers across auto-save, run results, logs, CLI reports and exports finds nothing.
@@ -95,7 +125,7 @@ Each milestone ships on its own, leaves the product working, and adds a capabili
 - **Page-level key presses.** A `press` whose selector targets `body`/`html`, or whose text locator is the page's entire text, becomes a locator-less `press` (`page.keyboard`).
 - **Docs.** The feature guide no longer claims hover is recorded (done in this revision).
 
-**Exit:** the canvas and Escape probes replay correctly in both engines.
+**Exit:** the canvas and Escape probes pass full Chromium replay and isolated Firefox action tests. Repeat both through the full Firefox runner in M3 before enabling Firefox in M4.
 
 ### M2 — Visible gaps and a proving harness (M)
 
@@ -114,7 +144,7 @@ Each milestone ships on its own, leaves the product working, and adds a capabili
 - Until M8, a step that opens a page still fails clearly, closes it and keeps the original page — now on both engines.
 - Cases: response delayed past the action, `about:blank` then redirect, a popup that closes itself, two windows at once, the existing slow-window test in [executor_browser.test.ts](../../app/core/runner/__tests__/executor_browser.test.ts#L562). Keep the CDP check on Chromium until the event-based version passes all of them, then delete it.
 
-**Exit:** a delayed unexpected window cannot let a step pass or redirect the next step, in either engine.
+**Exit:** a delayed unexpected window cannot let a step pass or redirect the next step, in either engine. Both M1 probes pass full Firefox replay.
 
 ### M4 — Playwright Firefox (M)
 
@@ -151,7 +181,7 @@ Old intranets fail before the first click for reasons a recorder cannot see.
 - **Postbacks and partial updates.** Cover `form.submit()`, `__doPostBack`, `onchange` auto-submit, UpdatePanel-style partial updates, redirects, back and forward, hash routing and hydration. The initiating gesture is replayed once; no second submit is synthesized.
 - **Outcome checks.** Extend automatic checks to the document the action changed (today an action inside a frame gets none), and to changed fields and selected rows, not only paths and landmarks. Match paths on segments (`/paid` is not `/paid-later`), exclude test data and sensitive URL parts, and prefer bounded conditions to sleeps or network idle. A timeout after a possible write reads **Outcome unknown** and requires review before a rerun.
 
-**Combined legacy acceptance test:** a no-doctype order system with named navigation and content frames, behind Basic auth. Pick a customer with a key-driven search, choose a country that posts back and replaces the city list, choose a city, edit order A02 after a sort, and submit with an image button. The server confirms the customer, city, order and coordinates, exactly one write, and a confirmation in the content frame. Repeat with a delayed partial update, then with A02 removed: the last run stops without writing.
+**Combined legacy acceptance test:** a no-doctype order system with named navigation and content frames, behind Basic auth. Pick a customer with a key-driven search, choose a country that posts back and replaces the city list, choose a city, edit order A02 after a sort, and submit. Verify the customer, city, order, exactly one server write and a confirmation in the content frame. Repeat with a delayed partial update, then with A02 removed: the last run stops without writing. In M9, repeat with an image button and verify the submitted coordinates.
 
 ### M8 — Windows, dialogs and login (L)
 
@@ -175,9 +205,9 @@ Page messages from the observer are untrusted: bounded in size and rate, reconci
 
 ## Release gates
 
-1. **Every change:** the fixtures run on Chromium and Playwright Firefox with the engine required; `npm test`, `npm run typecheck`, `npm run lint` and `npm run build:app` pass from `app/`; installer verification when packaging changes. The Chrome CLI smoke job stays.
+1. **Every change:** require Chromium and Playwright Firefox for applicable tests. Before M4, launch Firefox from tests only; before M3, report isolated Firefox probes separately from full replay. From M4, require both engines in CI. Run `npm test`, `npm run typecheck`, `npm run lint` and `npm run build:app` from `app/`; verify installers when packaging changes. The Chrome CLI smoke job stays.
 2. **Every release:** headed recording and headless replay on Windows, macOS and Linux; installed Chrome and Edge smoke tests; a packaged desktop-to-CLI export; fresh install with the browser missing. Every Playwright upgrade re-captures sanitized recorder payloads and re-runs the M0 leak tests before anything else.
-3. **Reliability bar:** 30 consecutive fresh runs per engine of the login, reordered table, postback, key-driven search, popup and upload journeys, with seeded timing variation and no retries. Zero unintended writes, leaked markers, duplicate actions or false passes. Passes, failures, unsupported actions and unexpected gaps are reported separately. This is a regression gate, not a universal guarantee.
+3. **Reliability bar (after M9):** 30 consecutive fresh runs per engine of the login, reordered table, postback, key-driven search, popup and upload journeys, with seeded timing variation and no retries. Zero unintended writes, leaked markers, duplicate actions or false passes. Passes, failures, unsupported actions and unexpected gaps are reported separately. This is a regression gate, not a universal guarantee.
 4. **Real sites:** with permission, a legacy intranet, a server-rendered business app and an SPA, in disposable environments with test accounts. Each reproducible failure becomes a fixture.
 5. **Contract:** the feature guide, known limitations, Settings, CLI help, tutorials and the MCP guide are updated with each capability, using the four support levels above.
 
