@@ -81,13 +81,36 @@ function canvasPositionInPage(target: unknown, request?: unknown): unknown {
       return null
     },
 
-    measure(element: Element): CanvasMeasurement {
-      if (!(element instanceof HTMLCanvasElement)) return { reason: "not-canvas" }
-      const canvas = element
-      if (!canvas.isConnected || canvas.ownerDocument === null || canvas.ownerDocument.defaultView === null) {
-        return { reason: "size-unread" }
+    renderedParent(node: Element): Element | null {
+      const slot: Element | null = (node as Element & { readonly assignedSlot?: Element | null }).assignedSlot ?? null
+      if (slot !== null) return slot
+      const parent = node.parentElement
+      if (parent !== null) return parent
+      const root = node.getRootNode()
+      const host = (root as { readonly host?: unknown }).host
+      if (root.nodeType !== 11 || typeof host !== "object" || host === null || (host as Node).nodeType !== 1) {
+        return null
       }
+      return host as Element
+    },
 
+    ancestorOrRefusal(node: Element, view: Window): { readonly ancestor: Element | null; readonly refusal: UnmeasuredReason | null } {
+      const parent = tools.renderedParent(node)
+      if (parent !== null) return { ancestor: parent, refusal: null }
+      if (view === view.top) return { ancestor: null, refusal: null }
+      let frameElement: unknown = null
+      try {
+        frameElement = view.frameElement
+      } catch {
+        return { ancestor: null, refusal: "transformed" }
+      }
+      if (frameElement === null || typeof frameElement !== "object" || (frameElement as Node).nodeType !== 1) {
+        return { ancestor: null, refusal: "transformed" }
+      }
+      return { ancestor: frameElement as Element, refusal: null }
+    },
+
+    ancestorsTrusted(canvas: HTMLCanvasElement): UnmeasuredReason | null {
       // Walk the flat tree: a slotted node's rendered parent is its slot, and a
       // shadow root's rendered parent is its host. Frames continue into the
       // same-origin embedding element when possible; an unverifiable outer
@@ -96,42 +119,19 @@ function canvasPositionInPage(target: unknown, request?: unknown): unknown {
       let visited = 0
       while (node !== null) {
         visited++
-        if (visited > maxAncestors) return { reason: "transformed" }
+        if (visited > maxAncestors) return "transformed"
         const view = node.ownerDocument?.defaultView ?? null
-        if (view === null) return { reason: "size-unread" }
+        if (view === null) return "size-unread"
         const refusal = tools.refusalForStyle(view.getComputedStyle(node))
-        if (refusal !== null) return { reason: refusal }
-
-        const slot: Element | null = (node as Element & { readonly assignedSlot?: Element | null }).assignedSlot ?? null
-        let parent: Element | null = slot
-        if (parent === null) parent = node.parentElement
-        if (parent === null) {
-          const root = node.getRootNode()
-          const host = (root as { readonly host?: unknown }).host
-          if (root.nodeType === 11 && typeof host === "object" && host !== null && (host as Node).nodeType === 1) {
-            parent = host as Element
-          }
-        }
-        if (parent !== null) {
-          node = parent
-          continue
-        }
-        if (view !== view.top) {
-          let frameElement: unknown = null
-          try {
-            frameElement = view.frameElement
-          } catch {
-            return { reason: "transformed" }
-          }
-          if (frameElement === null || typeof frameElement !== "object" || (frameElement as Node).nodeType !== 1) {
-            return { reason: "transformed" }
-          }
-          node = frameElement as Element
-          continue
-        }
-        node = null
+        if (refusal !== null) return refusal
+        const step = tools.ancestorOrRefusal(node, view)
+        if (step.refusal !== null) return step.refusal
+        node = step.ancestor
       }
+      return null
+    },
 
+    measureBox(canvas: HTMLCanvasElement): CanvasMeasurement {
       const width = canvas.clientWidth
       const height = canvas.clientHeight
       if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
@@ -162,9 +162,24 @@ function canvasPositionInPage(target: unknown, request?: unknown): unknown {
       return { width, height }
     },
 
+    measure(element: Element): CanvasMeasurement {
+      if (!(element instanceof HTMLCanvasElement)) return { reason: "not-canvas" }
+      const canvas = element
+      if (!canvas.isConnected || canvas.ownerDocument === null || canvas.ownerDocument.defaultView === null) {
+        return { reason: "size-unread" }
+      }
+      const refusal = tools.ancestorsTrusted(canvas)
+      if (refusal !== null) return { reason: refusal }
+      return tools.measureBox(canvas)
+    },
+
+    isInstalled(key: string): boolean {
+      return Object.getOwnPropertyDescriptor(globalThis, Symbol.for(key)) !== undefined
+    },
+
     install(key: string): void {
+      if (tools.isInstalled(key)) return
       const symbol = Symbol.for(key)
-      if (Object.getOwnPropertyDescriptor(globalThis, symbol) !== undefined) return
       const records = new WeakMap<Element, ObservedPoint>()
       const store = {
         lookup(element: Element): unknown {
@@ -238,16 +253,20 @@ function isUnmeasuredReason(value: unknown): value is UnmeasuredReason {
   return value === "size-unread" || value === "transformed" || value === "zoomed" || value === "not-canvas"
 }
 
-function asMeasurement(raw: unknown): CanvasMeasurement | null {
-  if (typeof raw !== "object" || raw === null) return null
-  const value = raw as Record<string, unknown>
-  const reason = value["reason"]
-  if (typeof reason === "string") return isUnmeasuredReason(reason) ? { reason } : null
+function asSize(value: Readonly<Record<string, unknown>>): { readonly width: number; readonly height: number } | null {
   const width = value["width"]
   const height = value["height"]
   if (typeof width !== "number" || typeof height !== "number") return null
   if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return null
   return { width, height }
+}
+
+function asMeasurement(raw: unknown): CanvasMeasurement | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const value = raw as Record<string, unknown>
+  const reason = value["reason"]
+  if (typeof reason === "string") return isUnmeasuredReason(reason) ? { reason } : null
+  return asSize(value)
 }
 
 function asReading(raw: unknown): StoredReading | null {
@@ -268,11 +287,9 @@ function asReading(raw: unknown): StoredReading | null {
   }
   const reason = value["reason"]
   if (typeof reason === "string") return isUnmeasuredReason(reason) ? { x, y, at, reason } : null
-  const width = value["width"]
-  const height = value["height"]
-  if (typeof width !== "number" || typeof height !== "number") return null
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) return null
-  return { x, y, at, width, height }
+  const size = asSize(value)
+  if (size === null) return null
+  return { x, y, at, ...size }
 }
 
 function unmeasured(point: { readonly x: number; readonly y: number } | null, reason: UnmeasuredReason): ClickPosition {

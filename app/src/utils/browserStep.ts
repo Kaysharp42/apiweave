@@ -85,6 +85,17 @@ function readLocator(raw: unknown): BrowserLocator | undefined {
   return undefined;
 }
 
+/** A click's stored position, keeping an invalid one verbatim so saving never drops it. */
+function readPositionFields(
+  action: BrowserAction,
+  rawPosition: unknown,
+): { readonly position: BrowserStepDraft["position"]; readonly positionInvalid?: unknown } {
+  if (action !== "click" || rawPosition === undefined) return { position: undefined };
+  const parsed = BrowserClickPositionSchema.safeParse(rawPosition);
+  if (parsed.success) return { position: parsed.data };
+  return { position: undefined, positionInvalid: rawPosition };
+}
+
 /** The panel's draft for a stored config, whatever state the config is in. */
 export function draftFromConfig(config: Readonly<Record<string, unknown>> | undefined): BrowserStepDraft {
   const stored = config ?? {};
@@ -93,11 +104,6 @@ export function draftFromConfig(config: Readonly<Record<string, unknown>> | unde
   const values = stored["values"];
   const modifiers = stored["modifiers"];
   const storedLocator = readLocator(stored["locator"]);
-  const rawPosition = stored["position"];
-  const parsedPosition =
-    action === "click" && rawPosition !== undefined
-      ? BrowserClickPositionSchema.safeParse(rawPosition)
-      : undefined;
   return {
     ...base,
     locator: storedLocator ?? base.locator,
@@ -116,8 +122,7 @@ export function draftFromConfig(config: Readonly<Record<string, unknown>> | unde
     dialog: stored["dialog"] === "accept" || stored["dialog"] === "dismiss" ? stored["dialog"] : "",
     button: oneOf(stored["button"], ["left", "right", "middle"] as const, base.button),
     clickCount: typeof stored["clickCount"] === "number" ? stored["clickCount"] : base.clickCount,
-    position: parsedPosition?.success ? parsedPosition.data : undefined,
-    ...(parsedPosition !== undefined && !parsedPosition.success ? { positionInvalid: rawPosition } : {}),
+    ...readPositionFields(action, stored["position"]),
     timeoutMs: typeof stored["timeoutMs"] === "number" ? stored["timeoutMs"] : null,
     description: text(stored, "description", base.description),
     continueOnFail: stored["continueOnFail"] === true,
