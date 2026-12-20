@@ -1,0 +1,118 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
+import type { AddressInfo } from "node:net"
+import type { JsonValue } from "@shared/types/JsonValue"
+
+export interface Write {
+  readonly path: string
+  readonly row: string | null
+  readonly body: JsonValue
+}
+
+export interface FixtureServer {
+  readonly base: string
+  writes(): readonly Write[]
+  ignored(): number
+  reset(): void
+  setOrder(ids: readonly string[]): void
+  ignore(on: boolean): void
+  serve(path: string, html: (order: readonly string[]) => string): void
+  close(): Promise<void>
+}
+
+function readBody(request: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    request.on("data", (chunk: Buffer) => {
+      chunks.push(chunk)
+    })
+    request.on("end", () => {
+      resolve(Buffer.concat(chunks).toString("utf8"))
+    })
+    request.on("error", reject)
+  })
+}
+
+function parseBody(raw: string): JsonValue {
+  const trimmed = raw.trim()
+  if (trimmed === "") return null
+  try {
+    const parsed: unknown = JSON.parse(trimmed)
+    return parsed as JsonValue
+  } catch {
+    return trimmed
+  }
+}
+
+export async function startFixtureServer(): Promise<FixtureServer> {
+  const recordedWrites: Write[] = []
+  let ignoredCount = 0
+  const pages = new Map<string, (order: readonly string[]) => string>()
+  let order: readonly string[] = []
+  let ignoring = false
+
+  const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1")
+    if (request.method === "GET") {
+      const render = pages.get(url.pathname)
+      if (render === undefined) {
+        response.writeHead(404).end()
+        return
+      }
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(render(order))
+      return
+    }
+    if (request.method !== "POST") {
+      response.writeHead(405).end()
+      return
+    }
+    const raw = await readBody(request)
+    const path = url.pathname
+    const rowMatch = /^\/rows\/([^/]+)$/.exec(path)
+    if (rowMatch === null && path !== "/zone" && path !== "/close") {
+      response.writeHead(404).end()
+      return
+    }
+    const row = rowMatch === null ? null : decodeURIComponent(rowMatch[1] ?? "")
+    const body = parseBody(raw)
+    if (ignoring) {
+      ignoredCount += 1
+    } else {
+      recordedWrites.push({ path, row, body })
+    }
+    response.writeHead(204).end()
+  }
+
+  const server = createServer((request, response) => {
+    void handle(request, response).catch(() => {
+      if (response.headersSent) response.end()
+      else response.writeHead(500).end()
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+  const port = (server.address() as AddressInfo).port
+
+  return {
+    base: `http://127.0.0.1:${port}`,
+    writes: () => [...recordedWrites],
+    ignored: () => ignoredCount,
+    reset: () => {
+      recordedWrites.length = 0
+      ignoredCount = 0
+      order = []
+      ignoring = false
+    },
+    setOrder: (ids) => {
+      order = [...ids]
+    },
+    ignore: (on) => {
+      ignoring = on
+    },
+    serve: (path, html) => {
+      pages.set(path, html)
+    },
+    close: async () => {
+      server.closeAllConnections()
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}
