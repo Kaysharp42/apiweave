@@ -8,6 +8,7 @@ import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { BrowserRecording } from "../recording"
+import { CLICK_POSITION_REASON } from "../recorded"
 import { BrowserSession, PAGE_VIEWPORT } from "../session"
 import { DEFAULT_STEP_TIMEOUT_MS, perform, runBrowserStep, type BrowserStepContext } from "../step"
 
@@ -16,11 +17,12 @@ const BUTTON_ID = "plain"
 const CLICK = { x: 20, y: 50 } as const
 const CENTRE = { x: 100, y: 50 } as const
 const WAIT_MS = 5_000
-const UNMEASURED_WARNING = "The canvas click could not be measured. Re-record it before running this workflow."
+const REFUSED_CLICK_WARNING = "The canvas click could not be measured. Re-record it before running this workflow."
 const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
 type Engine = "chromium" | "firefox"
 const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 type ClickConfig = Extract<BrowserNodeData, { action: "click" }>
+type NeedsReviewConfig = Extract<BrowserNodeData, { action: "needs-review" }>
 
 interface ClickLog {
   readonly run: string
@@ -32,7 +34,7 @@ interface ClickLog {
 interface RecordedClicks {
   readonly base: ClickConfig
   readonly grow: ClickConfig
-  readonly rotated: ClickConfig
+  readonly rotated: NeedsReviewConfig
   readonly button: ClickConfig
   readonly warnings: readonly string[]
 }
@@ -131,6 +133,10 @@ function isClickConfig(config: BrowserNodeData): config is ClickConfig {
   return config.action === "click"
 }
 
+function isNeedsReviewConfig(config: BrowserNodeData): config is NeedsReviewConfig {
+  return config.action === "needs-review"
+}
+
 function roundTrip(config: BrowserNodeData): BrowserNodeData {
   const parsed: unknown = JSON.parse(JSON.stringify(config))
   return BrowserNodeDataSchema.parse(parsed)
@@ -188,11 +194,20 @@ async function captureRecordedClicks(engine: Engine): Promise<RecordedClicks> {
       throw error
     }
   }
-  const clickCount = (): number => [...received.values()].filter((step) => step.config.action === "click").length
+  const configs = (): BrowserNodeData[] => [...received.values()].map((step) => step.config)
+  const clickCount = (): number => configs().filter(isClickConfig).length
+  const needsReviewCount = (): number => configs().filter(isNeedsReviewConfig).length
   const waitForClick = (count: number): Promise<void> =>
     vi.waitFor(
       () => {
         if (clickCount() < count) throw new Error(`waiting for click step ${count}`)
+      },
+      { timeout: WAIT_MS },
+    )
+  const waitForNeedsReview = (count: number): Promise<void> =>
+    vi.waitFor(
+      () => {
+        if (needsReviewCount() < count) throw new Error(`waiting for needs-review step ${count}`)
       },
       { timeout: WAIT_MS },
     )
@@ -214,18 +229,28 @@ async function captureRecordedClicks(engine: Engine): Promise<RecordedClicks> {
     await page.goto(`${base}/canvas-rotated?run=record-rotated-${engine}`, { waitUntil: "load" })
     await recorderReady()
     await clickCanvas()
-    await waitForClick(3)
+    await waitForNeedsReview(1)
     await page.goto(`${base}/button?run=record-button-${engine}`, { waitUntil: "load" })
     await recorderReady()
     await page.getByTestId(BUTTON_ID).click()
-    await waitForClick(4)
+    await waitForClick(3)
   } finally {
     await recording.stop()
   }
-  const clickSteps = [...received.values()].map((step) => step.config).filter(isClickConfig)
-  const [baseClick, growClick, rotatedClick, buttonClick] = clickSteps
-  if (clickSteps.length !== 4 || baseClick === undefined || growClick === undefined || rotatedClick === undefined || buttonClick === undefined) {
-    throw new Error(`expected four click steps, got ${clickSteps.length}`)
+  const recordedConfigs = configs()
+  const clickSteps = recordedConfigs.filter(isClickConfig)
+  const [baseClick, growClick, buttonClick] = clickSteps
+  const needsReviewSteps = recordedConfigs.filter(isNeedsReviewConfig)
+  const [rotatedClick] = needsReviewSteps
+  if (
+    clickSteps.length !== 3 ||
+    needsReviewSteps.length !== 1 ||
+    baseClick === undefined ||
+    growClick === undefined ||
+    rotatedClick === undefined ||
+    buttonClick === undefined
+  ) {
+    throw new Error(`expected three click steps and one needs-review step, got ${clickSteps.length} and ${needsReviewSteps.length}`)
   }
   return { base: baseClick, grow: growClick, rotated: rotatedClick, button: buttonClick, warnings }
 }
@@ -368,14 +393,15 @@ describe.each(ENGINES)("%s recording canvas position", (engine) => {
   )
 
   it(
-    "records a rotated target as unmeasured with one warning and refuses to replay it without clicking",
+    "records a rotated target as a needs-review click step with one warning and refuses to replay it without clicking",
     async () => {
-      expect(recorded.warnings).toEqual([UNMEASURED_WARNING])
-      expect(recorded.rotated.position).toEqual({ status: "unmeasured", x: expect.any(Number), y: expect.any(Number), reason: "transformed" })
+      expect(recorded.warnings).toEqual([REFUSED_CLICK_WARNING])
+      expect(recorded.rotated).toMatchObject({ action: "needs-review", reason: CLICK_POSITION_REASON })
+      expect("position" in recorded.rotated).toBe(false)
       const run = `${engine}-rotated-recording`
       const result = await replay("/canvas-rotated", run, roundTrip(recorded.rotated))
       expect(result.passed).toBe(false)
-      expect(result.error).toMatch(/without measuring its target's size/)
+      expect(result.error).toMatch(/needs review and cannot run/i)
       expect(result.domClicks).toBe(0)
       expect(logsFor(run)).toEqual([])
     },

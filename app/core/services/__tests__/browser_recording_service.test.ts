@@ -42,8 +42,10 @@ function harness(overrides: Partial<BrowserRecordingDeps> = {}): Harness {
                 { nodeId: "a", type: "browser", config: { action: "fill", value: "{{secrets.UNSET_PASSWORD_1}}" } },
                 { nodeId: "open", type: "browser", config: { action: "navigate", url: "{{env.BASE_URL}}/orders" } },
                 { nodeId: "delete", type: "browser", config: { action: "click", locator: DELETE_BUTTON, dialog: "accept" } },
+                { nodeId: "gap", type: "browser", config: { action: "needs-review", reason: "upload" } },
+                { nodeId: "gap-with-locator", type: "browser", config: { action: "needs-review", reason: "upload", locator: DELETE_BUTTON } },
+                { nodeId: "popup-gap", type: "browser", config: { action: "needs-review", reason: "popup" } },
                 { nodeId: "measured", type: "browser", config: { action: "click", locator: DELETE_BUTTON, position: { status: "measured", x: 20, y: 50, width: 200, height: 100 } } },
-                { nodeId: "unmeasured", type: "browser", config: { action: "click", locator: DELETE_BUTTON, position: { status: "unmeasured", x: 20, y: 50, reason: "size-unread" } } },
                 { nodeId: "api", type: "http-request", config: { method: "GET", url: "https://x.test" } },
                 { nodeId: "start", type: "start", config: {} },
                 { nodeId: "frame", type: "group", config: {} },
@@ -249,10 +251,40 @@ describe("BrowserRecordingService.repick", () => {
     expect(service.status()).toBeNull()
   })
 
+  it("re-picks a needs-review gap that has no locator yet, handing over the picked locator only", async () => {
+    const { service, events, replays, closed } = harness()
+    await expect(service.repick({ ...replayRequest, nodeId: "gap" })).resolves.toBeUndefined()
+    expect(replays).toEqual([
+      { workspaceId: WORKSPACE, workflowId: WORKFLOW, environmentId: ENVIRONMENT, stop: { beforeNodeId: "gap" } },
+    ])
+    expect(events).toEqual([
+      { kind: "replayed", recordingId: "recording-1700000000000", workflowId: WORKFLOW },
+      {
+        kind: "picked",
+        recordingId: "recording-1700000000000",
+        workflowId: WORKFLOW,
+        nodeId: "gap",
+        locator: { kind: "role", role: "button", name: "Remove" },
+      },
+      { kind: "ended", recordingId: "recording-1700000000000", workflowId: WORKFLOW },
+    ])
+    expect(closed()).toBe(1)
+    expect(service.status()).toBeNull()
+  })
+
+  it("re-picks a needs-review gap that already has a locator", async () => {
+    const { service, events } = harness()
+    await expect(service.repick({ ...replayRequest, nodeId: "gap-with-locator" })).resolves.toBeUndefined()
+    expect(events.find((event) => event.kind === "picked")).toMatchObject({
+      nodeId: "gap-with-locator",
+      locator: { kind: "role", role: "button", name: "Remove" },
+    })
+  })
+
   it.each([
     ["a step with no element", "open", /nothing to re-pick/],
+    ["a popup gap", "popup-gap", /popup gap/],
     ["a click with a measured position", "measured", /Re-record from here/],
-    ["a click with an unmeasured position", "unmeasured", /Re-record from here/],
     ["another kind of node", "api", /complete browser step/],
     ["an incomplete browser step", "a", /complete browser step/],
     ["a step that is not in the saved workflow", "gone", /step gone not found/],
@@ -342,9 +374,12 @@ describe("BrowserRecordingService.rerecord", () => {
     await service.stop()
   })
 
-  it.each(["measured", "unmeasured"])("still re-records from a click with a %s position", async (nodeId) => {
+  it("still re-records from a click with a measured position", async () => {
     const { service } = harness()
-    await expect(service.rerecord({ ...replayRequest, nodeId })).resolves.toMatchObject({ operation: "rerecord", nodeId })
+    await expect(service.rerecord({ ...replayRequest, nodeId: "measured" })).resolves.toMatchObject({
+      operation: "rerecord",
+      nodeId: "measured",
+    })
     await service.stop()
   })
 

@@ -48,15 +48,46 @@ function hasBrowserStepBefore(graph: CanvasGraph, nodeId: string): boolean {
   return pathFromStart(graph, nodeId)?.some(isBrowser) ?? false;
 }
 
+/**
+ * The first node matching `match` in the order a run reaches it from Start,
+ * following edges; an unreachable match falls back to nodes-array order.
+ */
+export function firstNodeInChainOrder(
+  graph: CanvasGraph,
+  match: (node: CanvasNode) => boolean,
+): string | undefined {
+  const start = graph.nodes.find((node) => node.type === "start");
+  if (start === undefined) return graph.nodes.find(match)?.id;
+  const seen = new Set<string>([start.id]);
+  const queue = [start.id];
+  while (queue.length > 0) {
+    const id = queue.shift() as string;
+    const node = graph.nodes.find((candidate) => candidate.id === id);
+    if (node !== undefined && match(node)) return node.id;
+    for (const edge of graph.edges) {
+      if (edge.source !== id || seen.has(edge.target)) continue;
+      seen.add(edge.target);
+      queue.push(edge.target);
+    }
+  }
+  return graph.nodes.find((node) => !seen.has(node.id) && match(node))?.id;
+}
+
 /** **Re-pick element**: a browser step that acts on an element, after a step that opens a page. */
 export function canRepick(graph: CanvasGraph, nodeId: string): boolean {
   const node = graph.nodes.find((candidate) => candidate.id === nodeId);
   const config = node?.data.config;
   if (!isBrowser(node) || config === undefined) return false;
-  // Main refuses a re-pick unless the whole step parses and names an element, so
-  // the menu must not offer one that would be refused.
+  // Main refuses a re-pick unless the whole step parses, so the menu must not
+  // offer one that would be refused. A needs-review step has no locator yet
+  // when it is a popup, and even with one a re-pick cannot repair a popup gap.
   const parsed = BrowserNodeDataSchema.safeParse(config);
-  if (!parsed.success || !("locator" in config)) return false;
+  if (!parsed.success) return false;
+  if (parsed.data.action === "needs-review") {
+    if (parsed.data.reason === "popup") return false;
+    return hasBrowserStepBefore(graph, nodeId);
+  }
+  if (!("locator" in config)) return false;
   // A positioned click's target is read-only: changing it means re-recording.
   if (parsed.data.action === "click" && parsed.data.position !== undefined) return false;
   return hasBrowserStepBefore(graph, nodeId);

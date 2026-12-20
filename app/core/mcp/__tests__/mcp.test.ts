@@ -1124,22 +1124,22 @@ describe("MCP bridge — second transport, parity by construction", () => {
     await client.close()
   })
 
-  it("projects browser_click_position_unmeasured through workflow_diagnose without the click coordinates", async () => {
+  it("projects browser_needs_review through workflow_diagnose", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
       workspaceId: workspace.workspaceId,
-      name: "canvas click",
+      name: "needs review",
       nodes: [
         { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
         { nodeId: "open", type: "browser", position: { x: 100, y: 0 }, config: { action: "navigate", url: "https://app.example.test/editor" } },
         {
-          nodeId: "hit",
+          nodeId: "gap",
           type: "browser",
           position: { x: 200, y: 0 },
           config: {
-            action: "click",
+            action: "needs-review",
+            reason: "click-unmeasured",
             locator: { kind: "role", role: "button", name: "Canvas" },
-            position: { status: "unmeasured", x: 1234.5, y: 9876.25, reason: "transformed" },
           },
         },
         {
@@ -1152,8 +1152,8 @@ describe("MCP bridge — second transport, parity by construction", () => {
       ],
       edges: [
         { edgeId: "e1", source: "start", target: "open" },
-        { edgeId: "e2", source: "open", target: "hit" },
-        { edgeId: "e3", source: "hit", target: "check" },
+        { edgeId: "e2", source: "open", target: "gap" },
+        { edgeId: "e3", source: "gap", target: "check" },
         { edgeId: "e4", source: "check", target: "end" },
       ],
     })
@@ -1164,14 +1164,14 @@ describe("MCP bridge — second transport, parity by construction", () => {
       arguments: { workspaceId: workspace.workspaceId, workflowId: workflow.workflowId },
     })
     const text = textOf(result as { content: Array<{ type: string; text?: string }> })
-    const parsed = JSON.parse(text) as { diagnostics: Array<{ code: string; evidence?: Record<string, unknown>; remediation?: unknown }> }
-    expect(parsed.diagnostics.find((item) => item.code === "browser_click_position_unmeasured")).toMatchObject({
-      code: "browser_click_position_unmeasured",
-      evidence: { action: "click", reason: "transformed" },
-      remediation: { kind: "re_record_step", nodeId: "hit" },
+    const parsed = JSON.parse(text) as { diagnostics: Array<{ code: string; severity?: string; nodeIds?: string[]; message?: string }> }
+    const diagnostic = parsed.diagnostics.find((item) => item.code === "browser_needs_review")
+    expect(diagnostic).toMatchObject({
+      code: "browser_needs_review",
+      severity: "error",
+      nodeIds: ["gap"],
     })
-    expect(text).not.toContain("1234.5")
-    expect(text).not.toContain("9876.25")
+    expect(diagnostic?.message).toContain("Needs review")
     await client.close()
   })
 
@@ -1368,6 +1368,19 @@ describe("MCP guides — the conventions are discoverable without reverse-engine
     expect(authoring.text).toContain("scopeNote")
     expect(authoring.text).toContain("The page was still changing")
     expect(authoring.text).toContain("replays side effects")
+    await client.close()
+  })
+
+  it("tells agents that a needs-review step blocks a run until it is repaired", async () => {
+    const client = await connectClient()
+    const authoring = (await client.readResource({ uri: guideUri("workflow-authoring") }))
+      .contents[0] as { text: string }
+    const diagnostics = (await client.readResource({ uri: guideUri("diagnostics") }))
+      .contents[0] as { text: string }
+
+    const text = `${authoring.text}\n${diagnostics.text}`
+    expect(text).toContain("needs-review")
+    expect(text).toContain("browser_needs_review")
     await client.close()
   })
 

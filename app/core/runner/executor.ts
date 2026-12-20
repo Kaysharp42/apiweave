@@ -59,7 +59,7 @@ import type { JsonValueType } from "@shared/types/JsonValueType"
 import type { StreamFinishCondition } from "@shared/types/StreamFinishCondition"
 import type { Page } from "playwright-core"
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
-import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
+import { BrowserNeedsReviewReasonSchema, BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import { BROWSER_STEP_PREFIX, BrowserSession, BrowserSessionError, type BrowserLaunchSettings } from "./browser/session"
 import { runBrowserStep, pageFacts, type BrowserStepContext } from "./browser/step"
 import { capturePage } from "./browser/capture"
@@ -363,13 +363,11 @@ function isResponseNodeType(type: string | undefined): boolean {
   return type !== undefined && RESPONSE_NODE_TYPES.has(type)
 }
 
-/** A recorded browser click whose canvas position was never measured: replay refuses to guess it. */
-function isUnmeasuredClick(node: WorkflowNode): boolean {
-  const config = node.config
-  if (node.type !== "browser" || config === undefined || config["action"] !== "click") return false
-  const position = config["position"]
-  if (position === null || typeof position !== "object") return false
-  return (position as Readonly<Record<string, unknown>>)["status"] === "unmeasured"
+/** Why a browser step needs review before it can run, or null for any other node. */
+function needsReviewReason(node: WorkflowNode): string | null {
+  if (node.type !== "browser" || node.config?.["action"] !== "needs-review") return null
+  const parsed = BrowserNeedsReviewReasonSchema.safeParse(node.config["reason"])
+  return parsed.success ? parsed.data : "unknown"
 }
 
 /**
@@ -605,10 +603,10 @@ function parallelBrowserRefusalMessage(names: readonly string[]): string {
     `so their steps would interleave: ${names.join(", ")}; chain them one after another`
 }
 
-/** Refusal message for a click recorded without a measured canvas position. */
-function unmeasuredClickRefusalMessage(names: readonly string[]): string {
-  return `${BROWSER_STEP_PREFIX} this click's canvas position was not measured, ` +
-    `so replay will not guess where to click; re-record the click: ${names.join(", ")}`
+/** Refusal message for browser steps the recorder could not capture. */
+function needsReviewRefusalMessage(steps: readonly { readonly label: string; readonly reason: string }[]): string {
+  const listed = steps.map(({ label, reason }) => `${label} (${reason})`).join(", ")
+  return `${BROWSER_STEP_PREFIX} needs review: ${listed}; repair or delete it`
 }
 
 /**
@@ -791,12 +789,12 @@ export class WorkflowExecutor {
     }
     this.resumeEntryIds = new Set(options.resume ? entryNodeIds : [])
 
-    // A click recorded without a measured canvas position cannot be replayed
-    // safely — it refuses to guess where to click. Refuse the whole run before
-    // any node executes, whichever node's `continueOnFail` is set. Only nodes
-    // this run would actually reach are checked, so a replay that stops before
-    // the click (Re-record from here) still replays the earlier steps, and a
-    // rerun from a later node leaves the unmeasured click seeded.
+    // A browser step the recorder could not capture cannot run: its interaction
+    // was never recorded, so replay would have to guess. Refuse the whole run
+    // before any node executes, whichever node's `continueOnFail` is set. Only
+    // nodes this run would actually reach are checked, so a replay that stops
+    // before the gap still replays the earlier steps, and a rerun from a later
+    // node leaves the needs-review step seeded.
     const scheduled = new Set<string>()
     const pending = [...entryNodeIds]
     while (pending.length > 0) {
@@ -810,14 +808,19 @@ export class WorkflowExecutor {
         if (edge.source === id) pending.push(edge.target)
       }
     }
-    const unmeasuredClickNodeIds = [...scheduled]
-      .filter((id) => {
-        const node = nodes.get(id)
-        return node !== undefined && isUnmeasuredClick(node)
-      })
-      .sort()
-    if (unmeasuredClickNodeIds.length > 0) {
-      this.refuseBeforeRun(unmeasuredClickNodeIds, nodes, unmeasuredClickRefusalMessage)
+    const needsReviewSteps: Array<{ readonly nodeId: string; readonly label: string; readonly reason: string }> = []
+    for (const id of [...scheduled].sort()) {
+      const node = nodes.get(id)
+      if (node === undefined) continue
+      const reason = needsReviewReason(node)
+      if (reason !== null) needsReviewSteps.push({ nodeId: id, label: node.label || id, reason })
+    }
+    if (needsReviewSteps.length > 0) {
+      this.refuseBeforeRun(
+        needsReviewSteps.map((step) => step.nodeId),
+        nodes,
+        () => needsReviewRefusalMessage(needsReviewSteps),
+      )
       return this.buildOutput(caseName, startedAt, seed, "failed")
     }
 

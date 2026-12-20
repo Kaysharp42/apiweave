@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
+import type { Page } from "playwright-core"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
-import { diagnose, timeoutReason, unresolvedPlaceholderFailure } from "../step"
+import { diagnose, perform, runBrowserStep, timeoutReason, unresolvedPlaceholderFailure, type BrowserStepContext } from "../step"
 
 describe("unresolvedPlaceholderFailure", () => {
   it("passes a value with no placeholder left in it", () => {
@@ -135,5 +136,37 @@ describe("diagnose", () => {
     const message = diagnose(error, click, 10_000)
     expect(message).not.toContain("page-value-481")
     expect(message).not.toContain("<button")
+  })
+})
+
+describe("perform needs-review backstop", () => {
+  const config: BrowserNodeData = { action: "needs-review", reason: "upload" }
+  const ctx: BrowserStepContext = {
+    resolve: (text) => text,
+    assertHostAllowed: () => undefined,
+    maskValue: () => undefined,
+    regexTest: async () => true,
+    setVariable: () => undefined,
+  }
+
+  it("refuses a needs-review step without touching the page", async () => {
+    await expect(perform({} as Page, config, ctx, 10_000)).rejects.toThrow(
+      "this step needs review and cannot run",
+    )
+  })
+
+  it("prefixes the needs-review refusal exactly once through runBrowserStep", async () => {
+    const page = {
+      url: () => "about:blank",
+      title: async () => "",
+      context: () => {
+        throw new Error("no browser context")
+      },
+    } as unknown as Page
+    const outcome = await runBrowserStep(page, config, ctx)
+    expect(outcome).toMatchObject({
+      passed: false,
+      error: "Browser step: this step needs review and cannot run",
+    })
   })
 })

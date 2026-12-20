@@ -8,9 +8,9 @@ import { TemplateInput } from "../molecules/TemplateAutocomplete";
 import { BrowserLocatorEditor } from "../molecules/BrowserLocatorEditor";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { MissingSecretNotice } from "../molecules/MissingSecretNotice";
+import { BrowserNeedsReviewView } from "./BrowserNeedsReviewView";
 import { createCardIcon } from "./createCardIcon";
 import { secretNameOf } from "./SecretNameField";
-import { BROWSER_ACTIONS } from "@shared/browser/browser_action_labels";
 import { describeLocator } from "@shared/browser/describe_locator";
 import {
   actionNeedsLocator,
@@ -18,6 +18,7 @@ import {
   defaultMatch,
   draftFromConfig,
   extractNeedsLocator,
+  SUPPORTED_BROWSER_ACTIONS,
 } from "../../utils/browserStep";
 import { labelledOptions } from "../../utils/labelledOptions";
 import type { BrowserConfigPanelProps, BrowserStepDraft } from "../../types";
@@ -45,10 +46,12 @@ function OptionSelect<T extends string>({
   options,
   value,
   onChange,
+  placeholder,
 }: {
   options: readonly { readonly value: T; readonly label: string }[];
-  value: T;
+  value: T | "";
   onChange: (value: T) => void;
+  placeholder?: string;
 }) {
   return (
     <Select
@@ -60,6 +63,9 @@ function OptionSelect<T extends string>({
         if (next) onChange(next.value);
       }}
     >
+      {placeholder !== undefined ? (
+        <option value="">{placeholder}</option>
+      ) : null}
       {options.map((option) => (
         <option key={option.value} value={option.value}>
           {option.label}
@@ -327,6 +333,7 @@ function ActionFields({
     case "check":
     case "uncheck":
     case "hover":
+    case "needs-review":
       return null;
   }
 }
@@ -348,9 +355,6 @@ function isPositionedClick(draft: BrowserStepDraft): boolean {
 function positionGuidance(draft: BrowserStepDraft): string {
   if (draft.position === undefined) {
     return "This click has an invalid position, so it is blocked. Re-record from here to record the click again.";
-  }
-  if (draft.position.status === "unmeasured") {
-    return `This click is unmeasured (${draft.position.reason}), so it is blocked. Re-record from here to record the click again.`;
   }
   const { x, y, width, height } = draft.position;
   return `This click is measured at offset ${x}, ${y} in a ${width} × ${height} px padding box. Its target is read-only; use Re-record from here to change it.`;
@@ -430,6 +434,10 @@ export function BrowserConfigPanel({
     );
   }
 
+  if (draft.action === "needs-review") {
+    return <BrowserNeedsReviewView draft={draft} update={update} />;
+  }
+
   const positioned = isPositionedClick(draft);
 
   return (
@@ -438,7 +446,7 @@ export function BrowserConfigPanel({
         <div className="space-y-4">
           <FormField label="What this step does">
             <OptionSelect
-              options={BROWSER_ACTIONS}
+              options={SUPPORTED_BROWSER_ACTIONS}
               value={draft.action}
               onChange={(action) => {
                 const returningToPositionedClick =
@@ -449,6 +457,8 @@ export function BrowserConfigPanel({
                 update({
                   action,
                   match: defaultMatch(action),
+                  needsReviewReason: null,
+                  needsReviewHasLocator: false,
                   ...(returningToPositionedClick
                     ? { locator: draftFromConfig(initialConfig).locator }
                     : {}),

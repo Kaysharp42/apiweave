@@ -97,7 +97,7 @@ export class BrowserRecordingService {
   public async repick(input: unknown): Promise<void> {
     const request = this.replayRequest(input)
     const config = this.browserStep(request)
-    if (!("locator" in config)) throw new ValidationError("This step does not act on an element, so there is nothing to re-pick.")
+    assertRepickable(config)
     if (config.action === "click" && config.position !== undefined) {
       throw new ValidationError("This click is positioned, so its target cannot be re-picked. Use Re-record from here to record a new target.")
     }
@@ -352,7 +352,7 @@ export class BrowserRecordingService {
     return parsed.data
   }
 
-  /** The request's step, which must be a complete browser step: a re-pick needs the element it acts on now. */
+  /** The request's step, which must be a complete browser step to re-pick from. */
   private browserStep(request: BrowserReplayRequest): BrowserNodeData {
     const node = this.browserNode(request)
     const config = BrowserNodeDataSchema.safeParse(node.config)
@@ -400,6 +400,19 @@ export class BrowserRecordingService {
     }
     return { env, secrets }
   }
+}
+
+/**
+ * A re-pick needs an element to replace: any step that acts on one, or a
+ * needs-review gap that can still be given one. A popup gap is about a window,
+ * not an element, so there is nothing for the user to pick.
+ */
+function assertRepickable(config: BrowserNodeData): void {
+  if (config.action === "needs-review") {
+    if (config.reason !== "popup") return
+    throw new ValidationError("This step is a popup gap, so there is nothing to re-pick.")
+  }
+  if (!("locator" in config)) throw new ValidationError("This step does not act on an element, so there is nothing to re-pick.")
 }
 
 /** The locator a pick produced, null when cancelled; a pick that cannot be stored says why. */

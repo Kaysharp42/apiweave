@@ -380,10 +380,6 @@ async function clickAtPosition(
   options: ClickOptions,
   timeout: number,
 ): Promise<void> {
-  if (recorded.status === "unmeasured") {
-    // The executor preflight refuses these first; this guard stays because `perform` is exported and called directly.
-    throw new StepFailure("this click was recorded without measuring its target's size, so its position cannot be replayed safely; re-record this step")
-  }
   const deadline = Date.now() + timeout
   const remaining = (): number => {
     const ms = deadline - Date.now()
@@ -558,6 +554,9 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       ctx.setVariable(config.variable, value)
       return { actual: config.from === "url" ? redactUrlForRunHistory(value) : value }
     }
+    case "needs-review":
+      // The executor preflight refuses these first; this guard stays because `perform` is exported and called directly.
+      throw new StepFailure("this step needs review and cannot run")
   }
 }
 

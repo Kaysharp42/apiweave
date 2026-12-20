@@ -21,6 +21,7 @@ export const BROWSER_ACTIONS: readonly { readonly value: BrowserAction; readonly
     "expect-value": "Check a field's value",
     "expect-url": "Check the page address",
     extract: "Save a value",
+    "needs-review": "Needs review",
   } satisfies Record<BrowserAction, string>) as [BrowserAction, string][]
 ).map(([value, label]) => ({ value, label }))
 

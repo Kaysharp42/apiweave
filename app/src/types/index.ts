@@ -311,6 +311,7 @@ export type { BrowserOutputPanelProps } from "./BrowserOutputPanelProps";
 export type { BrowserScreenshotProps } from "./BrowserScreenshotProps";
 export type { BrowserNodeBodyProps } from "./BrowserNodeBodyProps";
 export type { BrowserStepDraft } from "./BrowserStepDraft";
+export type { BrowserStepRepair } from "./BrowserStepRepair";
 export type { NodeModalBrowserTabKey } from "./NodeModalBrowserTabKey";
 export type { GrpcCallType } from "./GrpcCallType";
 export type { GrpcNodeData } from "./GrpcNodeData";

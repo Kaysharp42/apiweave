@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema";
-import { browserStepSummary, configFromDraft, draftFromConfig, emptyDraft } from "../browserStep";
+import { browserStepSummary, configFromDraft, draftFromConfig, emptyDraft, needsReviewReasonText } from "../browserStep";
 
 const role = { kind: "role", role: "button", name: "Sign in" } as const;
 
@@ -18,12 +18,29 @@ describe("browser step draft", () => {
     { action: "expect-value", locator: { kind: "label", value: "Query" }, value: "abc" },
     { action: "expect-value", locator: { kind: "label", value: "Query" }, value: "ab", match: "contains" },
     { action: "click", locator: role, position: { status: "measured", x: 20, y: 50, width: 300, height: 150 } },
-    { action: "click", locator: role, position: { status: "unmeasured", x: 20, y: 50, reason: "size-unread" } },
+    { action: "needs-review", reason: "upload", locator: { kind: "label", value: "Receipt" } },
+    { action: "needs-review", reason: "popup" },
+    { action: "needs-review", reason: "click-unmeasured", locator: role, timeoutMs: 5000, description: "Check the target", continueOnFail: true },
     { action: "extract", locator: { kind: "css", value: "a.order" }, from: "attribute", attribute: "data-id", variable: "orderId" },
     { action: "extract", from: "title", variable: "pageTitle", description: "Remember the title", continueOnFail: true },
   ])("round-trips %j unchanged", (config) => {
     expect(configFromDraft(draftFromConfig(config))).toEqual(config);
     expect(BrowserNodeDataSchema.safeParse(config).success).toBe(true);
+  });
+
+  it("never coerces a needs-review step to click", () => {
+    const config = { action: "needs-review", reason: "popup", timeoutMs: 5000 };
+    const draft = draftFromConfig(config);
+    expect(draft.action).toBe("needs-review");
+    expect(draft.needsReviewReason).toBe("popup");
+    expect(draft.needsReviewHasLocator).toBe(false);
+    expect(configFromDraft(draft)).toEqual(config);
+  });
+
+  it("explains every needs-review reason in plain words", () => {
+    for (const reason of ["upload", "image-map", "popup", "unsupported-check", "click-unmeasured"] as const) {
+      expect(needsReviewReasonText(reason)).not.toBe("");
+    }
   });
 
   it("keeps a half-typed locator when the panel reopens", () => {
@@ -72,13 +89,10 @@ describe("browser step draft", () => {
         position: { status: "measured", x: 20, y: 50, width: 300, height: 150 },
       }),
     ).toEqual({ operation: "click", argument: "at 20, 50" });
-    expect(
-      browserStepSummary({
-        action: "click",
-        locator: role,
-        position: { status: "unmeasured", x: 20, y: 50, reason: "zoomed" },
-      }),
-    ).toEqual({ operation: "click", argument: "at 20, 50" });
+    expect(browserStepSummary({ action: "needs-review", reason: "upload" })).toEqual({
+      operation: "needs review",
+      argument: "file upload",
+    });
   });
 });
 

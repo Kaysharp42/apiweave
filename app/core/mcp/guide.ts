@@ -267,7 +267,17 @@ bytes as base64), \`response.status\` (code name), \`response.statusCode\`, \`re
 One action per \`browser\` node — \`navigate\`, \`click\`, \`fill\`, \`press\`,
 \`check\`/\`uncheck\`, \`select\`, \`hover\`, \`expect-visible\`, \`expect-text\`,
 \`expect-value\`, \`expect-url\` or \`extract\`; \`workflows_nodeSchema\` lists each
-one's fields. Every step that acts on an element takes \`locator\`.
+one's fields. Every step that acts on an element takes \`locator\`. A step the
+recorder could not capture is stored with \`action: "needs-review"\` instead
+(see below).
+
+**A \`needs-review\` step is a gap, not an action.** Its \`reason\` says what the
+recorder could not capture (\`upload\`, \`image-map\`, \`popup\`,
+\`unsupported-check\` or a click whose position could not be measured), and it may keep the \`locator\` it
+saw. A run refuses while any such step exists, so replace it with a supported
+action — keeping the locator if it is suitable — or delete it if the flow does
+not need it. Never invent the missing value, file name, URL or check; if the
+gap needs information only the user has, ask them.
 
 All browser steps of a workflow share one page and must form **one ordered
 chain**: start it with a \`navigate\` and never put two steps on parallel
@@ -815,10 +825,10 @@ Clear every \`error\` before running.
 | --- | --- |
 | \`browser_parallel_branches\` | browser steps share one page, so page-driving nodes (a \`browser\` step, or a \`workflow\` call into a workflow with browser steps) on branches neither of which reaches the other would act on it in the same run — an error; wire them into one chain |
 | \`browser_chain_starts_without_navigate\` | the first step of the chain is not a \`navigate\`, so it runs on an empty page (warning) |
-| \`browser_selector_fallback\` | the locator is a raw recorder \`selector\` or \`css\` picked by \`nth\`, which works but breaks easily (notice) — prefer a role, label or test id. Never raised for a click with \`position\`: leave its locator alone, the user re-records it |
+| \`browser_selector_fallback\` | the locator is a raw recorder \`selector\` or \`css\` picked by \`nth\`, which works but breaks easily (notice) — prefer a role, label or test id. Never raised for a click with \`position\` or for a \`needs-review\` step: leave their locator alone |
 | \`browser_chain_without_check\` | the last browser step is an action, not an \`expect-*\` or \`extract\`, and no assertion follows it, so the run passes as long as that action does not error (notice) — add an expect step that proves the outcome, such as the confirmation message or the next page's address |
 | \`browser_fill_file_path\` | the fill's value is the browser's file-input placeholder path, captured by the recorder for a file upload; browser steps cannot upload files — delete the step (warning) |
-| \`browser_click_position_unmeasured\` | a click's canvas position could not be measured, so replay refuses to guess where to click — re-record the click (error) |
+| \`browser_needs_review\` | a recorded step the recorder could not capture is stored as \`needs-review\`; a run refuses while one exists — replace it with a supported action or delete it (error) |
 
 ## Run-correlated (pass a \`runId\`)
 

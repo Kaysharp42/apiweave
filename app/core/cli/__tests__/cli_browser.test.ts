@@ -101,25 +101,25 @@ describe("apiweave run with browser steps", () => {
     expect(result.stderr).toContain("--browser must be chrome, msedge or chromium")
   })
 
-  it("refuses an unmeasured canvas click before launching a browser", async () => {
+  it("refuses a needs-review step before launching a browser", async () => {
     const nodes = [
       { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
       {
         nodeId: "b1",
         type: "browser",
-        label: "hit the canvas",
+        label: "upload the invoice",
         position: { x: 0, y: 0 },
         config: {
-          action: "click",
-          locator: { kind: "role", role: "button", name: "Canvas" },
-          position: { status: "unmeasured", x: 20, y: 50, reason: "size-unread" },
+          action: "needs-review",
+          reason: "upload",
+          locator: { kind: "label", value: "Invoice" },
         },
       },
       { nodeId: "end", type: "end", position: { x: 0, y: 0 } },
     ]
     const workflow = {
-      workflowId: "wf_unmeasured",
-      name: "Unmeasured click",
+      workflowId: "wf_needs_review",
+      name: "Needs review",
       description: "",
       nodes,
       edges: nodes.slice(1).map((next, index) => ({ edgeId: `e${index}`, source: nodes[index]!.nodeId, target: next.nodeId })),
@@ -127,12 +127,13 @@ describe("apiweave run with browser steps", () => {
       tags: [],
       selectedEnvironmentId: null,
     }
-    fs.writeFileSync(path.join(dir, "unmeasured.json"), JSON.stringify({ workflow }))
+    fs.writeFileSync(path.join(dir, "needs-review.json"), JSON.stringify({ workflow }))
 
-    const result = await run(["run", "unmeasured.json"])
+    const result = await run(["run", "needs-review.json"])
 
     expect(result.code).toBe(EXIT_FAILED)
-    expect(result.stdout).toContain("canvas position was not measured")
+    expect(result.stdout).toContain("needs review")
+    expect(result.stdout).toContain("upload the invoice (upload)")
   })
 
   it("passes, then fails with exit 1 once the page changes", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {

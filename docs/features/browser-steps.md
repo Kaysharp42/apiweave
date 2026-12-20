@@ -14,6 +14,7 @@
 - [A Worked Example](#a-worked-example)
 - [Recording Steps](#recording-steps)
 - [Fixing One Step](#fixing-one-step)
+- [Needs review](#needs-review)
 - [Actions](#actions)
 - [Finding an Element](#finding-an-element)
 - [Placeholders and Secrets](#placeholders-and-secrets)
@@ -138,11 +139,9 @@ The element the recorder picked becomes the same structured locator the node edi
 
 ![A recorded password step marked needs secret, with its Save as secret action](https://apiweave.app/media/screens/browser-needs-secret.webp)
 
-**Not recorded.** Each shows a warning toast once per recording:
+**Saved for review.** An interaction the recorder cannot capture safely is still saved as a **Needs review** step, with a warning toast once per recording, so the gap stays visible on the canvas, after the workflow is reopened, and in exports and Git. That covers actions in a popup or new tab, the toolbar's checkbox-state and ARIA snapshot checks, file uploads, clicks on an image map's `<area>`, and canvas clicks whose position cannot be measured. See [Needs review](#needs-review).
 
-- Actions in a popup or a new tab. Browser steps drive one page.
-- The toolbar's checkbox-state and ARIA snapshot checks. Neither has a browser step yet.
-- File uploads.
+**Known limitation.** Input sent in the first moments after a page loads, before Playwright's recorder has installed its listeners, is not recorded. Wait for the page to finish loading before acting. Planned fix: **Start** will report **Recording** only once the listeners confirm.
 
 **Saving a value.** The recorder toolbar has no save-a-value mode. Right-click any browser step on the canvas that acts on an element — it has a locator, is not already an extract, and does not tick or untick a checkbox, whose element has no text and whose value is not its state — and its menu offers **Turn into extract**. It asks for a variable name, suggesting one made from the element's name: an element named "Order number" suggests `orderNumber`. The step keeps its element and becomes **Save a value** (`extract`): a form field — one a step typed into, chose an option in, or checked the value of — is read for its value, any other element for its text. The step's own fields are dropped — the typed text, the expected text, the click options, the dialog setting — while its `description`, `timeoutMs` and `continueOnFail` stay, and its title becomes **Save a value** unless it was renamed. Anything other than an unaccented letter A–Z, a digit or `_` is dropped from the name typed — accented letters included — and a name with no letter A–Z is refused. **Undo** takes the change back. Later steps read the value as `{{variables.NAME}}`. This works on a recorded step and on one added by hand.
 
@@ -174,6 +173,31 @@ The new steps go back into the recording frame the replaced step was in, on the 
 
 **Record after this step.** Adds steps without replacing any: use it to carry a flow on from its last step, or to insert steps in the middle of one. Offered on any step a run stops after — not Start or End — when that step or a browser step before it opens a page, and the step has at most one outgoing connection, and not from a condition's or an assertion's outputs. HTTP and other steps after a page is opened offer it too. The replay runs every step up to and including this one and nothing after it; recording then starts on the page the step left, and the toolbar reads **Recording — N steps** with **Stop**. The new steps go into a new frame named `Recording <date and time>`, connected between the step and whatever followed it, so `open → delete → End` becomes `open → new steps → delete → End`; on a step with nothing after it, they are appended. The whole insert is one edit that **Undo** takes back. Stopping before anything is recorded changes nothing, and a toast says "Nothing was recorded, so the steps are unchanged". The new steps are never added as a parallel branch: a run drives every branch on one page, one step at a time, so a second branch of browser steps would act on whatever page the first left.
 
+## Needs review
+
+A **Needs review** step is a recorded interaction the recorder could not capture safely. Instead of dropping it or guessing, the recording saves it as a `needs-review` step so the gap stays visible on the canvas, after the workflow is reopened, and in exports and Git. The step stores its reason and, when one is safe to keep, the element's locator. It stores no typed text, value, file name or page address.
+
+A Needs review node keeps a **Needs review** badge on the canvas. The toolbar summary counts it among the recorded steps, for example `12 steps recorded · 1 needs review`. Click the summary to frame the first Needs review step on the canvas.
+
+| Reason | What happened |
+| --- | --- |
+| `upload` | A file upload opened the file chooser. No file name is stored |
+| `image-map` | A click landed on an `<area>` of an image map |
+| `popup` | An action happened in a new window or tab. No locator is stored |
+| `unsupported-check` | A recorder toolbar check APIWeave has no step for, such as checkbox state or an ARIA snapshot |
+| `click-unmeasured` | A canvas click whose position could not be measured |
+
+**Runs refuse a Needs review step.** Both the desktop app and `apiweave run` (CI) stop before the first step with the error diagnostic `browser_needs_review`, which names the step and its reason: `Needs review (<reason>): <label>. Repair or delete it before running.` On the CLI, the run exits with code 1.
+
+**Repairing one.** Select the step and open its panel. The reason is read-only. There are four repairs, each a single edit that **Undo** takes back:
+
+| Repair | What it does |
+| --- | --- |
+| **Replace with step** | Replaces the Needs review step with a real step you choose, keeping its locator when it has one |
+| **Re-pick element** | Picks a new element for the step, keeping its reason, action and position. Not offered for `popup`, which has no element. The step stays Needs review until it is replaced |
+| **Re-record from here** | Replays the earlier steps and records new steps in place of this one (see [Re-record from here](#fixing-one-step)) |
+| **Delete** | Removes the step |
+
 ## Actions
 
 Each node has exactly one `action`. The table lists the action name as the workflow stores it, its fields, and what it does.
@@ -194,6 +218,8 @@ Each node has exactly one `action`. The table lists the action name as the workf
 | Check the page address (`expect-url`) | `url`, optional `match` | Waits until the page's address matches, for a redirect after a sign-in |
 | Save a value (`extract`) | `from` (`text`, `value`, `attribute`, `url` or `title`), optional `locator` and `attribute`, `variable` | Reads something off the page into a workflow variable, which later nodes read as `{{variables.<variable>}}` |
 
+A recorded step can also be `needs-review`; it is not offered in the action picker and never runs. See [Needs review](#needs-review).
+
 Every step also takes these three fields:
 
 | Field | What it does |
@@ -202,9 +228,9 @@ Every step also takes these three fields:
 | `description` | Free text for the reader. A recorded step is titled after its action and target (`Fill Email`, `Click Continuer`); a step added by hand uses its label or the action's own words. A placeholder in the title reads as the variable or secret name |
 | `continueOnFail` | Whether a failed step lets the run continue down its outgoing edge. The run is still marked failed |
 
-**Clicking a canvas.** A click on a `<canvas>` records the point it landed on relative to the canvas's padding box, in CSS pixels: `{ "status": "measured", "x": 20, "y": 50, "width": 200, "height": 100 }`. Replay clicks that point instead of the centre; a click with no `position` still clicks the centre.
+**Clicking a canvas.** A click on a `<canvas>` records the point it landed on relative to the canvas's padding box, in CSS pixels: `{ "status": "measured", "x": 20, "y": 50, "width": 200, "height": 100 }`. Replay clicks that point instead of the centre; a click with no `position` still clicks the centre. A positioned click is read-only: change its target with **Re-record from here**, and **Re-pick element** is unavailable for canvas clicks.
 
-Replay requires the recorded `width` and `height` within 1px. A resized, transformed or CSS-zoomed canvas, or one with a fractional padding-box origin, is refused because the point would drift (especially on Firefox). If the recorder cannot measure the point—`size-unread`, `transformed`, `zoomed` or `not-canvas`—it saves `"status": "unmeasured"` with that `reason` instead of guessing. The graph check reports `browser_click_position_unmeasured` as an error and a run refuses to guess. To change a canvas target, use **Re-record from here** with no CSS transform or zoom; **Re-pick element** is unavailable for canvas clicks.
+Replay requires the recorded `width` and `height` within 1px. A resized, transformed or CSS-zoomed canvas, or one with a fractional padding-box origin, is refused because the point would drift (especially on Firefox). When the recorder cannot measure the point, it saves the click as a [Needs review](#needs-review) step with reason `click-unmeasured` instead of guessing. The graph check reports `browser_needs_review` as an error and a run refuses to guess. To change a canvas target, use **Re-record from here** with no CSS transform or zoom.
 
 **Waiting.** Playwright waits for the element to exist, become visible and become clickable before acting, so a step does not need a Delay in front of it. `expect-*` steps keep reading the page until the condition holds or `timeoutMs` runs out, then fail with what was expected and what the page showed last.
 
@@ -306,7 +332,7 @@ The graph check reports six things. An agent sees them from `workflow_diagnose`,
 | `browser_selector_fallback` | notice | A step finds its element with a raw recorder `selector`, which breaks easily. Replace it with a role, label or test id locator. Positioned canvas clicks are exempt — re-record to change the target |
 | `browser_chain_without_check` | notice | The last browser step is an action rather than a check (`expect-*` or `extract`), and no assertion follows it, so the run passes as long as that action does not error. Add an expect step that proves the outcome |
 | `browser_fill_file_path` | warning | A fill's value is the browser's file-input placeholder path, captured by the recorder for a file upload. Browser steps cannot upload files, so delete the step |
-| `browser_click_position_unmeasured` | error | A click was recorded without a measured canvas position. Replay refuses to guess where to click: re-record the click |
+| `browser_needs_review` | error | A step is marked Needs review because the recorder could not capture an interaction safely. Runs refuse until it is repaired or deleted. See [Needs review](#needs-review) |
 
 Steps on the **pass** and **fail** sides of one assertion are allowed. A run takes one side of the assertion, so those steps never run together; the check knows the difference between that and a genuine parallel branch.
 
@@ -389,7 +415,7 @@ The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chr
 - **No visual diffs.** Steps compare text, values and visibility, not pixels.
 - **No saved login state.** Every run starts signed out, so sign in with steps, ideally once, in a sub-workflow called through **Call workflow**.
 - **The proxy and client certificates reach the browser; trusted CAs do not.** `Settings > Network`'s proxy and client certificates are used by browser steps, recording, re-pick and re-record. A certificate is presented only to the exact host it names: without a port it covers port 443, and a wildcard host entry is skipped, so narrow one to its host. Trusted CAs are not passed to the browser, which uses its own trust store, so a dev server with a private CA needs that CA installed there, or `--insecure` on the CLI. A client certificate does not make the browser trust that CA either.
-- **Recording covers one page.** Actions in a popup or a new tab, the toolbar's checkbox-state and ARIA snapshot checks, and file uploads are not recorded yet; each shows a warning toast once per recording.
+- **Recording covers one page.** Actions in a popup or a new tab, the toolbar's checkbox-state and ARIA snapshot checks, file uploads, image-map `<area>` clicks and clicks whose canvas position cannot be measured are saved as Needs review steps instead of usable steps; each shows a warning toast once per recording. See [Needs review](#needs-review).
 - **A recording always clicks OK on a dialog.** Record the flow, then set the step that opened the dialog to **Click Cancel** and re-record or edit the steps after it.
 - **Re-record replaces a straight line of browser steps.** It stops at another kind of step, a branch or a merge; the steps after that are kept. The new steps go back into the recording frame the replaced step was in; a step in a group you made gets a fresh `Re-recorded …` frame, and the group goes if the replacement leaves it empty.
 - **A re-pick, re-record or record-after needs the steps it replays to pass.** Fix or re-pick the failing step first, from the first failure.
@@ -407,7 +433,7 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 - **If Re-pick element or Re-record from here is missing from a step's menu**, nothing leads to the step from Start, or no browser step on the way there opens a page; for **Re-pick element**, the step does not act on an element; for **Re-record from here**, the step is reached from a condition's branch or from a node that also leads elsewhere, two connections lead into it, or it has more than one way out; or a recording, a run or a re-pick is in progress.
 - **If Record after this step is missing from a step's menu**, nothing leads to the step from Start, neither the step nor a browser step on the way there opens a page, the step is Start or End, it has more than one way out or its way out is a condition's or an assertion's output, or a recording, a run or a re-pick is in progress.
 - **If the replay stops with "The steps before this one did not pass"**, open the run in the **Runs** tab, fix the first failing step — a re-pick on it may be the fix — then try again.
-- **If a recorded check was not recorded**, its expected text would have held a secret or a password field's value, or it was a checkbox-state or ARIA snapshot check, which has no step. Add an expect step by hand, reading the value from `{{env.*}}` or `{{variables.*}}`.
+- **If a recorded check was not recorded**, its expected text would have held a secret or a password field's value. A checkbox-state or ARIA snapshot check is saved as a Needs review step (`unsupported-check`) instead. Add an expect step by hand, reading the value from `{{env.*}}` or `{{variables.*}}`, then replace or delete the Needs review step.
 - **If Turn into extract is missing from a step's menu**, the step has no element — a page load, or a key press without one — or is already an extract, or ticks or unticks a checkbox (its element has no text, and its value is not its state), or its element is half-filled in.
 - **If Make value a variable is missing from a step's menu**, the step holds no literal to move: every value field is empty or already a placeholder, or it is a fill whose element looks like a password field.
 - **If the recording could not start**, the toast names the reason: the browser was not found, so choose another one in **Settings → Browser**, or the start page did not load.
@@ -422,7 +448,7 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 - **If `browser_chain_starts_without_navigate` appears**, the first browser step acts on a blank page. Add **Open a page** at the start of the chain.
 - **If `browser_chain_without_check` appears**, the flow ends on a click or a typed value, so a run passes even if the page did not do what it should. Add **Check it is visible** on the confirmation the page shows, or **Check the page address** of the page it lands on.
 - **If `browser_fill_file_path` appears**, the step holds the browser's file-input placeholder value that the recorder captured for a file upload. Browser steps cannot upload files, so delete the step; there is no browser step that adds a file to a file input.
-- **If `browser_click_position_unmeasured` appears**, the click was recorded without a measurable canvas position. Replay refuses to guess where to click: use **Re-record from here** with no CSS transform or zoom; **Re-pick element** is unavailable for canvas clicks.
+- **If `browser_needs_review` appears**, a recorded interaction could not be captured safely and is saved as a Needs review step. Open its panel and use **Replace with step**, **Re-pick element**, **Re-record from here** or **Delete**. For a canvas click, use **Re-record from here** with no CSS transform or zoom; **Re-pick element** is unavailable.
 - **If a load run is refused with `A load run cannot run a workflow with browser steps`**, run the workflow normally or from the CLI; load runs are for HTTP timing.
 - **If a For each node fails with `a for-each with concurrency above 1 cannot call a workflow with browser steps`**, set its concurrency to 1, or move the browser steps out of the target.
 - **If a step passed on your machine and fails in CI**, the page content differs, not the browser: run with `--headed` locally to watch the same steps, and check the environment the CI run selects.

@@ -1,4 +1,5 @@
 import type { Page } from "playwright-core"
+import type { BrowserNeedsReviewReason } from "@shared/types/BrowserNeedsReviewReason"
 import type { Write } from "./fixture_server"
 
 export interface Fixture {
@@ -8,6 +9,10 @@ export interface Fixture {
   readonly html: (order: readonly string[]) => string
   readonly drive: (page: Page) => Promise<void>
   readonly expected: readonly Write[]
+  /** The CLI exit code a replay is expected to return; defaults to a passing run. */
+  readonly expectedExitCode?: number
+  /** The needs-review reasons recording is expected to produce, in order; defaults to none. */
+  readonly expectedNeedsReview?: readonly BrowserNeedsReviewReason[]
 }
 
 const POST_SCRIPT = `
@@ -91,4 +96,29 @@ const pageEscape: Fixture = {
   expected: [{ path: "/close", row: null, body: null }],
 }
 
-export const FIXTURES: readonly Fixture[] = [rowA02, canvasZone, pageEscape]
+const imageMap: Fixture = {
+  name: "imageMap",
+  path: "/map",
+  steps: 1,
+  expectedExitCode: 1,
+  expectedNeedsReview: ["image-map"],
+  html: () => `<!doctype html><meta charset="utf-8"><title>Image map</title>
+<style>body{margin:0}img{display:block;width:200px;height:100px}</style>
+<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==" alt="Map" width="200" height="100" usemap="#zones">
+<map name="zones"><area shape="rect" coords="0,0,200,100" href="#" alt="Zone A"></map>
+<script>(() => {
+  ${POST_SCRIPT}
+  document.querySelector("area").addEventListener("click", (event) => {
+    event.preventDefault()
+    post("/map/A")
+  })
+})()</script>`,
+  drive: async (page) => {
+    const box = await page.locator("img").boundingBox()
+    if (box === null) throw new Error("image map has no bounding box")
+    await page.mouse.click(box.x + 20, box.y + 20)
+  },
+  expected: [{ path: "/map/A", row: null, body: null }],
+}
+
+export const FIXTURES: readonly Fixture[] = [rowA02, canvasZone, pageEscape, imageMap]

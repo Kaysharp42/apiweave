@@ -1,4 +1,5 @@
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
+import type { BrowserNeedsReviewReason } from "@shared/types/BrowserNeedsReviewReason"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BrowserClickPositionSchema, BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
@@ -7,6 +8,12 @@ import { containsSecret, showsSecret, templateCheck, templateFill, templateUrl, 
 
 /** A raw click point with finite coordinates. */
 type RawClickPoint = { readonly x: number; readonly y: number }
+
+/** A click position as the browser step stores it. */
+type ClickPosition = NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]>
+
+/** The needs-review reason for a positioned click whose canvas measurement was refused. */
+export const CLICK_POSITION_REASON: BrowserNeedsReviewReason = "click-unmeasured"
 
 /**
  * The fields of a Playwright recorder action this converter reads. Playwright
@@ -43,10 +50,14 @@ export interface RecorderEvent {
   readonly isPassword?: boolean
   /** For a fill or a value check: true when the recording found a file field, even when the payload has no fake path. */
   readonly isFile?: boolean
-  /** A separate, validated click measurement queued by the recording. */
-  readonly position?: NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]>
+  /** A separate, validated click measurement queued by the recording, or null when it was refused. */
+  readonly position?: ClickPosition | null
   /** For a main-page press: whether the recording judged it a page-level key. */
   readonly pageLevel?: boolean
+  /** For a main-page click: whether its target is an image map area, asked of the page by the recording. */
+  readonly isImageMap?: boolean
+  /** For a non-main page: which popup or new tab this event belongs to. */
+  readonly popupId?: string
 }
 
 /** The recorder actions whose field the recording asks the page about: is it a password, or a file? */
@@ -79,16 +90,11 @@ function readRawClickPoint(raw: unknown): RawClickPoint | null {
   return { x, y }
 }
 
-/** Resolve a supplied raw click point against its optional validated measurement. */
-function resolveClickPosition(
-  raw: RawClickPoint | null,
-  measurement: unknown,
-): NonNullable<RecorderEvent["position"]> {
-  if (raw === null) return { status: "unmeasured", x: 0, y: 0, reason: "size-unread" }
+/** Resolve a supplied raw click point against its optional validated measurement; null when it cannot be trusted. */
+function resolveClickPosition(raw: RawClickPoint | null, measurement: unknown): ClickPosition | null {
+  if (raw === null) return null
   const parsed = BrowserClickPositionSchema.safeParse(measurement)
-  if (!parsed.success || parsed.data.x !== raw.x || parsed.data.y !== raw.y) {
-    return { status: "unmeasured", x: raw.x, y: raw.y, reason: "size-unread" }
-  }
+  if (!parsed.success || parsed.data.x !== raw.x || parsed.data.y !== raw.y) return null
   return parsed.data
 }
 
@@ -153,6 +159,9 @@ function modifierKeys(mask: number | undefined): Array<"Alt" | "ControlOrMeta" |
 }
 
 /** Messages shown once per recording for what it cannot turn into a step. */
+/** The toolbar checks that have a browser step of their own. */
+const SUPPORTED_CHECKS: ReadonlySet<string> = new Set(["assertVisible", "assertText", "assertValue"])
+
 const WARNINGS = {
   popup: "The page opened a popup or a new tab. Browser steps drive one page, so nothing done there was recorded.",
   check: "Checks of a checkbox's state and of an ARIA snapshot are not supported by browser steps yet, so this one was not recorded. Use a visibility, text or value check instead.",
@@ -162,10 +171,11 @@ const WARNINGS = {
   dialogElsewhere:
     "The page showed a dialog a while after the last step, or after a step that cannot answer one. When the workflow runs, that dialog is cancelled.",
   upload: "File uploads are not supported by browser steps yet, so this one was not recorded.",
+  imageMap: "Clicks on an image map area are not supported by browser steps yet, so this click needs review.",
   element: "A step was not recorded: the element it used could not be described.",
   secretUrl: "A page address contained a secret value, so it was not recorded.",
   secretStep: "A step was not recorded because it contained a secret value.",
-  unmeasuredClick: "The canvas click could not be measured. Re-record it before running this workflow.",
+  clickRefused: "The canvas click could not be measured. Re-record it before running this workflow.",
 } as const
 
 type Converted =
@@ -268,8 +278,12 @@ interface StepState {
   readonly stepId: string
   action: RecorderAction
   isPassword: boolean
-  /** The click position resolved for this step, preserved across updates that lack a raw point. */
-  position?: NonNullable<RecorderEvent["position"]>
+  /** The click position resolved for this step, preserved across updates that lack a raw point; null when refused. */
+  position?: ClickPosition | null
+  /** For a click: whether the recording found an image map area as its target. */
+  isImageMap?: boolean
+  /** Whether the last config sent for this step was a needs-review gap that no later action may take over. */
+  needsReview?: boolean
   /** The placeholder secret this step was given, kept so its updates keep the same name. */
   unsetSecret?: string
   /** The last update was held back because it ended in the start of a secret. */
@@ -282,7 +296,7 @@ interface StepState {
   sent?: string
 }
 
-/** Record the click position an event carries, preserving a previous one when the update omits its raw point. */
+/** Record the click position an event carries, preserving a previous measured one when the update omits its raw point. */
 function applyClickPosition(state: StepState, event: RecorderEvent): void {
   if (event.action.name !== "click") return
   if (event.action.position !== undefined) {
@@ -290,11 +304,15 @@ function applyClickPosition(state: StepState, event: RecorderEvent): void {
     return
   }
   if (event.kind !== "added" || event.position === undefined) return
+  if (event.position === null) {
+    state.position = null
+    return
+  }
   const parsed = BrowserClickPositionSchema.safeParse(event.position)
   if (parsed.success) state.position = parsed.data
 }
 
-/** Build a click step's config from its resolved point, modifiers and button. */
+/** Build a click step's config from its measured point, modifiers and button. */
 function clickConfig(state: StepState, locator: BrowserLocator): BrowserNodeData {
   const { action } = state
   const modifiers = modifierKeys(action.modifiers)
@@ -303,7 +321,7 @@ function clickConfig(state: StepState, locator: BrowserLocator): BrowserNodeData
   return {
     action: "click",
     locator,
-    ...(state.position === undefined ? {} : { position: state.position }),
+    ...(state.position == null ? {} : { position: state.position }),
     ...(button === undefined ? {} : { button }),
     ...(clickCount > 1 ? { clickCount } : {}),
     ...(modifiers.length > 0 ? { modifiers } : {}),
@@ -321,7 +339,8 @@ function clickConfig(state: StepState, locator: BrowserLocator): BrowserNodeData
  * - Clicking into a field comes as a `click` just before its `fill`. The click
  *   has already been sent, so the fill takes over its step instead of dropping it.
  * - A `click` with `clickCount: 0` (after a key press) is noise and is dropped.
- * - `openPage` and `closePage` produce no step; a second page is a popup.
+ * - `openPage` and `closePage` produce no step; a popup or second tab
+ *   contributes one needs-review step at its first action.
  * - The toolbar's checks arrive as `assertVisible`, `assertText` and
  *   `assertValue`, and become `expect-*` steps.
  * - A `dialog` signal follows the action that opened the dialog, at once (see
@@ -347,6 +366,8 @@ export class RecordingConverter {
   private skippingUpload = false
   /** Basenames of skipped uploads, kept in memory only so automatic outcome checks never record one. */
   private readonly uploadNames = new Set<string>()
+  /** Popup pages that have already contributed their one needs-review step. */
+  private readonly popupPages = new Set<string>()
 
   public constructor(
     private readonly values: RecordingValues,
@@ -366,18 +387,16 @@ export class RecordingConverter {
   /** Apply one recorder event. */
   public apply(event: RecorderEvent): ConverterOutput {
     const warnings: string[] = []
-    if (!event.onMainPage) {
-      this.current = null
-      this.warn("popup", warnings)
-      return { steps: [], warnings }
-    }
+    if (!event.onMainPage) return this.applyPopup(event, warnings)
     if (event.kind === "added") this.skippingUpload = false
     if (uploadEvent(event)) {
       this.rememberUpload(event)
       this.current = null
       this.skippingUpload = true
       this.warn("upload", warnings)
-      return { steps: [], warnings }
+      if (event.kind === "updated") return { steps: [], warnings }
+      const step = this.needsReviewStep("upload", event.action, event.action.selector)
+      return { steps: step === null ? [] : [step], warnings }
     }
     if (this.skippingUpload && event.kind === "updated") return { steps: [], warnings }
     const state = event.kind === "updated" && this.current !== null ? this.current : this.place(event.action, warnings)
@@ -385,8 +404,21 @@ export class RecordingConverter {
     applyClickPosition(state, event)
     state.action = event.action
     state.isPassword ||= event.isPassword === true
+    state.isImageMap ||= event.isImageMap === true
     if (event.action.name === "press" && event.pageLevel !== undefined) state.pageLevel = event.pageLevel
     return { steps: this.emit(state, warnings), warnings }
+  }
+
+  /** One needs-review step per popup or new tab, emitted at that page's first action. */
+  private applyPopup(event: RecorderEvent, warnings: string[]): ConverterOutput {
+    this.current = null
+    this.warn("popup", warnings)
+    if (event.action.name === "closePage") return { steps: [], warnings }
+    const key = event.popupId ?? "popup"
+    if (this.popupPages.has(key)) return { steps: [], warnings }
+    this.popupPages.add(key)
+    const step = this.needsReviewStep("popup", event.action, undefined)
+    return { steps: step === null ? [] : [step], warnings }
   }
 
   /**
@@ -489,7 +521,13 @@ export class RecordingConverter {
     }
     if (action.name === "closePage" || (action.name === "click" && action.clickCount === 0)) return null
     const last = this.steps.at(-1)
-    if (action.name === "fill" && last !== undefined && last.action.name === "click" && last.action.selector === action.selector) {
+    if (
+      action.name === "fill" &&
+      last !== undefined &&
+      last.action.name === "click" &&
+      last.action.selector === action.selector &&
+      last.needsReview !== true
+    ) {
       this.current = last
       return last
     }
@@ -513,7 +551,12 @@ export class RecordingConverter {
       return []
     }
     state.withheld = false
-    if (converted.config.action === "click" && converted.config.position?.status === "unmeasured") this.warn("unmeasuredClick", warnings)
+    state.needsReview = converted.config.action === "needs-review"
+    if (converted.config.action === "needs-review") {
+      if (converted.config.reason === CLICK_POSITION_REASON) this.warn("clickRefused", warnings)
+      else if (converted.config.reason === "image-map") this.warn("imageMap", warnings)
+      else if (converted.config.reason === "unsupported-check") this.warn("check", warnings)
+    }
     const serialized = JSON.stringify(converted.config)
     if (serialized === state.sent) return []
     state.sent = serialized
@@ -524,11 +567,42 @@ export class RecordingConverter {
     const { action } = state
     if (action.name === "navigate") return this.convertNavigate(action)
     if (action.name === "press") return this.convertPress(state)
+    if (action.name === "click" && state.isImageMap === true) return this.convertNeedsReview("image-map", action)
+    if (action.name === "click" && state.position === null) return this.convertNeedsReview(CLICK_POSITION_REASON, action)
+    if (action.name.startsWith("assert") && !SUPPORTED_CHECKS.has(action.name)) {
+      return this.convertNeedsReview("unsupported-check", action)
+    }
     const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
     if (locator === null) return { kind: "skip", warning: "element" }
     if (locator === undefined) return { kind: "skip" }
     if (action.name.startsWith("assert")) return this.convertCheck(state, locator)
     return this.convertOnElement(state, locator)
+  }
+
+  /** A needs-review config carrying only its reason and, when it can be read safely, an element locator. */
+  private needsReviewConfig(reason: BrowserNeedsReviewReason, selector: string | undefined): BrowserNodeData {
+    const picked = selector === undefined ? null : locatorFromSelector(selector, this.values)
+    const locator = picked?.kind === "locator" ? picked.locator : undefined
+    return {
+      action: "needs-review",
+      reason,
+      ...(locator === undefined ? {} : { locator }),
+    }
+  }
+
+  private convertNeedsReview(reason: BrowserNeedsReviewReason, action: RecorderAction): CheckedResult {
+    return this.checked(this.needsReviewConfig(reason, action.selector), { name: action.name })
+  }
+
+  /** A needs-review step that is not part of the step list's update tracking, such as an upload or popup. */
+  private needsReviewStep(
+    reason: BrowserNeedsReviewReason,
+    action: RecorderAction,
+    selector: string | undefined,
+  ): RecordedBrowserStep | null {
+    const converted = this.checked(this.needsReviewConfig(reason, selector), { name: action.name })
+    if (converted.kind === "skip") return null
+    return { stepId: this.newStepId(), config: converted.config }
   }
 
   private convertNavigate(action: RecorderAction): Converted {
@@ -576,8 +650,8 @@ export class RecordingConverter {
         return this.checked({ action: "expect-value", locator, value }, action)
       }
       default:
-        // assertChecked has no browser step yet, and assertSnapshot holds a whole ARIA snapshot.
-        return { kind: "skip", warning: "check" }
+        // Unsupported checks are caught before this point; keep the fallback for any new assert action.
+        return this.convertNeedsReview("unsupported-check", action)
     }
   }
 
