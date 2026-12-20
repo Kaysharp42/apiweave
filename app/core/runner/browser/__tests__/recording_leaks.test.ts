@@ -9,9 +9,11 @@ import { BrowserRecording } from "../recording"
 
 const MARKER = "M0PWLEAK73xzq"
 const TEST_ID = "stage-user-alpha"
+const FRAME_TEXT_ID = "stage-note-beta"
 const USERNAME = "ada@example.test"
 const UPLOAD_NAME = "m0-private-5521.pdf"
 const WAIT_MS = 5_000
+const PASSWORD_PLACEHOLDER = /^\{\{secrets\.UNSET_PASSWORD_\d+\}\}$/
 const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
 type Engine = "chromium" | "firefox"
 const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
@@ -30,6 +32,32 @@ function stagePage(mode: "replace" | "mask" | "navigate"): string {
 <script>document.getElementById("next").onclick = () => { ${next} }</script>`
 }
 
+const SHOW_PAGE = `<!doctype html><meta charset="utf-8"><title>Show</title>
+<label for="field">Password</label><input id="field" data-testid="${TEST_ID}" type="password">
+<button type="button" id="show">Show</button>
+<script>document.getElementById("show").onclick = () => {
+  const field = document.getElementById("field")
+  field.type = field.type === "password" ? "text" : "password"
+}</script>`
+
+const PASSWORD_TO_TEXT_PAGE = `<!doctype html><meta charset="utf-8"><title>Password to text</title><section id="stage">
+<label for="field">Password</label><input id="field" data-testid="${TEST_ID}" type="password">
+<button type="button" id="replace">Replace</button>
+</section>
+<script>document.getElementById("replace").onclick = () => {
+  document.getElementById("stage").innerHTML = '<label for="field">New value</label><input id="field" data-testid="${TEST_ID}" type="text">'
+}</script>`
+
+const SWAP_ON_INPUT_PAGE = `<!doctype html><meta charset="utf-8"><title>Swap on input</title>
+<label for="field">Password</label><input id="field" data-testid="${TEST_ID}" type="password">
+<script>document.getElementById("field").addEventListener("input", (event) => {
+  const field = event.currentTarget
+  const next = field.cloneNode(false)
+  next.type = "text"
+  next.value = field.value
+  field.replaceWith(next)
+})</script>`
+
 const PAGES: Readonly<Record<string, string>> = {
   "/stage-replace": stagePage("replace"),
   "/stage-mask": stagePage("mask"),
@@ -37,6 +65,11 @@ const PAGES: Readonly<Record<string, string>> = {
   "/stage-second": `<!doctype html><meta charset="utf-8"><title>Stage second</title><label for="field">Password</label><input id="field" data-testid="${TEST_ID}" type="password">`,
   "/fast-submit": `<!doctype html><meta charset="utf-8"><title>Fast</title><form action="/after" method="post"><label for="password">Password</label><input id="password" name="secret" type="password"><button type="submit">Sign in</button></form>`,
   "/after": `<!doctype html><meta charset="utf-8"><title>After</title><h1>After</h1>`,
+  "/show": SHOW_PAGE,
+  "/password-to-text": PASSWORD_TO_TEXT_PAGE,
+  "/swap-on-input": SWAP_ON_INPUT_PAGE,
+  "/frame-password": `<!doctype html><meta charset="utf-8"><title>Frame password</title><iframe title="Inner" src="/frame-password-inner" style="width:320px;height:80px"></iframe>`,
+  "/frame-password-inner": `<!doctype html><meta charset="utf-8"><title>Inner password</title><label for="field">Password</label><input id="field" data-testid="${TEST_ID}" type="password"><label for="note">Note</label><input id="note" data-testid="${FRAME_TEXT_ID}" type="text">`,
   "/upload": `<!doctype html><meta charset="utf-8"><title>Upload</title><label for="file">Choose File</label><input id="file" type="file">`,
 }
 
@@ -68,6 +101,21 @@ afterAll(async () => {
 
 function fillValues(steps: readonly RecordedBrowserStep[]): string[] {
   return steps.flatMap((step) => (step.config.action === "fill" ? [step.config.value] : []))
+}
+
+function expectSafePassword(steps: readonly RecordedBrowserStep[], warnings: readonly string[], literal?: string): void {
+  const transcript = JSON.stringify({ steps, warnings })
+  for (let index = 0; index <= MARKER.length - 4; index++) {
+    expect(transcript).not.toContain(MARKER.slice(index, index + 4))
+  }
+  const finalFills = new Map<string, string>()
+  for (const step of steps) if (step.config.action === "fill") finalFills.set(step.stepId, step.config.value)
+  const values = [...finalFills.values()]
+  if (literal !== undefined) expect(values).toContain(literal)
+  expect(values.length).toBeGreaterThan(0)
+  expect(values.every((value) => value === literal || PASSWORD_PLACEHOLDER.test(value))).toBe(true)
+  expect(values.some((value) => PASSWORD_PLACEHOLDER.test(value))).toBe(true)
+  expect(warnings).toEqual([])
 }
 
 async function capture(
@@ -124,7 +172,7 @@ describe.each(ENGINES)("%s BrowserRecording leaks", (engine) => {
   beforeEach(({ skip }) => { if (engine === "chromium" && channel === undefined) skip() })
 
   it.each(SCENARIOS)(
-    "characterizes the password leak when $name",
+    "keeps the password as a secret placeholder when $name",
     async ({ path, navigates }) => {
       const { steps, warnings } = await capture(engine, path, async (page, steps) => {
         const field = page.getByTestId(TEST_ID)
@@ -142,11 +190,7 @@ describe.each(ENGINES)("%s BrowserRecording leaks", (engine) => {
         expect(await passwordField.inputValue()).toBe(MARKER)
         await expect.poll(() => steps.slice(secondStart).some((step) => step.config.action === "fill"), { timeout: WAIT_MS }).toBe(true)
       })
-      // Characterization of the current leak: M0.2 will flip these to assert no
-      // four-character fragment of MARKER in steps or warnings, and a {{secrets.UNSET_PASSWORD_*}} fill.
-      expect(fillValues(steps)).toContain(USERNAME)
-      expect(fillValues(steps)).toContain(MARKER)
-      expect(warnings).toEqual([])
+      expectSafePassword(steps, warnings, USERNAME)
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
@@ -162,9 +206,102 @@ describe.each(ENGINES)("%s BrowserRecording leaks", (engine) => {
         await page.keyboard.press("Enter")
         await page.waitForURL(`${base}/after`, { timeout: WAIT_MS })
       })
-      expect(fillValues(steps).some((value) => /^\{\{secrets\.UNSET_PASSWORD_\d+\}\}$/.test(value))).toBe(true)
-      const transcript = JSON.stringify({ steps, warnings })
-      for (let index = 0; index <= MARKER.length - 4; index++) expect(transcript).not.toContain(MARKER.slice(index, index + 4))
+      expectSafePassword(steps, warnings)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps the password sensitive when Show is clicked mid-typing",
+    async () => {
+      const split = Math.ceil(MARKER.length / 2)
+      const { steps, warnings } = await capture(engine, "/show", async (page) => {
+        const field = page.getByTestId(TEST_ID)
+        await field.click()
+        await page.keyboard.type(MARKER.slice(0, split), { delay: 15 })
+        expect(await field.inputValue()).toBe(MARKER.slice(0, split))
+        await page.getByRole("button", { name: "Show" }).click()
+        expect(await field.getAttribute("type")).toBe("text")
+        await field.click()
+        await page.keyboard.type(MARKER.slice(split), { delay: 15 })
+        expect(await field.inputValue()).toBe(MARKER)
+      })
+      expectSafePassword(steps, warnings)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps the password sensitive when Show is clicked before typing",
+    async () => {
+      const { steps, warnings } = await capture(engine, "/show", async (page) => {
+        await page.getByRole("button", { name: "Show" }).click()
+        const field = page.getByTestId(TEST_ID)
+        expect(await field.getAttribute("type")).toBe("text")
+        await field.click()
+        await page.keyboard.type(MARKER, { delay: 15 })
+        expect(await field.inputValue()).toBe(MARKER)
+      })
+      expectSafePassword(steps, warnings)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "leaves new text literal when a password field becomes a text input under the same test id",
+    async () => {
+      const { steps, warnings } = await capture(engine, "/password-to-text", async (page) => {
+        const password = page.getByTestId(TEST_ID)
+        await password.click()
+        await page.keyboard.type(MARKER, { delay: 15 })
+        expect(await password.inputValue()).toBe(MARKER)
+        await page.getByRole("button", { name: "Replace" }).click()
+        const field = page.getByTestId(TEST_ID)
+        expect(await field.getAttribute("type")).toBe("text")
+        await field.click()
+        await page.keyboard.type(USERNAME, { delay: 15 })
+        expect(await field.inputValue()).toBe(USERNAME)
+      })
+      expectSafePassword(steps, warnings, USERNAME)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps a password inside an iframe as a secret placeholder and ordinary text literal",
+    async () => {
+      const { steps, warnings } = await capture(engine, "/frame-password", async (page) => {
+        const frame = page.frameLocator("iframe")
+        const passwordField = frame.getByTestId(TEST_ID)
+        const textField = frame.getByTestId(FRAME_TEXT_ID)
+        await passwordField.click()
+        await page.keyboard.type(MARKER, { delay: 15 })
+        expect(await passwordField.inputValue()).toBe(MARKER)
+        await textField.click()
+        await page.keyboard.type(USERNAME, { delay: 15 })
+        expect(await textField.inputValue()).toBe(USERNAME)
+      })
+      expectSafePassword(steps, warnings, USERNAME)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps a password sensitive when it is swapped for a text input on the first input",
+    async () => {
+      let received: string[] = []
+      const { steps, warnings } = await capture(engine, "/swap-on-input", async (page, steps) => {
+        const field = page.getByTestId(TEST_ID)
+        await field.click()
+        await page.keyboard.insertText(MARKER)
+        expect(await field.getAttribute("type")).toBe("text")
+        expect(await field.inputValue()).toBe(MARKER)
+        await expect.poll(() => fillValues(steps).length, { timeout: WAIT_MS }).toBeGreaterThan(0)
+        received = fillValues(steps)
+      })
+      expectSafePassword(steps, warnings)
+      expect(received.length).toBeGreaterThan(0)
+      expect(received.every((value) => PASSWORD_PLACEHOLDER.test(value))).toBe(true)
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
