@@ -274,14 +274,17 @@ recorder could not capture is stored with \`action: "needs-review"\` instead
 **A \`needs-review\` step is a gap, not an action.** Its \`reason\` says what the
 recorder could not capture (\`upload\`, \`image-map\`, \`popup\`,
 \`unsupported-check\`, a click whose position could not be measured,
-\`processing-error\` for a recorded action that could not be processed, or
-\`unsupported-action\` for a recorded action with no matching step), and it may keep the \`locator\` it
-saw. A run refuses while any such step exists. Repair it by replacing it with a
-supported action, keeping the locator if it is suitable, or delete it if the
-flow does not need it. For \`processing-error\`, the user can re-record from
-here in the desktop app; re-recording is not an agent capability. Never invent
-the missing value, file name, URL or check; if the gap needs information only
-the user has, ask them.
+\`processing-error\` for a recorded action that could not be processed,
+\`unsupported-action\` for a recorded action with no matching step,
+\`delivery-unproven\` when the recording ended before delivery could be
+confirmed, or \`input-before-recorder\` when page input happened before the
+recorder was listening), and it may keep the \`locator\` it saw. A run refuses
+while any such step exists. Repair it by replacing it with a supported action,
+keeping the locator if it is suitable, or delete it if the flow does not need
+it. For \`processing-error\`, \`delivery-unproven\` and
+\`input-before-recorder\`, the user can re-record from here in the desktop app;
+re-recording is not an agent capability. Never invent the missing value, file
+name, URL or check; if the gap needs information only the user has, ask them.
 
 All browser steps of a workflow share one page and must form **one ordered
 chain**: start it with a \`navigate\` and never put two steps on parallel

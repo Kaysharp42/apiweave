@@ -235,16 +235,19 @@ describe("BrowserConfigPanel", () => {
       expect(workingDataRef.current.config).toMatchObject({ action: "fill", value: "" });
     });
 
-    test("hides Re-pick element for a popup gap, and keeps Re-record and Delete", () => {
-      renderPanel(
-        { action: "needs-review", reason: "popup" },
-        { repair: repair() },
-      );
+    test.each(["popup", "delivery-unproven", "input-before-recorder"] as const)(
+      "hides Re-pick element for a %s gap, and keeps Re-record and Delete",
+      (reason) => {
+        renderPanel(
+          { action: "needs-review", reason },
+          { repair: repair() },
+        );
 
-      expect(screen.queryByRole("button", { name: "Re-pick element" })).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Re-record from here" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
-    });
+        expect(screen.queryByRole("button", { name: "Re-pick element" })).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Re-record from here" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+      },
+    );
 
     test("hides Re-pick element when the canvas cannot replay up to the step", () => {
       renderPanel(

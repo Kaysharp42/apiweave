@@ -104,6 +104,9 @@ const WARNINGS = {
   secretUrl: "A page address contained a secret value, so it was not recorded.",
   secretStep: "A step was not recorded because it contained a secret value.",
   clickRefused: "The canvas click could not be measured. Re-record it before running this workflow.",
+  deliveryUnproven:
+    "The recording ended before APIWeave could confirm every action was captured, so a Needs review step marks the end. Compare the steps with what you did, then delete it or re-record from it.",
+  inputBeforeRecorder: "You acted before the recorder was ready, so that action may be missing. A Needs review step marks where.",
 } as const
 
 type Converted =
@@ -307,6 +310,8 @@ export class RecordingConverter {
   private readonly uploadNames = new Set<string>()
   /** Popup pages that have already contributed their one needs-review step. */
   private readonly popupPages = new Set<string>()
+  /** The recording already ended with its one delivery-unproven gap. */
+  private deliveryUnprovenSent = false
 
   public constructor(
     private readonly values: RecordingValues,
@@ -508,6 +513,35 @@ export class RecordingConverter {
       steps.push({ stepId: state.stepId, config: converted.config })
     }
     return { steps, warnings, disposition: steps.length > 0 ? "step" : "noise" }
+  }
+
+  /**
+   * Mark an end whose delivery could not be proven, once: a locator-less
+   * needs-review step at the end plus its warning. Later calls do nothing.
+   */
+  public deliveryUnproven(): ConverterOutput {
+    if (this.deliveryUnprovenSent) return { steps: [], warnings: [], disposition: "noise" }
+    this.deliveryUnprovenSent = true
+    const warnings: string[] = []
+    this.warn("deliveryUnproven", warnings)
+    this.current = null
+    return {
+      steps: [this.needsReviewStep("delivery-unproven", { name: "unknown" }, undefined)],
+      warnings,
+      disposition: "gap",
+    }
+  }
+
+  /** Mark where input happened before the recorder was listening. */
+  public inputBeforeRecorder(): ConverterOutput {
+    const warnings: string[] = []
+    this.warn("inputBeforeRecorder", warnings)
+    this.current = null
+    return {
+      steps: [this.needsReviewStep("input-before-recorder", { name: "unknown" }, undefined)],
+      warnings,
+      disposition: "gap",
+    }
   }
 
   /**

@@ -1,8 +1,11 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasGraph } from "../types/CanvasGraph";
 import type { CanvasNode } from "../types/CanvasNode";
-import { canRecordAfter, canRepick, canRerecordFrom, firstNodeInChainOrder, removeStepsFrom } from "./stepReplay";
+import { canRecordAfter, canRepick, canRerecordFrom, firstNodeInChainOrder, removeStepsFrom, rerecordScope } from "./stepReplay";
+
+const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
 const node = (id: string, type: string, config: Record<string, unknown> = {}, parentId?: string): CanvasNode => ({
   id,
@@ -109,6 +112,23 @@ describe("canRepick", () => {
       };
       expect(canRepick(next, "a")).toBe(true);
       expect(canRerecordFrom(next, "a")).toBe(true);
+    },
+  );
+
+  it.each(["popup", "delivery-unproven", "input-before-recorder"] as const)(
+    "is hidden on a %s gap, which has no element to pick, and when no page is opened before it",
+    (reason) => {
+      const graph = workflow();
+      const withGap: CanvasGraph = {
+        ...graph,
+        nodes: graph.nodes.map((candidate) =>
+          candidate.id === "a"
+            ? node("a", "browser", { action: "needs-review", reason, locator: { kind: "role", role: "button", name: "a" } })
+            : candidate,
+        ),
+      };
+      expect(canRepick(withGap, "a")).toBe(false);
+      expect(canRerecordFrom(withGap, "a")).toBe(true);
     },
   );
 
@@ -296,5 +316,239 @@ describe("removeStepsFrom", () => {
     const result = removeStepsFrom(tail, "a");
     expect(result?.graph.edges.map((e) => [e.source, e.target])).toEqual([["start", "open"]]);
     expect(result?.anchorId).toBe("open");
+  });
+});
+
+describe("rerecordScope", () => {
+  it("returns the exact predecessor, replaced chain, successor, frame and digest of persisted action data", async () => {
+    const expectedDigest = sha256(
+      '[{"action":"click","locator":{"kind":"role","name":"a","role":"button"}},{"action":"click","locator":{"kind":"role","name":"b","role":"button"}}]',
+    );
+    const scope = await rerecordScope(workflow(), "a");
+    expect(scope).toEqual({
+      predecessorId: "open",
+      replacedIds: ["a", "b"],
+      successorId: "api",
+      frameId: "frame-recording-1",
+      digest: expectedDigest,
+    });
+    expect(Object.keys(scope ?? {}).sort()).toEqual(["digest", "frameId", "predecessorId", "replacedIds", "successorId"]);
+    expect(scope?.digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(await rerecordScope(workflow(), "a")).toEqual(scope);
+  });
+
+  it("is null on exactly the graphs removeStepsFrom refuses", async () => {
+    const graph = workflow();
+    const branched = { ...graph, edges: graph.edges.map((e) => (e.id === "open-a" ? edge("open", "a", "true") : e)) };
+    const merged = { ...graph, edges: [...graph.edges, edge("start", "a")] };
+    const branching = { ...graph, edges: [...graph.edges, edge("a", "end")] };
+    for (const [candidate, nodeId] of [
+      [graph, "open"],
+      [graph, "api"],
+      [graph, "missing"],
+      [branched, "a"],
+      [merged, "a"],
+      [branching, "a"],
+    ] as const) {
+      expect(removeStepsFrom(candidate, nodeId)).toBeNull();
+      expect(await rerecordScope(candidate, nodeId)).toBeNull();
+    }
+  });
+
+  it("returns the step's original recording frame, never a user-made group or a missing frame", async () => {
+    expect((await rerecordScope(workflow(), "a"))?.frameId).toBe("frame-recording-1");
+    expect((await rerecordScope(workflow(), "c"))?.frameId).toBeNull();
+
+    const userGrouped: CanvasGraph = {
+      nodes: [node("start", "start"), open("open"), node("group-1", "group"), click("a", "group-1"), node("end", "end")],
+      edges: [edge("start", "open"), edge("open", "a"), edge("a", "end")],
+    };
+    expect((await rerecordScope(userGrouped, "a"))?.frameId).toBeNull();
+
+    const missingFrame: CanvasGraph = {
+      nodes: [node("start", "start"), open("open"), click("a", "gone"), node("end", "end")],
+      edges: [edge("start", "open"), edge("open", "a"), edge("a", "end")],
+    };
+    expect((await rerecordScope(missingFrame, "a"))?.frameId).toBeNull();
+  });
+
+  it("changes the digest when a replaced step's action changes under the same id", async () => {
+    const before = await rerecordScope(workflow(), "a");
+    const graph = workflow();
+    const changed: CanvasGraph = {
+      ...graph,
+      nodes: graph.nodes.map((candidate) =>
+        candidate.id === "a"
+          ? node("a", "browser", { action: "click", locator: { kind: "role", role: "button", name: "Edited" } }, "frame-recording-1")
+          : candidate,
+      ),
+    };
+    const after = await rerecordScope(changed, "a");
+    expect(after?.replacedIds).toEqual(before?.replacedIds);
+    expect(after?.digest).not.toBe(before?.digest);
+    expect(after).not.toEqual(before);
+  });
+
+  it("changes scope for structural changes to the chain, predecessor or successor", async () => {
+    const base = await rerecordScope(workflow(), "a");
+
+    const shortened: CanvasGraph = {
+      nodes: workflow().nodes.filter((candidate) => candidate.id !== "b"),
+      edges: [
+        edge("start", "open"),
+        edge("open", "a"),
+        edge("a", "api"),
+        edge("api", "c"),
+        edge("c", "end"),
+      ],
+    };
+    const afterShorten = await rerecordScope(shortened, "a");
+    expect(afterShorten?.replacedIds).toEqual(["a"]);
+    expect(afterShorten?.successorId).toBe("api");
+    expect(afterShorten).not.toEqual(base);
+
+    const extended = workflow();
+    const withExtra: CanvasGraph = {
+      nodes: [...extended.nodes, click("b2", "frame-recording-1")],
+      edges: extended.edges
+        .filter((candidate) => candidate.id !== "b-api")
+        .concat([edge("b", "b2"), edge("b2", "api")]),
+    };
+    const afterExtend = await rerecordScope(withExtra, "a");
+    expect(afterExtend?.replacedIds).toEqual(["a", "b", "b2"]);
+    expect(afterExtend?.successorId).toBe("api");
+    expect(afterExtend).not.toEqual(base);
+
+    const withNewPredecessor: CanvasGraph = {
+      nodes: [...extended.nodes, click("pre", "frame-recording-1")],
+      edges: [
+        edge("start", "open"),
+        edge("open", "pre"),
+        edge("pre", "a"),
+        edge("a", "b"),
+        edge("b", "api"),
+        edge("api", "c"),
+        edge("c", "end"),
+      ],
+    };
+    const afterPredecessor = await rerecordScope(withNewPredecessor, "a");
+    expect(afterPredecessor?.predecessorId).toBe("pre");
+    expect(afterPredecessor).not.toEqual(base);
+  });
+
+  it("ignores layout, selection, labels, runtime data, unrelated edits, key order and array order", async () => {
+    const base = await rerecordScope(workflow(), "a");
+    const original = workflow();
+    const reorderedConfig = {
+      locator: { role: "button", name: "a", kind: "role" },
+      action: "click",
+    };
+    const variant: CanvasGraph = {
+      nodes: [...original.nodes].reverse().map((candidate) => {
+        if (candidate.id === "a") {
+          return {
+            ...candidate,
+            position: { x: 444, y: 555 },
+            selected: true,
+            width: 320,
+            height: 190,
+            data: {
+              ...candidate.data,
+              label: "Renamed by the user",
+              config: reorderedConfig,
+              executionStatus: "passed",
+              executionResult: { ok: true },
+              executionTimestamp: 123,
+              invalid: false,
+              runtimeOnly: "ignored",
+            },
+          };
+        }
+        if (candidate.id === "b") {
+          return { ...candidate, position: { x: 900, y: 100 }, selected: true, data: { ...candidate.data, label: "B renamed" } };
+        }
+        if (candidate.id === "open") {
+          return {
+            ...candidate,
+            position: { x: 99, y: 99 },
+            selected: true,
+            data: { ...candidate.data, label: "Open renamed", config: { url: "https://other.test/", action: "navigate" } },
+          };
+        }
+        if (candidate.id === "c") {
+          return {
+            ...candidate,
+            data: { ...candidate.data, config: { locator: { name: "other", role: "link", kind: "role" }, action: "click" } },
+          };
+        }
+        return candidate;
+      }),
+      edges: [...original.edges].reverse().map((candidate, index) => ({ ...candidate, id: `renamed-edge-${index}`, label: "layout" })),
+    };
+    expect(await rerecordScope(variant, "a")).toEqual(base);
+  });
+
+  it("sorts nested object keys at every depth while preserving array order", async () => {
+    const withConfig = (config: Record<string, unknown>): CanvasGraph => {
+      const graph = workflow();
+      return {
+        ...graph,
+        nodes: graph.nodes.map((candidate) =>
+          candidate.id === "a" ? node("a", "browser", config, "frame-recording-1") : candidate,
+        ),
+      };
+    };
+    const locator = {
+      kind: "role",
+      role: "button",
+      name: "a",
+      within: {
+        kind: "role",
+        role: "dialog",
+        name: "Dialog",
+        nested: { z: 1, a: { y: 2, b: 3 } },
+      },
+    };
+    const ordered = await rerecordScope(
+      withConfig({ action: "click", locator, metadata: { z: 1, a: 2 }, values: ["one", "two"] }),
+      "a",
+    );
+    const reordered = await rerecordScope(
+      withConfig({
+        values: ["one", "two"],
+        metadata: { a: 2, z: 1 },
+        locator: {
+          within: { nested: { a: { b: 3, y: 2 }, z: 1 }, name: "Dialog", role: "dialog", kind: "role" },
+          name: "a",
+          role: "button",
+          kind: "role",
+        },
+        action: "click",
+      }),
+      "a",
+    );
+    expect(reordered).toEqual(ordered);
+    const reversedArray = await rerecordScope(
+      withConfig({ metadata: { a: 2, z: 1 }, values: ["two", "one"], locator, action: "click" }),
+      "a",
+    );
+    expect(reversedArray?.digest).not.toBe(ordered?.digest);
+  });
+
+  it("does not include raw action config data in the returned scope", async () => {
+    const marker = "PRIVATE-RAW-MARKER-7f3a";
+    const graph = workflow();
+    const withMarker: CanvasGraph = {
+      ...graph,
+      nodes: graph.nodes.map((candidate) =>
+        candidate.id === "a"
+          ? node("a", "browser", { action: "fill", locator: { kind: "label", value: marker }, value: marker }, "frame-recording-1")
+          : candidate,
+      ),
+    };
+    const scope = await rerecordScope(withMarker, "a");
+    expect(scope).not.toBeNull();
+    expect(JSON.stringify(scope)).not.toContain(marker);
+    expect(scope?.digest).not.toContain(marker);
   });
 });

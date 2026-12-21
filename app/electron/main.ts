@@ -17,6 +17,7 @@ import {
   CollectionRepository,
   EnvironmentRepository,
   NodePresetRepository,
+  RecordingOutboxRepository,
   RunArtifactRepository,
   RunRepository,
   ProjectRunRepository,
@@ -111,7 +112,12 @@ import {
   agentRunApprovalDecision,
   agentRunApprovalText,
 } from "./agent_run_approval"
-import { askRendererToClose, createQuitGate, type CloseRequestTarget } from "./close_handshake"
+import {
+  askRendererToClose,
+  createQuitCoordinator,
+  createQuitGate,
+  type CloseRequestTarget,
+} from "./close_handshake"
 import { RunInputsNoticeThrottle } from "./run_inputs_notice"
 import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin } from "./background"
 import { installMcpLauncher } from "./mcp_launcher"
@@ -238,7 +244,8 @@ let agentProcesses: AgentProcessManager | null = null
 let gitSync: GitSyncService | null = null
 // A sign-in's gh or glab waits up to 15 minutes for its code; quitting stops it.
 let gitSignIns: GitSignIns | null = null
-// A recording's browser window outlives nothing: quitting closes it.
+// Quitting closes a recording's browser, waiting briefly for the canvas to save
+// its steps and persisting what is still unsaved for the next launch.
 let browserRecording: BrowserRecordingService | null = null
 let isQuitting = false
 // Closing the window hides it to the tray (app_settings background.closeToTray).
@@ -1174,11 +1181,14 @@ if (!hasSingleInstanceLock) {
         if (runs === null) return Promise.reject(new Error("the run scheduler is not ready"))
         return replayToNode(runs, { ...browserLaunch(), headless: false }, request, signal)
       },
+      outbox: new RecordingOutboxRepository(database.kvStore),
     })
     browserRecording = recordingService
     ipcMain.handle(BROWSER_CHANNELS.startRecording, requireTrustedSender((request: unknown) => recordingService.start(request)))
     ipcMain.handle(BROWSER_CHANNELS.stopRecording, requireTrustedSender(() => recordingService.stop()))
     ipcMain.handle(BROWSER_CHANNELS.recordingStatus, requireTrustedSender(() => recordingService.status()))
+    ipcMain.handle(BROWSER_CHANNELS.ackRecording, requireTrustedSender((input: unknown) => recordingService.ack(input)))
+    ipcMain.handle(BROWSER_CHANNELS.discardRecording, requireTrustedSender((input: unknown) => recordingService.discard(input)))
     ipcMain.handle(BROWSER_CHANNELS.repickElement, requireTrustedSender((request: unknown) => recordingService.repick(request)))
     ipcMain.handle(BROWSER_CHANNELS.rerecordFrom, requireTrustedSender((request: unknown) => recordingService.rerecord(request)))
     ipcMain.handle(BROWSER_CHANNELS.recordAfter, requireTrustedSender((request: unknown) => recordingService.recordAfter(request)))
@@ -1417,8 +1427,66 @@ app.on("window-all-closed", () => {
   app.quit()
 })
 
+/**
+ * Agent processes are the user's own CLIs, running under a PTY this app owns.
+ * Quitting without killing them leaves processes attached to a terminal that
+ * no longer exists — so disposal is waited on when there are live sessions,
+ * and started without waiting when there are none.
+ */
+function shutdownAgentProcesses(): Promise<unknown>[] {
+  if (agentProcesses === null) return []
+  const hasLiveSessions = agentProcesses.liveSessionIds().length > 0
+  const disposal = agentProcesses.dispose()
+  agentProcesses = null
+  if (!hasLiveSessions) {
+    void disposal
+    return []
+  }
+  return [disposal]
+}
+
+/** An active run gets the scheduler's bounded shutdown window. */
+function shutdownActiveScheduler(): Promise<unknown>[] {
+  if (scheduler === null || scheduler.getActiveCount() <= 0) return []
+  return [scheduler.shutdown(2000)]
+}
+
+const permitQuit = createQuitCoordinator({
+  shutdown: () => {
+    void mcpHost?.stop()
+    mcpHost = null
+
+    // Two things can now need time before the database may close, so they are
+    // collected rather than handled with two copies of the deferred-quit dance.
+    const shutdowns = [...shutdownAgentProcesses(), ...shutdownActiveScheduler()]
+
+    // A sign-in's gh or glab is killed, and the quit waits until it has gone.
+    if (gitSignIns !== null) {
+      shutdowns.push(gitSignIns.cancel())
+      gitSignIns = null
+    }
+
+    if (browserRecording !== null) {
+      shutdowns.push(browserRecording.shutdown())
+      browserRecording = null
+    }
+
+    // A commit in flight still writes its outcome to the database.
+    if (gitSync !== null) {
+      shutdowns.push(gitSync.dispose())
+      gitSync = null
+    }
+
+    return shutdowns
+  },
+  close: () => {
+    database?.close()
+    database = null
+  },
+  quit: () => app.quit(),
+})
+
 app.on("before-quit", (event) => {
-  if (isQuitting) return
   // Nothing below may start — the database closes at the end of it — until
   // the renderer has saved, or the user has chosen to discard or cancel.
   if (!mayQuit()) {
@@ -1426,60 +1494,7 @@ app.on("before-quit", (event) => {
     return
   }
   isQuitting = true
-
-  void mcpHost?.stop()
-  mcpHost = null
-
-  // Two things can now need time before the database may close, so they are
-  // collected rather than handled with two copies of the deferred-quit dance.
-  const shutdowns: Promise<unknown>[] = []
-
-  if (agentProcesses !== null) {
-    // Agent processes are the user's own CLIs, running under a PTY this app
-    // owns. Quitting without killing them leaves processes attached to a
-    // terminal that no longer exists — so this is waited on when there is
-    // anything to wait for, and merely started when there is not.
-    const hasLiveSessions = agentProcesses.liveSessionIds().length > 0
-    const disposal = agentProcesses.dispose()
-    agentProcesses = null
-    if (hasLiveSessions) {
-      shutdowns.push(disposal)
-    } else {
-      void disposal
-    }
-  }
-
-  if (scheduler && scheduler.getActiveCount() > 0) {
-    shutdowns.push(scheduler.shutdown(2000))
-  }
-
-  // A sign-in's gh or glab is killed, and the quit waits until it has gone.
-  if (gitSignIns !== null) {
-    shutdowns.push(gitSignIns.cancel())
-    gitSignIns = null
-  }
-
-  if (browserRecording?.status() != null) {
-    shutdowns.push(browserRecording.stop())
-  }
-  browserRecording = null
-
-  // A commit in flight still writes its outcome to the database.
-  if (gitSync !== null) {
-    shutdowns.push(gitSync.dispose())
-    gitSync = null
-  }
-
-  if (shutdowns.length > 0) {
-    event.preventDefault()
-    void Promise.allSettled(shutdowns).finally(() => {
-      database?.close()
-      database = null
-      app.quit()
-    })
-    return
-  }
-
-  database?.close()
-  database = null
+  // A repeated before-quit while shutdown is still running must wait as well,
+  // or Electron would exit before services settle and the database closes.
+  if (!permitQuit()) event.preventDefault()
 })

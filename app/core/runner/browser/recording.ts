@@ -13,12 +13,14 @@ import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
 import { installCanvasObserver, recordedCanvasPosition } from "./canvas_position"
 import { installPageKeyObserver, isPageKey } from "./page_key"
+import { installInputObserver, waitForRecorder, type InputSignal } from "./input_observer"
 import { installPasswordObserver, isSensitiveField, type SensitiveFieldFlags } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
 import { BrowserSessionError, contextOptions, launchBrowser, type BrowserLaunchSettings } from "./session"
 import { settle } from "./settle"
 import { disarmDialog } from "./step"
+import { getLogger } from "../../logging/logger"
 
 /**
  * Playwright's recording API on a browser context. It is private (Playwright's
@@ -52,8 +54,14 @@ export interface RecordingOptions {
   readonly takenSecretNames: ReadonlySet<string>
   readonly newStepId: () => string
   readonly listener: RecordingListener
+  /** Cancels startup before it transfers; an abort closes the browser and rejects with a fixed message. */
+  readonly signal?: AbortSignal
   /** The fewest milliseconds between two sends of the same step while the user types. */
   readonly throttleMs?: number
+  /** How long stopping may wait for Playwright to flush its buffer. Tests only. */
+  readonly flushBudgetMs?: number
+  /** How long ending may wait for received actions to drain. Tests only. */
+  readonly drainBudgetMs?: number
 }
 
 /** A recording in a browser of its own, from a start page. */
@@ -77,9 +85,49 @@ interface ActionReceipt {
 
 /** How long opening the start page may take. */
 const START_TIMEOUT_MS = 30_000
+/** How long starting or attaching waits for the recorder's in-document toolbar. */
+const RECORDER_READY_TIMEOUT_MS = 5_000
+/** Shown once when the recorder's toolbar did not appear within the readiness budget. */
+export const RECORDER_SLOW_WARNING =
+  "The recorder took a long time to start; actions made before the Recording bar appeared may not be recorded."
 const DEFAULT_THROTTLE_MS = 150
 /** Just past Playwright's `kActionBufferTimeout` (500 ms in its `RecorderSignalProcessor`). */
 const RECORDER_BUFFER_MS = 600
+/** One `_stopRecording` round trip, normally a few milliseconds. */
+const FLUSH_BUDGET_MS = 2_000
+/** How long received actions may take to drain when a recording ends. */
+const DRAIN_BUDGET_MS = 5_000
+/** Playwright's 500 ms action buffer plus a 500 ms margin: a risky input older than this has been flushed. */
+const RISK_WINDOW_MS = 1_000
+/**
+ * A browser crash can fire the page's `close` event a moment before the
+ * browser's `disconnected`. Wait briefly so a crash is classified as
+ * `browser-disconnected` (always unproven) and not as a clean page close.
+ */
+const PAGE_CLOSE_GRACE_MS = 100
+/** A page event dispatched just before Stop (an iframe click, say) can reach the recorder a moment after the click resolves. */
+const STOP_FLUSH_GRACE_MS = 50
+const log = getLogger("browser-recording")
+
+/** The first reason a recording ended. */
+type EndCause = "stopped" | "page-closed" | "browser-disconnected" | "page-crashed"
+
+/**
+ * Whether a main-page close caught an unflushed risky input: a click or
+ * navigation received after the last recorder action, within the risk window.
+ */
+export function pageCloseUnflushed(state: {
+  readonly lastRiskSeq: number
+  readonly lastActionSeq: number
+  readonly lastRiskAt: number | null
+  readonly closeAt: number
+}): boolean {
+  return (
+    state.lastRiskSeq > state.lastActionSeq &&
+    state.lastRiskAt !== null &&
+    state.closeAt - state.lastRiskAt <= RISK_WINDOW_MS
+  )
+}
 /**
  * How long after a step its dialog may still count as that step's. Playwright
  * holds a click for up to 500 ms and then emits the click and its signals back
@@ -135,6 +183,95 @@ export function selectorImprovementKey(actedPath: string | null, selector: strin
 
 /** What an abandoned recording tells its owner: nothing at all. */
 const SILENT_LISTENER: RecordingListener = { step: () => undefined, warning: () => undefined, ended: () => undefined }
+
+/** The fixed rejection for an acquisition cancelled through {@link RecordingOptions.signal}; it never carries a reason or value. */
+function recordingCancelled(): BrowserSessionError {
+  return new BrowserSessionError("the recording was cancelled")
+}
+
+function throwIfCancelled(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) throw recordingCancelled()
+}
+
+/**
+ * The value-free reason a start page could not be opened. Playwright quotes
+ * the resolved address in its first line, so only a known network code or a
+ * fixed explanation is returned — never any other part of its message.
+ */
+export function startPageFailure(error: unknown): string {
+  if (!(error instanceof Error)) return "the browser could not load it"
+  const networkCode = /^page\.goto: (net::ERR_[A-Z0-9_]+)(?= at |\n|$)/.exec(error.message)
+  if (networkCode !== null) return networkCode[1] ?? "the browser could not load it"
+  if (error.name === "TimeoutError") return `it did not finish loading within ${START_TIMEOUT_MS / 1000}s`
+  if (error.message.startsWith("page.goto: Download is starting")) {
+    return "the address starts a download instead of opening a page"
+  }
+  if (error.message.includes("has been closed")) return "the browser was closed"
+  return "the browser could not load it"
+}
+
+/** One browser's startup cleanup: an abort closes it once, and startup steps race the same signal. */
+interface Acquisition {
+  readonly cancelled: () => boolean
+  readonly run: <T>(work: () => Promise<T>) => Promise<T>
+  readonly close: () => Promise<void>
+  readonly release: () => void
+}
+
+/**
+ * Own a browser's acquisition cleanup from the moment it exists: an abort
+ * silences the recording and closes the browser once, while every startup
+ * step races the same signal so cancellation never waits for a navigation or
+ * readiness budget. The single abort listener is removed when ownership
+ * transfers to the returned recording or startup fails.
+ */
+function watchAcquisition(browser: Browser, signal: AbortSignal | undefined, onCancel: () => void): Acquisition {
+  let closing: Promise<void> | null = null
+  let cancelled = false
+  let resolveAborted: () => void = () => undefined
+  const aborted = new Promise<void>((resolve) => {
+    resolveAborted = resolve
+  })
+  const close = (): Promise<void> => {
+    closing ??= Promise.resolve()
+      .then(() => browser.close())
+      .catch(() => undefined)
+    return closing
+  }
+  const cancel = (): void => {
+    if (cancelled) return
+    cancelled = true
+    try {
+      onCancel()
+    } catch {
+      // Silencing the listener is best effort; closing the browser still runs.
+    }
+    void close()
+    resolveAborted()
+  }
+  const release = (): void => {
+    signal?.removeEventListener("abort", cancel)
+  }
+  if (signal !== undefined) {
+    if (signal.aborted) cancel()
+    else signal.addEventListener("abort", cancel, { once: true })
+  }
+  const run = async <T>(work: () => Promise<T>): Promise<T> => {
+    if (cancelled) throw recordingCancelled()
+    const operation = work()
+    const outcome = await Promise.race([
+      operation.then(
+        (value) => ({ kind: "value" as const, value }),
+        (error: unknown) => ({ kind: "error" as const, error }),
+      ),
+      aborted.then(() => ({ kind: "cancelled" as const })),
+    ])
+    if (cancelled || outcome.kind === "cancelled") throw recordingCancelled()
+    if (outcome.kind === "error") throw outcome.error
+    return outcome.value
+  }
+  return { cancelled: () => cancelled, run, close, release }
+}
 
 
 /** In the page: whether the element is an image map area, with the recorder event's ref when supplied. */
@@ -201,13 +338,35 @@ export class BrowserRecording {
   private mainPage: Page | null = null
   private accepting = true
   private stopping: Promise<void> | null = null
+  private abandoned = false
+  private ending = false
+  private sealed = false
+  private closingByUs = false
+  private endedSent = false
+  private deliveryFailed = false
   /** When the last recorder action arrived, to tell a dialog it opened from one the page raised later. */
   private lastActionAt: number | null = null
+  /** Receipt order of recorder actions and risky main-page inputs. */
+  private eventSeq = 0
+  private lastActionSeq = 0
+  private lastRiskSeq = 0
+  private lastRiskAt: number | null = null
+  private pageCloseUnflushed = false
+  private pageCloseTimer: ReturnType<typeof setTimeout> | null = null
+  private crashed = false
+  private slowRecorderWarned = false
+  private droppedLate = false
+  private lateJobs = 0
+  private deliveredSteps = 0
+  private deliveredWarnings = 0
+  /** One navigation outcome check may still run while ending, so a Stop after a link or form click keeps its URL check. */
+  private endedCheckUsed = false
   /** The last selector made sturdier, by {@link selectorImprovementKey}, and its answer: only the run of events that repeat it reuses it. */
   private lastImproved: { readonly key: string; readonly answer: Promise<string> } | null = null
   private readonly sentStepIds = new Set<string>()
   private readonly pending = new Map<string, RecordedBrowserStep>()
   private readonly canvasObserverKey = randomUUID()
+  private readonly inputBindingName = randomUUID()
   private readonly popupIds = new WeakMap<Page, string>()
   private nextPopupId = 0
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -224,63 +383,115 @@ export class BrowserRecording {
     this.listener = options.listener
   }
 
-  /** Launch the browser, start recording and open the start page. Throws, with nothing left open, when any of it fails. */
-  public static async start(options: NewRecordingOptions): Promise<BrowserRecording> {
-    const browser = await launchBrowser(options.launch)
-    let recording: BrowserRecording | null = null
-    try {
-      const context = await browser.newContext(contextOptions(options.launch))
-      recording = new BrowserRecording(browser, context, options, false)
-      await installPageKeyObserver(context)
-      await installPasswordObserver(context)
-      await installCanvasObserver(context, recording.canvasObserverKey)
-      await recording.listen()
-      const page = await context.newPage()
-      recording.watch(page)
-      try {
-        await page.goto(options.startUrl, { waitUntil: "load", timeout: START_TIMEOUT_MS })
-      } catch (error) {
-        const reason = error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error)
-        throw new BrowserSessionError(`the start page could not be opened: ${reason.slice(0, 200)}`)
-      }
+  /**
+   * Run one browser's startup under a single acquisition owner: every step
+   * races the signal, an abort or failure silences the recording and closes
+   * the browser once, and success removes the abort listener before handing
+   * the recording to its caller.
+   */
+  private static async acquire(
+    browser: Browser,
+    signal: AbortSignal | undefined,
+    begin: (
+      acquisition: Acquisition,
+      adopt: (recording: BrowserRecording) => BrowserRecording,
+    ) => Promise<BrowserRecording>,
+  ): Promise<BrowserRecording> {
+    const owned: { recording: BrowserRecording | null } = { recording: null }
+    const acquisition = watchAcquisition(browser, signal, () => owned.recording?.abandon())
+    const adopt = (recording: BrowserRecording): BrowserRecording => {
+      owned.recording = recording
       return recording
+    }
+    try {
+      if (acquisition.cancelled()) throw recordingCancelled()
+      const started = await begin(acquisition, adopt)
+      if (acquisition.cancelled()) throw recordingCancelled()
+      acquisition.release()
+      return started
     } catch (error) {
       // The recorder may already have sent a step, and closing the browser fires
       // `disconnected`, which would end the recording: silence it first, or a
       // start that failed would still put steps on the canvas and report an end.
-      recording?.abandon()
-      await browser.close().catch(() => undefined)
+      acquisition.release()
+      owned.recording?.abandon()
+      await acquisition.close()
+      if (acquisition.cancelled()) throw recordingCancelled()
       throw error
     }
+  }
+
+  /** Launch the browser, start recording and open the start page. Throws, with nothing left open, when any of it fails or the signal aborts. */
+  public static async start(options: NewRecordingOptions): Promise<BrowserRecording> {
+    const signal = options.signal
+    throwIfCancelled(signal)
+    let browser: Browser
+    try {
+      browser = await launchBrowser(options.launch)
+    } catch (error) {
+      throwIfCancelled(signal)
+      throw error
+    }
+    return BrowserRecording.acquire(browser, signal, async (acquisition, adopt) => {
+      const context = await acquisition.run(() => browser.newContext(contextOptions(options.launch)))
+      const started = adopt(new BrowserRecording(browser, context, options, false))
+      await acquisition.run(() => installPageKeyObserver(context))
+      await acquisition.run(() => installPasswordObserver(context))
+      await acquisition.run(() => installCanvasObserver(context, started.canvasObserverKey))
+      await acquisition.run(() => started.listen())
+      // Playwright 1.64.1 installs its recorder click listener before ours
+      // only if the observer's init script is added after _startRecording.
+      // That late init script can miss the recorder's first
+      // __pw_recorderState poll; the next poll self-corrects, and readiness
+      // waits for the mode observed there.
+      await acquisition.run(() => installInputObserver(context, started.inputBindingName, started.onInputSignal))
+      const page = await acquisition.run(() => context.newPage())
+      started.watch(page)
+      try {
+        await acquisition.run(() => page.goto(options.startUrl, { waitUntil: "load", timeout: START_TIMEOUT_MS }))
+      } catch (error) {
+        if (acquisition.cancelled()) throw recordingCancelled()
+        throw new BrowserSessionError(`the start page could not be opened: ${startPageFailure(error)}`)
+      }
+      await acquisition.run(() => started.awaitRecorderReady(page))
+      return started
+    })
   }
 
   /**
    * Record on a page a run left open (re-recording from a step), and own its
    * browser from now on: stopping closes it. The page is not reloaded, so the
-   * first step recorded is the user's first action. Throws, with the browser
-   * closed, when recording cannot start.
+   * first step recorded is the user's first action. A signal already aborted
+   * rejects before touching the page; later cancellation or failure closes
+   * the browser recording cannot start in.
    */
   public static async attach(page: Page, options: RecordingOptions): Promise<BrowserRecording> {
+    const signal = options.signal
+    throwIfCancelled(signal)
     const context = page.context()
     const browser = context.browser()
     if (browser === null) throw new BrowserSessionError("the replayed page has no browser to record in")
-    // The last replayed step may have armed an answer for a dialog it never
-    // opened; left armed, it would answer the first dialog of the recording.
-    disarmDialog(page)
-    const recording = new BrowserRecording(browser, context, options, true)
-    try {
-      await installPageKeyObserver(context, page)
-      await installPasswordObserver(context, page)
-      await installCanvasObserver(context, recording.canvasObserverKey, page)
-      recording.watch(page)
-      await recording.listen()
-      await page.bringToFront()
-      return recording
-    } catch (error) {
-      recording.abandon()
-      await browser.close().catch(() => undefined)
-      throw error
-    }
+    return BrowserRecording.acquire(browser, signal, async (acquisition, adopt) => {
+      // The last replayed step may have armed an answer for a dialog it never
+      // opened; left armed, it would answer the first dialog of the recording.
+      disarmDialog(page)
+      const started = adopt(new BrowserRecording(browser, context, options, true))
+      await acquisition.run(() => installPageKeyObserver(context, page))
+      await acquisition.run(() => installPasswordObserver(context, page))
+      await acquisition.run(() => installCanvasObserver(context, started.canvasObserverKey, page))
+      started.watch(page)
+      // Before the recorder is enabled, so the observer traps the private
+      // Playwright 1.64.1 binding assigned on this already-open page and any
+      // input before its toolbar appears is reported as early. When the hook
+      // later appears, its recordedClick listener is registered after
+      // Playwright's click listener. A late seed is self-corrected by the
+      // next recorder-state poll.
+      await acquisition.run(() => installInputObserver(context, started.inputBindingName, started.onInputSignal, page))
+      await acquisition.run(() => started.listen())
+      await acquisition.run(() => page.bringToFront())
+      await acquisition.run(() => started.awaitRecorderReady(page))
+      return started
+    })
   }
 
   /** Answer dialogs, and turn what Playwright's recorder reports into steps. */
@@ -300,7 +511,7 @@ export class BrowserRecording {
     )
   }
 
-  /** The page the run will drive: closing it, or the browser, ends the recording. */
+  /** The page the run will drive: closing it, crashing it, or the browser going away ends the recording. */
   private watch(page: Page): void {
     this.mainPage ??= page
     this.paths.push({ at: Date.now(), path: pathOf(page.url()) })
@@ -309,9 +520,70 @@ export class BrowserRecording {
       if (frame !== page.mainFrame()) return
       this.paths.push({ at: Date.now(), path: pathOf(frame.url()) })
       if (this.paths.length > PATHS_KEPT) this.paths.shift()
+      this.markRisk()
     })
-    page.on("close", () => void this.stop())
-    this.browser.on("disconnected", () => void this.stop())
+    page.on("close", () => {
+      this.pageCloseUnflushed = pageCloseUnflushed({
+        lastRiskSeq: this.lastRiskSeq,
+        lastActionSeq: this.lastActionSeq,
+        lastRiskAt: this.lastRiskAt,
+        closeAt: Date.now(),
+      })
+      if (this.abandoned || this.stopping !== null) return
+      this.pageCloseTimer ??= setTimeout(() => {
+        this.pageCloseTimer = null
+        void this.end("page-closed")
+      }, PAGE_CLOSE_GRACE_MS)
+    })
+    page.on("crash", () => {
+      this.crashed = true
+      void this.end("page-crashed")
+    })
+    this.browser.on("disconnected", () => {
+      if (this.closingByUs) return
+      void this.end("browser-disconnected")
+    })
+  }
+
+  /** Wait for the in-document recorder toolbar; on timeout warn once and continue. */
+  private async awaitRecorderReady(page: Page): Promise<void> {
+    const ready = await waitForRecorder(page, this.inputBindingName, RECORDER_READY_TIMEOUT_MS)
+    if (ready || this.abandoned || this.sealed) return
+    if (page.isClosed() || this.crashed || !this.browser.isConnected()) return
+    this.warnSlowRecorder()
+  }
+
+  private warnSlowRecorder(): void {
+    if (this.slowRecorderWarned || this.abandoned || this.sealed) return
+    this.slowRecorderWarned = true
+    this.emitWarning(RECORDER_SLOW_WARNING)
+  }
+
+  /** An input signal is synchronous: stamp clicks in receipt order with no await. */
+  private readonly onInputSignal = (page: Page, signal: InputSignal): void => {
+    if (!this.accepting) return
+    if (page !== this.mainPage) return
+    if (signal === "click") {
+      this.markRisk()
+      return
+    }
+    // Early input has no recorder action to report (and never carries its
+    // keys, target or text): always queue one fixed gap in receipt order. The
+    // observer decided synchronously that the recorder was not listening; it
+    // may attach before this job runs. Its pending promise also holds back an
+    // in-flight automatic outcome check that could echo what the user did.
+    this.enqueueSignal(() => this.report(this.converter.inputBeforeRecorder()), Promise.resolve(true))
+  }
+
+  private markRisk(): void {
+    this.eventSeq += 1
+    this.lastRiskSeq = this.eventSeq
+    this.lastRiskAt = Date.now()
+  }
+
+  private markAction(): void {
+    this.eventSeq += 1
+    this.lastActionSeq = this.eventSeq
   }
 
   /** The page being recorded. */
@@ -325,7 +597,17 @@ export class BrowserRecording {
    * once, and when the user has already closed the browser.
    */
   public stop(): Promise<void> {
-    this.stopping ??= this.finish()
+    return this.end("stopped")
+  }
+
+  /** End the recording for the first cause that fires. Safe to call more than once. */
+  private end(cause: EndCause): Promise<void> {
+    if (this.abandoned) return Promise.resolve()
+    if (this.stopping === null && cause !== "page-closed" && this.pageCloseTimer !== null) {
+      clearTimeout(this.pageCloseTimer)
+      this.pageCloseTimer = null
+    }
+    this.stopping ??= this.finish(cause)
     return this.stopping
   }
 
@@ -335,30 +617,145 @@ export class BrowserRecording {
    * end that closing the browser would report — may reach the listener.
    */
   private abandon(): void {
+    this.abandoned = true
     this.accepting = false
     this.listener = SILENT_LISTENER
+    if (this.timer !== null) {
+      clearTimeout(this.timer)
+      this.timer = null
+    }
+    if (this.pageCloseTimer !== null) {
+      clearTimeout(this.pageCloseTimer)
+      this.pageCloseTimer = null
+    }
   }
 
-  private async finish(): Promise<void> {
-    // Playwright holds a left click (and a navigate) back for 500 ms to attach
-    // the navigation it causes, and stopping drops what it still holds: the
-    // click the user made just before pressing Stop would be lost.
-    if (this.browser.isConnected() && this.mainPage !== null && !this.mainPage.isClosed()) {
-      await new Promise<void>((resolve) => setTimeout(resolve, RECORDER_BUFFER_MS))
+  private async finish(cause: EndCause): Promise<void> {
+    this.ending = true
+    const flushBudgetMs = this.options.flushBudgetMs ?? FLUSH_BUDGET_MS
+    const drainBudgetMs = this.options.drainBudgetMs ?? DRAIN_BUDGET_MS
+    let flushed = false
+    let drained = false
+    let finishFailed = false
+    let proven = false
+    try {
+      if (cause === "stopped") await new Promise<void>((resolve) => setTimeout(resolve, STOP_FLUSH_GRACE_MS))
+      // Flush Playwright's 500 ms action buffer while still accepting, then stop accepting.
+      flushed = await this.flushRecorder(flushBudgetMs)
+      this.accepting = false
+      drained = await within(this.queue.then(() => true), drainBudgetMs, false)
+      if (!drained) this.markLate()
+      // Flush coalesced updates before finishing the converter, send its final
+      // updates through the same dedupe, and flush all of them before deciding
+      // whether delivery was proved. Late queue work is sealed off in finally.
+      this.flushPending()
+      try {
+        this.emitOutput(this.converter.finish())
+      } catch {
+        finishFailed = true
+      }
+      this.flushPending()
+      proven = !finishFailed && this.isProven(cause, flushed, drained)
+      if (!proven) {
+        this.emitOutput(this.converter.deliveryUnproven())
+        this.flushPending()
+      }
+    } finally {
+      this.sealed = true
+      if (this.timer !== null) {
+        clearTimeout(this.timer)
+        this.timer = null
+      }
+      if (this.pageCloseTimer !== null) {
+        clearTimeout(this.pageCloseTimer)
+        this.pageCloseTimer = null
+      }
+      this.pending.clear()
+      this.closingByUs = true
+      await this.browser.close().catch(() => undefined)
+      this.emitEnded()
+      log.info("recording ended", {
+        cause,
+        proven,
+        counts: {
+          steps: this.deliveredSteps,
+          warnings: this.deliveredWarnings,
+          droppedLate: this.droppedLate ? 1 : 0,
+          late: this.lateJobs,
+        },
+      })
     }
-    this.accepting = false
-    await this.queue
-    const { steps, warnings } = this.converter.finish()
-    for (const warning of warnings) this.listener.warning(warning)
-    for (const step of steps) this.send(step)
-    this.flush()
-    await within((this.context as unknown as RecordingContext)._stopRecording(), 2_000, undefined)
-    await this.browser.close().catch(() => undefined)
-    this.listener.ended()
+  }
+
+  /** Ask Playwright to flush and stop its recorder; true only when it resolved within the budget. */
+  private flushRecorder(budgetMs: number): Promise<boolean> {
+    let call: Promise<void>
+    try {
+      call = (this.context as unknown as RecordingContext)._stopRecording()
+    } catch {
+      return Promise.resolve(false)
+    }
+    return within(
+      call.then(
+        () => true,
+        () => false,
+      ),
+      budgetMs,
+      false,
+    )
+  }
+
+  /** Whether the end cause and all its checks prove every reported action reached the workflow. */
+  private isProven(cause: EndCause, flushed: boolean, drained: boolean): boolean {
+    if (cause === "browser-disconnected" || cause === "page-crashed") return false
+    if (!drained || this.deliveryFailed || this.droppedLate || this.lateJobs > 0) return false
+    if (this.pageCloseUnflushed) return false
+    return cause !== "stopped" || flushed
+  }
+
+  private markLate(): void {
+    this.lateJobs += 1
+  }
+
+  private markDroppedLate(): void {
+    if (!this.abandoned) this.droppedLate = true
+  }
+
+  private emitOutput(output: ConverterOutput): void {
+    for (const warning of output.warnings) this.emitWarning(warning)
+    for (const step of output.steps) this.send(step)
+  }
+
+  private emitWarning(warning: string): void {
+    this.deliveredWarnings += 1
+    this.deliver("warning", () => this.listener.warning(warning))
+  }
+
+  private emitStep(step: RecordedBrowserStep): void {
+    this.deliveredSteps += 1
+    this.deliver("step", () => this.listener.step(step))
+  }
+
+  private deliver(_kind: "warning" | "step" | "ended", call: () => void): void {
+    try {
+      call()
+    } catch {
+      this.deliveryFailed = true
+    }
+  }
+
+  private emitEnded(): void {
+    if (this.endedSent) return
+    this.endedSent = true
+    this.deliver("ended", () => this.listener.ended())
   }
 
   private receive(kind: "added" | "updated", page: Page, raw: unknown): void {
-    if (!this.accepting) return
+    if (!this.accepting) {
+      this.markDroppedLate()
+      return
+    }
+    this.markAction()
     // The first page the recorder reports is the one the run will drive.
     this.mainPage ??= page
     const onMainPage = page === this.mainPage
@@ -460,23 +857,33 @@ export class BrowserRecording {
     action?: RecorderAction,
     pending: Promise<boolean> | null = null,
   ): void {
+    this.queueJob(job, pending, () => this.reportProcessingError(kind, action))
+  }
+
+  /** Queue a signal job; its failure becomes a gap that leaves the current step alone. */
+  private enqueueSignal(job: () => void | Promise<void>, pending: Promise<boolean> | null = null): void {
+    this.queueJob(job, pending, () => this.reportFailure(() => this.converter.signalProcessingError()))
+  }
+
+  /** Append one job to the ordered queue, tracking its pending change until it reaches the front. */
+  private queueJob(
+    job: () => void | Promise<void>,
+    pending: Promise<boolean> | null,
+    onFailure: () => void,
+  ): void {
     if (pending !== null) this.waitingOutcomes.add(pending)
     this.queue = this.queue
       .then(() => {
         if (pending !== null) this.waitingOutcomes.delete(pending)
+        if (this.sealed) {
+          this.markLate()
+          return
+        }
         return job()
       })
       .catch(() => {
-        this.reportProcessingError(kind, action)
-      })
-  }
-
-  /** Queue a signal job; its failure becomes a gap that leaves the current step alone. */
-  private enqueueSignal(job: () => void | Promise<void>): void {
-    this.queue = this.queue
-      .then(job)
-      .catch(() => {
-        this.reportFailure(() => this.converter.signalProcessingError())
+        if (pending !== null) this.waitingOutcomes.delete(pending)
+        onFailure()
       })
   }
 
@@ -604,7 +1011,10 @@ export class BrowserRecording {
 
   /** A signal (`dialog`…) goes through the same queue, so it follows the action Playwright sent it after. */
   private receiveSignal(page: Page, raw: unknown): void {
-    if (!this.accepting) return
+    if (!this.accepting) {
+      this.markDroppedLate()
+      return
+    }
     try {
       const signal = classifyRecorderSignal(raw)
       if (signal.kind === "noise") return
@@ -643,11 +1053,26 @@ export class BrowserRecording {
       ...(receipt.popupId === undefined ? {} : { popupId: receipt.popupId }),
     })
     this.report(output)
-    // A click into a text field only puts the cursor where the user types
-    // next, and a click inside an iframe was made in another document: neither
-    // earns a check of what it did. An automatic check is best effort: its
-    // failure drops only the check, never the step just reported.
-    await this.checkOutcomeAfterAction(page, kind, action, receipt.before, receipt.unhandled, output.steps.length)
+    await this.outcomeCheckFor(page, kind, action, receipt, output.steps.length)
+  }
+
+  /**
+   * Run the automatic outcome check unless the recording is ending. One
+   * navigation check is kept while ending, so a Stop right after a link or
+   * form click still records where it went.
+   */
+  private async outcomeCheckFor(
+    page: Page,
+    kind: "added" | "updated",
+    action: RecorderAction,
+    receipt: ActionReceipt,
+    steps: number,
+  ): Promise<void> {
+    const navigated = receipt.before !== null && pathOf(page.url()) !== receipt.before.path
+    const endingException = this.ending && navigated && !this.endedCheckUsed
+    if (endingException) this.endedCheckUsed = true
+    if (this.ending && !endingException) return
+    await this.checkOutcomeAfterAction(page, kind, action, receipt.before, receipt.unhandled, steps, endingException)
   }
 
   /** Run the automatic check for an action that changed the page; a failure drops only the check. */
@@ -658,11 +1083,12 @@ export class BrowserRecording {
     before: PageState | null,
     unhandled: Promise<boolean> | null,
     steps: number,
+    allowWhileEnding: boolean,
   ): Promise<void> {
-    if (before === null || steps === 0) return
+    if (before === null || steps === 0 || (this.ending && !allowWhileEnding)) return
     try {
       const earnsOutcome = unhandled !== null && changesPage(kind, action) && (await unhandled)
-      if (earnsOutcome) await this.checkOutcome(page, before)
+      if (earnsOutcome) await this.checkOutcome(page, before, allowWhileEnding)
     } catch {
       // The step stays; only its automatic outcome check is dropped.
     }
@@ -672,13 +1098,15 @@ export class BrowserRecording {
    * Add the check that proves what the click or key press just recorded did:
    * wait for the page to settle, then compare it with the page as the user acted.
    */
-  private async checkOutcome(page: Page, before: PageState): Promise<void> {
+  private async checkOutcome(page: Page, before: PageState, allowWhileEnding: boolean): Promise<void> {
     await settle(page, OUTCOME_SETTLE_MS, OUTCOME_SETTLE_INTERVAL_MS)
+    if (this.ending && !allowWhileEnding) return
     const after = await this.observe(page)
+    if (this.ending && !allowWhileEnding) return
     // Playwright reports a left click up to half a second after it happened,
     // so a click it reports in that time may have changed the page before
     // this read. Once the recording is stopping, nothing more arrives.
-    if (this.accepting) await new Promise<void>((resolve) => setTimeout(resolve, RECORDER_BUFFER_MS))
+    if (this.accepting && !this.ending) await new Promise<void>((resolve) => setTimeout(resolve, RECORDER_BUFFER_MS))
     if (after === null) return
     // An action received after this one, and still waiting in the queue, may
     // change the page or type into it: the page read here may show what that
@@ -708,8 +1136,11 @@ export class BrowserRecording {
   }
 
   private report(output: ConverterOutput): void {
-    for (const warning of output.warnings) this.listener.warning(warning)
-    for (const step of output.steps) this.send(step)
+    if (this.sealed) {
+      this.markLate()
+      return
+    }
+    this.emitOutput(output)
   }
 
   /**
@@ -784,21 +1215,37 @@ export class BrowserRecording {
   }
 
   private send(step: RecordedBrowserStep): void {
+    if (this.sealed) {
+      this.markLate()
+      return
+    }
     if (!this.sentStepIds.has(step.stepId)) {
       this.sentStepIds.add(step.stepId)
       this.flush()
-      this.listener.step(step)
+      this.emitStep(step)
       return
     }
     this.pending.set(step.stepId, step)
-    this.timer ??= setTimeout(() => this.flush(), this.options.throttleMs ?? DEFAULT_THROTTLE_MS)
+    this.timer ??= setTimeout(() => {
+      this.timer = null
+      if (this.sealed) return
+      this.flush()
+    }, this.options.throttleMs ?? DEFAULT_THROTTLE_MS)
   }
 
   private flush(): void {
+    if (this.sealed) {
+      this.markLate()
+      return
+    }
+    this.flushPending()
+  }
+
+  private flushPending(): void {
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = null
     const steps = [...this.pending.values()]
     this.pending.clear()
-    for (const step of steps) this.listener.step(step)
+    for (const step of steps) this.emitStep(step)
   }
 }

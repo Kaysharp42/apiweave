@@ -94,6 +94,8 @@ export const BROWSER_CHANNELS = {
   startRecording: "browser:startRecording",
   stopRecording: "browser:stopRecording",
   recordingStatus: "browser:recordingStatus",
+  ackRecording: "browser:ackRecording",
+  discardRecording: "browser:discardRecording",
   repickElement: "browser:repickElement",
   rerecordFrom: "browser:rerecordFrom",
   recordAfter: "browser:recordAfter",

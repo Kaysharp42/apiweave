@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { describe, expect, it, vi } from "vitest"
+import { RecordingOutboxRepository, type PersistedRecordingOutbox } from "../../repositories"
 import { parseWorkspace, serializeWorkspace } from "../../services/workspace_repo_format"
 import { WorkspaceRepoImporter } from "../../services/workspace_repo_import"
 import { AUTO_COMMIT_DELAY_MS, GitSyncService, SYNC_INTERVAL_MS, type GitSyncGit } from "../git_sync_service"
@@ -98,6 +99,39 @@ describe("GitSyncService", () => {
 
     await harness.sync.track(harness.workspaceId)
     expect(await harness.git.log(harness.dir)).toHaveLength(1)
+  })
+
+  it("does not write the recording outbox kv row into the workspace git tree", async () => {
+    const harness = openHarness()
+    const outbox = new RecordingOutboxRepository(harness.db.kvStore)
+    const saved: PersistedRecordingOutbox = {
+      status: {
+        recordingId: "recording-git-export",
+        workspaceId: harness.workspaceId,
+        workflowId: "wf-git-export",
+        operation: "record",
+        anchorId: "start-git-export",
+      },
+      steps: [{
+        seq: 1,
+        step: {
+          stepId: "browser-git-export",
+          config: { action: "fill", locator: { kind: "css", value: "#git-outbox" }, value: "GIT-SYNC-OUTBOX-MARKER" },
+        },
+      }],
+      lastSeq: 1,
+      acknowledgedStepIds: ["browser-git-saved"],
+    }
+    outbox.save(saved)
+    expect(outbox.load()).toEqual(saved)
+
+    await harness.sync.track(harness.workspaceId)
+
+    const tree = readTree(harness.dir)
+    const serialized = [...tree.values()].join("\n")
+    expect(serialized).not.toContain("browser.recording.outbox")
+    expect(serialized).not.toContain("recording-git-export")
+    expect(serialized).not.toContain("GIT-SYNC-OUTBOX-MARKER")
   })
 
   it("untrack removes the clone and the row", async () => {

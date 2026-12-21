@@ -54,8 +54,11 @@ import type { NetworkSettingsUpdate } from "@shared/types/NetworkSettingsUpdate"
 import type { BrowserBridge } from "@shared/types/BrowserBridge";
 import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
+import type { BrowserRecordingAck } from "@shared/types/BrowserRecordingAck";
+import type { BrowserRecordingDiscard } from "@shared/types/BrowserRecordingDiscard";
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent";
 import type { BrowserRecordingRequest } from "@shared/types/BrowserRecordingRequest";
+import type { BrowserRecordingResume } from "@shared/types/BrowserRecordingResume";
 import type { BrowserRecordingStatus } from "@shared/types/BrowserRecordingStatus";
 import type { BrowserReplayRequest } from "@shared/types/BrowserReplayRequest";
 import type { GitAccountList } from "@shared/types/GitAccountList";
@@ -1425,9 +1428,15 @@ export const browser = {
   stopRecording: (): Promise<void> =>
     getBrowserBridge()?.stopRecording().catch(unwrapRemoteError) ??
     browserDesktopOnly(),
-  recordingStatus: (): Promise<BrowserRecordingStatus | null> =>
+  recordingStatus: (): Promise<BrowserRecordingResume | null> =>
     getBrowserBridge()?.recordingStatus().catch(unwrapRemoteError) ??
     Promise.resolve(null),
+  ackRecording: (ack: BrowserRecordingAck): Promise<void> =>
+    getBrowserBridge()?.ackRecording(ack).catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  discardRecording: (discard: BrowserRecordingDiscard): Promise<void> =>
+    getBrowserBridge()?.discardRecording(discard).catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
   repickElement: (request: BrowserReplayRequest): Promise<void> =>
     getBrowserBridge()?.repickElement(request).catch(unwrapRemoteError) ??
     browserDesktopOnly(),

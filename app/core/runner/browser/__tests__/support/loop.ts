@@ -14,6 +14,7 @@ import { PAGE_VIEWPORT } from "../../session"
 import { DEFAULT_NAVIGATE_TIMEOUT_MS, DEFAULT_STEP_TIMEOUT_MS, perform, type BrowserStepContext } from "../../step"
 import type { Fixture } from "./fixtures"
 import type { FixtureServer, Write } from "./fixture_server"
+import { waitForRecordingMode } from "./recording_mode"
 
 export type Engine = "chromium" | "firefox"
 
@@ -59,7 +60,8 @@ export async function recordFixture(
   } else {
     const browser = await firefox.launch({ headless: true })
     try {
-      page = await browser.newPage({ viewport: PAGE_VIEWPORT })
+      const context = await browser.newContext({ viewport: PAGE_VIEWPORT })
+      page = await context.newPage()
       await page.goto(url, { waitUntil: "load" })
       recording = await BrowserRecording.attach(page, options)
     } catch (error) {
@@ -69,7 +71,7 @@ export async function recordFixture(
   }
   const actionSteps = (): number => [...received.values()].filter((step) => step.config.action !== "navigate").length
   try {
-    await page.waitForSelector("x-pw-glass", { state: "attached", timeout: WAIT_MS })
+    await waitForRecordingMode(page, WAIT_MS)
     await fixture.drive(page)
     await vi.waitFor(
       () => {

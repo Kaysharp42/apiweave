@@ -7,6 +7,7 @@ import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { isSensitiveField } from "../password_observer"
 import { BrowserRecording } from "../recording"
+import { waitForRecordingMode } from "./support/recording_mode"
 
 const MARKER = "M0PWLEAK73xzq"
 const TEST_ID = "stage-user-alpha"
@@ -187,8 +188,8 @@ async function capture(
     }
   }
   try {
-    // The recorder's overlay marks its script as installed; input sent earlier is never seen.
-    await page.waitForSelector("x-pw-glass", { state: "attached", timeout: WAIT_MS })
+    // Wait until the recorder's input mode is applied; input sent earlier may be missed.
+    await waitForRecordingMode(page, WAIT_MS)
     await drive(page, steps, warnings)
   } finally {
     await recording.stop()
@@ -209,7 +210,10 @@ describe.each(ENGINES)("%s BrowserRecording leaks", (engine) => {
         expect(await field.inputValue()).toBe(USERNAME)
         await expect.poll(() => fillValues(steps).includes(USERNAME), { timeout: WAIT_MS }).toBe(true)
         await page.getByRole("button", { name: "Next" }).click()
-        if (navigates) await page.waitForURL(`${base}/stage-second`, { timeout: WAIT_MS })
+        if (navigates) {
+          await page.waitForURL(`${base}/stage-second`, { timeout: WAIT_MS })
+          await waitForRecordingMode(page, WAIT_MS)
+        }
         const passwordField = page.getByTestId(TEST_ID)
         expect(await passwordField.getAttribute("type")).toBe("password")
         await passwordField.click()

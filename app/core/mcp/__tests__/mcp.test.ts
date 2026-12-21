@@ -1381,6 +1381,8 @@ describe("MCP guides — the conventions are discoverable without reverse-engine
     const text = `${authoring.text}\n${diagnostics.text}`
     expect(text).toContain("needs-review")
     expect(text).toContain("browser_needs_review")
+    expect(text).toContain("delivery-unproven")
+    expect(text).toContain("input-before-recorder")
     await client.close()
   })
 

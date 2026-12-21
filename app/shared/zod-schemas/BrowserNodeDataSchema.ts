@@ -57,6 +57,8 @@ export const BrowserNeedsReviewReasonSchema = z
     "click-unmeasured",
     "processing-error",
     "unsupported-action",
+    "delivery-unproven",
+    "input-before-recorder",
   ])
   .describe("Why this recorded interaction cannot run yet. The run refuses while this step exists.")
 

@@ -23,6 +23,8 @@ describe("browser step draft", () => {
     { action: "needs-review", reason: "click-unmeasured", locator: role, timeoutMs: 5000, description: "Check the target", continueOnFail: true },
     { action: "needs-review", reason: "processing-error", locator: role },
     { action: "needs-review", reason: "unsupported-action", locator: role },
+    { action: "needs-review", reason: "delivery-unproven" },
+    { action: "needs-review", reason: "input-before-recorder" },
     { action: "extract", locator: { kind: "css", value: "a.order" }, from: "attribute", attribute: "data-id", variable: "orderId" },
     { action: "extract", from: "title", variable: "pageTitle", description: "Remember the title", continueOnFail: true },
   ])("round-trips %j unchanged", (config) => {
@@ -48,12 +50,20 @@ describe("browser step draft", () => {
       "click-unmeasured",
       "processing-error",
       "unsupported-action",
+      "delivery-unproven",
+      "input-before-recorder",
     ] as const) {
       expect(needsReviewReasonText(reason)).not.toBe("");
     }
     expect(needsReviewReasonText("processing-error")).toContain("Re-record");
     expect(needsReviewReasonText("unsupported-action")).toContain("Replace");
     expect(needsReviewReasonText("unsupported-action")).toContain("Delete");
+    expect(needsReviewReasonText("delivery-unproven")).toBe(
+      "The recording may have missed actions before it ended. Compare the steps with what you did, then delete this step or re-record from it.",
+    );
+    expect(needsReviewReasonText("input-before-recorder")).toBe(
+      "The page received input before the recorder was listening, so the action was not captured. Compare the steps with what you did, then delete this step or re-record from it.",
+    );
   });
 
   it("keeps a half-typed locator when the panel reopens", () => {
@@ -113,6 +123,14 @@ describe("browser step draft", () => {
     expect(browserStepSummary({ action: "needs-review", reason: "unsupported-action" })).toEqual({
       operation: "needs review",
       argument: "unsupported action",
+    });
+    expect(browserStepSummary({ action: "needs-review", reason: "delivery-unproven" })).toEqual({
+      operation: "needs review",
+      argument: "recording may be incomplete",
+    });
+    expect(browserStepSummary({ action: "needs-review", reason: "input-before-recorder" })).toEqual({
+      operation: "needs review",
+      argument: "input before recording",
     });
   });
 });

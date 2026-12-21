@@ -57,8 +57,10 @@ function setup(options: { save?: () => Promise<boolean>; hydrated?: boolean; wor
       }),
     { initialProps: { hydrated: options.hydrated ?? true }, ...(options.strict === true ? { wrapper: StrictMode } : {}) },
   );
-  return { result, rerender, unmount, nodesRef, setNodes, saveWorkflowRef };
+  return { result, rerender, unmount, nodesRef, edgesRef, setNodes, saveWorkflowRef };
 }
+
+const RERECORD_INVALID_WARNING = "This step can no longer be re-recorded from, so the recording was not started.";
 
 /** The picked event's effect on the store, as the store's `receive` would leave it. */
 function holdPick(locator: BrowserLocator = picked, workflowId = "wf", nodeId = "delete"): void {
@@ -94,6 +96,71 @@ describe("useStepReplay", () => {
     act(() => result.current.recordAfter("open"));
     await waitFor(() => expect(browser.recordAfter).toHaveBeenCalledWith({ workspaceId: "ws", workflowId: "wf", environmentId: "env", nodeId: "open" }));
     expect(saveWorkflowRef.current).toHaveBeenCalledWith(false);
+  });
+
+  it("saves first, then re-records with the exact scope of the steps it replaces", async () => {
+    vi.mocked(browser.rerecordFrom).mockResolvedValue(null);
+    const { result, saveWorkflowRef } = setup();
+    act(() => result.current.rerecord("delete"));
+    await waitFor(() =>
+      expect(browser.rerecordFrom).toHaveBeenCalledWith({
+        workspaceId: "ws",
+        workflowId: "wf",
+        environmentId: "env",
+        nodeId: "delete",
+        rerecordScope: {
+          predecessorId: "open",
+          replacedIds: ["delete"],
+          successorId: null,
+          frameId: null,
+          digest: expect.stringMatching(/^[0-9a-f]{64}$/),
+        },
+      }),
+    );
+    expect(saveWorkflowRef.current).toHaveBeenCalledWith(false);
+    const call = vi.mocked(browser.rerecordFrom).mock.calls[0]?.[0];
+    expect(Object.keys(call?.rerecordScope ?? {}).sort()).toEqual(["digest", "frameId", "predecessorId", "replacedIds", "successorId"]);
+    expect(JSON.stringify(call)).not.toContain("Delete");
+  });
+
+  it("does not start a re-record when the save is refused", async () => {
+    const { result, saveWorkflowRef } = setup({ save: async () => false });
+    act(() => result.current.rerecord("delete"));
+    await waitFor(() => expect(saveWorkflowRef.current).toHaveBeenCalled());
+    expect(browser.rerecordFrom).not.toHaveBeenCalled();
+    expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  it("does not start a re-record for an invalid topology and gives the fixed warning", async () => {
+    vi.mocked(browser.rerecordFrom).mockResolvedValue(null);
+    const { result, edgesRef, saveWorkflowRef } = setup();
+    edgesRef.current = [...edgesRef.current, { id: "open-start", source: "open", target: "start" }];
+    act(() => result.current.rerecord("delete"));
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(RERECORD_INVALID_WARNING));
+    expect(saveWorkflowRef.current).toHaveBeenCalledWith(false);
+    expect(browser.rerecordFrom).not.toHaveBeenCalled();
+  });
+
+  it("does not launch a re-record when the graph changes while the scope digest is pending", async () => {
+    vi.mocked(browser.rerecordFrom).mockResolvedValue(null);
+    let release: ((value: ArrayBuffer) => void) | undefined;
+    const digestSpy = vi.spyOn(globalThis.crypto.subtle, "digest").mockImplementation(
+      () => new Promise<ArrayBuffer>((resolve) => {
+        release = resolve;
+      }),
+    );
+    try {
+      const { result, nodesRef, saveWorkflowRef } = setup();
+      act(() => result.current.rerecord("delete"));
+      await waitFor(() => expect(digestSpy).toHaveBeenCalled());
+      expect(saveWorkflowRef.current).toHaveBeenCalledWith(false);
+      nodesRef.current = [...nodesRef.current];
+      release?.(new Uint8Array(32).buffer);
+      await waitFor(() => expect(toast.warning).toHaveBeenCalledWith(RERECORD_INVALID_WARNING));
+      expect(browser.rerecordFrom).not.toHaveBeenCalled();
+    } finally {
+      digestSpy.mockRestore();
+    }
   });
 
   it("saves first, then puts the picked element on the step and changes nothing else", async () => {
@@ -256,18 +323,21 @@ describe("useStepReplay", () => {
     });
   });
 
-  it("does not put a picked element on a popup gap", () => {
-    const { nodesRef, setNodes } = setup();
-    nodesRef.current = [
-      open,
-      { ...remove, data: { ...remove.data, config: { action: "needs-review", reason: "popup" } } },
-    ];
+  it.each(["popup", "delivery-unproven", "input-before-recorder"] as const)(
+    "does not put a picked element on a %s gap",
+    (reason) => {
+      const { nodesRef, setNodes } = setup();
+      nodesRef.current = [
+        open,
+        { ...remove, data: { ...remove.data, config: { action: "needs-review", reason } } },
+      ];
 
-    holdPick();
+      holdPick();
 
-    expect(toast.warning).toHaveBeenCalledWith("The step no longer acts on an element, so the element you picked was not saved.");
-    expect(setNodes).not.toHaveBeenCalled();
-  });
+      expect(toast.warning).toHaveBeenCalledWith("The step no longer acts on an element, so the element you picked was not saved.");
+      expect(setNodes).not.toHaveBeenCalled();
+    },
+  );
 
   it("applies a pick made while no canvas was open, once, when a canvas mounts", () => {
     holdPick();

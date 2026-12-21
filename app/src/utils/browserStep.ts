@@ -22,6 +22,8 @@ const NEEDS_REVIEW_REASON_TEXT: Readonly<Record<BrowserNeedsReviewReason, string
   "click-unmeasured": "This click's position could not be measured, so it cannot be replayed reliably.",
   "processing-error": "This recorded action could not be processed. Re-record from here or replace it with a step.",
   "unsupported-action": "This recorded action has no matching step in APIWeave. Replace with step or Delete.",
+  "delivery-unproven": "The recording may have missed actions before it ended. Compare the steps with what you did, then delete this step or re-record from it.",
+  "input-before-recorder": "The page received input before the recorder was listening, so the action was not captured. Compare the steps with what you did, then delete this step or re-record from it.",
 };
 
 /** The short reason named in a needs-review step's canvas line. */
@@ -33,6 +35,8 @@ const NEEDS_REVIEW_SUMMARY: Readonly<Record<BrowserNeedsReviewReason, string>> =
   "click-unmeasured": "click position",
   "processing-error": "processing error",
   "unsupported-action": "unsupported action",
+  "delivery-unproven": "recording may be incomplete",
+  "input-before-recorder": "input before recording",
 };
 
 export function needsReviewReasonText(reason: BrowserNeedsReviewReason): string {
