@@ -222,7 +222,7 @@ describe("ImportService — workflow bundle export/import", () => {
     const nodes = workflows.getById(result.workflowId)!.nodes
     expect(nodes.find((node) => node.nodeId === "kept")?.config).toMatchObject({ targetWorkflowId: local.workflowId })
     expect(nodes.find((node) => node.nodeId === "gone")?.config).toMatchObject({ targetWorkflowId: null, targetWorkflowName: null })
-    expect(result.warnings).toEqual([expect.stringContaining("targeted workflow 'wf_elsewhere'")])
+    expect(result.warnings).toEqual([expect.stringContaining("Call workflow node 'gone' in workflow 'Caller' targeted a workflow that is not in the import or this workspace; its target was cleared")])
   })
 })
 

@@ -845,7 +845,7 @@ export class WorkflowService {
     this.mustGet(workspaceId, workflowId)
     this.assertCollectionInWorkspace(collectionId, workspaceId)
     const updated = this.workflows.update(workflowId, { collectionId })
-    if (updated === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (updated === undefined) throw new NotFoundError("workflow not found")
     return updated
   }
 
@@ -885,7 +885,7 @@ export class WorkflowService {
         nodes: clearDepartingCallTargets(existing.nodes, new Set()),
       })
     })
-    if (moved === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (moved === undefined) throw new NotFoundError("workflow not found")
     return moved
   }
 
@@ -899,7 +899,7 @@ export class WorkflowService {
     this.mustGet(workspaceId, workflowId)
     this.assertEnvironmentInWorkspace(environmentId, workspaceId)
     const updated = this.workflows.update(workflowId, { selectedEnvironmentId: environmentId })
-    if (updated === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (updated === undefined) throw new NotFoundError("workflow not found")
     return updated
   }
 
@@ -920,7 +920,7 @@ export class WorkflowService {
       : this.workflows.updateAtRevision(workflowId, expectedRevision, persist, source)
     if (updated !== undefined) return updated
     const current = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (current === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (current === undefined) throw new NotFoundError("workflow not found")
     throw new ConflictError("workflow revision changed before the write could be applied", {
       expectedRevision,
       currentRevision: current.rev,
@@ -930,7 +930,7 @@ export class WorkflowService {
   /** Existence-hiding read: a workflow outside `workspaceId` is reported as absent. */
   private mustGet(workspaceId: string, workflowId: string): Workflow {
     const workflow = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (workflow === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (workflow === undefined) throw new NotFoundError("workflow not found")
     return workflow
   }
 
@@ -975,7 +975,7 @@ export class WorkflowService {
         throw new ValidationError(`node ${node.nodeId} cannot call its own workflow`)
       }
       if (!this.workflows.getByIdInWorkspace(targetWorkflowId, workspaceId)) {
-        throw new NotFoundError(`target workflow ${targetWorkflowId} not found`)
+        throw new NotFoundError("target workflow not found")
       }
     }
   }

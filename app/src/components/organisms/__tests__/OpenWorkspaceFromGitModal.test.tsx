@@ -28,7 +28,7 @@ const openedWithWarnings: OpenWorkspaceFromGitResult = {
   ...opened,
   warnings: [
     "Workflow 'Member' has the placeholder \"<SECRET>\"; set the secret it was replaced with.",
-    "No default environment was set; 'env-main' is now the workspace default.",
+    "No default environment was set; 'Main env' is now the workspace default.",
   ],
 };
 const duplicate: OpenWorkspaceFromGitResult = {

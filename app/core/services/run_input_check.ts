@@ -71,7 +71,7 @@ export class RunInputChecker {
    */
   async check(workspaceId: string, workflowId: string, selectedEnvironmentId: string | null | undefined): Promise<RunInputCheck> {
     const workflow = this.sources.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (workflow === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (workflow === undefined) throw new NotFoundError("workflow not found")
 
     const environment = this.environmentFor(workspaceId, workflow, selectedEnvironmentId)
     const variables = environment === undefined ? {} : this.sources.environments.resolveEffectiveVariables(environment.environmentId)
@@ -216,12 +216,12 @@ export function missingRunInputsSummary(refusal: RunInputsRefusal): string {
   for (const check of refusal.checks) {
     const env = check.missing.filter((item) => item.kind === "env")
     const secrets = check.missing.filter((item) => item.kind === "secret")
-    const where = refusal.target.kind === "project" ? `Workflow '${check.workflowName}' (${check.workflowId}): ` : ""
+    const where = refusal.target.kind === "project" ? `Workflow '${check.workflowName}': ` : ""
     if (env.length > 0) {
       parts.push(
         check.environment === null
           ? `${where}environment variables ${list(env, "env")} need an environment, and this run has none.`
-          : `${where}environment variables ${list(env, "env")} are not set (missing, or null) in environment '${check.environment.name}' (${check.environment.environmentId}).`,
+          : `${where}environment variables ${list(env, "env")} are not set (missing, or null) in environment '${check.environment.name}'.`,
       )
     }
     if (secrets.length > 0) {

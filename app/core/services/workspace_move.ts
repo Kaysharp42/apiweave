@@ -50,6 +50,6 @@ export function retargetCallWorkflows(
 }
 
 /** The import warning for a Call Workflow target that is neither in the bundle nor in the destination workspace. */
-export function callTargetClearedWarning(nodeLabel: string, workflowName: string, targetWorkflowId: string): string {
-  return `Call workflow node '${nodeLabel}' in workflow '${workflowName}' targeted workflow '${targetWorkflowId}', which is not in the import or this workspace; its target was cleared`
+export function callTargetClearedWarning(nodeLabel: string, workflowName: string): string {
+  return `Call workflow node '${nodeLabel}' in workflow '${workflowName}' targeted a workflow that is not in the import or this workspace; its target was cleared`
 }

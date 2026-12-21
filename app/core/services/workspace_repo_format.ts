@@ -116,6 +116,7 @@ interface WorkflowContent {
 
 interface TreeFile {
   readonly path: string
+  readonly label: string
   readonly schema: z.ZodType
   readonly document: Record<string, JsonValue>
 }
@@ -125,7 +126,7 @@ export function workspaceSnapshot(records: WorkspaceRecords): WorkspaceSnapshot 
   const environments = records.environments.filter((environment) => environment.scopeType === "workspace")
   const environmentIds = new Set(environments.map((environment) => environment.environmentId))
   return {
-    workspace: checked(`workspace ${records.workspace.workspaceId}`, WorkspaceFileSchema, workspaceDocument(records.workspace)),
+    workspace: checked(`workspace '${records.workspace.name}'`, WorkspaceFileSchema, workspaceDocument(records.workspace)),
     projects: byId(records.projects.map(snapshotProject), (project) => project.projectId),
     workflows: byId(records.workflows.map(snapshotWorkflow), (workflow) => workflow.workflowId),
     environments: byId(environments.map((environment) => snapshotEnvironment(environment, environmentIds)), (environment) => environment.environmentId),
@@ -142,8 +143,8 @@ export function workspaceSnapshot(records: WorkspaceRecords): WorkspaceSnapshot 
 export function serializeWorkspace(snapshot: WorkspaceSnapshot): Map<string, string> {
   assertBaseEnvironmentChain(snapshot.environments)
   const tree: TreeFile[] = [
-    { path: FORMAT_FILE, schema: FormatFileSchema, document: { format: WORKSPACE_FORMAT, version: WORKSPACE_FORMAT_VERSION } },
-    { path: WORKSPACE_FILE, schema: WorkspaceFileSchema, document: workspaceDocument(snapshot.workspace) },
+    { path: FORMAT_FILE, label: FORMAT_FILE, schema: FormatFileSchema, document: { format: WORKSPACE_FORMAT, version: WORKSPACE_FORMAT_VERSION } },
+    { path: WORKSPACE_FILE, label: WORKSPACE_FILE, schema: WorkspaceFileSchema, document: workspaceDocument(snapshot.workspace) },
     ...snapshot.projects.map((project) => recordFile("projects", project.projectId, project.name, ProjectFileSchema, projectDocument(project))),
     ...snapshot.workflows.map((workflow) => recordFile("workflows", workflow.workflowId, workflow.name, WorkflowFileSchema, repoWorkflowDocument(workflow))),
     ...snapshot.environments.map((environment) =>
@@ -155,7 +156,7 @@ export function serializeWorkspace(snapshot: WorkspaceSnapshot): Map<string, str
   const files = new Map<string, string>([[ATTRIBUTES_FILE, ATTRIBUTES_TEXT]])
   for (const file of tree) {
     if (files.has(file.path)) throw new Error(`two records would be written to ${file.path}`)
-    checked(file.path, file.schema, file.document)
+    checked(file.label, file.schema, file.document)
     files.set(file.path, fileText(file.document))
   }
   return new Map([...files].sort(([left], [right]) => compare(left, right)))
@@ -265,22 +266,22 @@ function parseJsonText(label: string, text: string): unknown {
 }
 
 function snapshotProject(collection: Collection) {
-  return checked(`project ${collection.collectionId}`, ProjectFileSchema, projectDocument(projectContent(collection)))
+  return checked(`project '${collection.name}'`, ProjectFileSchema, projectDocument(projectContent(collection)))
 }
 
 function snapshotWorkflow(workflow: Workflow) {
-  return checked(`workflow ${workflow.workflowId}`, WorkflowFileSchema, repoWorkflowDocument({ ...workflow, projectId: workflow.collectionId ?? null }))
+  return checked(`workflow '${workflow.name}'`, WorkflowFileSchema, repoWorkflowDocument({ ...workflow, projectId: workflow.collectionId ?? null }))
 }
 
 function snapshotEnvironment(environment: Environment, syncedEnvironmentIds: ReadonlySet<string>) {
   const baseEnvironmentId = typeof environment.baseEnvironmentId === "string" && syncedEnvironmentIds.has(environment.baseEnvironmentId)
     ? environment.baseEnvironmentId
     : null
-  return checked(`environment ${environment.environmentId}`, EnvironmentFileSchema, repoEnvironmentDocument({ ...environment, baseEnvironmentId }))
+  return checked(`environment '${environment.name}'`, EnvironmentFileSchema, repoEnvironmentDocument({ ...environment, baseEnvironmentId }))
 }
 
 function snapshotPreset(preset: NodePreset) {
-  return checked(`preset ${preset.presetId}`, PresetFileSchema, repoPresetDocument(preset))
+  return checked(`preset '${preset.name}'`, PresetFileSchema, repoPresetDocument(preset))
 }
 
 function projectContent(collection: Collection): ProjectContent {
@@ -337,9 +338,16 @@ function assertBaseEnvironmentChain(environments: readonly z.infer<typeof Enviro
   if (problem !== undefined) throw new ValidationError(`environments/: ${problem}`)
 }
 
+const RECORD_KIND: Readonly<Record<string, string>> = {
+  projects: "project",
+  workflows: "workflow",
+  environments: "environment",
+  presets: "preset",
+}
+
 function recordFile(directory: string, id: string, name: string, schema: z.ZodType, document: Record<string, JsonValue>): TreeFile {
-  if (!RecordIdSchema.safeParse(id).success) throw new ValidationError(`${directory}: '${id}' is not an APIWeave id, so it cannot name a file`)
-  return { path: recordPath(directory, id, name), schema, document }
+  if (!RecordIdSchema.safeParse(id).success) throw new ValidationError(`${RECORD_KIND[directory] ?? directory} '${name}': its id is not an APIWeave id, so it cannot name a file`)
+  return { path: recordPath(directory, id, name), label: `${RECORD_KIND[directory] ?? directory} '${name}'`, schema, document }
 }
 
 function checked<T>(label: string, schema: z.ZodType<T>, value: unknown): T {

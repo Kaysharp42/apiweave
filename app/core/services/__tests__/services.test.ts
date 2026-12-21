@@ -640,7 +640,7 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
     expect(elsewhere.importedLogin.workflowId).not.toBe(login.workflowId)
     expect(elsewhere.node("inBundle")).toMatchObject({ targetWorkflowId: elsewhere.importedLogin.workflowId, targetWorkflowName: "x" })
     expect(elsewhere.node("outside")).toMatchObject({ targetWorkflowId: null, targetWorkflowName: null })
-    expect(elsewhere.result.warnings).toContainEqual(expect.stringContaining(`targeted workflow '${outside.workflowId}'`))
+    expect(elsewhere.result.warnings).toContainEqual(expect.stringContaining("Call workflow node 'outside' in workflow 'Checkout' targeted a workflow that is not in the import or this workspace; its target was cleared"))
 
     // The same workspace: the outside target still exists there, so it is kept.
     const sameWorkspace = await importedNodes(wsA)
