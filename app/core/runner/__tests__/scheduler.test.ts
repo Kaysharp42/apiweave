@@ -900,15 +900,16 @@ describe("RunScheduler", () => {
   describe("Call Workflow errors", () => {
     it("names a missing or unset target instead of a generic failure", async () => {
       const ws = seedWorkspace()
-      const call = (nodeId: string, targetWorkflowId: string | null) =>
-        ({ nodeId, type: "workflow" as const, position: { x: 1, y: 0 }, config: { targetWorkflowId } })
+      const call = (nodeId: string, targetWorkflowId: string | null, targetWorkflowName: string | null = null) =>
+        ({ nodeId, type: "workflow" as const, position: { x: 1, y: 0 }, config: { targetWorkflowId, targetWorkflowName } })
       const workflowId = workflows.create({
         workspaceId: ws,
         name: "caller-wf",
-        nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }, call("missing", "wf_gone"), call("unset", null)],
+        nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }, call("missing", "wf_gone", "Log in"), call("unnamed", "wf_gone"), call("unset", null)],
         edges: [
           { edgeId: "e1", source: "start", target: "missing" },
           { edgeId: "e2", source: "start", target: "unset" },
+          { edgeId: "e3", source: "start", target: "unnamed" },
         ],
       }).workflowId
 
@@ -917,7 +918,8 @@ describe("RunScheduler", () => {
       await scheduler.whenFinished(runId)
 
       const error = (nodeId: string) => runs.getById(runId)?.results.find((r) => r.nodeId === nodeId)?.error
-      expect(error("missing")).toBe("Called workflow not found")
+      expect(error("missing")).toBe("Called workflow 'Log in' not found")
+      expect(error("unnamed")).toBe("Called workflow not found")
       expect(error("unset")).toBe("Call workflow node has no target workflow configured")
     })
   })
@@ -2258,6 +2260,7 @@ describe("safeErrorClass", () => {
       ["Network error: api.example.com ECONNREFUSED (ECONNREFUSED)", "Network error: api.example.com ECONNREFUSED (ECONNREFUSED)"],
       ["Refused redirect from HTTPS to HTTP: http://x?token=s3cr3t", "Refused redirect from HTTPS to HTTP"],
       ["Called workflow not found", "Called workflow not found"],
+      ["Called workflow 'Log in' not found", "Called workflow 'Log in' not found"],
       ["Called workflow wf_1 not found", "Node execution failed"],
       ["Call workflow node has no target workflow configured", "Call workflow node has no target workflow configured"],
       ["Call workflow recursion depth exceeded", "Call workflow recursion depth exceeded"],

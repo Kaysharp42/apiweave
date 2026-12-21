@@ -119,7 +119,13 @@ describe("WorkflowService — Call Workflow node target validation", () => {
     const created = await service.create(wsA, { name: "caller" })
     await expect(
       service.update(wsA, created.workflowId, { nodes: [...callWorkflowNode(foreignTarget.workflowId)] }),
-    ).rejects.toMatchObject({ code: "not_found" })
+    ).rejects.toMatchObject({ code: "not_found", message: "target workflow of node 'call1' not found" })
+
+    const [start, call] = callWorkflowNode(foreignTarget.workflowId)
+    const named = { ...call, label: "Sign in", config: { ...call.config, targetWorkflowName: "Log in" } }
+    await expect(
+      service.update(wsA, created.workflowId, { nodes: [start, named] }),
+    ).rejects.toMatchObject({ code: "not_found", message: "target workflow 'Log in' of node 'Sign in' not found" })
   })
 
   it("rejects a direct self-call but accepts a valid same-workspace target", async () => {
@@ -640,7 +646,7 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
     expect(elsewhere.importedLogin.workflowId).not.toBe(login.workflowId)
     expect(elsewhere.node("inBundle")).toMatchObject({ targetWorkflowId: elsewhere.importedLogin.workflowId, targetWorkflowName: "x" })
     expect(elsewhere.node("outside")).toMatchObject({ targetWorkflowId: null, targetWorkflowName: null })
-    expect(elsewhere.result.warnings).toContainEqual(expect.stringContaining("Call workflow node 'outside' in workflow 'Checkout' targeted a workflow that is not in the import or this workspace; its target was cleared"))
+    expect(elsewhere.result.warnings).toContainEqual(expect.stringContaining("Call workflow node 'outside' in workflow 'Checkout' targeted workflow 'x', which is not in the import or this workspace; its target was cleared"))
 
     // The same workspace: the outside target still exists there, so it is kept.
     const sameWorkspace = await importedNodes(wsA)

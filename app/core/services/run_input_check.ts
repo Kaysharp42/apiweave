@@ -196,10 +196,14 @@ function splitKey(key: string): [MissingRunInput["kind"], string] {
 /**
  * The refusal in words, for whoever reads only the message — an agent, whose
  * error projection keeps no details. Says where each value goes and who can
- * fix it: an agent can set an environment variable, never a secret.
+ * fix it: an agent can set an environment variable, never a secret. It sets one
+ * by environment id, and names repeat, so this message alone carries the ids.
  */
 export function describeMissingRunInputs(refusal: RunInputsRefusal): string {
-  const summary = missingRunInputsSummary(refusal)
+  const environments = new Map(refusal.checks.flatMap((check) =>
+    check.environment !== null && check.missing.some((item) => item.kind === "env") ? [[check.environment.environmentId, check.environment.name] as const] : []))
+  const where = [...environments].map(([id, name]) => `'${name}' (${id})`).join(", ")
+  const summary = `${missingRunInputsSummary(refusal)}${where === "" ? "" : ` Set the variables in environment ${where}.`}`
   return refusal.checks.some((check) => check.missing.some((item) => item.kind === "secret"))
     ? `${summary} Only the user can add or change a secret, in APIWeave; they have been shown what is missing.`
     : summary

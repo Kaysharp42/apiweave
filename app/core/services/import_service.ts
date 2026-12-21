@@ -312,7 +312,7 @@ export class ImportService {
       // stays only if it exists in this workspace, and is cleared otherwise.
       nodes: retargetCallWorkflows(parseWorkflowNodes(rawNodes), (targetWorkflowId, node) => {
         if (this.workflows.getByIdInWorkspace(targetWorkflowId, targetWorkspaceId)) return targetWorkflowId
-        warnings.push(callTargetClearedWarning(node.label ?? node.nodeId, bundle.workflow.name))
+        warnings.push(callTargetClearedWarning(node, name))
         return null
       }),
       edges: parseWorkflowEdges(bundle.workflow.edges ?? []),

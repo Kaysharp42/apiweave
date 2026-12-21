@@ -16,6 +16,7 @@ import {
   FormatFileSchema,
   PresetFileSchema,
   ProjectFileSchema,
+  RECORD_FOLDER,
   RecordIdSchema,
   WORKSPACE_FILE,
   WORKSPACE_FORMAT,
@@ -145,12 +146,12 @@ export function serializeWorkspace(snapshot: WorkspaceSnapshot): Map<string, str
   const tree: TreeFile[] = [
     { path: FORMAT_FILE, label: FORMAT_FILE, schema: FormatFileSchema, document: { format: WORKSPACE_FORMAT, version: WORKSPACE_FORMAT_VERSION } },
     { path: WORKSPACE_FILE, label: WORKSPACE_FILE, schema: WorkspaceFileSchema, document: workspaceDocument(snapshot.workspace) },
-    ...snapshot.projects.map((project) => recordFile("projects", project.projectId, project.name, ProjectFileSchema, projectDocument(project))),
-    ...snapshot.workflows.map((workflow) => recordFile("workflows", workflow.workflowId, workflow.name, WorkflowFileSchema, repoWorkflowDocument(workflow))),
+    ...snapshot.projects.map((project) => recordFile("project", project.projectId, project.name, ProjectFileSchema, projectDocument(project))),
+    ...snapshot.workflows.map((workflow) => recordFile("workflow", workflow.workflowId, workflow.name, WorkflowFileSchema, repoWorkflowDocument(workflow))),
     ...snapshot.environments.map((environment) =>
-      recordFile("environments", environment.environmentId, environment.name, EnvironmentFileSchema, repoEnvironmentDocument(environment))),
+      recordFile("environment", environment.environmentId, environment.name, EnvironmentFileSchema, repoEnvironmentDocument(environment))),
     ...snapshot.presets.map((preset) =>
-      recordFile("presets", preset.presetId, preset.name, PresetFileSchema, repoPresetDocument(preset))),
+      recordFile("preset", preset.presetId, preset.name, PresetFileSchema, repoPresetDocument(preset))),
   ]
   assertNoSecretValues(Object.fromEntries(tree.map((file) => [file.path, file.document])))
   const files = new Map<string, string>([[ATTRIBUTES_FILE, ATTRIBUTES_TEXT]])
@@ -338,16 +339,9 @@ function assertBaseEnvironmentChain(environments: readonly z.infer<typeof Enviro
   if (problem !== undefined) throw new ValidationError(`environments/: ${problem}`)
 }
 
-const RECORD_KIND: Readonly<Record<string, string>> = {
-  projects: "project",
-  workflows: "workflow",
-  environments: "environment",
-  presets: "preset",
-}
-
-function recordFile(directory: string, id: string, name: string, schema: z.ZodType, document: Record<string, JsonValue>): TreeFile {
-  if (!RecordIdSchema.safeParse(id).success) throw new ValidationError(`${RECORD_KIND[directory] ?? directory} '${name}': its id is not an APIWeave id, so it cannot name a file`)
-  return { path: recordPath(directory, id, name), label: `${RECORD_KIND[directory] ?? directory} '${name}'`, schema, document }
+function recordFile(kind: keyof typeof RECORD_FOLDER, id: string, name: string, schema: z.ZodType, document: Record<string, JsonValue>): TreeFile {
+  if (!RecordIdSchema.safeParse(id).success) throw new ValidationError(`${kind} '${name}': its id is not an APIWeave id, so it cannot name a file`)
+  return { path: recordPath(RECORD_FOLDER[kind], id, name), label: `${kind} '${name}'`, schema, document }
 }
 
 function checked<T>(label: string, schema: z.ZodType<T>, value: unknown): T {

@@ -1107,7 +1107,7 @@ function sanitizeRequestMetadata(request: JsonValue | undefined): JsonValue {
 }
 
 const CALL_WORKFLOW_ERRORS: readonly RegExp[] = [
-  /^Called workflow not found$/,
+  /^Called workflow(?: '.+')? not found$/,
   /^Call workflow node has no target workflow configured$/,
   /^Call workflow recursion depth exceeded$/,
   // A failure verdict with no cause names only the target workflow.
@@ -1149,7 +1149,7 @@ function runnerDiagnosis(error: string): string | undefined {
   // and its code; resolved secret values are masked before this point.
   if (error.startsWith(NETWORK_ERROR_PREFIX)) return error
   if (error.startsWith(HTTPS_DOWNGRADE_MESSAGE)) return HTTPS_DOWNGRADE_MESSAGE
-  // The executor's own Call Workflow diagnoses carry at most the target's id or name.
+  // The executor's own Call Workflow diagnoses carry at most the target's name.
   if (CALL_WORKFLOW_ERRORS.some((pattern) => pattern.test(error))) return error
   // The causes a Call Workflow verdict gives for a child step that recorded no
   // error of its own: its failed-rule count, or its status code.

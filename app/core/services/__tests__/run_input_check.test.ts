@@ -232,6 +232,7 @@ describe("RunInputChecker", () => {
 
     expect(message).toContain("Nothing was sent")
     expect(message).toContain("environment variables {{env.BASE_URL}}, {{env.NULLED}} are not set (missing, or null) in environment 'Dev'.")
+    expect(message).toContain(`Set the variables in environment 'Dev' (${env.environmentId}).`)
     expect(message).not.toContain("{{env.EMPTY}}")
     expect(message).toContain("secrets {{secrets.BLANK}} (empty), {{secrets.KEY}} have no value")
     expect(message).toContain("Only the user can add or change a secret")

@@ -544,12 +544,12 @@ describe("reading a workspace repository", () => {
     const missing = editJson(tree(), "environments/staging--env-staging.json", (doc) => {
       doc["baseEnvironmentId"] = "env-ghost"
     })
-    expect(() => parseWorkspace(missing)).toThrow(/environment env-staging extends env-ghost, which is not in this workspace/)
+    expect(() => parseWorkspace(missing)).toThrow(/environment 'Staging' extends an environment that is not in this workspace/)
 
     const self = editJson(tree(), "environments/staging--env-staging.json", (doc) => {
       doc["baseEnvironmentId"] = "env-staging"
     })
-    expect(() => parseWorkspace(self)).toThrow(/environment env-staging extends itself through env-staging/)
+    expect(() => parseWorkspace(self)).toThrow(/environment 'Staging' extends itself through 'Staging'/)
 
     const cyclic = editJson(editJson(tree(), "environments/base--env-base.json", (doc) => {
       doc["baseEnvironmentId"] = "env-staging"
@@ -566,7 +566,7 @@ describe("reading a workspace repository", () => {
       environments: snapshot.environments.map((environment) =>
         (environment.environmentId === "env-staging" ? { ...environment, baseEnvironmentId: "env-ghost" } : environment)),
     }
-    expect(() => serializeWorkspace(dangling)).toThrow(/environment env-staging extends env-ghost, which is not in this workspace/)
+    expect(() => serializeWorkspace(dangling)).toThrow(/environment 'Staging' extends an environment that is not in this workspace/)
 
     // A base that is user-scoped (and so never in the tree) is written as no base.
     const store = openStore()

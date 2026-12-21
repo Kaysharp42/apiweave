@@ -296,7 +296,7 @@ export class ProjectExportService {
           const mapped = workflowMapping.get(targetWorkflowId)
           if (mapped !== undefined) return mapped
           if (this.workflows.getByIdInWorkspace(targetWorkflowId, targetWorkspaceId)) return targetWorkflowId
-          warnings.push(callTargetClearedWarning(node.label ?? node.nodeId, created.name))
+          warnings.push(callTargetClearedWarning(node, created.name))
           return null
         })
         const changed = nodes.some((node, index) => node !== created.nodes[index])
@@ -418,7 +418,8 @@ function validateBundle(bundle: ProjectBundle): string[] {
       if (typeof workflow["workflowId"] !== "string" || workflow["workflowId"].length === 0) {
         errors.push(`Workflow at index ${workflowIndex} missing 'workflowId'`)
       } else if (workflowIds.has(workflow["workflowId"])) {
-        errors.push(`Workflow at index ${workflowIndex} repeats an earlier workflow's id`)
+        const name = typeof workflow["name"] === "string" && workflow["name"].length > 0 ? ` '${workflow["name"]}'` : ""
+        errors.push(`Workflow${name} at index ${workflowIndex} repeats an earlier workflow's id`)
       } else {
         workflowIds.add(workflow["workflowId"])
       }

@@ -235,7 +235,7 @@ export class WorkspaceRepoImporter {
       ...this.foreignRecords(snapshot.environments, "environment", (environment) => environment.environmentId, (environment) => environment.name, (id) => this.environmentIsElsewhere(id, workspaceId)),
       ...this.foreignRecords(snapshot.presets, "preset", (preset) => preset.presetId, (preset) => preset.name, (id) => this.presetIsElsewhere(id, workspaceId)),
     ]
-    if (conflicts.length > 0) throw new ValidationError(`snapshot ${conflicts.join(", ")} already belong outside workspace`)
+    if (conflicts.length > 0) throw new ValidationError(`snapshot ${conflicts.join(", ")} already belong outside this workspace`)
   }
 
   /** `<kind> '<name>'` for every record whose id another workspace already owns. */
@@ -252,7 +252,7 @@ export class WorkspaceRepoImporter {
     const projectIds = new Set(snapshot.projects.map((project) => project.projectId))
     for (const workflow of snapshot.workflows) {
       if (workflow.projectId !== null && !projectIds.has(workflow.projectId)) {
-        throw new ValidationError(`workflow '${workflow.name}' names project ${workflow.projectId}, which is not in the snapshot`)
+        throw new ValidationError(`workflow '${workflow.name}' belongs to a project that is not in the snapshot`)
       }
     }
   }

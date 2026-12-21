@@ -975,7 +975,8 @@ export class WorkflowService {
         throw new ValidationError(`node ${node.nodeId} cannot call its own workflow`)
       }
       if (!this.workflows.getByIdInWorkspace(targetWorkflowId, workspaceId)) {
-        throw new NotFoundError("target workflow not found")
+        const name = node.config?.targetWorkflowName ? ` '${node.config.targetWorkflowName}'` : ""
+        throw new NotFoundError(`target workflow${name} of node '${node.label ?? node.nodeId}' not found`)
       }
     }
   }

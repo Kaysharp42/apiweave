@@ -151,6 +151,7 @@ export interface ResolvedSubWorkflow {
 /** The Call Workflow node's config, as the executor reads it. */
 interface WorkflowCallConfig {
   readonly targetWorkflowId?: string | null
+  readonly targetWorkflowName?: string | null
   readonly inputMapping?: Record<string, string>
   readonly outputMapping?: Record<string, string>
   readonly forEach?: WorkflowCallForEachConfig
@@ -2906,7 +2907,8 @@ export class WorkflowExecutor {
     }
     const target = this.deps.resolveWorkflow(targetWorkflowId)
     if (!target) {
-      return { status: "error", error: "Called workflow not found" }
+      const name = config.targetWorkflowName ? ` '${config.targetWorkflowName}'` : ""
+      return { status: "error", error: `Called workflow${name} not found` }
     }
 
     const inputMapping = config.inputMapping ?? {}
