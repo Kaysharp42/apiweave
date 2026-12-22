@@ -9,6 +9,12 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- **Change the password of a proxy login used with browser steps.** A configured proxy login could be sent to websites that asked for a sign-in during browser steps and recordings in Chrome, Edge and Chromium. Every release since 1.1.0 is affected. The browser no longer receives the login. If you set a proxy username and password for browser steps or recordings, change that password.
+
 ## [1.6.1] — 2026-12-18
 
 The 1.6.0 build was withdrawn before publication. This release includes all changes since 1.5.1.
