@@ -386,7 +386,7 @@ describe("BrowserRecording", () => {
         await page.keyboard.type("3")
       })
       expect(JSON.stringify(steps)).not.toContain("hunter2")
-      expect(steps.filter((step) => step.action === "fill").at(-1)).toMatchObject({ value: "{{secrets.UNSET_PASSWORD_1}}" })
+      expect(steps.filter((step) => step.action === "fill").at(-1)).toMatchObject({ value: "{{secrets.UNSET_PASSWORD_2}}" })
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
