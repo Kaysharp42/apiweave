@@ -1,6 +1,7 @@
 import type { Browser, BrowserContextOptions, Page } from "playwright-core"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { invalidateInstalledBrowsers } from "./detect"
+import { installErrorPage, registerErrorPageCheck } from "./error_page"
 
 /** How a run's browser is started. */
 export interface BrowserLaunchSettings {
@@ -141,6 +142,7 @@ export class BrowserSession {
     }
     this.browser = browser
     const context = await browser.newContext(contextOptions(this.settings))
+    await installErrorPage(context)
     return context.newPage()
   }
 }
@@ -166,6 +168,7 @@ export function contextOptions(settings: BrowserLaunchSettings): BrowserContextO
 export async function launchBrowser(settings: BrowserLaunchSettings): Promise<Browser> {
   // Loaded on the first browser step, so a run (or a CLI start) without one never pays for it.
   const { chromium } = await import("playwright-core")
+  await registerErrorPageCheck()
   const channels = settings.channel !== undefined ? [settings.channel] : AUTO_CHANNELS
   for (const channel of channels) {
     try {

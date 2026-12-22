@@ -7,7 +7,8 @@ import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
-import { BrowserRecording, startPageFailure, type RecordingListener, type RecordingOptions } from "../recording"
+import { BrowserRecording, type RecordingListener, type RecordingOptions } from "../recording"
+import { navigationFailure } from "../step"
 import { PAGE_VIEWPORT } from "../session"
 import { waitForRecordingMode } from "./support/recording_mode"
 
@@ -1080,8 +1081,8 @@ describe("chromium start page failure safety", () => {
     BROWSER_TEST_TIMEOUT_MS,
   )
 
-  it("startPageFailure never quotes Playwright's message", () => {
-    const marker = "M0PWPLAYWRIGHT73xzq"
+  it("navigationFailure never quotes Playwright's message", () => {
+    const marker = "m25-fake-playwright-73xzq"
     const timeout = new Error(
       `page.goto: Timeout 30000ms exceeded.\nCall log:\n  - navigating to "https://user:${marker}@example.test/?token=${marker}"`,
     )
@@ -1093,6 +1094,27 @@ describe("chromium start page failure safety", () => {
           `page.goto: net::ERR_CONNECTION_REFUSED at http://user:${marker}@example.test/?token=${marker}\nCall log:\n  - navigating to "http://example.test/?token=${marker}"`,
         ),
         expected: "net::ERR_CONNECTION_REFUSED",
+      },
+      {
+        label: "firefox unknown host",
+        error: new Error(
+          `page.goto: NS_ERROR_UNKNOWN_HOST\nCall log:\n  - navigating to "https://user:${marker}@example.test/?token=${marker}"`,
+        ),
+        expected: "NS_ERROR_UNKNOWN_HOST",
+      },
+      {
+        label: "firefox aborted frame",
+        error: new Error(
+          `page.goto: NS_BINDING_ABORTED; maybe frame was detached?\nCall log:\n  - navigating to "https://user:${marker}@example.test/?token=${marker}"`,
+        ),
+        expected: "NS_BINDING_ABORTED",
+      },
+      {
+        label: "firefox certificate",
+        error: new Error(
+          `page.goto: SSL_ERROR_UNKNOWN\nCall log:\n  - navigating to "https://user:${marker}@example.test/?token=${marker}"`,
+        ),
+        expected: "SSL_ERROR_UNKNOWN",
       },
       { label: "timeout", error: timeout, expected: "it did not finish loading within 30s" },
       {
@@ -1129,7 +1151,7 @@ describe("chromium start page failure safety", () => {
       },
     ]
     for (const row of cases) {
-      const reason = startPageFailure(row.error)
+      const reason = navigationFailure(row.error, 30_000)
       expect(reason, row.label).toBe(row.expected)
       expect(reason, row.label).not.toContain(marker)
       expect(reason, row.label).not.toContain("net::ERR_MARKER")

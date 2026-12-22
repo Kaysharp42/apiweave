@@ -11,8 +11,13 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Cancelling a browser run no longer leaves it stuck.** Cancelling while a browser step was opening a page or finishing could leave the run stuck in Chrome, Edge or Chromium. It now stops straight away.
+
 ### Security
 
+- **Check browser runs that opened an address containing a login or token.** When a page failed to open, was still loading, or showed the browser's own error page, run history could keep the full address, including values filled in from environment variables, and connected agents could read it. New runs no longer store it. Clear the history of affected workflows, delete any evidence folders saved by `apiweave run --evidence-dir`, and rotate the credential.
 - **Check older two-stage sign-in recordings for passwords.** When a login reuses the same test ID — by replacing the field or changing its type — earlier recordings may hold literal passwords. The recorder now stores `{{secrets.NAME}}` instead. Review **Type into a field** steps, replace literal passwords with `{{secrets.NAME}}`, and rotate any exposed password.
 - **Delete upload fills from older recordings.** The recorder no longer saves a file name from a file input. A new warning flags fills that captured the browser's file-input placeholder path; delete that **Type into a field** step, since browser steps cannot upload files.
 

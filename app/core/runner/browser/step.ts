@@ -4,8 +4,9 @@ import type { BrowserLocator } from "@shared/types/BrowserLocator"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
 import { SECRET_PLACEHOLDER, redactUrlForRunHistory } from "../../services/secret_utils"
-import { rememberSecretField, within } from "./capture"
+import { readTitle, rememberSecretField } from "./capture"
 import { measureCanvas } from "./canvas_position"
+import { inOpenedPage, isErrorPageRefusal, isErrorPageUrl, registerErrorPageCheck, unlessErrorPage, withoutErrorPageCheck } from "./error_page"
 import { buildLocator } from "./locator"
 import { pollUntil } from "./poll"
 import { BROWSER_STEP_PREFIX } from "./session"
@@ -156,7 +157,7 @@ function tabWatch(page: Page): Promise<TabWatch> {
  * that opened it returns, while Playwright's `popup` event waits for the new
  * tab's first page to load: a slow one let the step pass.
  */
-async function closeOpenedTabs(page: Page): Promise<boolean> {
+async function closeListedTabs(page: Page): Promise<boolean> {
   const { session, targetId, browserContextId } = await tabWatch(page)
   const { targetInfos } = await session.send("Target.getTargets")
   const opened = targetInfos.filter(
@@ -164,6 +165,30 @@ async function closeOpenedTabs(page: Page): Promise<boolean> {
   )
   await Promise.all(opened.map((target) => session.send("Target.closeTarget", { targetId: target.targetId }).catch(() => undefined)))
   return opened.length > 0
+}
+
+/**
+ * Like {@link closeListedTabs}, but never outlasts the page or `timeout`:
+ * Chromium does not answer a new DevTools session while it is closing, which
+ * left a cancelled run stuck. Not being able to check is a failure, never "no tab".
+ */
+async function closeOpenedTabs(page: Page, timeout: number): Promise<boolean> {
+  let release = (): void => undefined
+  const ended = new Promise<never>((_resolve, reject) => {
+    const onClose = (): void => reject(new StepFailure("the browser was closed"))
+    const timer = setTimeout(() => reject(new StepFailure(`APIWeave could not check for a new tab or window within ${seconds(timeout)}`)), timeout)
+    page.once("close", onClose)
+    release = () => {
+      clearTimeout(timer)
+      page.off("close", onClose)
+    }
+    if (page.isClosed()) onClose()
+  })
+  try {
+    return await Promise.race([closeListedTabs(page), ended])
+  } finally {
+    release()
+  }
 }
 
 function hostOf(url: string): string {
@@ -281,6 +306,38 @@ function expectElementRead(
         ? `${where} was not found within ${seconds(timeout)}`
         : `the ${noun} of ${where} did not ${MATCH_VERBS[match]} the expected ${noun} within ${seconds(timeout)}`,
   )
+}
+
+/**
+ * Wait until `element` is hidden or gone in a page the browser did open.
+ * `element` is built from `unlessErrorPage`, so each document root on the way
+ * makes the browser's own error page, which hides everything and says nothing
+ * about the site, throw instead of counting as hidden. It is waited out: the
+ * browser reloads a page that failed.
+ */
+async function waitForHidden(element: Locator, where: string, timeout: number): Promise<void> {
+  let refused = false
+  const { passed, lastError } = await pollUntil(
+    timeout,
+    async (remaining) => {
+      try {
+        await element.waitFor({ state: "hidden", timeout: remaining })
+        return true
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("<iframe> was expected")) {
+          throw new StepFailure(`${where} could not be checked: what it names as an iframe is not one`)
+        }
+        // A last try cut short by the timeout says nothing, so it does not replace what an earlier one saw.
+        if (isErrorPageRefusal(error)) refused = true
+        else if (error instanceof Error && error.message.includes("locator resolved to")) refused = false
+        throw error
+      }
+    },
+    isFatal,
+  )
+  if (passed) return
+  if (refused) throw new StepFailure(`${where} could not be checked within ${seconds(timeout)}: the browser could not open the page or frame it belongs to`)
+  throw lastError
 }
 
 /** Whitespace as `selectOption` compares it: one space, no leading or trailing run. */
@@ -415,7 +472,9 @@ async function clickAtPosition(
 
 // fallow-ignore-next-line complexity -- one case per browser action: the switch is the action table
 export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserStepContext, timeout: number): Promise<Compared> {
-  const locate = (locator: BrowserLocator): Locator => buildLocator(page, locator, (text) => resolveValue(ctx, text, false))
+  const resolve = (text: string): string => resolveValue(ctx, text, false)
+  const locate = (locator: BrowserLocator): Locator => buildLocator(inOpenedPage(page), locator, resolve, inOpenedPage)
+  await registerErrorPageCheck()
   switch (config.action) {
     case "navigate": {
       const url = resolveValue(ctx, config.url, false)
@@ -429,7 +488,11 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
         throw new StepFailure("navigate needs an absolute http:// or https:// URL")
       }
       requireHost(ctx, parsed.host, "navigation to")
-      await page.goto(url, { waitUntil: "load", timeout })
+      try {
+        await page.goto(url, { waitUntil: "load", timeout })
+      } catch (error) {
+        throw new StepFailure(`the page could not be loaded: ${navigationFailure(error, timeout)}`)
+      }
       return {}
     }
     case "click": {
@@ -501,7 +564,8 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       const visible = config.visible ?? true
       const expected = visible ? "visible" : "hidden"
       try {
-        await locate(config.locator).waitFor({ state: visible ? "visible" : "hidden", timeout })
+        if (visible) await locate(config.locator).waitFor({ state: "visible", timeout })
+        else await waitForHidden(buildLocator(unlessErrorPage(page), config.locator, resolve, unlessErrorPage), describeLocator(config.locator), timeout)
       } catch (error) {
         if (isFatal(error)) throw error
         throw new StepFailure(`${describeLocator(config.locator)} was not ${expected} within ${seconds(timeout)}`, {
@@ -542,7 +606,7 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       const expected = resolveValue(ctx, config.url, false)
       return expectRead(
         async () => page.url(),
-        (actual) => compareText(ctx, actual, expected, match),
+        async (actual) => !isErrorPageUrl(actual) && (await compareText(ctx, actual, expected, match)),
         timeout,
         redactUrlForRunHistory(expected),
         () => `the page URL did not ${MATCH_VERBS[match]} the expected URL within ${seconds(timeout)}`,
@@ -560,14 +624,36 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
   }
 }
 
+/**
+ * The loaded page's title, read from the document rather than `page.title()`:
+ * while a navigation is pending Playwright's title answers with the address
+ * instead (see `readTitle`).
+ */
+async function readLoadedTitle(page: Page, timeout: number): Promise<string> {
+  try {
+    return await inOpenedPage(page).locator(":root").evaluate(() => {
+      const getter = Object.getOwnPropertyDescriptor(Document.prototype, "title")?.get
+      if (getter === undefined) return document.title
+      return String(getter.call(document) ?? "")
+    }, undefined, { timeout })
+  } catch (error) {
+    if (isFatal(error)) throw error
+    throw new StepFailure(`the page title could not be read within ${seconds(timeout)}: the page was still loading or could not be opened`)
+  }
+}
+
 async function extractValue(
   page: Page,
   config: Extract<BrowserNodeData, { action: "extract" }>,
   locate: (locator: BrowserLocator) => Locator,
   timeout: number,
 ): Promise<string> {
-  if (config.from === "url") return page.url()
-  if (config.from === "title") return page.title()
+  if (config.from === "url") {
+    const url = page.url()
+    if (isErrorPageUrl(url)) throw new StepFailure("the browser could not open the page, so it has no address to read")
+    return url
+  }
+  if (config.from === "title") return readLoadedTitle(page, timeout)
   if (config.locator === undefined) throw new StepFailure(`extract from ${config.from} needs a locator`)
   const element = locate(config.locator)
   if (config.from === "text") return normalizeText(await element.innerText({ timeout }))
@@ -618,6 +704,26 @@ function ambiguousCandidates(message: string): string[] {
   return all.length > shown.length ? [...shown, `${all.length - shown.length} more`] : shown
 }
 
+/** The engine's code for a failed load, exactly where Playwright writes it: first in the message, before any address. */
+const NETWORK_CODE_RE =
+  /^page\.goto: ((?:net::ERR|NS_ERROR|NS_BINDING|SSL_ERROR|SEC_ERROR|MOZILLA_PKIX_ERROR)_[A-Z0-9_]+)(?= at |;|\n|$)/
+
+/**
+ * The value-free reason `page.goto` failed, for a run's navigate step and a
+ * recording's start page. Playwright quotes the resolved address in its message
+ * and its call log, so only a known network code or a fixed explanation is
+ * returned, never any other part of the message.
+ */
+export function navigationFailure(error: unknown, timeoutMs: number): string {
+  if (!(error instanceof Error)) return "the browser could not load it"
+  const code = NETWORK_CODE_RE.exec(error.message)?.[1]
+  if (code !== undefined) return code
+  if (error.name === "TimeoutError") return `it did not finish loading within ${seconds(timeoutMs)}`
+  if (error.message.startsWith("page.goto: Download is starting")) return "the address starts a download instead of opening a page"
+  if (isClosed(error)) return "the browser was closed"
+  return "the browser could not load it"
+}
+
 /** A Playwright error as a value-free message about this step. */
 export function diagnose(error: unknown, config: BrowserNodeData, timeout: number): string {
   if (error instanceof StepFailure) return error.message
@@ -630,19 +736,24 @@ export function diagnose(error: unknown, config: BrowserNodeData, timeout: numbe
     const listed = candidates.length > 0 ? ` (${candidates.join("; ")})` : ""
     return `${target} matches ${count ?? "several"} elements${listed}; add hasText, nth or within to pick one`
   }
-  const network = /net::ERR_[A-Z_]+/.exec(message)?.[0]
-  if (network !== undefined) return `the page could not be loaded (${network})`
   if (error instanceof Error && error.name === "TimeoutError") {
-    if (config.action === "navigate") return `the page did not finish loading within ${seconds(timeout)}`
     return `${config.action} on ${target} timed out after ${seconds(timeout)}: ${timeoutReason(message)}`
   }
   return `${config.action} failed`
 }
 
+/**
+ * The call-log lines in which Playwright quotes the address of a navigation the
+ * page started itself. It can carry a login inherited from the page's own address.
+ */
+const LOGGED_ADDRESS_RE = /^(\s*(?:- |\d+ × )(?:waiting for|navigated to)) ".*"/gm
+
 /** Playwright's message without terminal colors, capped, for the result's `detail`. */
 function detailOf(error: unknown): string | undefined {
   if (error instanceof StepFailure || !(error instanceof Error)) return undefined
-  const plain = error.message.replace(/\u001b\[[0-9;]*m/g, "").trim()
+  const plain = withoutErrorPageCheck(error.message.replace(/\u001b\[[0-9;]*m/g, ""))
+    .replace(LOGGED_ADDRESS_RE, "$1 <address>")
+    .trim()
   return plain.length > DETAIL_MAX_CHARS ? `${plain.slice(0, DETAIL_MAX_CHARS)}…` : plain
 }
 
@@ -655,7 +766,7 @@ function detailOf(error: unknown): string | undefined {
  */
 export async function pageFacts(page: Page): Promise<Pick<BrowserStepResult, "url" | "title">> {
   const url = page.url()
-  const title = await within(page.title(), 2_000, "")
+  const title = await readTitle(page)
   return { ...(url !== "" ? { url: redactUrlForRunHistory(url) } : {}), ...(title !== "" ? { title } : {}) }
 }
 
@@ -671,11 +782,11 @@ export async function runBrowserStep(page: Page, config: BrowserNodeData, ctx: B
     const compared = await perform(page, config, ctx, timeout)
     // Steps drive one page. A step that opens another would leave the next
     // steps acting on the wrong one, so the new page is closed and the step fails.
-    if (await closeOpenedTabs(page)) throw new StepFailure("the step opened a new tab or window, which browser steps do not support yet")
+    if (await closeOpenedTabs(page, timeout)) throw new StepFailure("the step opened a new tab or window, which browser steps do not support yet")
     return { passed: true, result: { action: config.action, ...compared, ...(await pageFacts(page)) } }
   } catch (error) {
     // A step that failed may still have opened a tab; left open, it would fail the next step instead.
-    if (!isClosed(error)) await closeOpenedTabs(page).catch(() => false)
+    if (!isClosed(error) && !page.isClosed()) await closeOpenedTabs(page, 2_000).catch(() => false)
     const detail = detailOf(error)
     return {
       passed: false,
