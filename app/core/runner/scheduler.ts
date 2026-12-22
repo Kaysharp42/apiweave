@@ -560,12 +560,12 @@ export class RunScheduler {
       // values; only the stored/emitted copy is masked.
       // Tokens the run fetches itself (OAuth 2.0) join the set as they arrive.
       const maskedValues = new Set(Object.values(secretResolution.secrets ?? {}))
-      let masker = createSecretMasker(maskedValues)
+      const masker = createSecretMasker(maskedValues)
       const mask = <T>(value: T): T => masker(value)
       const maskValue = (value: string): void => {
         if (maskedValues.has(value)) return
         maskedValues.add(value)
-        masker = createSecretMasker(maskedValues)
+        masker.add(value)
       }
       const saveSecret = this.deps.saveSecret
       const secretScopes = new Map(secretResolution.resolvedSecrets.map((info) => [info.name, info.scopeType]))
@@ -583,6 +583,7 @@ export class RunScheduler {
         ...(this.deps.snapshots !== undefined ? { snapshots: this.deps.snapshots } : {}),
         ...(this.deps.updateSnapshots === true ? { updateSnapshots: true } : {}),
         oauthTokens: this.deps.oauthTokens ?? new Map(),
+        mask: masker,
         maskValue,
         maskedValues: () => [...maskedValues],
         ...(browserSession !== undefined ? { browserSession } : {}),
