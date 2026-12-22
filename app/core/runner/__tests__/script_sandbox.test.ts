@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { QuickJSContext } from "quickjs-emscripten-core"
 import { ScriptOutcomeSchema } from "@shared/zod-schemas"
-import { runScript, type ScriptRun } from "../script_sandbox"
+import { evaluateScript, runScript, type ScriptRun } from "../script_sandbox"
 import { scriptSecretNames } from "../../services/secret_utils"
 
 function run(source: string, overrides: Partial<ScriptRun> = {}, signal?: AbortSignal): ReturnType<typeof runScript> {
@@ -33,6 +34,36 @@ describe("script sandbox — isolation", () => {
     const { outcome } = await run("for (;;) {}", { timeoutMs: 200 })
     expect(outcome.error).toBe("Script timed out after 200 ms")
     expect(Date.now() - started).toBeLessThan(2000)
+  })
+
+  it("does not count a slow setup against the script's time limit", async () => {
+    let now = 1_000_000
+    vi.spyOn(Date, "now").mockImplementation(() => now)
+    const evalCode = QuickJSContext.prototype.evalCode
+    const spy = vi.spyOn(QuickJSContext.prototype, "evalCode").mockImplementation(function (this: QuickJSContext, code: string, filename?: string) {
+      if (filename === "aw-prelude.js") now += 1000
+      return evalCode.call(this, code, filename)
+    })
+    try {
+      const { outcome } = await evaluateScript(
+        {
+          phase: "postResponse",
+          source: "console.log('ok')",
+          timeoutMs: 100,
+          variables: {},
+          env: {},
+          data: {},
+          secrets: {},
+          uuid: () => "00000000-0000-4000-8000-000000000000",
+        },
+        {},
+      )
+      expect(outcome.error).toBeUndefined()
+      expect(outcome.logs).toEqual(["ok"])
+    } finally {
+      spy.mockRestore()
+      vi.restoreAllMocks()
+    }
   })
 
   it("runs off the caller's thread, which keeps serving its event loop, and cancelling stops the script", async () => {

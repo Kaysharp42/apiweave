@@ -367,7 +367,6 @@ export async function evaluateScript(run: ScriptRun, assigned: Record<string, un
   const quickjs = await newSandboxModule()
   const runtime = quickjs.newRuntime()
   runtime.setMaxStackSize(MAX_STACK_BYTES)
-  runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + run.timeoutMs))
   const context = runtime.newContext()
 
   const host = (op: string, args: readonly string[]): string | undefined => {
@@ -408,6 +407,8 @@ export async function evaluateScript(run: ScriptRun, assigned: Record<string, un
     const prelude = unwrap(context, context.evalCode(PRELUDE, "aw-prelude.js"))
     const readRequest = unwrap(context, context.callFunction(prelude, context.undefined, hostFn, context.newString(input)))
 
+    // The limit covers the script only: setup can be slow on a busy machine.
+    runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + run.timeoutMs))
     const result = context.evalCode(run.source, fileName)
     if (result.error) return { outcome: outcome(describeError(context.dump(result.error), fileName, run.timeoutMs)) }
     if (tests.some((test) => !test.passed) || run.phase === "postResponse") return { outcome: outcome() }
