@@ -9,6 +9,12 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Fixed
+
+- **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations. SQLite reuses free space instead of compacting the file at startup. Development builds now keep their database and MCP launcher in `APIWeave-dev` so they cannot upgrade the installed app's database by default ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
+
 ## [1.6.1] — 2026-12-18
 
 The 1.6.0 build was withdrawn before publication. This release includes all changes since 1.5.1.
