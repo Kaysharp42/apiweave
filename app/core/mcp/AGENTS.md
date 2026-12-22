@@ -1,0 +1,34 @@
+# MCP bridge
+
+An opt-in HTTP server on `127.0.0.1` that exposes the IPC handler registry to local agents. External agents normally reach it through the stdio launcher.
+
+## Bridge
+
+- It calls the same handlers and services as the renderer. It never has its own service implementation and never calls an HTTP endpoint.
+- `tools.ts` is an explicit whitelist: a new handler reaches agents only once it is added there. Tests assert that the exclusions stay excluded.
+- Read and export tools redact persisted secrets in the response.
+- The per-install bearer token is the only authentication. It is reused until the user regenerates it in Settings. Requests whose Host is not the loopback listener are refused.
+
+## Stdio launcher (`launcher/`)
+
+It builds `apiweave-mcp.cjs`, which an agent runs with its own Node.js (20+). It is a pipe, not a second app:
+
+- It must never open SQLite or call a service, because a second process would then own the data.
+- It must not import Electron, and it bundles every dependency, because it runs from userData with no `node_modules`.
+- Main copies it into userData on every launch so its path never moves. An AppImage's mount and an install folder both do.
+- It answers `initialize` and the four list requests from `mcp-catalog.json`, which `McpHost` writes on every start, and forwards everything else unchanged over loopback HTTP.
+- It starts the app with `--hidden`. `second-instance` ignores that flag, so a running app's window never pops up.
+- After a dropped connection it retries a tool call only if the catalog marks the tool `readOnlyHint`, because a write may already have run.
+
+## Connecting external agents (`connect/`)
+
+This writes other applications' configs, so it happens only on a click, and only in the user's config, never a project's.
+
+- `mcp:listAgentConnections`, `connectAgent` and `disconnectAgent` stay off the router behind `requireTrustedSender`: no MCP client may edit another app's files.
+- Claude Code and Codex are written only through `claude mcp` and `codex mcp`. Read their files, never write them: `~/.claude.json` is live state, and no TOML editor preserves comments.
+- Edit the JSON clients in place with `jsonc-parser`'s `modify`. Re-serializing would destroy the user's comments.
+- Once Codex or OpenCode is connected, `AgentService` launches it without a per-session `apiweave` entry (`hasGlobalMcpEntry`). Both merge a session entry into the user's entry of the same name: Codex rejects `url` on a stdio server, and OpenCode 1.x merges per server.
+
+## Checking a change
+
+Run the affected tests as the root `AGENTS.md` describes, and `npm run build:electron` when the launcher changed. If the tool list changed, enable the bridge in Settings, connect an MCP client, and confirm that it lists the expected tools.
