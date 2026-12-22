@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import type { Database } from "./sqlite-types"
+import { timed } from "./maintenance"
 
 type Migration = {
   readonly version: number
@@ -69,6 +70,7 @@ export function runMigrations(
   database: Database,
   migrationsPath = defaultMigrationsPath(),
   beforeApply?: (currentVersion: number) => void,
+  log?: (message: string) => void,
 ): number {
   const migrations = readMigrations(migrationsPath)
   const latestVersion = migrations.at(-1)?.version ?? 0
@@ -81,7 +83,7 @@ export function runMigrations(
     beforeApply?.(currentVersion)
   }
   for (const migration of pending) {
-    applyMigration(database, migration)
+    timed(log, `migration ${migration.fileName}`, () => applyMigration(database, migration))
   }
   return getUserVersion(database)
 }

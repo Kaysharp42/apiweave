@@ -230,7 +230,7 @@ apiweave run api.aweproject --env Staging --browser msedge --headed
 
 `--browser chrome|msedge|chromium` picks the browser. Without it the CLI starts the first of Google Chrome, Microsoft Edge and Playwright's Chromium that starts on the machine. `--headed` opens its window, for watching a run locally. No display is needed when headless.
 
-GitHub Actions' `ubuntu-latest` runner has Google Chrome preinstalled, so the default finds it and a workflow that runs browser steps needs no browser install step. This repository proves it on every push: its quality workflow runs the built CLI on a browser workflow with `--browser chrome`.
+GitHub Actions' `ubuntu-latest` runner has Google Chrome preinstalled, so the default finds it and a workflow that runs browser steps needs no browser install step. On every pull request and push to `main`, the Quality workflow runs the built CLI on a browser workflow with `--browser chrome`. You can also run Quality manually on a branch before opening a pull request.
 
 A container or a machine without Chrome or Edge needs Playwright's Chromium at the exact version the CLI uses, `playwright-core` 1.64.1:
 
