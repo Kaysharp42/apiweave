@@ -177,6 +177,7 @@ function replayContext(env: Readonly<Record<string, string>>, secrets: Readonly<
       ),
     assertHostAllowed: () => undefined,
     maskValue: () => undefined,
+    mask: (text) => text,
     regexTest: async (pattern, text) => new RegExp(pattern).test(text),
     setVariable: () => undefined,
   }

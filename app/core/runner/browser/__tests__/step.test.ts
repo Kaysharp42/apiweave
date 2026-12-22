@@ -202,6 +202,7 @@ const stepContext: BrowserStepContext = {
   resolve: (text) => text,
   assertHostAllowed: () => undefined,
   maskValue: () => undefined,
+  mask: (text) => text,
   regexTest: async () => true,
   setVariable: () => undefined,
 }
@@ -293,6 +294,7 @@ describe("perform needs-review backstop", () => {
     resolve: (text) => text,
     assertHostAllowed: () => undefined,
     maskValue: () => undefined,
+    mask: (text) => text,
     regexTest: async () => true,
     setVariable: () => undefined,
   }

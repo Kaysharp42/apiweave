@@ -67,8 +67,8 @@ describe("capturePage", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     expect(masked.screenshot!.equals(plain.screenshot!)).toBe(false)
     // The marks used to find those elements are gone again.
     expect(await page.locator("[data-apiweave-sensitive]").count()).toBe(0)
-    // The snapshot is left for the run's masker, which works on text.
-    expect(masked.ariaSnapshot).toContain(SHOWN_SECRET)
+    // The snapshot is masked before capturePage returns it, so what the page shows is never kept.
+    expect(masked.ariaSnapshot).not.toContain(SHOWN_SECRET)
   })
 
   it("does not paint over anything for a value the page does not show, or one too short to mask", async (context) => {

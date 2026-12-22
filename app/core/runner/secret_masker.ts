@@ -12,9 +12,11 @@ const BASIC_AUTH = /\bBasic\s+([A-Za-z0-9+/]+={0,2})/gi
 /**
  * Build a per-run masker over the secret values the run resolved. The returned
  * function deep-copies any JSON-shaped value with every occurrence of a secret
- * replaced by `<SECRET>` — in strings and in object keys. It is applied at the
- * scheduler's persistence/emission boundary only; the executor keeps the real
- * values, so the next node still sends them.
+ * replaced by `<SECRET>` — in strings and in object keys, in a secret's text
+ * with CRLF line endings turned into LF, as a textarea keeps it, and with
+ * whitespace collapsed, as a page's ARIA snapshot shows a multi-line value. It
+ * is applied at the scheduler's persistence/emission boundary only; the
+ * executor keeps the real values, so the next node still sends them.
  *
  * Beyond the raw value it catches the forms a value takes on the wire: URL
  * encoding (`%20` and form `+`), JSON string escaping, and an `Authorization:
@@ -22,7 +24,9 @@ const BASIC_AUTH = /\bBasic\s+([A-Za-z0-9+/]+={0,2})/gi
  * values are matched first, so a secret that contains another is masked whole.
  */
 export function createSecretMasker(values: Iterable<string>): <T>(value: T) => T {
-  const secrets = [...values].filter((value) => value.length >= MIN_MASKED_SECRET_LENGTH)
+  const secrets = [...values]
+    .flatMap((value) => [value, value.replace(/\r\n?/g, "\n"), value.replace(/\s+/g, " ").trim()])
+    .filter((value) => value.length >= MIN_MASKED_SECRET_LENGTH)
   if (secrets.length === 0) return (value) => value
 
   const variants = new Set<string>()

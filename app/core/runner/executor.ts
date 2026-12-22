@@ -24,6 +24,7 @@ import type { Validator } from "@cfworker/json-schema"
 import { ASSERTION_VALUE_TYPES, parseSchemaValue } from "@shared/analysis/assertion_expected"
 import type { SchemaViolation } from "@shared/types/SchemaViolation"
 import { SECRET_PLACEHOLDER, extractSecretRefsFromString, scriptSecretNames } from "../services/secret_utils"
+import { createSecretMasker } from "./secret_masker"
 import { isMasked, type ResumeSeed } from "./resume"
 import { SIDE_TABLE_THRESHOLD_BYTES } from "../db"
 import type { RunEvent } from "@shared/types/RunProgressEvent"
@@ -218,9 +219,9 @@ export interface ExecutorDeps {
   /** Adds a value the run obtained itself (an OAuth token) to what its masker scrubs. */
   readonly maskValue?: (value: string) => void
   /**
-   * Every value the run's masker scrubs so far, read when a screenshot is
-   * taken: an image cannot be masked afterwards, so it paints over them as it
-   * is taken. Absent: the run's secrets.
+   * Every value the run's masker scrubs so far, read when a browser step masks
+   * detail text before capping, masks the ARIA snapshot, or paints over a
+   * screenshot. Absent: the run's secrets.
    */
   readonly maskedValues?: () => readonly string[]
   /** Writes a refreshed OAuth token set back to the secret it was read from. */
@@ -1335,6 +1336,11 @@ export class WorkflowExecutor {
 
   // -------------------- Browser --------------------
 
+  /** Every value the run's masker scrubs so far. */
+  private maskedValues(): readonly string[] {
+    return this.deps.maskedValues?.() ?? Object.values(this.deps.secrets ?? {})
+  }
+
   /**
    * One step on the run's page. The step module never throws for a failure of
    * the step itself; what lands here is a browser that could not start or
@@ -1352,6 +1358,7 @@ export class WorkflowExecutor {
       resolve: (text, allowSecrets) => this.substituteVariables(text, { allowSecrets }),
       assertHostAllowed: (host) => this.deps.http.assertHostAllowed(host),
       maskValue: (value) => this.deps.maskValue?.(value),
+      mask: (text) => createSecretMasker(this.maskedValues())(text),
       regexTest: async (pattern, text) => {
         this.regex ??= await RegexSandbox.load()
         return this.regex.test(pattern, text)
@@ -1440,7 +1447,7 @@ export class WorkflowExecutor {
     const facts = settled.ariaSnapshot !== undefined ? await pageFacts(page) : {}
     const evidence = await capturePage(
       page,
-      this.deps.maskedValues?.() ?? Object.values(this.deps.secrets ?? {}),
+      this.maskedValues(),
       { screenshot: true, ...(settled.ariaSnapshot !== undefined ? { ariaSnapshot: settled.ariaSnapshot } : {}) },
     )
     const notes: string[] = []

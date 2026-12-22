@@ -26,6 +26,8 @@ export interface BrowserStepContext {
   assertHostAllowed(host: string): void
   /** Adds a value the page was given (a password typed into a password field) to what the run's masker scrubs. */
   maskValue(value: string): void
+  /** Masks text with every value the run knows so far, before it is capped for storage. */
+  mask(text: string): string
   /** The run's sandboxed regular expressions, as the `matches` assertion operator uses them. */
   regexTest(pattern: string, text: string): Promise<boolean>
   setVariable(name: string, value: string): void
@@ -189,6 +191,11 @@ async function closeOpenedTabs(page: Page, timeout: number): Promise<boolean> {
   } finally {
     release()
   }
+}
+
+/** Text without terminal colors, which Playwright puts in its messages. */
+function withoutColors(text: string): string {
+  return text.replace(/\u001b\[[0-9;]*m/g, "")
 }
 
 function hostOf(url: string): string {
@@ -523,7 +530,15 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       // field are remembered for it.
       if (value !== "" && (secret || password)) rememberSecretField(page, element)
       if (password && value !== "") ctx.maskValue(value)
-      await element.fill(value, { timeout })
+      try {
+        await element.fill(value, { timeout })
+      } catch (error) {
+        // Playwright's call log quotes what it was asked to type, colouring each line of it.
+        if ((secret || password) && error instanceof Error) {
+          error.message = withoutColors(error.message).replaceAll(`fill("${withoutColors(value)}")`, `fill("${SECRET_PLACEHOLDER}")`)
+        }
+        throw error
+      }
       // What was typed, so a value that resolved to "" shows. A secret or a
       // password is never written here, even one too short for the masker.
       return { actual: secret || password ? SECRET_PLACEHOLDER : value }
@@ -698,7 +713,7 @@ const CANDIDATE_MAX_CHARS = 80
  * matches whole, and it is still counted in the "N more" tail.
  */
 function ambiguousCandidates(message: string): string[] {
-  const plain = message.replace(/\u001b\[[0-9;]*m/g, "")
+  const plain = withoutColors(message)
   const all = [...plain.matchAll(/^\s*\d+\) .*? aka (.+?)\s*$/gm)].map((match) => match[1] ?? "")
   const shown = all.filter((name) => name.length <= CANDIDATE_MAX_CHARS).slice(0, CANDIDATES_SHOWN)
   return all.length > shown.length ? [...shown, `${all.length - shown.length} more`] : shown
@@ -748,12 +763,14 @@ export function diagnose(error: unknown, config: BrowserNodeData, timeout: numbe
  */
 const LOGGED_ADDRESS_RE = /^(\s*(?:- |\d+ × )(?:waiting for|navigated to)) ".*"/gm
 
-/** Playwright's message without terminal colors, capped, for the result's `detail`. */
-function detailOf(error: unknown): string | undefined {
+/** Playwright's message without terminal colors, masked, capped, for the result's `detail`. */
+function detailOf(error: unknown, mask: (text: string) => string): string | undefined {
   if (error instanceof StepFailure || !(error instanceof Error)) return undefined
-  const plain = withoutErrorPageCheck(error.message.replace(/\u001b\[[0-9;]*m/g, ""))
-    .replace(LOGGED_ADDRESS_RE, "$1 <address>")
-    .trim()
+  const plain = mask(
+    withoutErrorPageCheck(withoutColors(error.message))
+      .replace(LOGGED_ADDRESS_RE, "$1 <address>")
+      .trim(),
+  )
   return plain.length > DETAIL_MAX_CHARS ? `${plain.slice(0, DETAIL_MAX_CHARS)}…` : plain
 }
 
@@ -787,7 +804,7 @@ export async function runBrowserStep(page: Page, config: BrowserNodeData, ctx: B
   } catch (error) {
     // A step that failed may still have opened a tab; left open, it would fail the next step instead.
     if (!isClosed(error) && !page.isClosed()) await closeOpenedTabs(page, 2_000).catch(() => false)
-    const detail = detailOf(error)
+    const detail = detailOf(error, ctx.mask)
     return {
       passed: false,
       error: `${BROWSER_STEP_PREFIX} ${diagnose(error, config, timeout)}`,
