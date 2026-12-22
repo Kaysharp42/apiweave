@@ -201,7 +201,11 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     const session = new BrowserSession(settingsFor(login(proxy), { ignoreHttpsErrors: true, clientCertificates: [{ origin: `https://a.test:${httpsSite.port}`, cert: fixture("client.pem"), key: fixture("client.key") }] }))
     try {
       await session.run(async (page) => {
-        for (const load of ["/1", "/2"]) { await page.goto(httpSite.url("a.test", load)); await page.goto(httpsSite.url("a.test", load)) }
+        for (const load of ["/1", "/2"]) {
+          // Full Chrome fails a 401 navigation without credentials; these loads are proven by the site requests below.
+          await page.goto(httpSite.url("a.test", load)).catch(() => undefined)
+          await page.goto(httpsSite.url("a.test", load)).catch(() => undefined)
+        }
       })
     } finally {
       await session.close()
@@ -224,7 +228,11 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
       const page = recording.page
       expect(page).not.toBeNull()
       if (page === null) return
-      for (const load of ["/1", "/2"]) { await page.goto(httpSite.url("a.test", load)); await page.goto(httpsSite.url("a.test", load)) }
+      for (const load of ["/1", "/2"]) {
+        // Full Chrome fails a 401 navigation without credentials; these loads are proven by the site requests below.
+        await page.goto(httpSite.url("a.test", load)).catch(() => undefined)
+        await page.goto(httpsSite.url("a.test", load)).catch(() => undefined)
+      }
     } finally {
       await recording?.stop()
     }
