@@ -176,7 +176,7 @@ beforeAll(async () => {
     } else if (path === "/arrived") {
       response.writeHead(200, { "content-type": "text/html" }).end(arrivedPage())
     } else if (path === "/slow") {
-      // Slower than any click: Playwright reports a new tab only once its first page has loaded.
+      // Slower than any click: Playwright reports a new tab only once its first response arrives.
       setTimeout(() => response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Help</title>"), 1_500)
     } else if (path === "/outer") {
       response

@@ -8,10 +8,10 @@ import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
-import { buildLocator } from "../locator"
 import { BrowserRecording } from "../recording"
 import { BrowserSession } from "../session"
-import { DEFAULT_STEP_TIMEOUT_MS, runBrowserStep, type BrowserStepContext } from "../step"
+import { runBrowserStep, type BrowserStepContext } from "../step"
+import { launchFirefoxInstead } from "./support/firefox_launch"
 import { waitForRecordingMode } from "./support/recording_mode"
 
 const WAIT_MS = 5_000
@@ -215,38 +215,23 @@ function replayContext(): BrowserStepContext {
   }
 }
 
-/** Apply a recorded press on a fresh page with different text. Chromium runs the real step; Firefox uses isolated keyboard until M3. */
+/** Apply a recorded press on a fresh page with different text. */
 async function replayPressInFreshPage(engine: Engine, press: PressConfig, variant: string): Promise<ReplayResult> {
   const url = fixtureUrl("body", variant)
-  if (engine === "chromium") {
-    if (channel === undefined) throw new Error("Chromium is required")
-    const session = new BrowserSession({ headless: true, channel })
-    try {
-      return await session.run(async (page) => {
-        await page.goto(url, { waitUntil: "load" })
-        const initialText = await page.locator("body").innerText()
-        const outcome = await runBrowserStep(page, press, replayContext())
-        return { error: outcome.error, state: await readEscapeState(page), initialText }
-      })
-    } finally {
-      await session.close()
-    }
-  }
-  const browser = await firefox.launch({ headless: true })
+  if (engine === "chromium" && channel === undefined) throw new Error("Chromium is required")
+  const restoreFirefox = engine === "firefox" ? launchFirefoxInstead() : undefined
+  const session = new BrowserSession({ headless: true, channel: engine === "chromium" ? channel! : "chromium" })
   try {
-    const page = await browser.newPage()
-    await page.goto(url, { waitUntil: "load" })
-    const initialText = await page.locator("body").innerText()
-    let error: string | undefined
-    try {
-      if (press.locator === undefined) await page.keyboard.press(press.key)
-      else await buildLocator(page, press.locator, (text) => text).press(press.key, { timeout: press.timeoutMs ?? DEFAULT_STEP_TIMEOUT_MS })
-    } catch (caught) {
-      error = caught instanceof Error ? caught.message : String(caught)
-    }
-    return { error, state: await readEscapeState(page), initialText }
+    return await session.run(async (pages) => {
+      const { page } = pages
+      await page.goto(url, { waitUntil: "load" })
+      const initialText = await page.locator("body").innerText()
+      const outcome = await runBrowserStep(pages, press, replayContext())
+      return { error: outcome.error, state: await readEscapeState(page), initialText }
+    })
   } finally {
-    await browser.close().catch(() => undefined)
+    await session.close()
+    restoreFirefox?.()
   }
 }
 

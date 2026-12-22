@@ -11,7 +11,6 @@ import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema"
 import { runCli } from "../../../../cli/cli"
 import { BrowserRecording } from "../../recording"
 import { PAGE_VIEWPORT } from "../../session"
-import { DEFAULT_NAVIGATE_TIMEOUT_MS, DEFAULT_STEP_TIMEOUT_MS, perform, type BrowserStepContext } from "../../step"
 import type { Fixture } from "./fixtures"
 import type { FixtureServer, Write } from "./fixture_server"
 import { waitForRecordingMode } from "./recording_mode"
@@ -145,40 +144,6 @@ export async function replayCli(file: string, channel: BrowserChannel): Promise<
     stderr,
   })
   return { code, stdout }
-}
-
-function replayContext(): BrowserStepContext {
-  return {
-    resolve: (text) => text,
-    assertHostAllowed: () => undefined,
-    maskValue: () => undefined,
-    mask: (text) => text,
-    regexTest: async (pattern, text) => new RegExp(pattern).test(text),
-    setVariable: () => undefined,
-  }
-}
-
-export async function performFirefox(server: FixtureServer, configs: readonly BrowserNodeData[]): Promise<void> {
-  const browser = await firefox.launch({ headless: true })
-  try {
-    const context = await browser.newContext({ viewport: PAGE_VIEWPORT })
-    try {
-      const page = await context.newPage()
-      for (const config of configs) {
-        const timeout = config.timeoutMs ?? (config.action === "navigate" ? DEFAULT_NAVIGATE_TIMEOUT_MS : DEFAULT_STEP_TIMEOUT_MS)
-        try {
-          await perform(page, config, replayContext(), timeout)
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          throw new Error(`Firefox replay against ${server.base} failed at ${config.action}: ${message}`)
-        }
-      }
-    } finally {
-      await context.close()
-    }
-  } finally {
-    await browser.close().catch(() => undefined)
-  }
 }
 
 function writeLabel(write: Write): string {

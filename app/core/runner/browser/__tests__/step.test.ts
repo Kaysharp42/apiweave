@@ -152,10 +152,12 @@ function failingPage(error: Error, title = "Title"): Page {
     off: () => undefined,
     listenerCount: () => 0,
     locator: () => locator,
-    context: () => {
-      throw new Error("no browser context")
-    },
   } as unknown as Page
+}
+
+/** A page whose tracker never reports another window. */
+function tracked(page: Page): { readonly page: Page; readonly closeOpened: () => Promise<boolean> } {
+  return { page, closeOpened: async () => false }
 }
 
 function pageWithTitle(title: string): Page {
@@ -165,7 +167,7 @@ function pageWithTitle(title: string): Page {
   } as unknown as Page
 }
 
-/** A stub Page with real close listeners and a tab check that never answers. */
+/** A stub Page with real close listeners. */
 function eventedPage(): {
   readonly page: Page
   readonly close: () => void
@@ -186,7 +188,6 @@ function eventedPage(): {
     url: () => "http://example.test/",
     title: () => Promise.resolve("Title"),
     locator: () => locator,
-    context: () => ({ newCDPSession: () => new Promise(() => undefined) }),
   }
   return {
     page: page as unknown as Page,
@@ -220,7 +221,7 @@ describe("step detail and title controls", () => {
       ["locator.click: Timeout 10000ms exceeded.", "Call log:", '  - waiting for getByText("http://x")'].join("\n"),
     )
     const outcome = await runBrowserStep(
-      failingPage(error),
+      tracked(failingPage(error)),
       { action: "click", locator: { kind: "css", value: "#x" } },
       stepContext,
     )
@@ -233,7 +234,13 @@ describe("step detail and title controls", () => {
     const before = stub.closeListeners()
     const started = Date.now()
     const running = runBrowserStep(
-      stub.page,
+      {
+        page: stub.page,
+        closeOpened: () =>
+          new Promise<boolean>((_resolve, reject) => {
+            stub.page.once("close", () => reject(new Error("the browser was closed")))
+          }),
+      },
       { action: "click", locator: { kind: "css", value: "#x" }, timeoutMs: 5_000 },
       stepContext,
     )
@@ -244,24 +251,6 @@ describe("step detail and title controls", () => {
     expect(Date.now() - started).toBeLessThan(1_000)
     expect(stub.closeListeners()).toBe(before)
   }, 5_000)
-
-  it("fails a step at its timeout when the tab check never answers", async () => {
-    const stub = eventedPage()
-    const before = stub.closeListeners()
-    const started = Date.now()
-    const outcome = await runBrowserStep(
-      stub.page,
-      { action: "click", locator: { kind: "css", value: "#x" }, timeoutMs: 300 },
-      stepContext,
-    )
-    const elapsed = Date.now() - started
-    expect(outcome.passed).toBe(false)
-    expect(outcome.error).toBe("Browser step: APIWeave could not check for a new tab or window within 0.3s")
-    // The failed step rechecks once with its 2 s bound; the original timeout stays reported.
-    expect(elapsed).toBeGreaterThanOrEqual(2_200)
-    expect(elapsed).toBeLessThan(15_000)
-    expect(stub.closeListeners()).toBe(before)
-  })
 
   it("rewrites navigated-to and repeated call-log lines too", async () => {
     const marker = "m25-fake-logged-address-6Zc"
@@ -276,7 +265,7 @@ describe("step detail and title controls", () => {
       ].join("\n"),
     )
     const outcome = await runBrowserStep(
-      failingPage(error),
+      tracked(failingPage(error)),
       { action: "click", locator: { kind: "css", value: "#x" } },
       stepContext,
     )
@@ -314,11 +303,8 @@ describe("perform needs-review backstop", () => {
       once: () => undefined,
       off: () => undefined,
       listenerCount: () => 0,
-      context: () => {
-        throw new Error("no browser context")
-      },
     } as unknown as Page
-    const outcome = await runBrowserStep(page, config, ctx)
+    const outcome = await runBrowserStep(tracked(page), config, ctx)
     expect(outcome).toMatchObject({
       passed: false,
       error: "Browser step: this step needs review and cannot run",

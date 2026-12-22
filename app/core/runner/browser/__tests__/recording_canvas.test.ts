@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import { firefox, type Browser, type Page } from "playwright-core"
+import { firefox, type Page } from "playwright-core"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
@@ -10,7 +10,8 @@ import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } f
 import { BrowserRecording } from "../recording"
 import { CLICK_POSITION_REASON } from "../recorded"
 import { BrowserSession, PAGE_VIEWPORT } from "../session"
-import { DEFAULT_STEP_TIMEOUT_MS, perform, runBrowserStep, type BrowserStepContext } from "../step"
+import { runBrowserStep, type BrowserStepContext } from "../step"
+import { launchFirefoxInstead } from "./support/firefox_launch"
 import { waitForRecordingMode } from "./support/recording_mode"
 
 const TEST_ID = "pad"
@@ -264,37 +265,17 @@ async function captureRecordedClicks(engine: Engine): Promise<RecordedClicks> {
   return { base: baseClick, grow: growClick, rotated: rotatedClick, button: buttonClick, warnings }
 }
 
-async function replayChromium(session: BrowserSession, fixturePath: string, run: string, config: BrowserNodeData): Promise<ReplayResult> {
+async function replayStep(session: BrowserSession, fixturePath: string, run: string, config: BrowserNodeData): Promise<ReplayResult> {
   const ctx = replayContext()
-  return session.run(async (page) => {
-    const open = await runBrowserStep(page, BrowserNodeDataSchema.parse({ action: "navigate", url: `${base}${fixturePath}?run=${run}` }), ctx)
+  return session.run(async (pages) => {
+    const { page } = pages
+    const open = await runBrowserStep(pages, BrowserNodeDataSchema.parse({ action: "navigate", url: `${base}${fixturePath}?run=${run}` }), ctx)
     if (open.error !== undefined) throw new Error(`navigate failed: ${open.error}`)
-    const outcome = await runBrowserStep(page, config, ctx)
+    const outcome = await runBrowserStep(pages, config, ctx)
     const domClicks = Number((await page.getByTestId("clicks").textContent()) ?? "0")
     if (domClicks > 0) await waitForReplayLog(run)
     return { passed: outcome.passed, error: outcome.error, domClicks }
   })
-}
-
-async function replayFirefox(browser: Browser, fixturePath: string, run: string, config: BrowserNodeData): Promise<ReplayResult> {
-  const context = await browser.newContext({ viewport: PAGE_VIEWPORT })
-  try {
-    const page = await context.newPage()
-    await page.goto(`${base}${fixturePath}?run=${run}`, { waitUntil: "load" })
-    let passed = true
-    let error: string | undefined
-    try {
-      await perform(page, config, replayContext(), config.timeoutMs ?? DEFAULT_STEP_TIMEOUT_MS)
-    } catch (caught) {
-      passed = false
-      error = caught instanceof Error ? caught.message : String(caught)
-    }
-    const domClicks = Number((await page.getByTestId("clicks").textContent()) ?? "0")
-    if (domClicks > 0) await waitForReplayLog(run)
-    return { passed, error, domClicks }
-  } finally {
-    await context.close()
-  }
 }
 
 const ACCEPTED_CASES = [
@@ -314,18 +295,21 @@ const REFUSED_CASES: readonly (readonly [name: string, path: string, error: RegE
 describe.each(ENGINES)("%s recording canvas position", (engine) => {
   let recorded: RecordedClicks
   let session: BrowserSession | undefined
-  let firefoxBrowser: Browser | undefined
+  let restoreFirefox: (() => void) | undefined
 
   beforeAll(async () => {
     if (engine === "chromium" && channel === undefined) return
     recorded = await captureRecordedClicks(engine)
     if (engine === "chromium") session = new BrowserSession({ headless: true, channel: channel! })
-    else firefoxBrowser = await firefox.launch({ headless: true })
+    else {
+      restoreFirefox = launchFirefoxInstead()
+      session = new BrowserSession({ headless: true, channel: "chromium" })
+    }
   }, BROWSER_TEST_TIMEOUT_MS)
 
   afterAll(async () => {
     await session?.close()
-    await firefoxBrowser?.close()
+    restoreFirefox?.()
   })
 
   beforeEach(({ skip }) => {
@@ -333,12 +317,8 @@ describe.each(ENGINES)("%s recording canvas position", (engine) => {
   })
 
   const replay = (fixturePath: string, run: string, config: BrowserNodeData): Promise<ReplayResult> => {
-    if (engine === "chromium") {
-      if (session === undefined) throw new Error("Chromium replay session is not ready")
-      return replayChromium(session, fixturePath, run, config)
-    }
-    if (firefoxBrowser === undefined) throw new Error("Firefox replay browser is not ready")
-    return replayFirefox(firefoxBrowser, fixturePath, run, config)
+    if (session === undefined) throw new Error(`Replay session for ${engine} is not ready`)
+    return replayStep(session, fixturePath, run, config)
   }
 
   it(

@@ -67,7 +67,7 @@ import {
   BrowserSessionError,
   type BrowserLaunchSettings,
 } from "./browser/session"
-import { runBrowserStep, pageFacts, type BrowserStepContext } from "./browser/step"
+import { lateWindowFailure, runBrowserStep, pageFacts, type BrowserStepContext } from "./browser/step"
 import { capturePage } from "./browser/capture"
 import { settle } from "./browser/settle"
 
@@ -1378,8 +1378,9 @@ export class WorkflowExecutor {
     }
     cancelSignal?.addEventListener("abort", closeOnCancel, { once: true })
     try {
-      return await this.browserSession.run(async (page): Promise<NodeResult> => {
-        let outcome = await runBrowserStep(page, config, context)
+      return await this.browserSession.run(async (pages): Promise<NodeResult> => {
+        const { page } = pages
+        let outcome = await runBrowserStep(pages, config, context)
         // A proxy failure only explains a navigation that already failed with
         // one of its network codes; it never fails a step on its own.
         const explanation = outcome.passed ? undefined : this.browserSession.proxyFailure(outcome.error)
@@ -1387,10 +1388,15 @@ export class WorkflowExecutor {
         // Evidence is kept for every step that ran, pass or fail; a cancelled
         // run's browser is already closed, so there is no page to capture.
         const evidence = cancelSignal?.aborted ? {} : await this.browserEvidence(page, node.nodeId, outcome.passed, cancelSignal)
+        // Windows can also open while the page settles. Closed after a failed
+        // step too, so the next step is not blamed for one.
+        const late = cancelSignal?.aborted === true ? undefined : await lateWindowFailure(pages)
+        // A cancel that landed while the check was pending wins over its outcome.
+        const error = outcome.error ?? (cancelSignal?.aborted === true ? undefined : late)
         return {
-          status: outcome.passed ? "success" : "error",
+          status: error === undefined ? "success" : "error",
           duration: Date.now() - startTime,
-          ...(outcome.error !== undefined ? { error: outcome.error } : {}),
+          ...(error !== undefined ? { error } : {}),
           browser: { ...outcome.result, ...evidence },
         }
       })

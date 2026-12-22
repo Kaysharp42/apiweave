@@ -14,6 +14,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - **Cancelling a browser run no longer leaves it stuck.** Cancelling while a browser step was opening a page or finishing could leave the run stuck in Chrome, Edge or Chromium. It now stops straight away.
+- **A browser run stops for windows that close themselves or stay open.** A step that opens a window now fails even when that window closes itself, and a window that opens while the last step's page settles fails the run. While a window cannot be closed, later steps do not run until it is gone.
 
 ### Security
 
