@@ -307,7 +307,14 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
   })
   it("does not reuse an earlier refused login for a later reset", async (context) => {
     if (channel === undefined) context.skip()
-    const proxy = await openProxy({ username: PROXY_USER, password: PROXY_PASS })
+    // Chrome sends requests of its own through the proxy at any moment, so the proxy accepts the login before the second page.
+    let refusing = true
+    const proxy = await openProxy({
+      respond: (_request, response) => {
+        if (refusing) response.writeHead(407, { "proxy-authenticate": 'Basic realm="P"', "content-length": 0 }).end()
+        else response.writeHead(204).end()
+      },
+    })
     const target = await openSite({
       handler: (request, response) => {
         if (request.url === "/reset") {
@@ -331,6 +338,7 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
       })
       expect(first).toBeInstanceOf(Error)
       expect(session.proxyFailure(first)).toBe("the proxy refused its login. Check Settings → Network, or --proxy.")
+      refusing = false
       const second = await session.run(async ({ page }) => {
         try {
           await page.goto(`http://127.0.0.1:${target.port}/reset`)
