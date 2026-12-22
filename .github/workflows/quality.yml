@@ -1,58 +1,72 @@
 # The full quality gate: renderer, desktop and shared tests, both TypeScript
 # configs, lint across every source tree, the renderer E2E suite and a renderer
-# build. Runs on every push and PR, and desktop-release.yml calls it before any
+# build. Runs on every PR and main push, and desktop-release.yml calls it before any
 # installer is built — one definition, so a release can never ship past a gate
 # that PRs are held to.
 name: Quality
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
   pull_request:
-    branches: ["**"]
+  workflow_dispatch:
   workflow_call:
 
 permissions:
   contents: read
 
+# Keep release calls and manual runs independent, even on the same ref.
+concurrency:
+  group: quality-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: app
+
 jobs:
-  quality:
+  tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          persist-credentials: false
+      - name: Check GitHub Actions security
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          online-audits: false
+          min-severity: medium
+          strict-collection: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: "npm"
           cache-dependency-path: app/package-lock.json
       - name: Install dependencies
         run: npm ci
-        working-directory: app
       - name: Run tests
         run: npm test
-        working-directory: app
       - name: Audit type organization
         run: npm run audit:types
-        working-directory: app
       - name: Type check
         run: npm run typecheck
-        working-directory: app
       - name: Lint
         run: npm run lint
-        working-directory: app
       # The headless runner, built and run under plain Node the way a user's
       # CI runs it, against a fixture bundle and a fixture repository served
       # from a local server.
       - name: Build CLI
         run: npm run build:cli
-        working-directory: app
       - name: Run CLI against the fixtures
-        working-directory: app
         env:
           APIWEAVE_SECRET_API_TOKEN: ci-fixture-token
           APIWEAVE_SECRET_TEST_PASSWORD: ci-browser-pass-4821
         run: |
           python3 -m http.server 8787 --bind 127.0.0.1 --directory core/cli/__fixtures__ >/dev/null 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
           for _ in $(seq 20); do curl -sf http://127.0.0.1:8787/health.json >/dev/null && break; sleep 0.5; done
           node dist/cli/apiweave.cjs run core/cli/__fixtures__/smoke.aweproject --env CI \
             --reporter cli,junit --reporter-junit-export "$RUNNER_TEMP/apiweave-junit.xml"
@@ -65,7 +79,7 @@ jobs:
           grep -q 'name="Billing: List invoices"' "$RUNNER_TEMP/apiweave-repo-junit.xml"
           grep -q 'name="Shop API: Health check"' "$RUNNER_TEMP/apiweave-repo-junit.xml"
           # Browser steps on the runner's preinstalled Google Chrome: the
-          # Playwright browser is installed only in the next step, so this proves
+          # Playwright browser is installed only in the renderer job, so this proves
           # a browser workflow needs no browser install on GitHub's Ubuntu image.
           # Once passing, then once failing, which must leave the failed step's
           # screenshot and ARIA snapshot behind and never leak the password.
@@ -90,15 +104,44 @@ jobs:
             echo "::error::the test password leaked into the reports, evidence or console output"
             exit 1
           fi
+
+  renderer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
-        working-directory: app
       - name: Run desktop renderer E2E
         run: npm run qa:ui
-        working-directory: app
       - name: Build
         run: npm run build:renderer
-        working-directory: app
+
+  # Branch protection requires "quality". A skipped job would count as passing.
+  quality:
+    needs: [tests, renderer]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require both Linux jobs to pass
+        working-directory: .
+        env:
+          TESTS: ${{ needs.tests.result }}
+          RENDERER: ${{ needs.renderer.result }}
+        run: test "$TESTS" = success && test "$RENDERER" = success
 
   # A workspace bound to a git account pushes with a credential handed to one
   # git process through a `!` credential helper, and Git for Windows runs those
@@ -106,19 +149,20 @@ jobs:
   # user's own, and never leaks the token, run on Windows too.
   git-credentials-windows:
     runs-on: windows-latest
+    timeout-minutes: 15
     env:
       # Only vitest runs here; the Electron binary is never started.
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: "npm"
           cache-dependency-path: app/package-lock.json
       - name: Install dependencies
         run: npm ci
-        working-directory: app
       - name: Prove the per-call git credential on Git for Windows
         run: npx vitest run core/git/__tests__/git_credentials.test.ts core/git/__tests__/git_sync_account.test.ts
-        working-directory: app

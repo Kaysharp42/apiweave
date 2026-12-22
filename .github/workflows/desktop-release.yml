@@ -17,16 +17,20 @@ jobs:
   # installers from a commit whose tests, typecheck or lint fail.
   quality:
     name: Quality gate
+    if: ${{ !github.event.deleted }}
     uses: ./.github/workflows/quality.yml
 
   validate:
     name: Validate release tag
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Verify tag, version, and main ancestry
@@ -38,19 +42,18 @@ jobs:
           fi
 
           version="${GITHUB_REF_NAME#v}"
-          node -e '
+          node - "$version" <<'NODE'
             const packageJson = require("./app/package.json");
             const packageLock = require("./app/package-lock.json");
-            const expected = process.argv[1];
+            const expected = process.argv[2];
             if (packageJson.version !== expected || packageLock.version !== expected || packageLock.packages[""].version !== expected) {
               console.error(`Tag ${expected} does not match app/package.json and app/package-lock.json.`);
               process.exit(1);
             }
-          ' "$version"
+          NODE
 
-          git fetch --no-tags origin main
-          tag_commit="$(git rev-list -n 1 "$GITHUB_REF_NAME")"
-          if ! git merge-base --is-ancestor "$tag_commit" origin/main; then
+          # Full checkout fetched origin/main. Validate the exact commit being built.
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             echo "The release tag must point to a commit on main." >&2
             exit 1
           fi
@@ -138,12 +141,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
+          package-manager-cache: false
 
       - name: Install Linux packaging tools
         if: runner.os == 'Linux'
@@ -156,56 +160,6 @@ jobs:
       - name: Build application
         working-directory: app
         run: npm run build:app
-
-      # OS code signing turns itself on when its secrets exist and stays off
-      # otherwise, so a release never waits on a certificate. electron-builder
-      # reads its credentials from the environment, but an unset secret expands
-      # to "" and electron-builder treats an empty CSC_LINK as a value, not as
-      # absent — so only the secrets actually configured are exported, and each
-      # runner gets only its own platform's: CSC_LINK falls back as the Windows
-      # certificate too, which would hand the Apple .p12 to signtool.
-      # See docs/reference/release-and-updates.md for what to buy and set.
-      - name: Load code-signing credentials (when configured)
-        shell: bash
-        env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: |
-          case "$RUNNER_OS" in
-            macOS) names="CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID" ;;
-            Windows) names="WIN_CSC_LINK WIN_CSC_KEY_PASSWORD" ;;
-            *) names="" ;;
-          esac
-          for name in $names; do
-            if [[ -n "${!name}" ]]; then
-              { echo "$name<<__APIWEAVE_SECRET__"; echo "${!name}"; echo "__APIWEAVE_SECRET__"; } >> "$GITHUB_ENV"
-              echo "$name is configured."
-            fi
-          done
-          # Without a certificate, keep electron-builder from hunting the
-          # runner's keychain for any identity it can find.
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            if [[ -z "$CSC_LINK" ]]; then
-              echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
-              echo "::notice::No CSC_LINK secret; the macOS build is unsigned and will not notarize."
-            elif [[ -z "$APPLE_ID" || -z "$APPLE_APP_SPECIFIC_PASSWORD" || -z "$APPLE_TEAM_ID" ]]; then
-              echo "::warning::CSC_LINK is configured but APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID are not all set; the macOS build will be signed but not notarized."
-            else
-              echo "macOS signing and notarization credentials are configured."
-            fi
-          fi
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            if [[ -z "$WIN_CSC_LINK" ]]; then
-              echo "::notice::No WIN_CSC_LINK secret; the Windows build is unsigned."
-            else
-              echo "Windows code-signing credentials are configured."
-            fi
-          fi
 
       # electron-builder publishes straight to the draft GitHub release for
       # this tag as part of packaging — that's also what makes it write the
@@ -224,20 +178,45 @@ jobs:
       # is what the asset check in the finalize job below guards.
       - name: Package and publish installer
         working-directory: app
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ${{ matrix.command }}
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+        run: |
+          # electron-builder treats an empty CSC_LINK as a certificate and
+          # falls back to it on Windows. Keep credentials local to this step.
+          if [[ "$RUNNER_OS" == macOS && -z "$CSC_LINK" ]]; then
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            echo "::notice::No CSC_LINK secret; the macOS build is unsigned."
+          elif [[ "$RUNNER_OS" == macOS && ( -z "$APPLE_ID" || -z "$APPLE_APP_SPECIFIC_PASSWORD" || -z "$APPLE_TEAM_ID" ) ]]; then
+            echo "::warning::Incomplete Apple credentials; the macOS build will be signed but not notarized."
+          elif [[ "$RUNNER_OS" == Windows && -z "$WIN_CSC_LINK" ]]; then
+            echo "::notice::No WIN_CSC_LINK secret; the Windows build is unsigned."
+          fi
+          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then unset "$name"; fi
+          done
+          ${{ matrix.command }}
 
       # A configured certificate that electron-builder could not actually use
       # must fail the job here, not become a release note claiming a signature
-      # that is not on the artifact. The credentials are exported above only
-      # when their secrets exist.
+      # that is not on the artifact. Verification only needs the flags.
       - name: Verify code signatures (when configured)
         working-directory: app
         shell: bash
+        env:
+          MAC_SIGNED: ${{ secrets.CSC_LINK != '' }}
+          MAC_NOTARIZED: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+          WIN_SIGNED: ${{ secrets.WIN_CSC_LINK != '' }}
         run: |
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            if [[ -z "$CSC_LINK" ]]; then
+            if [[ "$MAC_SIGNED" != true ]]; then
               echo "macOS build is unsigned (no CSC_LINK secret); skipping signature verification."
               exit 0
             fi
@@ -247,11 +226,11 @@ jobs:
                 exit 1
               fi
               codesign --verify --deep --strict --verbose=2 "$app"
-              if [[ -n "$APPLE_ID" ]]; then
+              if [[ "$MAC_NOTARIZED" == true ]]; then
                 xcrun stapler validate "$app"
               fi
             done
-          elif [[ "$RUNNER_OS" == "Windows" && -n "$WIN_CSC_LINK" ]]; then
+          elif [[ "$RUNNER_OS" == "Windows" && "$WIN_SIGNED" == true ]]; then
             exe="$(find release -maxdepth 1 -name '*-win-x64.exe' -print -quit)"
             if [[ -z "$exe" ]]; then
               echo "::error::no Windows installer to verify." >&2
@@ -323,21 +302,24 @@ jobs:
             app/release/latest*.yml
             app/release/*.blockmap
           if-no-files-found: error
+          compression-level: 0
           retention-days: 14
 
   cli:
     name: Build CLI package
     needs: [quality, validate]
     runs-on: ubuntu-22.04
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
+          package-manager-cache: false
       # The CLI bundle is platform-independent and needs no Electron binary.
       - name: Install app dependencies
         working-directory: app
@@ -377,12 +359,14 @@ jobs:
     # rules the job runs immediately, exactly as before.
     environment: release
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
       # Only for the signing script; the release assets come from the draft.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: app/scripts
 
       # Each matrix job already published its own installer(s) plus update
@@ -403,7 +387,7 @@ jobs:
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir assets
 
           # A re-run downloads the SHA256SUMS.txt published by the previous
-          # attempt, and `sha256sum *` below would then fold that file into
+          # attempt, and the loop below would then fold that file into
           # its own successor. Drop it so the manifest only ever covers the
           # artifacts it is vouching for.
           rm -f assets/SHA256SUMS.txt
@@ -457,7 +441,14 @@ jobs:
           # own sha512 for the installer they point at, and the "Update rollout"
           # workflow rewrites them in place to stage or halt a release — which
           # would silently invalidate every line of this file.
-          (cd assets && ls | grep -Ev '^(latest.*\.yml|SHA256SUMS\.txt)$' | xargs sha256sum > SHA256SUMS.txt)
+          (
+            cd assets
+            for asset in *; do
+              case "$asset" in latest*.yml) continue ;; esac
+              sha256sum -- "$asset"
+            done
+          ) > SHA256SUMS.txt
+          mv SHA256SUMS.txt assets/
           ls -lh assets
 
           gh release upload "$GITHUB_REF_NAME" assets/version.json assets/SHA256SUMS.txt \
@@ -546,13 +537,14 @@ jobs:
       # stagingPercentage, so the rollout workflow can still rewrite it
       # without the key.
       - name: Sign update manifests
-        shell: bash
+        env:
+          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+        run: node app/scripts/sign-update-manifest.mjs assets/latest.yml assets/latest-linux.yml assets/latest-mac.yml
+
+      - name: Upload signed update manifests
         env:
           GH_TOKEN: ${{ github.token }}
-          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
         run: |
-          set -euo pipefail
-          node app/scripts/sign-update-manifest.mjs assets/latest.yml assets/latest-linux.yml assets/latest-mac.yml
           gh release upload "$GITHUB_REF_NAME" assets/latest.yml assets/latest-linux.yml assets/latest-mac.yml \
             --repo "$GITHUB_REPOSITORY" \
             --clobber
@@ -561,20 +553,18 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          MAC_SIGNED: ${{ secrets.CSC_LINK != '' }}
+          MAC_NOTARIZED: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+          WIN_SIGNED: ${{ secrets.WIN_CSC_LINK != '' }}
         run: |
-          if [[ -n "$CSC_LINK" && -n "$APPLE_ID" && -n "$APPLE_APP_SPECIFIC_PASSWORD" && -n "$APPLE_TEAM_ID" ]]; then
+          if [[ "$MAC_SIGNED" == true && "$MAC_NOTARIZED" == true ]]; then
             mac_status="The macOS build is **signed and notarized** by Apple and updates itself in place."
-          elif [[ -n "$CSC_LINK" ]]; then
+          elif [[ "$MAC_SIGNED" == true ]]; then
             mac_status="The macOS build is **code-signed but not notarized**; Gatekeeper may still ask you to confirm the first launch."
           else
             mac_status="The macOS build is **unsigned**; see the installation guide for the first-launch Gatekeeper step."
           fi
-          if [[ -n "$WIN_CSC_LINK" ]]; then
+          if [[ "$WIN_SIGNED" == true ]]; then
             win_status="The Windows build is **code-signed**."
           else
             win_status="The Windows build is **unsigned**; SmartScreen may warn on first launch."
@@ -594,16 +584,17 @@ jobs:
 
           EOF
 
-          printf '%s %s\n\n' "$mac_status" "$win_status" >> release-notes.md
-
-          cat >> release-notes.md <<'EOF'
+          {
+            printf '%s %s\n\n' "$mac_status" "$win_status"
+            cat <<'EOF'
           Verify downloads with `SHA256SUMS.txt`. See the [installation guide](https://github.com/Kaysharp42/apiweave/blob/main/docs/getting-started/installation.md) for first-launch notes.
 
           EOF
 
-          gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
-            -f tag_name="$GITHUB_REF_NAME" \
-            --jq .body >> release-notes.md
+            gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$GITHUB_REF_NAME" \
+              --jq .body
+          } >> release-notes.md
 
       - name: Finalize GitHub release
         shell: bash
@@ -627,8 +618,9 @@ jobs:
     needs: [quality, validate, build, cli, publish]
     # Runs when anything upstream failed, and on cancellation — a build killed
     # halfway through still leaves the draft the validate job created.
-    if: ${{ failure() || cancelled() }}
+    if: ${{ needs.validate.result == 'success' && (failure() || cancelled()) }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:
