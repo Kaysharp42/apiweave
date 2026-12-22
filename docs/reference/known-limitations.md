@@ -223,8 +223,12 @@ browser, and a wildcard host entry is skipped there.
   that opened it is recorded to do the same. To record the path where it is
   cancelled, record the flow and then set that step to Click Cancel.
 - **Only password fields are treated as passwords.** Text typed into a field
-  whose markup is not `<input type="password">` is stored as text; save the value
+  that was never an `<input type="password">` is stored as text; save the value
   as a secret first and it is recorded as `{{secrets.NAME}}`.
+- **Some password typing is not covered while recording.** A password typed in a
+  popup is not tracked; a password already filled in before recording is not
+  known because it was never typed; and while a password is retyped in a
+  visible field, its start can be recorded.
 - **`playwright-core` stays pinned to an exact version.** Recording uses
   Playwright's own recorder through an internal API, so the dependency is not
   moved by a range bump.
