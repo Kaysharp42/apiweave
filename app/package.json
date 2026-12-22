@@ -28,6 +28,7 @@
     "cli": "npm run --silent build:cli && node dist/cli/apiweave.cjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:changed": "vitest run --changed",
     "test:renderer": "vitest run src",
     "test:desktop": "vitest run core electron shared",
     "typecheck": "npm run typecheck:renderer && npm run typecheck:desktop",

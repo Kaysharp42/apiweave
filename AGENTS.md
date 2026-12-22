@@ -26,7 +26,16 @@ APIWeave is a local-first Electron desktop app. The Python backend, MongoDB, sep
 
 ## Critical Development Commands
 
-Run these from the single `app/` package after every phase:
+While working, run only the tests your change can affect, from `app/`:
+
+```bash
+npm run test:changed            # Tests affected by uncommitted changes
+npm run test:changed -- main    # Tests affected by everything since main, commits included
+```
+
+Selection follows imports, so a test that reaches your code through a file read from disk, a spawned process or a built bundle is not picked up: run that test by path (`npx vitest run <path>`). A change to `package.json` or the Vitest/Vite config selects every test. Typecheck and lint still apply after every phase.
+
+Run the full set once, before opening a PR:
 
 ```bash
 cd app
