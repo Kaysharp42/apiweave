@@ -96,9 +96,9 @@ async function run(argv: readonly string[]): Promise<{ code: number; stdout: str
 
 describe("apiweave run with browser steps", () => {
   it("rejects an unknown --browser", async () => {
-    const result = await run(["run", "web.json", "--browser", "firefox"])
+    const result = await run(["run", "web.json", "--browser", "webkit"])
     expect(result.code).toBe(EXIT_USAGE)
-    expect(result.stderr).toContain("--browser must be chrome, msedge or chromium")
+    expect(result.stderr).toContain("--browser must be chrome, msedge, chromium or firefox")
   })
 
   it("refuses a needs-review step before launching a browser", async () => {

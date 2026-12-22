@@ -221,6 +221,7 @@ function executorDeps(extra: Partial<ExecutorDeps> = {}): ExecutorDeps {
 
 /** Force the scheduler's Chromium launch to the full browser, whose error page quotes the address. */
 async function withFullChromium<T>(work: () => Promise<T>): Promise<T> {
+  if (channel === "firefox") return work()
   const target = chromium as unknown as Record<string, unknown>
   const hadOwn = Object.prototype.hasOwnProperty.call(chromium, "launch")
   const ownDescriptor = Object.getOwnPropertyDescriptor(chromium, "launch")
@@ -274,7 +275,7 @@ function expectErrorPageLanding(stored: Run): void {
   expect(landing.status, landing.error).toBe("passed")
   const browser = storedBrowser(stored, "land")
   expect(browser).toMatchObject({
-    url: "chrome-error://chromewebdata/",
+    url: channel === "firefox" ? "about:neterror" : "chrome-error://chromewebdata/",
     ariaSnapshot: "- text: The browser could not open this page.",
   })
   expect(browser.title).toBeUndefined()
@@ -706,7 +707,9 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     expect(failed.status).toBe("failed")
     const failedJson = JSON.stringify({ error: failed.error, browser: failed.browser })
     for (const marker of allMarkers) expect(failedJson).not.toContain(marker)
-    expect(failed.error).toBe("Browser step: the page could not be loaded: net::ERR_CONNECTION_REFUSED")
+    expect(failed.error).toBe(
+      `Browser step: the page could not be loaded: ${channel === "firefox" ? "NS_ERROR_CONNECTION_REFUSED" : "net::ERR_CONNECTION_REFUSED"}`,
+    )
     expect(failed.browser?.detail).toBeUndefined()
     expect(failed.browser?.title).toBeUndefined()
     const storedJson = JSON.stringify(stored)
@@ -1045,6 +1048,12 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     const source = await run(workflowId)
     expect(source.failedNodes).toEqual(["greets"])
 
+    // The source run fails fast on its short wait; the rerun must wait for the
+    // heading on a busy CI machine.
+    const slowNodes = workflows.getById(workflowId)!.nodes.map((candidate) =>
+      candidate.nodeId === "greets" ? { ...candidate, config: { ...candidate.config, timeoutMs: 3000 } } : candidate,
+    ) as WorkflowNode[]
+    workflows.update(workflowId, { nodes: slowNodes })
     greeting = "Hello"
     const rerun = await run(workflowId, { nodeId: "greets" })
 

@@ -114,8 +114,9 @@ function killBrowserProcess(page: Page): void {
   connection._connection.toImpl(browser).options.browserProcess.kill("SIGKILL")
 }
 
+const FORCED_FIREFOX = process.env["APIWEAVE_TEST_BROWSER"] === "firefox"
 const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-const ENGINES = FIREFOX ? (["chromium", "firefox"] as const) : (["chromium"] as const)
+const ENGINES = FORCED_FIREFOX ? (["firefox"] as const) : FIREFOX ? (["chromium", "firefox"] as const) : (["chromium"] as const)
 
 describe.each(ENGINES)("%s window closing", { timeout: 60_000 }, (engine) => {
   let restore: (() => void) | undefined

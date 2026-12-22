@@ -11,6 +11,10 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Run and record browser steps in Firefox.** Choose **Playwright Firefox** in **Settings → Browser**, or pass `--browser firefox` to `apiweave run`. It uses the Firefox build Playwright downloads, not the one you browse with. Automatic still picks Chrome, Edge or Chromium only.
+
 ### Fixed
 
 - **Correct "matches" checks no longer fail just because the computer is busy.** The regular expression check started its 100 ms time limit before preparing the check itself, so a slow setup could report that the regular expression engine failed to start. The limit now starts just before the match runs. HTTP scripts' time limit likewise now starts when the script runs, not during setup.

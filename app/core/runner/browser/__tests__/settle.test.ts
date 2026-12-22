@@ -29,6 +29,7 @@ function stubPage(snapshot: (read: number) => string, dead = false, closed = dea
   const reject = (): Promise<never> => Promise.reject(new Error("Target page, context or browser has been closed"))
   const page = {
     isClosed: () => closed,
+    context: () => ({ browser: () => null }),
     url: () => "http://example.test/",
     waitForTimeout: (ms: number) => {
       waits.push(ms)
@@ -123,6 +124,7 @@ describe("settle", () => {
   it("calls a slow snapshot that used the settle budget unreadable, not still changing", async () => {
     const page = {
       isClosed: () => false,
+      context: () => ({ browser: () => null }),
       url: () => "http://example.test/",
       waitForTimeout: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
       waitForLoadState: () => Promise.resolve(),
@@ -139,6 +141,7 @@ describe("settle", () => {
   it("calls a page whose snapshot throws unreadable, never still changing", async () => {
     const page = {
       isClosed: () => false,
+      context: () => ({ browser: () => null }),
       url: () => "http://example.test/",
       waitForTimeout: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
       waitForLoadState: () => Promise.resolve(),
@@ -188,6 +191,8 @@ describe("settle", () => {
 
   it("swallows a page that throws on every call", async () => {
     const page = {
+      context: () => ({ browser: () => null }),
+      url: () => "",
       waitForTimeout: (): Promise<void> => {
         throw new Error("closed")
       },

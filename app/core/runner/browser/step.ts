@@ -4,7 +4,7 @@ import type { BrowserLocator } from "@shared/types/BrowserLocator"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
 import { SECRET_PLACEHOLDER, redactUrlForRunHistory } from "../../services/secret_utils"
-import { readTitle, rememberSecretField } from "./capture"
+import { pageAddress, readTitle, rememberSecretField } from "./capture"
 import { measureCanvas } from "./canvas_position"
 import { inOpenedPage, isErrorPageRefusal, isErrorPageUrl, registerErrorPageCheck, unlessErrorPage, withoutErrorPageCheck } from "./error_page"
 import { buildLocator } from "./locator"
@@ -215,7 +215,7 @@ const MATCH_VERBS: Readonly<Record<"equals" | "contains" | "matches", string>> =
  * element never resolved.
  */
 async function expectRead(
-  read: (timeoutMs: number) => Promise<string>,
+  read: (timeoutMs: number) => Promise<string | undefined>,
   accept: (actual: string) => Promise<boolean>,
   timeoutMs: number,
   expected: string,
@@ -227,7 +227,7 @@ async function expectRead(
     timeoutMs,
     async (remaining) => {
       actual = await read(Math.min(remaining, POLL_READ_MAX_MS))
-      return accept(actual)
+      return actual !== undefined && (await accept(actual))
     },
     isFatal,
   )
@@ -566,7 +566,7 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       const match = config.match ?? "contains"
       const expected = resolveValue(ctx, config.url, false)
       return expectRead(
-        async () => page.url(),
+        async (readTimeout) => (await pageAddress(page, readTimeout)) ?? undefined,
         async (actual) => !isErrorPageUrl(actual) && (await compareText(ctx, actual, expected, match)),
         timeout,
         redactUrlForRunHistory(expected),
@@ -603,17 +603,21 @@ async function readLoadedTitle(page: Page, timeout: number): Promise<string> {
   }
 }
 
+/** The page's address for `extract url`, refusing an error page or an unanswered page. */
+async function readPageUrl(page: Page): Promise<string> {
+  const url = await pageAddress(page)
+  if (url === null) throw new StepFailure("the page did not answer, so its address could not be read")
+  if (isErrorPageUrl(url)) throw new StepFailure("the browser could not open the page, so it has no address to read")
+  return url
+}
+
 async function extractValue(
   page: Page,
   config: Extract<BrowserNodeData, { action: "extract" }>,
   locate: (locator: BrowserLocator) => Locator,
   timeout: number,
 ): Promise<string> {
-  if (config.from === "url") {
-    const url = page.url()
-    if (isErrorPageUrl(url)) throw new StepFailure("the browser could not open the page, so it has no address to read")
-    return url
-  }
+  if (config.from === "url") return await readPageUrl(page)
   if (config.from === "title") return readLoadedTitle(page, timeout)
   if (config.locator === undefined) throw new StepFailure(`extract from ${config.from} needs a locator`)
   const element = locate(config.locator)
@@ -728,9 +732,9 @@ function detailOf(error: unknown, mask: (text: string) => string): string | unde
  * secret-value masker still runs over it before it is stored.
  */
 export async function pageFacts(page: Page): Promise<Pick<BrowserStepResult, "url" | "title">> {
-  const url = page.url()
+  const url = await pageAddress(page)
   const title = await readTitle(page)
-  return { ...(url !== "" ? { url: redactUrlForRunHistory(url) } : {}), ...(title !== "" ? { title } : {}) }
+  return { ...(url !== null && url !== "" ? { url: redactUrlForRunHistory(url) } : {}), ...(title !== "" ? { title } : {}) }
 }
 
 /** Close every window but the step's own, and fail the step when there was one. */

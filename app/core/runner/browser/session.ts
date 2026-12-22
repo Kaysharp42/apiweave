@@ -1,7 +1,10 @@
 import type { Browser, BrowserContextOptions, Page } from "playwright-core"
+import { AUTO_CHANNELS } from "@shared/browser/auto_channels"
+import { PLAYWRIGHT_VERSION } from "@shared/browser/playwright_version"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { invalidateInstalledBrowsers } from "./detect"
 import { installErrorPage, registerErrorPageCheck } from "./error_page"
+import { launchChannel } from "./launch_channel"
 import { PageTracker } from "./page_tracker"
 import { startProxyRelay, type ProxyRelay } from "./proxy_relay"
 
@@ -42,13 +45,11 @@ export interface BrowserProxy {
   readonly password?: string
 }
 
-/** The order an unset channel is tried in: the browsers people already have first. */
-const AUTO_CHANNELS: readonly BrowserChannel[] = ["chrome", "msedge", "chromium"]
-
 const CHANNEL_NAMES: Readonly<Record<BrowserChannel, string>> = {
   chrome: "Google Chrome",
   msedge: "Microsoft Edge",
   chromium: "Playwright Chromium",
+  firefox: "Playwright Firefox",
 }
 
 /** Every browser failure message starts with this, so run history can keep it (see `safeErrorClass`). */
@@ -59,15 +60,38 @@ export const PROXY_LOGIN_REFUSED_MESSAGE = "the proxy refused its login. Check S
 /** The same when the proxy connection itself could not be made. */
 export const PROXY_UNREACHABLE_MESSAGE = "the proxy could not be reached. Check Settings → Network, or --proxy."
 
-const PROXY_REFUSAL_CODES = new Set(["ERR_EMPTY_RESPONSE", "ERR_TUNNEL_CONNECTION_FAILED"])
-const PROXY_REFUSAL_CODES_WITH_CERTIFICATE = new Set([...PROXY_REFUSAL_CODES, "ERR_SOCKET_NOT_CONNECTED", "ERR_CONNECTION_CLOSED"])
+const PROXY_REFUSAL_CODES = new Set([
+  "ERR_EMPTY_RESPONSE",
+  "ERR_TUNNEL_CONNECTION_FAILED",
+  "NS_ERROR_PROXY_CONNECTION_REFUSED",
+  "NS_ERROR_NET_RESET",
+  "NS_ERROR_PROXY_BAD_GATEWAY",
+])
+const PROXY_REFUSAL_CODES_WITH_CERTIFICATE = new Set([
+  ...PROXY_REFUSAL_CODES,
+  "ERR_SOCKET_NOT_CONNECTED",
+  "ERR_CONNECTION_CLOSED",
+])
+const PROXY_NETWORK_CODE_RE = /\b(?:net::(ERR_[A-Z0-9_]+)|(NS_ERROR_[A-Z0-9_]+))\b/
 
-/** The proxy's explanation for an already-failed navigation with one of its network codes, or undefined. */
-export function proxyFailureExplanation(error: unknown, hasClientCertificate: boolean, refused: boolean, unreachable: boolean): string | undefined {
+/**
+ * The proxy's explanation for an already-failed navigation with one of its
+ * network codes, or undefined. The message follows the counter that rose
+ * during this navigation, so an old refusal cannot blame a later proxy outage.
+ */
+export function proxyFailureExplanation(
+  error: unknown,
+  hasClientCertificate: boolean,
+  before: { readonly refused: number; readonly unreachable: number },
+  after: { readonly refused: number; readonly unreachable: number },
+): string | undefined {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : ""
-  const code = /\bnet::(ERR_[A-Z0-9_]+)\b/.exec(message)?.[1]
+  const match = PROXY_NETWORK_CODE_RE.exec(message)
+  const code = match?.[1] ?? match?.[2]
   if (code === undefined || !(hasClientCertificate ? PROXY_REFUSAL_CODES_WITH_CERTIFICATE : PROXY_REFUSAL_CODES).has(code)) return undefined
-  return refused ? PROXY_LOGIN_REFUSED_MESSAGE : unreachable ? PROXY_UNREACHABLE_MESSAGE : undefined
+  if (after.refused > before.refused) return PROXY_LOGIN_REFUSED_MESSAGE
+  if (after.unreachable > before.unreachable) return PROXY_UNREACHABLE_MESSAGE
+  return undefined
 }
 
 /** The browser could not be started, or was closed under a step. Its message is value-free. */
@@ -88,6 +112,23 @@ function isMissingBrowser(error: unknown): boolean {
 function firstLine(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   return (message.split("\n").find((line) => line.trim() !== "") ?? "").trim().slice(0, 200)
+}
+
+/** Playwright's launch failure for a machine missing system libraries. */
+function missingLibrariesMessage(channel: BrowserChannel): string {
+  const name = channel === "firefox" ? "Playwright Firefox" : channel === "chromium" ? "Playwright Chromium" : CHANNEL_NAMES[channel]
+  const packageName = channel === "firefox" ? "firefox" : "chromium"
+  return `${name} could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@${PLAYWRIGHT_VERSION} install-deps ${packageName}".`
+}
+
+const MISSING_LIBRARIES_RE = /missing dependencies|cannot open shared object file/i
+
+/** Why an explicitly chosen browser could not be found, with its install command. */
+function missingBrowserMessage(channel: BrowserChannel): string {
+  if (channel === "firefox") {
+    return `Playwright Firefox was not found on this machine. Install it with "npx playwright@${PLAYWRIGHT_VERSION} install firefox", or choose another browser in Settings → Browser, or pass --browser to apiweave run.`
+  }
+  return `${CHANNEL_NAMES[channel]} was not found on this machine. Choose another browser in Settings → Browser, or pass --browser to apiweave run.`
 }
 
 /**
@@ -112,14 +153,19 @@ export class BrowserSession {
   private browser: Browser | null = null
   private closed = false
   private queue: Promise<void> = Promise.resolve()
-  private proxyRefusedCheck: () => boolean = () => false
-  private proxyUnreachableCheck: () => boolean = () => false
+  private proxyStateCheck: () => { readonly refused: number; readonly unreachable: number } = () => ({ refused: 0, unreachable: 0 })
+  private proxyStateBefore = { refused: 0, unreachable: 0 }
 
   public constructor(private readonly settings: BrowserLaunchSettings) {}
 
-  /** The proxy's explanation for this already-failed navigation, matching only its network codes. */
+  /** The proxy's explanation for this already-failed navigation, matching only its network codes and what it raised. */
   public proxyFailure(error: unknown): string | undefined {
-    return proxyFailureExplanation(error, (this.settings.clientCertificates?.length ?? 0) > 0, this.proxyRefusedCheck(), this.proxyUnreachableCheck())
+    return proxyFailureExplanation(
+      error,
+      (this.settings.clientCertificates?.length ?? 0) > 0,
+      this.proxyStateBefore,
+      this.proxyStateCheck(),
+    )
   }
 
   /** Run `step` on the page once every step queued before it has finished, launching the browser first if needed. */
@@ -131,7 +177,9 @@ export class BrowserSession {
     })
     await previous
     try {
-      return await step(await this.pages())
+      const pages = await this.pages()
+      this.proxyStateBefore = this.proxyStateCheck()
+      return await step(pages)
     } finally {
       release()
     }
@@ -163,8 +211,7 @@ export class BrowserSession {
 
   private async launch(): Promise<PageTracker> {
     const launched = await launchBrowser(this.settings)
-    this.proxyRefusedCheck = launched.proxyRefused
-    this.proxyUnreachableCheck = launched.proxyUnreachable
+    this.proxyStateCheck = launched.proxyState
     const browser = launched.browser
     if (this.closed) {
       await browser.close().catch(() => undefined)
@@ -199,9 +246,14 @@ export function contextOptions(settings: BrowserLaunchSettings): BrowserContextO
 /** The proxy option Playwright receives; with a login, only the loopback relay's address. */
 async function launchProxyFor(
   settings: BrowserLaunchSettings,
+  channel: BrowserChannel,
 ): Promise<{ readonly proxy: BrowserProxy | undefined; readonly relay: ProxyRelay | undefined }> {
   const configured = settings.proxy
   if (configured === undefined) return { proxy: undefined, relay: undefined }
+  if (channel === "firefox" && configured.bypass?.split(",").includes("*") === true) {
+    // Firefox's no-proxy preference replaces the proxy option; it needs no relay.
+    return { proxy: { server: configured.server, bypass: configured.bypass }, relay: undefined }
+  }
   if (configured.username !== undefined && configured.username !== "") {
     const relay = await startProxyRelay(configured, settings.proxyCa)
     return {
@@ -218,42 +270,56 @@ function closeRelayWithBrowser(browser: Browser, relay: ProxyRelay | undefined):
   else relay.close()
 }
 
+type LaunchedBrowser = {
+  readonly browser: Browser
+  readonly proxyState: () => { readonly refused: number; readonly unreachable: number }
+}
+
+/** Start one channel, or undefined when its browser executable is missing. */
+async function launchOne(channel: BrowserChannel, settings: BrowserLaunchSettings): Promise<LaunchedBrowser | undefined> {
+  let relay: ProxyRelay | undefined
+  try {
+    const launchProxy = await launchProxyFor(settings, channel)
+    relay = launchProxy.relay
+    const browser = await launchChannel(channel, {
+      headless: settings.headless,
+      ...(launchProxy.proxy === undefined ? {} : { proxy: launchProxy.proxy }),
+    })
+    closeRelayWithBrowser(browser, relay)
+    return {
+      browser,
+      proxyState: () => relay?.state() ?? { refused: 0, unreachable: 0 },
+    }
+  } catch (error) {
+    relay?.close()
+    const message = error instanceof Error ? error.message : String(error)
+    if (MISSING_LIBRARIES_RE.test(message)) {
+      invalidateInstalledBrowsers()
+      throw new BrowserSessionError(missingLibrariesMessage(channel))
+    }
+    if (isMissingBrowser(error)) return undefined
+    invalidateInstalledBrowsers()
+    throw new BrowserSessionError(`${CHANNEL_NAMES[channel]} could not be started: ${firstLine(error)}`)
+  }
+}
+
 /**
  * Start the configured browser, or the first installed one when none is
  * configured. Fresh profile; nothing is downloaded. With a proxy username the
  * browser talks to a loopback relay holding the login; without one the
  * configured proxy is passed through unchanged.
  */
-export async function launchBrowser(
-  settings: BrowserLaunchSettings,
-): Promise<{ readonly browser: Browser; readonly proxyRefused: () => boolean; readonly proxyUnreachable: () => boolean }> {
-  // Loaded on the first browser step, so a run (or a CLI start) without one never pays for it.
-  const { chromium } = await import("playwright-core")
+export async function launchBrowser(settings: BrowserLaunchSettings): Promise<LaunchedBrowser> {
   await registerErrorPageCheck()
   const channels = settings.channel !== undefined ? [settings.channel] : AUTO_CHANNELS
   for (const channel of channels) {
-    let relay: ProxyRelay | undefined
-    try {
-      const launchProxy = await launchProxyFor(settings)
-      relay = launchProxy.relay
-      const browser = await chromium.launch({
-        headless: settings.headless,
-        ...(channel === "chromium" ? {} : { channel }),
-        ...(launchProxy.proxy === undefined ? {} : { proxy: launchProxy.proxy }),
-      })
-      closeRelayWithBrowser(browser, relay)
-      return { browser, proxyRefused: () => relay?.loginRefused() ?? false, proxyUnreachable: () => relay?.proxyUnreachable() ?? false }
-    } catch (error) {
-      relay?.close()
-      if (isMissingBrowser(error)) continue
-      invalidateInstalledBrowsers()
-      throw new BrowserSessionError(`${CHANNEL_NAMES[channel]} could not be started: ${firstLine(error)}`)
-    }
+    const launched = await launchOne(channel, settings)
+    if (launched !== undefined) return launched
   }
   invalidateInstalledBrowsers()
   throw new BrowserSessionError(
     settings.channel !== undefined
-      ? `${CHANNEL_NAMES[settings.channel]} was not found on this machine. Choose another browser in Settings → Browser, or pass --browser to apiweave run.`
+      ? missingBrowserMessage(settings.channel)
       : "no supported browser was found on this machine. Install Google Chrome or Microsoft Edge.",
   )
 }

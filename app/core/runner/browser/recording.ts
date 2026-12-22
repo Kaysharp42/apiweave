@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
-import type { Browser, BrowserContext, Page } from "playwright-core"
-import { within } from "./capture"
+import type { Browser, BrowserContext, Page, Request } from "playwright-core"
+import { pageAddress, within } from "./capture"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import {
   RecordingConverter,
@@ -25,7 +25,7 @@ import {
   type BrowserLaunchSettings,
 } from "./session"
 import { settle } from "./settle"
-import { installErrorPage } from "./error_page"
+import { installErrorPage, isErrorPageUrl } from "./error_page"
 import { disarmDialog, navigationFailure } from "./step"
 import { getLogger } from "../../logging/logger"
 
@@ -88,6 +88,8 @@ interface ActionReceipt {
   readonly before: PageState | null
   readonly unhandled: Promise<boolean> | null
   readonly popupId: string | undefined
+  /** Firefox: whether a recorded navigate action's own document is known to have opened. */
+  readonly navigateProof: Promise<boolean> | undefined
 }
 
 /** How long opening the start page may take. */
@@ -104,6 +106,8 @@ const RECORDER_BUFFER_MS = 600
 const FLUSH_BUDGET_MS = 2_000
 /** How long received actions may take to drain when a recording ends. */
 const DRAIN_BUDGET_MS = 5_000
+/** How long a recorded Firefox navigation may wait for its page to answer, below the stop drain limit. */
+const NAVIGATE_PROOF_TIMEOUT_MS = 4_000
 /** Playwright's 500 ms action buffer plus a 500 ms margin: a risky input older than this has been flushed. */
 const RISK_WINDOW_MS = 1_000
 /**
@@ -115,6 +119,13 @@ const PAGE_CLOSE_GRACE_MS = 100
 /** A page event dispatched just before Stop (an iframe click, say) can reach the recorder a moment after the click resolves. */
 const STOP_FLUSH_GRACE_MS = 50
 const log = getLogger("browser-recording")
+
+
+/** The address without its fragment, which a navigation request does not carry. */
+function withoutFragment(url: string): string {
+  const hash = url.indexOf("#")
+  return hash === -1 ? url : url.slice(0, hash)
+}
 
 /** The first reason a recording ended. */
 type EndCause = "stopped" | "page-closed" | "browser-disconnected" | "page-crashed"
@@ -160,6 +171,8 @@ const OBSERVE_TIMEOUT_MS = 1_000
 const OBSERVE_MAX_MS = 1_500
 /** How many of the page's last paths are kept, which is far more than a user visits in the half second one is looked up for. */
 const PATHS_KEPT = 50
+/** How many recent main-frame navigation requests are remembered in memory to check a recorded navigate. */
+const NAVIGATIONS_KEPT = 32
 /** The chain part Playwright writes between an iframe and what is inside it, the way `selector_parse` reads it. */
 const ENTER_FRAME = "internal:control=enter-frame"
 /** A new click or key press: what earns a check of its outcome. A click Playwright reports after a key press with no count is noise. */
@@ -325,6 +338,9 @@ export class BrowserRecording {
   private readonly waitingOutcomes = new Set<Promise<boolean>>()
   /** The main page's paths, newest last, and when it reached each: what the page was on when the user acted. */
   private readonly paths: Array<{ readonly at: number; readonly path: string | null }> = []
+  /** Firefox: main-frame navigation requests by address without fragment, and whether each answered without failing. */
+  private readonly navigationRequests = new Map<string, { answered: boolean; failed: boolean }>()
+  private readonly firefox: boolean
   private mainPage: Page | null = null
   private accepting = true
   private stopping: Promise<void> | null = null
@@ -371,6 +387,7 @@ export class BrowserRecording {
   ) {
     this.converter = new RecordingConverter(options.values, options.newStepId, options.takenSecretNames, pageAlreadyOpen)
     this.listener = options.listener
+    this.firefox = browser.browserType().name() === "firefox"
   }
 
   /**
@@ -439,11 +456,18 @@ export class BrowserRecording {
       await acquisition.run(() => installInputObserver(context, started.inputBindingName, started.onInputSignal))
       const page = await acquisition.run(() => context.newPage())
       started.watch(page)
+      const proxyStateBefore = launched.proxyState()
       try {
         await acquisition.run(() => page.goto(options.startUrl, { waitUntil: "load", timeout: START_TIMEOUT_MS }))
       } catch (error) {
         if (acquisition.cancelled()) throw recordingCancelled()
-        const explanation = proxyFailureExplanation(error, (options.launch.clientCertificates?.length ?? 0) > 0, launched.proxyRefused(), launched.proxyUnreachable())
+        const proxyState = launched.proxyState()
+        const explanation = proxyFailureExplanation(
+          error,
+          (options.launch.clientCertificates?.length ?? 0) > 0,
+          proxyStateBefore,
+          proxyState,
+        )
         if (explanation !== undefined) throw new BrowserSessionError(explanation)
         throw new BrowserSessionError(`the start page could not be opened: ${navigationFailure(error, START_TIMEOUT_MS)}`)
       }
@@ -508,14 +532,14 @@ export class BrowserRecording {
   /** The page the run will drive: closing it, crashing it, or the browser going away ends the recording. */
   private watch(page: Page): void {
     this.mainPage ??= page
-    this.paths.push({ at: Date.now(), path: pathOf(page.url()) })
+    this.recordPath(Date.now(), pathOf(page.url()))
     // Same-document navigations (a single-page app's pushState) count too.
     page.on("framenavigated", (frame) => {
       if (frame !== page.mainFrame()) return
-      this.paths.push({ at: Date.now(), path: pathOf(frame.url()) })
-      if (this.paths.length > PATHS_KEPT) this.paths.shift()
       this.markRisk()
+      this.recordPath(Date.now(), pathOf(frame.url()))
     })
+    if (this.firefox) this.watchMainFrameRequests(page)
     page.on("close", () => {
       this.pageCloseUnflushed = pageCloseUnflushed({
         lastRiskSeq: this.lastRiskSeq,
@@ -537,6 +561,46 @@ export class BrowserRecording {
       if (this.closingByUs) return
       void this.end("browser-disconnected")
     })
+  }
+
+  /** Remember main-frame navigation requests and their answers, for checking a recorded navigate after the page moved on. */
+  private watchMainFrameRequests(page: Page): void {
+    const main = page.mainFrame()
+    const isMainNavigation = (request: Request): boolean => {
+      try {
+        return request.isNavigationRequest() && request.frame() === main
+      } catch {
+        return false
+      }
+    }
+    page.on("request", (request) => {
+      if (!isMainNavigation(request)) return
+      this.noteNavigation(request.url(), false, false)
+    })
+    page.on("response", (response) => {
+      const request = response.request()
+      if (!isMainNavigation(request)) return
+      this.noteNavigation(request.url(), true, false)
+    })
+    page.on("requestfailed", (request) => {
+      if (!isMainNavigation(request)) return
+      this.noteNavigation(request.url(), false, true)
+    })
+  }
+
+  private noteNavigation(url: string, answered: boolean, failed: boolean): void {
+    const key = withoutFragment(url)
+    this.navigationRequests.delete(key)
+    this.navigationRequests.set(key, { answered, failed })
+    if (this.navigationRequests.size > NAVIGATIONS_KEPT) {
+      const oldest = this.navigationRequests.keys().next().value
+      if (oldest !== undefined) this.navigationRequests.delete(oldest)
+    }
+  }
+
+  private recordPath(at: number, path: string | null): void {
+    this.paths.push({ at, path })
+    if (this.paths.length > PATHS_KEPT) this.paths.shift()
   }
 
   /** Wait for the in-document recorder toolbar; on timeout warn once and continue. */
@@ -822,6 +886,7 @@ export class BrowserRecording {
     // Asked at receipt: a page-level key handler may already have replaced the
     // page text and moved focus by the time the queue reaches this event.
     const pageLevel = this.pageLevelKey(page, action, onMainPage, ref)
+    const navigateProof = this.navigateProof(page, action, onMainPage)
     // The path the page was on when the user acted, read before the selector is
     // improved: a navigation the action itself caused has moved the page by now.
     const actedPath = this.pathAsActed()
@@ -831,7 +896,37 @@ export class BrowserRecording {
     const improved = this.improvedSelectorAtReceipt(page, action, onMainPage, actedPath, position !== undefined)
     const before = this.pageBeforeAction(kind, action, onMainPage, actedPath, raw)
     const unhandled = this.outcomeTracker(page, action, onMainPage)
-    return { field, imageMap, pageLevel, position, improved, before, unhandled, popupId: onMainPage ? undefined : this.popupIdFor(page) }
+    return {
+      field,
+      imageMap,
+      pageLevel,
+      position,
+      improved,
+      before,
+      unhandled,
+      popupId: onMainPage ? undefined : this.popupIdFor(page),
+      navigateProof,
+    }
+  }
+
+  /**
+   * In Firefox, the page keeps the whole address a navigation failed at and
+   * the page it moved on to; a recorded `navigate` is kept only when its own
+   * document is known to have opened: the page answers with that good address,
+   * or the main-frame navigation request for it got a response and did not fail.
+   */
+  private navigateProof(page: Page, action: RecorderAction, onMainPage: boolean): Promise<boolean> | undefined {
+    if (!this.firefox || !onMainPage || action.name !== "navigate" || action.url === undefined) return undefined
+    const expected = action.url
+    return pageAddress(page, NAVIGATE_PROOF_TIMEOUT_MS).then(
+      (address) => {
+        if (address === null || isErrorPageUrl(address)) return false
+        if (address === expected) return true
+        const record = this.navigationRequests.get(withoutFragment(expected))
+        return record !== undefined && record.answered && !record.failed
+      },
+      () => false,
+    )
   }
 
   /** Queue a processing-error gap for an event that could not be classified or read, pending on any page. */
@@ -1031,6 +1126,12 @@ export class BrowserRecording {
     onMainPage: boolean,
     receipt: ActionReceipt,
   ): Promise<void> {
+    const proven = receipt.navigateProof === undefined ? true : await receipt.navigateProof
+    if (!proven) {
+      // Keep no address of the action that was refused: the gap has none.
+      this.report(this.converter.processingError(kind, { name: action.name }))
+      return
+    }
     const flags = await receipt.field
     const selector = receipt.improved === undefined ? action.selector : await receipt.improved
     const resolvedPosition = await receipt.position
@@ -1126,7 +1227,10 @@ export class BrowserRecording {
     if (page.isClosed()) return null
     const snapshot = await within(page.locator("body").ariaSnapshot({ mode: "ai", timeout: OBSERVE_TIMEOUT_MS }), OBSERVE_MAX_MS, "")
     const landmarks = snapshot === "" ? null : readLandmarks(snapshot)
-    return landmarks === null ? null : { path: pathOf(page.url()), landmarks }
+    if (landmarks === null) return null
+    const address = await pageAddress(page)
+    if (address !== null && isErrorPageUrl(address)) return null
+    return { path: address === null ? null : pathOf(address), landmarks }
   }
 
   private report(output: ConverterOutput): void {
@@ -1183,8 +1287,8 @@ export class BrowserRecording {
    * fragile selector coming back after another action may name another
    * element, and is asked again.
    */
-  private improvedSelector(page: Page, selector: string, isClick: boolean, actedPath: string | null): Promise<string> {
-    if (this.leftPath(page, actedPath)) return Promise.resolve(selector)
+  private async improvedSelector(page: Page, selector: string, isClick: boolean, actedPath: string | null): Promise<string> {
+    if (this.leftPath(page, actedPath)) return selector
     const key = selectorImprovementKey(actedPath, selector, isClick)
     if (this.lastImproved?.key === key) return this.lastImproved.answer
     const answered = selector.startsWith("internal:role=")
@@ -1199,7 +1303,8 @@ export class BrowserRecording {
 
   /** Whether the page has left the path it was on when the user acted, so an element found now is not the one the user used. */
   private leftPath(page: Page, actedPath: string | null): boolean {
-    return actedPath !== null && pathOf(page.url()) !== actedPath
+    if (actedPath === null) return false
+    return pathOf(page.url()) !== actedPath
   }
 
   /** The accessible name in the element's ARIA snapshot. */

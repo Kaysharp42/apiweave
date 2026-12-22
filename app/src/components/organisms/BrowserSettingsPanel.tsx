@@ -6,7 +6,10 @@ import { SettingsLoadingCard } from "./SettingsLoadingCard";
 import { Notice } from "../molecules/Notice";
 import { SettingRow } from "../molecules/SettingRow";
 import { SwitchRow } from "../molecules/SwitchRow";
+import { TutorialCodeBlock } from "../molecules/TutorialCodeBlock";
 import ButtonSelect from "../ButtonSelect";
+import { AUTO_CHANNELS } from "@shared/browser/auto_channels";
+import { INSTALL_FIREFOX_COMMAND } from "@shared/browser/playwright_version";
 import { browser } from "../../utils/apiweaveClient";
 import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
@@ -19,12 +22,15 @@ const CHANNELS: readonly {
   { value: "chrome", label: "Google Chrome" },
   { value: "msedge", label: "Microsoft Edge" },
   { value: "chromium", label: "Playwright Chromium" },
+  { value: "firefox", label: "Playwright Firefox" },
 ];
 
 const NOT_INSTALLED_WARNING =
   "This browser did not start on this machine, so browser steps will fail. Choose another one, or Automatic.";
 const NONE_FOUND_WARNING =
   "No supported browser was found. Install Google Chrome or Microsoft Edge to run browser steps.";
+const FIREFOX_NOT_INSTALLED_WARNING =
+  "Playwright Firefox did not start on this machine, so browser steps will fail. It is a separate download, about 120 MB: an ordinary Firefox cannot be used. Run this command, then choose Check again.";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
@@ -85,7 +91,11 @@ export function BrowserSettingsPanel() {
   const firstInstalled =
     installed === null
       ? null
-      : CHANNELS.find((channel) => installed.includes(channel.value));
+      : CHANNELS.find(
+          (channel) =>
+            AUTO_CHANNELS.includes(channel.value) &&
+            installed.includes(channel.value),
+        );
   const automatic =
     installed === null
       ? "Automatic (checking which browsers are installed…)"
@@ -94,12 +104,18 @@ export function BrowserSettingsPanel() {
     settings.channel !== undefined &&
     installed !== null &&
     !installed.includes(settings.channel);
-  const warning =
-    installed !== null && installed.length === 0
-      ? NONE_FOUND_WARNING
-      : chosenMissing
-        ? NOT_INSTALLED_WARNING
-        : null;
+  const automaticMissing =
+    settings.channel === undefined &&
+    installed !== null &&
+    !AUTO_CHANNELS.some((channel) => installed.includes(channel));
+  const firefoxMissing = settings.channel === "firefox" && chosenMissing;
+  const warning = automaticMissing
+    ? NONE_FOUND_WARNING
+    : chosenMissing
+      ? firefoxMissing
+        ? FIREFOX_NOT_INSTALLED_WARNING
+        : NOT_INSTALLED_WARNING
+      : null;
 
   const browserOptions: SelectOption[] = [
     { value: "", label: automatic },
@@ -154,8 +170,17 @@ export function BrowserSettingsPanel() {
         />
 
         {warning !== null && (
-          <div className="px-4 py-3">
+          <div className="space-y-2 px-4 py-3">
             <Notice tone="warning">{warning}</Notice>
+            {firefoxMissing && (
+              <TutorialCodeBlock
+                example={{
+                  caption: "Install Playwright Firefox",
+                  language: "bash",
+                  code: INSTALL_FIREFOX_COMMAND,
+                }}
+              />
+            )}
           </div>
         )}
 

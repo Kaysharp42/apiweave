@@ -116,15 +116,31 @@ export class PageTracker {
   }
 
   private async pageAnswers(): Promise<boolean> {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<boolean>((resolve) => {
-      timer = setTimeout(() => resolve(false), ANSWER_MS)
-    })
-    try {
-      return await Promise.race([this.page.evaluate(() => true).catch(() => false), timeout])
-    } finally {
-      if (timer !== undefined) clearTimeout(timer)
+    const deadline = Date.now() + ANSWER_MS
+    while (Date.now() < deadline) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const timeout = new Promise<"timeout">((resolve) => {
+        timer = setTimeout(() => resolve("timeout"), Math.max(1, deadline - Date.now()))
+      })
+      try {
+        const outcome = await Promise.race([
+          this.page.evaluate(() => true).then(
+            () => "answered" as const,
+            (error: unknown) =>
+              error instanceof Error && /Execution context was destroyed|Cannot find context with specified id/i.test(error.message)
+                ? ("navigated" as const)
+                : ("failed" as const),
+          ),
+          timeout,
+        ])
+        if (outcome === "answered") return true
+        if (outcome === "failed") return false
+      } finally {
+        if (timer !== undefined) clearTimeout(timer)
+      }
+      await delay(Math.min(LOOK_AGAIN_MS, Math.max(0, deadline - Date.now())))
     }
+    return false
   }
 
   private others(): readonly ServerWindow[] {

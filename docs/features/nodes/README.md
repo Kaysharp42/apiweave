@@ -45,7 +45,7 @@ The row only sets the starting method. The editor's method picker also offers **
 
 ## Browser
 
-- **Browser step**: one action in a real Chrome, Edge or Playwright Chromium on this machine. The palette offers **Open a page**, **Click**, **Type into a field**, **Check text** and **Save a value**; the editor offers thirteen actions in total. See [Browser Steps](../browser-steps.md).
+- **Browser step**: one action in a real Chrome, Edge, Playwright Chromium or Playwright Firefox on this machine. The palette offers **Open a page**, **Click**, **Type into a field**, **Check text** and **Save a value**; the editor offers thirteen actions in total. See [Browser Steps](../browser-steps.md).
 
 ## Control Flow
 

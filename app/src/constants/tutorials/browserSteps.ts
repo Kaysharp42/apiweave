@@ -35,7 +35,7 @@ export const browserStepsChapter: TutorialChapter = {
       ],
       durationMinutes: 8,
       prerequisites: [
-        "Google Chrome, Microsoft Edge or Playwright's Chromium on this machine.",
+        "Google Chrome, Microsoft Edge or Playwright's Chromium or Firefox on this machine.",
         "An environment that defines BASE_URL, and the test account's password stored as a secret.",
       ],
       steps: [
@@ -159,7 +159,7 @@ export const browserStepsChapter: TutorialChapter = {
         {
           title: "Choose the browser",
           instruction:
-            "Open Settings → Browser. Leave Browser on Automatic to use the first of Chrome, Edge and Playwright Chromium that starts on this machine, or pick one.",
+            "Open Settings → Browser. Leave Browser on Automatic to use the first of Chrome, Edge and Playwright Chromium that starts on this machine, or pick one, including Playwright Firefox. Automatic never picks Firefox.",
           detail:
             "A browser that could not start is marked not found. The setting belongs to this machine and is never part of a workflow or an export.",
         },
@@ -207,7 +207,7 @@ export const browserStepsChapter: TutorialChapter = {
         {
           title: "Run them in CI",
           instruction:
-            "apiweave run runs browser steps headless. Add --browser chrome, msedge or chromium to pick the browser, --headed to watch locally, and --evidence-dir <dir> to write every step's screenshot and ARIA snapshot for the reports to link.",
+            "apiweave run runs browser steps headless. Add --browser chrome, msedge, chromium or firefox to pick the browser, --headed to watch locally, and --evidence-dir <dir> to write every step's screenshot and ARIA snapshot for the reports to link.",
         },
       ],
       example: {
@@ -221,7 +221,7 @@ export const browserStepsChapter: TutorialChapter = {
         {
           title: "A step fails with no supported browser was found on this machine",
           instruction:
-            "Install Google Chrome or Microsoft Edge, or Playwright's Chromium at the version the app uses, then pick it in Settings → Browser.",
+            "Install Google Chrome or Microsoft Edge, or Playwright's Chromium or Firefox at the version the app uses, then pick it in Settings → Browser.",
         },
         {
           title: "A step fails with matches N elements",
