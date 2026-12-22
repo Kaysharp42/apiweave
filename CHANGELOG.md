@@ -9,6 +9,21 @@ coming from an earlier build.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and this
 project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.6.2] — 2026-12-22
+
+### Changed
+
+- Home and the sidebar load less data when you open a workspace. Opening a workflow also skips redundant canvas updates.
+- Live runs and load tests make fewer database reads and writes. Selecting a node fetches its results without reloading the entire run.
+- Desktop downloads are smaller because each package includes only the native binaries for its platform and omits source maps.
+
+### Fixed
+
+- The Runs tab stays on the selected run during parallel load tests. Load runs no longer show a data-run completion message.
+- Switching workspaces quickly no longer lets a late response put the previous workspace's workflows in the sidebar.
+- Git sync accepts long descriptions. Workflow and environment errors now show names where available.
+- The agent terminal adjusts to its font after it loads, and browser detection shows progress while it checks installed browsers.
+
 ## [1.6.1] — 2026-12-18
 
 The 1.6.0 build was withdrawn before publication. This release includes all changes since 1.5.1.
@@ -2305,6 +2320,7 @@ clean install. There is no automatic upgrade path from the retired stack. See
 [Installation](docs/getting-started/installation.md) and
 [Architecture](docs/reference/architecture.md) for the current product.
 
+[1.6.2]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.6.2
 [1.6.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.6.1
 [1.5.1]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.5.1
 [1.5.0]: https://github.com/Kaysharp42/apiweave/releases/tag/v1.5.0
