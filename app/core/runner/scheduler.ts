@@ -274,7 +274,7 @@ export class RunScheduler {
     // run. Existence-hiding 404 mirrors WorkflowService's scoped reads.
     const workflow = this.deps.workflows.getByIdInWorkspace(request.workflowId, request.workspaceId)
     if (!workflow) {
-      throw new NotFoundError(`workflow ${request.workflowId} not found`)
+      throw new NotFoundError("workflow not found")
     }
     checkStopAt(request, workflow.nodes)
     // Inherit the workflow's stored `selectedEnvironmentId` when the caller
@@ -485,7 +485,7 @@ export class RunScheduler {
       // Defense-in-depth: re-assert workflow ownership at execution time (enqueue
       // already checked), so a run row can never execute a graph outside its workspace.
       const workflow = this.deps.workflows.getByIdInWorkspace(run.workflowId, run.workspaceId)
-      if (!workflow) throw new Error(`workflow ${run.workflowId} not found`)
+      if (!workflow) throw new Error("workflow not found")
       // The run records the revision of the graph it executes — this read, not
       // the one enqueue made before the run waited for its slot.
       this.deps.runs.setWorkflowRev(runId, workflow.rev)
@@ -1041,7 +1041,7 @@ function checkStopAt(request: EnqueueRequest, nodes: readonly { readonly nodeId:
   }
   const stopAt = stopNodeId(request)
   if (stopAt !== undefined && !nodes.some((node) => node.nodeId === stopAt)) {
-    throw new ValidationError(`node ${stopAt} is not in workflow ${request.workflowId}`)
+    throw new ValidationError(`node ${stopAt} is not in the workflow`)
   }
 }
 
@@ -1107,7 +1107,7 @@ function sanitizeRequestMetadata(request: JsonValue | undefined): JsonValue {
 }
 
 const CALL_WORKFLOW_ERRORS: readonly RegExp[] = [
-  /^Called workflow [\w-]+ not found$/,
+  /^Called workflow(?: '.+')? not found$/,
   /^Call workflow node has no target workflow configured$/,
   /^Call workflow recursion depth exceeded$/,
   // A failure verdict with no cause names only the target workflow.
@@ -1149,7 +1149,7 @@ function runnerDiagnosis(error: string): string | undefined {
   // and its code; resolved secret values are masked before this point.
   if (error.startsWith(NETWORK_ERROR_PREFIX)) return error
   if (error.startsWith(HTTPS_DOWNGRADE_MESSAGE)) return HTTPS_DOWNGRADE_MESSAGE
-  // The executor's own Call Workflow diagnoses carry at most the target's id or name.
+  // The executor's own Call Workflow diagnoses carry at most the target's name.
   if (CALL_WORKFLOW_ERRORS.some((pattern) => pattern.test(error))) return error
   // The causes a Call Workflow verdict gives for a child step that recorded no
   // error of its own: its failed-rule count, or its status code.

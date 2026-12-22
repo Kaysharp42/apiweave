@@ -151,6 +151,7 @@ export interface ResolvedSubWorkflow {
 /** The Call Workflow node's config, as the executor reads it. */
 interface WorkflowCallConfig {
   readonly targetWorkflowId?: string | null
+  readonly targetWorkflowName?: string | null
   readonly inputMapping?: Record<string, string>
   readonly outputMapping?: Record<string, string>
   readonly forEach?: WorkflowCallForEachConfig
@@ -2906,7 +2907,8 @@ export class WorkflowExecutor {
     }
     const target = this.deps.resolveWorkflow(targetWorkflowId)
     if (!target) {
-      return { status: "error", error: `Called workflow ${targetWorkflowId} not found` }
+      const name = config.targetWorkflowName ? ` '${config.targetWorkflowName}'` : ""
+      return { status: "error", error: `Called workflow${name} not found` }
     }
 
     const inputMapping = config.inputMapping ?? {}
@@ -2940,7 +2942,7 @@ export class WorkflowExecutor {
       }
     }
 
-    const targetLabel = target.name ?? targetWorkflowId
+    const targetLabel = target.name || "Untitled"
     const subWorkflow = {
       workflowId: targetWorkflowId,
       ...(runId ? { runId } : {}),
@@ -3105,7 +3107,7 @@ export class WorkflowExecutor {
     const ranCount = iterations.length
     const allPassed = failedCount === 0 && ranCount === capped.length
 
-    const targetLabel = target.name ?? targetWorkflowId
+    const targetLabel = target.name || "Untitled"
     const summary = (): NonNullable<NodeResult["subWorkflow"]> => ({
       workflowId: targetWorkflowId,
       status: cancelled ? "cancelled" : allPassed ? "passed" : "failed",
