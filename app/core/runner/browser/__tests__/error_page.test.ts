@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { chromium, type Browser, type BrowserContext, type BrowserType, type Locator, type Page } from "playwright-core"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
@@ -17,7 +18,7 @@ const NOT_OPENED = "the browser could not open the page or frame it belongs to"
 const ENTER = " >> internal:control=enter-frame >> "
 const H: BrowserLocator = { kind: "css", value: "#h" }
 
-let available = false
+let channel: BrowserChannel | undefined
 let server: Server
 let port = 0
 let base = ""
@@ -49,7 +50,7 @@ const PAGES: Readonly<Record<string, () => string>> = {
 }
 
 beforeAll(async () => {
-  available = (await findTestBrowser()) !== undefined
+  channel = await findTestBrowser()
   server = createServer((request, response) => {
     const path = (request.url ?? "/").split("?")[0] ?? "/"
     if (path.startsWith("/broken/")) return void response.writeHead(200, { "x-big": "a".repeat(400_000) }).end()
@@ -67,10 +68,13 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
 })
 
-/** Full Chromium: the headless shell's error page is empty and proves nothing. */
+/** Chrome, Edge and the "chromium" channel are full browsers; the headless shell's error page is empty and proves nothing. */
 beforeEach(async ({ skip }) => {
-  if (!available) skip()
-  browser = await chromium.launch({ headless: true, channel: "chromium" })
+  if (channel === undefined) {
+    skip()
+    return
+  }
+  browser = await chromium.launch({ headless: true, channel })
   context = await browser.newContext({ viewport: { width: 800, height: 400 } })
   await installErrorPage(context)
   page = await context.newPage()
@@ -198,7 +202,7 @@ describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, (
 
   it("puts no address in a recording that meets it", async () => {
     const launch = chromium.launch.bind(chromium)
-    vi.spyOn(chromium as BrowserType, "launch").mockImplementation((options) => launch({ ...options, channel: "chromium" }))
+    vi.spyOn(chromium as BrowserType, "launch").mockImplementation((options) => launch({ ...options, channel: channel! }))
     const seen: unknown[] = []
     const recording = await BrowserRecording.start({
       values: { env: {}, secrets: {} },
@@ -206,7 +210,7 @@ describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, (
       newStepId: () => `step-${seen.length}`,
       listener: { step: (step) => seen.push(step), warning: (warning) => seen.push(warning), ended: () => undefined },
       throttleMs: 20,
-      launch: { headless: true, channel: "chromium" },
+      launch: { headless: true, channel: channel! },
       startUrl: `${base}/record`,
     })
     try {
