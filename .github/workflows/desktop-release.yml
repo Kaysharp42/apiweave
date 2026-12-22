@@ -132,7 +132,9 @@ jobs:
           - name: macOS x64 and arm64
             id: macos
             os: macos-15-intel
-            command: npx electron-builder --mac dmg zip --x64 --arm64 --publish always
+            command: |
+              if [[ -z "$CSC_LINK" ]]; then unset CSC_LINK; fi
+              npx electron-builder --mac dmg zip --x64 --arm64 --publish always
           - name: Linux x64
             id: linux-x64
             os: ubuntu-22.04
@@ -178,9 +180,17 @@ jobs:
       # is what the asset check in the finalize job below guards.
       - name: Package and publish installer
         working-directory: app
-        shell: bash
+        # Signing turns itself on when its secrets exist. They are visible to
+        # this step only, and each runner gets only its own platform's: on
+        # Windows CSC_LINK is a fallback for WIN_CSC_LINK, which would hand the
+        # Apple .p12 to signtool. An unset secret arrives as "", which
+        # electron-builder ignores for all of these except CSC_LINK on macOS;
+        # the macOS command unsets that one. With no certificate, auto-discovery
+        # is off so it cannot pick another identity from the runner's keychain.
+        # See docs/reference/release-and-updates.md for what to buy and set.
         env:
           GH_TOKEN: ${{ github.token }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
           CSC_LINK: ${{ runner.os == 'macOS' && secrets.CSC_LINK || '' }}
           CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.CSC_KEY_PASSWORD || '' }}
           APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
@@ -188,21 +198,7 @@ jobs:
           APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
           WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
           WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
-        run: |
-          # electron-builder treats an empty CSC_LINK as a certificate and
-          # falls back to it on Windows. Keep credentials local to this step.
-          if [[ "$RUNNER_OS" == macOS && -z "$CSC_LINK" ]]; then
-            export CSC_IDENTITY_AUTO_DISCOVERY=false
-            echo "::notice::No CSC_LINK secret; the macOS build is unsigned."
-          elif [[ "$RUNNER_OS" == macOS && ( -z "$APPLE_ID" || -z "$APPLE_APP_SPECIFIC_PASSWORD" || -z "$APPLE_TEAM_ID" ) ]]; then
-            echo "::warning::Incomplete Apple credentials; the macOS build will be signed but not notarized."
-          elif [[ "$RUNNER_OS" == Windows && -z "$WIN_CSC_LINK" ]]; then
-            echo "::notice::No WIN_CSC_LINK secret; the Windows build is unsigned."
-          fi
-          for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID WIN_CSC_LINK WIN_CSC_KEY_PASSWORD; do
-            if [[ -z "${!name}" ]]; then unset "$name"; fi
-          done
-          ${{ matrix.command }}
+        run: ${{ matrix.command }}
 
       # A configured certificate that electron-builder could not actually use
       # must fail the job here, not become a release note claiming a signature
@@ -217,8 +213,11 @@ jobs:
         run: |
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             if [[ "$MAC_SIGNED" != true ]]; then
-              echo "macOS build is unsigned (no CSC_LINK secret); skipping signature verification."
+              echo "::notice::No CSC_LINK secret; the macOS build is unsigned and not notarized."
               exit 0
+            fi
+            if [[ "$MAC_NOTARIZED" != true ]]; then
+              echo "::warning::No APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID secrets; the macOS build is signed but not notarized."
             fi
             for app in release/mac/APIWeave.app release/mac-arm64/APIWeave.app; do
               if [[ ! -d "$app" ]]; then
@@ -230,7 +229,11 @@ jobs:
                 xcrun stapler validate "$app"
               fi
             done
-          elif [[ "$RUNNER_OS" == "Windows" && "$WIN_SIGNED" == true ]]; then
+          elif [[ "$RUNNER_OS" == "Windows" ]]; then
+            if [[ "$WIN_SIGNED" != true ]]; then
+              echo "::notice::No WIN_CSC_LINK secret; the Windows build is unsigned."
+              exit 0
+            fi
             exe="$(find release -maxdepth 1 -name '*-win-x64.exe' -print -quit)"
             if [[ -z "$exe" ]]; then
               echo "::error::no Windows installer to verify." >&2
@@ -618,7 +621,7 @@ jobs:
     needs: [quality, validate, build, cli, publish]
     # Runs when anything upstream failed, and on cancellation — a build killed
     # halfway through still leaves the draft the validate job created.
-    if: ${{ needs.validate.result == 'success' && (failure() || cancelled()) }}
+    if: ${{ needs.validate.result != 'skipped' && (failure() || cancelled()) }}
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     permissions:

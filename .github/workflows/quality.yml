@@ -1,7 +1,7 @@
-# The full quality gate: renderer, desktop and shared tests, both TypeScript
-# configs, lint across every source tree, the renderer E2E suite and a renderer
-# build. Runs on every PR and main push, and desktop-release.yml calls it before any
-# installer is built — one definition, so a release can never ship past a gate
+# The full quality gate: workflow checks, renderer, desktop and shared tests, both
+# TypeScript configs, lint across every source tree, the renderer E2E suite and a
+# renderer build. Runs on every PR and main push, and desktop-release.yml calls it
+# before any installer is built — one definition, so a release can never ship past a gate
 # that PRs are held to.
 name: Quality
 
@@ -25,6 +25,29 @@ defaults:
     working-directory: app
 
 jobs:
+  # zizmor looks for security problems. actionlint checks syntax, expressions and,
+  # through ShellCheck, every script. desktop-release.yml runs only on a tag, so
+  # this is the one place a mistake in it can surface before a release.
+  workflows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check workflow security
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          online-audits: false
+          min-severity: medium
+          strict-collection: true
+      # Dependabot does not update docker:// references; bump this one by hand.
+      - name: Lint workflows
+        uses: docker://rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667
+        with:
+          args: -color
+
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -32,13 +55,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check GitHub Actions security
-        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
-        with:
-          advanced-security: false
-          online-audits: false
-          min-severity: medium
-          strict-collection: true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
@@ -108,8 +124,6 @@ jobs:
   renderer:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -128,20 +142,22 @@ jobs:
       - name: Build
         run: npm run build:renderer
 
-  # Branch protection requires "quality". A skipped job would count as passing.
+  # Branch protection requires "quality". It always runs, because a skipped job
+  # would count as passing.
   quality:
-    needs: [tests, renderer]
+    needs: [workflows, tests, renderer]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
     steps:
-      - name: Require both Linux jobs to pass
+      - name: Require every job above to pass
         working-directory: .
         env:
-          TESTS: ${{ needs.tests.result }}
-          RENDERER: ${{ needs.renderer.result }}
-        run: test "$TESTS" = success && test "$RENDERER" = success
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "workflows, tests, renderer: $RESULTS"
+          test "$RESULTS" = "success success success"
 
   # A workspace bound to a git account pushes with a credential handed to one
   # git process through a `!` credential helper, and Git for Windows runs those
@@ -150,9 +166,6 @@ jobs:
   git-credentials-windows:
     runs-on: windows-latest
     timeout-minutes: 15
-    env:
-      # Only vitest runs here; the Electron binary is never started.
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
