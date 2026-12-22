@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import { firefox, type Page } from "playwright-core"
+import type { Page } from "playwright-core"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
@@ -39,10 +39,6 @@ const POPUP_WARNING =
 const PROCESSING_ERROR_WARNING =
   "A recorded action could not be processed, so it was saved as a Needs review step. Re-record it or replace it before running."
 const WAIT_MS = 5_000
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
-
 /**
  * A page that shows what an action doing its work in the page introduced: a
  * chosen file's name, typed text or a page key. The intervening action can
@@ -162,7 +158,6 @@ afterAll(async () => {
 })
 
 async function capture(
-  engine: Engine,
   path: string,
   drive: (page: Page, steps: RecordedBrowserStep[], warnings: string[]) => Promise<void>,
 ): Promise<{ steps: RecordedBrowserStep[]; warnings: string[] }> {
@@ -172,7 +167,7 @@ async function capture(
   const options = {
     values: { env: {}, secrets: {} },
     takenSecretNames: new Set<string>(),
-    newStepId: () => `failure-${engine}-${++next}`,
+    newStepId: () => `failure-${++next}`,
     listener: {
       step: (step: RecordedBrowserStep) => {
         steps.push(step)
@@ -184,25 +179,10 @@ async function capture(
     },
     throttleMs: 20,
   }
-  let recording: BrowserRecording
-  let page: Page
-  if (engine === "chromium") {
-    if (channel === undefined) throw new Error("Chromium is required")
-    recording = await BrowserRecording.start({ launch: { headless: true, channel }, startUrl: `${base}${path}`, ...options })
-    const opened = recording.page
-    if (opened === null) throw new Error("BrowserRecording started without a page")
-    page = opened
-  } else {
-    const browser = await firefox.launch({ headless: true })
-    try {
-      page = await browser.newPage()
-      await page.goto(`${base}${path}`, { waitUntil: "load" })
-      recording = await BrowserRecording.attach(page, options)
-    } catch (error) {
-      await browser.close().catch(() => undefined)
-      throw error
-    }
-  }
+  if (channel === undefined) throw new Error("A browser is required")
+  const recording = await BrowserRecording.start({ launch: { headless: true, channel }, startUrl: `${base}${path}`, ...options })
+  const page = recording.page
+  if (page === null) throw new Error("BrowserRecording started without a page")
   try {
     await page.waitForSelector("x-pw-glass", { state: "attached", timeout: WAIT_MS })
     await drive(page, steps, warnings)
@@ -296,9 +276,9 @@ function expectNoLeak(text: string): void {
   }
 }
 
-describe.each(ENGINES)("%s RecordingConverter failures", (engine) => {
+describe("RecordingConverter failures", () => {
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) skip()
+    if (channel === undefined) skip()
   })
 
   it(
@@ -318,7 +298,7 @@ describe.each(ENGINES)("%s RecordingConverter failures", (engine) => {
       })
       let captured: { steps: RecordedBrowserStep[]; warnings: string[] }
       try {
-        captured = await capture(engine, "/form", async (page, steps) => {
+        captured = await capture("/form", async (page, steps) => {
           await page.getByRole("button", { name: "Save" }).click()
           await expect.poll(() => gapConfig(steps), { timeout: WAIT_MS }).toEqual({
             action: "needs-review",
@@ -360,7 +340,7 @@ describe.each(ENGINES)("%s RecordingConverter failures", (engine) => {
       vi.mocked(isPageKey).mockImplementationOnce(() => {
         throw new Error("injected key failure")
       })
-      const { warnings } = await capture(engine, "/form", async (page, steps) => {
+      const { warnings } = await capture("/form", async (page, steps) => {
         await page.keyboard.press("Escape")
         await expect.poll(() => gapConfig(steps), { timeout: WAIT_MS }).toEqual({
           action: "needs-review",
@@ -404,7 +384,7 @@ describe.each(ENGINES)("%s RecordingConverter failures", (engine) => {
       })
       let captured: { steps: RecordedBrowserStep[]; warnings: string[] }
       try {
-        captured = await capture(engine, "/popup", async (page, steps) => {
+        captured = await capture("/popup", async (page, steps) => {
           const popupPromise = page.waitForEvent("popup", { timeout: WAIT_MS })
           await page.getByRole("button", { name: "Open popup" }).click()
           const popup = await popupPromise
@@ -459,7 +439,7 @@ describe.each(ENGINES)("%s RecordingConverter failures", (engine) => {
       })
       let captured: { steps: RecordedBrowserStep[]; warnings: string[] }
       try {
-        captured = await capture(engine, "/file-popup", async (page, steps) => {
+        captured = await capture("/file-popup", async (page, steps) => {
           await page.getByRole("button", { name: "Show notice" }).click()
           await page.getByRole("heading", { name: "Saved successfully" }).waitFor({ timeout: WAIT_MS })
           await expect.poll(
@@ -561,7 +541,7 @@ describe.each(ENGINES)("%s RecordingConverter failures", (engine) => {
       })
       let captured: { steps: RecordedBrowserStep[]; warnings: string[] }
       try {
-        captured = await capture(engine, "/instant-popup", async (page, steps) => {
+        captured = await capture("/instant-popup", async (page, steps) => {
           const popupPromise = page.waitForEvent("popup", { timeout: WAIT_MS })
           await page.getByRole("button", { name: "Open upload" }).click()
           const popup = await popupPromise
@@ -628,7 +608,7 @@ describe.each(ENGINES)("%s RecordingConverter failures", (engine) => {
       })
       let captured: { steps: RecordedBrowserStep[]; warnings: string[] }
       try {
-        captured = await capture(engine, "/password", async (page, steps) => {
+        captured = await capture("/password", async (page, steps) => {
           await page.getByLabel("Password").click()
           await page.keyboard.type(MARKER, { delay: 15 })
           await expect.poll(() => failed, { timeout: WAIT_MS }).toBe(true)
@@ -667,7 +647,7 @@ describe.each(ENGINES)("%s RecordingConverter failures", (engine) => {
       })
       let captured: { steps: RecordedBrowserStep[]; warnings: string[] }
       try {
-        captured = await capture(engine, "/unprocessed", async (page, steps) => {
+        captured = await capture("/unprocessed", async (page, steps) => {
           await page.getByRole("button", { name: "Start" }).click()
           await expect.poll(
             () => steps.some((step) => step.config.action === "needs-review"),
@@ -758,7 +738,7 @@ describe.each(ENGINES)("%s RecordingConverter failures", (engine) => {
       }
       let captured: { steps: RecordedBrowserStep[]; warnings: string[] }
       try {
-        captured = await capture(engine, "/unprocessed", async (page, steps) => {
+        captured = await capture("/unprocessed", async (page, steps) => {
           await page.getByRole("button", { name: "Start" }).click()
           await expect.poll(() => hasClick(steps, "Start"), { timeout: WAIT_MS * 2 }).toBe(true)
           await trigger(page)

@@ -31,6 +31,8 @@ jobs:
       - name: Run tests
         run: npm test
         working-directory: app
+        env:
+          APIWEAVE_TEST_BROWSER: chrome
       - name: Audit type organization
         run: npm run audit:types
         working-directory: app
@@ -99,6 +101,38 @@ jobs:
       - name: Build
         run: npm run build:renderer
         working-directory: app
+
+  # The browser suites in Firefox, on the same runner type and in parallel
+  # with quality (which runs the browser tests on the runner's installed Google
+  # Chrome). Both Chromium and Firefox are installed because the cross-engine
+  # test records in one and replays in the other. A missing forced browser
+  # fails findTestBrowser instead of skipping the suite; the files are those
+  # that use the browser test channel.
+  browser-firefox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+        working-directory: app
+      - name: Install Playwright browsers
+        run: npx --no-install playwright-core install --with-deps chromium firefox
+        working-directory: app
+      - name: Run the browser suites in Firefox
+        working-directory: app
+        env:
+          APIWEAVE_TEST_BROWSER: firefox
+          APIWEAVE_TEST_HEADED: "1"
+        run: |
+          mapfile -t files < <(grep -rlE 'findTestBrowser|APIWEAVE_TEST_BROWSER' core --include='*.test.ts')
+          test "${#files[@]}" -gt 0
+          xvfb-run -a npx vitest run --project desktop --maxWorkers=2 "${files[@]}"
 
   # A workspace bound to a git account pushes with a credential handed to one
   # git process through a `!` credential helper, and Git for Windows runs those

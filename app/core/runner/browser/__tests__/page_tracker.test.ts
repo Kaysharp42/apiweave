@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import { chromium, type Page } from "playwright-core"
+import type { Page } from "playwright-core"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
@@ -156,11 +156,7 @@ describe("PageTracker", () => {
 })
 
 /** Reads Playwright's private server half: a `playwright-core` upgrade that changes it fails here. */
-const FORCED_FIREFOX = process.env["APIWEAVE_TEST_BROWSER"] === "firefox"
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-const ENGINES = FORCED_FIREFOX ? (["firefox"] as const) : FIREFOX ? (["chromium", "firefox"] as const) : (["chromium"] as const)
-
-describe.each(ENGINES)("PageTracker in %s", (engine) => {
+describe("PageTracker in a real browser", () => {
   let channel: BrowserChannel | undefined
   let server: Server
   let base: string
@@ -191,15 +187,18 @@ describe.each(ENGINES)("PageTracker in %s", (engine) => {
   })
 
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) skip()
+    if (channel === undefined) skip()
   })
 
-  it.skipIf(engine === "firefox")(
+  it(
     "ignores a crashed cross-site iframe",
-    async () => {
+    async (context) => {
+      // Crashing one cross-site iframe needs Chromium's CDP and --site-per-process; Firefox has neither.
+      // fallow-ignore-next-line weakened-tests -- CDP/site-per-process only, stated above.
+      if (channel === "firefox") return context.skip()
       const selected = channel
-      if (selected === undefined) throw new Error("Chromium is required")
-      const browser = await chromium.launch({ headless: true, channel: selected, args: ["--site-per-process"] })
+      if (selected === undefined) throw new Error("A Chromium browser is required")
+      const browser = await launchChannel(selected, { headless: true, args: ["--site-per-process"] })
       try {
         const page = await (await browser.newContext()).newPage()
         let crashes = 0
@@ -226,8 +225,8 @@ describe.each(ENGINES)("PageTracker in %s", (engine) => {
   it(
     "finds and closes a window Playwright has not announced",
     async () => {
-      if (engine === "chromium" && channel === undefined) throw new Error("Chromium is required")
-      const browser = await launchChannel(engine === "firefox" ? "firefox" : channel!, { headless: true })
+      if (channel === undefined) throw new Error("A browser is required")
+      const browser = await launchChannel(channel, { headless: true })
       try {
         const page = await (await browser.newContext()).newPage()
         const tracker = new PageTracker(page)

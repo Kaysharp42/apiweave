@@ -6,6 +6,7 @@ import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { launchChannel } from "../launch_channel"
 import { BrowserRecording, type RecordingListener, type RecordingOptions } from "../recording"
 import { PAGE_VIEWPORT } from "../session"
 import { waitForRecordingMode } from "./support/recording_mode"
@@ -13,9 +14,6 @@ import { waitForRecordingMode } from "./support/recording_mode"
 const WAIT_MS = 5_000
 const MARKER = "M0PWLEAK73xzq"
 const PRIVATE_TEXT = "private-outcome-abc"
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 const SLOW_WARNING =
   "The recorder took a long time to start; actions made before the Recording bar appeared may not be recorded."
 const INPUT_WARNING = "You acted before the recorder was ready, so that action may be missing. A Needs review step marks where."
@@ -280,12 +278,13 @@ interface LaunchIntercept {
   readonly restore: () => void
 }
 
-/** Test-only: install a gate on every context that `chromium.launch` creates before a page exists. */
-function interceptChromiumLaunch(onContext: (context: BrowserContext) => Promise<void>): LaunchIntercept {
-  const target = chromium as unknown as Record<string, unknown>
-  const original = chromium.launch as unknown as (this: unknown, options?: unknown) => Promise<Browser>
-  const hadOwn = Object.prototype.hasOwnProperty.call(chromium, "launch")
-  const ownDescriptor = Object.getOwnPropertyDescriptor(chromium, "launch")
+/** Test-only: install a gate on every context that the tested engine's `launch` creates before a page exists. */
+function interceptBrowserLaunch(onContext: (context: BrowserContext) => Promise<void>): LaunchIntercept {
+  const engine = channel === "firefox" ? firefox : chromium
+  const target = engine as unknown as Record<string, unknown>
+  const original = engine.launch as unknown as (this: unknown, options?: unknown) => Promise<Browser>
+  const hadOwn = Object.prototype.hasOwnProperty.call(engine, "launch")
+  const ownDescriptor = Object.getOwnPropertyDescriptor(engine, "launch")
   const patched = async function (this: unknown, options?: unknown): Promise<Browser> {
     const browser = await original.call(this, options)
     const originalNewContext = browser.newContext.bind(browser) as unknown as (
@@ -301,7 +300,7 @@ function interceptChromiumLaunch(onContext: (context: BrowserContext) => Promise
     }
     return browser
   }
-  Object.defineProperty(chromium, "launch", {
+  Object.defineProperty(engine, "launch", {
     value: patched,
     writable: true,
     configurable: true,
@@ -309,7 +308,7 @@ function interceptChromiumLaunch(onContext: (context: BrowserContext) => Promise
   })
   return {
     restore: () => {
-      if (hadOwn && ownDescriptor !== undefined) Object.defineProperty(chromium, "launch", ownDescriptor)
+      if (hadOwn && ownDescriptor !== undefined) Object.defineProperty(target, "launch", ownDescriptor)
       else delete target["launch"]
     },
   }
@@ -404,7 +403,6 @@ interface Capture {
   readonly recording: BrowserRecording
   readonly page: Page
   readonly browser: Browser
-  readonly attachMs?: number
   readonly steps: RecordedBrowserStep[]
   readonly warnings: string[]
   readonly events: string[]
@@ -439,26 +437,22 @@ function captureListener(hooks: OpenHooks, buffers: CaptureBuffers): RecordingLi
   }
 }
 
-function recordingOptions(engine: Engine, hooks: OpenHooks, buffers: CaptureBuffers): RecordingOptions {
+function recordingOptions(hooks: OpenHooks, buffers: CaptureBuffers): RecordingOptions {
   let next = 0
   return {
     values: { env: {}, secrets: {} },
     takenSecretNames: new Set<string>(),
-    newStepId: () => `ready-${engine}-${++next}`,
+    newStepId: () => `ready-${++next}`,
     listener: captureListener(hooks, buffers),
     throttleMs: hooks.throttleMs ?? 20,
   }
 }
 
 async function launchExplicit(
-  engine: Engine,
   useServer = false,
 ): Promise<{ browser: Browser; firefoxServer?: BrowserServer }> {
-  if (engine === "chromium") {
-    if (channel === undefined) throw new Error("Chromium is required")
-    return { browser: await chromium.launch({ headless: true, channel }) }
-  }
-  if (!useServer) return { browser: await firefox.launch({ headless: true }) }
+  if (channel === undefined) throw new Error("A browser is required")
+  if (!useServer || channel !== "firefox") return { browser: await launchChannel(channel, { headless: true }) }
   const firefoxServer = await firefox.launchServer({ headless: true })
   return { browser: await firefox.connect(firefoxServer.wsEndpoint()), firefoxServer }
 }
@@ -471,8 +465,8 @@ interface ExplicitFixture {
   readonly cleanup: () => Promise<void>
 }
 
-async function setupExplicitPage(engine: Engine, path: string, useServer = false): Promise<ExplicitFixture> {
-  const { browser, firefoxServer } = await launchExplicit(engine, useServer)
+async function setupExplicitPage(path: string, useServer = false): Promise<ExplicitFixture> {
+  const { browser, firefoxServer } = await launchExplicit(useServer)
   try {
     const context = await browser.newContext({ viewport: PAGE_VIEWPORT })
     const page = await context.newPage()
@@ -494,13 +488,11 @@ async function setupExplicitPage(engine: Engine, path: string, useServer = false
   }
 }
 
-async function openExplicitAttach(engine: Engine, path: string, hooks: OpenHooks = {}): Promise<Capture> {
-  const fixture = await setupExplicitPage(engine, path)
+async function openExplicitAttach(path: string, hooks: OpenHooks = {}): Promise<Capture> {
+  const fixture = await setupExplicitPage(path)
   const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
   try {
-    const attachStarted = Date.now()
-    const recording = await BrowserRecording.attach(fixture.page, recordingOptions(engine, hooks, buffers))
-    const attachMs = Date.now() - attachStarted
+    const recording = await BrowserRecording.attach(fixture.page, recordingOptions(hooks, buffers))
     const cleanup = async (): Promise<void> => {
       await Promise.race([recording.stop().catch(() => undefined), wait(4_000)])
       await fixture.cleanup()
@@ -509,7 +501,6 @@ async function openExplicitAttach(engine: Engine, path: string, hooks: OpenHooks
       recording,
       page: fixture.page,
       browser: fixture.browser,
-      attachMs,
       steps: buffers.steps,
       warnings: buffers.warnings,
       events: buffers.events,
@@ -522,13 +513,13 @@ async function openExplicitAttach(engine: Engine, path: string, hooks: OpenHooks
   }
 }
 
-async function openStartedChromium(path: string, hooks: OpenHooks = {}): Promise<Capture> {
-  if (channel === undefined) throw new Error("Chromium is required")
+async function openStarted(path: string, hooks: OpenHooks = {}): Promise<Capture> {
+  if (channel === undefined) throw new Error("A browser is required")
   const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
   const recording = await BrowserRecording.start({
     launch: { headless: true, channel },
     startUrl: `${base}${path}`,
-    ...recordingOptions("chromium", hooks, buffers),
+    ...recordingOptions(hooks, buffers),
   })
   const page = recording.page
   if (page === null) throw new Error("BrowserRecording started without a page")
@@ -548,11 +539,6 @@ async function openStartedChromium(path: string, hooks: OpenHooks = {}): Promise
     endedCount: () => buffers.ended,
     cleanup,
   }
-}
-
-async function openByEngine(engine: Engine, path: string, hooks: OpenHooks = {}): Promise<Capture> {
-  if (engine === "chromium") return openStartedChromium(path, hooks)
-  return openExplicitAttach(engine, path, hooks)
 }
 
 function configsFromSteps(steps: readonly RecordedBrowserStep[]): BrowserNodeData[] {
@@ -615,15 +601,15 @@ async function settleHeldAttach(
   if (resolved !== null) await Promise.race([resolved.stop().catch(() => undefined), wait(4_000)])
 }
 
-describe.each(ENGINES)("%s recording readiness", (engine) => {
+describe("recording readiness", () => {
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) skip()
+    if (channel === undefined) skip()
   })
 
   it(
     "negative control: normal recording waits for the mode, records the click, and emits no gap or slow warning",
     async () => {
-      const capture = await openByEngine(engine, "/form")
+      const capture = await openStarted("/form")
       try {
         await waitForRecordingMode(capture.page, WAIT_MS)
         expect(capture.warnings).toEqual([])
@@ -644,13 +630,13 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "hold gate control: a held recorder state records no mouse click, and release allows a recorded click",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       const gate = await holdRecorderState(fixture.context, fixture.page)
       let attaching: Promise<BrowserRecording> | null = null
       let recording: BrowserRecording | null = null
       try {
-        attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await expect.poll(() => gate.pending(fixture.page), { timeout: WAIT_MS }).toBeGreaterThan(0)
         await trustedMouseClick(fixture.page, "#action")
@@ -680,14 +666,14 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "attach keeps waiting while held recorder state is pending for at least 800 ms, then resolves without a warning",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       const gate = await holdRecorderState(fixture.context, fixture.page)
       let attaching: Promise<BrowserRecording> | null = null
       let recording: BrowserRecording | null = null
       try {
         let settled = false
-        attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         void attaching.then(
           () => {
@@ -728,14 +714,14 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
     "early trusted input before the delayed recorder yields one locator-free input-before-recorder gap in order and leaks nothing",
     async () => {
       const logs = spyConsole()
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       try {
         await fixture.page.evaluate((marker) => {
           document.getElementById("note")?.setAttribute("aria-label", marker)
         }, MARKER)
         const startGate = holdRecorderStart(fixture.context)
-        const attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        const attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await waitForObserver(fixture.page)
         await fixture.page.keyboard.press("Shift")
@@ -773,11 +759,11 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "synthetic input and real trusted input inside an iframe before readiness add no input-before-recorder gap",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/frame")
+      const fixture = await setupExplicitPage("/frame")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       try {
         const startGate = holdRecorderStart(fixture.context)
-        const attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        const attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await waitForObserver(fixture.page)
         await fixture.page.frameLocator("iframe").locator("#inner").click()
@@ -805,7 +791,7 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "early input in a held subsequent document queues one targetless gap, then release records a click with no more gap",
     async () => {
-      const capture = await openExplicitAttach(engine, "/form")
+      const capture = await openExplicitAttach("/form")
       let gate: RecorderStateGate | null = null
       try {
         await waitForRecordingMode(capture.page, WAIT_MS)
@@ -851,12 +837,12 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "early input whose signal reaches the recording after the hook attaches still yields one gap",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       const startGate = holdRecorderStart(fixture.context)
       const signalGate = delayInputSignalDelivery(fixture.context)
       try {
-        const attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        const attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await waitForObserver(fixture.page)
         expect(await fixture.page.evaluate("typeof window.__pw_refreshOverlay")).toBe("undefined")
@@ -897,13 +883,13 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "forged glass and __pw_refreshOverlay cannot suppress the early gap while the recorder state is held",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       const gate = await holdRecorderState(fixture.context, fixture.page)
       let attaching: Promise<BrowserRecording> | null = null
       let recording: BrowserRecording | null = null
       try {
-        attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await expect.poll(() => gate.pending(fixture.page), { timeout: WAIT_MS }).toBeGreaterThan(0)
         await fixture.page.evaluate(() => {
@@ -930,12 +916,12 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "early input suppresses an in-flight automatic outcome check so private typed text is not recorded",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/outcome")
+      const fixture = await setupExplicitPage("/outcome")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       let gate: RecorderStateGate | null = null
       let recording: BrowserRecording | null = null
       try {
-        recording = await BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        recording = await BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         await waitForRecordingMode(fixture.page, WAIT_MS)
         gate = await holdRecorderState(fixture.context, fixture.page)
         await fixture.page.locator("#start").click()
@@ -962,14 +948,14 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "timeout after 5 s still starts once with the fixed safe warning and continues after release",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       const gate = await holdRecorderState(fixture.context, fixture.page)
       let attaching: Promise<BrowserRecording> | null = null
       let recording: BrowserRecording | null = null
       try {
         const started = Date.now()
-        attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await expect.poll(() => gate.pending(fixture.page), { timeout: WAIT_MS }).toBeGreaterThan(0)
         recording = await Promise.race([
@@ -1001,11 +987,11 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "Stop right after an early gap resolves once with the gap last and no delivery-unproven gap",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       try {
         const startGate = holdRecorderStart(fixture.context)
-        const attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        const attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await waitForObserver(fixture.page)
         await fixture.page.keyboard.press("Shift")
@@ -1027,11 +1013,11 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "immediate close after recording a step following an early gap ends once and keeps exactly the early gap",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       try {
         const startGate = holdRecorderStart(fixture.context)
-        const attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        const attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await waitForObserver(fixture.page)
         await fixture.page.keyboard.press("Shift")
@@ -1063,7 +1049,7 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "ordering guard: Playwright's click listener is installed before the input observer's and __pw_refreshOverlay stays callable",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       try {
         await fixture.page.evaluate(() => {
@@ -1088,7 +1074,7 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
             return original.call(this, type, listener, options)
           }
         })
-        const recording = await BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        const recording = await BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         await waitForRecordingMode(fixture.page, WAIT_MS)
         expect(await fixture.page.evaluate("typeof window.__pw_refreshOverlay")).toBe("function")
         const entries = await fixture.page.evaluate(
@@ -1114,13 +1100,13 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "page close during held readiness settles promptly and emits no slow warning",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       const gate = await holdRecorderState(fixture.context, fixture.page)
       let attaching: Promise<BrowserRecording> | null = null
       let recording: BrowserRecording | null = null
       try {
-        attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await expect.poll(() => gate.pending(fixture.page), { timeout: WAIT_MS }).toBeGreaterThan(0)
         const closed = fixture.page.close().catch(() => undefined)
@@ -1148,17 +1134,17 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "browser crash during held readiness settles promptly and emits no slow warning",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form", true)
+      const fixture = await setupExplicitPage("/form", true)
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       const gate = await holdRecorderState(fixture.context, fixture.page)
       let attaching: Promise<BrowserRecording> | null = null
       let recording: BrowserRecording | null = null
       try {
-        attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await expect.poll(() => gate.pending(fixture.page), { timeout: WAIT_MS }).toBeGreaterThan(0)
         const disconnected = new Promise<void>((resolve) => fixture.browser.once("disconnected", () => resolve()))
-        if (engine === "chromium") {
+        if (channel !== "firefox") {
           const cdp = await fixture.browser.newBrowserCDPSession()
           void cdp.send("Browser.crash").catch(() => undefined)
         } else {
@@ -1189,13 +1175,13 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "browser disconnect during held readiness settles promptly and emits no slow warning",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       const gate = await holdRecorderState(fixture.context, fixture.page)
       let attaching: Promise<BrowserRecording> | null = null
       let recording: BrowserRecording | null = null
       try {
-        attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        attaching = BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         attaching.catch(() => undefined)
         await expect.poll(() => gate.pending(fixture.page), { timeout: WAIT_MS }).toBeGreaterThan(0)
         const disconnected = fixture.browser.close().catch(() => undefined)
@@ -1223,13 +1209,8 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "real recorder mode reply readies the observer within the readiness budget without a slow warning",
     async () => {
-      const capture = await openByEngine(engine, "/form")
+      const capture = await openStarted("/form")
       try {
-        // Firefox attach measures only the readiness wait; Chromium start also launches the browser.
-        if (engine === "firefox") {
-          expect(capture.attachMs).toBeDefined()
-          expect(capture.attachMs ?? Number.POSITIVE_INFINITY).toBeLessThan(4_500)
-        }
         expect(capture.warnings).toEqual([])
         await waitForRecordingMode(capture.page, 1_000)
         await capture.page.locator("#action").click()
@@ -1247,7 +1228,7 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   it(
     "input during _stopRecording after a none state reply adds no early gap",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       const scope = fixture.context as unknown as { _stopRecording: () => Promise<void> }
       const originalStop = scope._stopRecording.bind(fixture.context)
@@ -1268,7 +1249,7 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
       }
       let recording: BrowserRecording | null = null
       try {
-        recording = await BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
+        recording = await BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         await waitForRecordingMode(fixture.page, WAIT_MS)
         await fixture.page.evaluate(() => {
           const scope = window as unknown as Record<string, unknown>
@@ -1332,7 +1313,7 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
     "held busy-on-hook next page at delays 0/250/800 ms settles the site click, gap and later click",
     async () => {
       for (const delayMs of [0, 250, 800]) {
-        const capture = await openByEngine(engine, "/busy-first")
+        const capture = await openStarted("/busy-first")
         let gate: RecorderStateGate | null = null
         try {
           await waitForRecordingMode(capture.page, WAIT_MS)
@@ -1370,7 +1351,7 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
   )
 })
 
-describe("chromium recording readiness", () => {
+describe("recording readiness with explicit contexts", () => {
   beforeEach(({ skip }) => {
     if (channel === undefined) skip()
   })
@@ -1379,17 +1360,23 @@ describe("chromium recording readiness", () => {
     "start waits for the recorder mode after the initial navigation and resolves on release without a slow warning",
     async () => {
       let gate: RecorderStateGate | null = null
-      const intercept = interceptChromiumLaunch(async (context) => {
-        gate = await holdRecorderState(context)
+      let context: BrowserContext | undefined
+      const intercept = interceptBrowserLaunch(async (opened) => {
+        context = opened
+        gate = await holdRecorderState(opened)
       })
       let starting: Promise<Capture> | null = null
       let capture: Capture | null = null
       try {
-        starting = openStartedChromium("/form")
+        starting = openStarted("/form")
         starting.catch(() => undefined)
         await expect.poll(() => gate !== null, { timeout: WAIT_MS }).toBe(true)
         const activeGate = gate
-        if (activeGate === null) throw new Error("gate was not installed before the start page")
+        if (activeGate === null || context === undefined) throw new Error("gate was not installed before the start page")
+        const firstPage = context.pages()[0] ?? (await context.waitForEvent("page"))
+        // The new page starts on about:blank whose init-script gate is a different document; wait for the start URL.
+        await firstPage.waitForURL((url) => url.pathname === "/form")
+        await firstPage.waitForLoadState("load")
         await expect.poll(() => activeGate.pending(), { timeout: WAIT_MS }).toBeGreaterThan(0)
         let settled = false
         void starting.then(
@@ -1427,12 +1414,12 @@ describe("chromium recording readiness", () => {
   it(
     "explicit-context attach with a real mode reply is ready within budget and records normally",
     async () => {
-      const fixture = await setupExplicitPage("chromium", "/form")
+      const fixture = await setupExplicitPage("/form")
       const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
       let recording: BrowserRecording | null = null
       try {
         const started = Date.now()
-        recording = await BrowserRecording.attach(fixture.page, recordingOptions("chromium", {}, buffers))
+        recording = await BrowserRecording.attach(fixture.page, recordingOptions({}, buffers))
         expect(Date.now() - started).toBeLessThan(4_500)
         expect(buffers.warnings).toEqual([])
         await waitForRecordingMode(fixture.page, 1_000)
@@ -1453,7 +1440,7 @@ describe("chromium recording readiness", () => {
     "attach busy-on-hook next page at delays 0/250/800 ms settles the site click, gap and later click",
     async () => {
       for (const delayMs of [0, 250, 800]) {
-        const capture = await openExplicitAttach("chromium", "/busy-first")
+        const capture = await openExplicitAttach("/busy-first")
         let gate: RecorderStateGate | null = null
         try {
           await waitForRecordingMode(capture.page, WAIT_MS)

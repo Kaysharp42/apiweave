@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import { firefox, type Page } from "playwright-core"
+import type { Page } from "playwright-core"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
@@ -11,13 +11,9 @@ import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } f
 import { BrowserRecording } from "../recording"
 import { BrowserSession } from "../session"
 import { runBrowserStep, type BrowserStepContext } from "../step"
-import { launchFirefoxInstead } from "./support/firefox_launch"
 import { waitForRecordingMode } from "./support/recording_mode"
 
 const WAIT_MS = 5_000
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 type PressConfig = Extract<BrowserNodeData, { action: "press" }>
 
 const FIXTURE_MODES = ["body", "empty", "input", "focusdiv", "cebody", "iframe"] as const
@@ -133,7 +129,6 @@ async function waitForPress(steps: readonly RecordedBrowserStep[]): Promise<void
 }
 
 async function capture(
-  engine: Engine,
   path: string,
   drive: (page: Page, steps: RecordedBrowserStep[], warnings: string[]) => Promise<void>,
 ): Promise<{ steps: RecordedBrowserStep[]; warnings: string[] }> {
@@ -143,7 +138,7 @@ async function capture(
   const options = {
     values: { env: {}, secrets: {} },
     takenSecretNames: new Set<string>(),
-    newStepId: () => `m12-${engine}-${++next}`,
+    newStepId: () => `m12-${++next}`,
     listener: {
       step: (step: RecordedBrowserStep) => {
         steps.push(step)
@@ -155,25 +150,10 @@ async function capture(
     },
     throttleMs: 20,
   }
-  let recording: BrowserRecording
-  let page: Page
-  if (engine === "chromium") {
-    if (channel === undefined) throw new Error("Chromium is required")
-    recording = await BrowserRecording.start({ launch: { headless: true, channel }, startUrl: path, ...options })
-    const opened = recording.page
-    if (opened === null) throw new Error("BrowserRecording started without a page")
-    page = opened
-  } else {
-    const browser = await firefox.launch({ headless: true })
-    try {
-      page = await browser.newPage()
-      await page.goto(path, { waitUntil: "load" })
-      recording = await BrowserRecording.attach(page, options)
-    } catch (error) {
-      await browser.close().catch(() => undefined)
-      throw error
-    }
-  }
+  if (channel === undefined) throw new Error("A browser is required")
+  const recording = await BrowserRecording.start({ launch: { headless: true, channel }, startUrl: path, ...options })
+  const page = recording.page
+  if (page === null) throw new Error("BrowserRecording started without a page")
   try {
     // Wait until the recorder's input mode is applied; a key pressed earlier may be missed.
     await waitForRecordingMode(page, WAIT_MS)
@@ -216,11 +196,10 @@ function replayContext(): BrowserStepContext {
 }
 
 /** Apply a recorded press on a fresh page with different text. */
-async function replayPressInFreshPage(engine: Engine, press: PressConfig, variant: string): Promise<ReplayResult> {
+async function replayPressInFreshPage(press: PressConfig, variant: string): Promise<ReplayResult> {
   const url = fixtureUrl("body", variant)
-  if (engine === "chromium" && channel === undefined) throw new Error("Chromium is required")
-  const restoreFirefox = engine === "firefox" ? launchFirefoxInstead() : undefined
-  const session = new BrowserSession({ headless: true, channel: engine === "chromium" ? channel! : "chromium" })
+  if (channel === undefined) throw new Error("A browser is required")
+  const session = new BrowserSession({ headless: true, channel })
   try {
     return await session.run(async (pages) => {
       const { page } = pages
@@ -231,7 +210,6 @@ async function replayPressInFreshPage(engine: Engine, press: PressConfig, varian
     })
   } finally {
     await session.close()
-    restoreFirefox?.()
   }
 }
 
@@ -251,14 +229,14 @@ function expectTextTargeted(press: PressConfig): void {
   expect(press.locator).toEqual({ kind: "text", value: expect.stringContaining("Order review record") })
 }
 
-describe.each(ENGINES)("%s recording keys", (engine) => {
-  beforeEach(({ skip }) => { if (engine === "chromium" && channel === undefined) skip() })
+describe("recording keys", () => {
+  beforeEach(({ skip }) => { if (channel === undefined) skip() })
 
   it(
     "records a page-level Escape as a locator-less press and replays it in a fresh page with different text",
     async () => {
       let recordedInitialText = ""
-      const { steps, warnings } = await capture(engine, fixtureUrl("body", "record"), async (page, steps) => {
+      const { steps, warnings } = await capture(fixtureUrl("body", "record"), async (page, steps) => {
         recordedInitialText = await page.locator("body").innerText()
         expect(["BODY", "HTML"]).toContain(await expectBlankPoint(page))
         await page.mouse.click(500, 450)
@@ -278,7 +256,7 @@ describe.each(ENGINES)("%s recording keys", (engine) => {
       expect.soft(wire).not.toContain("Order review")
       const serialized = serializePress(press)
       expect.soft(serialized).toEqual(press)
-      const replay = await replayPressInFreshPage(engine, serialized, "fresh")
+      const replay = await replayPressInFreshPage(serialized, "fresh")
       expect.soft(replay.error).toBeUndefined()
       expect.soft(replay.initialText).toContain("fresh")
       expect.soft(replay.initialText).not.toBe(recordedInitialText)
@@ -291,7 +269,7 @@ describe.each(ENGINES)("%s recording keys", (engine) => {
   it(
     "converts a literal empty-body press with no ref into a locator-less press",
     async () => {
-      const { steps, warnings } = await capture(engine, fixtureUrl("empty", "record"), async (page, steps) => {
+      const { steps, warnings } = await capture(fixtureUrl("empty", "record"), async (page, steps) => {
         expect(["BODY", "HTML"]).toContain(await expectBlankPoint(page))
         await page.mouse.click(500, 450)
         await page.keyboard.press("Escape")
@@ -306,7 +284,7 @@ describe.each(ENGINES)("%s recording keys", (engine) => {
   it(
     "keeps a press on a focused input targeted",
     async () => {
-      const { steps } = await capture(engine, fixtureUrl("input", "record"), async (page, steps) => {
+      const { steps } = await capture(fixtureUrl("input", "record"), async (page, steps) => {
         await page.locator("#query").click()
         await page.keyboard.press("Escape")
         await waitForPress(steps)
@@ -323,7 +301,7 @@ describe.each(ENGINES)("%s recording keys", (engine) => {
   it(
     "keeps a press on a focusable div holding all body text targeted",
     async () => {
-      const { steps } = await capture(engine, fixtureUrl("focusdiv", "record"), async (page, steps) => {
+      const { steps } = await capture(fixtureUrl("focusdiv", "record"), async (page, steps) => {
         await page.locator("#panel").click()
         await page.keyboard.press("Escape")
         await waitForPress(steps)
@@ -337,7 +315,7 @@ describe.each(ENGINES)("%s recording keys", (engine) => {
   it(
     "keeps a press on a contenteditable body targeted",
     async () => {
-      const { steps } = await capture(engine, fixtureUrl("cebody", "record"), async (page, steps) => {
+      const { steps } = await capture(fixtureUrl("cebody", "record"), async (page, steps) => {
         expect(["BODY", "HTML"]).toContain(await expectBlankPoint(page))
         await page.mouse.click(500, 450)
         await page.keyboard.press("Escape")
@@ -352,7 +330,7 @@ describe.each(ENGINES)("%s recording keys", (engine) => {
   it(
     "keeps an iframe press targeted to the frame",
     async () => {
-      const { steps } = await capture(engine, fixtureUrl("iframe", "record"), async (page, steps) => {
+      const { steps } = await capture(fixtureUrl("iframe", "record"), async (page, steps) => {
         await page.frameLocator("iframe").getByRole("button", { name: "Ping" }).click()
         await page.keyboard.press("Escape")
         await waitForPress(steps)
@@ -373,7 +351,7 @@ describe.each(ENGINES)("%s recording keys", (engine) => {
   it(
     "keeps ctrl+a on the body targeted",
     async () => {
-      const { steps } = await capture(engine, fixtureUrl("body", "record"), async (page, steps) => {
+      const { steps } = await capture(fixtureUrl("body", "record"), async (page, steps) => {
         expect(["BODY", "HTML"]).toContain(await expectBlankPoint(page))
         await page.mouse.click(500, 450)
         await page.keyboard.press("Control+A")

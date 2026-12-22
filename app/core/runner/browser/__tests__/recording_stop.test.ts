@@ -8,6 +8,7 @@ import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { launchChannel } from "../launch_channel"
 import { classifyRecorderAction } from "../recorder_adapter"
 import { RecordingConverter } from "../recorded"
 import { BrowserRecording, pageCloseUnflushed, type RecordingListener, type RecordingOptions } from "../recording"
@@ -17,9 +18,7 @@ import { waitForRecordingMode } from "./support/recording_mode"
 
 const MARKER = "M0PWLEAK73xzq"
 const WAIT_MS = 5_000
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
 type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 const DELIVERY_WARNING =
   "The recording ended before APIWeave could confirm every action was captured, so a Needs review step marks the end. Compare the steps with what you did, then delete it or re-record from it."
 const B1_VITEST_TRIALS = 1
@@ -34,17 +33,17 @@ const FORM_PAGE = `<!doctype html><meta charset="utf-8"><title>Stop</title>
 <label for="c">C</label><input id="c" type="text">
 <label for="file">File</label><input id="file" type="file">`
 const SECOND_PAGE = `<!doctype html><meta charset="utf-8"><title>Second</title><h1>Second</h1>`
-const TICKER_PAGE = `<!doctype html><meta charset="utf-8"><title>Ticker</title>
-<button id="action" type="button">Action</button><div id="tick"></div>
-<script>let n = 0; setInterval(() => { n += 1; document.getElementById("tick").textContent = "tick " + n }, 20)</script>`
+const NAVIGATE_PAGE = `<!doctype html><meta charset="utf-8"><title>Navigate</title>
+<button id="go" type="button" onclick="location.href='/second'">Go</button>`
 
 const PAGES: Readonly<Record<string, string>> = {
   "/form": FORM_PAGE,
   "/second": SECOND_PAGE,
-  "/ticker": TICKER_PAGE,
+  "/navigate": NAVIGATE_PAGE,
 }
 
 let channel: BrowserChannel | undefined
+let engine: Engine = "chromium"
 let server: Server
 let base: string
 
@@ -58,6 +57,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   channel = await findTestBrowser()
+  engine = channel === "firefox" ? "firefox" : "chromium"
 }, BROWSER_SEARCH_TIMEOUT_MS)
 
 afterAll(async () => {
@@ -126,8 +126,8 @@ function recordingOptions(hooks: OpenHooks, listener: RecordingListener, nextSte
   }
 }
 
-async function openChromiumRecording(path: string, options: RecordingOptions): Promise<{ recording: BrowserRecording; page: Page; browser: Browser }> {
-  if (channel === undefined) throw new Error("Chromium is required")
+async function openStartedRecording(path: string, options: RecordingOptions): Promise<{ recording: BrowserRecording; page: Page; browser: Browser }> {
+  if (channel === undefined) throw new Error("A browser is required")
   const recording = await BrowserRecording.start({
     launch: { headless: true, channel },
     startUrl: `${base}${path}`,
@@ -141,7 +141,10 @@ async function openChromiumRecording(path: string, options: RecordingOptions): P
 }
 
 async function launchFirefox(useServer: boolean): Promise<{ browser: Browser; firefoxServer?: BrowserServer }> {
-  if (!useServer) return { browser: await firefox.launch({ headless: true }) }
+  if (!useServer) {
+    if (channel === undefined) throw new Error("A browser is required")
+    return { browser: await launchChannel(channel, { headless: true }) }
+  }
   const firefoxServer = await firefox.launchServer({ headless: true })
   return { browser: await firefox.connect(firefoxServer.wsEndpoint()), firefoxServer }
 }
@@ -166,14 +169,13 @@ async function openFirefoxRecording(
 }
 
 /** Open one recording through an explicit context, as production does. */
-async function openRecording(engine: Engine, path: string, hooks: OpenHooks = {}): Promise<Capture> {
+async function openRecording(path: string, hooks: OpenHooks = {}, start = engine === "chromium"): Promise<Capture> {
   const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
   let next = 0
   const options = recordingOptions(hooks, captureListener(hooks, buffers), () => `stop-${engine}-${++next}`)
-  const opened =
-    engine === "chromium"
-      ? await openChromiumRecording(path, options)
-      : await openFirefoxRecording(path, options, hooks.firefoxServer === true)
+  const opened = start
+    ? await openStartedRecording(path, options)
+    : await openFirefoxRecording(path, options, hooks.firefoxServer === true)
   const { recording, page, browser } = opened
   const firefoxServer = "firefoxServer" in opened ? opened.firefoxServer : undefined
   const cleanup = async (): Promise<void> => {
@@ -638,7 +640,7 @@ function spyConsole(): { calls: string[]; restore: () => void } {
 
 /** Crash the browser with a marker already delivered, and return the final configs. */
 async function crashWithMarker(engine: Engine, logs?: { calls: string[] }): Promise<{ delivered: BrowserNodeData[]; warnings: string[]; events: string[] }> {
-  const capture = await openRecording(engine, "/form", { firefoxServer: true })
+  const capture = await openRecording("/form", { firefoxServer: true })
   try {
     await waitReady(capture.page)
     await capture.page.locator("#note").fill(MARKER)
@@ -663,16 +665,16 @@ async function crashWithMarker(engine: Engine, logs?: { calls: string[] }): Prom
   }
 }
 
-describe.each(ENGINES)("%s recording stop and crash", (engine) => {
+describe("recording stop and crash", () => {
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) skip()
+    if (channel === undefined) skip()
   })
 
   it.each([0, 50, 150])(
     "B1 click then close after %i ms records the click or marks its loss exactly once",
     async (delayMs) => {
       for (let trial = 0; trial < B1_VITEST_TRIALS; trial += 1) {
-        const capture = await openRecording(engine, "/form")
+        const capture = await openRecording("/form")
         try {
           await waitReady(capture.page)
           await awaitInitialNavigation(engine, capture)
@@ -703,7 +705,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
         console.warn(`B1b still awaiting safe phase: ${phase}`)
       }, 15_000)
       try {
-        const first = await at("open first", () => openRecording(engine, "/form"))
+        const first = await at("open first", () => openRecording("/form"))
         try {
           await at("first ready", () => waitReady(first.page))
           await at("first initial navigation", () => awaitInitialNavigation(engine, first))
@@ -727,7 +729,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
           await at("first cleanup", () => first.cleanup())
         }
 
-        const idle = await at("open idle", () => openRecording(engine, "/form"))
+        const idle = await at("open idle", () => openRecording("/form"))
         try {
           await at("idle ready", () => waitReady(idle.page))
           await at("idle initial navigation", () => awaitInitialNavigation(engine, idle))
@@ -770,7 +772,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B1b forced navigation loss control: withheld second navigation notification ends with one final gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       let interception: ClickInterception | undefined
       try {
         await waitReady(capture.page)
@@ -802,7 +804,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B1c double click then close records the double click or marks its loss exactly once",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await awaitInitialNavigation(engine, capture)
@@ -821,7 +823,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B2 regression guard: Stop after typing keeps the final fill and adds no gap, and Stop after a click keeps the click and adds no gap",
     async () => {
-      const typed = await openRecording(engine, "/form")
+      const typed = await openRecording("/form")
       try {
         await waitReady(typed.page)
         await typed.page.locator("#note").click()
@@ -841,7 +843,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
         await typed.cleanup()
       }
 
-      const clicked = await openRecording(engine, "/form")
+      const clicked = await openRecording("/form")
       try {
         await waitReady(clicked.page)
         await clicked.page.locator("#action").click()
@@ -886,7 +888,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
         if (handle !== undefined) timers.delete(handle)
         originalClearTimeout(handle)
       }) as typeof clearTimeout)
-      const capture = await openRecording(engine, "/form", { throttleMs: LARGE_THROTTLE_MS })
+      const capture = await openRecording("/form", { throttleMs: LARGE_THROTTLE_MS })
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
@@ -925,7 +927,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B3b control: the throttle timer delivers the coalesced latest fill once without Stop",
     async () => {
-      const capture = await openRecording(engine, "/form", { throttleMs: 150 })
+      const capture = await openRecording("/form", { throttleMs: 150 })
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
@@ -962,7 +964,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B3c a new step flushes the coalesced pending typing update before itself",
     async () => {
-      const capture = await openRecording(engine, "/form", { throttleMs: 60_007 })
+      const capture = await openRecording("/form", { throttleMs: 60_007 })
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
@@ -999,7 +1001,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
     "B3d a throwing step listener during the finish flush still delivers one delivery-unproven gap last",
     async () => {
       const attempts: string[] = []
-      const capture = await openRecording(engine, "/form", {
+      const capture = await openRecording("/form", {
         throttleMs: 60_007,
         step: (step) => {
           const label = step.config.action === "fill" ? `fill:${step.config.value}` : `${step.config.action}:${step.config.reason ?? ""}`
@@ -1033,7 +1035,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
         throw new Error(`injected finish failure for ${MARKER}`)
       })
       const logs = spyConsole()
-      const capture = await openRecording(engine, "/form", { throttleMs: 60_007 })
+      const capture = await openRecording("/form", { throttleMs: 60_007 })
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
@@ -1062,7 +1064,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
     async () => {
       const secret = "fixture-pass-2468"
       const attempts: string[] = []
-      const capture = await openRecording(engine, "/form", {
+      const capture = await openRecording("/form", {
         throttleMs: 60_007,
         secrets: { TEST_SECRET: secret },
         step: (step) => {
@@ -1096,7 +1098,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B3f sealing after a drain timeout still flushes the coalesced pending fill before one gap last and emits nothing later",
     async () => {
-      const capture = await openRecording(engine, "/form", { throttleMs: 60_007, drainBudgetMs: 1 })
+      const capture = await openRecording("/form", { throttleMs: 60_007, drainBudgetMs: 1 })
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
@@ -1130,7 +1132,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
     async () => {
       const logs = spyConsole()
       let calls = 0
-      const first = await openRecording(engine, "/form", {
+      const first = await openRecording("/form", {
         step: () => {
           calls += 1
           if (calls === 2) throw new Error(`injected listener failure for ${MARKER}`)
@@ -1167,7 +1169,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
           throw new Error(`injected warning failure for ${MARKER}`)
         },
       }
-      const second = await openRecording(engine, "/form", throwingWarning)
+      const second = await openRecording("/form", throwingWarning)
       let interception: ClickInterception | undefined
       try {
         await waitReady(second.page)
@@ -1217,10 +1219,14 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B6 a drain past its deadline delivers one gap and nothing after ended",
     async () => {
-      const capture = await openRecording(engine, "/ticker", { drainBudgetMs: 1 })
+      // A navigated click usually keeps its outcome check queued while ending,
+      // past the 1 ms drain deadline; under heavy load it can finish before the
+      // drain starts.
+      const capture = await openRecording("/navigate", { drainBudgetMs: 1 })
       try {
         await waitReady(capture.page)
-        await capture.page.locator("#action").click()
+        await capture.page.locator("#go").click()
+        await capture.page.waitForURL(/\/second$/, { waitUntil: "commit" })
         await expect.poll(() => configs(capture).some((config) => config.action === "click"), { timeout: WAIT_MS }).toBe(true)
         await capture.recording.stop()
         await expectEndedOnce(capture)
@@ -1239,7 +1245,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B7 concurrent stop, page close and browser close end once with at most one gap and the same stop promise",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         const first = capture.recording.stop()
@@ -1278,7 +1284,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC1 click then settle then Stop adds no gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await capture.page.locator("#action").click()
@@ -1296,7 +1302,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC2a idle close after the risk window adds no gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await wait(1_200)
@@ -1314,7 +1320,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC2b a delivered click then immediate close keeps the click and adds no gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await capture.page.locator("#action").click()
@@ -1335,7 +1341,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC2c click then type then immediate close keeps the fill and adds no gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").click()
@@ -1362,7 +1368,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC2d keyboard activation then immediate close keeps the press and adds no gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await capture.page.locator("#action").focus()
@@ -1382,7 +1388,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC2e a risky input older than the window with no action adds no gap on close",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await capture.page.mouse.click(700, 500)
@@ -1401,7 +1407,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B10 Stop during the close grace after a risky close still ends with one gap last, and idle close then Stop adds none",
     async () => {
-      const risky = await openRecording(engine, "/form")
+      const risky = await openRecording("/form")
       let interception: ClickInterception | undefined
       try {
         await waitReady(risky.page)
@@ -1424,7 +1430,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
         await risky.cleanup()
       }
 
-      const idle = await openRecording(engine, "/form")
+      const idle = await openRecording("/form")
       try {
         await waitReady(idle.page)
         await awaitInitialNavigation(engine, idle)
@@ -1444,7 +1450,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   )
 })
 
-describe("chromium-only recording stop and crash", () => {
+describe("recording stop and crash controls", () => {
   beforeEach(({ skip }) => {
     if (channel === undefined) skip()
   })
@@ -1452,7 +1458,7 @@ describe("chromium-only recording stop and crash", () => {
   it(
     "B10 startup close control: immediate close and Stop either delivers the initial navigation with no gap or misses it with one final gap",
     async () => {
-      const capture = await openRecording("chromium", "/form")
+      const capture = await openRecording("/form", {}, true)
       try {
         await waitReady(capture.page)
         const closed = new Promise<void>((resolve) => capture.page.once("close", () => resolve()))
@@ -1481,7 +1487,7 @@ describe("chromium-only recording stop and crash", () => {
   it(
     "B10 open-page immediate Stop control: the initial navigation is delivered with no gap",
     async () => {
-      const capture = await openRecording("chromium", "/form")
+      const capture = await openRecording("/form", {}, true)
       try {
         await waitReady(capture.page)
         await capture.recording.stop()
@@ -1499,9 +1505,12 @@ describe("chromium-only recording stop and crash", () => {
   )
 
   it(
-    "B5 page crash (Firefox has no page-crash API) ends the recording by itself with one gap",
-    async () => {
-      const capture = await openRecording("chromium", "/form")
+    "B5 page crash ends the recording by itself with one gap",
+    async (context) => {
+      // Page.crash is a CDP command; Firefox's Playwright build exposes no page-crash API (B4 covers browser crash).
+      // fallow-ignore-next-line weakened-tests -- CDP-only crash API, stated above.
+      if (channel === "firefox") return context.skip()
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         const session = await capture.page.context().newCDPSession(capture.page)

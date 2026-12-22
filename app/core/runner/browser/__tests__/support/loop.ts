@@ -1,7 +1,6 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { firefox, type Page } from "playwright-core"
 import { expect, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
@@ -10,12 +9,9 @@ import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema"
 import { runCli } from "../../../../cli/cli"
 import { BrowserRecording } from "../../recording"
-import { PAGE_VIEWPORT } from "../../session"
 import type { Fixture } from "./fixtures"
 import type { FixtureServer, Write } from "./fixture_server"
 import { waitForRecordingMode } from "./recording_mode"
-
-export type Engine = "chromium" | "firefox"
 
 export interface SerializedWorkflow {
   readonly file: string
@@ -25,10 +21,9 @@ export interface SerializedWorkflow {
 const WAIT_MS = 5_000
 
 export async function recordFixture(
-  engine: Engine,
+  channel: BrowserChannel,
   server: FixtureServer,
   fixture: Fixture,
-  channel: BrowserChannel | undefined,
 ): Promise<BrowserNodeData[]> {
   server.reset()
   server.serve(fixture.path, fixture.html)
@@ -38,7 +33,7 @@ export async function recordFixture(
   const options = {
     values: { env: {}, secrets: {} },
     takenSecretNames: new Set<string>(),
-    newStepId: () => `fixture-${engine}-${fixture.name}-${++next}`,
+    newStepId: () => `fixture-${channel}-${fixture.name}-${++next}`,
     listener: {
       step: (step: RecordedBrowserStep) => {
         received.set(step.stepId, step)
@@ -48,26 +43,11 @@ export async function recordFixture(
     },
     throttleMs: 20,
   }
-  let recording: BrowserRecording
-  let page: Page
-  if (engine === "chromium") {
-    if (channel === undefined) throw new Error("Chromium is required")
-    recording = await BrowserRecording.start({ launch: { headless: true, channel }, startUrl: url, ...options })
-    const opened = recording.page
-    if (opened === null) throw new Error("BrowserRecording started without a page")
-    page = opened
-  } else {
-    const browser = await firefox.launch({ headless: true })
-    try {
-      const context = await browser.newContext({ viewport: PAGE_VIEWPORT })
-      page = await context.newPage()
-      await page.goto(url, { waitUntil: "load" })
-      recording = await BrowserRecording.attach(page, options)
-    } catch (error) {
-      await browser.close().catch(() => undefined)
-      throw error
-    }
-  }
+  const headed = process.env["APIWEAVE_TEST_HEADED"] === "1"
+  const recording = await BrowserRecording.start({ launch: { headless: !headed, channel }, startUrl: url, ...options })
+  const opened = recording.page
+  if (opened === null) throw new Error("BrowserRecording started without a page")
+  const page = opened
   const actionSteps = (): number => [...received.values()].filter((step) => step.config.action !== "navigate").length
   try {
     await waitForRecordingMode(page, WAIT_MS)

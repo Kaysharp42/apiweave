@@ -30,6 +30,7 @@ export async function findTestBrowser(): Promise<BrowserChannel | undefined> {
   for (const channel of candidates) {
     try {
       const browser = await launchChannel(channel, { headless: true, timeout: LAUNCH_TIMEOUT_MS })
+      process.stdout.write(`[browser-tests] ${channel} ${browser.version()}\n`)
       await browser.close()
       return channel
     } catch (error) {

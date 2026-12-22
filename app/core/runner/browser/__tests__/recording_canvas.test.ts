@@ -1,6 +1,5 @@
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import { firefox, type Page } from "playwright-core"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
@@ -9,9 +8,8 @@ import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { BrowserRecording } from "../recording"
 import { CLICK_POSITION_REASON } from "../recorded"
-import { BrowserSession, PAGE_VIEWPORT } from "../session"
+import { BrowserSession } from "../session"
 import { runBrowserStep, type BrowserStepContext } from "../step"
-import { launchFirefoxInstead } from "./support/firefox_launch"
 import { waitForRecordingMode } from "./support/recording_mode"
 
 const TEST_ID = "pad"
@@ -20,9 +18,6 @@ const CLICK = { x: 20, y: 50 } as const
 const CENTRE = { x: 100, y: 50 } as const
 const WAIT_MS = 5_000
 const REFUSED_CLICK_WARNING = "The canvas click could not be measured. Re-record it before running this workflow."
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 type ClickConfig = Extract<BrowserNodeData, { action: "click" }>
 type NeedsReviewConfig = Extract<BrowserNodeData, { action: "needs-review" }>
 
@@ -168,14 +163,14 @@ function replayContext(): BrowserStepContext {
   }
 }
 
-async function captureRecordedClicks(engine: Engine): Promise<RecordedClicks> {
+async function captureRecordedClicks(): Promise<RecordedClicks> {
   const received = new Map<string, RecordedBrowserStep>()
   const warnings: string[] = []
   let next = 0
   const options = {
     values: { env: {}, secrets: {} },
     takenSecretNames: new Set<string>(),
-    newStepId: () => `canvas-${engine}-${++next}`,
+    newStepId: () => `canvas-${++next}`,
     listener: {
       step: (step: RecordedBrowserStep) => received.set(step.stepId, step),
       warning: (warning: string) => {
@@ -185,25 +180,10 @@ async function captureRecordedClicks(engine: Engine): Promise<RecordedClicks> {
     },
     throttleMs: 20,
   }
-  let recording: BrowserRecording
-  let page: Page
-  if (engine === "chromium") {
-    if (channel === undefined) throw new Error("Chromium is required")
-    recording = await BrowserRecording.start({ launch: { headless: true, channel }, startUrl: `${base}/canvas?run=record-base-${engine}`, ...options })
-    const opened = recording.page
-    if (opened === null) throw new Error("BrowserRecording started without a page")
-    page = opened
-  } else {
-    const browser = await firefox.launch({ headless: true })
-    try {
-      page = await browser.newPage({ viewport: PAGE_VIEWPORT })
-      await page.goto(`${base}/canvas?run=record-base-${engine}`, { waitUntil: "load" })
-      recording = await BrowserRecording.attach(page, options)
-    } catch (error) {
-      await browser.close().catch(() => undefined)
-      throw error
-    }
-  }
+  if (channel === undefined) throw new Error("A browser is required")
+  const recording = await BrowserRecording.start({ launch: { headless: true, channel }, startUrl: `${base}/canvas?run=record-base-${channel}`, ...options })
+  const page = recording.page
+  if (page === null) throw new Error("BrowserRecording started without a page")
   const configs = (): BrowserNodeData[] => [...received.values()].map((step) => step.config)
   const clickCount = (): number => configs().filter(isClickConfig).length
   const needsReviewCount = (): number => configs().filter(isNeedsReviewConfig).length
@@ -232,15 +212,15 @@ async function captureRecordedClicks(engine: Engine): Promise<RecordedClicks> {
     await recorderReady()
     await clickCanvas()
     await waitForClick(1)
-    await page.goto(`${base}/canvas-grow?run=record-grow-${engine}`, { waitUntil: "load" })
+    await page.goto(`${base}/canvas-grow?run=record-grow-${channel}`, { waitUntil: "load" })
     await recorderReady()
     await clickCanvas()
     await waitForClick(2)
-    await page.goto(`${base}/canvas-rotated?run=record-rotated-${engine}`, { waitUntil: "load" })
+    await page.goto(`${base}/canvas-rotated?run=record-rotated-${channel}`, { waitUntil: "load" })
     await recorderReady()
     await clickCanvas()
     await waitForNeedsReview(1)
-    await page.goto(`${base}/button?run=record-button-${engine}`, { waitUntil: "load" })
+    await page.goto(`${base}/button?run=record-button-${channel}`, { waitUntil: "load" })
     await recorderReady()
     await page.getByTestId(BUTTON_ID).click()
     await waitForClick(3)
@@ -292,39 +272,33 @@ const REFUSED_CASES: readonly (readonly [name: string, path: string, error: RegE
   ["swapped for a div with the same test id", "/canvas-swapped", /\(not-canvas\)/],
 ]
 
-describe.each(ENGINES)("%s recording canvas position", (engine) => {
+describe("recording canvas position", () => {
   let recorded: RecordedClicks
   let session: BrowserSession | undefined
-  let restoreFirefox: (() => void) | undefined
 
   beforeAll(async () => {
-    if (engine === "chromium" && channel === undefined) return
-    recorded = await captureRecordedClicks(engine)
-    if (engine === "chromium") session = new BrowserSession({ headless: true, channel: channel! })
-    else {
-      restoreFirefox = launchFirefoxInstead()
-      session = new BrowserSession({ headless: true, channel: "chromium" })
-    }
+    if (channel === undefined) return
+    recorded = await captureRecordedClicks()
+    session = new BrowserSession({ headless: true, channel })
   }, BROWSER_TEST_TIMEOUT_MS)
 
   afterAll(async () => {
     await session?.close()
-    restoreFirefox?.()
   })
 
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) skip()
+    if (channel === undefined) skip()
   })
 
   const replay = (fixturePath: string, run: string, config: BrowserNodeData): Promise<ReplayResult> => {
-    if (session === undefined) throw new Error(`Replay session for ${engine} is not ready`)
+    if (session === undefined) throw new Error("Replay session is not ready")
     return replayStep(session, fixturePath, run, config)
   }
 
   it(
     "replays the off-centre canvas click at the recorded position",
     async () => {
-      const run = `${engine}-base`
+      const run = `${channel}-base`
       const result = await replay("/canvas", run, roundTrip(recorded.base))
       await expectSuccess(result, run)
       expect(logsFor(run)).toEqual([{ run, offsetX: CLICK.x, offsetY: CLICK.y, zone: "left" }])
@@ -340,7 +314,7 @@ describe.each(ENGINES)("%s recording canvas position", (engine) => {
     "records the pre-click width when onclick resizes the canvas to 300px, and replays the click",
     async () => {
       expect(recorded.grow.position).toEqual({ status: "measured", x: CLICK.x, y: CLICK.y, width: 200, height: 100 })
-      const run = `${engine}-grow`
+      const run = `${channel}-grow`
       const result = await replay("/canvas-grow", run, roundTrip(recorded.grow))
       await expectSuccess(result, run)
       expect(logsFor(run)).toEqual([{ run, offsetX: CLICK.x, offsetY: CLICK.y, zone: "left" }])
@@ -351,7 +325,7 @@ describe.each(ENGINES)("%s recording canvas position", (engine) => {
   it(
     "clicks the centre when the recorded position is removed (control)",
     async () => {
-      const run = `${engine}-control`
+      const run = `${channel}-control`
       const result = await replay("/canvas", run, withoutPosition(roundTrip(recorded.base)))
       await expectSuccess(result, run)
       expect(logsFor(run)).toEqual([{ run, offsetX: CENTRE.x, offsetY: CENTRE.y, zone: "right" }])
@@ -362,7 +336,7 @@ describe.each(ENGINES)("%s recording canvas position", (engine) => {
   it.each(ACCEPTED_CASES)(
     "accepts %s and clicks the recorded offset",
     async (_name, fixturePath) => {
-      const run = `${engine}-accept-${fixturePath.slice(1)}`
+      const run = `${channel}-accept-${fixturePath.slice(1)}`
       const result = await replay(fixturePath, run, roundTrip(recorded.base))
       await expectSuccess(result, run)
       expect(logsFor(run)).toEqual([{ run, offsetX: CLICK.x, offsetY: CLICK.y, zone: "left" }])
@@ -373,7 +347,7 @@ describe.each(ENGINES)("%s recording canvas position", (engine) => {
   it.each(REFUSED_CASES)(
     "refuses without clicking when the target is %s",
     async (_name, fixturePath, expectedReason) => {
-      const run = `${engine}-refuse-${fixturePath.slice(1)}`
+      const run = `${channel}-refuse-${fixturePath.slice(1)}`
       const result = await replay(fixturePath, run, roundTrip(recorded.base))
       expect(result.passed).toBe(false)
       expect(result.error).toMatch(expectedReason)
@@ -389,7 +363,7 @@ describe.each(ENGINES)("%s recording canvas position", (engine) => {
       expect(recorded.warnings).toEqual([REFUSED_CLICK_WARNING])
       expect(recorded.rotated).toMatchObject({ action: "needs-review", reason: CLICK_POSITION_REASON })
       expect("position" in recorded.rotated).toBe(false)
-      const run = `${engine}-rotated-recording`
+      const run = `${channel}-rotated-recording`
       const result = await replay("/canvas-rotated", run, roundTrip(recorded.rotated))
       expect(result.passed).toBe(false)
       expect(result.error).toMatch(/needs review and cannot run/i)
@@ -403,7 +377,7 @@ describe.each(ENGINES)("%s recording canvas position", (engine) => {
     "leaves an ordinary button click unaffected and unpositioned",
     async () => {
       expect(recorded.button.position).toBeUndefined()
-      const run = `${engine}-button`
+      const run = `${channel}-button`
       const result = await replay("/button", run, roundTrip(recorded.button))
       await expectSuccess(result, run)
       expect(logsFor(run)[0]).toMatchObject({ run, zone: "button" })
@@ -414,7 +388,7 @@ describe.each(ENGINES)("%s recording canvas position", (engine) => {
   it(
     "negative control: a perform that does not click fails with domClicks 0, not a log timeout",
     async () => {
-      const run = `${engine}-no-click`
+      const run = `${channel}-no-click`
       const navigate = BrowserNodeDataSchema.parse({ action: "navigate", url: `${base}/button?run=${run}` })
       const result = await replay("/canvas", run, navigate)
       const started = Date.now()

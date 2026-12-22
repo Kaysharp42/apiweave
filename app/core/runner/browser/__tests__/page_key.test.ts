@@ -1,14 +1,11 @@
 // fallow-ignore-file weakened-tests -- this suite drives a real browser and skips itself when none is installed, so a machine without one still passes.
-import { chromium, firefox, type Browser, type BrowserContext, type Page } from "playwright-core"
+import type { Browser, BrowserContext, Page } from "playwright-core"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { launchChannel } from "../launch_channel"
 import { installPageKeyObserver, isPageKey } from "../page_key"
 import type { RecorderAction } from "../recorder_adapter"
-
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 
 const PLAIN_PAGE = `<!doctype html><html><head><meta charset="utf-8"><title>Plain</title></head><body>
 <p>Page text</p><div id="zone" tabindex="0">Zone</div><input id="field">
@@ -39,17 +36,12 @@ async function withPage(active: Browser, html: string, run: (page: Page, context
   }
 }
 
-describe.each(ENGINES)("%s page key observer", (engine) => {
+describe("page key observer", () => {
   let browser: Browser | undefined
 
   beforeAll(async () => {
-    if (engine === "chromium") {
-      const selected = channel
-      if (selected === undefined) return
-      browser = selected === "chromium" ? await chromium.launch({ headless: true }) : await chromium.launch({ headless: true, channel: selected })
-    } else {
-      browser = await firefox.launch({ headless: true })
-    }
+    if (channel === undefined) return
+    browser = await launchChannel(channel, { headless: true })
   }, BROWSER_TEST_TIMEOUT_MS)
 
   afterAll(async () => {

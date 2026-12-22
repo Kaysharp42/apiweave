@@ -9,7 +9,6 @@ import { WorkflowExecutor, type WorkflowGraph } from "../executor"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { SafeHttp } from "../safe_http"
 import { BrowserSession } from "../browser/session"
-import { launchFirefoxInstead } from "../browser/__tests__/support/firefox_launch"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "./browser_test_channel"
 
 const open = (url: string): string => `<button onclick="window.open('${url}')">Go</button>`
@@ -114,28 +113,17 @@ function killBrowserProcess(page: Page): void {
   connection._connection.toImpl(browser).options.browserProcess.kill("SIGKILL")
 }
 
-const FORCED_FIREFOX = process.env["APIWEAVE_TEST_BROWSER"] === "firefox"
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-const ENGINES = FORCED_FIREFOX ? (["firefox"] as const) : FIREFOX ? (["chromium", "firefox"] as const) : (["chromium"] as const)
-
-describe.each(ENGINES)("%s window closing", { timeout: 60_000 }, (engine) => {
-  let restore: (() => void) | undefined
+describe("window closing", { timeout: 60_000 }, () => {
   let session: BrowserSession | undefined
 
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) {
-      skip()
-      return
-    }
-    if (engine === "firefox") restore = launchFirefoxInstead()
+    if (channel === undefined) skip()
   })
 
   afterEach(async () => {
     vi.restoreAllMocks()
     await session?.close()
     session = undefined
-    restore?.()
-    restore = undefined
   })
 
   const page = async (): Promise<Page> => {
@@ -145,7 +133,7 @@ describe.each(ENGINES)("%s window closing", { timeout: 60_000 }, (engine) => {
   }
 
   const prepare = async (name: string): Promise<void> => {
-    session = new BrowserSession({ channel: channel ?? "chromium", headless: true })
+    session = new BrowserSession({ channel: channel!, headless: true })
     const out = await start(session, undefined, step("open", { action: "navigate", url: `${base}/page/${name}` }))
     expect(out.status).toBe("passed")
   }
@@ -251,7 +239,7 @@ describe.each(ENGINES)("%s window closing", { timeout: 60_000 }, (engine) => {
   it(
     "self-closing last page passes",
     async () => {
-      session = new BrowserSession({ channel: channel ?? "chromium", headless: true })
+      session = new BrowserSession({ channel: channel!, headless: true })
       await session.run(async (pages) => {
         await pages.page.setContent(
           '<!doctype html><p id=t></p><script>setInterval(()=>{t.textContent=String(Date.now())},40)</script><button onclick="setTimeout(()=>window.close(),500)">Go</button>',
@@ -268,7 +256,7 @@ describe.each(ENGINES)("%s window closing", { timeout: 60_000 }, (engine) => {
   it(
     "a page that closes itself during the step fails",
     async () => {
-      session = new BrowserSession({ channel: channel ?? "chromium", headless: true })
+      session = new BrowserSession({ channel: channel!, headless: true })
       await session.run(async (pages) => {
         await pages.page.setContent('<!doctype html><button onclick="window.close()">Go</button>')
       })
@@ -292,9 +280,12 @@ describe.each(ENGINES)("%s window closing", { timeout: 60_000 }, (engine) => {
     BROWSER_TEST_TIMEOUT_MS,
   )
 
-  it.skipIf(engine === "firefox")(
+  it(
     "a crashed page fails its last step",
-    async () => {
+    async (context) => {
+      // Page.crash is a CDP command; Firefox's Playwright build exposes no page-crash API, so this covers Chromium-family only.
+      // fallow-ignore-next-line weakened-tests -- CDP-only crash API, stated above.
+      if (channel === "firefox") return context.skip()
       await prepare("crashed")
       const target = await page()
       const cdp = await target.context().newCDPSession(target)
