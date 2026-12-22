@@ -950,9 +950,9 @@ describe("recording acquisition on start and failures", () => {
       const starting = BrowserRecording.start(startOptions("/form", controller.signal, target))
       void starting.catch(() => undefined)
       try {
+        const browser = await probe.browser
         const error = await rejectionWithin(starting, CANCEL_WAIT_MS)
         expect(error).toBeInstanceOf(Error)
-        const browser = await probe.browser
         expect(browser.isConnected()).toBe(false)
         expect(closeCount()).toBe(1)
         expect(getEventListeners(controller.signal, "abort")).toHaveLength(0)
@@ -1056,12 +1056,14 @@ describe("start page failure safety", () => {
       const target = buffers()
       const logs = spyConsole()
       const startUrl = await refusedAddress(marker)
+      const probe = interceptBrowserLaunch()
       const starting = BrowserRecording.start({
         ...startOptions("/form", undefined, target),
         startUrl,
       })
       void starting.catch(() => undefined)
       try {
+        await probe.browser
         const error = await rejectionWithin(starting, START_FAILURE_WAIT_MS)
         expect(error.message).toBe(
           `Browser step: the start page could not be opened: ${channel === "firefox" ? "NS_ERROR_CONNECTION_REFUSED" : "net::ERR_CONNECTION_REFUSED"}`,
@@ -1074,6 +1076,7 @@ describe("start page failure safety", () => {
         expect(target.ended).toBe(0)
       } finally {
         logs.restore()
+        probe.restore()
         await disposeStartup(starting)
       }
     },
