@@ -61,7 +61,12 @@ import type { StreamFinishCondition } from "@shared/types/StreamFinishCondition"
 import type { Page } from "playwright-core"
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
 import { BrowserNeedsReviewReasonSchema, BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
-import { BROWSER_STEP_PREFIX, BrowserSession, BrowserSessionError, type BrowserLaunchSettings } from "./browser/session"
+import {
+  BROWSER_STEP_PREFIX,
+  BrowserSession,
+  BrowserSessionError,
+  type BrowserLaunchSettings,
+} from "./browser/session"
 import { runBrowserStep, pageFacts, type BrowserStepContext } from "./browser/step"
 import { capturePage } from "./browser/capture"
 import { settle } from "./browser/settle"
@@ -1374,7 +1379,11 @@ export class WorkflowExecutor {
     cancelSignal?.addEventListener("abort", closeOnCancel, { once: true })
     try {
       return await this.browserSession.run(async (page): Promise<NodeResult> => {
-        const outcome = await runBrowserStep(page, config, context)
+        let outcome = await runBrowserStep(page, config, context)
+        // A proxy failure only explains a navigation that already failed with
+        // one of its network codes; it never fails a step on its own.
+        const explanation = outcome.passed ? undefined : this.browserSession.proxyFailure(outcome.error)
+        if (explanation !== undefined) outcome = { ...outcome, error: `${BROWSER_STEP_PREFIX} ${explanation}` }
         // Evidence is kept for every step that ran, pass or fail; a cancelled
         // run's browser is already closed, so there is no page to capture.
         const evidence = cancelSignal?.aborted ? {} : await this.browserEvidence(page, node.nodeId, outcome.passed, cancelSignal)

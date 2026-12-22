@@ -17,7 +17,13 @@ import { installInputObserver, waitForRecorder, type InputSignal } from "./input
 import { installPasswordObserver, isSensitiveField, type SensitiveFieldFlags } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
-import { BrowserSessionError, contextOptions, launchBrowser, type BrowserLaunchSettings } from "./session"
+import {
+  BrowserSessionError,
+  contextOptions,
+  proxyFailureExplanation,
+  launchBrowser,
+  type BrowserLaunchSettings,
+} from "./session"
 import { settle } from "./settle"
 import { installErrorPage } from "./error_page"
 import { disarmDialog, navigationFailure } from "./step"
@@ -409,13 +415,14 @@ export class BrowserRecording {
   public static async start(options: NewRecordingOptions): Promise<BrowserRecording> {
     const signal = options.signal
     throwIfCancelled(signal)
-    let browser: Browser
+    let launched: Awaited<ReturnType<typeof launchBrowser>>
     try {
-      browser = await launchBrowser(options.launch)
+      launched = await launchBrowser(options.launch)
     } catch (error) {
       throwIfCancelled(signal)
       throw error
     }
+    const browser = launched.browser
     return BrowserRecording.acquire(browser, signal, async (acquisition, adopt) => {
       const context = await acquisition.run(() => browser.newContext(contextOptions(options.launch)))
       await acquisition.run(() => installErrorPage(context))
@@ -436,6 +443,8 @@ export class BrowserRecording {
         await acquisition.run(() => page.goto(options.startUrl, { waitUntil: "load", timeout: START_TIMEOUT_MS }))
       } catch (error) {
         if (acquisition.cancelled()) throw recordingCancelled()
+        const explanation = proxyFailureExplanation(error, (options.launch.clientCertificates?.length ?? 0) > 0, launched.proxyRefused(), launched.proxyUnreachable())
+        if (explanation !== undefined) throw new BrowserSessionError(explanation)
         throw new BrowserSessionError(`the start page could not be opened: ${navigationFailure(error, START_TIMEOUT_MS)}`)
       }
       await acquisition.run(() => started.awaitRecorderReady(page))
