@@ -49,7 +49,7 @@ npm run lint
 npm run audit:types
 ```
 
-- Don't run the full suite (`npm test`) after a step or before a PR. CI runs it on every push. Run it locally only when asked, or to reproduce a CI failure that a single file doesn't.
+- Don't run the full suite (`npm test`) after a step or before a PR. CI runs it on every PR and push to `main`. Run it locally only when asked, or to reproduce a CI failure that a single file doesn't.
 - To cover commits too, name the branch this one is stacked on: `npm run test:changed -- <parent branch>`, or `origin/main`.
 - `test:changed` follows imports. A test that reaches your code through a file read from disk, a spawned process or a built bundle is not selected, so run it by path. A change to `package.json` or the Vitest/Vite config selects every test: run the relevant files by path instead.
 - Run each check once. Repeat it only if code it covers has changed since, or to confirm a timing-dependent fix.

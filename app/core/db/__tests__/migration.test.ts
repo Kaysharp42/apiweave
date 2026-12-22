@@ -1,18 +1,12 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { initDatabase, readMigrations, ThreadStore } from "../index"
-import { vacuumIfFragmented } from "../maintenance"
 import { CONTENT_TABLES, STATE_ONLY_TABLES } from "../migrations"
 import { RunRepository } from "../../repositories"
 import type { InitializedDatabase } from "../index"
 import type { BetterSqlite3Factory, SqliteRow } from "../sqlite-types"
-
-vi.mock("../maintenance", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../maintenance")>()
-  return { ...actual, vacuumIfFragmented: vi.fn(actual.vacuumIfFragmented) }
-})
 
 const tempRoots: string[] = []
 const CURRENT_SCHEMA_VERSION = readMigrations().at(-1)?.version ?? 0
@@ -662,8 +656,22 @@ describe("database migrations", () => {
       fs.writeFileSync(path.join(backups, `apiweave-2020-01-0${index + 1}T00-00-00-000Z-v1.db`), "")
     }
 
-    const upgraded = initDatabase({ databasePath })
+    const events: string[] = []
+    const upgraded = initDatabase({
+      databasePath,
+      beforeUpgrade: () => events.push("upgrade"),
+      log: (message) => events.push(message),
+    })
     upgraded.close()
+    expect(events.slice(0, 7)).toEqual([
+      "quick_check started",
+      expect.stringMatching(/^quick_check finished in \d+ ms$/),
+      "upgrade",
+      "backup (VACUUM INTO) started",
+      expect.stringMatching(/^backup \(VACUUM INTO\) finished in \d+ ms$/),
+      expect.stringMatching(/^migration 002_.* started$/),
+      expect.stringMatching(/^migration 002_.* finished in \d+ ms$/),
+    ])
 
     const kept = fs.readdirSync(backups).sort()
     expect(kept).toHaveLength(5)
@@ -720,7 +728,7 @@ describe("database migrations", () => {
     expect(message).not.toMatch(/damaged|backups/)
   })
 
-  it("compacts the file at startup once a quarter of it is free", () => {
+  it("leaves free pages for reuse instead of rebuilding a fragmented file at startup", () => {
     const db = openTempDatabase()
     db.database.exec("CREATE TABLE filler (b BLOB)")
     db.database.exec(
@@ -732,25 +740,9 @@ describe("database migrations", () => {
 
     const reopened = initDatabase({ databasePath: db.databasePath })
     try {
-      expect(reopened.database.pragma("freelist_count", { simple: true })).toBe(0)
+      expect(reopened.database.pragma("freelist_count", { simple: true })).toBeGreaterThan(0)
     } finally {
       reopened.close()
-    }
-  })
-
-  it("still opens the database when the startup VACUUM fails", () => {
-    const db = openTempDatabase()
-    db.close()
-    vi.mocked(vacuumIfFragmented).mockImplementationOnce(() => {
-      throw new Error("SQLITE_FULL: database or disk is full")
-    })
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-    try {
-      const reopened = initDatabase({ databasePath: db.databasePath })
-      reopened.close()
-      expect(warn).toHaveBeenCalledOnce()
-    } finally {
-      warn.mockRestore()
     }
   })
 
