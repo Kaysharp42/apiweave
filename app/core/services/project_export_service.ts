@@ -242,6 +242,7 @@ export class ProjectExportService {
       }
     }
 
+    // fallow-ignore-next-line complexity -- the steps of one import transaction, each optional field one branch; CRAP is a coverage estimate.
     const imported = this.collections.transaction(() => {
       const project = existingProject ?? this.collections.create({
         workspaceId: targetWorkspaceId,
@@ -414,6 +415,7 @@ function validateBundle(bundle: ProjectBundle): string[] {
   if (!Array.isArray(bundle.workflows)) {
     errors.push("Invalid bundle: missing 'workflows' array")
   } else {
+    // fallow-ignore-next-line complexity -- one independent check per bundle field; CRAP is a coverage estimate.
     bundle.workflows.forEach((workflow, workflowIndex) => {
       if (!isJsonRecord(workflow)) {
         errors.push(`Workflow at index ${workflowIndex} must be an object`)
