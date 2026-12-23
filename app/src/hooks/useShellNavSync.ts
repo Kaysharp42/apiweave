@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import useEnvironmentStore from "../stores/EnvironmentStore";
+import useNavigationStore from "../stores/NavigationStore";
 import useSidebarStore from "../stores/SidebarStore";
 import { isHomeRoute } from "../utils/isHomeRoute";
 import { isSettingsRoute } from "../utils/isSettingsRoute";
@@ -38,11 +39,12 @@ export function useShellNavSync(): void {
   // Home and Settings are pages: leaving one hands the selection back to
   // Workflows, the section the canvas belongs to.
   useEffect(() => {
+    // Read now, not from this render: a page that opened in the same commit (a
+    // link from Home to a setting) has already claimed its own section.
+    const selected = useNavigationStore.getState().selectedNavVal;
     const leftSettings =
-      navigationSelectedValue === "settings" &&
-      !isSettingsRoute(location.pathname);
-    const leftHome =
-      navigationSelectedValue === "home" && !isHomeRoute(location.pathname);
+      selected === "settings" && !isSettingsRoute(location.pathname);
+    const leftHome = selected === "home" && !isHomeRoute(location.pathname);
     if (leftSettings || leftHome) setNavState("workflows");
   }, [location.pathname, navigationSelectedValue, setNavState]);
 

@@ -64,7 +64,7 @@ export function ReleaseNewSettings({
                     </p>
                   </div>
                   {/* A fixed width, so saving does not rewrap the text beside it. */}
-                  <div className="flex w-44 shrink-0 flex-col items-start gap-1 @xl:items-center">
+                  <div className="flex w-44 shrink-0 flex-col items-start gap-1 @xl:items-end">
                     <Button
                       id={configureId}
                       variant={index === 0 ? "primary" : "secondary"}
