@@ -70,7 +70,7 @@ The pre-run check reads the called workflows too. Before anything is sent, APIWe
 Each iteration gets the current item and, if set, its index, on top of the input mapping.
 
 - **Output mapping becomes arrays.** Each mapped caller variable holds one entry per item, in item order whatever the concurrency; an iteration that did not run or did not produce the variable leaves `null`.
-- **Pass and fail.** The node passes only if every iteration passes. With **Stop on failure** on, no new iteration starts after the first failure; with it off every item runs and the node fails reporting how many iterations failed. Use **Continue on failure** to carry on past it.
+- **Pass and fail.** The node passes only if every iteration passes. With **Stop on failure** on, no new iteration starts after the first failure; with it off every item runs and the node fails reporting how many iterations failed. The run stops on that path: this node has no **Continue on failure** setting.
 - **At most 1000 items run**; further items are ignored. Nesting still stops at 8 levels.
 - **Each iteration is its own run** of the target, so its **Runs** tab has one entry per item. The node lists the iterations, each with a link to its run.
 - **Cancel.** Cancelling stops starting iterations, cancels the ones in flight, and shows the node as skipped.
@@ -80,7 +80,7 @@ Each iteration gets the current item and, if set, its index, on top of the input
 
 Each call is its own run of the target, listed in the target's **Runs** tab. The calling node's result carries a summary: the target, its status, the child run, how many nodes it had, how many failed, and which output variables were mapped back. When steps inside the target passed with a warning (a [missing extractor value](../variables-and-extractors.md#when-a-value-is-missing) or a contract violation), the calling step says how many, in the app, in run reports and in `runs_get`; nested calls add up. Open the node to see it, and **Open this run in the target workflow** lands on that run.
 
-A failed sub-workflow fails the calling node, which then follows its own **Continue on failure** setting like any other failure. The failure names the first failed step inside the target and its cause, for example `Sub-workflow Authenticate failed at "POST /login": Status 401`.
+A failed sub-workflow fails the calling node, and the run stops on that path. The node has no **Continue on failure** setting. The failure names the first failed step inside the target and its cause, for example `Sub-workflow Authenticate failed at "POST /login": Status 401`.
 
 **Handles:** one input, one output.
 
