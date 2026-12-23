@@ -7,9 +7,6 @@ type Log = (message: string) => void
 /** Pre-upgrade backups kept in `<data folder>/backups`; older ones are deleted. */
 export const KEPT_BACKUPS = 1
 
-/** A backup older than this is deleted at startup, the only one included. */
-const BACKUP_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000
-
 const BACKUP_FILE = /^apiweave-(.+)-v\d+\.db$/
 
 export function backupsDirectory(databasePath: string): string {
@@ -51,17 +48,41 @@ export function backupDatabase(database: Database, databasePath: string, schemaV
   return backupPath
 }
 
-/** Deletes backups older than 14 days by the timestamp in their name, never `keep`. */
-export function deleteExpiredBackups(databasePath: string, keep: string | undefined, log?: Log): void {
+export type Backup = { readonly file: string; readonly takenAt: number; readonly bytes: number }
+
+/** Every file in the backups folder named like a backup, dated by the timestamp in its name. */
+export function listBackups(databasePath: string): readonly Backup[] {
   const directory = backupsDirectory(databasePath)
+  if (!fs.existsSync(directory)) return []
+  return fs.readdirSync(directory).flatMap((name) => {
+    const stamp = BACKUP_FILE.exec(name)?.[1]
+    if (stamp === undefined) return []
+    const file = path.join(directory, name)
+    const takenAt = Date.parse(stamp.replace(/-(\d\d)-(\d\d)-(\d{3})Z$/, ":$1:$2.$3Z"))
+    return [{ file, takenAt, bytes: fs.statSync(file).size }]
+  })
+}
+
+/** The backups older than `maxAgeDays`; `null` keeps them all. */
+export function expiredBackups(databasePath: string, maxAgeDays: number | null): readonly Backup[] {
+  if (maxAgeDays === null) return []
+  const cutoff = Date.now() - maxAgeDays * 86_400_000
+  return listBackups(databasePath).filter((backup) => backup.takenAt < cutoff)
+}
+
+/**
+ * Deletes the backups past the saved age limit, never `keep`. The limit is read
+ * inside, so a database that cannot give it only skips this step.
+ */
+export function deleteExpiredBackups(
+  databasePath: string,
+  maxAgeDays: () => number | null,
+  keep: string | undefined,
+  log?: Log,
+): void {
   try {
-    if (!fs.existsSync(directory)) return
-    for (const name of fs.readdirSync(directory)) {
-      const stamp = BACKUP_FILE.exec(name)?.[1]
-      const file = path.join(directory, name)
-      if (stamp === undefined || file === keep) continue
-      const taken = Date.parse(stamp.replace(/-(\d\d)-(\d\d)-(\d{3})Z$/, ":$1:$2.$3Z"))
-      if (Date.now() - taken > BACKUP_MAX_AGE_MS) fs.rmSync(file, { force: true })
+    for (const { file } of expiredBackups(databasePath, maxAgeDays())) {
+      if (file !== keep) fs.rmSync(file, { force: true })
     }
   } catch (error) {
     log?.(`could not delete old backups: ${String(error)}`)
@@ -105,6 +126,25 @@ export function cleanUpDatabase(database: Database, log?: Log, { vacuum = true }
       log?.(`${pragma} failed: ${String(error)}`)
     }
   }
+}
+
+/** Unused space inside the database file. */
+export function unusedBytes(database: Database): number {
+  const read = (name: string): number => database.pragma<number>(name, { simple: true })
+  return read("freelist_count") * read("page_size")
+}
+
+/**
+ * Returns up to 512 free pages (2 MB) to the disk. True while another call
+ * would return more, so a caller can yield to the event loop between steps.
+ */
+export function releaseFreePages(database: Database): boolean {
+  const free = (): number => database.pragma<number>("freelist_count", { simple: true })
+  const before = free()
+  // Not `{ simple: true }`: see `cleanUpDatabase`.
+  database.pragma("incremental_vacuum(512)")
+  const after = free()
+  return after > 0 && after < before
 }
 
 function liveBytes(database: Database): number {

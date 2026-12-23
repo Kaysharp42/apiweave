@@ -118,7 +118,7 @@ function seedEvidenceRun(existingWorkspaceId?: string): { workspaceId: string; w
 
 async function expectParity(workspaceId: string, runId: string, selection: EvidenceSelection) {
   const full = runs.getById(runId)!
-  const expected = buildNodeEvidencePage(full, selection)
+  const expected = buildNodeEvidencePage(full, selection, () => false)
   const actual = await service.getNodeEvidence(workspaceId, runId, selection)
   expect(JSON.stringify(actual)).toBe(JSON.stringify(expected))
   return actual
@@ -258,7 +258,7 @@ describe("RunService.getNodeEvidence", () => {
 
   it("never calls RunRepository.getById", async () => {
     const { workspaceId, runId } = seedEvidenceRun()
-    const expected = buildNodeEvidencePage(runs.getById(runId)!, { nodeIds: ["a"] })
+    const expected = buildNodeEvidencePage(runs.getById(runId)!, { nodeIds: ["a"] }, () => false)
     const spy = vi.spyOn(runs, "getById")
     const actual = await service.getNodeEvidence(workspaceId, runId, { nodeIds: ["a"] })
     expect(spy).not.toHaveBeenCalled()

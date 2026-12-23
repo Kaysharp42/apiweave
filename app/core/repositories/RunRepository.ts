@@ -1,5 +1,5 @@
 import type { KVStore, SqliteRow, SqliteValue } from "../db"
-import { RUN_HISTORY_RETENTION_PER_WORKFLOW, SIDE_TABLE_THRESHOLD_BYTES } from "../db"
+import { SIDE_TABLE_THRESHOLD_BYTES } from "../db"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
@@ -9,6 +9,8 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import type { RunStartedBy } from "@shared/types/RunStartedBy"
 import type { RunnerNodeStatus } from "@shared/types/RunnerNodeStatus"
 import { generateId } from "../id"
+import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
+import { RunRetentionRepository, type RunLimits } from "./RunRetentionRepository"
 import { filteredSetSnapshot, getMapped, keysetRows, mustExist, parseJson, queryMapped, toJson } from "./helpers"
 import { AssertionEvaluationSchema } from "@shared/zod-schemas/AssertionEvaluationSchema"
 import { RunnerNodeStatusSchema } from "@shared/zod-schemas/RunnerNodeStatusSchema"
@@ -256,7 +258,10 @@ interface RunMetadata {
 }
 
 export class RunRepository {
-  public constructor(private readonly store: KVStore) {}
+  public constructor(
+    private readonly store: KVStore,
+    private readonly limits: () => RunLimits = () => DEFAULT_STORAGE_SETTINGS,
+  ) {}
 
   public create(input: RunCreate): Run {
     const id = generateId()
@@ -789,18 +794,24 @@ export class RunRepository {
         [status, startedAt, completedAt, duration, error ?? metadata.error ?? null, runId],
       )
       // A load run's iterations are pruned by the load coordinator, once per group, not once per iteration.
-      if (terminal && metadata.iteration?.load !== true) pruneWorkflowHistory(tx, header.workflow_id)
+      if (terminal && metadata.iteration?.load !== true) {
+        new RunRetentionRepository(tx).prune(header.workflow_id, this.limits())
+      }
       return true
     })
   }
 
   /**
-   * Apply history retention to a workflow now: keep the newest
-   * {@link RUN_HISTORY_RETENTION_PER_WORKFLOW} groups, live rows counting, deleting only terminal rows.
-   * The load coordinator calls this when a load group starts and when it ends.
+   * Apply the run and screenshot limits to a workflow now. The load coordinator
+   * calls this when a load group starts and when it ends.
    */
   public pruneHistory(workflowId: string): void {
-    pruneWorkflowHistory(this.store, workflowId)
+    new RunRetentionRepository(this.store).prune(workflowId, this.limits())
+  }
+
+  /** Whether a screenshot a step result names is still stored. */
+  public hasArtifact(artifactId: string): boolean {
+    return this.store.get<SqliteRow>("SELECT 1 FROM run_artifacts WHERE id = ?", [artifactId]) !== undefined
   }
 
   /**
@@ -1004,26 +1015,6 @@ const RUN_ENVIRONMENT_SQL = "response_metadata_json ->> '$.selectedEnvironmentId
 /** `AND workflow_id IN (?, …)` for a scoped read; empty when unscoped. Bind the ids after the clause's predecessors. */
 function workflowScopeClause(workflowIds: readonly string[] | undefined): string {
   return workflowIds === undefined ? "" : `AND workflow_id IN (${workflowIds.map(() => "?").join(", ")})`
-}
-
-/**
- * Keep the newest {@link RUN_HISTORY_RETENTION_PER_WORKFLOW} runs of a
- * workflow, counting a data-driven run's iterations as one run; delete older
- * finished ones. Node results and side-table bodies go with them through the
- * FK cascade. Live runs are never pruned, but they do count toward the newest N.
- * A terminal write of a load run's iteration skips this; the load coordinator
- * calls it once on group entry and once on group exit.
- *
- * ponytail: scans the workflow's runs with a JSON extract on each finish;
- * add an expression index on the group key if long histories make it slow.
- */
-function pruneWorkflowHistory(store: KVStore, workflowId: string): void {
-  store.delete(
-    `DELETE FROM runs WHERE workflow_id = ? AND ${TERMINAL_SQL} AND ${RUN_GROUP_SQL} NOT IN ` +
-      `(SELECT ${RUN_GROUP_SQL} AS run_group FROM runs WHERE workflow_id = ? GROUP BY run_group ` +
-      "ORDER BY max(createdAt) DESC, max(id) DESC LIMIT ?)",
-    [workflowId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW],
-  )
 }
 
 function rowToRun(row: RunRow): Run {

@@ -32,5 +32,5 @@ export interface Database {
 }
 
 export interface BetterSqlite3Factory {
-  new (filename: string): Database
+  new (filename: string, options?: { readonly readonly?: boolean }): Database
 }

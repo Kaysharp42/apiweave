@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { initDatabase, RUN_HISTORY_RETENTION_PER_WORKFLOW, SIDE_TABLE_THRESHOLD_BYTES } from "../../db"
+import { initDatabase, SIDE_TABLE_THRESHOLD_BYTES } from "../../db"
+import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import type { InitializedDatabase } from "../../db"
 import {
   CollectionRepository,
@@ -726,7 +727,7 @@ describe("RunRepository storage and retention", () => {
     db.kvStore.set("UPDATE runs SET createdAt = '2031-01-01T00:00:00.000Z' WHERE id = ?", [live])
     runs.updateStatus(live, "running")
     const ids: string[] = []
-    for (let i = 0; i < RUN_HISTORY_RETENTION_PER_WORKFLOW + 2; i += 1) {
+    for (let i = 0; i < DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 2; i += 1) {
       const runId = runs.create({ workspaceId, workflowId }).runId
       // Distinct creation times: runs created within one millisecond tie.
       db.kvStore.set("UPDATE runs SET createdAt = ? WHERE id = ?", [new Date(Date.UTC(2030, 0, 1, 0, 0, i)).toISOString(), runId])
@@ -738,10 +739,10 @@ describe("RunRepository storage and retention", () => {
 
     const kept = runs.listByWorkflow(workflowId, workspaceId).items.map((r) => r.runId)
     // The live run is the newest, so one fewer finished run is kept.
-    expect(kept).toHaveLength(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    expect(kept).toHaveLength(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     expect(kept).toContain(live)
-    expect(kept).toEqual(expect.arrayContaining(ids.slice(-(RUN_HISTORY_RETENTION_PER_WORKFLOW - 1))))
-    const pruned = ids.slice(0, ids.length - (RUN_HISTORY_RETENTION_PER_WORKFLOW - 1))
+    expect(kept).toEqual(expect.arrayContaining(ids.slice(-(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow - 1))))
+    const pruned = ids.slice(0, ids.length - (DEFAULT_STORAGE_SETTINGS.runsPerWorkflow - 1))
     expect(pruned).toHaveLength(3)
     for (const runId of pruned) {
       expect(runs.getById(runId)).toBeUndefined()
@@ -757,17 +758,17 @@ describe("RunRepository storage and retention", () => {
     const at = (runId: string, second: number): void =>
       db.kvStore.set("UPDATE runs SET createdAt = ? WHERE id = ?", [new Date(Date.UTC(2030, 0, 1, 0, 0, second)).toISOString(), runId])
     const singles: string[] = []
-    for (let i = 0; i < RUN_HISTORY_RETENTION_PER_WORKFLOW; i += 1) {
+    for (let i = 0; i < DEFAULT_STORAGE_SETTINGS.runsPerWorkflow; i += 1) {
       const runId = runs.create({ workspaceId, workflowId }).runId
       at(runId, i)
       runs.updateStatus(runId, "completed")
       singles.push(runId)
     }
-    const rows = RUN_HISTORY_RETENTION_PER_WORKFLOW + 50
+    const rows = DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 50
     const iterations: string[] = []
     for (let index = 1; index <= rows; index += 1) {
       const runId = runs.create({ workspaceId, workflowId, iteration: { groupId: "grp", index, count: rows } }).runId
-      at(runId, RUN_HISTORY_RETENTION_PER_WORKFLOW + index)
+      at(runId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + index)
       runs.updateStatus(runId, "completed")
       iterations.push(runId)
     }
@@ -795,22 +796,22 @@ describe("RunRepository storage and retention", () => {
 
   it("skips history pruning when a load run iteration finishes", () => {
     const { workspaceId, workflowId } = seedWorkflow()
-    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const singles = seedSingles(workspaceId, workflowId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     const { runId } = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } })
     at(runId, 1000)
     runs.updateStatus(runId, "running")
     runs.updateStatus(runId, "completed")
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 1)
     expect(runs.getById(singles[0]!)).toBeDefined()
   })
 
   it("prunes history when a data-driven iteration finishes", () => {
     const { workspaceId, workflowId } = seedWorkflow()
-    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const singles = seedSingles(workspaceId, workflowId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     const { runId } = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1 } })
     at(runId, 1000)
     runs.updateStatus(runId, "completed")
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     expect(runs.getById(singles[0]!)).toBeUndefined()
   })
 
@@ -819,7 +820,7 @@ describe("RunRepository storage and retention", () => {
     const other = workflows.create({ workspaceId, name: "other" }).workflowId
     const otherRun = runs.create({ workspaceId, workflowId: other }).runId
     runs.updateStatus(otherRun, "completed")
-    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const singles = seedSingles(workspaceId, workflowId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     for (const runId of singles.slice(0, 2)) {
       runs.upsertNodeResult(runId, { nodeId: "n", status: "passed", duration: 1 })
       runs.putNodeBody(runId, "n", Buffer.alloc(SIDE_TABLE_THRESHOLD_BYTES, "x"))
@@ -828,10 +829,10 @@ describe("RunRepository storage and retention", () => {
     at(live, 500)
     const liveLoad = runs.create({ workspaceId, workflowId, status: "running", iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
     at(liveLoad, 501)
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 2)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 2)
 
     runs.pruneHistory(workflowId)
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     expect(runs.getById(live)).toBeDefined()
     expect(runs.getById(liveLoad)).toBeDefined()
     for (const runId of singles.slice(0, 2)) {
@@ -844,7 +845,7 @@ describe("RunRepository storage and retention", () => {
 
   it("lets a load group finish without pruning, then prunes once on demand", () => {
     const { workspaceId, workflowId } = seedWorkflow()
-    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const singles = seedSingles(workspaceId, workflowId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     const loadIds: string[] = []
     for (let i = 0; i < 150; i += 1) {
       const runId = runs.create({ workspaceId, workflowId, iteration: { groupId: "load", index: i + 1, count: 150, load: true } }).runId
@@ -863,15 +864,15 @@ describe("RunRepository storage and retention", () => {
 
   it("does not prune when a load iteration is interrupted or cancelled", () => {
     const { workspaceId, workflowId } = seedWorkflow()
-    seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    seedSingles(workspaceId, workflowId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     const interrupted = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
     at(interrupted, 1000)
     runs.updateStatus(interrupted, "interrupted")
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 1)
     const cancelled = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
     at(cancelled, 1001)
     runs.updateStatus(cancelled, "cancelled")
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 1)
   })
 
   it("round-trips the load marker on iterations", () => {

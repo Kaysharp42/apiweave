@@ -11,6 +11,7 @@ import {
   timed,
 } from "./maintenance"
 import { SyncStore } from "./kvstore"
+import { StorageSettingsRepository } from "../repositories/StorageSettingsRepository"
 import type { Database, BetterSqlite3Factory } from "./sqlite-types"
 
 export type InitDatabaseOptions = {
@@ -95,7 +96,8 @@ export function initDatabase(options: InitDatabaseOptions | string): Initialized
     }
     if (onDisk) {
       // Old backups go first: they free disk space the vacuum may need.
-      deleteExpiredBackups(databasePath, backupPath, log)
+      const backupAge = (): number | null => new StorageSettingsRepository(new SyncStore(opened)).read().backupMaxAgeDays
+      deleteExpiredBackups(databasePath, backupAge, backupPath, log)
       enableIncrementalVacuum(opened, databasePath, log)
       timed(log, "cleanup", () => cleanUpDatabase(opened, log))
     }

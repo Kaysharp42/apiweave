@@ -1,6 +1,6 @@
 # Database size: stop the growth, reclaim the space, keep it small
 
-Status: phases 1 and 2 done, 2026-12-23. Phases 3 to 6 are planned.
+Status: phases 1 to 3 done, 2026-12-23. Phases 4 to 6 are planned.
 
 The upgrade was tested on a copy of the measured database: 5.85 GB → 2.05 GB in
 59 s (backup 14 s, strip 5 s, `VACUUM` 37 s), row counts and run revisions

@@ -3,7 +3,6 @@ export { readMigrations, runMigrations } from "./migrations"
 export { SyncStore, ThreadStore } from "./kvstore"
 export {
   PROJECT_RUN_HISTORY_RETENTION_PER_PROJECT,
-  RUN_HISTORY_RETENTION_PER_WORKFLOW,
   SIDE_TABLE_THRESHOLD_BYTES,
   WORKFLOW_REVISION_INTERVAL_MS,
   WORKFLOW_REVISION_MAX_AGE_MS,
