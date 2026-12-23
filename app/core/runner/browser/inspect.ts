@@ -35,6 +35,7 @@ export async function inspectPage(
   // The snapshot settle ended on is the page as settled; keep it rather than read the page again.
   const capture = await capturePage(page, options.sensitiveValues, {
     screenshot: options.screenshot,
+    mask: (text) => options.mask(text),
     ...(settled.ariaSnapshot !== undefined ? { ariaSnapshot: settled.ariaSnapshot } : {}),
   })
   return {

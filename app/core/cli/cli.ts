@@ -990,8 +990,9 @@ function readKeyValueFile(filePath: string, flag: string): Record<string, JsonVa
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
-  } catch (error) {
-    throw new UsageError(`${flag}: ${filePath} is not valid JSON: ${errorMessage(error)}`)
+  } catch {
+    // The parser's message quotes the file, which holds secret values, before any masker knows them.
+    throw new UsageError(`${flag}: ${filePath} is not valid JSON`)
   }
   if (!isRecord(parsed)) throw new UsageError(`${flag}: ${filePath} must hold a JSON object`)
   return parsed as Record<string, JsonValue>
