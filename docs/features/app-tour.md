@@ -21,6 +21,7 @@
 - [Settings](#settings)
 - [Canvas settings](#canvas-settings)
 - [Background settings](#background-settings)
+- [Storage settings](#storage-settings)
 - [About](#about)
 - [Troubleshooting](#troubleshooting)
 - [Related](#related)
@@ -264,6 +265,7 @@ The copy, paste, undo and delete shortcuts are context-aware: inside a text fiel
 | App | **Git accounts** | GitHub and GitLab accounts your workspaces sync as | [Git Workflows](../guides/git-workflows.md#git-accounts) |
 | App | **MCP server** | Let agents drive your workflows | [MCP Integration](mcp-integration.md) |
 | App | **Network** | Proxy, trusted certificates and client certificates | [Network](network.md) |
+| App | **Storage** | How long history, screenshots, backups and logs are kept | [Storage settings](#storage-settings) |
 | App | **Updates** | Check for and install new versions | [Release and updates](../reference/release-and-updates.md) |
 | App | **About** | Version, platform and where your data lives | [About](#about) |
 
@@ -306,6 +308,24 @@ All of these are per-machine, not per-workspace: switching workspaces leaves the
 The tray menu has two items: **Open APIWeave** and **Quit APIWeave**. It exists while the window can be hidden — that is, while **Keep running in the tray** is on, or when the app was started hidden. On a Linux desktop with no tray support the icon is simply invisible, and launching APIWeave again brings the window back.
 
 Background operation is what lets an agent keep working after you close the window; see [Coding Agents](coding-agents.md#keep-running-in-the-background).
+
+## Storage settings
+
+**Settings › Storage** is a desktop-app page. Its **Limits** card decides what is kept:
+
+| Row | Choices | Default |
+| --- | --- | --- |
+| **Runs kept per workflow** | 10 to 500. A data-driven or load run counts as one | 100 |
+| **Delete runs older than** | 7, 14, 30 or 90 days, or never | Never |
+| **Screenshots of passed steps** | None, the last 5, 10 or 25 runs, or all kept runs. Failed steps keep theirs as long as the run | Last 10 runs |
+| **Delete backups after** | 7, 14 or 30 days, or never | 14 days |
+| **Delete logs after** | 3, 7, 14 or 30 days | 14 days |
+
+A run is deleted when it passes either run limit. Before a lower limit is saved, the page says what it would delete now and asks you to confirm.
+
+**Space used** shows the size of run history, screenshots, backups and logs, with a button to delete each. Runs in progress and today's log are never deleted. **Compact now** returns unused space in the database to the disk and deletes nothing.
+
+Agents cannot read or change these settings over MCP.
 
 ## About
 
