@@ -120,10 +120,18 @@ export function isSensitiveField(page: Page, selector: string, ref: string | und
   return within(answer, OBSERVE_BUDGET_MS, SENSITIVE_FALLBACK)
 }
 
-/** Whether an element `selector` matches right now is a password input. Never waits for one: a field that is gone answers false. */
-export function isShownPassword(page: Page, selector: string): Promise<boolean> {
-  const answer = page
-    .locator(selector)
-    .evaluateAll((elements) => elements.some((element) => element instanceof HTMLInputElement && element.type.toLowerCase() === "password"))
-  return within(answer, OBSERVE_BUDGET_MS, false)
+/** In the frame: whether any of these is or was a password field, as the observer remembers it. */
+function anyPasswordInPage(elements: Element[], key: string): boolean {
+  const predicate = (globalThis as unknown as Record<PropertyKey, unknown>)[Symbol.for(key)]
+  return elements.some((element) => typeof predicate !== "function" || (predicate as (node: Element) => boolean)(element) !== false)
+}
+
+/**
+ * Whether an element `selector` matches is or was a password field. Never waits
+ * for one: a field that is gone answers false. A page that does not answer in
+ * time counts as sensitive, as at the first key.
+ */
+export function isKnownPassword(page: Page, selector: string): Promise<boolean> {
+  const answer = page.locator(selector).evaluateAll(anyPasswordInPage, OBSERVER_KEY)
+  return within(answer.catch(() => false), OBSERVE_BUDGET_MS, true)
 }
