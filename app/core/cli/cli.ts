@@ -3,6 +3,7 @@ import path from "node:path"
 import { parseArgs } from "node:util"
 import type { RequestInit, Response } from "undici"
 import type { JsonValue } from "@shared/types/JsonValue"
+import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import type { ContractMode } from "@shared/types/ContractMode"
 import { FileSnapshotStore } from "../runner/snapshot_file"
 import type { Environment } from "@shared/types/Environment"
@@ -445,7 +446,8 @@ async function execute(options: CliOptions, secrets: ReadonlyMap<string, string>
     const repos: CliRepositories = {
       workspaces: new WorkspaceRepository(database.kvStore),
       workflows: new WorkflowRepository(database.kvStore),
-      runs: new RunRepository(database.kvStore),
+      // Screenshots are not trimmed here: the database lasts one invocation and `--evidence-dir` writes them all.
+      runs: new RunRepository(database.kvStore, () => ({ ...DEFAULT_STORAGE_SETTINGS, passedScreenshotRuns: null })),
       runArtifacts: new RunArtifactRepository(database.kvStore),
       environments: new EnvironmentRepository(database.kvStore),
       collections: new CollectionRepository(database.kvStore),

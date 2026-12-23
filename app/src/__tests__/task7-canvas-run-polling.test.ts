@@ -202,7 +202,6 @@ describe("Task 20: run progress streams over IPC events", () => {
         runId: "run-1",
         nodeId: "http_1",
         status: "running",
-        variables: {},
         seq: 1,
         ts: "2026-07-27T00:00:00.000Z",
       });
@@ -224,7 +223,6 @@ describe("Task 20: run progress streams over IPC events", () => {
         runId: "run-1",
         nodeId: "http_1",
         status: "failed",
-        variables: {},
         error: "URL is required for HTTP request",
         seq: 1,
         ts: "2026-07-27T00:00:00.000Z",
@@ -358,7 +356,6 @@ describe("Task 20: run progress streams over IPC events", () => {
         runId: "run-1",
         nodeId: "start",
         status: "passed",
-        variables: {},
         seq: 1,
         ts: "2026-07-27T00:00:00.000Z",
       });
@@ -367,7 +364,6 @@ describe("Task 20: run progress streams over IPC events", () => {
         runId: "run-1",
         nodeId: "http_1",
         status: "running",
-        variables: {},
         seq: 2,
         ts: "2026-07-27T00:00:00.000Z",
       });
