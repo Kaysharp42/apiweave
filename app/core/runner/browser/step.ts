@@ -24,6 +24,8 @@ export interface BrowserStepContext {
   assertHostAllowed(host: string): void
   /** Adds a value the page was given (a password typed into a password field) to what the run's masker scrubs. */
   maskValue(value: string): void
+  /** Masks text with every value the run knows so far, before it is capped for storage. */
+  mask(text: string): string
   /** The run's sandboxed regular expressions, as the `matches` assertion operator uses them. */
   regexTest(pattern: string, text: string): Promise<boolean>
   setVariable(name: string, value: string): void
@@ -587,10 +589,10 @@ export function diagnose(error: unknown, config: BrowserNodeData, timeout: numbe
   return `${config.action} failed`
 }
 
-/** Playwright's message without terminal colors, capped, for the result's `detail`. */
-function detailOf(error: unknown): string | undefined {
+/** Playwright's message without terminal colors, masked, capped, for the result's `detail`. */
+function detailOf(error: unknown, mask: (text: string) => string): string | undefined {
   if (error instanceof StepFailure || !(error instanceof Error)) return undefined
-  const plain = error.message.replace(/\u001b\[[0-9;]*m/g, "").trim()
+  const plain = mask(error.message.replace(/\u001b\[[0-9;]*m/g, "").trim())
   return plain.length > DETAIL_MAX_CHARS ? `${plain.slice(0, DETAIL_MAX_CHARS)}…` : plain
 }
 
@@ -624,7 +626,7 @@ export async function runBrowserStep(page: Page, config: BrowserNodeData, ctx: B
   } catch (error) {
     // A step that failed may still have opened a tab; left open, it would fail the next step instead.
     if (!isClosed(error)) await closeOpenedTabs(page).catch(() => false)
-    const detail = detailOf(error)
+    const detail = detailOf(error, ctx.mask)
     return {
       passed: false,
       error: `${BROWSER_STEP_PREFIX} ${diagnose(error, config, timeout)}`,
