@@ -2,10 +2,26 @@ import { BrowserWindow, nativeTheme } from "electron"
 import path from "node:path"
 import { Worker } from "node:worker_threads"
 import { openPreparedDatabase, type InitializedDatabase } from "../core/db/connection"
+import type { DatabaseUsage } from "../core/db/usage"
 import { getLogger } from "../core/logging/logger"
 import { windowColors } from "./window_chrome"
 
 const log = getLogger("database")
+
+function databaseWorker(request: string | { readonly usageOf: string }): Worker {
+  const file = path.join(__dirname, "database-worker.cjs").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
+  return new Worker(file, { workerData: request })
+}
+
+/** What Settings › Storage shows of the database, measured off the main thread. */
+export function readStorageUsage(databasePath: string): Promise<DatabaseUsage> {
+  return new Promise((resolve, reject) => {
+    const worker = databaseWorker({ usageOf: databasePath })
+    worker.once("message", resolve)
+    worker.once("error", reject)
+    worker.once("exit", (code) => reject(new Error(`Database usage worker exited without a result (${code})`)))
+  })
+}
 
 function progressWindow(upgrading: boolean): BrowserWindow {
   const colors = windowColors(nativeTheme.shouldUseDarkColors ? "dark" : "light")
@@ -33,8 +49,7 @@ export async function startDatabase(userDataPath: string, hidden: boolean): Prom
   database: InitializedDatabase
   progress: BrowserWindow | undefined
 }> {
-  const file = path.join(__dirname, "database-worker.cjs").replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`)
-  const worker = new Worker(file, { workerData: userDataPath })
+  const worker = databaseWorker(userDataPath)
   let progress: BrowserWindow | undefined
   const timer = setTimeout(() => {
     if (!hidden) progress = progressWindow(false)

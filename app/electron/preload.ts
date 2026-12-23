@@ -17,6 +17,7 @@ import { AGENT_OUTPUT_PORT_MESSAGE_KEY } from "@shared/types/AgentOutputEvent"
 import type { UpdatesBridge, UpdateStatus } from "@shared/types/UpdateStatus"
 import type { OAuthBridge } from "@shared/types/OAuthBridge"
 import type { NetworkBridge } from "@shared/types/NetworkBridge"
+import type { StorageBridge } from "@shared/types/StorageBridge"
 import type { BrowserBridge } from "@shared/types/BrowserBridge"
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent"
 import type { GitBridge } from "@shared/types/GitBridge"
@@ -43,6 +44,7 @@ import {
   RUN_FINISHED_CHANNEL,
   RUN_STARTED_CHANNEL,
   SCREEN_READER_ARG,
+  STORAGE_CHANNELS,
   UPDATE_STATUS_CHANGED_CHANNEL,
   WINDOW_CLOSE_ACK_CHANNEL,
   WINDOW_CLOSE_REPLY_CHANNEL,
@@ -257,6 +259,18 @@ const networkBridge: NetworkBridge = {
 }
 
 contextBridge.exposeInMainWorld("__APIWEAVE_NETWORK__", networkBridge)
+
+/** Settings > Storage — privileged for the same reason: it deletes history, backups and logs. */
+const storageBridge: StorageBridge = {
+  getSettings: invokeBridge(STORAGE_CHANNELS.getSettings),
+  saveSettings: invokeBridge(STORAGE_CHANNELS.saveSettings),
+  usage: invokeBridge(STORAGE_CHANNELS.usage),
+  preview: invokeBridge(STORAGE_CHANNELS.preview),
+  purge: invokeBridge(STORAGE_CHANNELS.purge),
+  compact: invokeBridge(STORAGE_CHANNELS.compact),
+}
+
+contextBridge.exposeInMainWorld("__APIWEAVE_STORAGE__", storageBridge)
 
 /** Settings > Browser and recording — privileged for the same reason, and because it opens windows and sees typing. */
 const browserBridge: BrowserBridge = {
