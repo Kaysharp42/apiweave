@@ -13,7 +13,13 @@ export interface WorkspaceTab {
    */
   workspaceId: string;
   name: string;
-  /** The last workflow the server accepted. */
+  /**
+   * The server copy the tab's canvas is based on. A clean tab follows every
+   * newer copy. With unsaved edits or a draft it takes a newer copy only when
+   * its nodes, edges, variables and selected environment still match the base
+   * (ignoring the environment when the workspace changed); otherwise this
+   * stays the older base, so the next save reports a conflict.
+   */
   workflow?: Workflow;
   /**
    * Unsaved canvas content, kept while the tab is not shown. Only the active

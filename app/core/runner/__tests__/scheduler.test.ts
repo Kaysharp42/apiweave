@@ -731,6 +731,31 @@ describe("RunScheduler", () => {
       expect(run?.resolvedSecrets).toEqual([{ name: "script_key", scopeType: "workspace", resolved: true }])
     })
 
+    it("masks a called workflow's failure before cutting it to fit the caller's error", async () => {
+      const ws = seedWorkspace()
+      const target = await startAuthServer((_request, response) => response.end("ok"))
+      try {
+        const step = (nodeId: string, type: string, config: object) => ({ nodeId, type, position: { x: 0, y: 0 }, config })
+        const flow = (name: string, node: ReturnType<typeof step>) => workflows.create({
+          workspaceId: ws, name,
+          nodes: [step("start", "start", {}), node, step("end", "end", {})] as never,
+          edges: [{ edgeId: "e1", source: "start", target: node.nodeId }, { edgeId: "e2", source: node.nodeId, target: "end" }],
+        }).workflowId
+        const child = flow("child", step("req", "http-request", {
+          method: "GET", url: target.base, scripts: { postResponse: `throw new Error("y".repeat(250) + aw.secrets.get("K"))` },
+        }))
+        const parent = flow("parent", step("call", "workflow", { targetWorkflowId: child }))
+        const scheduler = makeScheduler({ resolveSecret: async () => ({ plaintext: "FAKE-secret-0123456789", scopeType: "workspace" }) })
+        const runId = scheduler.enqueue({ workspaceId: ws, workflowId: parent })
+        await scheduler.whenFinished(runId)
+        const { error } = runs.getById(runId)!.results.find((result) => result.nodeId === "call")!
+        expect(error).toContain("yyyy")
+        expect(error).not.toContain("FAKE")
+      } finally {
+        await target.close()
+      }
+    })
+
     it("resolves and masks a secret used only inside a Call Workflow callee", async () => {
       const ws = seedWorkspace()
       const echo = await startEchoServer()
@@ -900,15 +925,16 @@ describe("RunScheduler", () => {
   describe("Call Workflow errors", () => {
     it("names a missing or unset target instead of a generic failure", async () => {
       const ws = seedWorkspace()
-      const call = (nodeId: string, targetWorkflowId: string | null) =>
-        ({ nodeId, type: "workflow" as const, position: { x: 1, y: 0 }, config: { targetWorkflowId } })
+      const call = (nodeId: string, targetWorkflowId: string | null, targetWorkflowName: string | null = null) =>
+        ({ nodeId, type: "workflow" as const, position: { x: 1, y: 0 }, config: { targetWorkflowId, targetWorkflowName } })
       const workflowId = workflows.create({
         workspaceId: ws,
         name: "caller-wf",
-        nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }, call("missing", "wf_gone"), call("unset", null)],
+        nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }, call("missing", "wf_gone", "Log in"), call("unnamed", "wf_gone"), call("unset", null)],
         edges: [
           { edgeId: "e1", source: "start", target: "missing" },
           { edgeId: "e2", source: "start", target: "unset" },
+          { edgeId: "e3", source: "start", target: "unnamed" },
         ],
       }).workflowId
 
@@ -917,7 +943,8 @@ describe("RunScheduler", () => {
       await scheduler.whenFinished(runId)
 
       const error = (nodeId: string) => runs.getById(runId)?.results.find((r) => r.nodeId === nodeId)?.error
-      expect(error("missing")).toBe("Called workflow wf_gone not found")
+      expect(error("missing")).toBe("Called workflow 'Log in' not found")
+      expect(error("unnamed")).toBe("Called workflow not found")
       expect(error("unset")).toBe("Call workflow node has no target workflow configured")
     })
   })
@@ -2257,8 +2284,9 @@ describe("safeErrorClass", () => {
       ["HTTP 404 s3cr3t", "Node execution failed"],
       ["Network error: api.example.com ECONNREFUSED (ECONNREFUSED)", "Network error: api.example.com ECONNREFUSED (ECONNREFUSED)"],
       ["Refused redirect from HTTPS to HTTP: http://x?token=s3cr3t", "Refused redirect from HTTPS to HTTP"],
-      ["Called workflow wf_1 not found", "Called workflow wf_1 not found"],
-      ["Called workflow wf 1 not found", "Node execution failed"],
+      ["Called workflow not found", "Called workflow not found"],
+      ["Called workflow 'Log in' not found", "Called workflow 'Log in' not found"],
+      ["Called workflow wf_1 not found", "Node execution failed"],
       ["Call workflow node has no target workflow configured", "Call workflow node has no target workflow configured"],
       ["Call workflow recursion depth exceeded", "Call workflow recursion depth exceeded"],
       ["Sub-workflow Login failed at \"Fill password\": Status 404 (+1 more)", "Sub-workflow Login failed at \"Fill password\": Status 404 (+1 more)"],

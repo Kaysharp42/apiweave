@@ -10,6 +10,7 @@ import {
   type QuickJSWASMModule,
 } from "quickjs-emscripten-core"
 import variant from "@jitl/quickjs-singlefile-cjs-release-sync"
+import { createSecretMasker, withoutCutSecret } from "./secret_masker"
 import type { ScriptOutcome } from "@shared/types/ScriptOutcome"
 import type { ScriptTestResult } from "@shared/types/ScriptTestResult"
 
@@ -63,6 +64,8 @@ export interface ScriptRun {
   readonly data: Readonly<Record<string, unknown>>
   /** Only the secrets the script names (see `scriptSecretNames`). */
   readonly secrets: Readonly<Record<string, string>>
+  /** Every value the run masks: console lines, test names and errors are masked before they are cut. */
+  readonly maskedValues: readonly string[]
   readonly request?: ScriptRequest
   readonly response?: ScriptResponse
   readonly uuid: () => string
@@ -87,6 +90,8 @@ export const MAX_STACK_BYTES = 256 * 1024
 const MAX_LOG_LINES = 100
 /** Longest console line, test name or error kept; the rest is cut so a large response body quoted by `aw.expect` cannot balloon run history and reports. */
 const MAX_TEXT_LENGTH = 2000
+/** How much of a long text is masked, since only its first 2,000 characters are kept: masking a whole response body would use up the script's time. */
+const TEXT_PREFIX_LENGTH = 4 * 1024
 const MAX_TESTS = 100
 const MAX_VARIABLE_BYTES = 1024 * 1024
 
@@ -356,6 +361,12 @@ export async function evaluateScript(run: ScriptRun, assigned: Record<string, un
   const logs: string[] = []
   const tests: ScriptTestResult[] = []
   const started = Date.now()
+  const mask = createSecretMasker(run.maskedValues)
+  const clip = (text: string): string => {
+    if (text.length <= TEXT_PREFIX_LENGTH) return cut(mask(text))
+    // Always marked as shortened: masking can bring the start below the limit.
+    return `${mask(withoutCutSecret(text.slice(0, TEXT_PREFIX_LENGTH), run.maskedValues)).slice(0, MAX_TEXT_LENGTH)}…`
+  }
   const outcome = (error?: string): ScriptOutcome => ({
     phase: run.phase,
     duration: Date.now() - started,
@@ -373,10 +384,10 @@ export async function evaluateScript(run: ScriptRun, assigned: Record<string, un
   const host = (op: string, args: readonly string[]): string | undefined => {
     switch (op) {
       case "log":
-        recordLog(logs, args[0] ?? "")
+        recordLog(logs, args[0] ?? "", clip)
         return undefined
       case "test":
-        recordTest(tests, args)
+        recordTest(tests, args, clip)
         return undefined
       case "set":
         assignVariable(assigned, args)
@@ -424,7 +435,7 @@ export async function evaluateScript(run: ScriptRun, assigned: Record<string, un
   }
 }
 
-function recordLog(logs: string[], line: string): void {
+function recordLog(logs: string[], line: string, clip: (text: string) => string): void {
   if (logs.length < MAX_LOG_LINES) {
     logs.push(clip(line))
   } else if (logs.length === MAX_LOG_LINES) {
@@ -432,7 +443,7 @@ function recordLog(logs: string[], line: string): void {
   }
 }
 
-function recordTest(tests: ScriptTestResult[], args: readonly string[]): void {
+function recordTest(tests: ScriptTestResult[], args: readonly string[], clip: (text: string) => string): void {
   if (tests.length >= MAX_TESTS) throw new RangeError(`a script may record at most ${MAX_TESTS} tests`)
   tests.push(args[1] ? { name: clip(args[0] ?? ""), passed: false, error: clip(args[1]) } : { name: clip(args[0] ?? ""), passed: true })
 }
@@ -471,7 +482,7 @@ function compute(op: string, args: readonly string[]): string {
   }
 }
 
-function clip(text: string): string {
+function cut(text: string): string {
   return text.length > MAX_TEXT_LENGTH ? `${text.slice(0, MAX_TEXT_LENGTH)}…` : text
 }
 

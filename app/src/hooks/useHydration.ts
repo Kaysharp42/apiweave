@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Workflow } from "@shared/types/Workflow";
 import type { Node, Edge } from "@xyflow/react";
 import { workflowToCanvas } from "../adapters/workflowCanvas";
+import { canonicalJson } from "../utils/canonicalJson";
 import type { WorkflowCanvasNodeData } from "../types/WorkflowCanvasNodeData";
 import type { WorkflowCanvasEdgeData } from "../types/WorkflowCanvasEdgeData";
 import type { HydratedBaseline } from "../types/HydratedBaseline";
@@ -75,24 +76,6 @@ function persistedContentEquals(
     loaded.height === previous.height &&
     loaded.data.label === previous.data.label &&
     sameJson(loaded.data.config, previous.data.config)
-  );
-}
-
-/**
- * JSON with object keys sorted, so two encodings of the same graph compare
- * equal. The tab's workflow comes from both raw IPC responses (`workflows.get`
- * in the sidebar, a rename's echo) and `WorkflowSchema`-parsed ones (the
- * canvas's own reload), and those order the same keys differently.
- */
-function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, nested: unknown) =>
-    nested !== null && typeof nested === "object" && !Array.isArray(nested)
-      ? Object.fromEntries(
-          Object.entries(nested as Record<string, unknown>).sort(
-            ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
-          ),
-        )
-      : nested,
   );
 }
 

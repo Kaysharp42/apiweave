@@ -1,10 +1,13 @@
 import type { ClientCertificate, NetworkConfig } from "../network"
+import { trustedCaCertificates } from "../network"
 import type { BrowserClientCertificate, BrowserProxy } from "./session"
 import { browserProxy } from "./proxy"
 
 /** The parts of a {@link BrowserLaunchSettings} that Settings > Network decides. */
 export interface BrowserNetworkSettings {
   readonly proxy?: BrowserProxy
+  /** Trusted CAs for verifying an `https://` upstream proxy; never passed to the browser context. */
+  readonly proxyCa?: readonly string[]
   readonly clientCertificates?: readonly BrowserClientCertificate[]
 }
 
@@ -14,22 +17,26 @@ export interface BrowserNetworkSettings {
  * app's launch and the CLI's go through here, so a run's page sits behind the
  * same proxy and the same mTLS as its requests.
  *
- * Trusted CAs are not part of it. Playwright 1.64 offers no way to trust a
- * configured CA: `--ignore-certificate-errors-spki-list` is inert in its
- * Chromium and only ever matched certificates the server sends, not a CA the
- * browser has to build a chain to. So the browser keeps its own trust store,
- * and `--insecure` (`ignoreHttpsErrors`) stays the escape hatch. A client
- * certificate has the same caveat: Playwright implements it with a local proxy
- * that verifies the server in Node against Node's roots, so a private CA still
- * needs `--insecure` alongside it.
+ * Trusted CAs are not passed to the browser's own context: Playwright 1.64
+ * offers no way to trust a configured CA (`--ignore-certificate-errors-spki-list`
+ * is inert in its Chromium and only ever matched certificates the server sends,
+ * not a CA the browser has to build a chain to). They are carried only to
+ * verify an `https://` upstream proxy in the loopback relay, matching HTTP
+ * nodes, which always verify the proxy itself. So the browser keeps its own
+ * trust store, and `--insecure` (`ignoreHttpsErrors`) stays the escape hatch.
+ * A client certificate has the same caveat: Playwright implements it with a
+ * local proxy that verifies the server in Node against Node's roots, so a
+ * private CA still needs `--insecure` alongside it.
  */
 export function browserNetwork(
-  network: Pick<NetworkConfig, "proxy" | "noProxy" | "clientCertificates">,
+  network: Pick<NetworkConfig, "proxy" | "noProxy" | "clientCertificates" | "ca" | "useSystemCa">,
 ): BrowserNetworkSettings {
   const proxy = browserProxy(network)
+  const proxyCa = trustedCaCertificates(network)
   const clientCertificates = browserClientCertificates(network.clientCertificates)
   return {
     ...(proxy === undefined ? {} : { proxy }),
+    ...(proxyCa === undefined ? {} : { proxyCa }),
     ...(clientCertificates === undefined ? {} : { clientCertificates }),
   }
 }

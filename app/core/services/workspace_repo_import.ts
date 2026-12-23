@@ -25,7 +25,7 @@ export class WorkspaceRepoImporter {
 
   public apply(workspaceId: string, snapshot: WorkspaceSnapshot): readonly string[] {
     if (snapshot.workspace.workspaceId !== workspaceId) {
-      throw new ValidationError(`snapshot workspace ${snapshot.workspace.workspaceId} does not match target workspace ${workspaceId}`)
+      throw new ValidationError(`snapshot workspace '${snapshot.workspace.name}' does not match target workspace`)
     }
 
     const warnings: string[] = []
@@ -35,7 +35,7 @@ export class WorkspaceRepoImporter {
 
   private applyInTransaction(workspaceId: string, snapshot: WorkspaceSnapshot, warnings: string[]): void {
     const workspace = this.workspaces.getById(workspaceId)
-    if (workspace === undefined) throw new ValidationError(`workspace ${workspaceId} not found`)
+    if (workspace === undefined) throw new ValidationError("workspace not found")
     const previousProjects = this.collections.listByWorkspace(workspaceId).items
     const previousWorkflows = this.workflows.listByWorkspace(workspaceId, true).items
     const previousEnvironments = this.environments.listByWorkspace(workspaceId).items
@@ -225,22 +225,22 @@ export class WorkspaceRepoImporter {
     if (environments.length === 0 || environments.some((environment) => environment.isDefault)) return
     const chosen = [...environments].sort((left, right) => left.environmentId.localeCompare(right.environmentId))[0]!
     this.environments.update(chosen.environmentId, { isDefault: true })
-    warnings.push(`No default environment was set; '${chosen.environmentId}' is now the workspace default.`)
+    warnings.push(`No default environment was set; '${chosen.name}' is now the workspace default.`)
   }
 
   private assertIdsBelongHere(snapshot: WorkspaceSnapshot, workspaceId: string): void {
     const conflicts = [
-      ...this.foreignIds(snapshot.projects.map((project) => project.projectId), "project", (id) => this.projectIsElsewhere(id, workspaceId)),
-      ...this.foreignIds(snapshot.workflows.map((workflow) => workflow.workflowId), "workflow", (id) => this.workflowIsElsewhere(id, workspaceId)),
-      ...this.foreignIds(snapshot.environments.map((environment) => environment.environmentId), "environment", (id) => this.environmentIsElsewhere(id, workspaceId)),
-      ...this.foreignIds(snapshot.presets.map((preset) => preset.presetId), "preset", (id) => this.presetIsElsewhere(id, workspaceId)),
+      ...this.foreignRecords(snapshot.projects, "project", (project) => project.projectId, (project) => project.name, (id) => this.projectIsElsewhere(id, workspaceId)),
+      ...this.foreignRecords(snapshot.workflows, "workflow", (workflow) => workflow.workflowId, (workflow) => workflow.name, (id) => this.workflowIsElsewhere(id, workspaceId)),
+      ...this.foreignRecords(snapshot.environments, "environment", (environment) => environment.environmentId, (environment) => environment.name, (id) => this.environmentIsElsewhere(id, workspaceId)),
+      ...this.foreignRecords(snapshot.presets, "preset", (preset) => preset.presetId, (preset) => preset.name, (id) => this.presetIsElsewhere(id, workspaceId)),
     ]
-    if (conflicts.length > 0) throw new ValidationError(`snapshot ${conflicts.join(", ")} already belong outside workspace ${workspaceId}`)
+    if (conflicts.length > 0) throw new ValidationError(`snapshot ${conflicts.join(", ")} already belong outside this workspace`)
   }
 
-  /** `<kind> <id>` for every id of `ids` that another workspace already owns. */
-  private foreignIds(ids: readonly string[], kind: string, isElsewhere: (id: string) => boolean): string[] {
-    return ids.filter(isElsewhere).map((id) => `${kind} ${id}`)
+  /** `<kind> '<name>'` for every record whose id another workspace already owns. */
+  private foreignRecords<T>(records: readonly T[], kind: string, idOf: (record: T) => string, nameOf: (record: T) => string, isElsewhere: (id: string) => boolean): string[] {
+    return records.filter((record) => isElsewhere(idOf(record))).map((record) => `${kind} '${nameOf(record)}'`)
   }
 
   private assertBaseEnvironmentChain(environments: WorkspaceSnapshot["environments"]): void {
@@ -252,7 +252,7 @@ export class WorkspaceRepoImporter {
     const projectIds = new Set(snapshot.projects.map((project) => project.projectId))
     for (const workflow of snapshot.workflows) {
       if (workflow.projectId !== null && !projectIds.has(workflow.projectId)) {
-        throw new ValidationError(`workflows/*--${workflow.workflowId}.json names project ${workflow.projectId}, but there is no projects/*--${workflow.projectId}.json`)
+        throw new ValidationError(`workflow '${workflow.name}' belongs to a project that is not in the snapshot`)
       }
     }
   }

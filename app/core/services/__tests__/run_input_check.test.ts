@@ -231,7 +231,8 @@ describe("RunInputChecker", () => {
     const message = describeMissingRunInputs({ target: { kind: "workflow", name: "Login" }, checks: [check] })
 
     expect(message).toContain("Nothing was sent")
-    expect(message).toContain(`environment variables {{env.BASE_URL}}, {{env.NULLED}} are not set (missing, or null) in environment 'Dev' (${env.environmentId})`)
+    expect(message).toContain("environment variables {{env.BASE_URL}}, {{env.NULLED}} are not set (missing, or null) in environment 'Dev'.")
+    expect(message).toContain(`Set the variables in environment 'Dev' (${env.environmentId}).`)
     expect(message).not.toContain("{{env.EMPTY}}")
     expect(message).toContain("secrets {{secrets.BLANK}} (empty), {{secrets.KEY}} have no value")
     expect(message).toContain("Only the user can add or change a secret")
@@ -386,6 +387,8 @@ describe("ProjectRunService refuses a project whose workflows read unset or empt
     expect(refusal.target).toEqual({ kind: "project", name: "Smoke" })
     expect(refusal.checks.map((check) => [check.workflowId, check.missing.map((item) => item.name)])).toEqual([[lacking, ["KEY"]]])
     expect((error as Error).message).toContain("Project 'Smoke' not started")
+    expect((error as Error).message).toContain("Workflow 'Lacking': ")
+    expect((error as Error).message).not.toContain(lacking)
     expect(refused).toHaveBeenCalledWith(refusal, "claude-code")
     expect(enqueue).not.toHaveBeenCalled()
     expect(projectRuns.listByProject(projectId)).toEqual([])
