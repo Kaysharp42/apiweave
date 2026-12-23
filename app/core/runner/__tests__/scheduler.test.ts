@@ -731,6 +731,31 @@ describe("RunScheduler", () => {
       expect(run?.resolvedSecrets).toEqual([{ name: "script_key", scopeType: "workspace", resolved: true }])
     })
 
+    it("masks a called workflow's failure before cutting it to fit the caller's error", async () => {
+      const ws = seedWorkspace()
+      const target = await startAuthServer((_request, response) => response.end("ok"))
+      try {
+        const step = (nodeId: string, type: string, config: object) => ({ nodeId, type, position: { x: 0, y: 0 }, config })
+        const flow = (name: string, node: ReturnType<typeof step>) => workflows.create({
+          workspaceId: ws, name,
+          nodes: [step("start", "start", {}), node, step("end", "end", {})] as never,
+          edges: [{ edgeId: "e1", source: "start", target: node.nodeId }, { edgeId: "e2", source: node.nodeId, target: "end" }],
+        }).workflowId
+        const child = flow("child", step("req", "http-request", {
+          method: "GET", url: target.base, scripts: { postResponse: `throw new Error("y".repeat(250) + aw.secrets.get("K"))` },
+        }))
+        const parent = flow("parent", step("call", "workflow", { targetWorkflowId: child }))
+        const scheduler = makeScheduler({ resolveSecret: async () => ({ plaintext: "FAKE-secret-0123456789", scopeType: "workspace" }) })
+        const runId = scheduler.enqueue({ workspaceId: ws, workflowId: parent })
+        await scheduler.whenFinished(runId)
+        const { error } = runs.getById(runId)!.results.find((result) => result.nodeId === "call")!
+        expect(error).toContain("yyyy")
+        expect(error).not.toContain("FAKE")
+      } finally {
+        await target.close()
+      }
+    })
+
     it("resolves and masks a secret used only inside a Call Workflow callee", async () => {
       const ws = seedWorkspace()
       const echo = await startEchoServer()

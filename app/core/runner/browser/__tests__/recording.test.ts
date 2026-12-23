@@ -10,6 +10,7 @@ import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BrowserRecording, selectorImprovementKey } from "../recording"
 import type { RecordingValues } from "../recording_values"
 import { BrowserSession } from "../session"
+import { createSecretMasker } from "../../secret_masker"
 import { runBrowserStep, type BrowserStepContext } from "../step"
 
 const EMAIL = "ada@acme.test"
@@ -166,6 +167,7 @@ function replayContext(env: Readonly<Record<string, string>>, secrets: Readonly<
       ),
     assertHostAllowed: () => undefined,
     maskValue: () => undefined,
+    mask: (text) => createSecretMasker(Object.values(secrets))(text),
     regexTest: async (pattern, text) => new RegExp(pattern).test(text),
     setVariable: () => undefined,
   }
