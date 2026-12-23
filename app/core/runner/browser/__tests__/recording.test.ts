@@ -467,7 +467,7 @@ describe("BrowserRecording", () => {
     BROWSER_TEST_TIMEOUT_MS,
   )
 
-  it.each([
+  it.for([
     ["aria-label", "n.setAttribute('aria-label', 'Password, visible')"],
     ["placeholder", "n.placeholder = 'Your password'"],
     ["name", "n.name = 'password-text'"],
@@ -475,7 +475,8 @@ describe("BrowserRecording", () => {
     ["address", "history.replaceState(null, '', '?visible=1')"],
   ])(
     "keeps a password field one when its Show button also changes the %s",
-    async (_change, alsoChange) => {
+    async ([, alsoChange], context) => {
+      if (channel === undefined) context.skip()
       const { steps } = await recordPage("/orders", async (page) => {
         await page.setContent(`<!doctype html><title>Show</title>
           <label for="p">Password</label><input type="password" id="p" data-testid="pw" aria-label="Password" placeholder="Password" name="password">
@@ -489,6 +490,7 @@ describe("BrowserRecording", () => {
         await page.keyboard.type("Z")
       })
       expect(JSON.stringify(steps)).not.toContain("unter22")
+      expect(steps.filter((step) => step.action === "fill").at(-1)).toMatchObject({ value: expect.stringMatching(/^\{\{secrets\.UNSET_PASSWORD_\d+\}\}$/) })
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
@@ -500,6 +502,21 @@ describe("BrowserRecording", () => {
       const { steps } = await recordPage("/orders", async (page) => {
         await page.setContent(`<!doctype html><title>PIN</title><label>PIN <input id="p"></label>
           <script>p.addEventListener("input", () => setTimeout(() => { p.type = "password" }, 60), { once: true })</script>`)
+        await page.locator("#p").click()
+        await page.keyboard.type("hunter22", { delay: 120 })
+      })
+      expect(JSON.stringify(steps)).not.toContain("hunter22")
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "treats a field that masks itself between keys as a password",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/orders", async (page) => {
+        await page.setContent(`<!doctype html><title>PIN</title><label>PIN <input id="p"></label>
+          <script>let timer; p.addEventListener("input", () => { p.type = "text"; clearTimeout(timer); timer = setTimeout(() => { p.type = "password" }, 60) })</script>`)
         await page.locator("#p").click()
         await page.keyboard.type("hunter22", { delay: 120 })
       })
