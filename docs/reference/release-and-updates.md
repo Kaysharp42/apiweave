@@ -33,9 +33,28 @@ Push a SemVer tag. `.github/workflows/desktop-release.yml` does the rest:
 1. **validate** — checks the tag shape, that `app/package.json` and `app/package-lock.json` agree with it, and that the tag is on `main`. Checks that the `UPDATE_SIGNING_PRIVATE_KEY` secret exists and matches the public key the commit embeds ([Update signatures](#update-signatures)) — a missing secret or a commit still carrying the placeholder fails here, before anything is built. Creates the draft release, so the three build jobs can only ever *find* it rather than race to create it.
 2. **build** (×3) — each job packages and publishes its own installers straight to the draft. Publishing is what makes electron-builder write `latest.yml` / `latest-linux.yml` / `latest-mac.yml` and the differential blockmaps; `--publish never` produces none of them. The Windows job additionally uploads a `.zip` wrapping its installer — the download a person takes — while the bare `.exe` stays in the release because `latest.yml` names it and electron-updater cannot consume an archive. The single macOS job builds both x64 and arm64 in one invocation (`--x64 --arm64`), so electron-builder writes one `latest-mac.yml` listing both zip architectures instead of one half-manifest per runner. Each job then launches the unpacked app it just packaged with `--smoke-test` in a throwaway profile (`app/scripts/smoke-packaged.mjs`); the app exits 0 only once its database has opened, its window has loaded `app://local/` and its PTY host has started a process. A failure fails the job, so the draft is never made public. The same check runs on every pull request that touches `app/`, on all three OSes (`.github/workflows/desktop-smoke.yml`).
 3. **cli** — builds the headless package once and uploads both `apiweave-cli-<version>.tgz` and the stable `apiweave-cli.tgz` alias to the draft. See [Run Tests in CI](../guides/ci.md#install-the-cli).
-4. **publish** — verifies the full asset set landed, verifies the manifests are internally true (below), signs them, writes `version.json`, checksums everything, then flips the release live. The job runs in the `release` environment; put a required reviewer on that environment and it waits there, with the complete draft available, until someone approves. That is the release-candidate gate: test the draft installers and the upgrade path, then approve. Without protection rules the job runs immediately.
+4. **cli-checks** — installs the tarball the `cli` job uploaded, not a rebuild, on Linux, macOS and Windows, and runs real workflows with it ([Release checks](#release-checks)). `publish` waits on it.
+5. **publish** — verifies the full asset set landed, verifies the manifests are internally true (below), signs them, writes `version.json`, checksums everything, then flips the release live. The job runs in the `release` environment; put a required reviewer on that environment and it waits there, with the complete draft available, until someone approves. That is the release-candidate gate: test the draft installers and the upgrade path, then approve. Without protection rules the job runs immediately.
 
 > Tag only once the release commit is on `main` and the manual checks in [the 1.0 checklist](../plans/1.0-release-checklist.md) are ready to run against the draft. The draft is not public and `/releases/latest` does not see it until the publish job is approved and finishes.
+
+### Release checks
+
+`app/scripts/check-cli.mjs` runs an installed `apiweave` against a local server and the installed Google Chrome, and fails unless every run ends the way it must:
+
+- **One workflow must pass** (`check-cli-passing.json`): parallel branches, HTTP, scripts, an extractor, assertions, a secret, delay, merge and browser steps. Every step must have run, and the server must receive what the browser steps entered.
+- **Each of the others must fail** at one named step for a named reason (`check-cli-cases.mjs`): a value a field cannot hold, a missing, ambiguous or wrongly visible element, wrong page text, value or address, an unreachable page, a bad HTTP status or timeout, wrong data, a failing script. A secret that is not set must exit 2.
+- **No secret** may be readable in the console output, JUnit, HTML or page snapshots of any run.
+
+It runs on every pull request (Linux in `quality.yml`; all three systems in `desktop-smoke.yml`) and on every tag, on all three systems.
+
+**What it does not check:** anything no case covers, screenshots for secrets, browsers other than Chrome, and the desktop app's own runner. A browser "open page" step that gets a 404 or 500, and an HTTP extractor that finds nothing, both pass today and have no case.
+
+**When it fails on a tag:** `publish` is skipped and `cleanup` deletes the draft. To retry, choose **Re-run all jobs**; re-running only the failed job finds no draft to publish. The log ends with what each case expected and got, and prints the CLI's output for the wrong ones.
+
+**To run it yourself** (from `app/`): `npm run build:cli && node scripts/check-cli.mjs dist/cli/apiweave.cjs`. Add `chromium` or `msedge` as a second argument to use another browser, and set `KEEP=1` to keep the reports.
+
+**To add a case:** add one `bad(name, steps, because)` line to `MUST_FAIL` in `check-cli-cases.mjs`. The last step is the one that must fail and `because` must match its failure message, so another fault (no browser, say) cannot pass for the expected one. A page or endpoint the case needs goes in `check-cli-server.mjs`. Each false pass found later becomes a new case.
 
 ### What CI actually guarantees
 
