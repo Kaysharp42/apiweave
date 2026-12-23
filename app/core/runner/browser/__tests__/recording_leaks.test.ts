@@ -75,7 +75,17 @@ const PAGES: Readonly<Record<string, string>> = {
   "/fields": `<!doctype html><meta charset="utf-8"><title>Fields</title><label for="file">Choose File</label><input id="file" type="file"><label for="note">Note</label><input id="note" type="text"><label for="pw">Password</label><input id="pw" type="password">`,
   "/nested-frame": `<!doctype html><meta charset="utf-8"><title>Nested frame</title><iframe name="outer" src="/nested-frame-outer" style="width:400px;height:200px"></iframe>`,
   "/nested-frame-outer": `<!doctype html><meta charset="utf-8"><title>Outer</title><iframe name="inner" src="/nested-frame-inner" style="width:300px;height:100px"></iframe>`,
-  "/nested-frame-inner": `<!doctype html><meta charset="utf-8"><title>Inner</title><button type="button" onclick="window.hit=1">Go</button>`,
+  "/nested-frame-inner": `<!doctype html><meta charset="utf-8"><title>Inner</title><button type="button" onclick="busy()">Go</button>
+<script>
+// Slow to answer after the click, as on a loaded machine: Playwright asks the page several questions before it reports a click in a nested frame.
+function busy() {
+  const until = performance.now() + 800
+  const timer = setInterval(() => {
+    const end = performance.now() + 60
+    while (performance.now() < end);
+    if (end > until) clearInterval(timer)
+  }, 0)
+}</script>`,
   "/private-locators": `<!doctype html><meta charset="utf-8"><title>Private locators</title>
 <table><thead><tr><th>Order</th><th>Action</th></tr></thead><tbody>
   <tr><td>A01</td><td><a href="javascript:void(edit('tok9f8e7d6c5b4a'))">Delete</a></td></tr>
@@ -397,7 +407,7 @@ describe("BrowserRecording leaks", () => {
   )
 
   it(
-    "saves a gap for a click in a nested frame",
+    "saves a gap for a click in a nested frame, even when Stop follows it on a slow page",
     async () => {
       const { steps, warnings } = await capture("/nested-frame", async (page) => {
         const inner = page.frame({ name: "inner" })
