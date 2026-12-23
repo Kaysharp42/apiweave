@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url"
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const appPackage = JSON.parse(fs.readFileSync(path.join(appDir, "package.json"), "utf8"))
+const lockedPackages = JSON.parse(fs.readFileSync(path.join(appDir, "package-lock.json"), "utf8")).packages
 const cliDir = path.join(appDir, "dist", "cli")
 const packageDir = path.join(appDir, "dist", "cli-package")
 const cliDependencies = createRequire(import.meta.url)("./cli-runtime-dependencies.cjs")
@@ -37,10 +38,12 @@ const packageJson = {
   bin: { apiweave: "dist/cli/apiweave.cjs" },
   files: ["dist/cli", "README.md", "LICENSE"],
   engines: { node: ">=22.12.0" },
+  // The exact versions the build and its checks used: a range would let users
+  // install a combination no release ever ran.
   dependencies: Object.fromEntries(
     cliDependencies.map((name) => {
-      const version = appPackage.dependencies[name]
-      if (!version) throw new Error(`CLI dependency ${name} is missing from app/package.json`)
+      const version = lockedPackages[`node_modules/${name}`]?.version
+      if (!version) throw new Error(`CLI dependency ${name} is missing from app/package-lock.json`)
       return [name, version]
     }),
   ),
