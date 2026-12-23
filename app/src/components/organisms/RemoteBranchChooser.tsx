@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { GitBranchList } from "@shared/types/GitBranchList";
 import { Button } from "../atoms/Button";
 import { Select } from "../atoms/Select";
@@ -12,11 +12,13 @@ import type { RemoteBranchChooserProps } from "../../types";
  * The branch a workspace is cloned from or connects to: nothing until the user
  * asks for the remote's list — the default branch needs no call beyond the
  * clone — then the list, with the default first, and why it could not be read
- * if it could not. Choosing a new remote drops the list from the last one.
+ * if it could not. Key it by the remote's URL: a list belongs to the remote it
+ * was asked of, even when it arrives after another was chosen.
  */
 export function RemoteBranchChooser({
   selection,
   branch,
+  ownBranch,
   hint,
   disabled,
   onBranchChange,
@@ -24,11 +26,6 @@ export function RemoteBranchChooser({
   const [list, setList] = useState<GitBranchList | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setList(null);
-    setError(null);
-  }, [selection]);
 
   const load = async (): Promise<void> => {
     if (busy) return;
@@ -64,8 +61,9 @@ export function RemoteBranchChooser({
             disabled={disabled}
           >
             <option value="">
-              Default branch
-              {list.defaultBranch === null ? "" : ` (${list.defaultBranch})`}
+              {ownBranch === undefined
+                ? `Default branch${list.defaultBranch === null ? "" : ` (${list.defaultBranch})`}`
+                : `This workspace's branch (${ownBranch})`}
             </option>
             <BranchOptions names={list.branches} />
           </Select>

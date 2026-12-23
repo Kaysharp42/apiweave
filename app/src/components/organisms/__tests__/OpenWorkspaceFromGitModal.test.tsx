@@ -338,7 +338,7 @@ describe("OpenWorkspaceFromGitModal", () => {
       sshUrl: "git@github.com:acme/api-tests.git",
       private: true,
       empty: false,
-      canPush: true,
+      workspace: true,
     };
     const other = {
       ...tagged,
@@ -346,9 +346,10 @@ describe("OpenWorkspaceFromGitModal", () => {
       fullName: "acme/website",
       httpsUrl: "https://github.com/acme/website.git",
       private: false,
+      workspace: false,
     };
 
-    it("lists the account's apiweave-workspace repositories and clones the one chosen as the account", async () => {
+    it("lists the account's workspace repositories and clones the one chosen as the account", async () => {
       const listRepositories = vi.fn<GitBridge["listRepositories"]>(
         async () => ({ repositories: [tagged], problems: [] }),
       );
@@ -368,7 +369,6 @@ describe("OpenWorkspaceFromGitModal", () => {
       await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
       expect(listRepositories).toHaveBeenCalledWith(
         { provider: "github", host: "github.com", login: "octo-work" },
-        { tagged: true, emptyOnly: false },
       );
       expect(openFromGit).toHaveBeenCalledWith(
         "https://github.com/acme/api-tests.git",
@@ -376,23 +376,17 @@ describe("OpenWorkspaceFromGitModal", () => {
       );
     });
 
-    it("shows every repository with Show all repositories, and says when none is tagged", async () => {
-      const listRepositories = vi.fn<GitBridge["listRepositories"]>(
-        async (_account, request) => ({
-          repositories: request.tagged ? [] : [tagged, other],
-          problems: [],
-        }),
-      );
+    it("shows every repository with Show all repositories, and says when none holds a workspace", async () => {
       installBridge(opened, {
         listAccounts: async () => ({ clis: [], accounts: [WORK] }),
-        listRepositories,
+        listRepositories: async () => ({ repositories: [other], problems: [] }),
       });
       const user = userEvent.setup();
       renderModal();
 
       expect(
         await screen.findByRole("option", {
-          name: "No repository tagged apiweave-workspace",
+          name: "No workspace repository found",
         }),
       ).toBeInTheDocument();
       await user.click(
@@ -402,10 +396,6 @@ describe("OpenWorkspaceFromGitModal", () => {
       expect(
         await screen.findByRole("option", { name: "acme/website" }),
       ).toBeInTheDocument();
-      expect(listRepositories).toHaveBeenLastCalledWith(expect.anything(), {
-        tagged: false,
-        emptyOnly: false,
-      });
     });
   });
 

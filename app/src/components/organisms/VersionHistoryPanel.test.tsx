@@ -346,7 +346,7 @@ describe("VersionHistoryPanel", () => {
       sshUrl: `git@github.com:${owner}/${name}.git`,
       private: true,
       empty: false,
-      canPush: true,
+      workspace: true,
     });
     const listRepositories = vi.fn(
       async (account: { readonly login: string }) => ({
@@ -358,7 +358,7 @@ describe("VersionHistoryPanel", () => {
       }),
     );
 
-    it("starts on the first account, lists its apiweave-workspace repositories with Create repository… above them, and connects to one as it", async () => {
+    it("starts on the first account, lists its workspace repositories with Create repository… above them, and connects to one as it", async () => {
       const user = userEvent.setup();
       const { bridge } = installGitBridge(local(), {
         listAccounts,
@@ -391,10 +391,7 @@ describe("VersionHistoryPanel", () => {
       expect(
         screen.getByRole("button", { name: "Create repository…" }),
       ).toBeInTheDocument();
-      expect(bridge.listRepositories).toHaveBeenCalledWith(ref(WORK), {
-        tagged: true,
-        emptyOnly: false,
-      });
+      expect(bridge.listRepositories).toHaveBeenCalledWith(ref(WORK));
       await user.selectOptions(picker, "acme/billing");
       await user.click(
         screen.getByRole("button", { name: /connect to remote/i }),
@@ -498,6 +495,57 @@ describe("VersionHistoryPanel", () => {
       );
     });
 
+    it("offers every repository of the account with Show all repositories", async () => {
+      const user = userEvent.setup();
+      installGitBridge(local(), {
+        listAccounts,
+        listRepositories: vi.fn(async () => ({
+          repositories: [
+            { ...repository("acme", "website"), workspace: false },
+          ],
+          problems: [],
+        })),
+      });
+      render(
+        <VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />,
+      );
+
+      await user.click(
+        await screen.findByRole("switch", { name: "Show all repositories" }),
+      );
+      expect(
+        await screen.findByRole("option", { name: "acme/website (private)" }),
+      ).toBeInTheDocument();
+    });
+
+    it("leaves the account out of a URL typed for another host", async () => {
+      const user = userEvent.setup();
+      const { bridge } = installGitBridge(local(), {
+        listAccounts,
+        listRepositories,
+      });
+      render(
+        <VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />,
+      );
+
+      await user.click(
+        await screen.findByRole("button", { name: "Use a URL instead" }),
+      );
+      await user.type(
+        screen.getByRole("textbox", { name: "Repository URL" }),
+        "https://git.example/team/tests.git",
+      );
+      await user.click(
+        screen.getByRole("button", { name: /connect to remote/i }),
+      );
+
+      expect(bridge.connectRemote).toHaveBeenCalledWith(
+        "ws-1",
+        "https://git.example/team/tests.git",
+        null,
+      );
+    });
+
     it("connects a URL on another host with the user's own sign-in", async () => {
       const user = userEvent.setup();
       const { bridge } = installGitBridge(local(), {
@@ -548,7 +596,7 @@ describe("VersionHistoryPanel", () => {
       ).toBeInTheDocument();
       expect(
         screen.getByRole("option", {
-          name: "No repository tagged apiweave-workspace",
+          name: "No workspace repository found",
         }),
       ).toBeInTheDocument();
     });
@@ -974,7 +1022,7 @@ describe("Create repository", () => {
           sshUrl: "git@github.com:octo-work/shop-api.git",
           private: true,
           empty: true,
-          canPush: true,
+          workspace: true,
         },
         problem:
           "octo-work/shop-api was created, but not tagged apiweave-workspace: Forbidden",

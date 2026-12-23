@@ -91,6 +91,22 @@ describe("a merge waiting for the user", () => {
   })
 })
 
+describe("a failure, once its remote is gone", () => {
+  it("goes with the remote when it was the remote's, and stays when it was the workspace's own", () => {
+    const network = { code: "network_error" as const, message: "could not resolve host" }
+    const author = { code: "identity_missing" as const, message: "git does not know who you are" }
+    workspaceGit.setRemote(workspaceId, "https://github.com/acme/tests.git", "main", null)
+
+    workspaceGit.setState(workspaceId, "error", network)
+    workspaceGit.clearRemote(workspaceId)
+    expect(workspaceGit.get(workspaceId)).toMatchObject({ state: "idle", lastError: null })
+
+    workspaceGit.setState(workspaceId, "error", author)
+    workspaceGit.clearRemote(workspaceId)
+    expect(workspaceGit.get(workspaceId)).toMatchObject({ state: "error", lastError: author })
+  })
+})
+
 describe("a workspace's git account", () => {
   it("is none until a remote is bound with one", () => {
     expect(workspaceGit.get(workspaceId)?.account).toBeNull()

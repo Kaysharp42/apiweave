@@ -27,8 +27,7 @@ import { useGitSyncActions } from "../../hooks/useGitSyncActions";
 import { useWorkspaceGitStatus } from "../../hooks/useWorkspaceGitStatus";
 import { git } from "../../utils/apiweaveClient";
 import { GIT_PROVIDERS } from "../../utils/gitAccounts";
-import { HTTPS_REMOTE, errorText } from "../../utils/gitRemote";
-import { remoteHost } from "../../utils/gitErrorMessages";
+import { HTTPS_REMOTE, errorText, httpsHost } from "../../utils/gitRemote";
 import {
   connectFailedMessage,
   remoteForRepository,
@@ -99,7 +98,7 @@ function RemoteAccount({
       {(accounts.length > 0 || value !== null) && (
         <GitAccountPicker
           accounts={accounts}
-          host={remoteHost(remoteUrl)}
+          host={httpsHost(remoteUrl)}
           value={value}
           onChange={onChange}
           disabled={busy}
@@ -113,7 +112,7 @@ function RemoteAccount({
       <GitSignInButtons
         clis={clis}
         disabled={busy}
-        hostFor={(provider) => signInHost(provider, remoteHost(remoteUrl))}
+        hostFor={(provider) => signInHost(provider, httpsHost(remoteUrl))}
         onSignedIn={reload}
       />
     </>
@@ -122,11 +121,12 @@ function RemoteAccount({
 
 type ConnectRemoteFormProps = Pick<
   RemoteSectionProps,
-  "busy" | "prefill" | "accounts" | "onConnect" | "onCreateRepository"
+  "branch" | "busy" | "prefill" | "accounts" | "onConnect" | "onCreateRepository"
 >;
 
 /** The connect form of a workspace with no remote: pick a repository, then a branch. */
 function ConnectRemoteForm({
+  branch,
   busy,
   prefill,
   accounts,
@@ -166,9 +166,11 @@ function ConnectRemoteForm({
       />
       {selection !== null && (
         <RemoteBranchChooser
+          key={selection.url}
           selection={selection}
           branch={connectBranch}
-          hint="The branch this workspace tracks; leave it on the default unless the workspace lives on another one."
+          ownBranch={branch}
+          hint="The branch this workspace syncs with. Choose another when the repository keeps this workspace on it."
           disabled={busy}
           onBranchChange={setConnectBranch}
         />
@@ -216,9 +218,8 @@ function RemoteFooter({
 
 /**
  * The remote and its branch; for a workspace with none, the connect form —
- * Account, then Repository (its `apiweave-workspace` repositories, Create
- * repository… first), or Use a URL instead — and for a connected one, its
- * account and Disconnect.
+ * Account, then Repository or Create repository…, or Use a URL instead — and
+ * for a connected one, its account and Disconnect.
  */
 function RemoteSection(props: RemoteSectionProps) {
   const { remoteUrl, branch, account, busy } = props;
@@ -249,6 +250,7 @@ function RemoteSection(props: RemoteSectionProps) {
       <KeyValueList items={items} />
       {remoteUrl === null ? (
         <ConnectRemoteForm
+          branch={branch}
           busy={busy}
           prefill={props.prefill}
           accounts={props.accounts}

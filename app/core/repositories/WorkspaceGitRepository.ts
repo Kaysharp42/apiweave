@@ -41,6 +41,9 @@ const COLUMNS =
   "workspace_id, remote_url, branch, mode, read_only, state, last_error, last_synced_commit, last_synced_at, integrating_from, " +
   "account_provider, account_host, account_login, unrelated_merge"
 
+/** The codes of a failure that is the remote's, as a SQL list: one that is gone has none. */
+const REMOTE_FAILURES = "'auth_failed', 'account_unavailable', 'non_fast_forward', 'permission_denied', 'network_error', 'timeout'"
+
 /** The account columns, set to the three values that follow, or to NULL by {@link accountValues} of null. */
 const SET_ACCOUNT = "account_provider = ?, account_host = ?, account_login = ?"
 
@@ -199,13 +202,18 @@ export class WorkspaceGitRepository {
    * Back to local only. The branch stays: it is the local repository's own;
    * the account goes with the remote it reached. A merge waiting on the
    * remote's commit has nothing left to finish, so it goes in the same
-   * transaction, picks and all. A workspace that was `merging` or `diverged`
-   * is idle again: both are about a remote it no longer has.
+   * transaction, picks and all. The workspace is idle again after a merge, a
+   * divergence or a failure to reach the remote, all about one it no longer
+   * has. Any other failure, a commit that could not be made say, stays.
    */
   public clearRemote(workspaceId: string): boolean {
     return this.store.transaction((store) => {
       store.delete("DELETE FROM workspace_merge WHERE workspace_id = ?", [workspaceId])
-      store.set("UPDATE workspace_git SET state = 'idle', last_error = NULL WHERE workspace_id = ? AND state IN ('merging', 'diverged')", [workspaceId])
+      store.set(
+        "UPDATE workspace_git SET state = 'idle', last_error = NULL WHERE workspace_id = ? " +
+          `AND (state IN ('merging', 'diverged') OR (state = 'error' AND json_extract(last_error, '$.code') IN (${REMOTE_FAILURES})))`,
+        [workspaceId],
+      )
       return store.set(`UPDATE workspace_git SET remote_url = NULL, ${SET_ACCOUNT}, ${CLEAR_SYNC_RECORD}, unrelated_merge = 0 WHERE workspace_id = ?`, [
         ...accountValues(null),
         workspaceId,

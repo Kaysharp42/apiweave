@@ -6,7 +6,6 @@ import type { GitCreatedRepository } from "./GitCreatedRepository"
 import type { GitCreateRepositoryRequest } from "./GitCreateRepositoryRequest"
 import type { GitProvider } from "./GitProvider"
 import type { GitRepositoryList } from "./GitRepositoryList"
-import type { GitRepositoryListRequest } from "./GitRepositoryListRequest"
 import type { GitRepositoryOwnerList } from "./GitRepositoryOwnerList"
 import type { GitSignInPrompt } from "./GitSignInPrompt"
 import type { OpenWorkspaceFromGitResult } from "./OpenWorkspaceFromGitResult"
@@ -196,15 +195,14 @@ export interface GitBridge {
    */
   readonly createRepository: (account: GitAccountRef, request: GitCreateRepositoryRequest) => Promise<GitCreatedRepository>
   /**
-   * The repositories `account` can see, none archived, capped per owner:
-   * `tagged` keeps only `apiweave-workspace` ones, `emptyOnly` only empty
-   * ones it can push to. An owner that could not be listed, and a list cut
-   * at its cap, are each a line in `problems`. Rejects when the account's
-   * tool cannot hand it over.
+   * The repositories `account` can reach, none archived, most recently active
+   * first; `workspace` marks the ones that hold a workspace or were created
+   * for one. What could not be listed, and a list cut at its cap, are each a
+   * line in `problems`. Rejects when the account's tool cannot hand it over.
    */
-  readonly listRepositories: (account: GitAccountRef, request: GitRepositoryListRequest) => Promise<GitRepositoryList>
+  readonly listRepositories: (account: GitAccountRef) => Promise<GitRepositoryList>
   /**
-   * The repositories `account` has tagged `apiweave-workspace` that hold a
+   * The repositories of `account` that hold a
    * workspace not already here: non-empty, and not the remote of a workspace
    * in this app. Nothing is cloned; each is opened with `openFromGit`.
    * `problems` is `listRepositories`'.

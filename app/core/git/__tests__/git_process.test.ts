@@ -46,7 +46,7 @@ describe("gitEnvironment", () => {
 
 describe("timeoutFor", () => {
   it("gives network commands longer than local ones", () => {
-    for (const command of ["fetch", "push", "clone"] as const) {
+    for (const command of ["fetch", "push", "clone", "lsRemote"] as const) {
       expect(timeoutFor(command, {})).toBe(DEFAULT_TIMEOUTS_MS.network)
     }
     for (const command of ["status", "add", "commit", "log", "show", "version"] as const) {

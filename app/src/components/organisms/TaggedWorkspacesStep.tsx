@@ -49,8 +49,7 @@ function OutcomeRow({
 }
 
 /**
- * The end of a sign-in: which of the account's `apiweave-workspace`
- * repositories hold a workspace not here yet, to tick and open — never cloned
+ * The end of a sign-in: which of the account's repositories hold a workspace not here yet, to tick and open — never cloned
  * without being asked. A workspace the user removed from this machine is
  * offered again, and they leave it unticked.
  */
@@ -76,16 +75,14 @@ export function TaggedWorkspacesStep({ account, feed }: TaggedWorkspacesStepProp
     if (feed.repositories.length === 0) {
       return (
         <p className={`text-body ${SECONDARY}`}>
-          No repository this account has tagged <code className="font-mono">apiweave-workspace</code>{" "}
-          holds a workspace that is not already here.
+          No repository of this account holds a workspace that is not already here.
         </p>
       );
     }
     return (
       <div className="space-y-2">
         <p className={`text-body ${SECONDARY}`}>
-          These repositories tagged <code className="font-mono">apiweave-workspace</code> hold
-          workspaces that are not on this computer yet. Open the ones you want here.
+          These repositories hold workspaces that are not on this computer yet. Open the ones you want here.
         </p>
         <ul className="space-y-2" aria-label="Workspaces to open">
           {feed.repositories.map((repository) => {

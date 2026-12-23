@@ -7,39 +7,38 @@ import type { GitHostCli } from "@shared/types/GitHostCli"
 import type { GitProvider } from "@shared/types/GitProvider"
 import type { GitRepository } from "@shared/types/GitRepository"
 import type { GitRepositoryList } from "@shared/types/GitRepositoryList"
-import type { GitRepositoryListRequest } from "@shared/types/GitRepositoryListRequest"
 import type { GitRepositoryOwner } from "@shared/types/GitRepositoryOwner"
 import type { GitRepositoryOwnerList } from "@shared/types/GitRepositoryOwnerList"
+import { FORMAT_FILE } from "@shared/workspace-repo/format"
 import { GitAccountRefSchema, GitHostSchema } from "@shared/zod-schemas/GitAccountRefSchema"
-import { GitCreateRepositoryRequestSchema, GitRepositoryListRequestSchema } from "@shared/zod-schemas/GitCreateRepositoryRequestSchema"
+import { GitCreateRepositoryRequestSchema } from "@shared/zod-schemas/GitCreateRepositoryRequestSchema"
 import { resolveExecutable, spawnCommandFor } from "../../agents/executable"
 import { ConflictError, ValidationError } from "../../ipc/errors"
 import { GitAccountUnavailableError, redactCredentials } from "../git_errors"
 import { execGit, type GitExecOutcome } from "../git_process"
 import type { GitAccountToken } from "../git_types"
 import {
+  APIWEAVE_REPOSITORY_TOPIC,
   firstLine,
   lastLine,
   parseApiError,
   parseCliVersion,
   parseGhAccounts,
   parseGhOrganizations,
-  parseGhRepositoryList,
+  parseGhRepositoryPage,
   parseGhRestRepository,
   parseGhToken,
   parseGitLabGroup,
   parseGitLabGroups,
   parseGitLabProject,
   parseGitLabProjectList,
+  parseGitLabWorkspaceIds,
   parseGlabAccounts,
   parseGlabCredential,
   parseSignedInLogin,
   parseSignInPrompt,
   type ParsedAccounts,
 } from "./host_cli_parse"
-
-/** The topic APIWeave tags the repositories it creates with, on GitHub and GitLab alike: what Open from git lists by. */
-export const APIWEAVE_REPOSITORY_TOPIC = "apiweave-workspace"
 
 export type HostCliCommand = "gh" | "glab"
 
@@ -300,7 +299,12 @@ export class HostCliService {
     if (cli.missing || cli.problem !== null) return { cli, accounts: [] }
     const outcome = await this.run(cli.command, STATUS_ARGS[cli.provider], { timeoutMs: STATUS_TIMEOUT_MS })
     const parsed = parseStatus(cli.provider, outcome)
-    if (parsed === undefined) return { cli: { ...cli, problem: failureText(cli.command, outcome) }, accounts: [] }
+    if (parsed === undefined) {
+      // An older tool, as Linux distributions still package, has no JSON output to ask for.
+      const outdated = /unknown flag/i.test(outcome.stderr)
+      const problem = outdated ? `${cli.command} ${cli.version ?? ""} is too old for APIWeave. Update it, then refresh.` : failureText(cli.command, outcome)
+      return { cli: { ...cli, problem }, accounts: [] }
+    }
     return { cli: { ...cli, problem: parsed.problems.length === 0 ? null : parsed.problems.join("; ") }, accounts: parsed.accounts }
   }
 
@@ -363,10 +367,7 @@ export class HostCliService {
    */
   async listOwners(account: GitAccountRef): Promise<GitRepositoryOwnerList> {
     const checked = checkedAccount(account)
-    return this.ownersOf(checked, await this.apiAs(checked))
-  }
-
-  private async ownersOf(checked: GitAccountRef, api: HostApi): Promise<GitRepositoryOwnerList> {
+    const api = await this.apiAs(checked)
     const self: GitRepositoryOwner = { path: checked.login, kind: "user" }
     if (checked.provider === "github") {
       const outcome = await api.call(["user/orgs?per_page=100"])
@@ -381,73 +382,38 @@ export class HostCliService {
   }
 
   /**
-   * The repositories `account` can see, for a picker: with `tagged`, only
-   * those with the `apiweave-workspace` topic; with `emptyOnly`, only empty
-   * ones it can push to — the ones a workspace can be connected to. None
-   * archived. At most {@link REPOSITORY_LIST_CAP} per GitHub owner (the
-   * account and each organization) and in all on GitLab; a list that reaches
-   * the cap says so in `problems`, and an owner that cannot be listed is a
-   * line there too, never an empty list that looks complete.
+   * The repositories `account` can reach — its own, its organizations' or
+   * groups', and the ones it collaborates on — most recently active first,
+   * none archived. Each says whether it is a workspace's: its default branch
+   * holds the format file, or it carries the topic APIWeave gives the ones it
+   * creates, which is all an empty one can show. The host answers that
+   * without a clone, so a repository made or connected by hand is found too.
    *
-   * GitHub: `gh repo list <owner> [--topic] --no-archived --json … -L 100`
-   * for the account and each organization, with the account's token. GitLab:
-   * `GET /projects?membership=true&archived=false[&topic=…]` with
-   * `min_access_level` Reporter (Developer for `emptyOnly`), one page of 100.
+   * At most {@link REPOSITORY_LIST_CAP}: a list that reaches it says so in
+   * `problems`, and what could not be read is a line there too, never a short
+   * list that looks complete.
    */
-  async listRepositories(account: GitAccountRef, request: GitRepositoryListRequest): Promise<GitRepositoryList> {
+  async listRepositories(account: GitAccountRef): Promise<GitRepositoryList> {
     const checked = checkedAccount(account)
-    const parsed = GitRepositoryListRequestSchema.safeParse(request)
-    if (!parsed.success) throw new ValidationError("That is not a repository list APIWeave can read: `tagged` and `emptyOnly` are two true-or-false values.")
-    const { tagged, emptyOnly } = parsed.data
     const api = await this.apiAs(checked)
-    // GitLab's query already asks for Developer or more when only empty ones are wanted, and its
-    // permissions do not show access inherited through a parent group; GitHub's list says where.
-    const usable = (repository: GitRepository): boolean => checked.provider === "gitlab" ? !emptyOnly || repository.empty : !emptyOnly || (repository.empty && repository.canPush)
-    if (checked.provider === "gitlab") {
-      const query = [
-        "membership=true",
-        "archived=false",
-        `min_access_level=${emptyOnly ? 30 : 20}`,
-        ...(tagged ? [`topic=${APIWEAVE_REPOSITORY_TOPIC}`] : []),
-        `per_page=${REPOSITORY_LIST_CAP}`,
-        "order_by=last_activity_at",
-      ].join("&")
-      const outcome = await api.call([`projects?${query}`])
-      const listed = succeeded(outcome) ? parseGitLabProjectList(outcome.stdout) : undefined
-      if (listed === undefined) return { repositories: [], problems: [`${checked.host}: ${api.failure(outcome)}`] }
-      return {
-        repositories: listed.filter(usable).map((repository) => (emptyOnly ? { ...repository, canPush: true } : repository)),
-        problems: listed.length >= REPOSITORY_LIST_CAP ? [capReached(checked.host)] : [],
-      }
-    }
-    const { owners, problem } = await this.ownersOf(checked, api)
-    // One gh process per owner would be a hundred at once for an account with many organizations.
-    const lists = await withinPool(owners, OWNER_LIST_CONCURRENCY, async ({ path }) => {
-      const outcome = await api.run([
-        "repo",
-        "list",
-        ...(tagged ? [`--topic=${APIWEAVE_REPOSITORY_TOPIC}`] : []),
-        "--no-archived",
-        "--json=name,nameWithOwner,url,sshUrl,isEmpty,viewerPermission,visibility",
-        `--limit=${REPOSITORY_LIST_CAP}`,
-        // The owner came from the host, and is still never read as a flag.
-        "--",
-        path,
-      ])
-      const listed = succeeded(outcome) ? parseGhRepositoryList(outcome.stdout) : undefined
-      if (listed === undefined) return { repositories: [], problems: [`${path}: ${api.failure(outcome)}`] }
-      return { repositories: listed.filter(usable), problems: listed.length >= REPOSITORY_LIST_CAP ? [capReached(path)] : [] }
-    })
-    return {
-      repositories: lists.flatMap((list) => list.repositories),
-      problems: [...(problem === null ? [] : [problem]), ...lists.flatMap((list) => list.problems)],
-    }
+    const readPage = checked.provider === "github" ? gitHubPage : gitLabPage
+    const repositories: GitRepository[] = []
+    const problems = new Set<string>()
+    let cursor: string | null = null
+    do {
+      const page: RepositoryPage = await readPage(api, cursor)
+      repositories.push(...page.repositories)
+      if (page.problem !== null) problems.add(`${checked.host}: ${page.problem}`)
+      cursor = page.next
+    } while (cursor !== null && repositories.length < REPOSITORY_LIST_CAP)
+    if (cursor !== null) problems.add(`${checked.host}: only the ${REPOSITORY_LIST_CAP} most recently active repositories are listed. Use a URL for one that is not.`)
+    return { repositories, problems: [...problems] }
   }
 
   /**
    * Create an empty repository as `account` — no README, no licence, no
    * first commit, so a workspace can be pushed to it — and tag it
-   * `apiweave-workspace`, the topic Open from git lists by.
+   * `apiweave-workspace`, which is how it is known for a workspace's while it is empty.
    *
    * A repository that is already there is never adopted: it is asked for
    * first, and a name that exists, or that the host refuses as taken, is a
@@ -531,8 +497,9 @@ export class HostCliService {
         ...(env === undefined ? {} : { env }),
       })
     return {
-      run,
-      call: (args, body) => run(["api", `--hostname=${account.host}`, ...args], body),
+      // GitLab answers 415 to a body with no type, and not every glab names one for `--input`.
+      call: (args, body) =>
+        run(["api", `--hostname=${account.host}`, ...args, ...(command === "glab" && body !== undefined ? ["--header=Content-Type: application/json"] : [])], body),
       failure: (outcome) => redactCredentials(parseApiError(outcome.stdout) ?? failureText(command, outcome), secrets),
     }
   }
@@ -540,35 +507,68 @@ export class HostCliService {
 
 /** One account's tool, as {@link HostCliService.apiAs} sets it up. */
 interface HostApi {
-  /** Any command of the account's tool, as the account. */
-  readonly run: (args: readonly string[], body?: unknown) => Promise<GitExecOutcome>
   /** One REST request, `api --hostname=<host>` and `args`. */
   readonly call: (args: readonly string[], body?: unknown) => Promise<GitExecOutcome>
   readonly failure: (outcome: GitExecOutcome) => string
 }
 
-/** How many repositories a list holds per GitHub owner, and in all on GitLab: one page of each host's API. */
-const REPOSITORY_LIST_CAP = 100
+/** How many repositories a list holds: a few pages, so an account with thousands does not hold a picker open. */
+const REPOSITORY_LIST_CAP = 500
 
-/** How many of an account's owners are asked for their repositories at once: no more than a handful of tools at a time. */
-const OWNER_LIST_CONCURRENCY = 4
-
-/** `work` over `items`, at most `limit` at a time, the results in `items`' order. */
-async function withinPool<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array<R>(items.length)
-  let next = 0
-  const run = async (): Promise<void> => {
-    while (next < items.length) {
-      const index = next++
-      results[index] = await work(items[index] as T)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run))
-  return results
+/** One page of an account's repositories; `next` is where the following one starts, or null when there is none. */
+interface RepositoryPage {
+  readonly repositories: readonly GitRepository[]
+  readonly next: string | null
+  readonly problem: string | null
 }
 
-function capReached(owner: string): string {
-  return `${owner}: only the first ${REPOSITORY_LIST_CAP} repositories are listed. Use a URL for one that is not.`
+/**
+ * GitHub's GraphQL API answers with each repository's format file beside it,
+ * so one request tells which are workspaces'. 50 at a time: GitHub gives a
+ * query ten seconds.
+ */
+const GITHUB_REPOSITORIES_QUERY =
+  "query($after: String) { viewer { repositories(first: 50, after: $after, isArchived: false, " +
+  "affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], " +
+  "orderBy: {field: PUSHED_AT, direction: DESC}) { pageInfo { hasNextPage endCursor } " +
+  "nodes { name nameWithOwner url sshUrl isEmpty visibility repositoryTopics(first: 20) { nodes { topic { name } } } " +
+  `format: object(expression: "HEAD:${FORMAT_FILE}") { __typename } } } } }`
+
+/** An organization behind SAML is an error beside the repositories that could be read: gh then fails, and both are kept. */
+async function gitHubPage(api: HostApi, after: string | null): Promise<RepositoryPage> {
+  const outcome = await api.call(["graphql", "--input=-"], { query: GITHUB_REPOSITORIES_QUERY, variables: { after } })
+  const page = parseGhRepositoryPage(outcome.stdout)
+  return { repositories: page?.repositories ?? [], next: page?.next ?? null, problem: page !== undefined && succeeded(outcome) ? null : api.failure(outcome) }
+}
+
+const GITLAB_PAGE_SIZE = 100
+
+/** Which of `ids` hold the format file on their default branch: GitLab's REST list cannot say, and one GraphQL request can. */
+const GITLAB_WORKSPACES_QUERY =
+  `query($ids: [ID!]) { projects(ids: $ids, first: ${GITLAB_PAGE_SIZE}) { nodes { id repository { blobs(paths: ["${FORMAT_FILE}"]) { nodes { path } } } } } }`
+
+async function gitLabPage(api: HostApi, cursor: string | null): Promise<RepositoryPage> {
+  const page = Number(cursor ?? 1)
+  const outcome = await api.call([
+    `projects?membership=true&archived=false&min_access_level=20&per_page=${GITLAB_PAGE_SIZE}&page=${page}&order_by=last_activity_at`,
+  ])
+  const listed = succeeded(outcome) ? parseGitLabProjectList(outcome.stdout) : undefined
+  if (listed === undefined) return { repositories: [], next: null, problem: api.failure(outcome) }
+  const next = listed.length < GITLAB_PAGE_SIZE ? null : String(page + 1)
+  const repositories = listed.map((project) => project.repository)
+  // A tagged one is known already, and an empty one holds no file.
+  const unknown = listed.filter(({ repository }) => !repository.workspace && !repository.empty).map((project) => project.id)
+  if (unknown.length === 0) return { repositories, next, problem: null }
+  const asked = await api.call(["graphql", "--input=-"], { query: GITLAB_WORKSPACES_QUERY, variables: { ids: unknown } })
+  const holding = succeeded(asked) ? parseGitLabWorkspaceIds(asked.stdout) : undefined
+  if (holding === undefined) {
+    return { repositories, next, problem: `only projects with the topic ${APIWEAVE_REPOSITORY_TOPIC} are known to hold a workspace: ${api.failure(asked)}` }
+  }
+  return {
+    repositories: listed.map(({ id, repository }) => (holding.has(id) ? { ...repository, workspace: true } : repository)),
+    next,
+    problem: null,
+  }
 }
 
 /** Only the three fields that name an account, checked: a listed `GitAccount` carries more, and the bridge refuses more. */

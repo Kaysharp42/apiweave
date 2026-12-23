@@ -92,6 +92,11 @@ const ALREADY_CONNECTED_MESSAGE = "This workspace is already connected to a remo
 const UNRELATED_HISTORY_MESSAGE =
   "That repository already has history this workspace did not come from. Open a workspace from git instead."
 
+/** The connect refusal for a repository with branches but not the one to track: which of them holds the workspace is the user's to say. */
+function missingBranchMessage(branch: string): string {
+  return `That repository has branches, but none called ${branch}. Choose the branch that holds this workspace, or connect an empty repository.`
+}
+
 /** The connect refusal for a repository holding another workspace, told from what its `workspace.json` says. */
 function differentWorkspaceMessage(remote: { readonly workspaceId: string; readonly name: string }, workspaceId: string): string {
   if (remote.workspaceId.toLowerCase() === workspaceId.toLowerCase()) {
@@ -1764,7 +1769,7 @@ export class GitSyncService {
     const remoteBranch = `${ORIGIN}/${branch}`
     const remoteSha = await this.git.revParse(directory, remoteBranch)
     if (remoteSha === undefined) {
-      if ((await this.git.firstRemoteRef(directory, ORIGIN)) !== undefined) throw new ConflictError(UNRELATED_HISTORY_MESSAGE)
+      if ((await this.git.firstRemoteRef(directory, ORIGIN)) !== undefined) throw new ConflictError(missingBranchMessage(branch))
       await this.pushFirstTime(directory, branch, account)
       return null
     }

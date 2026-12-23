@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest"
 import { ConflictError, ValidationError } from "../../../ipc/errors"
 import { GitAccountUnavailableError } from "../../git_errors"
 import type { GitExecOutcome } from "../../git_process"
-import { APIWEAVE_REPOSITORY_TOPIC, HostCliService, hostCliRunner, type HostCliCommand, type HostCliRunOptions } from "../host_cli_service"
+import { APIWEAVE_REPOSITORY_TOPIC } from "../host_cli_parse"
+import { HostCliService, hostCliRunner, type HostCliCommand, type HostCliRunOptions } from "../host_cli_service"
 
 const fixture = (name: string): string => fs.readFileSync(path.join(__dirname, "fixtures", name), "utf8")
 const GH_REPO = fixture("gh-repo.json")
@@ -127,7 +128,7 @@ describe("createRepository", () => {
         sshUrl: "git@github.com:octo-work/api-tests.git",
         private: true,
         empty: true,
-        canPush: true,
+        workspace: true,
       },
       problem: null,
     })
@@ -219,7 +220,7 @@ describe("createRepository", () => {
       ...GLAB_STATUS_CALL,
       "glab api --hostname=gitlab.com projects/acme%2Fqa%2Fapi-tests": GLAB_NOT_FOUND,
       "glab api --hostname=gitlab.com groups/acme%2Fqa": exited(JSON.stringify({ id: 7, name: "QA", path: "qa", full_path: "acme/qa" })),
-      "glab api --hostname=gitlab.com --method=POST projects --input=-": exited(GITLAB_PROJECT),
+      "glab api --hostname=gitlab.com --method=POST projects --input=- --header=Content-Type: application/json": exited(GITLAB_PROJECT),
     })
 
     const created = await service.createRepository(GITLAB, { owner: "acme/qa", name: "api-tests", private: true })
@@ -233,7 +234,7 @@ describe("createRepository", () => {
         sshUrl: "git@gitlab.com:acme/qa/api-tests.git",
         private: true,
         empty: true,
-        canPush: true,
+        workspace: true,
       },
       problem: null,
     })
@@ -253,7 +254,7 @@ describe("createRepository", () => {
     const { service, calls } = fakeCli({
       ...GLAB_STATUS_CALL,
       "glab api --hostname=gitlab.com projects/tanuki%2Fapi-tests": GLAB_NOT_FOUND,
-      "glab api --hostname=gitlab.com --method=POST projects --input=-": exited(project),
+      "glab api --hostname=gitlab.com --method=POST projects --input=- --header=Content-Type: application/json": exited(project),
     })
 
     await service.createRepository(GITLAB, { owner: "tanuki", name: "api-tests", private: false })
@@ -316,7 +317,7 @@ describe("createRepository", () => {
       ...GLAB_STATUS_CALL,
       "glab api --hostname=gitlab.com projects/tanuki%2Fapi-tests": GLAB_NOT_FOUND,
       // A refused field is an object of complaints (docs.gitlab.com/api/rest/troubleshooting), which glab prints on stdout.
-      "glab api --hostname=gitlab.com --method=POST projects --input=-": exited(
+      "glab api --hostname=gitlab.com --method=POST projects --input=- --header=Content-Type: application/json": exited(
         '{"message":{"name":["has already been taken"],"path":["has already been taken"]}}',
         1,
         "glab: map[message:map[name:[has already been taken] path:[has already been taken]]]\n",
@@ -382,28 +383,35 @@ describe("hostCliRunner's environment", () => {
 })
 
 describe("listRepositories", () => {
-  const GH_LIST = fixture("gh-repo-list.json")
-  const ghList = (owner: string, tagged: boolean): string =>
-    [
-      "gh repo list",
-      ...(tagged ? ["--topic=apiweave-workspace"] : []),
-      "--no-archived --json=name,nameWithOwner,url,sshUrl,isEmpty,viewerPermission,visibility --limit=100 --",
-      owner,
-    ].join(" ")
+  const GH_PAGE = fixture("gh-repositories.json")
+  const GH_QUERY = "gh api --hostname=github.com graphql --input=-"
+  const glabPage = (page: number): string =>
+    `glab api --hostname=gitlab.com projects?membership=true&archived=false&min_access_level=20&per_page=100&page=${page}&order_by=last_activity_at`
+  const GLAB_QUERY = "glab api --hostname=gitlab.com graphql --input=- --header=Content-Type: application/json"
+  const project = JSON.parse(GITLAB_PROJECT) as Record<string, unknown>
+  const gitLabProject = (id: number, name: string, overrides: object = {}): object => ({
+    ...project,
+    id,
+    path: name,
+    path_with_namespace: `acme/qa/${name}`,
+    topics: [],
+    empty_repo: false,
+    ...overrides,
+  })
 
-  it("lists the account's and each organization's repositories, with the topic when asked, as the account", async () => {
-    const { service, calls } = fakeCli({
-      ...GH_TOKEN_CALL,
-      "gh api --hostname=github.com user/orgs?per_page=100": exited(GH_ORGS),
-      [ghList("octo-work", true)]: exited(GH_LIST),
-      [ghList("acme", true)]: exited("[]"),
-      [ghList("octo-org", true)]: exited("[]"),
-    })
+  it("tells a GitHub workspace repository by its format file or by the topic, in one request as the account", async () => {
+    const { service, calls } = fakeCli({ ...GH_TOKEN_CALL, [GH_QUERY]: exited(GH_PAGE) })
 
-    const list = await service.listRepositories(GITHUB, { tagged: true, emptyOnly: false })
+    const list = await service.listRepositories(GITHUB)
 
     expect(list.problems).toEqual([])
-    expect(list.repositories.map((repository) => repository.fullName)).toEqual(["octo-work/api-tests", "octo-work/shop-api", "octo-work/read-only"])
+    expect(list.repositories.map(({ fullName, empty, workspace }) => ({ fullName, empty, workspace }))).toEqual([
+      // Made by hand: the file and no topic.
+      { fullName: "octo-work/api-tests", empty: false, workspace: true },
+      // Created by APIWeave and never pushed to: the topic and no file.
+      { fullName: "acme/shop-api", empty: true, workspace: true },
+      { fullName: "acme/website", empty: false, workspace: false },
+    ])
     expect(list.repositories[0]).toEqual({
       owner: "octo-work",
       name: "api-tests",
@@ -412,147 +420,88 @@ describe("listRepositories", () => {
       sshUrl: "git@github.com:octo-work/api-tests.git",
       private: false,
       empty: false,
-      canPush: true,
-    })
-    // One token for the whole listing, in each call's environment.
-    expect(calls.filter((call) => call.args[0] === "auth")).toHaveLength(1)
-    expect(calls.filter((call) => call.args[0] === "repo").every((call) => call.env?.GH_TOKEN === TOKEN)).toBe(true)
-  })
-
-  it("keeps only empty repositories the account can push to for a connect", async () => {
-    const { service } = fakeCli({
-      ...GH_TOKEN_CALL,
-      "gh api --hostname=github.com user/orgs?per_page=100": exited("[]"),
-      [ghList("octo-work", false)]: exited(GH_LIST),
-    })
-
-    const list = await service.listRepositories(GITHUB, { tagged: false, emptyOnly: true })
-
-    expect(list.repositories.map((repository) => repository.fullName)).toEqual(["octo-work/shop-api"])
-  })
-
-  it("says which owner could not be listed and which list stopped at its cap, and keeps the rest", async () => {
-    const hundred = JSON.stringify(
-      Array.from({ length: 100 }, (_, index) => ({
-        isEmpty: false,
-        name: `r${index}`,
-        nameWithOwner: `acme/r${index}`,
-        sshUrl: `git@github.com:acme/r${index}.git`,
-        url: `https://github.com/acme/r${index}`,
-        viewerPermission: "WRITE",
-        visibility: "PRIVATE",
-      })),
-    )
-    const { service } = fakeCli({
-      ...GH_TOKEN_CALL,
-      "gh api --hostname=github.com user/orgs?per_page=100": exited(GH_ORGS),
-      [ghList("octo-work", false)]: exited(GH_LIST),
-      [ghList("acme", false)]: exited(hundred),
-      [ghList("octo-org", false)]: exited("", 1, "GraphQL: Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.\n"),
-    })
-
-    const list = await service.listRepositories(GITHUB, { tagged: false, emptyOnly: false })
-
-    expect(list.repositories).toHaveLength(103)
-    expect(list.problems).toEqual([
-      "acme: only the first 100 repositories are listed. Use a URL for one that is not.",
-      "octo-org: GraphQL: Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization.",
-    ])
-  })
-
-  it("lists the empty GitLab projects the account can push to in one request, which is where its access is asked for", async () => {
-    const project = JSON.parse(GITLAB_PROJECT) as Record<string, unknown>
-    // The query asks for Developer or more, so everything it answers with can be pushed to.
-    const projects = JSON.stringify([project, { ...project, path: "full", path_with_namespace: "acme/qa/full", empty_repo: false }])
-    const { service, calls } = fakeCli({
-      ...GLAB_STATUS_CALL,
-      "glab api --hostname=gitlab.com projects?membership=true&archived=false&min_access_level=30&per_page=100&order_by=last_activity_at": exited(projects),
-    })
-
-    const list = await service.listRepositories(GITLAB, { tagged: false, emptyOnly: true })
-
-    expect(list).toEqual({
-      repositories: [
-        {
-          owner: "acme/qa",
-          name: "api-tests",
-          fullName: "acme/qa/api-tests",
-          httpsUrl: "https://gitlab.com/acme/qa/api-tests.git",
-          sshUrl: "git@gitlab.com:acme/qa/api-tests.git",
-          private: true,
-          empty: true,
-          canPush: true,
-        },
-      ],
-      problems: [],
+      workspace: true,
     })
     expect(calls).toHaveLength(2)
+    expect(calls[1]?.env?.GH_TOKEN).toBe(TOKEN)
+    expect(JSON.parse(calls[1]?.input ?? "")).toMatchObject({ variables: { after: null } })
   })
 
-  it("asks GitLab for the topic, Reporter or more, to open from git", async () => {
-    const { service } = fakeCli({
-      ...GLAB_STATUS_CALL,
-      "glab api --hostname=gitlab.com projects?membership=true&archived=false&min_access_level=20&topic=apiweave-workspace&per_page=100&order_by=last_activity_at": exited("[]"),
-    })
+  it("follows GitHub's pages, and says when it stopped at its cap", async () => {
+    const page = JSON.parse(GH_PAGE) as { data: { viewer: { repositories: { pageInfo: object; nodes: unknown[] } } } }
+    const [node] = page.data.viewer.repositories.nodes
+    page.data.viewer.repositories = { pageInfo: { hasNextPage: true, endCursor: "next" }, nodes: Array.from({ length: 50 }, () => node) }
+    const { service, calls } = fakeCli({ ...GH_TOKEN_CALL, [GH_QUERY]: exited(JSON.stringify(page)) })
 
-    await expect(service.listRepositories(GITLAB, { tagged: true, emptyOnly: false })).resolves.toEqual({ repositories: [], problems: [] })
+    const list = await service.listRepositories(GITHUB)
+
+    expect(list.repositories).toHaveLength(500)
+    expect(list.problems).toEqual(["github.com: only the 500 most recently active repositories are listed. Use a URL for one that is not."])
+    expect(JSON.parse(calls[2]?.input ?? "")).toMatchObject({ variables: { after: "next" } })
   })
 
-  it("reports a GitLab list that failed as a problem, not as no projects", async () => {
-    const { service } = fakeCli({
+  it("keeps the repositories GitHub could read beside an organization it could not, and says why", async () => {
+    const saml = "Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization."
+    const body = JSON.stringify({ ...(JSON.parse(GH_PAGE) as object), errors: [{ type: "FORBIDDEN", message: saml }, { type: "FORBIDDEN", message: saml }] })
+    const { service } = fakeCli({ ...GH_TOKEN_CALL, [GH_QUERY]: exited(body, 1, `gh: ${saml}\n`) })
+
+    const list = await service.listRepositories(GITHUB)
+
+    expect(list.repositories).toHaveLength(3)
+    expect(list.problems).toEqual([`github.com: ${saml}`])
+  })
+
+  it("asks GitLab which untagged projects hold the format file, and nothing about the ones it knows", async () => {
+    const { service, calls } = fakeCli({
       ...GLAB_STATUS_CALL,
-      "glab api --hostname=gitlab.com projects?membership=true&archived=false&min_access_level=20&per_page=100&order_by=last_activity_at": exited(
-        '{"message":"403 Forbidden"}',
-        1,
-        "glab: 403 Forbidden (HTTP 403)\n",
+      [glabPage(1)]: exited(JSON.stringify([project, gitLabProject(43, "by-hand"), gitLabProject(44, "website"), gitLabProject(45, "blank", { empty_repo: true })])),
+      [GLAB_QUERY]: exited(
+        JSON.stringify({
+          data: {
+            projects: {
+              nodes: [
+                { id: "gid://gitlab/Project/43", repository: { blobs: { nodes: [{ path: ".apiweave/format.json" }] } } },
+                { id: "gid://gitlab/Project/44", repository: { blobs: { nodes: [] } } },
+              ],
+            },
+          },
+        }),
       ),
     })
 
-    await expect(service.listRepositories(GITLAB, { tagged: false, emptyOnly: false })).resolves.toEqual({ repositories: [], problems: ["gitlab.com: 403 Forbidden"] })
+    const list = await service.listRepositories(GITLAB)
+
+    expect(list.problems).toEqual([])
+    expect(list.repositories.map(({ name, workspace }) => [name, workspace])).toEqual([
+      ["api-tests", true],
+      ["by-hand", true],
+      ["website", false],
+      ["blank", false],
+    ])
+    expect(JSON.parse(calls.at(-1)?.input ?? "")).toMatchObject({ variables: { ids: ["gid://gitlab/Project/43", "gid://gitlab/Project/44"] } })
   })
 
-  it("trusts GitLab's own access filter for a connect, rather than its permissions object", async () => {
-    const project = JSON.parse(GITLAB_PROJECT) as Record<string, unknown>
-    // An empty project whose access is inherited from a parent group, which `permissions` does not show.
-    const inherited = JSON.stringify({ ...project, permissions: { project_access: null, group_access: null } })
+  it("falls back to the topic, saying so, on a GitLab that cannot be asked for the file", async () => {
     const { service } = fakeCli({
       ...GLAB_STATUS_CALL,
-      "glab api --hostname=gitlab.com projects?membership=true&archived=false&min_access_level=30&per_page=100&order_by=last_activity_at": exited(`[${inherited}]`),
+      [glabPage(1)]: exited(JSON.stringify([project, gitLabProject(43, "by-hand")])),
+      [GLAB_QUERY]: exited('{"errors":[{"message":"Field \'blobs\' doesn\'t exist on type \'Repository\'"}]}', 1),
     })
 
-    const list = await service.listRepositories(GITLAB, { tagged: false, emptyOnly: true })
+    const list = await service.listRepositories(GITLAB)
 
-    expect(list.repositories.map((repository) => [repository.fullName, repository.canPush])).toEqual([["acme/qa/api-tests", true]])
+    expect(list.repositories.map(({ name, workspace }) => [name, workspace])).toEqual([
+      ["api-tests", true],
+      ["by-hand", false],
+    ])
+    expect(list.problems).toEqual([
+      "gitlab.com: only projects with the topic apiweave-workspace are known to hold a workspace: Field 'blobs' doesn't exist on type 'Repository'",
+    ])
   })
 
-  it("refuses a request that is not two flags, in a plain sentence, before any tool runs", async () => {
-    const { service, calls } = fakeCli({})
+  it("reports a GitLab list that failed as a problem, not as no projects", async () => {
+    const { service } = fakeCli({ ...GLAB_STATUS_CALL, [glabPage(1)]: exited('{"message":"403 Forbidden"}', 1, "glab: 403 Forbidden (HTTP 403)\n") })
 
-    await expect(service.listRepositories(GITHUB, { tagged: "yes", emptyOnly: false } as never)).rejects.toThrow(
-      "That is not a repository list APIWeave can read: `tagged` and `emptyOnly` are two true-or-false values.",
-    )
-    expect(calls).toEqual([])
-  })
-
-  it("asks at most four owners for their repositories at once", async () => {
-    const orgs = JSON.stringify(Array.from({ length: 9 }, (_, index) => ({ login: `org-${index}` })))
-    const owners = ["octo-work", ...Array.from({ length: 9 }, (_, index) => `org-${index}`)]
-    let running = 0
-    let peak = 0
-    const run = async (command: HostCliCommand, args: readonly string[]): Promise<GitExecOutcome> => {
-      if (args[0] === "api") return exited(orgs)
-      if (args[0] === "auth") return exited(`${TOKEN}\n`)
-      running += 1
-      peak = Math.max(peak, running)
-      // Long enough for the pool's other slots to fill before this one is let go.
-      await new Promise((resolve) => setTimeout(resolve, 5))
-      running -= 1
-      return exited("[]")
-    }
-
-    await new HostCliService({ run }).listRepositories(GITHUB, { tagged: false, emptyOnly: false })
-
-    expect(peak).toBe(4)
-    expect(owners).toHaveLength(10)
+    await expect(service.listRepositories(GITLAB)).resolves.toEqual({ repositories: [], problems: ["gitlab.com: 403 Forbidden"] })
   })
 })

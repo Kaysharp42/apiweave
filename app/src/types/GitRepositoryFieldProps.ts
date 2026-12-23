@@ -3,7 +3,7 @@ import type { GitRepository } from "@shared/types/GitRepository";
 import type { GitRepositoryListFeed } from "./GitRepositoryListFeed";
 
 export interface GitRepositoryFieldProps {
-  /** `connect`: tagged repositories, with Create repository… first. `open`: the same, with Show all repositories. */
+  /** `connect` offers Create repository…; `open` does not. */
   readonly mode: "connect" | "open";
   /** The account whose list this is. */
   readonly account: GitAccount;
@@ -13,7 +13,7 @@ export interface GitRepositoryFieldProps {
   readonly onPick: (repository: GitRepository | null) => void;
   /** `connect` only: Create repository… was chosen. */
   readonly onCreateRepository?: (account: GitAccount) => void;
-  /** `open` only: the list holds every repository, not just the tagged ones. */
+  /** The list holds every repository, not just the ones that hold a workspace. */
   readonly showAll: boolean;
   readonly onToggleShowAll: () => void;
   readonly onUseUrl: () => void;

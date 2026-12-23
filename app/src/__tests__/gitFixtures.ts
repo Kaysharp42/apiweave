@@ -103,7 +103,7 @@ export function installGitBridge(
         sshUrl: `git@github.com:${request.owner}/${request.name}.git`,
         private: request.private,
         empty: true,
-        canPush: true,
+        workspace: true,
       },
       problem: null,
     })),

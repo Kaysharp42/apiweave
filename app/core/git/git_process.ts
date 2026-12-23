@@ -3,7 +3,7 @@ import type { GitCommand, GitCredential } from "./git_types"
 
 const LOCAL_TIMEOUT_MS = 30_000
 const NETWORK_TIMEOUT_MS = 300_000
-const NETWORK_COMMANDS: ReadonlySet<GitCommand> = new Set<GitCommand>(["fetch", "push", "clone"])
+const NETWORK_COMMANDS: ReadonlySet<GitCommand> = new Set<GitCommand>(["fetch", "push", "clone", "lsRemote"])
 
 export const DEFAULT_TIMEOUTS_MS = { local: LOCAL_TIMEOUT_MS, network: NETWORK_TIMEOUT_MS } as const
 

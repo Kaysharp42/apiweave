@@ -281,20 +281,19 @@ describe("the repository bridges", () => {
     return { listOwners, createRepository, listRepositories, call }
   }
 
-  it("lists repositories for a checked account and two flags, and nothing else", async () => {
+  it("lists repositories for a checked account only", async () => {
     const { listRepositories, call } = repositoryHandlers()
 
-    await call(GIT_CHANNELS.listRepositories, ACCOUNT, { tagged: true, emptyOnly: false })
-    await expect(call(GIT_CHANNELS.listRepositories, ACCOUNT, { tagged: true, emptyOnly: false, topic: "x" })).rejects.toThrow()
-    await expect(call(GIT_CHANNELS.listRepositories, { ...ACCOUNT, login: "-x" }, { tagged: true, emptyOnly: false })).rejects.toThrow(
+    await call(GIT_CHANNELS.listRepositories, ACCOUNT)
+    await expect(call(GIT_CHANNELS.listRepositories, { ...ACCOUNT, login: "-x" })).rejects.toThrow(
       "That is not an account APIWeave can sign in as.",
     )
 
-    expect(listRepositories.mock.calls).toEqual([[ACCOUNT, { tagged: true, emptyOnly: false }]])
+    expect(listRepositories.mock.calls).toEqual([[ACCOUNT]])
   })
 
   it("lists an account's tagged workspaces not already here, for a checked account only", async () => {
-    const fresh = { owner: "acme", name: "fresh", fullName: "acme/fresh", httpsUrl: "https://github.com/acme/fresh.git", sshUrl: "git@github.com:acme/fresh.git", private: true, empty: false, canPush: true }
+    const fresh = { owner: "acme", name: "fresh", fullName: "acme/fresh", httpsUrl: "https://github.com/acme/fresh.git", sshUrl: "git@github.com:acme/fresh.git", private: true, empty: false, workspace: true }
     const known = { ...fresh, name: "known", fullName: "acme/known", httpsUrl: "https://github.com/acme/known.git" }
     const listRepositories = vi.fn(async () => ({ repositories: [fresh, known], problems: [] }))
     const workspaceOnRemote = vi.fn((url: string) => (url === known.httpsUrl ? { workspaceId: "ws-known" } : undefined))

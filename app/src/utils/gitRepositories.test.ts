@@ -19,7 +19,7 @@ const REPOSITORY: GitRepository = {
   sshUrl: "git@github.com:acme/tests.git",
   private: true,
   empty: true,
-  canPush: true,
+  workspace: true,
 };
 
 describe("remoteForRepository", () => {

@@ -49,15 +49,16 @@ export function GitSignInButtons({
       {noneInstalled && (
         <p className="text-xs text-text-secondary">
           Signing in needs the GitHub CLI (gh) and the GitLab CLI (glab): install them from{" "}
-          <GitCliInstallLink provider="github" /> and <GitCliInstallLink provider="gitlab" />, then refresh.
+          <GitCliInstallLink provider="github" /> and <GitCliInstallLink provider="gitlab" />, then restart APIWeave.
         </p>
       )}
       {missing !== null && (
         <p className="text-xs text-text-secondary">
           Signing in to {GIT_PROVIDERS[missing].name} needs the {GIT_PROVIDERS[missing].cliName}: install it from{" "}
-          <GitCliInstallLink provider={missing} />, then refresh. Until then, connect a remote by its URL.
+          <GitCliInstallLink provider={missing} />, then restart APIWeave. Until then, connect a remote by its URL.
         </p>
-      )}      {signingIn !== null && (
+      )}
+      {signingIn !== null && (
         <GitSignInDialog
           isOpen
           provider={signingIn}

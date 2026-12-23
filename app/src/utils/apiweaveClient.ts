@@ -73,7 +73,6 @@ import type { GitCreatedRepository } from "@shared/types/GitCreatedRepository";
 import type { GitCreateRepositoryRequest } from "@shared/types/GitCreateRepositoryRequest";
 import type { GitProvider } from "@shared/types/GitProvider";
 import type { GitRepositoryList } from "@shared/types/GitRepositoryList";
-import type { GitRepositoryListRequest } from "@shared/types/GitRepositoryListRequest";
 import type { GitRepositoryOwnerList } from "@shared/types/GitRepositoryOwnerList";
 import type { GitSignInPrompt } from "@shared/types/GitSignInPrompt";
 import type { GitBridge } from "@shared/types/GitBridge";
@@ -1671,11 +1670,8 @@ export const git = {
   ): Promise<GitCreatedRepository> =>
     getGitBridge()?.createRepository(account, request).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
-  listRepositories: (
-    account: GitAccountRef,
-    request: GitRepositoryListRequest,
-  ): Promise<GitRepositoryList> =>
-    getGitBridge()?.listRepositories(account, request).catch(unwrapRemoteError) ??
+  listRepositories: (account: GitAccountRef): Promise<GitRepositoryList> =>
+    getGitBridge()?.listRepositories(account).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
   listTaggedWorkspaces: (account: GitAccountRef): Promise<GitRepositoryList> =>
     getGitBridge()?.listTaggedWorkspaces(account).catch(unwrapRemoteError) ??

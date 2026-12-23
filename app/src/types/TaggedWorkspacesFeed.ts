@@ -2,8 +2,7 @@ import type { GitRepository } from "@shared/types/GitRepository";
 import type { TaggedWorkspaceOutcome } from "./TaggedWorkspaceOutcome";
 
 /**
- * The workspaces a signed-in account keeps in its `apiweave-workspace`
- * repositories that are not here yet, which of them the user has ticked, and
+ * The workspaces a signed-in account keeps in its repositories that are not here yet, which of them the user has ticked, and
  * how opening each went. Keyed by the repository's `fullName`.
  */
 export interface TaggedWorkspacesFeed {

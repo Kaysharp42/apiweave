@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GitAccountRef } from "@shared/types/GitAccountRef";
 import type { GitRepositoryList } from "@shared/types/GitRepositoryList";
-import type { GitRepositoryListRequest } from "@shared/types/GitRepositoryListRequest";
 import { git } from "../utils/apiweaveClient";
 import { gitAccountKey, gitAccountRef } from "../utils/gitAccounts";
 import type { GitRepositoryListFeed } from "../types";
 
 /**
- * An account's repositories, listed once per account and request for as
- * long as the caller is mounted — a dialog's life — and again on `refresh`.
- * Listing runs `gh`/`glab` against the host, once per GitHub organization,
- * so switching back to an account already listed costs nothing, and an
+ * An account's repositories, listed once per account for as long as the
+ * caller is mounted — a dialog's life — and again on `refresh`. Listing asks
+ * the host through `gh`/`glab` and can take seconds, so switching back to an account already listed costs nothing, and an
  * account switched away from and back to while its list is still coming
  * waits on that same ask rather than starting another.
  *
@@ -20,12 +18,8 @@ import type { GitRepositoryListFeed } from "../types";
  */
 export function useGitRepositoryList(
   account: GitAccountRef | null,
-  request: GitRepositoryListRequest,
 ): GitRepositoryListFeed {
-  const key =
-    account === null
-      ? null
-      : `${gitAccountKey(account)}|${String(request.tagged)}|${String(request.emptyOnly)}`;
+  const key = account === null ? null : gitAccountKey(account);
   const cache = useRef(new Map<string, GitRepositoryList>());
   // The ask under way for each key: an effect that runs twice (React's strict mode) waits on the first.
   const pending = useRef(new Map<string, Promise<GitRepositoryList>>());
@@ -43,10 +37,7 @@ export function useGitRepositoryList(
     let live = true;
     let asked = pending.current.get(key);
     if (asked === undefined) {
-      const started = git.listRepositories(gitAccountRef(account), {
-        tagged: request.tagged,
-        emptyOnly: request.emptyOnly,
-      });
+      const started = git.listRepositories(gitAccountRef(account));
       asked = started;
       pending.current.set(key, asked);
       // Once it is answered or refused, the next ask starts fresh; a refresh has already replaced it.
@@ -72,7 +63,7 @@ export function useGitRepositoryList(
     return () => {
       live = false;
     };
-    // The key names the account and the request; their objects may change identity on every render.
+    // The key names the account; the object itself may change identity on every render.
   }, [key, attempt]);
 
   const refresh = useCallback(() => {
