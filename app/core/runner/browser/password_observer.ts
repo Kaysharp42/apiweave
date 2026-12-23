@@ -59,34 +59,24 @@ function installPasswordObserverInPage(key: string): void {
   }
 }
 
-/** Whether the checked field is a password or a file input; a lookup error counts as a password. */
-export interface SensitiveFieldFlags {
-  readonly isPassword: boolean
-  readonly isFile: boolean
-}
-
-const SENSITIVE_FALLBACK: SensitiveFieldFlags = { isPassword: true, isFile: false }
-
 /**
- * In the frame: isPassword is false only when the element is provably an
- * ordinary field. A missing or throwing observer, a ref mismatch, and any
- * non-boolean answer count as sensitive. A file input is always a file, even
- * when the ref or observer would make it look sensitive.
+ * In the frame: false only when the element is provably an ordinary field.
+ * A missing or throwing observer, a ref mismatch, and any non-boolean answer
+ * count as sensitive.
  */
-function isSensitiveFieldInPage(element: Element, arg: { readonly key: string; readonly ref: string | null }): SensitiveFieldFlags {
+function isSensitiveFieldInPage(element: Element, arg: { readonly key: string; readonly ref: string | null }): boolean {
   try {
-    if (element instanceof HTMLInputElement && element.type.toLowerCase() === "file") return { isPassword: false, isFile: true }
     // Private Playwright ref (playwright-core is pinned): ties the evaluated
     // element to the recorder action's element; a same-tick replacement
     // differs or is missing. No event ref (toolbar value checks) falls through.
     const elementRef = (element as unknown as { readonly _ariaRef?: { readonly ref?: string } })._ariaRef?.ref ?? null
-    if (arg.ref !== null && elementRef !== arg.ref) return { isPassword: true, isFile: false }
-    if (element instanceof HTMLInputElement && element.type.toLowerCase() === "password") return { isPassword: true, isFile: false }
+    if (arg.ref !== null && elementRef !== arg.ref) return true
+    if (element instanceof HTMLInputElement && element.type.toLowerCase() === "password") return true
     const predicate = (globalThis as unknown as Record<PropertyKey, unknown>)[Symbol.for(arg.key)]
-    if (typeof predicate !== "function") return { isPassword: true, isFile: false }
-    return { isPassword: (predicate as (node: Element) => boolean)(element) !== false, isFile: false }
+    if (typeof predicate !== "function") return true
+    return (predicate as (node: Element) => boolean)(element) !== false
   } catch {
-    return { isPassword: true, isFile: false }
+    return true
   }
 }
 
@@ -109,13 +99,28 @@ export async function installPasswordObserver(context: BrowserContext, openPage?
 
 /**
  * Whether the single element `selector` matches is or was a password field,
- * or is a file input, or no longer matches the recorder event's `ref`. Strict,
- * uncached, and fail-closed: zero or several matches, timeouts and errors are
- * sensitive password fields, never files.
+ * or no longer matches the recorder event's `ref`. Strict, uncached, and
+ * fail-closed: zero or several matches, timeouts and errors are sensitive.
  */
-export function isSensitiveField(page: Page, selector: string, ref: string | undefined): Promise<SensitiveFieldFlags> {
+export function isSensitiveField(page: Page, selector: string, ref: string | undefined): Promise<boolean> {
   const answer = page
     .locator(selector)
     .evaluate(isSensitiveFieldInPage, { key: OBSERVER_KEY, ref: ref ?? null }, { timeout: OBSERVE_TIMEOUT_MS })
-  return within(answer, OBSERVE_BUDGET_MS, SENSITIVE_FALLBACK)
+  return within(answer, OBSERVE_BUDGET_MS, true)
+}
+
+/** In the frame: whether any of these is or was a password field, as the observer remembers it. */
+function anyPasswordInPage(elements: Element[], key: string): boolean {
+  const predicate = (globalThis as unknown as Record<PropertyKey, unknown>)[Symbol.for(key)]
+  return elements.some((element) => typeof predicate !== "function" || (predicate as (node: Element) => boolean)(element) !== false)
+}
+
+/**
+ * Whether an element `selector` matches is or was a password field. Never waits
+ * for one: a field that is gone answers false. A page that does not answer in
+ * time counts as sensitive, as at the first key.
+ */
+export function isKnownPassword(page: Page, selector: string): Promise<boolean> {
+  const answer = page.locator(selector).evaluateAll(anyPasswordInPage, OBSERVER_KEY)
+  return within(answer.catch(() => false), OBSERVE_BUDGET_MS, true)
 }

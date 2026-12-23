@@ -5,6 +5,7 @@ import {
   RecordingConverter,
   readRecorderAction,
   readRecorderSignal,
+  readRecorderText,
   readsField,
   type ConverterOutput,
   type RecorderAction,
@@ -12,7 +13,7 @@ import {
 import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
-import { installPasswordObserver, isSensitiveField } from "./password_observer"
+import { installPasswordObserver, isSensitiveField, isKnownPassword } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
 import {
@@ -337,7 +338,7 @@ export class BrowserRecording {
     // be gone — a password field read too late would count as one not found.
     const isPassword =
       readsField(action) && onMainPage && action.selector !== undefined
-        ? this.isPasswordField(kind, page, action.selector)
+        ? this.isPasswordField(kind, page, action.selector, readRecorderText(raw, "ref") ?? undefined)
         : undefined
     // The path the page was on when the user acted, read before the selector is
     // improved: a navigation the action itself caused has moved the page by now.
@@ -470,14 +471,21 @@ export class BrowserRecording {
    * have removed the field. A selector that was a password field stays one,
    * because a Show button can swap in another input.
    */
-  private isPasswordField(kind: "added" | "updated", page: Page, selector: string): Promise<boolean> {
-    if (kind === "updated" && this.typing?.selector === selector) return this.typing.isPassword
-    const isPassword = isSensitiveField(page, selector, undefined).then((field) => {
-      if (field.isPassword) this.passwordSelectors.add(selector)
+  private isPasswordField(kind: "added" | "updated", page: Page, selector: string, ref: string | undefined): Promise<boolean> {
+    const started = kind === "updated" && this.typing?.selector === selector ? this.typing.isPassword : null
+    const answer = started === null ? isSensitiveField(page, selector, ref) : this.stillTyping(page, selector, started)
+    const isPassword = answer.then((password) => {
+      if (password) this.passwordSelectors.add(selector)
       return this.passwordSelectors.has(selector)
     })
     this.typing = { selector, isPassword }
     return isPassword
+  }
+
+  /** The run's earlier answer, unless the field has since become a password; a field that is gone changes nothing. */
+  private async stillTyping(page: Page, selector: string, started: Promise<boolean>): Promise<boolean> {
+    const [password, masked] = await Promise.all([started, isKnownPassword(page, selector)])
+    return password || masked
   }
 
   /**
