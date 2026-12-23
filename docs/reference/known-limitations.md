@@ -175,6 +175,9 @@ browser, and a wildcard host entry is skipped there.
   closing, so a headed window can linger briefly after the run reads finished.
 - **Chromium family only.** Runs drive an installed Chrome or Edge, or
   Playwright's own Chromium. Firefox and WebKit are not supported.
+- **A crashed cross-site iframe ends the step.** In Chromium, when an iframe from
+  another site crashes (an advert, for instance), the page stops answering and
+  the step fails with `the page crashed`.
 - **One page at a time.** Popups and new tabs are not supported: a step that opens
   one closes it and fails with "the step opened a new tab or window". A window
   that opens while the step's evidence is taken fails that step too, and one that
