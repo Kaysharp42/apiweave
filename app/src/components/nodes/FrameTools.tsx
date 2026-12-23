@@ -16,6 +16,7 @@ export function FrameTools({ id, label, tint }: FrameToolsProps) {
   const { edit, ungroup } = useContext(FrameActionsContext);
   return (
     <span className="aw-group__actions nodrag">
+      <span aria-hidden="true" className="aw-group__rule" />
       <span className="aw-group__tints" role="group" aria-label={`Tint for ${label}`}>
         {(Object.keys(GROUP_TINTS) as GroupTint[]).map((name) => (
           <button
@@ -31,18 +32,15 @@ export function FrameTools({ id, label, tint }: FrameToolsProps) {
           />
         ))}
       </span>
+      <span aria-hidden="true" className="aw-group__rule" />
       <IconButton
         size="xs"
         variant="ghost"
-        // A key plate of its own, so the frame's dashed top border does not run
-        // through the glyph: the glyph sits on the border line with the rest of
-        // the bar (N8).
-        className="aw-group__ungroup"
         tooltip="Ungroup"
         aria-label={`Ungroup ${label}`}
         onClick={() => ungroup(id)}
       >
-        <Ungroup className="w-3 h-3" />
+        <Ungroup className="h-3.5 w-3.5" />
       </IconButton>
     </span>
   );

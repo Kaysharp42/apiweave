@@ -552,6 +552,11 @@ Governed by §7. Component-level form:
   35 points, up to the full tint: 80% or 100%. The Catppuccin violet tint is the
   theme's mauve (`--aw-group-tint-violet`), because its branch-edge lavender
   reads as the info blue once it is only a dashed edge.
+- **Frame bar:** one 28px key plate on the frame's top border, its left edge in
+  line with the steps: tint dot and name, the close arrow on a Map, then, while
+  selected, a hairline, the six tints as 12px dots in 20×24px targets, a
+  hairline and Ungroup. The current tint has a ring. No control has a plate of
+  its own.
 - **Notes share one text edge:** the note's glyph is a 32px gutter; its title
   and body start on the same line. The body grows with its content and shows no
   native resize grip.

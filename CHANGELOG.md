@@ -28,7 +28,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **Auto-layout arranges workflows in rows.** The flow reads left to right and continues on the next row, like text on a page, so a long workflow no longer becomes one thin line. Connections to the next row run between the rows. Undo brings the old arrangement back.
+- **Auto-layout arranges workflows in rows.** The flow reads left to right and continues on the next row, like text on a page, so a long workflow no longer becomes one thin line. Connections to the next row run between the rows, and those in or out of a group turn outside it. Undo brings the old arrangement back.
+- **A group's name and controls are one bar.** They have one height, larger colour dots, and line up with the steps below.
 - **The view stays still during a run** when the whole workflow fits on screen with readable names. A larger workflow is followed from further back, and in rows the view mostly moves straight down. An arranged workflow that fits also opens showing all of it.
 - **Update APIWeave everywhere you share workflows.** Workspace repositories are now written in format version 3, and project bundles record each workflow's layout. APIWeave 1.6 and earlier, including its CLI in CI, cannot open a repository once it is committed with version 3, or import the new bundles. Older repositories and bundles still open here.
 - **Agents arrange a workflow once, after their last edit.** `workflows_create` and `workflows_patch` no longer arrange the canvas and no longer take `layout`, so steps do not jump while an agent works. `workflows_layout` takes the layout and the chapter names, and no longer takes `direction`. If an agent forgets, APIWeave arranges the workflow two minutes after its last edit, or when you quit. Moving a step or choosing a layout yourself cancels that.

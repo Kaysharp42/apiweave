@@ -49,12 +49,11 @@ export function OpenFrame({ id, label, tint, selected, onMap }: OpenFrameProps) 
               <IconButton
                 size="xs"
                 variant="ghost"
-                className="aw-group__ungroup"
                 tooltip="Close chapter"
                 aria-label={`Close ${label}`}
                 onClick={() => toggle(id)}
               >
-                <ChevronDown className="w-3 h-3" />
+                <ChevronDown className="h-3.5 w-3.5" />
               </IconButton>
             </span>
           )}
