@@ -65,4 +65,17 @@ describe("browserNetwork", () => {
   it("leaves out what is not configured", () => {
     expect(browserNetwork({})).toEqual({})
   })
+
+  it("keeps the Network trusted CAs for verifying an HTTPS proxy, not for the browser's own TLS", () => {
+    const ca = "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----\n"
+    const network = browserNetwork({ proxy: "https://ada:secret@proxy.corp:3128", ca: [ca] })
+    expect(network.proxy).toEqual({
+      server: "https://proxy.corp:3128",
+      username: "ada",
+      password: "secret",
+    })
+    expect(network.proxyCa).toContain(ca)
+    expect(network.proxyCa?.length).toBeGreaterThan(1)
+    expect(browserNetwork({ proxy: "https://proxy.corp:3128" }).proxyCa).toBeUndefined()
+  })
 })
