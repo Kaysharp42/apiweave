@@ -358,9 +358,10 @@ browser, and a wildcard host entry is skipped there.
   history.
 - **There is no real-time collaboration.** The canvas is single-user on the
   machine it runs on. Sharing happens through a git remote, not a live session.
-- **Run history is bounded.** Each workflow keeps its newest 100 runs and each
-  project its newest 50 project runs; older finished runs are deleted with their
-  node results.
+- **Run history is bounded.** By default each workflow keeps its newest 100 runs,
+  and passed steps' screenshots only for the newest 10 of them; Settings ›
+  Storage changes both. Each project keeps its newest 50 project runs. Older
+  finished runs are deleted with their node results.
 
 ## MCP and Agents
 
@@ -426,7 +427,7 @@ browser, and a wildcard host entry is skipped there.
   the tracked git repositories and the settings. Copying that folder is the
   supported way to move or restore a data directory; there is no in-app export
   or import for the whole store. The automatic copies under `backups/` are taken
-  before a schema upgrade, keep the newest five, and contain the database only.
+  before a schema upgrade, keep only the newest one (for 14 days by default), and contain the database only.
   A copied keyfile still only opens for the same user on the same machine, so
   moving to a new machine means re-entering the secrets.
 - **Exports carry references, never values.** `.aweproject` bundles and

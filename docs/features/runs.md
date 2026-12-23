@@ -203,9 +203,11 @@ In CI, `apiweave run --reporter junit,html` writes the same reports from the com
 
 ## Retention
 
-Each workflow keeps its newest 100 runs. A data-driven run counts as one run however many iterations it has. A load run also counts as one; it prunes once when it starts and once when its last iteration has finished, not on every iteration. When a run of the workflow reaches a terminal status, older finished runs past that count are deleted with their results and stored response bodies. A pending or running run is never pruned.
+Each workflow keeps its newest 100 runs by default. A data-driven run counts as one run however many iterations it has. A load run also counts as one; it prunes once when it starts and once when its last iteration has finished, not on every iteration. When a run of the workflow reaches a terminal status, older finished runs past that count are deleted with their results and screenshots. A pending or running run is never pruned.
 
-A project keeps its newest 50 finished project runs. The workflows' own runs follow each workflow's 100-run limit, so an old project run can point at a workflow run that has already been pruned.
+Screenshots of passed steps are kept for the newest 10 runs of each workflow; a failed step keeps its screenshot as long as the run. You can change both limits, and also delete runs by age, in [Settings › Storage](app-tour.md#storage-settings).
+
+A project keeps its newest 50 finished project runs. The workflows' own runs follow each workflow's run limits, so an old project run can point at a workflow run that has already been pruned.
 
 Run history stays on this machine. Git sync never commits it.
 
