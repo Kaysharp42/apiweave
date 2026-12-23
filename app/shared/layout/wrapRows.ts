@@ -1,4 +1,4 @@
-import type { Strip } from "./strip"
+import type { Strip, StripItem } from "./strip"
 
 export const ROW_GAP = 84
 
@@ -65,8 +65,10 @@ function setRows(strips: readonly Strip[], width: number): Wrapped {
   let top = 0
   let widest = 0
   for (const strip of strips) {
+    const byRank: StripItem[][] = strip.ranks.map(() => [])
+    for (const item of strip.items) byRank[item.rank]!.push(item)
     for (const [first, last] of breakLines(strip, width)) {
-      const own = strip.items.filter((i) => i.rank >= first && i.rank <= last)
+      const own = byRank.slice(first, last + 1).flat()
       const ceiling = Math.min(...own.map((i) => i.y))
       const left = strip.ranks[first]!.from
       let height = 0

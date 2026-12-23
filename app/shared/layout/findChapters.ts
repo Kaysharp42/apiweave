@@ -6,8 +6,6 @@ import { dagreStrip, type StripEdge } from "./strip"
 const MIN_STEPS = 3
 const MAX_STEPS = 25
 const NAME_LENGTH = 60
-/** dagre recurses along a chain and overflows the stack on a very long one. */
-const MAX_WORKFLOW_STEPS = 1500
 
 /** One column of the dagre line, and how many edges a cut after it would sever. */
 interface Rank {
@@ -294,7 +292,6 @@ export function findChapters(nodes: readonly ChapterNode[], edges: readonly Stri
   const steps = nodes.filter(
     (n) => !isCanvasOnlyNode(n) && (n.parentId === undefined || !frameIds.has(n.parentId)),
   )
-  if (steps.length > MAX_WORKFLOW_STEPS) return []
   const ranks = moveTerminals(ranksOf(steps, edges))
   const prefix = sharedPrefix(steps.map(resourcesOf).filter((path) => path.length > 0))
   const about: SubjectOf = (node) => subjectOf(node, prefix)

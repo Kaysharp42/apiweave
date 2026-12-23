@@ -53,6 +53,20 @@ describe("layoutGraph", () => {
     expect(overlapping(rects(nodes, layoutGraph(nodes, edges, "line")))).toEqual([])
   })
 
+  it("lays out more steps than dagre can take in one go, loops included", () => {
+    const { nodes, edges } = branching(3000)
+    edges.push({ source: "n2500", target: "n1200" })
+    const row = rects(nodes, layoutGraph(nodes, edges, "line"))
+
+    expect(row).toHaveLength(3000)
+    const along = [...row].sort((a, b) => a.x - b.x)
+    expect(along.every((box, i) => i === 0 || box.x >= along[i - 1]!.x + W || box.y !== along[i - 1]!.y)).toBe(true)
+    // Read left to right from one piece to the next.
+    expect(row[0]!.x).toBeLessThan(row[1000]!.x)
+    expect(row[2600]!.x).toBeLessThan(row[2999]!.x)
+    expect(layoutGraph(nodes, edges, "rows").size).toBe(3000)
+  })
+
   it("keeps a line of unconnected steps side by side", () => {
     const nodes = Array.from({ length: 4 }, (_, i) => step(`n${i}`))
     const placed = [...layoutGraph(nodes, [], "line").values()]
