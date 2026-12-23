@@ -278,7 +278,7 @@ describe("BrowserRecording leaks", () => {
   )
 
   it(
-    "leaves new text literal when a password field becomes a text input under the same test id",
+    "keeps the secret placeholder when a password field becomes a text input under the same test id",
     async () => {
       const { steps, warnings } = await capture("/password-to-text", async (page) => {
         const password = page.getByTestId(TEST_ID)
@@ -292,7 +292,8 @@ describe("BrowserRecording leaks", () => {
         await page.keyboard.type(USERNAME, { delay: 15 })
         expect(await field.inputValue()).toBe(USERNAME)
       })
-      expectSafePassword(steps, warnings, USERNAME)
+      expectSafePassword(steps, warnings)
+      expect(JSON.stringify(steps)).not.toContain(USERNAME)
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
