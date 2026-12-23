@@ -7,9 +7,14 @@
  *
  * Reaching this at all means the database opened and migrated and the keyfile
  * loaded: both run, and throw, before the window is created. What is left is
- * the window loading app://local/ and the PTY host forking and loading node-pty
- * far enough to start a process, and playwright-core loading from the package
- * the way a browser step loads it (no browser is launched: runners may have none).
+ * the window loading app://local/, the PTY host forking and loading node-pty
+ * far enough to start a process, playwright-core loading from the package the
+ * way a browser step loads it, and — only when `--user-data-dir` was passed —
+ * Playwright Firefox installing into the throwaway profile through the
+ * packaged install host and launching. Without that switch the Firefox check
+ * is skipped and logged as skipped. The real download needs a five-minute
+ * limit and network access; a download-server outage blocks a release until it
+ * is rerun.
  *
  * Without the switch nothing here runs, so it costs a normal launch nothing.
  */
@@ -22,13 +27,15 @@ export interface SmokeTestChecks {
   readonly spawnPty: () => Promise<number>
   /** Loads the browser driver browser steps use and resolves the browser type it provides. */
   readonly loadBrowserDriver: () => Promise<string>
+  /** Installs Playwright Firefox into the throwaway profile, launches it and resolves its version. Only passed with `--user-data-dir`. */
+  readonly installAndLaunchFirefox?: () => Promise<string>
 }
 
 /** The process exit code: 0 when every check passed within `timeoutMs`. */
 export async function runSmokeTest(
   checks: SmokeTestChecks,
   log: (message: string) => void,
-  timeoutMs = 60_000,
+  timeoutMs = 300_000,
 ): Promise<0 | 1> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
@@ -39,6 +46,11 @@ export async function runSmokeTest(
     log("window loaded app://local/")
     log(`PTY host started pid ${await checks.spawnPty()}`)
     log(`browser driver loaded (${await checks.loadBrowserDriver()})`)
+    if (checks.installAndLaunchFirefox === undefined) {
+      log("Playwright Firefox check skipped: --user-data-dir was not passed")
+    } else {
+      log(`Playwright Firefox installed and launched (${await checks.installAndLaunchFirefox()})`)
+    }
   }
   try {
     await Promise.race([pass(), timeout])

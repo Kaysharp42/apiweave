@@ -182,10 +182,11 @@ browser, and a wildcard host entry is skipped there.
   keeps the address, and a check that something is not visible passes there.
   A frame that failed to load is painted over in the screenshot, so the
   screenshot keeps the rest of the page. **Settings > Browser** shows the
-  same not-found warning and install command whether Playwright Firefox is
-  missing or its system libraries are missing, because detection only reports
-  which browsers start; a run or the CLI's `--browser firefox` names the
-  missing-libraries command.
+  same not-found warning and install command before installing whether
+  Playwright Firefox is missing or its system libraries are missing, because
+  detection only reports which browsers start; installing and letting
+  APIWeave start it once shows the launch error, and a run or the CLI's
+  `--browser firefox` names the missing-libraries command.
 - **A crashed cross-site iframe ends the step.** In Chromium, when an iframe from
   another site crashes (an advert, for instance), the page stops answering and
   the step fails with `the page crashed`.

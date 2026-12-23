@@ -122,6 +122,28 @@ describe("launchBrowser", () => {
     expect(chromiumLaunch).not.toHaveBeenCalled()
   })
 
+  it("passes an explicit launch timeout to Playwright and sets none otherwise", async () => {
+    const firefoxLaunch = vi.spyOn(firefox, "launch").mockResolvedValue(fakeBrowser)
+
+    await launchBrowser({ channel: "firefox", headless: true, timeout: 60_000 })
+    expect(firefoxLaunch).toHaveBeenLastCalledWith({ headless: true, timeout: 60_000 })
+
+    await launchBrowser({ channel: "firefox", headless: true })
+    expect(firefoxLaunch).toHaveBeenLastCalledWith({ headless: true })
+  })
+
+  it("launches Firefox from the installed copy in the app's folder and never another browser", async () => {
+    const firefoxLaunch = vi.spyOn(firefox, "launch").mockResolvedValue(fakeBrowser)
+    const chromiumLaunch = vi.spyOn(chromium, "launch")
+    const firefoxPath = "/data/browsers/firefox-1555/firefox/firefox"
+
+    const launched = await launchBrowser({ channel: "firefox", headless: true, firefoxPath })
+
+    expect(launched.browser).toBe(fakeBrowser)
+    expect(firefoxLaunch).toHaveBeenCalledWith({ headless: true, executablePath: firefoxPath })
+    expect(chromiumLaunch).not.toHaveBeenCalled()
+  })
+
   it("names the missing system libraries and their install command", async () => {
     for (const [channel, name, install] of [
       ["firefox", "Playwright Firefox", "firefox"],
@@ -135,5 +157,13 @@ describe("launchBrowser", () => {
       )
       launch.mockRestore()
     }
+  })
+
+  it("does not blame system libraries when the browser lost one of its own files", async () => {
+    const launch = vi
+      .spyOn(firefox, "launch")
+      .mockRejectedValue(new Error("XPCOMGlueLoad error for file /data/browsers/firefox-1555/firefox/libxul.so:\n/data/browsers/firefox-1555/firefox/libxul.so: cannot open shared object file: No such file or directory"))
+    await expect(launchBrowser({ channel: "firefox", headless: true })).rejects.toMatchObject({ missingLibraries: false })
+    launch.mockRestore()
   })
 })

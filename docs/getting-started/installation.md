@@ -218,6 +218,7 @@ The data folder is left in place: `apiweave.db`, `keyfile.json`, the backups, th
 | MCP stdio launcher (copied on every launch) | `<userData>/apiweave-mcp.cjs` |
 | Per-session agent briefing and MCP config files | `<userData>/agent-files/` (scratch, removed when the session ends) |
 | Version history (git) repository of a tracked workspace | `<userData>/git/<workspace id>/`; see [Keep Tests in a Git Repository](../guides/git-workflows.md) |
+| Playwright Firefox, when installed from Settings → Browser | `<userData>/browsers/` (about 310 MB); see [Browser Steps](../features/browser-steps.md#settings--browser) |
 | Run reports (JUnit, HTML) | Not stored: built on demand from the **Runs** tab or a project run, saved where you choose |
 | Log (main, renderer, updates, crashes) | `<logs>/apiweave-main-YYYY-MM-DD.log`, one file per day, kept 14 days by default |
 

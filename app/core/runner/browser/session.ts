@@ -25,9 +25,15 @@ export interface BrowserLaunchSettings {
   // fallow-ignore-next-line code-duplication -- Playwright option mirror; shares field shapes with the TLS settings by coincidence, not a common type.
   readonly ignoreHttpsErrors?: boolean
   /** The client certificates a page presents, per exact origin (`browserClientCertificates`). */
+  // fallow-ignore-next-line code-duplication -- plain optional fields; the match with other settings types is a coincidence.
   readonly clientCertificates?: readonly BrowserClientCertificate[]
   /** The language and time zone the workflow's pages see, when it sets them. */
   readonly page?: WorkflowBrowserSettings
+  /** The Playwright Firefox executable in APIWeave's own browsers folder, when installed there. */
+  readonly firefoxPath?: string
+  /** Optional launch timeout in ms; only the Settings install check sets it. */
+  // fallow-ignore-next-line code-duplication -- Playwright option mirror; the timeout field is unique to the install check.
+  readonly timeout?: number
 }
 
 /**
@@ -102,8 +108,11 @@ export function proxyFailureExplanation(
 
 /** The browser could not be started, or was closed under a step. Its message is value-free. */
 export class BrowserSessionError extends Error {
-  public constructor(message: string) {
-    super(`${BROWSER_STEP_PREFIX} ${message}`)
+  public constructor(
+    public readonly detail: string,
+    public readonly missingLibraries = false,
+  ) {
+    super(`${BROWSER_STEP_PREFIX} ${detail}`)
     this.name = "BrowserSessionError"
   }
 }
@@ -135,7 +144,8 @@ function missingLibrariesMessage(channel: BrowserChannel): string {
   return `${name} could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@${PLAYWRIGHT_VERSION} install-deps ${packageName}".`
 }
 
-const MISSING_LIBRARIES_RE = /missing dependencies|cannot open shared object file/i
+/** The loader names a system library alone but the browser's own files with their full path: a lost own file is a damaged copy. */
+const MISSING_LIBRARIES_RE = /missing dependencies|(?:^|\s)[^\s/]+: cannot open shared object file/im
 
 /** Why an explicitly chosen browser could not be found, with its install command. */
 function missingBrowserMessage(channel: BrowserChannel): string {
@@ -334,6 +344,8 @@ async function launchOne(channel: BrowserChannel, settings: BrowserLaunchSetting
     const browser = await launchChannel(channel, {
       headless: settings.headless,
       ...(launchProxy.proxy === undefined ? {} : { proxy: launchProxy.proxy }),
+      ...(channel === "firefox" && settings.firefoxPath !== undefined ? { executablePath: settings.firefoxPath } : {}),
+      ...(settings.timeout === undefined ? {} : { timeout: settings.timeout }),
     })
     closeRelayWithBrowser(browser, relay)
     return {
@@ -345,7 +357,7 @@ async function launchOne(channel: BrowserChannel, settings: BrowserLaunchSetting
     const message = error instanceof Error ? error.message : String(error)
     if (MISSING_LIBRARIES_RE.test(message)) {
       invalidateInstalledBrowsers()
-      throw new BrowserSessionError(missingLibrariesMessage(channel))
+      throw new BrowserSessionError(missingLibrariesMessage(channel), true)
     }
     if (isMissingBrowser(error)) return undefined
     invalidateInstalledBrowsers()

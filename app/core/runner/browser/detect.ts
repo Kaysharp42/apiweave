@@ -12,11 +12,15 @@ const CHANNELS: readonly BrowserChannel[] = [...AUTO_CHANNELS, "firefox"]
  */
 const LAUNCH_TIMEOUT_MS = 15_000
 
-async function probe(): Promise<BrowserChannel[]> {
+async function probe(firefoxPath: string | undefined): Promise<BrowserChannel[]> {
   const results = await Promise.all(
     CHANNELS.map(async (channel) => {
       try {
-        const browser = await launchChannel(channel, { headless: true, timeout: LAUNCH_TIMEOUT_MS })
+        const browser = await launchChannel(channel, {
+          headless: true,
+          timeout: LAUNCH_TIMEOUT_MS,
+          ...(channel === "firefox" && firefoxPath !== undefined ? { executablePath: firefoxPath } : {}),
+        })
         try {
           return channel
         } finally {
@@ -43,6 +47,8 @@ let inflight: Promise<BrowserChannel[]> | null = null
 export interface DetectOptions {
   /** Skip the cache and any detection already running: the user asked to look again. */
   readonly force?: boolean
+  /** The Playwright Firefox executable installed in APIWeave's own browsers folder. */
+  readonly firefoxPath?: string
 }
 
 /**
@@ -63,7 +69,7 @@ export function detectInstalledBrowsers(options: DetectOptions = {}): Promise<Br
     if (inflight !== null) return inflight.then((installed) => [...installed])
   }
   let run: Promise<BrowserChannel[]>
-  run = probe().then(
+  run = probe(options.firefoxPath).then(
     (installed) => {
       // A newer detection or an invalidation took over: this result is stale.
       if (inflight === run) {

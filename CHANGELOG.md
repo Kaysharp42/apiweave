@@ -23,6 +23,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Install Playwright Firefox from Settings → Browser.** When **Playwright Firefox** is selected and missing, **Install** downloads it (about 120 MB, about 310 MB on disk) into APIWeave's data folder, with progress and **Cancel**. Nothing downloads until you click **Install**, and the download uses **Settings → Network**'s proxy and certificate authorities.
 - **Run and record browser steps in Firefox.** Choose **Playwright Firefox** in **Settings → Browser**, or pass `--browser firefox` to `apiweave run`. It uses the Firefox build Playwright downloads, not the one you browse with. Automatic still picks Chrome, Edge or Chromium only.
 - **A workflow remembers its browser language and time zone.** The first recording stores your computer's, so dates and numbers on a page look the same on another computer and in CI. Change them under **More actions → Browser for this workflow…**. Language support differs by browser: a run stops with an error when the browser cannot format in the stored language, instead of silently using another one.
 - **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.

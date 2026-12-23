@@ -7,6 +7,7 @@ import type { BrowserRecordingRequest } from "./BrowserRecordingRequest"
 import type { BrowserRecordingResume } from "./BrowserRecordingResume"
 import type { BrowserRecordingStatus } from "./BrowserRecordingStatus"
 import type { BrowserSettings } from "./BrowserSettings"
+import type { FirefoxInstallStatus } from "./FirefoxInstallStatus"
 
 /**
  * The `window.__APIWEAVE_BROWSER__` contract: Settings > Browser and
@@ -19,6 +20,13 @@ export interface BrowserBridge {
   readonly setSettings: (settings: BrowserSettings) => Promise<BrowserSettings>
   /** Channels that actually start on this machine, in preference order. `force` skips the short-lived cache. */
   readonly listInstalled: (force?: boolean) => Promise<readonly BrowserChannel[]>
+  /** Start downloading Playwright Firefox. A second call while one runs returns the current status. */
+  readonly installFirefox: () => Promise<FirefoxInstallStatus>
+  /** Stop the download in progress and delete its temporary files. */
+  readonly cancelFirefoxInstall: () => Promise<void>
+  /** The current install status, so a newly opened or reloaded panel picks it up. */
+  readonly firefoxInstallStatus: () => Promise<FirefoxInstallStatus>
+  readonly onFirefoxInstallStatus: (callback: (status: FirefoxInstallStatus) => void) => () => void
   /** Open a browser on the start page and record what the user does into steps. One recording at a time. */
   readonly startRecording: (request: BrowserRecordingRequest) => Promise<BrowserRecordingStatus>
   /** Stop the recording; its `ended` event follows. */

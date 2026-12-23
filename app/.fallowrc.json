@@ -5,6 +5,7 @@
     "src/main.{ts,tsx,js,jsx}",
     "electron/preload.ts",
     "electron/pty_host.ts",
+    "electron/browser_install_host.ts",
     "core/cli/bin.ts",
     "core/db/startup_worker.ts",
     "core/mcp/launcher/bin.ts",

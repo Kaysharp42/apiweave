@@ -43,7 +43,7 @@ import type {
   AgentsBridge,
 } from "@shared/types/AgentsBridge";
 import type { McpStatus } from "@shared/types/McpStatus";
-import type { AgentMcpConnections } from "@shared/types";
+import type { AgentMcpConnections, FirefoxInstallStatus } from "@shared/types";
 import type { AgentRunApproval } from "@shared/types/AgentRunApproval";
 import type { OAuthBridge } from "@shared/types/OAuthBridge";
 import type { OAuthTokenRequest } from "@shared/types/OAuthTokenRequest";
@@ -1464,6 +1464,19 @@ export const browser = {
   listInstalled: (force?: boolean): Promise<readonly BrowserChannel[]> =>
     getBrowserBridge()?.listInstalled(force).catch(unwrapRemoteError) ??
     browserDesktopOnly(),
+  installFirefox: (): Promise<FirefoxInstallStatus> =>
+    getBrowserBridge()?.installFirefox().catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  cancelFirefoxInstall: (): Promise<void> =>
+    getBrowserBridge()?.cancelFirefoxInstall().catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  firefoxInstallStatus: (): Promise<FirefoxInstallStatus> =>
+    getBrowserBridge()?.firefoxInstallStatus().catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  onFirefoxInstallStatus: (
+    callback: (status: FirefoxInstallStatus) => void,
+  ): (() => void) =>
+    getBrowserBridge()?.onFirefoxInstallStatus(callback) ?? (() => undefined),
   startRecording: (request: BrowserRecordingRequest): Promise<BrowserRecordingStatus> =>
     getBrowserBridge()?.startRecording(request).catch(unwrapRemoteError) ??
     browserDesktopOnly(),
