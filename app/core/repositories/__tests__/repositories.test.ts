@@ -711,6 +711,31 @@ describe("RunRepository storage and retention", () => {
     expect(runs.getById(runId)!.results.map((r) => r.nodeId)).toEqual(["b"])
   })
 
+  it("writes only the results that differ when a run finishes, keeping the final order", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const { runId } = runs.create({ workspaceId, workflowId })
+    const result = (nodeId: string, duration = 1) => ({ nodeId, status: "passed" as const, duration })
+    const finish = (results: ReturnType<typeof result>[]): number => {
+      const changes = () => db.kvStore.get<{ n: number }>("SELECT total_changes() AS n")!.n
+      const before = changes()
+      runs.updateExecutionEvidence(runId, { results, extractedVariables: {}, failedNodes: [], failureMessage: null })
+      return changes() - before
+    }
+    const stored = () => runs.getById(runId)!.results.map((r) => [r.nodeId, r.duration])
+    for (const nodeId of ["a", "b", "c"]) runs.upsertNodeResult(runId, result(nodeId))
+
+    // Only the run row, counted twice with its touch trigger.
+    expect(finish([result("a"), result("b"), result("c")])).toBe(2)
+
+    // "a" changed, "b" removed, "d" missing.
+    expect(finish([result("a", 2), result("c"), result("d")])).toBe(5)
+    expect(stored()).toEqual([["a", 2], ["c", 1], ["d", 1]])
+
+    // Completion order differs from the final order.
+    finish([result("c"), result("a", 2), result("d")])
+    expect(stored()).toEqual([["c", 1], ["a", 2], ["d", 1]])
+  })
+
   it("ignores a node result for a run that no longer exists", () => {
     runs.upsertNodeResult("missing", { nodeId: "a", status: "passed", duration: 1 })
     expect(count("SELECT count(*) AS n FROM run_node_results", [])).toBe(0)

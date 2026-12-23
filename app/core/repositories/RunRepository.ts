@@ -880,7 +880,7 @@ export class RunRepository {
           "response_metadata_json = json_set(response_metadata_json, '$.failedNodes', json(?), '$.failureMessage', ?) WHERE id = ?",
         [toJson(evidence.extractedVariables), toJson(evidence.failedNodes), evidence.failureMessage, runId],
       )
-      if (updated.changes > 0) replaceNodeResults(tx, runId, evidence.results)
+      if (updated.changes > 0) writeNodeResults(tx, runId, evidence.results)
     })
   }
 
@@ -982,7 +982,7 @@ export class RunRepository {
           run.runId,
         ],
       )
-      replaceNodeResults(tx, run.runId, run.results)
+      writeNodeResults(tx, run.runId, run.results)
       replaceNodeStatuses(tx, run.runId, run.nodeStatuses)
     })
   }
@@ -995,13 +995,30 @@ function replaceNodeStatuses(store: KVStore, runId: string, statuses: Readonly<R
   }
 }
 
-function replaceNodeResults(store: KVStore, runId: string, results: readonly RunResult[]): void {
-  store.delete("DELETE FROM run_node_results WHERE run_id = ?", [runId])
-  for (const result of results) {
+/**
+ * Make the stored results equal `results`, writing only the rows that differ:
+ * most are already stored, one by one, as their nodes completed. Reads return
+ * rowid order, so when the rows kept are not the start of `results`, in order,
+ * they are all reinserted.
+ */
+function writeNodeResults(store: KVStore, runId: string, results: readonly RunResult[]): void {
+  // A node listed twice keeps its first position and its last result.
+  const final = new Map(results.map((result) => [result.nodeId, result]))
+  const order = [...final.keys()]
+  const stored = store
+    .query<{ node_id: string } & SqliteRow>("SELECT node_id FROM run_node_results WHERE run_id = ? ORDER BY rowid", [runId])
+    .map((row) => row.node_id)
+  const kept = stored.filter((nodeId) => final.has(nodeId))
+  const inOrder = kept.every((nodeId, index) => nodeId === order[index])
+  for (const nodeId of inOrder ? stored.filter((id) => !final.has(id)) : stored) {
+    store.delete("DELETE FROM run_node_results WHERE run_id = ? AND node_id = ?", [runId, nodeId])
+  }
+  for (const [nodeId, result] of final) {
     store.set(
       "INSERT INTO run_node_results (run_id, node_id, result_json) VALUES (?, ?, ?) " +
-        "ON CONFLICT(run_id, node_id) DO UPDATE SET result_json = excluded.result_json",
-      [runId, result.nodeId, toJson(result)],
+        "ON CONFLICT(run_id, node_id) DO UPDATE SET result_json = excluded.result_json " +
+        "WHERE result_json IS NOT excluded.result_json",
+      [runId, nodeId, toJson(result)],
     )
   }
 }

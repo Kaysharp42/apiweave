@@ -1,6 +1,6 @@
 # Database size: stop the growth, reclaim the space, keep it small
 
-Status: phases 1 to 3 done, 2026-12-23. Phases 4 to 6 are planned.
+Status: phases 1 to 4 done, 2026-12-23. Phases 5 and 6 are planned.
 
 The upgrade was tested on a copy of the measured database: 5.85 GB → 2.05 GB in
 59 s (backup 14 s, strip 5 s, `VACUUM` 37 s), row counts and run revisions
@@ -200,18 +200,27 @@ deletes rows no longer present, instead of replacing all of them (F8).
 
 ### Phase 5: compress and deduplicate large bodies
 
-1. New table `run_blobs (hash PRIMARY KEY, body BLOB)`, zlib from Node, no new
-   dependency. Response bodies and ARIA snapshots of 10 KB or more move there and
-   the result keeps the hash. Hash after masking, never before.
-2. `RunRepository` puts the text back on read, so callers do not change. The
-   status, duration and status-code queries keep working on `result_json`.
-3. Screenshots are deduplicated by hash. JPEG does not compress further.
-4. Pruning and deleting runs also remove blobs nothing refers to.
-5. Remove `run_responses`, `putNodeBody`, `getNodeBody` and the threshold (F9).
-   The table is on the migration guard's content list, so take it off there.
+Response bodies (`$.response.body`) and ARIA snapshots (`$.browser.ariaSnapshot`)
+whose JSON text is 10 KB or more leave `result_json`, which keeps `null` in their
+place.
 
-Existing rows are converted by a one-time step in the startup worker, since SQL
-alone cannot run zlib. Estimated result: 2.05 GB → about 0.9 GB.
+1. `run_blobs (hash PRIMARY KEY, body BLOB)` holds each distinct text once,
+   compressed with Node's zlib. The hash is SHA-256 of the text as stored, so
+   after masking, never before.
+2. `run_node_blobs (run_id, node_id, field, hash)` links a result to its blobs. It
+   cascades from `run_node_results`, and a trigger deletes a blob when its last
+   link goes. Every path that deletes runs or results is covered without knowing
+   about blobs.
+3. `RunRepository` splits on write and puts the text back on read, so its callers
+   do not change. Status, duration and status-code queries still read
+   `result_json`.
+4. Migration `037` creates the tables and converts existing rows. It calls SQL
+   functions for the hash and the compression, registered on the connection
+   before migrations run, so the conversion is one transaction like any other.
+5. Remove `run_responses`, `putNodeBody`, `getNodeBody` and the threshold (F9).
+
+Screenshots are not deduplicated: the limit from phase 3 already removes most of
+them, and JPEG does not compress further.
 
 ### Phase 6: docs
 
