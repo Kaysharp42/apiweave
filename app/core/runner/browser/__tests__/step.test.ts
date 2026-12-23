@@ -668,6 +668,7 @@ describe("unknown Firefox page address", () => {
     try {
       const page = {
         context: () => ({ browser: () => ({ browserType: () => ({ name: () => "firefox" }) }) }),
+        isClosed: () => false,
         url: () => "http://race-user:race-pass@failed.test/path",
         evaluate: () => new Promise(() => undefined),
         title: () => Promise.resolve("Slow page"),

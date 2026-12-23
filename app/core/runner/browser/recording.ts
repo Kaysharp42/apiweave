@@ -977,10 +977,18 @@ export class BrowserRecording {
   private handleMainPageAction(kind: "added" | "updated", page: Page, action: RecorderAction): boolean {
     if (action.name === "navigate") {
       const dropped = this.pageStartedNavigationAt()
-      if (dropped === null) return false
+      // A page that did not open stays a recorded step, whoever started it.
+      if (dropped === null || (action.url !== undefined && isErrorPageUrl(action.url))) return false
       this.lastActionAt = Date.now()
-      if (dropped.timingOnly) this.warnDroppedNavigation()
-      this.enqueue(() => this.checkPageNavigation(page, dropped.actedAt), kind)
+      const proof = this.navigateProof(page, action, true)
+      this.enqueue(async () => {
+        if (proof !== undefined && !(await proof)) {
+          this.report(this.converter.processingError(kind, { name: action.name }))
+          return
+        }
+        if (dropped.timingOnly) this.warnDroppedNavigation()
+        await this.checkPageNavigation(page, dropped.actedAt)
+      }, kind)
       return true
     }
     if (action.name !== "openPage") this.noteUserAction()
@@ -991,10 +999,12 @@ export class BrowserRecording {
   private async checkPageNavigation(page: Page, actedAt: number): Promise<void> {
     try {
       await settle(page, OUTCOME_SETTLE_MS, OUTCOME_SETTLE_INTERVAL_MS)
-      const pathNow = pathOf(page.url())
+      // Firefox keeps the address of a page it could not open: ask the page.
+      const address = await pageAddress(page)
+      if (address === null || isErrorPageUrl(address)) return
       if ((await Promise.all([...this.waitingOutcomes])).some((changes) => changes)) return
       const before: PageState = { path: this.pathAt(actedAt), landmarks: [] }
-      const after: PageState = { path: pathNow, landmarks: [] }
+      const after: PageState = { path: pathOf(address), landmarks: [] }
       const check = outcomeCheck(before, after, this.converter.avoidedTexts(), this.options.values)
       if (check !== null) this.report(this.converter.addCheck(check.config))
     } catch {

@@ -60,7 +60,8 @@ function readPageDocument(): { readonly failed: boolean; readonly url: string } 
 export async function pageAddress(page: Page, timeoutMs: number = PAGE_ADDRESS_LIMIT_MS): Promise<string | null> {
   if (page.context().browser()?.browserType().name() !== "firefox") return page.url()
   const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
+  // A closed page never answers, so a cancelled run does not wait for it.
+  while (Date.now() < deadline && !page.isClosed()) {
     const answered = await within(
       Promise.resolve().then(() => page.evaluate(readPageDocument)),
       Math.max(1, deadline - Date.now()),
