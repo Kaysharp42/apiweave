@@ -98,6 +98,9 @@ export class BrowserRecordingService {
     const request = this.replayRequest(input)
     const config = this.browserStep(request)
     if (!("locator" in config)) throw new ValidationError("This step does not act on an element, so there is nothing to re-pick.")
+    if (config.action === "click" && config.position !== undefined) {
+      throw new ValidationError("This click is positioned, so its target cannot be re-picked. Use Re-record from here to record a new target.")
+    }
     await this.afterReplay(request, "repick", async ({ page, close, active, values }) => {
       const { recordingId, workflowId } = active.status
       try {

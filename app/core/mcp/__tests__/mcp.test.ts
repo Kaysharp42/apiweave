@@ -1128,6 +1128,57 @@ describe("MCP bridge — second transport, parity by construction", () => {
     await client.close()
   })
 
+  it("projects browser_click_position_unmeasured through workflow_diagnose without the click coordinates", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "canvas click",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        { nodeId: "open", type: "browser", position: { x: 100, y: 0 }, config: { action: "navigate", url: "https://app.example.test/editor" } },
+        {
+          nodeId: "hit",
+          type: "browser",
+          position: { x: 200, y: 0 },
+          config: {
+            action: "click",
+            locator: { kind: "role", role: "button", name: "Canvas" },
+            position: { status: "unmeasured", x: 1234.5, y: 9876.25, reason: "transformed" },
+          },
+        },
+        {
+          nodeId: "check",
+          type: "browser",
+          position: { x: 300, y: 0 },
+          config: { action: "expect-visible", locator: { kind: "role", role: "status", name: "Saved" } },
+        },
+        { nodeId: "end", type: "end", position: { x: 400, y: 0 }, config: {} },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "open" },
+        { edgeId: "e2", source: "open", target: "hit" },
+        { edgeId: "e3", source: "hit", target: "check" },
+        { edgeId: "e4", source: "check", target: "end" },
+      ],
+    })
+
+    const client = await connectClient()
+    const result = await client.callTool({
+      name: "workflow_diagnose",
+      arguments: { workspaceId: workspace.workspaceId, workflowId: workflow.workflowId },
+    })
+    const text = textOf(result as { content: Array<{ type: string; text?: string }> })
+    const parsed = JSON.parse(text) as { diagnostics: Array<{ code: string; evidence?: Record<string, unknown>; remediation?: unknown }> }
+    expect(parsed.diagnostics.find((item) => item.code === "browser_click_position_unmeasured")).toMatchObject({
+      code: "browser_click_position_unmeasured",
+      evidence: { action: "click", reason: "transformed" },
+      remediation: { kind: "re_record_step", nodeId: "hit" },
+    })
+    expect(text).not.toContain("1234.5")
+    expect(text).not.toContain("9876.25")
+    await client.close()
+  })
+
   it("hides a same-workspace run that belongs to another workflow", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const first = await dispatchOk<{ workflowId: string }>("workflows", "create", {

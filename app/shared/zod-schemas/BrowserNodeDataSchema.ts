@@ -49,6 +49,49 @@ const valueMatch = z
   .describe('How to compare the field value: "equals" is the whole string, "contains" is a substring, "matches" is a JavaScript regular expression. Defaults to "equals" at run time, unlike `expect-text`.')
 
 /**
+ * Where on the target's padding box a recorded click landed, relative to its
+ * top-left corner. A measured position carries the padding box's client size
+ * so the run can refuse to replay when the target changed size; an unmeasured
+ * one says why no size is available and is still recorded rather than losing
+ * the point.
+ */
+export const BrowserClickPositionSchema = z
+  .discriminatedUnion("status", [
+    z
+      .object({
+        status: z.literal("measured"),
+        x: z.number().finite().nonnegative().describe("Horizontal offset from the target's padding box left edge, in CSS pixels."),
+        y: z.number().finite().nonnegative().describe("Vertical offset from the target's padding box top edge, in CSS pixels."),
+        width: z.number().int().positive().finite().describe("Width of the target's padding box when recorded, in CSS pixels."),
+        height: z.number().int().positive().finite().describe("Height of the target's padding box when recorded, in CSS pixels."),
+      })
+      .strict(),
+    z
+      .object({
+        status: z.literal("unmeasured"),
+        x: z.number().finite().describe("Horizontal offset from the target's padding box left edge, in CSS pixels."),
+        y: z.number().finite().describe("Vertical offset from the target's padding box top edge, in CSS pixels."),
+        reason: z
+          .enum(["size-unread", "transformed", "zoomed", "not-canvas"])
+          .describe("Why the target's padding box size could not be measured when the click was recorded."),
+      })
+      .strict(),
+  ])
+  .superRefine((position, context) => {
+    if (position.status !== "measured") return
+    if (position.x >= position.width) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["x"], message: "x must be inside the target's padding box width." })
+    }
+    if (position.y >= position.height) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["y"], message: "y must be inside the target's padding box height." })
+    }
+  })
+
+const position = BrowserClickPositionSchema.optional().describe(
+  "Where the recorded click landed in the target's padding box, relative to its top-left corner. Omit it for an ordinary click at the target's centre.",
+)
+
+/**
  * One browser action: a single step in a web page, run by a real browser. The
  * runner turns it into one Playwright call, so a workflow reads as a list of
  * steps the user can see and edit.
@@ -76,6 +119,7 @@ export const BrowserNodeDataSchema = z
           .max(4)
           .optional()
           .describe('Keys held down while clicking, e.g. ["Control"] for ctrl+click. "ControlOrMeta" is Control on Windows and Linux and Meta on macOS.'),
+        position,
         dialog,
         ...stepBase,
       })

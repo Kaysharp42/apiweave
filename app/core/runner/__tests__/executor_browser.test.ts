@@ -998,7 +998,10 @@ describe("browser steps without a browser", () => {
 
     expect(output.status).toBe("failed")
     expect(output.failureMessage).toMatch(/^Browser step: these nodes drive the run's page/)
-    expect(output.results).toEqual([])
+    expect(output.results.map((stored) => stored.nodeId)).toEqual(["login-a", "login-b"])
+    expect(output.results.every((stored) =>
+      stored.status === "failed" && stored.error === output.failureMessage && stored.duration === 0,
+    )).toBe(true)
     expect([...output.failedNodes].sort()).toEqual(["login-a", "login-b"])
     expect(output.nodeStatuses["login-a"]).toBe("failed")
     expect(output.nodeStatuses["end"]).toBeUndefined()
@@ -1026,5 +1029,122 @@ describe("browser steps without a browser", () => {
     expect(output.status).toBe("failed")
     expect(output.failureMessage).toMatch(/^Browser step: these nodes drive the run's page/)
     expect([...output.failedNodes].sort()).toEqual(["login", "open"])
+  })
+
+  const unmeasuredClick = (extra: Record<string, unknown> = {}): RunnerNode =>
+    step("hit", {
+      action: "click",
+      locator: role("button", "Delete"),
+      position: { status: "unmeasured", x: 20, y: 50, reason: "size-unread" },
+      ...extra,
+    }) as unknown as RunnerNode
+
+  it.each([false, true])(
+    "refuses an unmeasured canvas click before any node runs (continueOnFail: %s)",
+    async (continueOnFail) => {
+      const executor = new WorkflowExecutor(executorDeps({ browser: { channel: "chromium", headless: true } }))
+      const graph = chain(
+        step("open", { action: "navigate", url: "http://127.0.0.1:1/" }),
+        unmeasuredClick({ continueOnFail }),
+        step("saved", { action: "expect-visible", locator: role("status", "Saved") }),
+      ) as unknown as WorkflowGraph
+
+      const output = await executor.executeWorkflow(graph)
+
+      expect(output.status).toBe("failed")
+      expect(output.failureMessage).toContain("Browser step: this click's canvas position was not measured")
+      expect(output.failureMessage).toContain("re-record the click")
+      expect(output.results).toHaveLength(1)
+      expect(output.results[0]).toMatchObject({
+        nodeId: "hit",
+        status: "failed",
+        duration: 0,
+        error: output.failureMessage,
+      })
+      expect([...output.failedNodes]).toEqual(["hit"])
+      expect(output.nodeStatuses["hit"]).toBe("failed")
+      expect(output.nodeStatuses["open"]).toBeUndefined()
+      expect(output.nodeStatuses["saved"]).toBeUndefined()
+    },
+  )
+
+  it("replays the steps before an unmeasured click without running it", async () => {
+    const executor = new WorkflowExecutor(executorDeps({ browser: { channel: "chromium", headless: true } }))
+    const graph = chain(
+      node("before", "delay", { duration: 0 }),
+      unmeasuredClick(),
+      node("after", "delay", { duration: 0 }),
+    ) as unknown as WorkflowGraph
+
+    const output = await executor.executeWorkflow(graph, { stopBeforeNodeId: "hit" })
+
+    expect(output.status).toBe("passed")
+    expect(output.results.map((stored) => stored.nodeId)).toEqual(["before"])
+    expect(output.nodeStatuses["before"]).toBe("passed")
+    expect(output.nodeStatuses["hit"]).toBeUndefined()
+    expect(output.nodeStatuses["after"]).toBeUndefined()
+  })
+
+  it("replays through a step before an unmeasured click without running it", async () => {
+    const executor = new WorkflowExecutor(executorDeps({ browser: { channel: "chromium", headless: true } }))
+    const graph = chain(
+      node("before", "delay", { duration: 0 }),
+      unmeasuredClick(),
+      node("after", "delay", { duration: 0 }),
+    ) as unknown as WorkflowGraph
+
+    const output = await executor.executeWorkflow(graph, { stopAfterNodeId: "before" })
+
+    expect(output.status).toBe("passed")
+    expect(output.results.map((stored) => stored.nodeId)).toEqual(["before"])
+    expect(output.nodeStatuses["hit"]).toBeUndefined()
+    expect(output.nodeStatuses["after"]).toBeUndefined()
+  })
+
+  it("refuses a partial rerun that would execute an unmeasured click before any node runs", async () => {
+    const executor = new WorkflowExecutor(executorDeps({ browser: { channel: "chromium", headless: true } }))
+    const graph = chain(
+      node("before", "delay", { duration: 0 }),
+      unmeasuredClick(),
+      node("after", "delay", { duration: 0 }),
+    ) as unknown as WorkflowGraph
+
+    const output = await executor.executeWorkflow(graph, {
+      startNodeIds: ["before"],
+      resume: { scope: new Set(["before", "hit", "after"]), results: [], maskedVariables: [] },
+    })
+
+    expect(output.status).toBe("failed")
+    expect(output.failureMessage).toContain("canvas position was not measured")
+    expect(output.results).toHaveLength(1)
+    expect(output.results[0]).toMatchObject({
+      nodeId: "hit",
+      status: "failed",
+      duration: 0,
+      error: output.failureMessage,
+    })
+    expect(output.nodeStatuses["before"]).toBeUndefined()
+    expect([...output.failedNodes]).toEqual(["hit"])
+  })
+
+  it("reruns from a later node without executing an unmeasured click upstream", async () => {
+    const executor = new WorkflowExecutor(executorDeps({ browser: { channel: "chromium", headless: true } }))
+    const graph = chain(
+      unmeasuredClick(),
+      node("after", "delay", { duration: 0 }),
+    ) as unknown as WorkflowGraph
+
+    const output = await executor.executeWorkflow(graph, {
+      startNodeIds: ["after"],
+      resume: {
+        scope: new Set(["after"]),
+        results: [{ nodeId: "hit", status: "passed", duration: 0 }],
+        maskedVariables: [],
+      },
+    })
+
+    expect(output.status).toBe("passed")
+    expect(output.results.map((stored) => stored.nodeId)).toEqual(["after"])
+    expect(output.nodeStatuses["hit"]).toBeUndefined()
   })
 })

@@ -1421,6 +1421,15 @@ describe("WorkflowExecutor", () => {
       expect(output.status).toBe("failed")
       expect(output.failureMessage).toBe("Workflow contains a cycle: Fetch → Wait → Fetch")
       expect(output.failedNodes).toEqual(["http", "delay"])
+      expect(output.results.map((stored) => ({
+        nodeId: stored.nodeId,
+        status: stored.status,
+        duration: stored.duration,
+        error: stored.error,
+      }))).toEqual([
+        { nodeId: "http", status: "failed", duration: 0, error: output.failureMessage },
+        { nodeId: "delay", status: "failed", duration: 0, error: output.failureMessage },
+      ])
       expect(requests).toBe(0)
     })
   })

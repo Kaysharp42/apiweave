@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import type { Browser, BrowserContext, Page } from "playwright-core"
 import { within } from "./capture"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
@@ -13,6 +14,7 @@ import {
 import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
+import { installCanvasObserver, recordedCanvasPosition } from "./canvas_position"
 import { installPasswordObserver, isSensitiveField, isKnownPassword, type SensitiveFieldFlags } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
@@ -177,6 +179,7 @@ export class BrowserRecording {
   private lastImproved: { readonly key: string; readonly answer: Promise<string> } | null = null
   private readonly sentStepIds = new Set<string>()
   private readonly pending = new Map<string, RecordedBrowserStep>()
+  private readonly canvasObserverKey = randomUUID()
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly converter: RecordingConverter
   private listener: RecordingListener
@@ -198,8 +201,9 @@ export class BrowserRecording {
     let recording: BrowserRecording | null = null
     try {
       const context = await browser.newContext(contextOptions(options.launch))
-      await installPasswordObserver(context)
       recording = new BrowserRecording(browser, context, options, false)
+      await installPasswordObserver(context)
+      await installCanvasObserver(context, recording.canvasObserverKey)
       await recording.listen()
       const page = await context.newPage()
       recording.watch(page)
@@ -238,6 +242,7 @@ export class BrowserRecording {
     const recording = new BrowserRecording(browser, context, options, true)
     try {
       await installPasswordObserver(context, page)
+      await installCanvasObserver(context, recording.canvasObserverKey, page)
       recording.watch(page)
       await recording.listen()
       await page.bringToFront()
@@ -343,13 +348,24 @@ export class BrowserRecording {
     // The path the page was on when the user acted, read before the selector is
     // improved: a navigation the action itself caused has moved the page by now.
     const actedPath = this.pathAsActed()
-    const selector = action.selector === undefined || !onMainPage ? undefined : this.improvedSelector(page, action.selector, action.name === "click", actedPath)
+    // A positioned click keeps the recorder's raw selector and has its target
+    // measured now, while the action is still the one the user made.
+    const position =
+      onMainPage && action.name === "click" && action.position != null && action.selector !== undefined
+        ? recordedCanvasPosition(page, action.selector, action.position, this.canvasObserverKey, readRecorderText(raw, "ref") ?? undefined)
+        : undefined
+    const selector =
+      action.selector === undefined || !onMainPage || position !== undefined
+        ? undefined
+        : this.improvedSelector(page, action.selector, action.name === "click", actedPath)
     const before = changesPage(kind, action) && onMainPage ? this.pageAsActed(actedPath, raw) : null
     // This action joins the queue's tally until its own turn: a check made
     // meanwhile would show what this one did too, or the text it types.
     const unhandled = affectsOutcome(action) ? this.mayChangeOutcome(page, action, onMainPage) : null
     if (unhandled !== null) this.waitingOutcomes.add(unhandled)
-    this.queue = this.queue.then(() => this.handle(kind, page, action, onMainPage, field, selector, before, unhandled)).catch(() => undefined)
+    this.queue = this.queue
+      .then(() => this.handle(kind, page, action, onMainPage, field, selector, before, unhandled, position))
+      .catch(() => undefined)
   }
 
   /**
@@ -404,15 +420,18 @@ export class BrowserRecording {
     improved: Promise<string> | undefined,
     before: PageState | null,
     unhandled: Promise<boolean> | null,
+    position: ReturnType<typeof recordedCanvasPosition> | undefined,
   ): Promise<void> {
     if (unhandled !== null) this.waitingOutcomes.delete(unhandled)
     const flags = await field
     const selector = improved === undefined ? action.selector : await improved
+    const resolvedPosition = await position
     const output = this.converter.apply({
       kind,
       action: selector === undefined || selector === action.selector ? action : { ...action, selector },
       onMainPage,
       ...(flags === undefined ? {} : { isPassword: flags.isPassword, isFile: flags.isFile }),
+      ...(resolvedPosition === undefined ? {} : { position: resolvedPosition }),
     })
     this.report(output)
     // A click into a text field only puts the cursor where the user types

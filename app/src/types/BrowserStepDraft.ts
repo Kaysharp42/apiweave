@@ -1,5 +1,6 @@
 import type { BrowserAction } from "@shared/types/BrowserAction";
 import type { BrowserLocator } from "@shared/types/BrowserLocator";
+import type { BrowserNodeData } from "@shared/types/BrowserNodeData";
 
 /**
  * Every field any browser action can have, flat, as the config panel edits
@@ -23,6 +24,10 @@ export interface BrowserStepDraft {
   dialog: "" | "accept" | "dismiss";
   button: "left" | "right" | "middle";
   clickCount: number;
+  /** A recorded click's element-relative point, when the step carries a valid one. */
+  position: NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]> | undefined;
+  /** A stored position that did not validate. Kept verbatim so saving never silently drops it to a centre click. */
+  positionInvalid?: unknown;
   /** Keys held during a click. No editor yet; kept so an agent-written step survives an edit. */
   modifiers: ("Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift")[];
   /** A key press aimed at an element (focused first) rather than the page. */

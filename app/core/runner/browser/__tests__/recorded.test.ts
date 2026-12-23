@@ -9,6 +9,7 @@ import events from "./fixtures/recorder-events.json"
 const BASE = "http://127.0.0.1:54460"
 const NO_VALUES: RecordingValues = { env: {}, secrets: {} }
 const UPLOAD_WARNING = "File uploads are not supported by browser steps yet, so this one was not recorded."
+const UNMEASURED_WARNING = "The canvas click could not be measured. Re-record it before running this workflow."
 
 function converter(values: RecordingValues = NO_VALUES, taken: ReadonlySet<string> = new Set()): RecordingConverter {
   let next = 0
@@ -625,6 +626,36 @@ describe("RecordingConverter rules", () => {
     ).toEqual({ name: "fill", selector: "#pw", text: "x" })
     expect(readRecorderAction({ selector: "#x" })).toBeNull()
   })
+
+  it("reads a click's finite position without extra fields, and ignores it on other actions", () => {
+    expect(
+      readRecorderAction({ name: "click", selector: "#x", position: { x: 12.5, y: 34, pageX: 1, pageY: 2 } }),
+    ).toEqual({ name: "click", selector: "#x", position: { x: 12.5, y: 34 } })
+    expect(readRecorderAction({ name: "click", selector: "#x" })).toEqual({ name: "click", selector: "#x" })
+    expect(readRecorderAction({ name: "click", selector: "#x", position: undefined })).toEqual({ name: "click", selector: "#x" })
+    expect(readRecorderAction({ name: "fill", selector: "#x", position: { x: 1, y: 2 } })).toEqual({
+      name: "fill",
+      selector: "#x",
+    })
+  })
+
+  it.each([
+    ["null", null],
+    ["a number", 42],
+    ["a string", "1,2"],
+    ["an array", []],
+    ["a missing x", { y: 2 }],
+    ["a missing y", { x: 1 }],
+    ["a non-finite x", { x: Number.NaN, y: 2 }],
+    ["an infinite y", { x: 1, y: Number.POSITIVE_INFINITY }],
+    ["a string coordinate", { x: "1", y: 2 }],
+  ])("marks a click position that is %s as malformed", (_why, position) => {
+    expect(readRecorderAction({ name: "click", selector: "#x", position })).toEqual({
+      name: "click",
+      selector: "#x",
+      position: null,
+    })
+  })
 })
 
 describe("RecordingConverter checks from the recorder toolbar", () => {
@@ -741,6 +772,125 @@ describe("RecordingConverter dialogs", () => {
   it("reads only a signal's name", () => {
     expect(readRecorderSignal({ name: "dialog", dialogAlias: "" })).toBe("dialog")
     expect(readRecorderSignal({ dialogAlias: "" })).toBeNull()
+  })
+})
+
+describe("RecordingConverter click positions", () => {
+  const measured = { status: "measured", x: 12, y: 34, width: 120, height: 40 } as const
+  const locator = { kind: "css", value: "#row" } as const
+
+  it("keeps ordinary clicks without a position and warns nothing", () => {
+    const recording = converter()
+    expect(recording.apply({ kind: "added", action: { name: "click", selector: "#row" }, onMainPage: true })).toEqual({
+      steps: [{ stepId: "step-1", config: { action: "click", locator } }],
+      warnings: [],
+    })
+  })
+
+  it("carries a measured position with buttons, modifiers and a dialog", () => {
+    const recording = converter()
+    const added = recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#row", position: { x: 12, y: 34 }, button: "right", clickCount: 2, modifiers: 2 | 8 },
+      onMainPage: true,
+      position: measured,
+    })
+    expect(added.warnings).toEqual([])
+    const expected = {
+      action: "click",
+      locator,
+      position: measured,
+      button: "right",
+      clickCount: 2,
+      modifiers: ["ControlOrMeta", "Shift"],
+    }
+    expect(added.steps).toEqual([{ stepId: "step-1", config: expected }])
+    expect(recording.signal("dialog", true, true).steps).toEqual([
+      { stepId: "step-1", config: { ...expected, dialog: "accept" } },
+    ])
+  })
+
+  it("preserves a measured position when an update lacks a point", () => {
+    const recording = converter()
+    const [first] = recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#row", position: { x: 12, y: 34 }, button: "left" },
+      onMainPage: true,
+      position: measured,
+    }).steps
+    const updated = recording.apply({ kind: "updated", action: { name: "click", selector: "#row", button: "right" }, onMainPage: true })
+    expect(updated.warnings).toEqual([])
+    expect(updated.steps).toEqual([
+      { stepId: first?.stepId, config: { action: "click", locator, position: measured, button: "right" } },
+    ])
+  })
+
+  it("replaces a measured position with unmeasured when a new raw point has no measurement", () => {
+    const recording = converter()
+    recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#row", position: { x: 12, y: 34 } },
+      onMainPage: true,
+      position: measured,
+    })
+    const updated = recording.apply({
+      kind: "updated",
+      action: { name: "click", selector: "#row", position: { x: 50, y: 60 } },
+      onMainPage: true,
+    })
+    expect(updated.steps[0]?.config).toEqual({
+      action: "click",
+      locator,
+      position: { status: "unmeasured", x: 50, y: 60, reason: "size-unread" },
+    })
+    expect(updated.warnings).toEqual([UNMEASURED_WARNING])
+  })
+
+  const invalidSize = { status: "measured", x: 7, y: 8 } as unknown as NonNullable<RecorderEvent["position"]>
+  const stalePoint: NonNullable<RecorderEvent["position"]> = { status: "measured", x: 99, y: 99, width: 120, height: 40 }
+  it.each([
+    ["missing measurement", { name: "click", selector: "#row", position: { x: 7, y: 8 } }, undefined, { x: 7, y: 8 }],
+    ["a malformed raw point", { name: "click", selector: "#row", position: null }, measured, { x: 0, y: 0 }],
+    ["invalid measured size", { name: "click", selector: "#row", position: { x: 7, y: 8 } }, invalidSize, { x: 7, y: 8 }],
+    ["a mismatched stale measurement", { name: "click", selector: "#row", position: { x: 7, y: 8 } }, stalePoint, { x: 7, y: 8 }],
+  ] as const)("uses an unmeasured size-unread position for %s", (_why, action, position, point) => {
+    const output = converter().apply({
+      kind: "added",
+      action,
+      onMainPage: true,
+      ...(position === undefined ? {} : { position }),
+    })
+    expect(output.steps[0]?.config).toMatchObject({
+      position: { status: "unmeasured", x: point.x, y: point.y, reason: "size-unread" },
+    })
+    expect(output.warnings).toEqual([UNMEASURED_WARNING])
+  })
+
+  it("warns once per recording for unmeasured positions, and keeps a validated unmeasured measurement", () => {
+    const transformed = { status: "unmeasured", x: 7, y: 8, reason: "transformed" } as const
+    const recording = converter()
+    const first = recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#row", position: { x: 7, y: 8 } },
+      onMainPage: true,
+      position: transformed,
+    })
+    expect(first.steps[0]?.config).toMatchObject({ position: transformed })
+    expect(first.warnings).toEqual([UNMEASURED_WARNING])
+    const second = recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#row", position: { x: 9, y: 10 } },
+      onMainPage: true,
+    })
+    expect(second.warnings).toEqual([])
+    const measuredOnly = converter().apply({
+      kind: "added",
+      action: { name: "click", selector: "#row" },
+      onMainPage: true,
+      position: measured,
+    })
+    expect(measuredOnly.steps[0]?.config).toMatchObject({ position: measured })
+    expect(measuredOnly.warnings).toEqual([])
   })
 })
 

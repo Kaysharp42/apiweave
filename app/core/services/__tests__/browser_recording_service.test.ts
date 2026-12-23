@@ -42,6 +42,8 @@ function harness(overrides: Partial<BrowserRecordingDeps> = {}): Harness {
                 { nodeId: "a", type: "browser", config: { action: "fill", value: "{{secrets.UNSET_PASSWORD_1}}" } },
                 { nodeId: "open", type: "browser", config: { action: "navigate", url: "{{env.BASE_URL}}/orders" } },
                 { nodeId: "delete", type: "browser", config: { action: "click", locator: DELETE_BUTTON, dialog: "accept" } },
+                { nodeId: "measured", type: "browser", config: { action: "click", locator: DELETE_BUTTON, position: { status: "measured", x: 20, y: 50, width: 200, height: 100 } } },
+                { nodeId: "unmeasured", type: "browser", config: { action: "click", locator: DELETE_BUTTON, position: { status: "unmeasured", x: 20, y: 50, reason: "size-unread" } } },
                 { nodeId: "api", type: "http-request", config: { method: "GET", url: "https://x.test" } },
                 { nodeId: "start", type: "start", config: {} },
                 { nodeId: "frame", type: "group", config: {} },
@@ -249,6 +251,8 @@ describe("BrowserRecordingService.repick", () => {
 
   it.each([
     ["a step with no element", "open", /nothing to re-pick/],
+    ["a click with a measured position", "measured", /Re-record from here/],
+    ["a click with an unmeasured position", "unmeasured", /Re-record from here/],
     ["another kind of node", "api", /complete browser step/],
     ["an incomplete browser step", "a", /complete browser step/],
     ["a step that is not in the saved workflow", "gone", /step gone not found/],
@@ -335,6 +339,13 @@ describe("BrowserRecordingService.rerecord", () => {
   it("re-records from a step with no element, such as opening a page", async () => {
     const { service } = harness()
     await expect(service.rerecord({ ...replayRequest, nodeId: "open" })).resolves.toMatchObject({ nodeId: "open" })
+    await service.stop()
+  })
+
+  it.each(["measured", "unmeasured"])("still re-records from a click with a %s position", async (nodeId) => {
+    const { service } = harness()
+    await expect(service.rerecord({ ...replayRequest, nodeId })).resolves.toMatchObject({ operation: "rerecord", nodeId })
+    await service.stop()
   })
 
   it("closes the browser and frees the slot when recording cannot start on the page", async () => {

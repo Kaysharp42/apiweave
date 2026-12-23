@@ -11,6 +11,7 @@ import { MissingSecretNotice } from "../molecules/MissingSecretNotice";
 import { createCardIcon } from "./createCardIcon";
 import { secretNameOf } from "./SecretNameField";
 import { BROWSER_ACTIONS } from "@shared/browser/browser_action_labels";
+import { describeLocator } from "@shared/browser/describe_locator";
 import {
   actionNeedsLocator,
   configFromDraft,
@@ -336,6 +337,25 @@ function needsLocator(draft: BrowserStepDraft): boolean {
   return actionNeedsLocator(draft.action);
 }
 
+/** A click with a stored position is pinned to that point, so its target is not editable here. */
+function isPositionedClick(draft: BrowserStepDraft): boolean {
+  return (
+    draft.action === "click" &&
+    (draft.position !== undefined || draft.positionInvalid !== undefined)
+  );
+}
+
+function positionGuidance(draft: BrowserStepDraft): string {
+  if (draft.position === undefined) {
+    return "This click has an invalid position, so it is blocked. Re-record from here to record the click again.";
+  }
+  if (draft.position.status === "unmeasured") {
+    return `This click is unmeasured (${draft.position.reason}), so it is blocked. Re-record from here to record the click again.`;
+  }
+  const { x, y, width, height } = draft.position;
+  return `This click is measured at offset ${x}, ${y} in a ${width} × ${height} px padding box. Its target is read-only; use Re-record from here to change it.`;
+}
+
 /** One browser step: what it does, the element it acts on, and how long it may wait. */
 export function BrowserConfigPanel({
   initialConfig,
@@ -410,6 +430,8 @@ export function BrowserConfigPanel({
     );
   }
 
+  const positioned = isPositionedClick(draft);
+
   return (
     <div className="space-y-4">
       <Card title="Step" icon={GlobeCardIcon} headingLevel={3}>
@@ -418,9 +440,20 @@ export function BrowserConfigPanel({
             <OptionSelect
               options={BROWSER_ACTIONS}
               value={draft.action}
-              onChange={(action) =>
-                update({ action, match: defaultMatch(action) })
-              }
+              onChange={(action) => {
+                const returningToPositionedClick =
+                  action === "click" &&
+                  draft.action !== "click" &&
+                  (draft.position !== undefined ||
+                    draft.positionInvalid !== undefined);
+                update({
+                  action,
+                  match: defaultMatch(action),
+                  ...(returningToPositionedClick
+                    ? { locator: draftFromConfig(initialConfig).locator }
+                    : {}),
+                });
+              }}
             />
           </FormField>
           <ActionFields draft={draft} update={update} />
@@ -428,10 +461,24 @@ export function BrowserConfigPanel({
       </Card>
       {needsLocator(draft) ? (
         <Card title="Element" icon={CrosshairCardIcon} headingLevel={3}>
-          <BrowserLocatorEditor
-            locator={draft.locator}
-            onChange={(locator) => update({ locator })}
-          />
+          {positioned ? (
+            <div className="space-y-3">
+              <p
+                role="note"
+                className="rounded-(--aw-radius-md) bg-well p-3 text-xs text-text-secondary shadow-inset"
+              >
+                {positionGuidance(draft)}
+              </p>
+              <p className="break-all font-mono text-xs text-text-secondary">
+                {`page.${describeLocator(draft.locator)}`}
+              </p>
+            </div>
+          ) : (
+            <BrowserLocatorEditor
+              locator={draft.locator}
+              onChange={(locator) => update({ locator })}
+            />
+          )}
         </Card>
       ) : null}
     </div>

@@ -1,5 +1,6 @@
 import { describeLocator } from "@shared/browser/describe_locator";
 import { BROWSER_ACTIONS } from "@shared/browser/browser_action_labels";
+import { BrowserClickPositionSchema } from "@shared/zod-schemas/BrowserNodeDataSchema";
 import { BrowserLocatorSchema } from "@shared/zod-schemas/BrowserLocatorSchema";
 import type { BrowserAction } from "@shared/types/BrowserAction";
 import type { BrowserLocator } from "@shared/types/BrowserLocator";
@@ -46,6 +47,7 @@ export function emptyDraft(action: BrowserAction = "click"): BrowserStepDraft {
     dialog: "",
     button: "left",
     clickCount: 1,
+    position: undefined,
     modifiers: [],
     pressOnElement: false,
     timeoutMs: null,
@@ -83,6 +85,17 @@ function readLocator(raw: unknown): BrowserLocator | undefined {
   return undefined;
 }
 
+/** A click's stored position, keeping an invalid one verbatim so saving never drops it. */
+function readPositionFields(
+  action: BrowserAction,
+  rawPosition: unknown,
+): { readonly position: BrowserStepDraft["position"]; readonly positionInvalid?: unknown } {
+  if (action !== "click" || rawPosition === undefined) return { position: undefined };
+  const parsed = BrowserClickPositionSchema.safeParse(rawPosition);
+  if (parsed.success) return { position: parsed.data };
+  return { position: undefined, positionInvalid: rawPosition };
+}
+
 /** The panel's draft for a stored config, whatever state the config is in. */
 export function draftFromConfig(config: Readonly<Record<string, unknown>> | undefined): BrowserStepDraft {
   const stored = config ?? {};
@@ -109,6 +122,7 @@ export function draftFromConfig(config: Readonly<Record<string, unknown>> | unde
     dialog: stored["dialog"] === "accept" || stored["dialog"] === "dismiss" ? stored["dialog"] : "",
     button: oneOf(stored["button"], ["left", "right", "middle"] as const, base.button),
     clickCount: typeof stored["clickCount"] === "number" ? stored["clickCount"] : base.clickCount,
+    ...readPositionFields(action, stored["position"]),
     timeoutMs: typeof stored["timeoutMs"] === "number" ? stored["timeoutMs"] : null,
     description: text(stored, "description", base.description),
     continueOnFail: stored["continueOnFail"] === true,
@@ -131,16 +145,19 @@ export function configFromDraft(draft: BrowserStepDraft): Record<string, unknown
   switch (draft.action) {
     case "navigate":
       return { action: "navigate", url: draft.url, ...common };
-    case "click":
+    case "click": {
+      const storedPosition = draft.position !== undefined ? draft.position : draft.positionInvalid;
       return {
         action: "click",
         locator: draft.locator,
         ...(draft.button !== "left" ? { button: draft.button } : {}),
         ...(draft.clickCount !== 1 ? { clickCount: draft.clickCount } : {}),
         ...(draft.modifiers.length > 0 ? { modifiers: draft.modifiers } : {}),
+        ...(storedPosition !== undefined ? { position: storedPosition } : {}),
         ...dialog,
         ...common,
       };
+    }
     case "fill":
       return { action: "fill", locator: draft.locator, value: draft.value, ...common };
     case "press":
@@ -194,7 +211,10 @@ export function browserStepSummary(config: Readonly<Record<string, unknown>> | u
     case "navigate":
       return { operation: "open", ...(draft.url ? { argument: draft.url } : {}) };
     case "click":
-      return { operation: draft.clickCount === 2 ? "double-click" : "click", argument: target };
+      return {
+        operation: draft.clickCount === 2 ? "double-click" : "click",
+        argument: draft.position !== undefined ? `at ${draft.position.x}, ${draft.position.y}` : target,
+      };
     case "fill":
       return { operation: "type into", argument: target };
     case "press":

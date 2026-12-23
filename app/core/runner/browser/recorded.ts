@@ -1,7 +1,7 @@
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
-import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
+import { BrowserClickPositionSchema, BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import { parseRecordedSelector } from "./selector_parse"
 import {
   containsSecret,
@@ -13,6 +13,9 @@ import {
   type RecordedPassword,
   type RecordingValues,
 } from "./recording_values"
+
+/** A raw click point with finite coordinates. */
+type RawClickPoint = { readonly x: number; readonly y: number }
 
 /**
  * The fields of a Playwright recorder action this converter reads. Playwright
@@ -35,6 +38,8 @@ export interface RecorderAction {
   readonly value?: string
   /** `assertText`: true for "contains", false for the whole text. */
   readonly substring?: boolean
+  /** A click's raw point. Absent when not sent, null when malformed. */
+  readonly position?: RawClickPoint | null
 }
 
 /** One recorder event, as the recording hands it over. */
@@ -47,6 +52,8 @@ export interface RecorderEvent {
   readonly isPassword?: boolean
   /** For a fill or a value check: true when the recording found a file field, even when the payload has no fake path. */
   readonly isFile?: boolean
+  /** A separate, validated click measurement queued by the recording. */
+  readonly position?: NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]>
 }
 
 /** The recorder actions whose field the recording asks the page about: is it a password, or a file? */
@@ -69,6 +76,27 @@ function uploadEvent(event: RecorderEvent): boolean {
 export interface ConverterOutput {
   readonly steps: readonly RecordedBrowserStep[]
   readonly warnings: readonly string[]
+}
+
+/** A raw click point with finite coordinates, or null when the pair is malformed. */
+function readRawClickPoint(raw: unknown): RawClickPoint | null {
+  if (typeof raw !== "object" || raw === null) return null
+  const { x, y } = raw as Record<string, unknown>
+  if (typeof x !== "number" || !Number.isFinite(x) || typeof y !== "number" || !Number.isFinite(y)) return null
+  return { x, y }
+}
+
+/** Resolve a supplied raw click point against its optional validated measurement. */
+function resolveClickPosition(
+  raw: RawClickPoint | null,
+  measurement: unknown,
+): NonNullable<RecorderEvent["position"]> {
+  if (raw === null) return { status: "unmeasured", x: 0, y: 0, reason: "size-unread" }
+  const parsed = BrowserClickPositionSchema.safeParse(measurement)
+  if (!parsed.success || parsed.data.x !== raw.x || parsed.data.y !== raw.y) {
+    return { status: "unmeasured", x: raw.x, y: raw.y, reason: "size-unread" }
+  }
+  return parsed.data
 }
 
 /** Copy the fields the converter reads out of a raw recorder payload, and nothing else. */
@@ -102,6 +130,10 @@ export function readRecorderAction(raw: unknown): RecorderAction | null {
   if (clickCount !== undefined) action.clickCount = clickCount
   if (typeof record["substring"] === "boolean") action.substring = record["substring"]
   if (Array.isArray(options)) action.options = options.filter((option): option is string => typeof option === "string")
+  if (name === "click") {
+    const position = record["position"]
+    if (position !== undefined) action.position = readRawClickPoint(position)
+  }
   return action
 }
 
@@ -140,6 +172,7 @@ const WARNINGS = {
   element: "A step was not recorded: the element it used could not be described.",
   secretUrl: "A page address contained a secret value, so it was not recorded.",
   secretStep: "A step was not recorded because it contained a secret value.",
+  unmeasuredClick: "The canvas click could not be measured. Re-record it before running this workflow.",
 } as const
 
 type Converted =
@@ -246,6 +279,8 @@ interface StepState {
   readonly stepId: string
   action: RecorderAction
   isPassword: boolean
+  /** The click position resolved for this step, preserved across updates that lack a raw point. */
+  position?: NonNullable<RecorderEvent["position"]>
   /** The placeholder secret this step was given, kept so its updates keep the same name. */
   unsetSecret?: string
   /** The last update was held back because it ended in the start of a secret. */
@@ -258,6 +293,35 @@ interface StepState {
   acceptsDialog?: true
   /** The config last sent, so an update that changes nothing sends nothing. */
   sent?: string
+}
+
+/** Record the click position an event carries, preserving a previous one when the update omits its raw point. */
+function applyClickPosition(state: StepState, event: RecorderEvent): void {
+  if (event.action.name !== "click") return
+  if (event.action.position !== undefined) {
+    state.position = resolveClickPosition(event.action.position, event.position)
+    return
+  }
+  if (event.kind !== "added" || event.position === undefined) return
+  const parsed = BrowserClickPositionSchema.safeParse(event.position)
+  if (parsed.success) state.position = parsed.data
+}
+
+/** Build a click step's config from its resolved point, modifiers and button. */
+function clickConfig(state: StepState, locator: BrowserLocator): BrowserNodeData {
+  const { action } = state
+  const modifiers = modifierKeys(action.modifiers)
+  const clickCount = Math.min(action.clickCount ?? 1, 3)
+  const button = action.button === "right" || action.button === "middle" ? action.button : undefined
+  return {
+    action: "click",
+    locator,
+    ...(state.position === undefined ? {} : { position: state.position }),
+    ...(button === undefined ? {} : { button }),
+    ...(clickCount > 1 ? { clickCount } : {}),
+    ...(modifiers.length > 0 ? { modifiers } : {}),
+    ...dialogField(state),
+  }
 }
 
 /**
@@ -337,6 +401,7 @@ export class RecordingConverter {
     if (this.skippingUpload && event.kind === "updated") return { steps: [], warnings }
     const state = event.kind === "updated" && this.current !== null ? this.current : this.place(event.action, warnings)
     if (state === null) return { steps: [], warnings }
+    applyClickPosition(state, event)
     state.isPassword ||= event.isPassword === true
     this.noteSelectorStability(state, event.action)
     state.action = event.action
@@ -525,6 +590,7 @@ export class RecordingConverter {
       return []
     }
     state.withheld = false
+    if (converted.config.action === "click" && converted.config.position?.status === "unmeasured") this.warn("unmeasuredClick", warnings)
     const serialized = JSON.stringify(converted.config)
     if (serialized === state.sent) return []
     state.sent = serialized
@@ -582,20 +648,8 @@ export class RecordingConverter {
   private convertOnElement(state: StepState, locator: BrowserLocator): Converted {
     const { action } = state
     switch (action.name) {
-      case "click": {
-        const modifiers = modifierKeys(action.modifiers)
-        const clickCount = Math.min(action.clickCount ?? 1, 3)
-        const button = action.button === "right" || action.button === "middle" ? action.button : undefined
-        const config: BrowserNodeData = {
-          action: "click",
-          locator,
-          ...(button === undefined ? {} : { button }),
-          ...(clickCount > 1 ? { clickCount } : {}),
-          ...(modifiers.length > 0 ? { modifiers } : {}),
-          ...dialogField(state),
-        }
-        return this.checked(config, action)
-      }
+      case "click":
+        return this.checked(clickConfig(state, locator), action)
       case "fill":
         return this.convertFill(state, locator)
       case "check":
