@@ -260,6 +260,7 @@ export class ImportService {
     return bundle
   }
 
+  // fallow-ignore-next-line complexity -- each optional bundle field is one branch of a single create; CRAP is a coverage estimate.
   async importWorkflow(
     targetWorkspaceId: string,
     bundle: WorkflowBundle,
