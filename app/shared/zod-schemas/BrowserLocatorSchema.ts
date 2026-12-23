@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { BrowserRecordFactSchema } from "./BrowserRecordFactSchema"
 
 /**
  * The ARIA roles `page.getByRole()` accepts, copied verbatim from the first
@@ -104,6 +105,18 @@ const locatorBase = z.object({
     .max(2_048)
     .optional()
     .describe("Keep only elements whose text contains this value (`locator.filter({ hasText })`). Supports `{{env.X}}` and `{{variables.X}}` placeholders."),
+  has: z
+    .array(BrowserRecordFactSchema)
+    .min(1)
+    .max(4)
+    .optional()
+    .describe("Keep only a row, list item or card that shows every one of these texts. Use it for the record a control belongs to: `[{ text: \"A02\", column: \"Order\" }]`."),
+  under: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe("Keep only elements whose nearest heading above them is this text. Use it when each section of a page repeats the same control. Supports `{{env.X}}` and `{{variables.X}}` placeholders."),
   nth: z
     .number()
     .int()
@@ -129,7 +142,7 @@ const exactMatch = z
  * A structured element locator. Every kind maps to a public Playwright method,
  * so an agent patches fields instead of learning Playwright's selector grammar.
  * The chain is applied outside-in: `frame`, then `within`, then the kind, then
- * `hasText`, then `nth`.
+ * `hasText`, then `has`, then `under`, then `nth`.
  *
  * `within` is a getter so the reference back to `BrowserLocatorSchema` stays
  * lazy: zod 4 resolves getters when the shape is first read, which is what lets

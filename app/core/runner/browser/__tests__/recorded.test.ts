@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
+import type { BrowserAriaRole } from "@shared/types/BrowserAriaRole"
+import type { BrowserLocator } from "@shared/types/BrowserLocator"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import {
   CLICK_POSITION_REASON,
   RecordingConverter,
-  locatorFromSelector,
+  locatorFromPick,
   type ConverterOutput,
   type RecorderEvent,
 } from "../recorded"
@@ -23,9 +25,46 @@ const PROCESSING_ERROR_WARNING =
 const UNSUPPORTED_ACTION_WARNING =
   "A recorded action has no matching step in APIWeave, so it was saved as a Needs review step. Replace it with a step or delete it before running."
 
+/** The locator a test action's selector stands for. */
+function targetOf(selector: string): BrowserLocator {
+  const frameAt = selector.indexOf(" >> internal:control=enter-frame >> ")
+  if (frameAt >= 0) return targetOf(selector.slice(frameAt + " >> internal:control=enter-frame >> ".length))
+  const row = /^internal:role=listitem >> internal:has-text=("(?:[^"\\]|\\.)*")i >> internal:role=button$/.exec(selector)
+  if (row !== null) {
+    return {
+      kind: "role",
+      role: "button",
+      within: { kind: "role", role: "listitem", hasText: JSON.parse(row[1]!) as string },
+    }
+  }
+  const label = /^internal:label=("(?:[^"\\]|\\.)*")i$/.exec(selector)
+  if (label !== null) return { kind: "label", value: JSON.parse(label[1]!) as string }
+  const role = /^internal:role=([a-z]+)(?:\[name=("(?:[^"\\]|\\.)*")i\])?/.exec(selector)
+  if (role !== null) {
+    const name = role[2] === undefined ? undefined : (JSON.parse(role[2]) as string)
+    return { kind: "role", role: role[1] as BrowserAriaRole, ...(name === undefined ? {} : { name }) }
+  }
+  const text = /^internal:text=("(?:[^"\\]|\\.)*")i/.exec(selector)
+  if (text !== null) return { kind: "text", value: JSON.parse(text[1]!) as string }
+  return { kind: "css", value: selector }
+}
+
+/** Set the in-page target the recorder now sends on a test action, keeping an explicit null. */
+function withTarget(event: RecorderEvent): RecorderEvent {
+  const action = event.action
+  if (action.selector === undefined || action.target !== undefined) return event
+  return { ...event, action: { ...action, target: targetOf(action.selector) } }
+}
+
+class TargetedConverter extends RecordingConverter {
+  public override apply(event: RecorderEvent): ConverterOutput {
+    return super.apply(withTarget(event))
+  }
+}
+
 function converter(values: RecordingValues = NO_VALUES, taken: ReadonlySet<string> = new Set()): RecordingConverter {
   let next = 0
-  return new RecordingConverter(values, () => `step-${++next}`, taken)
+  return new TargetedConverter(values, () => `step-${++next}`, taken)
 }
 
 const heading = (name: string): Landmark => ({ role: "heading", name, text: "", level: 2 })
@@ -115,6 +154,15 @@ describe("RecordingConverter rules", () => {
     action: { name: "fill", selector: 'internal:role=textbox[name="Token"i]', text },
     onMainPage: true,
     isPassword,
+  })
+
+  it("records two fills with a different field as two steps", () => {
+    const recording = converter()
+    recording.apply({ kind: "added", action: { name: "fill", selector: "#a", text: "one", field: "f1" }, onMainPage: true })
+    const second = recording.apply({ kind: "added", action: { name: "fill", selector: "#b", text: "two", field: "f2" }, onMainPage: true })
+    expect(second.steps).toEqual([
+      { stepId: "step-2", config: { action: "fill", locator: { kind: "css", value: "#b" }, value: "two" } },
+    ])
   })
 
   it("holds back a typed value while it ends in the start of a secret", () => {
@@ -676,6 +724,50 @@ describe("RecordingConverter rules", () => {
     ).toEqual([])
   })
 
+  it("stores no typed password in a locator's record texts, heading, parent or name, even where the selector stayed the same", () => {
+    const selector = 'internal:label="Password"i'
+    const label: BrowserLocator = { kind: "label", value: "Password" }
+    const echoes: readonly BrowserLocator[] = [
+      { ...label, within: { kind: "role", role: "listitem", has: [{ text: "hunter22" }] } },
+      { ...label, under: "Hello hunter22" },
+      { ...label, within: { kind: "role", role: "group", name: "hunter22" } },
+      { kind: "role", role: "textbox", name: "hunter22" },
+    ]
+    for (const echo of echoes) {
+      const recording = converter()
+      const sent: RecordedBrowserStep[] = []
+      for (let length = 1; length <= 8; length++) {
+        sent.push(
+          ...recording.apply({
+            kind: length === 1 ? "added" : "updated",
+            action: { name: "fill", selector, text: "hunter22".slice(0, length), target: length === 8 ? echo : label },
+            onMainPage: true,
+            isPassword: true,
+          }).steps,
+        )
+      }
+      // A gap keeps only what the element is, which can be the same echo.
+      sent.push(...recording.apply({ kind: "added", action: { name: "click", selector: "#x", target: null, hint: echo }, onMainPage: true }).steps)
+      expect(sent.length).toBeGreaterThan(0)
+      expect(JSON.stringify(sent), JSON.stringify(echo)).not.toContain("hunter22")
+    }
+  })
+
+  it("refuses a typed password written with + for its spaces, or half masked, and keeps a masked card number", () => {
+    const click = (password: string, target: BrowserLocator): RecordedBrowserStep[] => {
+      const recording = converter()
+      recording.apply({ kind: "added", action: { name: "fill", selector: "#pw", text: password }, onMainPage: true, isPassword: true })
+      return [...recording.apply({ kind: "added", action: { name: "click", selector: "#x", target }, onMainPage: true }).steps]
+    }
+    const button = (name: string): BrowserLocator => ({ kind: "role", role: "button", name })
+    expect(click("my long word", { kind: "css", value: 'a[href="/q/my+long+word"]' })).toEqual([])
+    expect(click("hunter22", button("hunt\u2022\u2022\u2022\u2022"))).toEqual([])
+    expect(click("hunter22", button("****er22"))).toEqual([])
+    expect(click("hunter22", button("\u2022\u2022\u2022\u2022 4242"))).toHaveLength(1)
+    // One asterisk marks a required field and masks nothing.
+    expect(click("hunter22", button("hunt *"))).toHaveLength(1)
+  })
+
   it("keeps a long note ending in a typed password's start, while saved secrets still withhold", () => {
     const recording = converter()
     recording.apply({
@@ -771,11 +863,23 @@ describe("RecordingConverter rules", () => {
     // The element's own text still counts, shortened to the prefix Playwright wrote.
     expect(click('internal:role=button[name="Reset role-"i]')).toEqual([])
     // Picking the same element goes through the same rule.
-    expect(locatorFromSelector('internal:role=button[name="Save"i]', values)).toEqual({
+    expect(
+      locatorFromPick(
+        'internal:role=button[name="Save"i]',
+        targetOf('internal:role=button[name="Save"i]'),
+        values,
+      ),
+    ).toEqual({
       kind: "locator",
       locator: { kind: "role", role: "button", name: "Save" },
     })
-    expect(locatorFromSelector('internal:role=link[name="Docs role-a"i]', values)).toEqual({ kind: "secret" })
+    expect(
+      locatorFromPick(
+        'internal:role=link[name="Docs role-a"i]',
+        targetOf('internal:role=link[name="Docs role-a"i]'),
+        values,
+      ),
+    ).toEqual({ kind: "secret" })
   })
 
   it("does not record a step whose locator shows a secret that holds a quote or a backslash", () => {
@@ -907,7 +1011,7 @@ describe("RecordingConverter dialogs", () => {
     expect(gap.steps).toEqual([
       {
         stepId: "step-1",
-        config: { action: "needs-review", reason: "unsupported-action", locator: { kind: "css", value: "#b" } },
+        config: { action: "needs-review", reason: "unsupported-action" },
       },
     ])
     const dialog = recording.signal("dialog", true, true)
@@ -1155,7 +1259,7 @@ describe("RecordingConverter click positions", () => {
     })
   })
 
-  it("omits the locator on needs-review steps whose selector shows a secret or cannot be described", () => {
+  it("omits the locator on needs-review steps whose selector shows a secret or is too long", () => {
     const values: RecordingValues = { env: {}, secrets: { TOKEN: "tok-123456" } }
     const secret = converter(values).apply({
       kind: "added",
@@ -1168,16 +1272,16 @@ describe("RecordingConverter click positions", () => {
     ])
     expect(JSON.stringify(secret)).not.toContain("tok-123456")
     const longSelector = `#x${"a".repeat(2_050)}`
-    const undescribable = converter().apply({
+    const long = converter().apply({
       kind: "added",
-      action: { name: "click", selector: longSelector, position: { x: 7, y: 8 } },
+      action: { name: "click", selector: longSelector, position: { x: 7, y: 8 }, target: null },
       onMainPage: true,
       position: null,
     })
-    expect(undescribable.steps).toEqual([
+    expect(long.steps).toEqual([
       { stepId: "step-1", config: { action: "needs-review", reason: CLICK_POSITION_REASON } },
     ])
-    expect(JSON.stringify(undescribable)).not.toContain("aaaa")
+    expect(JSON.stringify(long)).not.toContain("aaaa")
     const upload = converter(values).apply({
       kind: "added",
       action: { name: "fill", selector: 'internal:text="Key tok-123456"i', text: "C:\\fakepath\\secret.txt" },
@@ -1206,6 +1310,116 @@ describe("RecordingConverter click positions", () => {
       { stepId: "step-1", config: { action: "needs-review", reason: "image-map" } },
     ])
     expect(JSON.stringify(map)).not.toContain("tok-123456")
+  })
+})
+
+describe("RecordingConverter stable locator gaps", () => {
+  it("saves a click with no in-page target as an ambiguous-target gap, not a runnable click", () => {
+    const output = converter().apply({
+      kind: "added",
+      action: {
+        name: "click",
+        selector: 'internal:role=button[name="Save"i]',
+        target: null,
+        hint: { kind: "role", role: "button", name: "Save", exact: true },
+      },
+      onMainPage: true,
+    })
+    expect(output).toEqual({
+      steps: [
+        {
+          stepId: "step-1",
+          config: {
+            action: "needs-review",
+            reason: "ambiguous-target",
+            locator: { kind: "role", role: "button", name: "Save", exact: true },
+          },
+        },
+      ],
+      warnings: [
+        "APIWeave could not tell an element apart from others on the page, so that action was saved as a Needs review step. Re-pick the element before running.",
+      ],
+      disposition: "gap",
+    })
+  })
+
+  it("ends a held-back fill with no in-page target as an ambiguous-target gap under its own step", () => {
+    const recording = converter({ env: {}, secrets: { API_KEY: "sk-live-abcdef" } })
+    expect(
+      recording.apply({
+        kind: "added",
+        action: {
+          name: "fill",
+          selector: 'internal:role=textbox[name="Token"i]',
+          text: "sk-live",
+          target: null,
+          hint: { kind: "role", role: "textbox", name: "Token", exact: true },
+        },
+        onMainPage: true,
+      }).steps,
+    ).toEqual([])
+    expect(recording.finish()).toEqual({
+      steps: [
+        {
+          stepId: "step-1",
+          config: {
+            action: "needs-review",
+            reason: "ambiguous-target",
+            locator: { kind: "role", role: "textbox", name: "Token", exact: true },
+          },
+        },
+      ],
+      warnings: [
+        "APIWeave could not tell an element apart from others on the page, so that action was saved as a Needs review step. Re-pick the element before running.",
+      ],
+      disposition: "gap",
+    })
+  })
+
+  it("keeps the frame when the in-page target is relative to its own frame", () => {
+    const selector = 'iframe[title="embedded"] >> internal:control=enter-frame >> internal:role=button[name="Inside frame"i]'
+    const output = converter().apply({
+      kind: "added",
+      action: {
+        name: "click",
+        selector,
+        target: { kind: "role", role: "button", name: "Inside frame", exact: true },
+      },
+      onMainPage: true,
+    })
+    expect(output.steps[0]?.config).toEqual({
+      action: "click",
+      locator: {
+        kind: "role",
+        role: "button",
+        name: "Inside frame",
+        exact: true,
+        frame: 'iframe[title="embedded"]',
+      },
+    })
+  })
+
+  it("saves a gap for a nested frame instead of a runnable locator", () => {
+    const selector = "iframe >> internal:control=enter-frame >> iframe >> internal:control=enter-frame >> button"
+    const output = converter().apply({
+      kind: "added",
+      action: {
+        name: "click",
+        selector,
+        target: { kind: "role", role: "button", exact: true },
+        hint: { kind: "role", role: "button", exact: true },
+      },
+      onMainPage: true,
+    })
+    expect(output.steps[0]?.config).toEqual({
+      action: "needs-review",
+      reason: "ambiguous-target",
+      locator: { kind: "role", role: "button", exact: true },
+    })
+  })
+
+  it("reports a missing target on a pick as ambiguous", () => {
+    expect(locatorFromPick('internal:role=button[name="Save"i]', null, NO_VALUES)).toEqual({ kind: "ambiguous" })
   })
 })
 
@@ -1263,7 +1477,7 @@ describe("RecordingConverter page-level presses", () => {
     })
   })
 
-  it("drops an improved role selector when pageLevel is true", () => {
+  it("drops a role selector's locator when pageLevel is true", () => {
     const recording = converter()
     const output = recording.apply({
       kind: "added",
@@ -1439,7 +1653,12 @@ describe("RecordingConverter dispositions", () => {
       warnings: [PROCESSING_ERROR_WARNING],
       disposition: "gap",
     })
-    const fill: RecorderEvent["action"] = { name: "fill", selector: "#field", text: "seen" }
+    const fill: RecorderEvent["action"] = {
+      name: "fill",
+      selector: "#field",
+      text: "seen",
+      target: { kind: "css", value: "#field" },
+    }
     const updated = recording.processingError("updated", fill)
     expect(updated).toEqual({
       steps: [
@@ -1484,7 +1703,7 @@ describe("RecordingConverter dispositions", () => {
       steps: [
         {
           stepId: "step-1",
-          config: { action: "needs-review", reason: "upload", locator: { kind: "css", value: "#upload" } },
+          config: { action: "needs-review", reason: "upload" },
         },
       ],
       warnings: [UPLOAD_WARNING],
@@ -1503,7 +1722,7 @@ describe("RecordingConverter dispositions", () => {
       steps: [
         {
           stepId: "step-1",
-          config: { action: "needs-review", reason: "unsupported-action", locator: { kind: "css", value: "#item" } },
+          config: { action: "needs-review", reason: "unsupported-action" },
         },
       ],
       warnings: [UNSUPPORTED_ACTION_WARNING],
@@ -1517,7 +1736,7 @@ describe("RecordingConverter dispositions", () => {
       steps: [
         {
           stepId: "step-1",
-          config: { action: "needs-review", reason: "unsupported-check", locator: { kind: "css", value: "#terms" } },
+          config: { action: "needs-review", reason: "unsupported-check" },
         },
       ],
       warnings: [
@@ -1539,7 +1758,7 @@ describe("RecordingConverter dispositions", () => {
       steps: [
         {
           stepId: "step-1",
-          config: { action: "needs-review", reason: "unsupported-action", locator: { kind: "css", value: "#b" } },
+          config: { action: "needs-review", reason: "unsupported-action" },
         },
       ],
       warnings: [UNSUPPORTED_ACTION_WARNING],
@@ -1580,7 +1799,7 @@ describe("RecordingConverter dispositions", () => {
       steps: [
         {
           stepId: "step-2",
-          config: { action: "needs-review", reason: "unsupported-action", locator: { kind: "css", value: "#item" } },
+          config: { action: "needs-review", reason: "unsupported-action" },
         },
       ],
       warnings: [UNSUPPORTED_ACTION_WARNING],
@@ -1677,7 +1896,6 @@ describe("RecordingConverter dispositions", () => {
           config: {
             action: "needs-review",
             reason: "processing-error",
-            locator: { kind: "role", role: "button", name: "Choose File" },
           },
         },
       ],

@@ -2,6 +2,7 @@ import { describeLocator } from "@shared/browser/describe_locator";
 import { BrowserAriaRoleSchema } from "@shared/zod-schemas/BrowserLocatorSchema";
 import type { BrowserAriaRole } from "@shared/types/BrowserAriaRole";
 import type { BrowserLocator } from "@shared/types/BrowserLocator";
+import type { BrowserRecordFact } from "@shared/types/BrowserRecordFact";
 import { Button } from "../atoms/Button";
 import { Input } from "../atoms/Input";
 import { Select } from "../atoms/Select";
@@ -57,9 +58,15 @@ const ROLES: readonly BrowserAriaRole[] = BrowserAriaRoleSchema.options;
 /** The modifiers every kind keeps when the kind changes. */
 function modifiersOf(
   locator: BrowserLocator,
-): Pick<BrowserLocator, "hasText" | "nth" | "within" | "frame"> {
+): Pick<
+  BrowserLocator,
+  "hasText" | "has" | "under" | "nth" | "within" | "frame"
+> {
   return {
+    // fallow-ignore-next-line code-duplication -- a run of optional-field copies by construction, not shared behaviour with unrelated services
     ...(locator.hasText !== undefined ? { hasText: locator.hasText } : {}),
+    ...(locator.has !== undefined ? { has: locator.has } : {}),
+    ...(locator.under !== undefined ? { under: locator.under } : {}),
     ...(locator.nth !== undefined ? { nth: locator.nth } : {}),
     ...(locator.within !== undefined ? { within: locator.within } : {}),
     ...(locator.frame !== undefined ? { frame: locator.frame } : {}),
@@ -79,7 +86,7 @@ function withKind(locator: BrowserLocator, kind: LocatorKind): BrowserLocator {
 }
 
 /** Drop an optional field when it is emptied, so the stored locator holds only what is set. */
-function withOptional<K extends "hasText" | "frame">(
+function withOptional<K extends "hasText" | "frame" | "under">(
   locator: BrowserLocator,
   key: K,
   value: string,
@@ -88,6 +95,41 @@ function withOptional<K extends "hasText" | "frame">(
   if (value === "") delete next[key];
   else next[key] = value;
   return next;
+}
+
+/** The record facts a locator keeps, or none. */
+function factsOf(locator: BrowserLocator): readonly BrowserRecordFact[] {
+  return locator.has ?? [];
+}
+
+/** Set or clear the record facts, dropping the key when there are none. */
+function withFacts(
+  locator: BrowserLocator,
+  facts: readonly BrowserRecordFact[],
+): BrowserLocator {
+  const next = { ...locator };
+  if (facts.length === 0) delete next.has;
+  else next.has = [...facts];
+  return next;
+}
+
+/** Change one record fact. An empty text stays, so it can be typed again; Remove drops the row. */
+function withFact(
+  locator: BrowserLocator,
+  index: number,
+  patch: Partial<BrowserRecordFact>,
+): BrowserLocator {
+  const facts = factsOf(locator).map((fact, at) =>
+    at === index ? { ...fact, ...patch } : fact,
+  );
+  return withFacts(locator, facts);
+}
+
+/** A column of digits only is stored as a number; empty removes the column. */
+function columnValue(value: string): string | number | undefined {
+  const trimmed = value.trim();
+  if (trimmed === "") return undefined;
+  return /^\d+$/.test(trimmed) ? Number.parseInt(trimmed, 10) : value;
 }
 
 /** `exact` on the kinds that have it; off is the default, so it is dropped rather than stored as false. */
@@ -206,39 +248,114 @@ export function BrowserLocatorEditor({
         />
       ) : null}
 
+      <FormField
+        label="Record shows"
+        hint="The row, item or card must show all of these."
+      >
+        <div className="space-y-2">
+          {factsOf(locator).map((fact, index) => (
+            <div
+              key={index}
+              className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center"
+            >
+              <TemplateInput
+                value={fact.text}
+                onValueChange={(text) => onChange(withFact(locator, index, { text }))}
+                placeholder="Text"
+              />
+              <Input
+                value={fact.column === undefined ? "" : String(fact.column)}
+                onChange={(event) => {
+                  const column = columnValue(event.target.value);
+                  onChange(
+                    withFact(
+                      locator,
+                      index,
+                      column === undefined ? { column: undefined } : { column },
+                    ),
+                  );
+                }}
+                placeholder="Column (optional)"
+              />
+              <Button
+                variant="ghost"
+                intent="error"
+                size="xs"
+                onClick={() =>
+                  onChange(
+                    withFacts(
+                      locator,
+                      factsOf(locator).filter((_, at) => at !== index),
+                    ),
+                  )
+                }
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+          {factsOf(locator).length < 4 ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                onChange(withFacts(locator, [...factsOf(locator), { text: "" }]))
+              }
+            >
+              Add text
+            </Button>
+          ) : null}
+        </div>
+      </FormField>
+
+      <FormField
+        label="Under heading"
+        hint="Only when the nearest heading above is this text."
+      >
+        <TemplateInput
+          value={locator.under ?? ""}
+          onValueChange={(value) => onChange(withOptional(locator, "under", value))}
+          placeholder="Orders"
+        />
+      </FormField>
+
       <div className="grid gap-4 md:grid-cols-2">
-        <FormField
-          label="Only if it contains text"
-          hint="Narrows several matches to the one with this text."
-        >
-          <TemplateInput
-            value={locator.hasText ?? ""}
-            onValueChange={(value) =>
-              onChange(withOptional(locator, "hasText", value))
-            }
-            placeholder="Row B"
-          />
-        </FormField>
-        <FormField
-          label="Which match"
-          hint="When several elements match: 0 is the first, -1 the last."
-        >
-          <Input
-            type="number"
-            min={-1}
-            max={1000}
-            value={locator.nth ?? ""}
-            onChange={(event) => {
-              const parsed = Number.parseInt(event.target.value, 10);
-              const next = { ...locator };
-              if (Number.isInteger(parsed) && parsed >= -1) next.nth = parsed;
-              else delete next.nth;
-              onChange(next);
-            }}
-            placeholder="any (must be unique)"
-            className="max-w-40 font-mono"
-          />
-        </FormField>
+        <div className="space-y-3">
+          <FormField
+            label="Only if it contains text"
+            hint="Narrows several matches to the one with this text."
+          >
+            <TemplateInput
+              value={locator.hasText ?? ""}
+              onValueChange={(value) =>
+                onChange(withOptional(locator, "hasText", value))
+              }
+              placeholder="Row B"
+            />
+          </FormField>
+        </div>
+        <div className="space-y-3">
+          <FormField
+            label="Which match"
+            hint="When several elements match: 0 is the first, -1 the last. The order can change, so prefer naming the row or section."
+          >
+            <Input
+              type="number"
+              min={-1}
+              max={1000}
+              value={locator.nth ?? ""}
+              onChange={(event) => {
+                const parsed = Number.parseInt(event.target.value, 10);
+                const next = { ...locator };
+                if (Number.isInteger(parsed) && parsed >= -1) next.nth = parsed;
+                else delete next.nth;
+                onChange(next);
+              }}
+              placeholder="any (must be unique)"
+              className="max-w-40 font-mono"
+            />
+          </FormField>
+        </div>
         <FormField
           label="Inside the frame"
           hint="CSS selector of the iframe, when the element is in one."

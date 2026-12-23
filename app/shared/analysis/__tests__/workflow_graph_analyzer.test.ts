@@ -1487,20 +1487,24 @@ describe("browser steps", () => {
     ])
   })
 
-  it("notes CSS that picks its element by position, but not plain CSS or a positioned role", () => {
+  it("notes any locator that picks its element by a position of 0 or more, but not plain CSS or nth -1", () => {
     const workflow = browserWorkflow(
       [
         { nodeId: "open", type: "browser", config: nav },
         { nodeId: "nth", type: "browser", config: { action: "click", locator: { kind: "css", value: "div", hasText: "Plan", nth: 4 } } },
         { nodeId: "inner", type: "browser", config: { action: "click", locator: { kind: "role", role: "button", within: { kind: "css", value: "li", nth: 0 } } } },
         { nodeId: "plain", type: "browser", config: { action: "click", locator: { kind: "css", value: "#save" } } },
-        { nodeId: "row", type: "browser", config: { action: "click", locator: { kind: "role", role: "row", nth: 1 } } },
+        { nodeId: "row", type: "browser", config: { action: "click", locator: { kind: "role", role: "row", nth: 0 } } },
+        { nodeId: "last", type: "browser", config: { action: "click", locator: { kind: "role", role: "button", name: "Close", nth: -1 } } },
       ],
-      [["start", "open"], ["open", "nth"], ["nth", "inner"], ["inner", "plain"], ["plain", "row"], ["row", "end"]],
+      [["start", "open"], ["open", "nth"], ["nth", "inner"], ["inner", "plain"], ["plain", "row"], ["row", "last"], ["last", "end"]],
     )
     const notes = diagnose(workflow).filter((item) => item.code === "browser_selector_fallback")
-    expect(notes.flatMap((item) => item.nodeIds).sort()).toEqual(["inner", "nth"])
+    expect(notes.flatMap((item) => item.nodeIds).sort()).toEqual(["inner", "nth", "row"])
     expect(notes.find((item) => item.nodeIds[0] === "nth")).toMatchObject({ severity: "notice", remediation: { kind: "replace_locator", nodeId: "nth" } })
+    expect(notes.find((item) => item.nodeIds[0] === "row")).toMatchObject({
+      message: "This step finds its element with a raw recorded selector or by its position (nth), so a change to the page can make it act on another element; name the element, or the row or section it is in.",
+    })
   })
 
   it("notes a chain that ends on an action, on each branch's last step", () => {

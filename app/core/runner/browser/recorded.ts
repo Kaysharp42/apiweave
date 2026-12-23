@@ -3,10 +3,11 @@ import type { BrowserNeedsReviewReason } from "@shared/types/BrowserNeedsReviewR
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BrowserClickPositionSchema, BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
-import { parseRecordedSelector } from "./selector_parse"
+import { recordedFrame } from "./selector_parse"
 import {
   containsSecret,
   containsSecretInAddress,
+  showsMaskedPassword,
   showsSecret,
   templateCheck,
   templateFill,
@@ -116,6 +117,8 @@ const WARNINGS = {
   deliveryUnproven:
     "The recording ended before APIWeave could confirm every action was captured, so a Needs review step marks the end. Compare the steps with what you did, then delete it or re-record from it.",
   inputBeforeRecorder: "You acted before the recorder was ready, so that action may be missing. A Needs review step marks where.",
+  ambiguousTarget:
+    "APIWeave could not tell an element apart from others on the page, so that action was saved as a Needs review step. Re-pick the element before running.",
 } as const
 
 type Converted =
@@ -202,7 +205,23 @@ function locatorPageText(value: unknown, into: string[] = []): string[] {
 
 /** Whether a locator's page text shows a secret or the start of one. */
 function locatorShowsSecret(locator: BrowserLocator, values: RecordingValues): boolean {
-  return locatorPageText(locator).some((text) => showsSecret(text, values))
+  return locatorPageText(locator).some((text) => showsSecret(text, values) || containsSecretInAddress(text, values))
+}
+
+/** Whether a stored text is one piece of a secret the page shows whole, such as a password with its digits coloured. */
+function showsSecretInPieces(texts: readonly string[], around: readonly string[], values: RecordingValues): boolean {
+  const secrets = [...Object.values(values.secrets), ...(values.recordedPasswords ?? []).map(({ value }) => value)].filter((secret) => containsSecret(secret, values))
+  return secrets.some((secret) => {
+    if (!around.some((text) => text.includes(secret))) return false
+    // One or two characters in all, such as a page number, tell nothing about the secret.
+    const pieces = texts.filter((text) => secret.includes(text))
+    return pieces.join("").length > 2
+  })
+}
+
+/** The password `action` is typing, if it is one: not remembered yet, but already not to be stored. */
+function typedPassword(state: StepState): string | undefined {
+  return state.isPassword && state.action.name === "fill" ? state.action.text : undefined
 }
 
 /** What an element the user picked becomes: its locator, or why it cannot have one. */
@@ -210,14 +229,22 @@ export type PickedLocator =
   | { readonly kind: "locator"; readonly locator: BrowserLocator }
   /** The element's text or attributes show a secret, or its start: storing the locator would store it. */
   | { readonly kind: "secret" }
-  /** Playwright described the element in a way no locator can hold. */
-  | { readonly kind: "undescribable" }
+  /** Nothing on the page tells the element apart from others like it. */
+  | { readonly kind: "ambiguous" }
 
-/** The locator for a selector from `page.pickLocator()`, checked like a recorded step's. */
-export function locatorFromSelector(selector: string, values: RecordingValues): PickedLocator {
-  const locator = parseRecordedSelector(selector)
-  if (locator === null) return { kind: "undescribable" }
-  if (selectorShowsSecret(selector, values) || locatorShowsSecret(locator, values)) return { kind: "secret" }
+/** A recorded action's locator, or null when the page did not tell its element, or its iframe, apart from others. */
+function identified(action: RecorderAction): BrowserLocator | null {
+  if (action.target == null || action.selector === undefined) return null
+  const frame = recordedFrame(action.selector)
+  if (frame === null) return null
+  return frame === "" ? action.target : { ...action.target, frame }
+}
+
+/** The locator for a selector from `page.pickLocator()` and its in-page target, checked like a recorded step's. */
+export function locatorFromPick(selector: string, target: BrowserLocator | null, values: RecordingValues, around: readonly string[] = []): PickedLocator {
+  const locator = identified({ name: "pick", selector, target })
+  if (locator === null) return { kind: "ambiguous" }
+  if (selectorShowsSecret(selector, values) || locatorShowsSecret(locator, values) || showsSecretInPieces(locatorPageText(locator), around, values)) return { kind: "secret" }
   return { kind: "locator", locator }
 }
 
@@ -577,13 +604,26 @@ export class RecordingConverter {
    * sent. Its locator was never checked while it was held back, so the step is
    * checked here too and dropped if the element's own text shows a secret.
    */
+  // fallow-ignore-next-line complexity -- one branch per withheld state outcome: unreadable, ambiguous gap, or placeholder fill
   public finish(): ConverterOutput {
     const steps: RecordedBrowserStep[] = []
     const warnings: string[] = []
     for (const state of this.steps) {
       if (!state.withheld || state.action.selector === undefined) continue
-      const locator = parseRecordedSelector(state.action.selector)
-      if (locator === null) continue
+      const locator = identified(state.action)
+      if (locator === null) {
+        state.withheld = false
+        const converted = this.convertNeedsReview("ambiguous-target", state.action)
+        if (converted.kind === "skip") {
+          if (converted.warning !== undefined) this.warn(converted.warning, warnings)
+          continue
+        }
+        state.needsReview = true
+        state.sent = JSON.stringify(converted.config)
+        this.warnForNeedsReview(converted.config, warnings)
+        steps.push({ stepId: state.stepId, config: converted.config })
+        continue
+      }
       state.withheld = false
       const unsetSecret = state.unsetSecret ?? this.nextUnsetSecret("UNSET_SECRET")
       const converted = this.checked(
@@ -598,7 +638,9 @@ export class RecordingConverter {
       state.sent = JSON.stringify(converted.config)
       steps.push({ stepId: state.stepId, config: converted.config })
     }
-    return { steps, warnings, disposition: steps.length > 0 ? "step" : "noise" }
+    const disposition =
+      steps.length === 0 ? "noise" : steps.some((step) => step.config.action === "needs-review") ? "gap" : "step"
+    return { steps, warnings, disposition }
   }
 
   /**
@@ -689,6 +731,10 @@ export class RecordingConverter {
     }
     if (action.name === "closePage" || (action.name === "click" && action.clickCount === 0)) return null
     const last = this.steps.at(-1)
+    if ((action.name === "fill" && action.field !== undefined && last?.action.name === "fill" && last.action.field === action.field) || (action.completesClick === true && last?.action.name === "click")) {
+      this.current = last!
+      return last!
+    }
     if (
       action.name === "fill" &&
       last !== undefined &&
@@ -738,6 +784,7 @@ export class RecordingConverter {
     else if (config.reason === "unsupported-check") this.warn("check", warnings)
     else if (config.reason === "unsupported-action") this.warn("unsupportedAction", warnings)
     else if (config.reason === "processing-error") this.warn("processingError", warnings)
+    else if (config.reason === "ambiguous-target") this.warn("ambiguousTarget", warnings)
   }
 
   private convert(state: StepState): Converted {
@@ -748,8 +795,17 @@ export class RecordingConverter {
     if (!ON_ELEMENT_ACTIONS.has(action.name) && !action.name.startsWith("assert")) {
       return this.convertNeedsReview("unsupported-action", action)
     }
-    const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
-    if (locator === null || locator === undefined) return this.convertNeedsReview("processing-error", action)
+    if (action.selector === undefined) return this.convertNeedsReview("processing-error", action)
+    const locator = identified(action)
+    if (locator === null) {
+      // A fill whose typed value ends in the start of a secret stays held back
+      // until the value settles or the recording ends, even without a target.
+      if (action.name === "fill") {
+        const templated = templateFill(action.text ?? "", this.values, state.isPassword)
+        if (templated.kind === "withheld") return templated
+      }
+      return this.convertNeedsReview("ambiguous-target", action, typedPassword(state))
+    }
     return action.name.startsWith("assert") ? this.convertCheck(state, locator) : this.convertOnElement(state, locator)
   }
 
@@ -772,8 +828,7 @@ export class RecordingConverter {
     action: RecorderAction,
     selector: string | undefined,
   ): BrowserNodeData {
-    const picked = selector === undefined || action.name === "press" ? null : locatorFromSelector(selector, this.values)
-    const locator = picked?.kind === "locator" ? picked.locator : undefined
+    const locator = selector === undefined || action.name === "press" ? undefined : (identified(action) ?? action.hint)
     return {
       action: "needs-review",
       reason,
@@ -782,13 +837,18 @@ export class RecordingConverter {
   }
 
   /** A checked needs-review config; an invalid one still leaves a locator-less gap. */
-  private gapConfig(reason: BrowserNeedsReviewReason, action: RecorderAction, selector: string | undefined): BrowserNodeData {
-    const converted = this.checked(this.needsReviewConfig(reason, action, selector), { name: action.name })
+  private gapConfig(
+    reason: BrowserNeedsReviewReason,
+    action: RecorderAction,
+    selector: string | undefined,
+    currentPassword?: string,
+  ): BrowserNodeData {
+    const converted = this.checked(this.needsReviewConfig(reason, action, selector), { name: action.name, ...(action.around === undefined ? {} : { around: action.around }) }, currentPassword)
     return converted.kind === "config" ? converted.config : this.needsReviewConfig(reason, action, undefined)
   }
 
-  private convertNeedsReview(reason: BrowserNeedsReviewReason, action: RecorderAction): CheckedResult {
-    return { kind: "config", config: this.gapConfig(reason, action, action.selector) }
+  private convertNeedsReview(reason: BrowserNeedsReviewReason, action: RecorderAction, currentPassword?: string): CheckedResult {
+    return { kind: "config", config: this.gapConfig(reason, action, action.selector, currentPassword) }
   }
 
   /** A needs-review step that is not part of the step list's update tracking, such as an upload or popup. */
@@ -816,14 +876,12 @@ export class RecordingConverter {
       // a secret either.
       return this.checked({ action: "press", key, ...dialogField(state) }, { name: action.name })
     }
-    const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
-    if (locator === null) return this.convertNeedsReview("processing-error", action)
-    const config: BrowserNodeData = {
-      action: "press",
-      key,
-      ...(locator === undefined ? {} : { locator, ...scrollToField(state) }),
-      ...dialogField(state),
+    if (action.selector === undefined) {
+      return this.checked({ action: "press", key, ...dialogField(state) }, action)
     }
+    const locator = identified(action)
+    if (locator === null) return this.convertNeedsReview("ambiguous-target", action)
+    const config: BrowserNodeData = { action: "press", key, locator, ...scrollToField(state), ...dialogField(state) }
     return this.checked(config, action)
   }
 
@@ -880,9 +938,7 @@ export class RecordingConverter {
     if (templated.kind === "withheld") return templated
     if (templated.kind === "unset") state.unsetSecret ??= this.nextUnsetSecret("UNSET_PASSWORD")
     const value = templated.kind === "unset" ? `{{secrets.${state.unsetSecret}}}` : templated.value
-    const stable = state.stableSelector?.selector === state.action.selector
-    const current = state.isPassword && !stable ? (state.action.text ?? "") : undefined
-    return this.checked({ action: "fill", locator, value, ...scrollToField(state) }, state.action, current)
+    return this.checked({ action: "fill", locator, value, ...scrollToField(state) }, state.action, typedPassword(state))
   }
 
   /**
@@ -892,7 +948,11 @@ export class RecordingConverter {
    * as written and with its escapes undone, since a `{ kind: "selector" }`
    * locator keeps them. A selector that stayed the same while a password field
    * changed its text cannot hold that text, so that field's typed password is
-   * left out for steps using that selector; saved secrets are always checked.
+   * left out for steps using that selector, and for locator text the selector
+   * itself holds. The rest of a locator is read from the page on its own, so it may
+   * not show any typed password: whole, as an address writes it, half masked,
+   * or as one piece of it (the page can split a text, and can lag a key behind
+   * what was typed). Saved secrets are always checked.
    */
   private checked(
     config: BrowserNodeData,
@@ -901,18 +961,19 @@ export class RecordingConverter {
     invalid: "gap" | "drop" = "gap",
   ): CheckedResult {
     const exempt = action.selector === undefined ? undefined : this.stableSelectors.get(action.selector)
-    const recorded = this.recordedPasswords.filter(({ value }) => exempt?.has(value) !== true)
     const current: RecordedPassword[] = currentPassword === undefined || currentPassword === "" ? [] : [{ name: "", value: currentPassword }]
-    const values: RecordingValues = {
-      env: this.values.env,
-      secrets: this.values.secrets,
-      recordedPasswords: [...recorded, ...current],
-    }
-    const showsSecret =
+    const typed = [...this.recordedPasswords, ...current]
+    const { env, secrets } = this.values
+    const all: RecordingValues = { env, secrets, recordedPasswords: typed }
+    const values: RecordingValues = { env, secrets, recordedPasswords: typed.filter(({ value }) => exempt?.has(value) !== true) }
+    const locatorText = "locator" in config && config.locator !== undefined ? locatorPageText(config.locator) : []
+    const leaks =
       configStrings(config).some((text) => containsSecret(text, values)) ||
-      ("locator" in config && config.locator !== undefined && locatorShowsSecret(config.locator, values)) ||
+      locatorText.some((text) => showsSecret(text, values) || (action.selector?.includes(text) !== true && containsSecretInAddress(text, all))) ||
+      showsSecretInPieces(locatorText, action.around ?? [], all) ||
+      locatorText.some((text) => showsMaskedPassword(text, all)) ||
       (action.selector !== undefined && selectorShowsSecret(action.selector, values))
-    if (showsSecret) return { kind: "skip", warning: "secretStep" }
+    if (leaks) return { kind: "skip", warning: "secretStep" }
     if (BrowserNodeDataSchema.safeParse(config).success) return { kind: "config", config }
     return invalid === "drop"
       ? { kind: "skip" }

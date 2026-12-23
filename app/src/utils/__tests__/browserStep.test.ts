@@ -66,6 +66,13 @@ describe("browser step draft", () => {
     );
   });
 
+  it("keeps what narrows a half-typed locator, so the step cannot match more than it did", () => {
+    const within = { kind: "role", role: "row", has: [{ text: "A02", column: "Order" }] };
+    const reopened = (locator: unknown): unknown => draftFromConfig({ action: "click", locator }).locator;
+    expect(reopened({ ...role, name: "", under: "Orders", within })).toEqual({ ...role, name: "", under: "Orders", within });
+    expect(reopened({ ...role, within: { ...within, has: [...within.has, { text: "" }] } })).toEqual({ ...role, within });
+  });
+
   it("keeps a half-typed locator when the panel reopens", () => {
     const draft = draftFromConfig({ action: "click", locator: { kind: "role", role: "link", name: "" } });
     expect(draft.locator).toEqual({ kind: "role", role: "link", name: "" });

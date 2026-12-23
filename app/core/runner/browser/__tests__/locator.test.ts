@@ -53,32 +53,46 @@ describe("buildLocator", () => {
     expect(calls(locator)).toEqual(expected)
   })
 
-  it("builds the chain outside-in: frame, within, kind, hasText, nth", () => {
+  it("builds the chain outside-in: frame, within, kind, hasText, has, under, nth", () => {
     const locator: BrowserLocator = {
       kind: "role",
       role: "button",
       frame: "iframe#app",
-      within: { kind: "role", role: "listitem", hasText: "Row B" },
+      within: { kind: "role", role: "row", has: [{ text: "A02", column: "Order" }] },
       hasText: "Delete",
+      has: [{ text: "Bob", column: 2 }],
+      under: "Orders",
       nth: -1,
     }
     expect(calls(locator)).toEqual([
       'locator("iframe#app")',
       "contentFrame()",
-      'getByRole("listitem", {})',
-      'filter({"hasText":"Row B"})',
+      'getByRole("row", {})',
+      'locator("apiweave-has={\\"text\\":\\"A02\\",\\"column\\":\\"Order\\"}")',
       'getByRole("button", {})',
       'filter({"hasText":"Delete"})',
+      'locator("apiweave-has={\\"text\\":\\"Bob\\",\\"column\\":2}")',
+      'locator("apiweave-has={\\"under\\":\\"Orders\\"}")',
       "last()",
     ])
   })
 
-  it("resolves placeholders in every value", () => {
+  it("resolves placeholders in has text and under, but not in column", () => {
     const resolve = (text: string): string => text.replace("{{variables.name}}", "Ada")
-    expect(calls({ kind: "role", role: "row", name: "{{variables.name}}", hasText: "{{variables.name}}", nth: 2 }, resolve)).toEqual([
-      'getByRole("row", {"name":"Ada"})',
-      'filter({"hasText":"Ada"})',
-      "nth(2)",
+    expect(
+      calls(
+        {
+          kind: "role",
+          role: "row",
+          has: [{ text: "{{variables.name}}", column: "{{variables.name}}" }],
+          under: "{{variables.name}}",
+        },
+        resolve,
+      ),
+    ).toEqual([
+      'getByRole("row", {})',
+      'locator("apiweave-has={\\"text\\":\\"Ada\\",\\"column\\":\\"{{variables.name}}\\"}")',
+      'locator("apiweave-has={\\"under\\":\\"Ada\\"}")',
     ])
   })
 })
@@ -93,6 +107,15 @@ describe("describeLocator", () => {
     [
       { kind: "role", role: "button", frame: "iframe", within: { kind: "role", role: "listitem" }, hasText: "Delete", nth: 1 },
       "locator('iframe').contentFrame().getByRole('listitem').getByRole('button').filter({ hasText: 'Delete' }).nth(1)",
+    ],
+    [
+      {
+        kind: "role",
+        role: "row",
+        has: [{ text: "A02", column: "Order" }],
+        under: "Orders",
+      },
+      "getByRole('row').with(Order: 'A02').under('Orders')",
     ],
     [{ kind: "text", value: "{{variables.name}}", nth: -1 }, "getByText('{{variables.name}}').last()"],
   ])("describes %j as Playwright code", (locator, expected) => {

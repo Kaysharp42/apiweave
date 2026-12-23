@@ -71,7 +71,7 @@ The pinned Playwright recorder is a black box APIWeave cannot change. Each gap i
 | Area | Starting points under `app/` |
 | --- | --- |
 | Capture | [recording.ts](../../app/core/runner/browser/recording.ts), [recorded.ts](../../app/core/runner/browser/recorded.ts), [recording_values.ts](../../app/core/runner/browser/recording_values.ts) |
-| Targets and outcomes | [selector_parse.ts](../../app/core/runner/browser/selector_parse.ts), [better_selector.ts](../../app/core/runner/browser/better_selector.ts), [locator.ts](../../app/core/runner/browser/locator.ts), [outcome_check.ts](../../app/core/runner/browser/outcome_check.ts) |
+| Targets and outcomes | [selector_parse.ts](../../app/core/runner/browser/selector_parse.ts), [target_identity.ts](../../app/core/runner/browser/target_identity.ts), [record_match.ts](../../app/core/runner/browser/record_match.ts), [locator.ts](../../app/core/runner/browser/locator.ts), [outcome_check.ts](../../app/core/runner/browser/outcome_check.ts) |
 | Replay | [session.ts](../../app/core/runner/browser/session.ts), [step.ts](../../app/core/runner/browser/step.ts), [capture.ts](../../app/core/runner/browser/capture.ts) |
 | Schema | [BrowserNodeDataSchema.ts](../../app/shared/zod-schemas/BrowserNodeDataSchema.ts), [BrowserChannelSchema.ts](../../app/shared/zod-schemas/BrowserChannelSchema.ts) |
 | Repair and canvas | [browser_recording_service.ts](../../app/core/services/browser_recording_service.ts), [browser_replay.ts](../../app/core/services/browser_replay.ts), [useBrowserRecording.ts](../../app/src/hooks/useBrowserRecording.ts) |

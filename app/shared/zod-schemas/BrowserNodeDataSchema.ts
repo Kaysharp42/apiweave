@@ -66,6 +66,7 @@ export const BrowserNeedsReviewReasonSchema = z
     "click-unmeasured",
     "processing-error",
     "unsupported-action",
+    "ambiguous-target",
     "delivery-unproven",
     "input-before-recorder",
   ])

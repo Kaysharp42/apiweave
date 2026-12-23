@@ -264,7 +264,9 @@ browser, and a wildcard host entry is skipped there.
   refuse until each step is repaired or deleted. The `input-before-recorder` and
   `delivery-unproven` steps store no target, keys or text, so **Re-pick element**
   is not offered: compare the steps with what you did, re-record the affected
-  part, or delete the step only when safe. See the
+  part, or delete the step only when safe. An `ambiguous-target` step is one
+  whose element nothing on the page tells apart from others like it; re-pick it
+  or describe it by what is around it. See the
   [Needs review](../features/browser-steps.md#needs-review) section.
 - **A page-started navigation is recognised from its request.** The recorder
   drops an **Open a page** step for a navigation it can tell the page started:
@@ -299,6 +301,38 @@ browser, and a wildcard host entry is skipped there.
   seconds and ends with that note. A button that does nothing until the page
   is ready passes unless a check follows it. A click that starts a request
   which never ends costs 5 seconds (or the step's timeout, if shorter).
+- **A stable locator depends on the page's lasting details.** A name edited
+  between runs (`Blue Mug` to `Mug, blue`) makes the step fail with "found
+  nothing". A record with only changing texts (dates, prices, statuses,
+  counts), or true copies of another record, becomes `ambiguous-target`. A row
+  known only by a name also stores its price, status or date, so a changed
+  price, status or date makes the step fail. A single name in a plain box, with no list, card,
+  heading or number, is not seen as a record. A record's own number is stored
+  with the date beside it. In a table of something else that shows no date
+  (`Order A02` in a list of shipments), the step can act on the next record with
+  that number. A calendar click on day "15" finds the 15th in another month.
+  When an iframe keeps its name but shows another site, the step still acts
+  inside it. Closed shadow roots become a gap, and a page with its own
+  `window.playwright` gives a gap on every click. About 2 in 1,000 steps may be
+  recorded with a locator that fails at once in a run. Very large pages stay
+  slow to record: one click on a 10,000-row page takes 13 to 41 seconds, of
+  which APIWeave's own part is about half a second at most.
+- **Some look-alike places are not told apart.** A button in an opened detail
+  row (`Invitation not accepted`, `Send again`) can be clicked in the detail row
+  opened under another user's row. Two headings in swapped order (`Berlin` above
+  `Hamburg`, later `Hamburg` above `Berlin`) match as the same record.
+- **A button with a name of its own is not tied to the heading above it.** The
+  step clicks the same button when the page, tab, form or wizard step now shows
+  something else: `Close account` on another customer's page, `Continue` on a
+  later step. Add an `expect-text` step on the heading where that matters.
+- **Some secrets look like any other text.** A step can store a password that
+  has no word for it just before it in the same row or card, that shares its
+  text with that word and has no digit (`Password: open sesame`), that has
+  spaces or under five characters, that is the name of the element you click,
+  or whose word is in a language other than English, French, German or
+  Spanish. It can also store a short share link in small letters. Typed text that the
+  page itself shows again (a preview, chip, `output`, slider text or chosen
+  option) can also be stored as that element's name.
 - **Recording readiness is best effort.** Starting, and attaching after a
   replay, wait up to 5 seconds for the Recording bar, which appears once
   Playwright's recorder is listening in the page; busy page scripts can delay

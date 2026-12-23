@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import type { Page } from "playwright-core"
 import { expect, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
@@ -21,29 +22,33 @@ export interface SerializedWorkflow {
 
 const WAIT_MS = 5_000
 
-export async function recordFixture(
+export interface RecordedRun {
+  readonly configs: readonly BrowserNodeData[]
+  readonly warnings: readonly string[]
+}
+
+/** Record `url` with the fixture harness, driving `page`, and wait for at least `steps` action steps. */
+export async function recordPage(
   channel: BrowserChannel,
-  server: FixtureServer,
-  fixture: Fixture,
+  url: string,
+  drive: (page: Page) => Promise<void>,
+  steps = 1,
   pageSettings?: WorkflowBrowserSettings,
-): Promise<BrowserNodeData[]> {
-  server.reset()
-  server.serve(fixture.path, fixture.html)
-  if (fixture.post !== undefined) {
-    for (const [postPath, render] of Object.entries(fixture.post)) server.servePost(postPath, render)
-  }
-  const url = `${server.base}${fixture.path}`
+): Promise<RecordedRun> {
   const received = new Map<string, RecordedBrowserStep>()
+  const warnings: string[] = []
   let next = 0
   const options = {
     values: { env: {}, secrets: {} },
     takenSecretNames: new Set<string>(),
-    newStepId: () => `fixture-${channel}-${fixture.name}-${++next}`,
+    newStepId: () => `fixture-${channel}-${++next}`,
     listener: {
       step: (step: RecordedBrowserStep) => {
         received.set(step.stepId, step)
       },
-      warning: () => undefined,
+      warning: (warning: string) => {
+        warnings.push(warning)
+      },
       ended: () => undefined,
     },
     throttleMs: 20,
@@ -60,11 +65,11 @@ export async function recordFixture(
   const actionSteps = (): number => [...received.values()].filter((step) => step.config.action !== "navigate").length
   try {
     await waitForRecordingMode(page, WAIT_MS)
-    await fixture.drive(page)
+    await drive(page)
     await vi.waitFor(
       () => {
-        if (actionSteps() < fixture.steps) {
-          throw new Error(`waiting for ${fixture.steps} recorded action steps, have ${actionSteps()}`)
+        if (actionSteps() < steps) {
+          throw new Error(`waiting for ${steps} recorded action steps, have ${actionSteps()}`)
         }
       },
       { timeout: WAIT_MS },
@@ -76,7 +81,21 @@ export async function recordFixture(
   if (!configs.some((config) => config.action === "navigate")) {
     configs.unshift({ action: "navigate", url })
   }
-  return configs
+  return { configs, warnings }
+}
+
+export async function recordFixture(
+  channel: BrowserChannel,
+  server: FixtureServer,
+  fixture: Fixture,
+  pageSettings?: WorkflowBrowserSettings,
+): Promise<RecordedRun> {
+  server.reset()
+  server.serve(fixture.path, fixture.html)
+  if (fixture.post !== undefined) {
+    for (const [postPath, render] of Object.entries(fixture.post)) server.servePost(postPath, render)
+  }
+  return recordPage(channel, `${server.base}${fixture.path}`, fixture.drive, fixture.steps, pageSettings)
 }
 
 export function serialize(steps: readonly BrowserNodeData[], browser?: WorkflowBrowserSettings): SerializedWorkflow {

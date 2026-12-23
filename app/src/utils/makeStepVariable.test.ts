@@ -88,6 +88,8 @@ describe("stepLiterals", () => {
     ["a Japanese label", { kind: "label", value: "パスワード" }],
     ["a Chinese label", { kind: "label", value: "密码" }],
     ["a role name", { kind: "role", role: "textbox", name: "Password" }],
+    ["a record's text", { kind: "css", value: "input", within: { kind: "role", role: "row", has: [{ text: "Password" }] } }],
+    ["a heading above it", { kind: "css", value: "input", under: "New password" }],
   ])("never offers a fill into a field that takes a secret: %s", (_what, locator) => {
     expect(stepLiterals(node("b1", { action: "fill", locator, value: "hunter2" })).map((literal) => literal.field)).not.toContain("value");
   });

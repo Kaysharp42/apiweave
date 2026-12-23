@@ -1,4 +1,7 @@
+// fallow-ignore-file code-duplication -- one action schema per recorder action; shared fields repeat by construction
 import { z } from "zod"
+import type { BrowserLocator } from "@shared/types/BrowserLocator"
+import { BrowserLocatorSchema } from "@shared/zod-schemas/BrowserLocatorSchema"
 
 /** A raw click point with finite coordinates. */
 export type RawClickPoint = { readonly x: number; readonly y: number }
@@ -21,10 +24,26 @@ export interface RecorderAction {
   readonly substring?: boolean
   /** A click's raw point. Absent when not sent, null when malformed. */
   readonly position?: RawClickPoint | null
+  /** The touched element's locator, relative to its own frame, chosen in the page. Null when nothing identified it alone. */
+  readonly target?: BrowserLocator | null
+  /** When `target` is null: what the element is, without telling it apart. Only shown on a step that cannot run. */
+  readonly hint?: BrowserLocator
+  /** The text around each stored record text, so a secret shown in pieces is noticed. Never stored. */
+  readonly around?: readonly string[]
+  /** Which field a fill typed into, however the recorder names it: the same text for every key of one entry. */
+  readonly field?: string
+  /** A tick that came from the click just before it, on the checkbox's label: one gesture, so one step. */
+  readonly completesClick?: true
 }
 
 /** The raw position field of a click or hover: accepted as sent, normalized once the shape has passed its schema. */
 const rawPosition = z.unknown().optional()
+
+/** The touched element's locator: an invalid value becomes null, never a malformed action. */
+const target = BrowserLocatorSchema.nullable().optional().catch(null)
+const completesClick = z.literal(true).optional().catch(undefined)
+const hint = BrowserLocatorSchema.optional().catch(undefined)
+const around = z.array(z.string()).optional().catch(undefined)
 
 /** Playwright's modifier bitmask: Alt 1, Control 2, Meta 4, Shift 8. */
 const modifierMask = z.number().int().min(0).max(15)
@@ -45,6 +64,9 @@ function actionSchema<Name extends string, Shape extends z.ZodRawShape>(name: Na
 const navigate = actionSchema("navigate", { url: nonBlankUrl })
 const click = actionSchema("click", {
   selector: z.string(),
+  target,
+  hint,
+  around,
   button: z.enum(["left", "right", "middle"]).optional(),
   modifiers: modifierMask.optional(),
   clickCount: z.number().int().min(0).optional(),
@@ -52,32 +74,44 @@ const click = actionSchema("click", {
 })
 const hover = actionSchema("hover", {
   selector: z.string(),
+  target,
+  hint,
+  around,
   position: rawPosition,
 })
-const fill = actionSchema("fill", { selector: z.string(), text: z.string() })
+const fill = actionSchema("fill", { selector: z.string(), target, hint, around, text: z.string(), field: z.string().max(40).optional().catch(undefined) })
 const press = actionSchema("press", {
   selector: z.string().optional(),
+  target,
+  hint,
+  around,
   key: nonBlankKey,
   modifiers: modifierMask.optional(),
 })
-const check = actionSchema("check", { selector: z.string() })
-const uncheck = actionSchema("uncheck", { selector: z.string() })
-const select = actionSchema("select", { selector: z.string(), options: z.array(z.string()) })
-const assertVisible = actionSchema("assertVisible", { selector: z.string() })
+const check = actionSchema("check", { selector: z.string(), target, hint, around, completesClick })
+const uncheck = actionSchema("uncheck", { selector: z.string(), target, hint, around, completesClick })
+const select = actionSchema("select", { selector: z.string(), target, hint, around, options: z.array(z.string()) })
+const assertVisible = actionSchema("assertVisible", { selector: z.string(), target, hint, around })
 const assertText = actionSchema("assertText", {
   selector: z.string(),
+  target,
+  hint,
+  around,
   text: z.string(),
   substring: z.boolean().optional(),
 })
-const assertValue = actionSchema("assertValue", { selector: z.string(), value: z.string() })
+const assertValue = actionSchema("assertValue", { selector: z.string(), target, hint, around, value: z.string() })
 const openPage = actionSchema("openPage", {})
 const closePage = actionSchema("closePage", {})
 const setInputFiles = actionSchema("setInputFiles", {
   selector: z.string(),
+  target,
+  hint,
+  around,
   files: z.array(z.string()).optional(),
 })
-const assertChecked = actionSchema("assertChecked", { selector: z.string() })
-const assertSnapshot = actionSchema("assertSnapshot", { selector: z.string() })
+const assertChecked = actionSchema("assertChecked", { selector: z.string(), target, hint, around })
+const assertSnapshot = actionSchema("assertSnapshot", { selector: z.string(), target, hint, around })
 
 /**
  * Every recorder action Playwright 1.64.1 can emit. Unknown keys such as
@@ -174,7 +208,7 @@ function clickException(
     return {
       kind: "unsupported",
       reason: "unsupported-action",
-      action: { name: "click", selector: parsed.selector },
+      action: { name: "click", selector: parsed.selector, ...(parsed.target === undefined ? {} : { target: parsed.target }), ...(parsed.around === undefined ? {} : { around: parsed.around }) },
     }
   }
   return null

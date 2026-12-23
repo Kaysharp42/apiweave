@@ -223,10 +223,8 @@ function expectBlankPoint(page: Page): Promise<string | undefined> {
   return page.evaluate(() => document.elementFromPoint(500, 450)?.tagName)
 }
 
-function expectTextTargeted(press: PressConfig): void {
-  expect(press.locator).toBeDefined()
-  if (press.locator === undefined) return
-  expect(press.locator).toEqual({ kind: "text", value: expect.stringContaining("Order review record") })
+function expectCssTargeted(press: PressConfig, value: string): void {
+  expect(press.locator).toEqual({ kind: "css", value })
 }
 
 describe("recording keys", () => {
@@ -292,7 +290,7 @@ describe("recording keys", () => {
       expect(receivedPress(steps)).toEqual({
         action: "press",
         key: "Escape",
-        locator: { kind: "role", role: "textbox", name: "Query" },
+        locator: { kind: "role", role: "textbox", name: "Query", exact: true },
       })
     },
     BROWSER_TEST_TIMEOUT_MS,
@@ -306,7 +304,7 @@ describe("recording keys", () => {
         await page.keyboard.press("Escape")
         await waitForPress(steps)
       })
-      expectTextTargeted(receivedPress(steps))
+      expectCssTargeted(receivedPress(steps), '[id="panel"]')
       expect(receivedPress(steps).key).toBe("Escape")
     },
     BROWSER_TEST_TIMEOUT_MS,
@@ -321,7 +319,7 @@ describe("recording keys", () => {
         await page.keyboard.press("Escape")
         await waitForPress(steps)
       })
-      expectTextTargeted(receivedPress(steps))
+      expectCssTargeted(receivedPress(steps), "body")
       expect(receivedPress(steps).key).toBe("Escape")
     },
     BROWSER_TEST_TIMEOUT_MS,
@@ -342,6 +340,7 @@ describe("recording keys", () => {
         kind: "role",
         role: "button",
         name: "Ping",
+        exact: true,
         frame: 'iframe[title="Inner"]',
       })
     },
@@ -359,7 +358,7 @@ describe("recording keys", () => {
       })
       const press = receivedPress(steps)
       expect(press.key).toBe("ControlOrMeta+A")
-      expectTextTargeted(press)
+      expectCssTargeted(press, "body")
     },
     BROWSER_TEST_TIMEOUT_MS,
   )

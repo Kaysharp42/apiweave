@@ -8,8 +8,9 @@ import type { BrowserLocator } from "@shared/types/BrowserLocator"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { capturePage } from "../capture"
-import { ERROR_PAGE_TEXT, installErrorPage } from "../error_page"
+import { ERROR_PAGE_TEXT, inOpenedPage, installErrorPage, isErrorPageRefusal, registerErrorPageCheck, unlessErrorPage } from "../error_page"
 import { launchChannel } from "../launch_channel"
+import { buildLocator } from "../locator"
 import { PageTracker } from "../page_tracker"
 import { BrowserRecording } from "../recording"
 import { runBrowserStep, type BrowserStepContext, type BrowserStepOutcome } from "../step"
@@ -193,6 +194,29 @@ describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, (
     }
     // The frame is not on the way to this one.
     expect((await hidden({ kind: "css", value: "#missing" })).passed).toBe(true)
+  })
+
+  it("does not match has filters, also inside within", async () => {
+    await registerErrorPageCheck()
+    await openBroken()
+    const locators: BrowserLocator[] = [
+      { kind: "css", value: "body", has: [{ text: ERROR_PAGE_TEXT }] },
+      { kind: "role", role: "button", within: { kind: "css", value: "body", has: [{ text: ERROR_PAGE_TEXT }] } },
+    ]
+    for (const locator of locators) {
+      const identity = (text: string): string => text
+      await expect(buildLocator(inOpenedPage(page), locator, identity).count(), JSON.stringify(locator)).resolves.toBe(0)
+      let refused = false
+      try {
+        await buildLocator(unlessErrorPage(page), locator, identity).count()
+      } catch (error) {
+        refused = isErrorPageRefusal(error)
+      }
+      expect(refused, JSON.stringify(locator)).toBe(true)
+      const gone = await hidden(locator)
+      expect(gone.passed, JSON.stringify(locator)).toBe(false)
+      expect(gone.error, JSON.stringify(locator)).toContain(NOT_OPENED)
+    }
   })
 
   it("puts the check before the selector", async () => {

@@ -303,7 +303,7 @@ describe("RecordingConverter failures", () => {
           await expect.poll(() => gapConfig(steps), { timeout: WAIT_MS }).toEqual({
             action: "needs-review",
             reason: "processing-error",
-            locator: { kind: "role", role: "button", name: "Save" },
+            locator: { kind: "role", role: "button", name: "Save", exact: true },
           })
           await page.getByLabel("Name").click()
           await page.keyboard.type("Ada", { delay: 15 })

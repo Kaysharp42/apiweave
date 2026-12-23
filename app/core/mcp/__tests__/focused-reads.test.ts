@@ -676,6 +676,21 @@ describe("Phase 2 — node search over safe fields only", () => {
             locator: { kind: "role", role: "button", name: "Delete", within: { kind: "role", role: "listitem", name: "Row B" } },
           },
         },
+        {
+          nodeId: "record",
+          type: "browser",
+          position: { x: 250, y: 0 },
+          config: {
+            action: "click",
+            locator: {
+              kind: "role",
+              role: "button",
+              name: "Cancel",
+              under: "Orders",
+              within: { kind: "role", role: "row", has: [{ text: "A02", column: "Order" }] },
+            },
+          },
+        },
         { nodeId: "text", type: "browser", position: { x: 300, y: 0 }, config: { action: "expect-text", locator: { kind: "role", role: "heading", name: "Heading" }, text: "Welcome back" } },
         {
           nodeId: "grab",
@@ -699,6 +714,9 @@ describe("Phase 2 — node search over safe fields only", () => {
     expect((await search("email")).items[0]?.matchedOn).toEqual(expect.arrayContaining(["locator"]))
     expect((await search("row b")).items.map((item) => item.nodeId)).toEqual(["row"])
     expect((await search("delete")).items.map((item) => item.nodeId)).toEqual(["row"])
+    expect((await search("a02")).items.map((item) => item.nodeId)).toEqual(["record"])
+    expect((await search("a02")).items[0]?.matchedOn).toContain("locator")
+    expect((await search("orders")).items.map((item) => item.nodeId)).toEqual(["record"])
 
     expect((await search("welcome back")).items[0]?.matchedOn).toContain("text")
     expect((await search("ordertotal")).items[0]?.matchedOn).toContain("variable")

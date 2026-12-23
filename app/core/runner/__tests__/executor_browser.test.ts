@@ -504,7 +504,10 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     } finally {
       await outcome.close()
     }
-    expect(picked).toEqual({ kind: "locator", locator: { kind: "role", role: "button", name: "Log in" } })
+    expect(picked).toEqual({
+      kind: "locator",
+      locator: { kind: "role", role: "button", name: "Log in", exact: true },
+    })
     if (picked.kind !== "locator") return
 
     // What the canvas does with it: the new locator on that step, nothing else.
@@ -969,7 +972,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     const stored = await run(workflowId)
 
     expect(result(stored, "field")?.error).toBe(
-      "Browser step: getByRole('textbox') matches 2 elements (getByRole('textbox', { name: 'Email' }); getByRole('textbox', { name: 'Password' })); add hasText, nth or within to pick one",
+      "Browser step: getByRole('textbox') matches 2 elements (getByRole('textbox', { name: 'Email' }); getByRole('textbox', { name: 'Password' })); narrow it with within or hasText",
     )
   })
 

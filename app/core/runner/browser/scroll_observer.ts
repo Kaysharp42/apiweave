@@ -118,22 +118,35 @@ function installScrollObserverInPage(key: string): void {
   })
 
   const NAME = "__pw_recorderRecordAction"
+  const TARGET = Symbol.for("apiweave.recording.actionTarget")
 
-  const decorate = (action: unknown): unknown => {
+  const decorate = (action: unknown): Record<string, unknown> => {
     const name = typeof action === "object" && action !== null ? (action as { readonly name?: unknown }).name : undefined
     if (name === "press") {
       const mark = pressAt
       pressAt = null
       last = null
-      return mark === null ? action : { ...(action as object), scrollTo: mark }
+      return mark === null ? {} : { scrollTo: mark }
     }
-    return last === null ? action : { ...(action as object), scrollTo: last.at }
+    return last === null ? {} : { scrollTo: last.at }
   }
 
   const wrap =
     (original: (...args: unknown[]) => unknown) =>
-    (action: unknown, ...rest: unknown[]): unknown =>
-      original.call(globalThis, decorate(action), ...rest)
+    (action: unknown, ...rest: unknown[]): unknown => {
+      if (typeof action !== "object" || action === null) return original.call(globalThis, action, ...rest)
+      // The chooser's function (target_identity.ts) is read-only, and what the page itself put in these fields is dropped.
+      let next: Record<string, unknown> = { ...action, scrollTo: undefined, target: undefined, hint: undefined, around: undefined, field: undefined, completesClick: undefined }
+      const target = (globalThis as unknown as Record<symbol, ((action: unknown) => Record<string, unknown>) | undefined>)[TARGET]
+      for (const add of [decorate, target]) {
+        try {
+          next = { ...next, ...add?.(action) }
+        } catch {
+          // One observer's failure must not cost the other's fields.
+        }
+      }
+      return original.call(globalThis, next, ...rest)
+    }
   const scope = globalThis as unknown as Record<string, unknown>
   const adopt = (value: unknown): unknown =>
     typeof value === "function" ? wrap(value as (...args: unknown[]) => unknown) : value

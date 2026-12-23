@@ -381,7 +381,7 @@ describe("BrowserRecordingService.repick", () => {
 
   it.each([
     [{ kind: "secret" } as const, /shows a secret value/],
-    [{ kind: "undescribable" } as const, /could not be described/],
+    [{ kind: "ambiguous" } as const, /Nothing on the page tells this element apart/],
   ])("does not hand back a pick it cannot store: %j", async (outcome, message) => {
     const { service, events, closed } = harness({ pick: async () => outcome })
     await expect(service.repick(replayRequest)).rejects.toThrow(message)

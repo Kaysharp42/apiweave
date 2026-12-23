@@ -226,7 +226,7 @@ export const browserStepsChapter: TutorialChapter = {
         {
           title: "A step fails with matches N elements",
           instruction:
-            "The locator is not specific enough. Add hasText, pick one with nth, or scope it to a parent with within.",
+            "The locator is not specific enough. Scope it to a parent with within, add hasText, or pick one with nth.",
         },
         {
           title: "The run is refused because nodes are on parallel branches",

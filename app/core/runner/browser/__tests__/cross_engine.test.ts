@@ -26,7 +26,7 @@ describe.skipIf(!FORCED_FIREFOX)("record in one engine, replay in the other", ()
     ["chromium", "firefox"],
     ["firefox", "chromium"],
   ] as const)("records in %s and replays in %s", async (recorded, replayed) => {
-    const steps = await recordFixture(recorded, server, fixture)
+    const { configs: steps } = await recordFixture(recorded, server, fixture)
     const { file, dir } = serialize(steps)
     try {
       server.reset()

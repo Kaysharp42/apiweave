@@ -1,5 +1,6 @@
 import type { Locator } from "playwright-core"
 import type { BrowserAriaRole } from "@shared/types/BrowserAriaRole"
+import { RECORD_ENGINE } from "./record_match"
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
 
 /**
@@ -64,7 +65,8 @@ function byKind(
 
 /**
  * The Playwright locator for `locator`, built outside-in: the iframe, then the
- * parent (`within`), then the element's own kind, then `hasText`, then `nth`.
+ * parent (`within`), then the element's own kind, then `hasText`, then
+ * `has`, then `under`, then `nth`.
  * Only public Playwright methods are used. `resolve` fills placeholders in
  * every value. `rootCheck` is applied to the root inside each iframe on the way
  * to the element, those a raw selector steps into included.
@@ -80,6 +82,8 @@ export function buildLocator(
   if (locator.within !== undefined) scope = buildLocator(scope, locator.within, resolve, rootCheck)
   let element = byKind(scope, locator, resolve, rootCheck)
   if (locator.hasText !== undefined) element = element.filter({ hasText: resolve(locator.hasText) })
+  for (const fact of locator.has ?? []) element = element.locator(`${RECORD_ENGINE}=${JSON.stringify({ ...fact, text: resolve(fact.text) })}`)
+  if (locator.under !== undefined) element = element.locator(`${RECORD_ENGINE}=${JSON.stringify({ under: resolve(locator.under) })}`)
   if (locator.nth !== undefined) element = locator.nth === -1 ? element.last() : element.nth(locator.nth)
   return element
 }

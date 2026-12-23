@@ -83,6 +83,23 @@ export function showsSecret(text: string, values: RecordingValues): boolean {
   return containsSecret(text, values) || endsInSecretPrefix(text, values) || startsWithStrippedSecret(text, values)
 }
 
+/** Characters a page shows in place of a hidden one. An asterisk alone marks a required field. */
+const MASKS = /[•●∙⚫⬤◦⦁*∗＊✱]/g
+
+/**
+ * True when `text` is a password typed in this recording with part of it
+ * masked, as `hunt••••` or `••••er22`: what is left of it starts or ends the
+ * password. Saved secrets do not count, so a row shown as `•••• 4242` keeps
+ * working unless such a password was typed.
+ */
+export function showsMaskedPassword(text: string, values: RecordingValues): boolean {
+  const masks = text.match(MASKS) ?? []
+  if (masks.length === 0 || (masks.length === 1 && /[*∗＊✱]/.test(masks[0]!))) return false
+  const rest = text.replace(MASKS, "").trim()
+  if (rest.length < MIN_MASKED_SECRET_LENGTH) return false
+  return (values.recordedPasswords ?? []).some(({ value }) => value.startsWith(rest) || value.endsWith(rest))
+}
+
 /** The kind of number Playwright drops beside a word boundary: digits, dots and commas. */
 const TRAILING_NUMBER = /[^.,\w]([\d.,]+)$/
 const LEADING_NUMBER = /^([\d.,]+)[^.,\w]/

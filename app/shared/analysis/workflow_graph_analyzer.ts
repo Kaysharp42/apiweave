@@ -1007,13 +1007,15 @@ const BROWSER_FILE_INPUT_PREFIX = "C:\\fakepath\\"
 
 /**
  * Whether a locator, or a parent it is searched within, is a raw recorder
- * selector or CSS that picks its element by position (`nth`): both find a
- * different element, or none, after a small change to the page.
+ * selector or picks its element by position (`nth` of 0 or more): both find a
+ * different element, or none, after a small change to the page. `nth: -1` (the
+ * last match) is left alone: it is the usual choice for stacked overlays.
  */
 function usesSelectorFallback(locator: unknown): boolean {
   if (locator === null || typeof locator !== "object") return false
   const record = locator as Readonly<Record<string, unknown>>
-  return record["kind"] === "selector" || (record["kind"] === "css" && record["nth"] !== undefined) || usesSelectorFallback(record["within"])
+  const nth = record["nth"]
+  return record["kind"] === "selector" || (typeof nth === "number" && nth >= 0) || usesSelectorFallback(record["within"])
 }
 
 /**
@@ -1225,7 +1227,7 @@ function browserSelectorFallbackDiagnostic(step: BrowserStepNode): WorkflowDiagn
   // needs review is a recorder gap, not a locator to improve.
   if ((config.action === "click" && config.position !== undefined) || config.action === "needs-review") return null
   return browserStepDiagnostic(step.nodeId, "browser_selector_fallback", "notice",
-    "This step finds its element with a raw recorded selector or a CSS selector picked by position (nth), which breaks easily; prefer a role, label, text or test id locator.",
+    "This step finds its element with a raw recorded selector or by its position (nth), so a change to the page can make it act on another element; name the element, or the row or section it is in.",
     { action: config.action }, { kind: "replace_locator", nodeId: step.nodeId })
 }
 

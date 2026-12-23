@@ -391,5 +391,7 @@ function locatorMatches(locator: BrowserLocator, query: string): boolean {
   const text = locator.kind === "role" ? locator.name : locator.value
   if (text?.toLowerCase().includes(query) === true) return true
   if (locator.hasText?.toLowerCase().includes(query) === true) return true
+  if (locator.under?.toLowerCase().includes(query) === true) return true
+  if (locator.has?.some((fact) => fact.text.toLowerCase().includes(query)) === true) return true
   return locator.within !== undefined && locatorMatches(locator.within, query)
 }
