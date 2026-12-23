@@ -1,12 +1,13 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { StrictMode, type MutableRefObject } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { StrictMode, useState, type MutableRefObject } from "react";
 import { toast } from "sonner";
 import type { BrowserLocator } from "@shared/types/BrowserLocator";
 import { useBrowserRecordingStore } from "../stores/BrowserRecordingStore";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasNode } from "../types/CanvasNode";
 import { browser } from "../utils/apiweaveClient";
+import useCanvasHistory from "./useCanvasHistory";
 import { useStepReplay } from "./useStepReplay";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
@@ -65,6 +66,8 @@ function holdPick(locator: BrowserLocator = picked, workflowId = "wf", nodeId = 
 }
 
 describe("useStepReplay", () => {
+  afterEach(() => vi.useRealTimers());
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(browser.recordingStatus).mockResolvedValue(null);
@@ -154,6 +157,116 @@ describe("useStepReplay", () => {
 
     expect(toast.success).toHaveBeenCalledWith("The step now uses the element you picked");
     expect(nodesRef.current[1]?.data.config).toMatchObject({ locator: picked, timeoutMs: 5 });
+  });
+
+  it("writes a re-pick onto a needs-review gap as one node edit, keeping it needs-review", () => {
+    const { nodesRef, setNodes } = setup();
+    nodesRef.current = [
+      open,
+      {
+        ...remove,
+        data: {
+          ...remove.data,
+          config: { action: "needs-review", reason: "upload", locator: { kind: "label", value: "Receipt" }, timeoutMs: 5_000 },
+        },
+      },
+    ];
+
+    holdPick();
+
+    expect(setNodes).toHaveBeenCalledTimes(1);
+    expect(nodesRef.current[1]?.data).toEqual({
+      label: "Click",
+      config: { action: "needs-review", reason: "upload", locator: picked, timeoutMs: 5_000 },
+    });
+  });
+
+  it("writes a re-pick onto a needs-review gap that had no locator yet", () => {
+    const { nodesRef, setNodes } = setup();
+    nodesRef.current = [
+      open,
+      { ...remove, data: { ...remove.data, config: { action: "needs-review", reason: "click-unmeasured" } } },
+    ];
+
+    holdPick();
+
+    expect(setNodes).toHaveBeenCalledTimes(1);
+    expect(nodesRef.current[1]?.data.config).toEqual({
+      action: "needs-review",
+      reason: "click-unmeasured",
+      locator: picked,
+    });
+  });
+
+  it("applies a re-pick as one undoable history entry, keeping the gap needs-review", () => {
+    vi.useFakeTimers();
+    const initial = [
+      open,
+      { ...remove, data: { ...remove.data, config: { action: "needs-review", reason: "upload", locator: { kind: "label", value: "Receipt" } } } },
+      start,
+    ];
+    const nodesRef: MutableRefObject<CanvasNode[]> = { current: initial };
+    const edgesRef: MutableRefObject<CanvasEdge[]> = { current: edges };
+    const saveWorkflowRef = { current: vi.fn(async () => true) };
+    const { result } = renderHook(() => {
+      const [nodes, setNodesState] = useState<CanvasNode[]>(initial);
+      const history = useCanvasHistory({
+        nodes,
+        edges,
+        variables: {},
+        resetKey: 0,
+        enabled: true,
+        apply: (entry) => {
+          nodesRef.current = entry.nodes;
+          setNodesState(entry.nodes);
+        },
+      });
+      const replay = useStepReplay({
+        workflowId: "wf",
+        workspaceId: "ws",
+        environmentId: "env",
+        isHydrated: true,
+        isRunning: false,
+        nodesRef,
+        edgesRef,
+        setNodes: (next) => {
+          nodesRef.current = next;
+          setNodesState(next);
+        },
+        saveWorkflowRef,
+      });
+      return { history, replay };
+    });
+
+    holdPick();
+    expect(nodesRef.current[1]?.data.config).toEqual({
+      action: "needs-review",
+      reason: "upload",
+      locator: picked,
+    });
+
+    act(() => vi.advanceTimersByTime(500));
+    expect(result.current.history.canUndo).toBe(true);
+
+    act(() => result.current.history.undo());
+    expect(nodesRef.current[1]?.data.config).toEqual({
+      action: "needs-review",
+      reason: "upload",
+      locator: { kind: "label", value: "Receipt" },
+    });
+  });
+
+  it("does not put a picked element on a popup gap", () => {
+    const { nodesRef, setNodes } = setup();
+    nodesRef.current = [
+      open,
+      { ...remove, data: { ...remove.data, config: { action: "needs-review", reason: "popup" } } },
+    ];
+
+    holdPick();
+
+    expect(toast.warning).toHaveBeenCalledWith("The step no longer acts on an element, so the element you picked was not saved.");
+    expect(setNodes).not.toHaveBeenCalled();
   });
 
   it("applies a pick made while no canvas was open, once, when a canvas mounts", () => {

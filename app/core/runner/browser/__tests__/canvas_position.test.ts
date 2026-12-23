@@ -156,25 +156,10 @@ describe.each(ENGINES)("%s canvas position", (engine) => {
         const key = observerKey()
         await installCanvasObserver(context, key)
         await page.goto(`${base}/canvas`, { waitUntil: "load" })
-        expect(await recordedCanvasPosition(page, "#c", { x: 20, y: 50 }, key, undefined)).toEqual({
-          status: "unmeasured",
-          x: 20,
-          y: 50,
-          reason: "size-unread",
-        })
+        expect(await recordedCanvasPosition(page, "#c", { x: 20, y: 50 }, key, undefined)).toBeNull()
         await page.locator("#c").click({ position: { x: 20, y: 50 } })
-        expect(await recordedCanvasPosition(page, "#c", { x: 20.6, y: 50 }, key, undefined)).toEqual({
-          status: "unmeasured",
-          x: 20.6,
-          y: 50,
-          reason: "size-unread",
-        })
-        expect(await recordedCanvasPosition(page, "#c", { x: 20, y: 50 }, key, "stale-ref")).toEqual({
-          status: "unmeasured",
-          x: 20,
-          y: 50,
-          reason: "size-unread",
-        })
+        expect(await recordedCanvasPosition(page, "#c", { x: 20.6, y: 50 }, key, undefined)).toBeNull()
+        expect(await recordedCanvasPosition(page, "#c", { x: 20, y: 50 }, key, "stale-ref")).toBeNull()
         expect(await recordedCanvasPosition(page, "#c", { x: 20, y: 50 }, key, undefined)).toEqual({
           status: "measured",
           x: 20,
@@ -183,12 +168,7 @@ describe.each(ENGINES)("%s canvas position", (engine) => {
           height: 100,
         })
         await page.waitForTimeout(3_100)
-        expect(await recordedCanvasPosition(page, "#c", { x: 20, y: 50 }, key, undefined)).toEqual({
-          status: "unmeasured",
-          x: 20,
-          y: 50,
-          reason: "size-unread",
-        })
+        expect(await recordedCanvasPosition(page, "#c", { x: 20, y: 50 }, key, undefined)).toBeNull()
       })
     },
     2 * BROWSER_TEST_TIMEOUT_MS,

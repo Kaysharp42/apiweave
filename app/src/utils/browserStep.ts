@@ -1,13 +1,43 @@
 import { describeLocator } from "@shared/browser/describe_locator";
 import { BROWSER_ACTIONS } from "@shared/browser/browser_action_labels";
-import { BrowserClickPositionSchema } from "@shared/zod-schemas/BrowserNodeDataSchema";
+import {
+  BrowserClickPositionSchema,
+  BrowserNeedsReviewReasonSchema,
+} from "@shared/zod-schemas/BrowserNodeDataSchema";
 import { BrowserLocatorSchema } from "@shared/zod-schemas/BrowserLocatorSchema";
 import type { BrowserAction } from "@shared/types/BrowserAction";
 import type { BrowserLocator } from "@shared/types/BrowserLocator";
+import type { BrowserNeedsReviewReason } from "@shared/types/BrowserNeedsReviewReason";
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult";
 import type { BrowserStepDraft } from "../types/BrowserStepDraft";
 
 const MODIFIERS: readonly BrowserStepDraft["modifiers"][number][] = ["Alt", "Control", "ControlOrMeta", "Meta", "Shift"];
+
+/** A step's reason as a sentence a person can act on, for the editor and the canvas. */
+const NEEDS_REVIEW_REASON_TEXT: Readonly<Record<BrowserNeedsReviewReason, string>> = {
+  upload: "This step selected a file to upload, which cannot be replayed yet.",
+  "image-map": "This click landed on an image map, which cannot be replayed yet.",
+  popup: "This step opened a popup window, which cannot be replayed yet.",
+  "unsupported-check": "This check could not be recorded automatically, so choose what the step should check.",
+  "click-unmeasured": "This click's position could not be measured, so it cannot be replayed reliably.",
+};
+
+/** The short reason named in a needs-review step's canvas line. */
+const NEEDS_REVIEW_SUMMARY: Readonly<Record<BrowserNeedsReviewReason, string>> = {
+  upload: "file upload",
+  "image-map": "image map",
+  popup: "popup window",
+  "unsupported-check": "unsupported check",
+  "click-unmeasured": "click position",
+};
+
+export function needsReviewReasonText(reason: BrowserNeedsReviewReason): string {
+  return NEEDS_REVIEW_REASON_TEXT[reason];
+}
+
+export function isNeedsReviewConfig(config: Readonly<Record<string, unknown>> | undefined): boolean {
+  return config?.["action"] === "needs-review";
+}
 
 /** Actions that act on an element and so need a locator. */
 const NEEDS_LOCATOR: ReadonlySet<BrowserAction> = new Set([
@@ -30,6 +60,9 @@ export function defaultMatch(action: BrowserAction): BrowserStepDraft["match"] {
 
 const DEFAULT_LOCATOR: BrowserLocator = { kind: "role", role: "button", name: "" };
 
+/** Actions a user can choose for a step; needs-review is a state the recorder emits, not an action to author. */
+export const SUPPORTED_BROWSER_ACTIONS = BROWSER_ACTIONS.filter((entry) => entry.value !== "needs-review");
+
 export function emptyDraft(action: BrowserAction = "click"): BrowserStepDraft {
   return {
     action,
@@ -50,6 +83,8 @@ export function emptyDraft(action: BrowserAction = "click"): BrowserStepDraft {
     position: undefined,
     modifiers: [],
     pressOnElement: false,
+    needsReviewReason: null,
+    needsReviewHasLocator: false,
     timeoutMs: null,
     description: "",
     continueOnFail: false,
@@ -96,36 +131,102 @@ function readPositionFields(
   return { position: undefined, positionInvalid: rawPosition };
 }
 
+function readNeedsReviewReason(raw: unknown): BrowserNeedsReviewReason {
+  const parsed = BrowserNeedsReviewReasonSchema.safeParse(raw);
+  return parsed.success ? parsed.data : "unsupported-check";
+}
+
+function resolveDraftAction(rawAction: unknown): BrowserAction {
+  if (rawAction === "needs-review") return "needs-review";
+  return BROWSER_ACTIONS.find((entry) => entry.value === rawAction)?.value ?? "click";
+}
+
+function readModifiers(raw: unknown): BrowserStepDraft["modifiers"] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((item) => MODIFIERS.filter((modifier) => modifier === item));
+}
+
+function readStringValues(raw: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(raw)) return fallback;
+  return raw.every((item) => typeof item === "string") ? [...raw] : fallback;
+}
+
+function readElementDraftFields(
+  action: BrowserAction,
+  stored: Readonly<Record<string, unknown>>,
+  base: BrowserStepDraft,
+): Pick<BrowserStepDraft, "locator" | "pressOnElement" | "needsReviewReason" | "needsReviewHasLocator"> {
+  const storedLocator = readLocator(stored["locator"]);
+  if (action === "needs-review") {
+    return {
+      locator: storedLocator ?? base.locator,
+      pressOnElement: false,
+      needsReviewReason: readNeedsReviewReason(stored["reason"]),
+      needsReviewHasLocator: stored["locator"] !== undefined,
+    };
+  }
+  return {
+    locator: storedLocator ?? base.locator,
+    pressOnElement: action === "press" && storedLocator !== undefined,
+    needsReviewReason: null,
+    needsReviewHasLocator: false,
+  };
+}
+
+function readComparisonFields(
+  stored: Readonly<Record<string, unknown>>,
+  base: BrowserStepDraft,
+): Pick<BrowserStepDraft, "match" | "visible" | "from"> {
+  return {
+    match: oneOf(stored["match"], ["equals", "contains", "matches"] as const, base.match),
+    visible: typeof stored["visible"] === "boolean" ? stored["visible"] : base.visible,
+    from: oneOf(stored["from"], ["text", "value", "attribute", "url", "title"] as const, base.from),
+  };
+}
+
+function readInteractionFields(
+  stored: Readonly<Record<string, unknown>>,
+  base: BrowserStepDraft,
+): Pick<BrowserStepDraft, "dialog" | "button" | "clickCount"> {
+  const { dialog } = stored;
+  return {
+    dialog: dialog === "accept" || dialog === "dismiss" ? dialog : "",
+    button: oneOf(stored["button"], ["left", "right", "middle"] as const, base.button),
+    clickCount: typeof stored["clickCount"] === "number" ? stored["clickCount"] : base.clickCount,
+  };
+}
+
+function readSettingsFields(
+  stored: Readonly<Record<string, unknown>>,
+  base: BrowserStepDraft,
+): Pick<BrowserStepDraft, "timeoutMs" | "description" | "continueOnFail"> {
+  return {
+    timeoutMs: typeof stored["timeoutMs"] === "number" ? stored["timeoutMs"] : null,
+    description: text(stored, "description", base.description),
+    continueOnFail: stored["continueOnFail"] === true,
+  };
+}
+
 /** The panel's draft for a stored config, whatever state the config is in. */
 export function draftFromConfig(config: Readonly<Record<string, unknown>> | undefined): BrowserStepDraft {
   const stored = config ?? {};
-  const action = BROWSER_ACTIONS.find((entry) => entry.value === stored["action"])?.value ?? "click";
+  const action = resolveDraftAction(stored["action"]);
   const base = emptyDraft(action);
-  const values = stored["values"];
-  const modifiers = stored["modifiers"];
-  const storedLocator = readLocator(stored["locator"]);
   return {
     ...base,
-    locator: storedLocator ?? base.locator,
-    pressOnElement: action === "press" && storedLocator !== undefined,
-    modifiers: Array.isArray(modifiers) ? modifiers.flatMap((item) => MODIFIERS.filter((modifier) => modifier === item)) : [],
+    ...readElementDraftFields(action, stored, base),
+    modifiers: readModifiers(stored["modifiers"]),
     url: text(stored, "url", base.url),
     value: text(stored, "value", base.value),
     text: text(stored, "text", base.text),
     key: text(stored, "key", base.key),
-    values: Array.isArray(values) && values.every((item) => typeof item === "string") ? [...values] : base.values,
-    match: oneOf(stored["match"], ["equals", "contains", "matches"] as const, base.match),
-    visible: typeof stored["visible"] === "boolean" ? stored["visible"] : base.visible,
-    from: oneOf(stored["from"], ["text", "value", "attribute", "url", "title"] as const, base.from),
+    values: readStringValues(stored["values"], base.values),
+    ...readComparisonFields(stored, base),
     attribute: text(stored, "attribute", base.attribute),
     variable: text(stored, "variable", base.variable),
-    dialog: stored["dialog"] === "accept" || stored["dialog"] === "dismiss" ? stored["dialog"] : "",
-    button: oneOf(stored["button"], ["left", "right", "middle"] as const, base.button),
-    clickCount: typeof stored["clickCount"] === "number" ? stored["clickCount"] : base.clickCount,
+    ...readInteractionFields(stored, base),
     ...readPositionFields(action, stored["position"]),
-    timeoutMs: typeof stored["timeoutMs"] === "number" ? stored["timeoutMs"] : null,
-    description: text(stored, "description", base.description),
-    continueOnFail: stored["continueOnFail"] === true,
+    ...readSettingsFields(stored, base),
   };
 }
 
@@ -191,6 +292,13 @@ export function configFromDraft(draft: BrowserStepDraft): Record<string, unknown
         variable: draft.variable,
         ...common,
       };
+    case "needs-review":
+      return {
+        action: "needs-review",
+        reason: draft.needsReviewReason ?? "unsupported-check",
+        ...(draft.needsReviewHasLocator ? { locator: draft.locator } : {}),
+        ...common,
+      };
   }
 }
 
@@ -235,6 +343,10 @@ export function browserStepSummary(config: Readonly<Record<string, unknown>> | u
       return { operation: `expect URL ${draft.match}`, argument: draft.url };
     case "extract":
       return { operation: "save", argument: draft.variable ? `{{variables.${draft.variable}}}` : "a value" };
+    case "needs-review": {
+      const reason = draft.needsReviewReason ?? "unsupported-check";
+      return { operation: "needs review", argument: NEEDS_REVIEW_SUMMARY[reason] };
+    }
   }
 }
 

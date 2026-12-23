@@ -133,6 +133,34 @@ export function selectorImprovementKey(actedPath: string | null, selector: strin
 /** What an abandoned recording tells its owner: nothing at all. */
 const SILENT_LISTENER: RecordingListener = { step: () => undefined, warning: () => undefined, ended: () => undefined }
 
+
+/** In the page: whether the element is an image map area, with the recorder event's ref when supplied. */
+function isImageMapAreaInPage(element: Element, ref: string | null): boolean {
+  try {
+    if (!(element instanceof HTMLAreaElement)) return false
+    if (ref !== null) {
+      const actual = (element as unknown as { readonly _ariaRef?: { readonly ref?: unknown } })._ariaRef?.ref
+      if (typeof actual !== "string" || actual !== ref) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Whether the element behind `selector` is an image map area; errors and slow answers count as no. */
+function checkImageMapTarget(page: Page, selector: string, ref: string | undefined): Promise<boolean> {
+  // A failed query answers false: an <area> click that navigates before it becomes a plain click that fails loudly on replay, never a false pass.
+  try {
+    const answer = page
+      .locator(selector)
+      .evaluate(isImageMapAreaInPage, ref ?? null, { timeout: OBSERVE_TIMEOUT_MS })
+    return within(answer, OBSERVE_MAX_MS, false)
+  } catch {
+    return Promise.resolve(false)
+  }
+}
+
 /**
  * One recording: a browser the user clicks through, with Playwright's in-page
  * recorder toolbar, turned into browser steps as they happen.
@@ -181,6 +209,8 @@ export class BrowserRecording {
   private readonly sentStepIds = new Set<string>()
   private readonly pending = new Map<string, RecordedBrowserStep>()
   private readonly canvasObserverKey = randomUUID()
+  private readonly popupIds = new WeakMap<Page, string>()
+  private nextPopupId = 0
   private timer: ReturnType<typeof setTimeout> | null = null
   private readonly converter: RecordingConverter
   private listener: RecordingListener
@@ -341,11 +371,13 @@ export class BrowserRecording {
     // after the action Playwright sent it, and the queue may lag behind that.
     this.lastActionAt = Date.now()
     const onMainPage = page === this.mainPage
+    const popupId = onMainPage ? undefined : this.popupIdFor(page)
     const ref = readRecorderText(raw, "ref") ?? undefined
     // Asked of the page now, not when the queue reaches the event: a click's
     // outcome check holds the queue for a moment, and by then the field may
-    // be gone — a password field read too late would count as one not found.
-    const field = this.fieldFlags(kind, page, action, onMainPage, ref)
+    // be gone — a password field read too late would count as one not found,
+    // and a click's element is still the one the user used.
+    const { field, imageMap } = this.receiptQueries(kind, page, action, onMainPage, ref)
     // Asked at receipt: a page-level key handler may already have replaced the
     // page text and moved focus by the time the queue reaches this event.
     const pageLevel = this.pageLevelKey(page, action, onMainPage, ref)
@@ -362,20 +394,34 @@ export class BrowserRecording {
     const unhandled = this.outcomeTracker(page, action, onMainPage)
     if (unhandled !== null) this.waitingOutcomes.add(unhandled)
     this.queue = this.queue
-      .then(() => this.handle(kind, page, action, onMainPage, field, selector, before, unhandled, position, pageLevel))
+      .then(() =>
+        this.handle(kind, page, action, onMainPage, field, selector, before, unhandled, position, pageLevel, imageMap, popupId),
+      )
       .catch(() => undefined)
   }
 
-  /** The page's answer on whether the action's field is sensitive, asked at receipt. */
-  private fieldFlags(
+  /** A stable id for a non-main page, so the converter records one popup step for each. */
+  private popupIdFor(page: Page): string {
+    const known = this.popupIds.get(page)
+    if (known !== undefined) return known
+    this.nextPopupId += 1
+    const id = `popup-${this.nextPopupId}`
+    this.popupIds.set(page, id)
+    return id
+  }
+
+  /** Ask the page at receipt about the action's field or click target. */
+  private receiptQueries(
     kind: "added" | "updated",
     page: Page,
     action: RecorderAction,
     onMainPage: boolean,
     ref: string | undefined,
-  ): Promise<SensitiveFieldFlags> | undefined {
-    if (!readsField(action) || !onMainPage || action.selector === undefined) return undefined
-    return this.isPasswordField(kind, page, action.selector, ref)
+  ): { field?: Promise<SensitiveFieldFlags>; imageMap?: Promise<boolean> } {
+    if (!onMainPage || action.selector === undefined) return {}
+    if (readsField(action)) return { field: this.isPasswordField(kind, page, action.selector, ref) }
+    if (action.name === "click") return { imageMap: checkImageMapTarget(page, action.selector, ref) }
+    return {}
   }
 
   /** Whether a main-page press is a page-level key, asked at receipt. */
@@ -483,12 +529,15 @@ export class BrowserRecording {
     unhandled: Promise<boolean> | null,
     position: ReturnType<typeof recordedCanvasPosition> | undefined,
     pageLevel: Promise<boolean> | undefined,
+    imageMap: Promise<boolean> | undefined,
+    popupId: string | undefined,
   ): Promise<void> {
     if (unhandled !== null) this.waitingOutcomes.delete(unhandled)
     const flags = await field
     const selector = improved === undefined ? action.selector : await improved
     const resolvedPosition = await position
     const resolvedPageLevel = await pageLevel
+    const resolvedImageMap = await imageMap
     const output = this.converter.apply({
       kind,
       action: selector === undefined || selector === action.selector ? action : { ...action, selector },
@@ -496,6 +545,8 @@ export class BrowserRecording {
       ...(flags === undefined ? {} : { isPassword: flags.isPassword, isFile: flags.isFile }),
       ...(resolvedPosition === undefined ? {} : { position: resolvedPosition }),
       ...(resolvedPageLevel === undefined ? {} : { pageLevel: resolvedPageLevel }),
+      ...(resolvedImageMap === true ? { isImageMap: true } : {}),
+      ...(popupId === undefined ? {} : { popupId }),
     })
     this.report(output)
     // A click into a text field only puts the cursor where the user types

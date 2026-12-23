@@ -48,37 +48,25 @@ const valueMatch = z
   .optional()
   .describe('How to compare the field value: "equals" is the whole string, "contains" is a substring, "matches" is a JavaScript regular expression. Defaults to "equals" at run time, unlike `expect-text`.')
 
+export const BrowserNeedsReviewReasonSchema = z
+  .enum(["upload", "image-map", "popup", "unsupported-check", "click-unmeasured"])
+  .describe("Why this recorded interaction cannot run yet. The run refuses while this step exists.")
+
 /**
  * Where on the target's padding box a recorded click landed, relative to its
- * top-left corner. A measured position carries the padding box's client size
- * so the run can refuse to replay when the target changed size; an unmeasured
- * one says why no size is available and is still recorded rather than losing
- * the point.
+ * top-left corner. It carries the padding box's client size so the run can
+ * refuse to replay when the target changed size.
  */
 export const BrowserClickPositionSchema = z
-  .discriminatedUnion("status", [
-    z
-      .object({
-        status: z.literal("measured"),
-        x: z.number().finite().nonnegative().describe("Horizontal offset from the target's padding box left edge, in CSS pixels."),
-        y: z.number().finite().nonnegative().describe("Vertical offset from the target's padding box top edge, in CSS pixels."),
-        width: z.number().int().positive().finite().describe("Width of the target's padding box when recorded, in CSS pixels."),
-        height: z.number().int().positive().finite().describe("Height of the target's padding box when recorded, in CSS pixels."),
-      })
-      .strict(),
-    z
-      .object({
-        status: z.literal("unmeasured"),
-        x: z.number().finite().describe("Horizontal offset from the target's padding box left edge, in CSS pixels."),
-        y: z.number().finite().describe("Vertical offset from the target's padding box top edge, in CSS pixels."),
-        reason: z
-          .enum(["size-unread", "transformed", "zoomed", "not-canvas"])
-          .describe("Why the target's padding box size could not be measured when the click was recorded."),
-      })
-      .strict(),
-  ])
+  .object({
+    status: z.literal("measured"),
+    x: z.number().finite().nonnegative().describe("Horizontal offset from the target's padding box left edge, in CSS pixels."),
+    y: z.number().finite().nonnegative().describe("Vertical offset from the target's padding box top edge, in CSS pixels."),
+    width: z.number().int().positive().finite().describe("Width of the target's padding box when recorded, in CSS pixels."),
+    height: z.number().int().positive().finite().describe("Height of the target's padding box when recorded, in CSS pixels."),
+  })
+  .strict()
   .superRefine((position, context) => {
-    if (position.status !== "measured") return
     if (position.x >= position.width) {
       context.addIssue({ code: z.ZodIssueCode.custom, path: ["x"], message: "x must be inside the target's padding box width." })
     }
@@ -241,6 +229,14 @@ export const BrowserNodeDataSchema = z
           .string()
           .regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
           .describe("Workflow variable to write the value into. Later nodes read it as `{{variables.<variable>}}`."),
+        ...stepBase,
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("needs-review"),
+        reason: BrowserNeedsReviewReasonSchema,
+        locator: optionalLocator,
         ...stepBase,
       })
       .strict(),

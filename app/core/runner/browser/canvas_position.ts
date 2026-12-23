@@ -3,10 +3,10 @@ import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { within } from "./capture"
 
 /** Why a canvas could not be measured or its stored point could not be trusted. */
-type UnmeasuredReason = "size-unread" | "transformed" | "zoomed" | "not-canvas"
+type RefusalReason = "size-unread" | "transformed" | "zoomed" | "not-canvas"
 
 /** A canvas measurement: its client size in CSS pixels, or why it was refused. */
-type CanvasMeasurement = { readonly width: number; readonly height: number } | { readonly reason: UnmeasuredReason }
+type CanvasMeasurement = { readonly width: number; readonly height: number } | { readonly reason: RefusalReason }
 
 /** A click position as the browser step stores it. */
 type ClickPosition = NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]>
@@ -22,7 +22,7 @@ interface ObservedPoint {
 /** A validated reading returned by the page: either a measured size or a known refusal reason. */
 type StoredReading =
   | { readonly x: number; readonly y: number; readonly at: number; readonly width: number; readonly height: number }
-  | { readonly x: number; readonly y: number; readonly at: number; readonly reason: UnmeasuredReason }
+  | { readonly x: number; readonly y: number; readonly at: number; readonly reason: RefusalReason }
 
 /** Requests sent to the shared, self-contained page function. */
 type CanvasPageRequest =
@@ -64,7 +64,7 @@ function canvasPositionInPage(target: unknown, request?: unknown): unknown {
       return trimmed !== "" && trimmed !== "none"
     },
 
-    refusalForStyle(style: CSSStyleDeclaration): UnmeasuredReason | null {
+    refusalForStyle(style: CSSStyleDeclaration): RefusalReason | null {
       if (
         tools.isSet(style.getPropertyValue("transform")) ||
         tools.isSet(style.getPropertyValue("rotate")) ||
@@ -94,7 +94,7 @@ function canvasPositionInPage(target: unknown, request?: unknown): unknown {
       return host as Element
     },
 
-    ancestorOrRefusal(node: Element, view: Window): { readonly ancestor: Element | null; readonly refusal: UnmeasuredReason | null } {
+    ancestorOrRefusal(node: Element, view: Window): { readonly ancestor: Element | null; readonly refusal: RefusalReason | null } {
       const parent = tools.renderedParent(node)
       if (parent !== null) return { ancestor: parent, refusal: null }
       if (view === view.top) return { ancestor: null, refusal: null }
@@ -110,7 +110,7 @@ function canvasPositionInPage(target: unknown, request?: unknown): unknown {
       return { ancestor: frameElement as Element, refusal: null }
     },
 
-    ancestorsTrusted(canvas: HTMLCanvasElement): UnmeasuredReason | null {
+    ancestorsTrusted(canvas: HTMLCanvasElement): RefusalReason | null {
       // Walk the flat tree: a slotted node's rendered parent is its slot, and a
       // shadow root's rendered parent is its host. Frames continue into the
       // same-origin embedding element when possible; an unverifiable outer
@@ -249,7 +249,7 @@ function canvasPositionInPage(target: unknown, request?: unknown): unknown {
 type ElementPageFunction = (element: SVGElement | HTMLElement, request: CanvasPageRequest) => unknown
 type FramePageFunction = (request: { readonly op: "install"; readonly key: string }) => void
 
-function isUnmeasuredReason(value: unknown): value is UnmeasuredReason {
+function isRefusalReason(value: unknown): value is RefusalReason {
   return value === "size-unread" || value === "transformed" || value === "zoomed" || value === "not-canvas"
 }
 
@@ -265,7 +265,7 @@ function asMeasurement(raw: unknown): CanvasMeasurement | null {
   if (typeof raw !== "object" || raw === null) return null
   const value = raw as Record<string, unknown>
   const reason = value["reason"]
-  if (typeof reason === "string") return isUnmeasuredReason(reason) ? { reason } : null
+  if (typeof reason === "string") return isRefusalReason(reason) ? { reason } : null
   return asSize(value)
 }
 
@@ -286,19 +286,10 @@ function asReading(raw: unknown): StoredReading | null {
     return null
   }
   const reason = value["reason"]
-  if (typeof reason === "string") return isUnmeasuredReason(reason) ? { x, y, at, reason } : null
+  if (typeof reason === "string") return isRefusalReason(reason) ? { x, y, at, reason } : null
   const size = asSize(value)
   if (size === null) return null
   return { x, y, at, ...size }
-}
-
-function unmeasured(point: { readonly x: number; readonly y: number } | null, reason: UnmeasuredReason): ClickPosition {
-  return {
-    status: "unmeasured",
-    x: point !== null && Number.isFinite(point.x) ? point.x : 0,
-    y: point !== null && Number.isFinite(point.y) ? point.y : 0,
-    reason,
-  }
 }
 
 /**
@@ -340,9 +331,9 @@ export async function measureCanvas(
 /**
  * What the latest mousedown observed on the canvas behind `selector` recorded,
  * read strictly at the recorder action's receipt. Missing, stale, ref-mismatched
- * or offset-mismatched records fail closed as an unmeasured `size-unread`
- * position; a measurement made at mousedown and refused keeps its reason. No
- * live DOM measurement is used as a fallback, and only known fields are built.
+ * or offset-mismatched records fail closed with `null`; a measurement made at
+ * mousedown and refused for its reason fails the same way. No live DOM
+ * measurement is used as a fallback, and only known fields are built.
  */
 export async function recordedCanvasPosition(
   page: Page,
@@ -350,8 +341,8 @@ export async function recordedCanvasPosition(
   point: { readonly x: number; readonly y: number },
   key: string,
   ref: string | undefined,
-): Promise<ClickPosition> {
-  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return unmeasured(null, "size-unread")
+): Promise<ClickPosition | null> {
+  if (!Number.isFinite(point.x) || !Number.isFinite(point.y)) return null
   const safePoint = { x: point.x, y: point.y }
   const request: CanvasPageRequest = { op: "read", key, ref: ref ?? null }
   const answer = page.locator(selector).evaluate(
@@ -361,18 +352,18 @@ export async function recordedCanvasPosition(
   )
   const raw = await within(answer, OBSERVE_BUDGET_MS, null)
   const reading = asReading(raw)
-  if (reading === null) return unmeasured(safePoint, "size-unread")
+  if (reading === null) return null
   const age = Date.now() - reading.at
-  if (!Number.isFinite(age) || age < 0 || age > MAX_AGE_MS) return unmeasured(safePoint, "size-unread")
+  if (!Number.isFinite(age) || age < 0 || age > MAX_AGE_MS) return null
   if (
     Math.abs(reading.x - safePoint.x) > OFFSET_TOLERANCE ||
     Math.abs(reading.y - safePoint.y) > OFFSET_TOLERANCE
   ) {
-    return unmeasured(safePoint, "size-unread")
+    return null
   }
-  if ("reason" in reading) return unmeasured(safePoint, reading.reason)
+  if ("reason" in reading) return null
   if (!(reading.x >= 0 && reading.y >= 0 && reading.x < reading.width && reading.y < reading.height)) {
-    return unmeasured(safePoint, "size-unread")
+    return null
   }
   return { status: "measured", x: reading.x, y: reading.y, width: reading.width, height: reading.height }
 }

@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
-import { RecordingConverter, locatorFromSelector, readRecorderAction, readRecorderSignal, type RecorderEvent } from "../recorded"
+import {
+  CLICK_POSITION_REASON,
+  RecordingConverter,
+  locatorFromSelector,
+  readRecorderAction,
+  readRecorderSignal,
+  type RecorderEvent,
+} from "../recorded"
 import { outcomeCheck, type Landmark, type PageState } from "../outcome_check"
 import { templateCheck, templateFill, templateUrl, type RecordingValues } from "../recording_values"
 import events from "./fixtures/recorder-events.json"
@@ -9,7 +16,7 @@ import events from "./fixtures/recorder-events.json"
 const BASE = "http://127.0.0.1:54460"
 const NO_VALUES: RecordingValues = { env: {}, secrets: {} }
 const UPLOAD_WARNING = "File uploads are not supported by browser steps yet, so this one was not recorded."
-const UNMEASURED_WARNING = "The canvas click could not be measured. Re-record it before running this workflow."
+const REFUSED_CLICK_WARNING = "The canvas click could not be measured. Re-record it before running this workflow."
 
 function converter(values: RecordingValues = NO_VALUES, taken: ReadonlySet<string> = new Set()): RecordingConverter {
   let next = 0
@@ -160,25 +167,93 @@ describe("RecordingConverter rules", () => {
     expect(step?.config).toEqual({ action: "press", key: "ControlOrMeta+a" })
   })
 
-  it("warns once about popups, and records nothing done in them", () => {
+  it("warns once about popups and records one needs-review step per popup page at its first action", () => {
     const recording = converter()
     expect(recording.apply({ kind: "added", action: { name: "openPage", url: "about:blank" }, onMainPage: true }).warnings).toEqual([])
-    const popup = recording.apply({ kind: "added", action: { name: "openPage", url: "about:blank" }, onMainPage: true })
+    const popup = recording.apply({
+      kind: "added",
+      action: { name: "openPage", url: "about:blank" },
+      onMainPage: false,
+      popupId: "popup-1",
+    })
     expect(popup.warnings).toHaveLength(1)
-    const inPopup = recording.apply({ kind: "added", action: { name: "click", selector: "#x" }, onMainPage: false })
+    expect(popup.steps).toEqual([{ stepId: "step-1", config: { action: "needs-review", reason: "popup" } }])
+    const inPopup = recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#x" },
+      onMainPage: false,
+      popupId: "popup-1",
+    })
     expect(inPopup).toEqual({ steps: [], warnings: [] })
+    const secondPopup = recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#y" },
+      onMainPage: false,
+      popupId: "popup-2",
+    })
+    expect(secondPopup).toEqual({
+      steps: [{ stepId: "step-2", config: { action: "needs-review", reason: "popup" } }],
+      warnings: [],
+    })
   })
 
-  it("warns once about checks it has no step for, and about file uploads", () => {
+  it("warns about unsupported toolbar checks and records needs-review steps with their locators", () => {
     const recording = converter()
-    const add = (name: string): string[] =>
-      [...recording.apply({ kind: "added", action: { name, selector: "#x" }, onMainPage: true }).warnings]
-    expect(add("assertChecked")).toHaveLength(1)
-    expect(add("assertSnapshot")).toEqual([])
-    expect(add("setInputFiles")).toEqual([UPLOAD_WARNING])
+    const checked = recording.apply({
+      kind: "added",
+      action: { name: "assertChecked", selector: "#checked" },
+      onMainPage: true,
+    })
+    expect(checked).toEqual({
+      steps: [
+        {
+          stepId: "step-1",
+          config: { action: "needs-review", reason: "unsupported-check", locator: { kind: "css", value: "#checked" } },
+        },
+      ],
+      warnings: [
+        "Checks of a checkbox's state and of an ARIA snapshot are not supported by browser steps yet, so this one was not recorded. Use a visibility, text or value check instead.",
+      ],
+    })
+    const snapshot = recording.apply({
+      kind: "added",
+      action: { name: "assertSnapshot", selector: 'internal:role=heading[name="Orders"i]' },
+      onMainPage: true,
+    })
+    expect(snapshot).toEqual({
+      steps: [
+        {
+          stepId: "step-2",
+          config: {
+            action: "needs-review",
+            reason: "unsupported-check",
+            locator: { kind: "role", role: "heading", name: "Orders" },
+          },
+        },
+      ],
+      warnings: [],
+    })
   })
 
-  it("does not record the upload leak from a real file chooser payload, and warns once", () => {
+  it("records a needs-review upload step for setInputFiles, never its file names", () => {
+    const recording = converter()
+    const output = recording.apply({
+      kind: "added",
+      action: { name: "setInputFiles", selector: "#upload" },
+      onMainPage: true,
+    })
+    expect(output).toEqual({
+      steps: [
+        {
+          stepId: "step-1",
+          config: { action: "needs-review", reason: "upload", locator: { kind: "css", value: "#upload" } },
+        },
+      ],
+      warnings: [UPLOAD_WARNING],
+    })
+  })
+
+  it("records a needs-review upload step without the file name from a real file chooser payload", () => {
     const recording = converter()
     // Playwright's recorder sends a chosen file as a fill with the fake path, not setInputFiles.
     const upload = recording.apply({
@@ -186,10 +261,24 @@ describe("RecordingConverter rules", () => {
       action: { name: "fill", selector: 'internal:role=button[name="Choose File"i]', text: "C:\\fakepath\\example.pdf" },
       onMainPage: true,
     })
-    expect(upload).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(upload).toEqual({
+      steps: [
+        {
+          stepId: "step-1",
+          config: {
+            action: "needs-review",
+            reason: "upload",
+            locator: { kind: "role", role: "button", name: "Choose File" },
+          },
+        },
+      ],
+      warnings: [UPLOAD_WARNING],
+    })
+    expect(JSON.stringify(upload)).not.toContain("example.pdf")
+    expect(JSON.stringify(upload)).not.toContain("fakepath")
   })
 
-  it("skips a file input flagged by the recording even when its text is a bare file name", () => {
+  it("records a needs-review upload step for a file input flagged even when its text is a bare file name", () => {
     const recording = converter()
     const output = recording.apply({
       kind: "added",
@@ -197,7 +286,16 @@ describe("RecordingConverter rules", () => {
       onMainPage: true,
       isFile: true,
     })
-    expect(output).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(output).toEqual({
+      steps: [
+        {
+          stepId: "step-1",
+          config: { action: "needs-review", reason: "upload", locator: { kind: "css", value: "#avatar" } },
+        },
+      ],
+      warnings: [UPLOAD_WARNING],
+    })
+    expect(JSON.stringify(output)).not.toContain("photo.png")
     expect(recording.typedValues()).toEqual([])
     expect(recording.avoidedTexts()).toEqual(["photo.png"])
   })
@@ -216,7 +314,15 @@ describe("RecordingConverter rules", () => {
         onMainPage: true,
         ...(isFile === true ? { isFile: true } : {}),
       })
-      expect(output).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+      expect(output).toEqual({
+        steps: [
+          {
+            stepId: "step-1",
+            config: { action: "needs-review", reason: "upload", locator: { kind: "css", value: "#upload" } },
+          },
+        ],
+        warnings: [UPLOAD_WARNING],
+      })
       expect(JSON.stringify(output)).not.toContain(name)
       expect(recording.typedValues()).toEqual([])
       expect(recording.avoidedTexts()).toEqual([name])
@@ -231,7 +337,13 @@ describe("RecordingConverter rules", () => {
       action: { name: "fill", selector: "#upload", text: "C:\\fakepath\\report.pdf" },
       onMainPage: true,
     })
-    expect(upload).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(upload.warnings).toEqual([UPLOAD_WARNING])
+    expect(upload.steps).toEqual([
+      {
+        stepId: "step-1",
+        config: { action: "needs-review", reason: "upload", locator: { kind: "css", value: "#upload" } },
+      },
+    ])
     expect(JSON.stringify(upload)).not.toContain("report.pdf")
     expect(recording.typedValues()).toEqual([])
     expect(recording.avoidedTexts()).toEqual(["report.pdf"])
@@ -265,7 +377,13 @@ describe("RecordingConverter rules", () => {
       action: { name: "fill", selector: "#upload", text: "C:\\fakepath\\report.pdf" },
       onMainPage: true,
     })
-    expect(upload).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(upload.warnings).toEqual([UPLOAD_WARNING])
+    expect(upload.steps).toEqual([
+      {
+        stepId: "step-2",
+        config: { action: "needs-review", reason: "upload", locator: { kind: "css", value: "#upload" } },
+      },
+    ])
     // An update for the skipped upload must not touch the click either.
     expect(
       recording.apply({ kind: "updated", action: { name: "fill", selector: "#upload", text: "report.pdf" }, onMainPage: true }),
@@ -279,18 +397,23 @@ describe("RecordingConverter rules", () => {
     expect(recording.avoidedTexts()).toEqual(["typed", "report.pdf"])
   })
 
-  it("skips added and updated uploads and warns once, including repeated selections", () => {
+  it("records one needs-review upload step per selection, drops upload updates and warns once", () => {
     const recording = converter()
     const selector = 'internal:role=button[name="Choose File"i]'
+    const uploadConfig = {
+      action: "needs-review",
+      reason: "upload",
+      locator: { kind: "role", role: "button", name: "Choose File" },
+    }
     expect(
       recording.apply({ kind: "added", action: { name: "fill", selector, text: "c:\\FAKEPATH\\first.pdf" }, onMainPage: true }),
-    ).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    ).toEqual({ steps: [{ stepId: "step-1", config: uploadConfig }], warnings: [UPLOAD_WARNING] })
     expect(
       recording.apply({ kind: "updated", action: { name: "fill", selector, text: "C:\\fakepath\\first.pdf" }, onMainPage: true }),
     ).toEqual({ steps: [], warnings: [] })
     expect(
       recording.apply({ kind: "added", action: { name: "fill", selector, text: "C:\\fakepath\\second.pdf" }, onMainPage: true }),
-    ).toEqual({ steps: [], warnings: [] })
+    ).toEqual({ steps: [{ stepId: "step-2", config: uploadConfig }], warnings: [] })
     expect(
       recording.apply({ kind: "updated", action: { name: "fill", selector, text: "second.pdf" }, onMainPage: true, isFile: true }),
     ).toEqual({ steps: [], warnings: [] })
@@ -347,10 +470,19 @@ describe("RecordingConverter rules", () => {
   it.each([
     ["a fake file path", { name: "assertValue", selector: "#file", value: "C:\\fakepath\\photo.png" }, undefined],
     ["a field flagged as a file", { name: "assertValue", selector: "#file", value: "photo.png" }, true],
-  ] as const)("skips a value check on %s", (_why, action, isFile) => {
+  ] as const)("records a needs-review upload step for a value check on %s", (_why, action, isFile) => {
     const recording = converter()
     const output = recording.apply({ kind: "added", action, onMainPage: true, ...(isFile === undefined ? {} : { isFile }) })
-    expect(output).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(output).toEqual({
+      steps: [
+        {
+          stepId: "step-1",
+          config: { action: "needs-review", reason: "upload", locator: { kind: "css", value: "#file" } },
+        },
+      ],
+      warnings: [UPLOAD_WARNING],
+    })
+    expect(JSON.stringify(output)).not.toContain("photo.png")
     expect(recording.typedValues()).toEqual([])
     expect(recording.avoidedTexts()).toEqual(["photo.png"])
   })
@@ -364,7 +496,15 @@ describe("RecordingConverter rules", () => {
       isPassword: true,
       isFile: true,
     })
-    expect(output).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(output).toEqual({
+      steps: [
+        {
+          stepId: "step-1",
+          config: { action: "needs-review", reason: "upload", locator: { kind: "css", value: "#pw" } },
+        },
+      ],
+      warnings: [UPLOAD_WARNING],
+    })
     expect(recording.finish()).toEqual({ steps: [], warnings: [] })
     expect(JSON.stringify(output)).not.toContain("UNSET_PASSWORD")
   })
@@ -825,7 +965,7 @@ describe("RecordingConverter click positions", () => {
     ])
   })
 
-  it("replaces a measured position with unmeasured when a new raw point has no measurement", () => {
+  it("turns a click with a new raw point and no measurement into a needs-review step", () => {
     const recording = converter()
     recording.apply({
       kind: "added",
@@ -839,49 +979,52 @@ describe("RecordingConverter click positions", () => {
       onMainPage: true,
     })
     expect(updated.steps[0]?.config).toEqual({
-      action: "click",
+      action: "needs-review",
+      reason: CLICK_POSITION_REASON,
       locator,
-      position: { status: "unmeasured", x: 50, y: 60, reason: "size-unread" },
     })
-    expect(updated.warnings).toEqual([UNMEASURED_WARNING])
+    expect(updated.warnings).toEqual([REFUSED_CLICK_WARNING])
   })
 
   const invalidSize = { status: "measured", x: 7, y: 8 } as unknown as NonNullable<RecorderEvent["position"]>
   const stalePoint: NonNullable<RecorderEvent["position"]> = { status: "measured", x: 99, y: 99, width: 120, height: 40 }
   it.each([
-    ["missing measurement", { name: "click", selector: "#row", position: { x: 7, y: 8 } }, undefined, { x: 7, y: 8 }],
-    ["a malformed raw point", { name: "click", selector: "#row", position: null }, measured, { x: 0, y: 0 }],
-    ["invalid measured size", { name: "click", selector: "#row", position: { x: 7, y: 8 } }, invalidSize, { x: 7, y: 8 }],
-    ["a mismatched stale measurement", { name: "click", selector: "#row", position: { x: 7, y: 8 } }, stalePoint, { x: 7, y: 8 }],
-  ] as const)("uses an unmeasured size-unread position for %s", (_why, action, position, point) => {
+    ["missing measurement", { name: "click", selector: "#row", position: { x: 7, y: 8 } }, undefined],
+    ["a malformed raw point", { name: "click", selector: "#row", position: null }, measured],
+    ["invalid measured size", { name: "click", selector: "#row", position: { x: 7, y: 8 } }, invalidSize],
+    ["a mismatched stale measurement", { name: "click", selector: "#row", position: { x: 7, y: 8 } }, stalePoint],
+  ] as const)("records a needs-review step when the click position is refused for %s", (_why, action, position) => {
     const output = converter().apply({
       kind: "added",
       action,
       onMainPage: true,
       ...(position === undefined ? {} : { position }),
     })
-    expect(output.steps[0]?.config).toMatchObject({
-      position: { status: "unmeasured", x: point.x, y: point.y, reason: "size-unread" },
+    expect(output.steps[0]?.config).toEqual({
+      action: "needs-review",
+      reason: CLICK_POSITION_REASON,
+      locator,
     })
-    expect(output.warnings).toEqual([UNMEASURED_WARNING])
+    expect(output.warnings).toEqual([REFUSED_CLICK_WARNING])
   })
 
-  it("warns once per recording for unmeasured positions, and keeps a validated unmeasured measurement", () => {
-    const transformed = { status: "unmeasured", x: 7, y: 8, reason: "transformed" } as const
+  it("warns once per recording for refused click positions, and turns a refused measurement into needs-review", () => {
     const recording = converter()
     const first = recording.apply({
       kind: "added",
       action: { name: "click", selector: "#row", position: { x: 7, y: 8 } },
       onMainPage: true,
-      position: transformed,
+      position: null,
     })
-    expect(first.steps[0]?.config).toMatchObject({ position: transformed })
-    expect(first.warnings).toEqual([UNMEASURED_WARNING])
+    expect(first.steps[0]?.config).toEqual({ action: "needs-review", reason: CLICK_POSITION_REASON, locator })
+    expect(first.warnings).toEqual([REFUSED_CLICK_WARNING])
     const second = recording.apply({
       kind: "added",
       action: { name: "click", selector: "#row", position: { x: 9, y: 10 } },
       onMainPage: true,
+      position: null,
     })
+    expect(second.steps[0]?.config).toMatchObject({ action: "needs-review", reason: CLICK_POSITION_REASON })
     expect(second.warnings).toEqual([])
     const measuredOnly = converter().apply({
       kind: "added",
@@ -891,6 +1034,138 @@ describe("RecordingConverter click positions", () => {
     })
     expect(measuredOnly.steps[0]?.config).toMatchObject({ position: measured })
     expect(measuredOnly.warnings).toEqual([])
+  })
+
+  it("records an image-map click as needs-review with its safe locator and warns once", () => {
+    const recording = converter()
+    const first = recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#map-area" },
+      onMainPage: true,
+      isImageMap: true,
+    })
+    expect(first).toEqual({
+      steps: [
+        {
+          stepId: "step-1",
+          config: { action: "needs-review", reason: "image-map", locator: { kind: "css", value: "#map-area" } },
+        },
+      ],
+      warnings: ["Clicks on an image map area are not supported by browser steps yet, so this click needs review."],
+    })
+    const second = recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#other-area" },
+      onMainPage: true,
+      isImageMap: true,
+    })
+    expect(second.steps[0]?.config).toMatchObject({ action: "needs-review", reason: "image-map" })
+    expect(second.warnings).toEqual([])
+  })
+
+  it("records a fill after a refused-click needs-review gap as its own step", () => {
+    const recording = converter()
+    const gap = recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#row", position: { x: 7, y: 8 } },
+      onMainPage: true,
+      position: null,
+    })
+    expect(gap.steps).toEqual([
+      { stepId: "step-1", config: { action: "needs-review", reason: CLICK_POSITION_REASON, locator } },
+    ])
+    const fill = recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#row", text: "typed" },
+      onMainPage: true,
+    })
+    expect(fill).toEqual({
+      steps: [{ stepId: "step-2", config: { action: "fill", locator, value: "typed" } }],
+      warnings: [],
+    })
+  })
+
+  it("records a fill after an image-map needs-review gap as its own step", () => {
+    const recording = converter()
+    const gap = recording.apply({
+      kind: "added",
+      action: { name: "click", selector: "#area" },
+      onMainPage: true,
+      isImageMap: true,
+    })
+    expect(gap.steps).toEqual([
+      {
+        stepId: "step-1",
+        config: { action: "needs-review", reason: "image-map", locator: { kind: "css", value: "#area" } },
+      },
+    ])
+    const fill = recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#area", text: "typed" },
+      onMainPage: true,
+    })
+    expect(fill).toEqual({
+      steps: [
+        {
+          stepId: "step-2",
+          config: { action: "fill", locator: { kind: "css", value: "#area" }, value: "typed" },
+        },
+      ],
+      warnings: [],
+    })
+  })
+
+  it("omits the locator on needs-review steps whose selector shows a secret or cannot be described", () => {
+    const values: RecordingValues = { env: {}, secrets: { TOKEN: "tok-123456" } }
+    const secret = converter(values).apply({
+      kind: "added",
+      action: { name: "click", selector: 'internal:text="Key tok-123456"i', position: { x: 7, y: 8 } },
+      onMainPage: true,
+      position: null,
+    })
+    expect(secret.steps).toEqual([
+      { stepId: "step-1", config: { action: "needs-review", reason: CLICK_POSITION_REASON } },
+    ])
+    expect(JSON.stringify(secret)).not.toContain("tok-123456")
+    const longSelector = `#x${"a".repeat(2_050)}`
+    const undescribable = converter().apply({
+      kind: "added",
+      action: { name: "click", selector: longSelector, position: { x: 7, y: 8 } },
+      onMainPage: true,
+      position: null,
+    })
+    expect(undescribable.steps).toEqual([
+      { stepId: "step-1", config: { action: "needs-review", reason: CLICK_POSITION_REASON } },
+    ])
+    expect(JSON.stringify(undescribable)).not.toContain("aaaa")
+    const upload = converter(values).apply({
+      kind: "added",
+      action: { name: "fill", selector: 'internal:text="Key tok-123456"i', text: "C:\\fakepath\\secret.txt" },
+      onMainPage: true,
+    })
+    expect(upload.steps).toEqual([
+      { stepId: "step-1", config: { action: "needs-review", reason: "upload" } },
+    ])
+    expect(JSON.stringify(upload)).not.toContain("tok-123456")
+    const unsupported = converter(values).apply({
+      kind: "added",
+      action: { name: "assertChecked", selector: 'internal:text="Key tok-123456"i' },
+      onMainPage: true,
+    })
+    expect(unsupported.steps).toEqual([
+      { stepId: "step-1", config: { action: "needs-review", reason: "unsupported-check" } },
+    ])
+    expect(JSON.stringify(unsupported)).not.toContain("tok-123456")
+    const map = converter(values).apply({
+      kind: "added",
+      action: { name: "click", selector: 'internal:text="Key tok-123456"i' },
+      onMainPage: true,
+      isImageMap: true,
+    })
+    expect(map.steps).toEqual([
+      { stepId: "step-1", config: { action: "needs-review", reason: "image-map" } },
+    ])
+    expect(JSON.stringify(map)).not.toContain("tok-123456")
   })
 })
 

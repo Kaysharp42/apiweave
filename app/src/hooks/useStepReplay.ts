@@ -19,6 +19,17 @@ function withLocator(node: CanvasNode, locator: BrowserLocator): CanvasNode {
 }
 
 /**
+ * Whether the step still has somewhere to put a picked element. A
+ * needs-review step keeps its action and reason; only a popup gap, which has
+ * no element to pick, refuses it. Any other action needs a locator field.
+ */
+function acceptsPickedLocator(config: Readonly<Record<string, unknown>> | undefined): boolean {
+  if (config === undefined) return false;
+  if (config["action"] === "needs-review") return config["reason"] !== "popup";
+  return config["locator"] !== undefined;
+}
+
+/**
  * **Re-pick element**, **Re-record from here** and **Record after this step**
  * on a step. Each saves pending edits, then main replays the workflow up to
  * the step — through it, for a record-after — in a browser on the user's
@@ -53,7 +64,7 @@ export function useStepReplay(params: UseStepReplayParams): UseStepReplayResult 
       return;
     }
     // The step's action can change while the pick is open: put the element only on a step that still acts on one.
-    if (node.data.config?.["locator"] === undefined) {
+    if (!acceptsPickedLocator(node.data.config)) {
       toast.warning("The step no longer acts on an element, so the element you picked was not saved.");
       return;
     }

@@ -118,6 +118,15 @@ function expectNoUploadLeak(steps: readonly RecordedBrowserStep[], warnings: rea
   expect(transcript).not.toContain(UPLOAD_NAME)
   expect(transcript.toLowerCase()).not.toContain("fakepath")
   expect(warnings).toEqual([UPLOAD_WARNING])
+  const uploadGaps = new Map<string, RecordedBrowserStep["config"]>()
+  for (const step of steps) {
+    if (step.config.action === "needs-review" && step.config.reason === "upload") uploadGaps.set(step.stepId, step.config)
+  }
+  expect(uploadGaps.size).toBe(1)
+  const [gap] = [...uploadGaps.values()]
+  expect(gap).toMatchObject({ action: "needs-review", reason: "upload" })
+  expect(Object.keys(gap ?? {}).every((key) => key === "action" || key === "reason" || key === "locator")).toBe(true)
+  expect(JSON.stringify(gap)).not.toContain(UPLOAD_NAME)
 }
 
 function expectSafePassword(steps: readonly RecordedBrowserStep[], warnings: readonly string[], literal?: string): void {
@@ -327,7 +336,7 @@ describe.each(ENGINES)("%s BrowserRecording leaks", (engine) => {
   )
 
   it(
-    "warns once and records no upload from a real file chooser, while recording an ordinary neighbor",
+    "warns once and records a needs-review upload step without its file name from a real file chooser, while recording an ordinary neighbor",
     async () => {
       const { steps, warnings } = await capture(engine, "/upload", async (page, steps, warnings) => {
         const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: WAIT_MS }), page.getByRole("button", { name: "Choose File" }).click()])
@@ -335,6 +344,10 @@ describe.each(ENGINES)("%s BrowserRecording leaks", (engine) => {
         const selected = await page.getByLabel("Choose File").evaluate((input) => (input instanceof HTMLInputElement ? (input.files?.[0]?.name ?? null) : null))
         expect(selected).toBe(UPLOAD_NAME)
         await expect.poll(() => warnings.length, { timeout: WAIT_MS }).toBe(1)
+        await expect.poll(
+          () => steps.some((step) => step.config.action === "needs-review" && step.config.reason === "upload"),
+          { timeout: WAIT_MS },
+        ).toBe(true)
         expect(fillValues(steps)).toEqual([])
         expectNoUploadLeak(steps, warnings)
         await page.getByLabel("Note").click()

@@ -75,4 +75,67 @@ describe("CanvasToolbarRecordControl", () => {
     expect(screen.getByText("Opening browser…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Record browser steps" })).toBeDisabled();
   });
+
+  describe("after Stop", () => {
+    it("shows the recorded step count and omits the review suffix at 0", () => {
+      render(
+        <CanvasToolbarRecordControl
+          {...base}
+          state="idle"
+          stepCount={12}
+          needsReviewCount={0}
+        />,
+      );
+
+      expect(screen.getByText("12 steps recorded")).toBeInTheDocument();
+      expect(screen.queryByText(/needs review|need review/)).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Record browser steps" })).toBeInTheDocument();
+    });
+
+    it("shows '12 steps recorded · 1 needs review' and frames the gap when clicked", async () => {
+      const onReviewNeedsReview = vi.fn();
+      render(
+        <CanvasToolbarRecordControl
+          {...base}
+          state="idle"
+          stepCount={12}
+          needsReviewCount={1}
+          onReviewNeedsReview={onReviewNeedsReview}
+        />,
+      );
+
+      const summary = screen.getByRole("button", {
+        name: "12 steps recorded · 1 needs review",
+      });
+      await userEvent.setup().click(summary);
+      expect(onReviewNeedsReview).toHaveBeenCalledOnce();
+    });
+
+    it("uses the plural for several gaps needing review", () => {
+      render(
+        <CanvasToolbarRecordControl
+          {...base}
+          state="idle"
+          stepCount={12}
+          needsReviewCount={3}
+          onReviewNeedsReview={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByText("12 steps recorded · 3 need review")).toBeInTheDocument();
+    });
+
+    it("records one step in the singular", () => {
+      render(
+        <CanvasToolbarRecordControl
+          {...base}
+          state="idle"
+          stepCount={1}
+          needsReviewCount={0}
+        />,
+      );
+
+      expect(screen.getByText("1 step recorded")).toBeInTheDocument();
+    });
+  });
 });

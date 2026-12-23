@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 import {
+  AlertTriangle,
   CircleCheck,
   Download,
   Globe,
@@ -36,6 +37,7 @@ const ACTION_ICONS: Readonly<Record<BrowserAction, LucideIcon>> = {
   "expect-value": CircleCheck,
   "expect-url": CircleCheck,
   extract: Download,
+  "needs-review": AlertTriangle,
 };
 
 /**
@@ -75,6 +77,14 @@ function BrowserNode({ id, data, selected }: BrowserNodeProps) {
       collapsible={true}
       typeChip={
         <>
+          {action === "needs-review" && (
+            <NodeChip
+              tone="warning"
+              title="This recorded step needs review before it can run"
+            >
+              Needs review
+            </NodeChip>
+          )}
           {secret !== "" && (
             <NodeChip tone="warning" title={`The secret ${secret} is not set: runs are refused until it is`}>
               needs secret

@@ -12,7 +12,7 @@ import type { WorkflowNode } from "../types/WorkflowNode"
 import { withoutCanvasOnlyNodes } from "../graph/frames"
 import { duplicateConnections } from "../graph/edgeConnection"
 import { AssertionOperatorSchema } from "../zod-schemas/AssertionOperatorSchema"
-import { BrowserClickPositionSchema } from "../zod-schemas/BrowserNodeDataSchema"
+import { BrowserNeedsReviewReasonSchema } from "../zod-schemas/BrowserNodeDataSchema"
 import { assertionExpectedProblem, operatorTakesNoExpectedValue } from "./assertion_expected"
 import { AssertionSourceSchema } from "../zod-schemas/AssertionSourceSchema"
 import { DYNAMIC_FUNCTION_NAMES } from "../constants/dynamicFunctions"
@@ -386,7 +386,7 @@ export const WORKFLOW_DIAGNOSTIC_CODES = [
   "browser_selector_fallback",
   "browser_chain_without_check",
   "browser_fill_file_path",
-  "browser_click_position_unmeasured",
+  "browser_needs_review",
   // Run-correlated
   "run_result_unknown_node",
   "http_request_failed",
@@ -1106,8 +1106,9 @@ function browserStepDiagnostic(
  *    the action does not error;
  *  - a fill whose value is the browser's recorded file-input placeholder path
  *    cannot upload a file and is flagged for deletion;
- *  - a click whose canvas position was recorded unmeasured is an error to
- *    re-record, since replay refuses to guess where to click.
+ *  - a recorded step whose interaction could not be captured is stored as
+ *    `needs-review` and is an error: a run refuses while it exists, so repair
+ *    or delete it.
  *
  * A Call Workflow node into a workflow with browser steps drives the same page,
  * so it is part of the chain: `browserStepWorkflowIds` names those targets,
@@ -1144,7 +1145,7 @@ function addBrowserDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workfl
   addBrowserChainStartDiagnostics(steps, downstream, nodesById, predecessors, diagnostics)
   addBrowserStepDiagnostics(steps, diagnostics, browserSelectorFallbackDiagnostic)
   addBrowserStepDiagnostics(steps, diagnostics, browserFillFilePathDiagnostic)
-  addBrowserStepDiagnostics(steps, diagnostics, browserClickPositionDiagnostic)
+  addBrowserStepDiagnostics(steps, diagnostics, browserNeedsReviewDiagnostic)
   addUncheckedChainEndDiagnostics(steps, downstream, nodesById, drivesBrowser, diagnostics)
 }
 
@@ -1173,8 +1174,9 @@ function browserSelectorFallbackDiagnostic(step: BrowserStepNode): WorkflowDiagn
   const config = step.config
   if (config === undefined || !("locator" in config) || !usesSelectorFallback(config.locator)) return null
   // A positioned click keeps its recorded selector by design: its point is
-  // element-relative, and the target changes only by re-recording.
-  if (config.action === "click" && config.position !== undefined) return null
+  // element-relative, and the target changes only by re-recording. A step that
+  // needs review is a recorder gap, not a locator to improve.
+  if ((config.action === "click" && config.position !== undefined) || config.action === "needs-review") return null
   return browserStepDiagnostic(step.nodeId, "browser_selector_fallback", "notice",
     "This step finds its element with a raw recorded selector or a CSS selector picked by position (nth), which breaks easily; prefer a role, label, text or test id locator.",
     { action: config.action }, { kind: "replace_locator", nodeId: step.nodeId })
@@ -1189,16 +1191,16 @@ function browserFillFilePathDiagnostic(step: BrowserStepNode): WorkflowDiagnosti
     { action: "fill" }, { kind: "remove_step", nodeId: step.nodeId })
 }
 
-/** A click recorded without a measured canvas position, which replay refuses to guess. */
-function browserClickPositionDiagnostic(step: BrowserStepNode): WorkflowDiagnostic | null {
+/** A recorded browser step the recorder could not capture, which replay refuses to guess. */
+function browserNeedsReviewDiagnostic(step: BrowserStepNode): WorkflowDiagnostic | null {
   const config = step.config
-  if (config?.action !== "click" || config.position?.status !== "unmeasured") return null
-  const parsed = BrowserClickPositionSchema.safeParse(config.position)
-  const reason = parsed.success && parsed.data.status === "unmeasured" ? parsed.data.reason : undefined
-  return browserStepDiagnostic(step.nodeId, "browser_click_position_unmeasured", "error",
-    "This click's canvas position was not measured, so replay will not guess where to click. Re-record the click.",
-    reason === undefined ? { action: "click" } : { action: "click", reason },
-    { kind: "re_record_step", nodeId: step.nodeId })
+  if (config?.action !== "needs-review") return null
+  const parsed = BrowserNeedsReviewReasonSchema.safeParse(config.reason)
+  const reason = parsed.success ? parsed.data : undefined
+  return browserStepDiagnostic(step.nodeId, "browser_needs_review", "error",
+    `Needs review (${reason ?? "unknown"}): ${nodeLabel(step)}. Repair or delete it before running.`,
+    reason === undefined ? { action: "needs-review" } : { action: "needs-review", reason },
+    { kind: "repair_or_delete_step", nodeId: step.nodeId })
 }
 
 /**

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasGraph } from "../types/CanvasGraph";
 import type { CanvasNode } from "../types/CanvasNode";
-import { canRecordAfter, canRepick, canRerecordFrom, removeStepsFrom } from "./stepReplay";
+import { canRecordAfter, canRepick, canRerecordFrom, firstNodeInChainOrder, removeStepsFrom } from "./stepReplay";
 
 const node = (id: string, type: string, config: Record<string, unknown> = {}, parentId?: string): CanvasNode => ({
   id,
@@ -81,17 +81,54 @@ describe("canRepick", () => {
     expect(canRepick(invalid, "a")).toBe(false);
   });
 
-  it.each([
-    ["measured", { status: "measured", x: 20, y: 50, width: 200, height: 100 }],
-    ["unmeasured", { status: "unmeasured", x: 20, y: 50, reason: "size-unread" }],
-  ])("is not offered on a click with a %s position, since its target is read-only; re-record still is", (_status, position) => {
+  it("is not offered on a click with a measured position, since its target is read-only; re-record still is", () => {
     const graph = workflow();
     const next: CanvasGraph = {
       ...graph,
-      nodes: graph.nodes.map((candidate) => (candidate.id === "a" ? positionedClick("a", position) : candidate)),
+      nodes: graph.nodes.map((candidate) =>
+        candidate.id === "a"
+          ? positionedClick("a", { status: "measured", x: 20, y: 50, width: 200, height: 100 })
+          : candidate,
+      ),
     };
     expect(canRepick(next, "a")).toBe(false);
     expect(canRerecordFrom(next, "a")).toBe(true);
+  });
+
+  it.each(["upload", "image-map", "unsupported-check", "click-unmeasured"] as const)(
+    "is offered on a needs-review step with reason %s after a page is opened",
+    (reason) => {
+      const graph = workflow();
+      const next: CanvasGraph = {
+        ...graph,
+        nodes: graph.nodes.map((candidate) =>
+          candidate.id === "a"
+            ? node("a", "browser", { action: "needs-review", reason })
+            : candidate,
+        ),
+      };
+      expect(canRepick(next, "a")).toBe(true);
+      expect(canRerecordFrom(next, "a")).toBe(true);
+    },
+  );
+
+  it("is hidden on a popup gap, which has no element to pick, and when no page is opened before it", () => {
+    const graph = workflow();
+    const popup: CanvasGraph = {
+      ...graph,
+      nodes: graph.nodes.map((candidate) =>
+        candidate.id === "a"
+          ? node("a", "browser", { action: "needs-review", reason: "popup" })
+          : candidate,
+      ),
+    };
+    expect(canRepick(popup, "a")).toBe(false);
+
+    const beforePage: CanvasGraph = {
+      nodes: [node("start", "start"), node("a", "browser", { action: "needs-review", reason: "upload" })],
+      edges: [edge("start", "a")],
+    };
+    expect(canRepick(beforePage, "a")).toBe(false);
   });
 });
 
@@ -154,6 +191,32 @@ describe("canRecordAfter", () => {
     // Two ways out, or one from a handle.
     expect(canRecordAfter({ ...graph, edges: [...graph.edges, edge("a", "end")] }, "a")).toBe(false);
     expect(canRecordAfter({ ...graph, edges: graph.edges.map((e) => (e.id === "a-b" ? edge("a", "b", "pass") : e)) }, "a")).toBe(false);
+  });
+});
+
+describe("firstNodeInChainOrder", () => {
+  it("finds the first matching node along edges from Start, not nodes-array order", () => {
+    const graph: CanvasGraph = {
+      nodes: [
+        node("start", "start"),
+        node("later", "browser", { action: "needs-review", reason: "upload" }),
+        node("first", "browser", { action: "needs-review", reason: "popup" }),
+        node("open", "browser", { action: "navigate", url: "https://dev.test/" }),
+      ],
+      edges: [edge("start", "open"), edge("open", "first"), edge("first", "later")],
+    };
+    expect(firstNodeInChainOrder(graph, (candidate) => candidate.data.config?.["action"] === "needs-review")).toBe("first");
+  });
+
+  it("falls back to nodes-array order for a match Start does not reach", () => {
+    const graph: CanvasGraph = {
+      nodes: [
+        node("start", "start"),
+        node("loose", "browser", { action: "needs-review", reason: "upload" }),
+      ],
+      edges: [],
+    };
+    expect(firstNodeInChainOrder(graph, (candidate) => candidate.data.config?.["action"] === "needs-review")).toBe("loose");
   });
 });
 

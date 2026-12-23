@@ -1,5 +1,6 @@
 import type { BrowserAction } from "@shared/types/BrowserAction";
 import type { BrowserLocator } from "@shared/types/BrowserLocator";
+import type { BrowserNeedsReviewReason } from "@shared/types/BrowserNeedsReviewReason";
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData";
 
 /**
@@ -32,6 +33,10 @@ export interface BrowserStepDraft {
   modifiers: ("Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift")[];
   /** A key press aimed at an element (focused first) rather than the page. */
   pressOnElement: boolean;
+  /** Why a recorded step needs review; null on every other action. */
+  needsReviewReason: BrowserNeedsReviewReason | null;
+  /** Whether a needs-review config carried a locator, so a round-trip can leave it out. */
+  needsReviewHasLocator: boolean;
   /** Null: the action's default (10 s, 30 s for navigate). */
   timeoutMs: number | null;
   description: string;

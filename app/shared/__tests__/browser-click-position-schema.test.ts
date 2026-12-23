@@ -53,37 +53,15 @@ describe("BrowserClickPositionSchema", () => {
     ).toBe(false)
   })
 
-  it.each(["size-unread", "transformed", "zoomed", "not-canvas"] as const)(
-    "accepts an unmeasured position with reason %s",
-    (reason) => {
-      expect(
-        BrowserClickPositionSchema.safeParse({ status: "unmeasured", x: 20, y: 50, reason }).success,
-      ).toBe(true)
-    },
-  )
-
-  it("accepts finite unmeasured coordinates outside the viewport", () => {
-    expect(
-      BrowserClickPositionSchema.safeParse({ status: "unmeasured", x: -1.5, y: 50, reason: "transformed" }).success,
-    ).toBe(true)
-  })
-
   it.each([
-    ["non-finite x", { x: Number.NaN }],
-    ["infinite y", { y: Number.NEGATIVE_INFINITY }],
-    ["missing reason", { reason: undefined }],
-    ["unknown reason", { reason: "scrolled" }],
-    ["measured size on an unmeasured position", { width: 100, height: 100 }],
-    ["an extra field", { width: 100 }],
-  ])("rejects unmeasured position with %s", (_label, patch) => {
+    "size-unread",
+    "transformed",
+    "zoomed",
+    "not-canvas",
+    undefined,
+  ])("rejects the old unmeasured shape with reason %s", (reason) => {
     expect(
-      BrowserClickPositionSchema.safeParse({
-        status: "unmeasured",
-        x: 20,
-        y: 50,
-        reason: "zoomed",
-        ...patch,
-      }).success,
+      BrowserClickPositionSchema.safeParse({ status: "unmeasured", x: 20, y: 50, reason }).success,
     ).toBe(false)
   })
 
@@ -99,11 +77,24 @@ describe("BrowserNodeDataSchema click position", () => {
     expect(BrowserNodeDataSchema.safeParse({ action: "click", locator }).success).toBe(true)
   })
 
-  it.each([
-    { status: "measured", x: 20, y: 50, width: 300, height: 150 },
-    { status: "unmeasured", x: 20, y: 50, reason: "size-unread" },
-  ])("accepts a click with position %j", (position) => {
-    expect(BrowserNodeDataSchema.safeParse({ action: "click", locator, position }).success).toBe(true)
+  it("accepts a click with a measured position", () => {
+    expect(
+      BrowserNodeDataSchema.safeParse({
+        action: "click",
+        locator,
+        position: { status: "measured", x: 20, y: 50, width: 300, height: 150 },
+      }).success,
+    ).toBe(true)
+  })
+
+  it("rejects a click with the old unmeasured position", () => {
+    expect(
+      BrowserNodeDataSchema.safeParse({
+        action: "click",
+        locator,
+        position: { status: "unmeasured", x: 20, y: 50, reason: "size-unread" },
+      }).success,
+    ).toBe(false)
   })
 
   it("rejects a click whose position is invalid", () => {

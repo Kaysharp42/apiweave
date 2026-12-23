@@ -1,10 +1,47 @@
-import { describe, expect, test } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { describe, expect, test, vi } from "vitest";
 import { BrowserConfigPanel } from "./BrowserConfigPanel";
+import { NodeModal } from "../NodeModal";
+import { BrowserStepRepairContext } from "../../contexts/BrowserStepRepairContext";
+import useCanvasHistory from "../../hooks/useCanvasHistory";
 import type { BrowserLocator } from "@shared/types/BrowserLocator";
+import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema";
+import type { BrowserStepRepair } from "../../types/BrowserStepRepair";
+import type { CanvasNode } from "../../types/CanvasNode";
+import type { NodeModalNode } from "../../types/NodeModalNode";
+import WorkflowContext from "../../contexts/WorkflowContext";
 
 const SAVE_BUTTON: BrowserLocator = { kind: "role", role: "button", name: "Save" };
+
+function repair(overrides: Partial<BrowserStepRepair> = {}): BrowserStepRepair {
+  return {
+    canRepick: true,
+    canRerecord: true,
+    repick: vi.fn(),
+    rerecord: vi.fn(),
+    deleteNode: vi.fn(),
+    ...overrides,
+  };
+}
+
+function renderPanel(
+  initialConfig: Record<string, unknown>,
+  options: { repair?: BrowserStepRepair | null; activeTab?: "step" | "settings" } = {},
+) {
+  const workingDataRef = { current: {} as Record<string, unknown> };
+  render(
+    <BrowserStepRepairContext.Provider value={options.repair ?? null}>
+      <BrowserConfigPanel
+        initialConfig={initialConfig}
+        workingDataRef={workingDataRef}
+        activeTab={options.activeTab ?? "step"}
+      />
+    </BrowserStepRepairContext.Provider>,
+  );
+  return workingDataRef;
+}
 
 describe("BrowserConfigPanel", () => {
   test("names the step's toggles by their row titles", () => {
@@ -115,24 +152,224 @@ describe("BrowserConfigPanel", () => {
     });
   });
 
-  test("shows an unmeasured click as blocked with re-record guidance", () => {
-    const workingDataRef = { current: {} as Record<string, unknown> };
-    const position = { status: "unmeasured" as const, x: 20, y: 50, reason: "zoomed" as const };
+  describe("needs review", () => {
+    test("shows the reason read-only in plain words and offers the repairs", () => {
+      const actions = repair();
+      renderPanel(
+        { action: "needs-review", reason: "upload", locator: SAVE_BUTTON },
+        { repair: actions },
+      );
 
-    render(
-      <BrowserConfigPanel
-        initialConfig={{ action: "click", locator: SAVE_BUTTON, position }}
-        workingDataRef={workingDataRef}
-        activeTab="step"
-      />,
+      expect(screen.getByText("This step selected a file to upload, which cannot be replayed yet.")).toBeInTheDocument();
+      expect(screen.getByText("page.getByRole('button', { name: 'Save' })")).toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Replace with step" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Re-pick element" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Re-record from here" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+      expect(screen.queryByRole("combobox", { name: "What this step does" })).not.toBeInTheDocument();
+    });
+
+    test("replaces with a step, keeping the locator where the new action uses it", async () => {
+      const user = userEvent.setup();
+      const workingDataRef = renderPanel(
+        { action: "needs-review", reason: "upload", locator: SAVE_BUTTON },
+        { repair: repair() },
+      );
+
+      await user.selectOptions(screen.getByRole("combobox", { name: "Replace with step" }), "fill");
+
+      expect(workingDataRef.current.config).toMatchObject({
+        action: "fill",
+        locator: SAVE_BUTTON,
+        value: "",
+      });
+      expect(screen.getByText("page.getByRole('button', { name: 'Save' })")).toBeInTheDocument();
+    });
+
+    test("replaces with a step that does not take a locator, dropping it from the stored config", async () => {
+      const user = userEvent.setup();
+      const workingDataRef = renderPanel(
+        { action: "needs-review", reason: "popup", locator: SAVE_BUTTON, timeoutMs: 5_000 },
+        { repair: repair() },
+      );
+
+      await user.selectOptions(screen.getByRole("combobox", { name: "Replace with step" }), "navigate");
+
+      expect(workingDataRef.current.config).toEqual({
+        action: "navigate",
+        url: "",
+        timeoutMs: 5_000,
+      });
+    });
+
+    test.each(["upload", "popup", "image-map"] as const)(
+      "replaces a locator-less %s gap with Click, leaving the locator unnamed so validation fails",
+      async (reason) => {
+        const user = userEvent.setup();
+        const workingDataRef = renderPanel(
+          { action: "needs-review", reason },
+          { repair: repair() },
+        );
+
+        await user.selectOptions(screen.getByRole("combobox", { name: "Replace with step" }), "click");
+
+        expect(workingDataRef.current.config).toEqual({
+          action: "click",
+          locator: { kind: "role", role: "button", name: "" },
+        });
+        expect(BrowserNodeDataSchema.safeParse(workingDataRef.current.config).success).toBe(false);
+      },
     );
 
-    expect(screen.queryByDisplayValue("Save")).toBeNull();
-    expect(screen.getByText("page.getByRole('button', { name: 'Save' })")).toBeTruthy();
-    const guidance = screen.getByRole("note");
-    expect(guidance).toHaveTextContent(/unmeasured \(zoomed\)/i);
-    expect(guidance).toHaveTextContent(/blocked/i);
-    expect(guidance).toHaveTextContent(/Re-record from here/i);
+    test("hides the canvas repair actions when there is no repair context, and still replaces with a step", async () => {
+      const user = userEvent.setup();
+      const workingDataRef = renderPanel({ action: "needs-review", reason: "upload" });
+
+      expect(screen.queryByRole("button", { name: "Re-pick element" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Re-record from here" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+      expect(screen.getByRole("combobox", { name: "Replace with step" })).toBeInTheDocument();
+
+      await user.selectOptions(screen.getByRole("combobox", { name: "Replace with step" }), "fill");
+
+      expect(workingDataRef.current.config).toMatchObject({ action: "fill", value: "" });
+    });
+
+    test("hides Re-pick element for a popup gap, and keeps Re-record and Delete", () => {
+      renderPanel(
+        { action: "needs-review", reason: "popup" },
+        { repair: repair() },
+      );
+
+      expect(screen.queryByRole("button", { name: "Re-pick element" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Re-record from here" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    });
+
+    test("hides Re-pick element when the canvas cannot replay up to the step", () => {
+      renderPanel(
+        { action: "needs-review", reason: "upload", locator: SAVE_BUTTON },
+        { repair: repair({ canRepick: false }) },
+      );
+
+      expect(screen.queryByRole("button", { name: "Re-pick element" })).not.toBeInTheDocument();
+    });
+
+    test("each repair calls the canvas's existing path", async () => {
+      const user = userEvent.setup();
+      const actions = repair();
+      renderPanel(
+        { action: "needs-review", reason: "upload", locator: SAVE_BUTTON },
+        { repair: actions },
+      );
+
+      await user.click(screen.getByRole("button", { name: "Re-pick element" }));
+      await user.click(screen.getByRole("button", { name: "Re-record from here" }));
+      await user.click(screen.getByRole("button", { name: "Delete" }));
+
+      expect(actions.repick).toHaveBeenCalledTimes(1);
+      expect(actions.rerecord).toHaveBeenCalledTimes(1);
+      expect(actions.deleteNode).toHaveBeenCalledTimes(1);
+    });
+
+    test("replacing with a step saves as one undoable history entry", async () => {
+      const user = userEvent.setup();
+      const initialNodes: CanvasNode[] = [
+        {
+          id: "gap-1",
+          type: "browser",
+          position: { x: 0, y: 0 },
+          data: {
+            label: "Upload receipt",
+            config: { action: "needs-review", reason: "upload", locator: SAVE_BUTTON },
+          },
+        },
+      ];
+
+      function Harness() {
+        const [nodes, setNodes] = useState<CanvasNode[]>(initialNodes);
+        const history = useCanvasHistory({
+          nodes,
+          edges: [],
+          variables: {},
+          resetKey: 0,
+          enabled: true,
+          apply: (entry) => setNodes(entry.nodes),
+        });
+        const node = nodes[0]!;
+        const modalNode: NodeModalNode = {
+          id: node.id,
+          type: "browser",
+          position: node.position,
+          data: { label: String(node.data.label ?? ""), config: node.data.config ?? {} },
+        };
+        return (
+          <>
+            <button type="button" onClick={history.undo}>
+              Undo edit
+            </button>
+            <output data-testid="config">{JSON.stringify(node.data.config)}</output>
+            <NodeModal
+              open
+              node={modalNode}
+              onClose={() => undefined}
+              onSave={(updated) =>
+                setNodes((current) =>
+                  current.map((candidate) =>
+                    candidate.id === updated.id
+                      ? { ...candidate, data: { ...candidate.data, config: updated.data.config ?? {} } }
+                      : candidate,
+                  ),
+                )
+              }
+              onSaveWorkflow={() => undefined}
+              steps={{ previous: [], next: [], arrivedBy: null, onStep: vi.fn() }}
+              workspaceId="ws-1"
+              currentWorkflowId="wf-1"
+              getNodeOutput={() => undefined}
+            />
+          </>
+        );
+      }
+
+      render(
+        <WorkflowContext.Provider value={{ workflowId: "wf-1" } as never}>
+          <Harness />
+        </WorkflowContext.Provider>,
+      );
+
+      await user.selectOptions(screen.getByRole("combobox", { name: "Replace with step" }), "fill");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(screen.getByTestId("config")).toHaveTextContent('"action":"fill"');
+
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 550));
+      });
+      await user.click(screen.getByRole("button", { name: "Undo edit", hidden: true }));
+
+      expect(screen.getByTestId("config")).toHaveTextContent('"action":"needs-review"');
+      expect(screen.getByTestId("config")).toHaveTextContent('"reason":"upload"');
+    });
+
+    test("keeps timeout and description settings on a needs-review step", async () => {
+      const user = userEvent.setup();
+      const workingDataRef = renderPanel(
+        { action: "needs-review", reason: "upload", locator: SAVE_BUTTON, timeoutMs: 5_000, description: "Receipt" },
+        { repair: repair(), activeTab: "settings" },
+      );
+
+      await user.clear(screen.getByDisplayValue("Receipt"));
+      await user.type(screen.getByLabelText("Description"), "Upload receipt");
+
+      expect(workingDataRef.current.config).toMatchObject({
+        action: "needs-review",
+        reason: "upload",
+        locator: SAVE_BUTTON,
+        timeoutMs: 5_000,
+        description: "Upload receipt",
+      });
+    });
   });
 
   test("restores the original target when switching back to a positioned click", async () => {

@@ -68,7 +68,8 @@ export async function startFixtureServer(): Promise<FixtureServer> {
     const raw = await readBody(request)
     const path = url.pathname
     const rowMatch = /^\/rows\/([^/]+)$/.exec(path)
-    if (rowMatch === null && path !== "/zone" && path !== "/close") {
+    const mapMatch = /^\/map\/([^/]+)$/.exec(path)
+    if (rowMatch === null && mapMatch === null && path !== "/zone" && path !== "/close") {
       response.writeHead(404).end()
       return
     }

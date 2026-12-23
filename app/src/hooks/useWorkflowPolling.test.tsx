@@ -612,7 +612,7 @@ describe("useWorkflowPolling — the run gate refuses a branch that could never 
     expect(message).toContain("z-assert: An assertion edge must use the pass or fail source handle.");
   });
 
-  it("refuses a browser click whose canvas position was not measured and marks the click", async () => {
+  it("refuses a browser step that needs review, marks it and creates no run", async () => {
     const nodes: Node[] = [
       start(),
       {
@@ -627,9 +627,9 @@ describe("useWorkflowPolling — the run gate refuses a branch that could never 
         position: { x: 200, y: 0 },
         data: {
           config: {
-            action: "click",
-            locator: { kind: "role", role: "button", name: "Delete" },
-            position: { status: "unmeasured", x: 20, y: 50, reason: "size-unread" },
+            action: "needs-review",
+            reason: "upload",
+            locator: { kind: "label", value: "Receipt" },
           },
         },
       },
@@ -662,7 +662,7 @@ describe("useWorkflowPolling — the run gate refuses a branch that could never 
     expect(box.nodes.find((node) => node.id === "open")?.data["invalid"]).toBeUndefined();
     const message = toastErrorMock.mock.calls[0]?.[0] as string;
     expect(message).toContain("Run blocked: invalid workflow");
-    expect(message).toContain("hit: This click's canvas position was not measured");
+    expect(message).toContain("hit: Needs review (upload): hit. Repair or delete it before running.");
   });
 
   it("still starts a run when the only error is a missing end node", async () => {
