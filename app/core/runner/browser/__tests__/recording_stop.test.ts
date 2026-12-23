@@ -1100,13 +1100,15 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
+        // The recorder asks about a field at the first key of typing into it.
+        // #b is gone by then, so that query outlasts the drain budget.
         await capture.page.evaluate(() => {
-          const note = document.getElementById("note")
-          note?.addEventListener("input", () => {
-            if (note instanceof HTMLInputElement && note.value === "abc") note.remove()
-          })
+          const gone = document.getElementById("b")
+          gone?.addEventListener("input", () => gone.remove())
         })
-        await capture.page.keyboard.type("abc", { delay: 30 })
+        await capture.page.keyboard.type("ab", { delay: 30 })
+        await capture.page.locator("#b").focus()
+        await capture.page.keyboard.type("z")
         await capture.recording.stop()
         await expectEndedOnce(capture)
         const fillsBeforeWait = capture.steps.filter((step) => step.config.action === "fill")
