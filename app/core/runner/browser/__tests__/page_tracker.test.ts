@@ -1,10 +1,11 @@
 import { EventEmitter } from "node:events"
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import { chromium, firefox, type Page } from "playwright-core"
+import { chromium, type Page } from "playwright-core"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { launchChannel } from "../launch_channel"
 import { PageTracker, PageCrashedError, WindowStillOpenError } from "../page_tracker"
 
 interface FakeWindow {
@@ -12,13 +13,14 @@ interface FakeWindow {
 }
 
 /** A server half whose windows the test opens; each needs `asks` close commands before it goes. */
-function setUp(): {
+function setUp(evaluate: () => Promise<boolean> = () => Promise.resolve(true)): {
   readonly tracker: PageTracker
   readonly context: EventEmitter
   readonly open: (asks?: number) => FakeWindow
   readonly sent: () => number
   readonly closePage: () => void
   readonly disconnect: () => void
+  readonly crash: () => void
 } {
   const main: FakeWindow = { delegate: { closePage: async () => undefined } }
   let windows: readonly FakeWindow[] = [main]
@@ -26,6 +28,7 @@ function setUp(): {
   let connected = true
   let sent = 0
   let page: unknown
+  let onCrash: (() => void) | undefined
   let context: EventEmitter & { readonly _connection: { toImpl(object: unknown): unknown }; possiblyUninitializedPages(): readonly FakeWindow[]; browser(): { isConnected(): boolean } }
   const connection = { toImpl: (object: unknown): unknown => (object === page ? main : context) }
   context = Object.assign(new EventEmitter(), {
@@ -33,7 +36,15 @@ function setUp(): {
     possiblyUninitializedPages: (): readonly FakeWindow[] => windows,
     browser: () => ({ isConnected: () => connected }),
   })
-  page = { _connection: connection, context: () => context, isClosed: () => closed, on: () => undefined }
+  page = {
+    _connection: connection,
+    context: () => context,
+    isClosed: () => closed,
+    on: (event: string, listener: () => void) => {
+      if (event === "crash") onCrash = listener
+    },
+    evaluate,
+  }
   const open = (asks = 1): FakeWindow => {
     let left = asks
     const window: FakeWindow = {
@@ -58,6 +69,9 @@ function setUp(): {
     },
     disconnect: () => {
       connected = false
+    },
+    crash: () => {
+      onCrash?.()
     },
   }
 }
@@ -118,11 +132,33 @@ describe("PageTracker", () => {
     await expect(tracker.closeOpened(5_000)).rejects.toThrow("the browser was closed")
     expect(Date.now() - started).toBeLessThan(1_000)
   })
+
+  it("asks a crashed page again when its answer is lost to a navigation", async () => {
+    let attempts = 0
+    const { tracker, crash } = setUp(() => {
+      attempts += 1
+      if (attempts === 1) return Promise.reject(new Error("Execution context was destroyed, most likely because of a navigation"))
+      return Promise.resolve(true)
+    })
+    crash()
+    expect(await tracker.closeOpened(500)).toBe(false)
+    expect(attempts).toBe(2)
+
+    let deadAttempts = 0
+    const dead = setUp(() => {
+      deadAttempts += 1
+      return Promise.reject(new Error("Target page, context or browser has been closed"))
+    })
+    dead.crash()
+    await expect(dead.tracker.closeOpened(500)).rejects.toThrow(PageCrashedError)
+    expect(deadAttempts).toBe(1)
+  })
 })
 
 /** Reads Playwright's private server half: a `playwright-core` upgrade that changes it fails here. */
+const FORCED_FIREFOX = process.env["APIWEAVE_TEST_BROWSER"] === "firefox"
 const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-const ENGINES = FIREFOX ? (["chromium", "firefox"] as const) : (["chromium"] as const)
+const ENGINES = FORCED_FIREFOX ? (["firefox"] as const) : FIREFOX ? (["chromium", "firefox"] as const) : (["chromium"] as const)
 
 describe.each(ENGINES)("PageTracker in %s", (engine) => {
   let channel: BrowserChannel | undefined
@@ -192,10 +228,7 @@ describe.each(ENGINES)("PageTracker in %s", (engine) => {
     "finds and closes a window Playwright has not announced",
     async () => {
       if (engine === "chromium" && channel === undefined) throw new Error("Chromium is required")
-      const browser =
-        engine === "firefox"
-          ? await firefox.launch({ headless: true })
-          : await chromium.launch({ headless: true, ...(channel === "chromium" ? {} : { channel }) })
+      const browser = await launchChannel(engine === "firefox" ? "firefox" : channel!, { headless: true })
       try {
         const page = await (await browser.newContext()).newPage()
         const tracker = new PageTracker(page)

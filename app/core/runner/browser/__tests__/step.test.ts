@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type { Page } from "playwright-core"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { diagnose, pageFacts, perform, runBrowserStep, timeoutReason, unresolvedPlaceholderFailure, type BrowserStepContext } from "../step"
@@ -145,6 +145,7 @@ describe("diagnose", () => {
 function failingPage(error: Error, title = "Title"): Page {
   const locator = { click: () => Promise.reject(error), locator: () => locator }
   return {
+    context: () => ({ browser: () => null }),
     url: () => "http://example.test/",
     title: () => Promise.resolve(title),
     isClosed: () => false,
@@ -163,6 +164,7 @@ function tracked(page: Page): { readonly page: Page; readonly closeOpened: () =>
 
 function pageWithTitle(title: string): Page {
   return {
+    context: () => ({ browser: () => null }),
     url: () => "http://example.test/",
     title: () => Promise.resolve(title),
   } as unknown as Page
@@ -186,6 +188,7 @@ function eventedPage(): {
     off: events.off.bind(events),
     listenerCount: (event: string) => events.listenerCount(event),
     isClosed: () => closed,
+    context: () => ({ browser: () => null }),
     url: () => "http://example.test/",
     title: () => Promise.resolve("Title"),
     locator: () => locator,
@@ -297,6 +300,7 @@ describe("perform needs-review backstop", () => {
 
   it("prefixes the needs-review refusal exactly once through runBrowserStep", async () => {
     const page = {
+      context: () => ({ browser: () => null }),
       url: () => "about:blank",
       title: async () => "",
       isClosed: () => true,
@@ -310,5 +314,37 @@ describe("perform needs-review backstop", () => {
       passed: false,
       error: "Browser step: this step needs review and cannot run",
     })
+  })
+})
+
+describe("unknown Firefox page address", () => {
+  it("leaves the URL out of page facts and fails expect-url and extract url when the page does not answer", async () => {
+    vi.useFakeTimers()
+    try {
+      const page = {
+        context: () => ({ browser: () => ({ browserType: () => ({ name: () => "firefox" }) }) }),
+        url: () => "http://race-user:race-pass@failed.test/path",
+        evaluate: () => new Promise(() => undefined),
+        title: () => Promise.resolve("Slow page"),
+      } as unknown as Page
+      const setVariable = vi.fn()
+      const ctx: BrowserStepContext = { ...stepContext, setVariable }
+      const facts = pageFacts(page)
+      const expectUrl = perform(page, { action: "expect-url", url: "failed.test", match: "contains" }, ctx, 200).then(
+        () => null,
+        (error: unknown) => error,
+      )
+      const extract = perform(page, { action: "extract", from: "url", variable: "where" }, ctx, 1_000).then(
+        () => null,
+        (error: unknown) => error,
+      )
+      await vi.advanceTimersByTimeAsync(1_200)
+      await expect(facts).resolves.toEqual({ title: "Slow page" })
+      expect((await expectUrl as Error).message).toBe("the page URL did not contain the expected URL within 0.2s")
+      expect((await extract as Error).message).toBe("the page did not answer, so its address could not be read")
+      expect(setVariable).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

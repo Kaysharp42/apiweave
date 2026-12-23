@@ -1,7 +1,8 @@
 import { z } from "zod"
 
 /**
- * Which installed browser runs `browser` nodes: Google Chrome, Microsoft Edge,
- * or the Chromium build Playwright downloads (`npx playwright install chromium`).
+ * Which browser runs `browser` nodes: Google Chrome, Microsoft Edge, or the
+ * Chromium or Firefox build Playwright downloads. Playwright cannot drive an
+ * ordinary Firefox.
  */
-export const BrowserChannelSchema = z.enum(["chrome", "msedge", "chromium"])
+export const BrowserChannelSchema = z.enum(["chrome", "msedge", "chromium", "firefox"])

@@ -1,10 +1,11 @@
 // fallow-ignore-file weakened-tests -- this suite drives a real browser and skips itself when none is installed, so a machine without one still passes.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import type { AddressInfo } from "node:net"
-import { chromium, firefox, type Browser } from "playwright-core"
+import type { Browser } from "playwright-core"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { launchChannel } from "../launch_channel"
 import { PageTracker } from "../page_tracker"
 import { runBrowserStep, type BrowserStepContext } from "../step"
 
@@ -15,9 +16,10 @@ const QUERY = "m25-fake-query-4Ld"
 const FRAG = "m25-fake-frag-6Me"
 const MARKERS = [USER, PASS, PATH, QUERY, FRAG] as const
 
+const FORCED_FIREFOX = process.env["APIWEAVE_TEST_BROWSER"] === "firefox"
 const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
 type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
+const ENGINES: readonly Engine[] = FORCED_FIREFOX ? ["firefox"] : FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 
 let channel: BrowserChannel | undefined
 let server: Server
@@ -111,11 +113,8 @@ function serveNavigationRequest(request: IncomingMessage, response: ServerRespon
 }
 
 async function launch(engine: Engine): Promise<Browser> {
-  if (engine === "chromium") {
-    if (channel === undefined) throw new Error("Chromium is required")
-    return chromium.launch({ headless: true, channel })
-  }
-  return firefox.launch({ headless: true })
+  if (engine === "chromium" && channel === undefined) throw new Error("Chromium is required")
+  return launchChannel(engine === "firefox" ? "firefox" : channel!, { headless: true })
 }
 
 beforeAll(async () => {
@@ -158,20 +157,11 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
         expect(outcome.passed).toBe(false)
         expect(outcome.error).toBe(`Browser step: the page could not be loaded: ${code}`)
         expect(outcome.result.detail).toBeUndefined()
-        const json = JSON.stringify(outcome)
-        if (engine === "chromium") {
-          expectNoMarkers(json)
-        } else {
-          // Firefox keeps the visited path, query and fragment in `url` once
-          // its error page commits; immediately after the failure it is still
-          // about:blank. Either way no marker may appear outside `url`.
-          expect(json).not.toContain(USER)
-          expect(json).not.toContain(PASS)
-          const { url, ...rest } = outcome.result
-          expectNoMarkers(JSON.stringify({ ...outcome, result: rest }))
-          expect(url).not.toContain(USER)
-          expect(url).not.toContain(PASS)
-        }
+        // The browser's error page may not have committed yet, and Firefox
+        // keeps the failed address in page.url() once it has; pageAddress never
+        // stores any part of it in either engine.
+        expect(["about:blank", engine === "firefox" ? "about:neterror" : "chrome-error://chromewebdata/"]).toContain(outcome.result.url)
+        expectNoMarkers(JSON.stringify(outcome))
       } finally {
         await context.close().catch(() => undefined)
         await browser.close().catch(() => undefined)

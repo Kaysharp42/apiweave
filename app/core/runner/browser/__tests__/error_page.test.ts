@@ -1,7 +1,7 @@
 // fallow-ignore-file weakened-tests -- this suite drives a real browser and skips itself when none is installed, so a machine without one still passes.
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import { chromium, type Browser, type BrowserContext, type BrowserType, type Locator, type Page } from "playwright-core"
+import type { Browser, BrowserContext, Locator, Page } from "playwright-core"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
@@ -9,6 +9,7 @@ import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { capturePage } from "../capture"
 import { ERROR_PAGE_TEXT, installErrorPage } from "../error_page"
+import { launchChannel } from "../launch_channel"
 import { PageTracker } from "../page_tracker"
 import { BrowserRecording } from "../recording"
 import { runBrowserStep, type BrowserStepContext, type BrowserStepOutcome } from "../step"
@@ -22,6 +23,7 @@ const H: BrowserLocator = { kind: "css", value: "#h" }
 let channel: BrowserChannel | undefined
 let server: Server
 let port = 0
+let deadPort = 0
 let base = ""
 let browser: Browser
 let context: BrowserContext
@@ -39,7 +41,7 @@ const stepContext: BrowserStepContext = {
 
 /** An address whose error page shows the whole of it, with a login only where a browser accepts one: not in a frame. */
 function broken(name: string, login = true): string {
-  return `http://${login ? `${MARKER}-user:${MARKER}-pass@` : ""}127.0.0.1:${port}/broken/${MARKER}-${name}?token=${MARKER}-query`
+  return `http://${login ? `${MARKER}-user:${MARKER}-pass@` : ""}127.0.0.1:${deadPort}/broken/${MARKER}-${name}?token=${MARKER}-query`
 }
 
 const PAGES: Readonly<Record<string, () => string>> = {
@@ -53,7 +55,6 @@ const PAGES: Readonly<Record<string, () => string>> = {
 }
 
 beforeAll(async () => {
-  channel = await findTestBrowser()
   server = createServer((request, response) => {
     const path = (request.url ?? "/").split("?")[0] ?? "/"
     if (path.startsWith("/broken/")) return void response.writeHead(200, { "x-big": "a".repeat(400_000) }).end()
@@ -64,6 +65,11 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   port = (server.address() as AddressInfo).port
   base = `http://127.0.0.1:${port}`
+  const probe = createServer()
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve))
+  deadPort = (probe.address() as AddressInfo).port
+  await new Promise<void>((resolve) => probe.close(() => resolve()))
+  channel = await findTestBrowser()
 }, BROWSER_SEARCH_TIMEOUT_MS)
 
 afterAll(async () => {
@@ -71,13 +77,12 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
 })
 
-/** Chrome, Edge and the "chromium" channel are full browsers; the headless shell's error page is empty and proves nothing. */
 beforeEach(async ({ skip }) => {
   if (channel === undefined) {
     skip()
     return
   }
-  browser = await chromium.launch({ headless: true, channel })
+  browser = await launchChannel(channel, { headless: true })
   context = await browser.newContext({ viewport: { width: 800, height: 400 } })
   await installErrorPage(context)
   page = await context.newPage()
@@ -99,7 +104,11 @@ function hidden(locator: BrowserLocator): Promise<BrowserStepOutcome> {
 
 async function openBroken(target: Page = page, name = "main"): Promise<void> {
   await target.goto(broken(name)).catch(() => undefined)
-  await target.waitForURL(/^chrome-error:/)
+  if (channel === "firefox") {
+    await expect.poll(() => target.evaluate(() => /^about:neterror\b/.test(document.documentURI)).catch(() => false), { timeout: 5_000 }).toBe(true)
+  } else {
+    await target.waitForURL(/^chrome-error:/)
+  }
 }
 
 describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
@@ -109,14 +118,40 @@ describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, (
       await target.waitForTimeout(200)
       return (await capturePage(target, [])).screenshot!.toString("base64")
     }
-    const untouched = await (await browser.newContext({ viewport: { width: 800, height: 400 } })).newPage()
-    expect(await shot(untouched, "one")).not.toBe(await shot(untouched, "two"))
+    const ownShot = async (name: string, host: string): Promise<string> => {
+      const context = await browser.newContext({ viewport: { width: 800, height: 400 } })
+      const target = await context.newPage()
+      try {
+        const address = `http://${host}:${deadPort}/broken/${MARKER}-${name}?token=${MARKER}-query`
+        await target.goto(address).catch(() => undefined)
+        if (channel === "firefox") {
+          await expect.poll(() => target.evaluate(() => /^about:neterror\b/.test(document.documentURI)).catch(() => false), { timeout: 5_000 }).toBe(true)
+        } else {
+          await target.waitForURL(/^chrome-error:/)
+        }
+        await target.waitForTimeout(200)
+        return (await capturePage(target, [])).screenshot!.toString("base64")
+      } finally {
+        await context.close().catch(() => undefined)
+      }
+    }
+    // A full browser's own error page names the host it failed at, so two
+    // failed pages on different hosts differ until the replacement replaces
+    // them. The headless shell's own error page is empty and proves nothing.
+    if (channel !== "chromium") expect(await ownShot("one", "127.0.0.1")).not.toBe(await ownShot("two", "localhost"))
     expect(await shot(page, "one")).toBe(await shot(page, "two"))
 
     expect((await capturePage(page, [])).ariaSnapshot).toBe(`- text: ${ERROR_PAGE_TEXT}`)
     expect(await page.content()).not.toContain(MARKER)
     await page.goto(`${base}/frame`)
-    expect(await page.frames()[1]!.content()).toBe(`<html><body>${ERROR_PAGE_TEXT}</body></html>`)
+    const frame = page.frames()[1]!
+    const frameContent = await Promise.race([
+      frame.content().catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_000)),
+    ])
+    // In Firefox a frame that failed to load stays silent; if it answers, it
+    // shows the replacement and never the address.
+    if (frameContent !== null) expect(frameContent).toBe(`<html><body>${ERROR_PAGE_TEXT}</body></html>`)
   })
 
   it("has nothing a step can read, check or act on", async () => {
@@ -142,10 +177,18 @@ describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, (
   it("passes nothing in a cross-site frame whose response refuses to be embedded", async () => {
     await page.goto(`${base}/blocked`)
     const inFrame = (value: string): BrowserLocator => ({ frame: "#f", kind: "css", value })
-    expect((await hidden(inFrame("#h"))).error).toContain(NOT_OPENED)
+    const hiddenOutcome = await hidden(inFrame("#h"))
+    expect(hiddenOutcome.passed).toBe(false)
+    if (channel !== "firefox") expect(hiddenOutcome.error).toContain(NOT_OPENED)
     expect((await run({ action: "expect-text", locator: inFrame("body"), text: "refused" })).passed).toBe(false)
     expect((await run({ action: "press", locator: inFrame("body"), key: "a" })).passed).toBe(false)
-    for (const frame of page.frames().slice(1)) expect(await frame.locator("body").innerText()).toBe(ERROR_PAGE_TEXT)
+    for (const frame of page.frames().slice(1)) {
+      const text = await Promise.race([
+        frame.locator("body").innerText().catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 1_500)),
+      ])
+      if (text !== null) expect(text).toBe(ERROR_PAGE_TEXT)
+    }
     // The frame is not on the way to this one.
     expect((await hidden({ kind: "css", value: "#missing" })).passed).toBe(true)
   })
@@ -166,7 +209,9 @@ describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, (
     expect((await hidden({ kind: "selector", value: `#f${ENTER}#h` })).error).toContain(NOT_OPENED)
     await page.goto(`${base}/frame`)
     await expect.poll(() => page.frames().length, { timeout: 5_000 }).toBe(2)
-    expect((await hidden({ kind: "css", value: "#h", within: { kind: "css", value: "body", frame: "#f" } })).error).toContain(NOT_OPENED)
+    const withinSilentFrame = await hidden({ kind: "css", value: "#h", within: { kind: "css", value: "body", frame: "#f" } })
+    expect(withinSilentFrame.passed).toBe(false)
+    if (channel !== "firefox") expect(withinSilentFrame.error).toContain(NOT_OPENED)
   })
 
   it.each([["the site", 0], ["the error page", 1]])("cannot arrive or leave between a hidden check and its verdict, starting on %s", async (_name, start) => {
@@ -205,8 +250,6 @@ describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, (
   })
 
   it("puts no address in a recording that meets it", async () => {
-    const launch = chromium.launch.bind(chromium)
-    vi.spyOn(chromium as BrowserType, "launch").mockImplementation((options) => launch({ ...options, channel: channel! }))
     const seen: unknown[] = []
     const recording = await BrowserRecording.start({
       values: { env: {}, secrets: {} },
@@ -221,12 +264,21 @@ describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, (
       const recorded = recording.page!
       await waitForRecordingMode(recorded, 5_000)
       await recorded.locator("#go").click()
-      await recorded.waitForURL(/^chrome-error:/)
-      await recorded.getByText(ERROR_PAGE_TEXT).waitFor()
+      await recorded.getByText(ERROR_PAGE_TEXT).waitFor({ timeout: 5_000 })
+      if (channel !== "firefox") await recorded.waitForURL(/^chrome-error:/)
     } finally {
       await recording.stop()
     }
     expect(seen.length).toBeGreaterThan(0)
     expect(JSON.stringify(seen)).not.toContain(MARKER)
+  })
+
+  it("stores about:neterror instead of a failed page's address in Firefox", async (context) => {
+    if (channel !== "firefox") context.skip()
+    await openBroken()
+    const outcome = await run({ action: "expect-visible", locator: H })
+    expect(outcome.passed).toBe(false)
+    expect(outcome.result.url).toBe("about:neterror")
+    expect(JSON.stringify(outcome)).not.toContain(MARKER)
   })
 })

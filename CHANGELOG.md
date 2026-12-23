@@ -23,6 +23,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Run and record browser steps in Firefox.** Choose **Playwright Firefox** in **Settings → Browser**, or pass `--browser firefox` to `apiweave run`. It uses the Firefox build Playwright downloads, not the one you browse with. Automatic still picks Chrome, Edge or Chromium only.
 - **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.
 
 ### Changed

@@ -263,7 +263,7 @@ The Import variables image uses a sample `.env` file. Environments inherit from 
 
 ## Record a browser flow
 
-A **browser step** is one action in a real Chrome, Edge or Playwright Chromium. Record the flow by using the page, and each action becomes a node beside your requests.
+A **browser step** is one action in a real Chrome, Edge, Playwright Chromium or Playwright Firefox. Record the flow by using the page, and each action becomes a node beside your requests.
 
 ### Record a flow
 

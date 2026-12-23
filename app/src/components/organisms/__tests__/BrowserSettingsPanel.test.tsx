@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
+import { INSTALL_FIREFOX_COMMAND } from "@shared/browser/playwright_version";
 import { BrowserSettingsPanel } from "../BrowserSettingsPanel";
 import { browser } from "../../../utils/apiweaveClient";
 
@@ -50,6 +51,38 @@ describe("BrowserSettingsPanel", () => {
     expect(
       screen.getByRole("option", { name: "Microsoft Edge" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "Playwright Firefox (not found)" }),
+    ).toBeInTheDocument();
+  });
+
+  it("does not let Firefox become Automatic and warns when only Firefox is installed", async () => {
+    const user = userEvent.setup();
+    vi.mocked(browser.listInstalled).mockResolvedValue(["firefox"]);
+    render(<BrowserSettingsPanel />);
+
+    await user.click(await screen.findByRole("button", { name: /^Browser:/ }));
+
+    expect(
+      screen.getByRole("option", { name: "Automatic (none found)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "Playwright Firefox" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/No supported browser was found/)).toBeInTheDocument();
+  });
+
+  it("shows the install command when Playwright Firefox is chosen but missing", async () => {
+    vi.mocked(browser.getSettings).mockResolvedValue({
+      showBrowser: false,
+      channel: "firefox",
+    });
+    render(<BrowserSettingsPanel />);
+
+    expect(
+      await screen.findByText(/Playwright Firefox did not start on this machine/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(INSTALL_FIREFOX_COMMAND)).toBeInTheDocument();
   });
 
   it("saves a chosen browser and the window toggle as soon as they change", async () => {

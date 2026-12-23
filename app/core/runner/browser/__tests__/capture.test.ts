@@ -1,9 +1,12 @@
 // fallow-ignore-file weakened-tests -- this suite drives a real browser and skips itself when none is installed, so a machine without one still passes.
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { chromium, type Browser, type Page } from "playwright-core"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { createServer, type Server } from "node:http"
+import type { AddressInfo } from "node:net"
+import type { Browser, Frame, Locator, Page } from "playwright-core"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
-import { capturePage } from "../capture"
+import { capturePage, pageAddress, rememberSecretField } from "../capture"
+import { launchChannel } from "../launch_channel"
 
 const SHOWN_SECRET = "tok-visible-5519"
 const SHADOW_SECRET = "tok-shadow-8823"
@@ -37,17 +40,45 @@ const FRAMED_PASSWORD_PAGE = `<!doctype html><title>Framed password</title>
 let channel: BrowserChannel | undefined
 let browser: Browser | undefined
 let page: Page
+let silentServer: Server | undefined
+let silentServerPort = 0
+let frameRequested: () => void = () => undefined
+let requestedFrame = new Promise<void>((resolve) => {
+  frameRequested = resolve
+})
 
 beforeAll(async () => {
   channel = await findTestBrowser()
   if (channel === undefined) return
-  browser = await chromium.launch({ headless: true, ...(channel === "chromium" ? {} : { channel }) })
+  silentServer = createServer((request, response) => {
+    if (request.url === "/busy-frame") {
+      frameRequested()
+      response
+        .writeHead(200, { "content-type": "text/html" })
+        .end(`<!doctype html><h1>working</h1><script>const end=Date.now()+2600;while(Date.now()<end){}</script>`)
+      return
+    }
+    if (request.url === "/closed-shadow") {
+      response
+        .writeHead(200, { "content-type": "text/html" })
+        .end(
+          `<!doctype html><title>Closed shadow</title><h1>Closed</h1><div id="host"></div><script>const root=document.getElementById("host").attachShadow({mode:"closed"});const frame=document.createElement("iframe");frame.src="http://localhost:${silentServerPort}/busy-frame";frame.style="width:400px;height:150px";root.append(frame)</script>`,
+        )
+      return
+    }
+    response.writeHead(404).end()
+  })
+  await new Promise<void>((resolve) => silentServer!.listen(0, "127.0.0.1", resolve))
+  silentServerPort = (silentServer.address() as AddressInfo).port
+  browser = await launchChannel(channel, { headless: true })
   page = await browser.newPage({ viewport: { width: 800, height: 400 } })
   await page.setContent(PAGE)
 }, BROWSER_SEARCH_TIMEOUT_MS)
 
 afterAll(async () => {
   await browser?.close()
+  silentServer?.closeAllConnections()
+  if (silentServer !== undefined) await new Promise<void>((resolve) => silentServer!.close(() => resolve()))
 })
 
 /** A page of its own, so a test's content cannot disturb the shared page. */
@@ -162,6 +193,125 @@ describe("capturePage", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
       expect(capture.screenshot!.equals(unmasked)).toBe(false)
     } finally {
       await framed.close()
+    }
+  })
+  it("keeps the screenshot when an iframe failed to load, and paints over a secret field", async (context) => {
+    if (channel === undefined) context.skip()
+    const failed = await openPage(
+      `<!doctype html><title>Failed frame</title><label for="f">Token</label><input id="f" value="${SHOWN_SECRET}" style="width:300px"><iframe src="http://127.0.0.1:1/" style="width:200px;height:80px;border:0"></iframe><p>Unrelated text that stays visible.</p>`,
+    )
+    try {
+      const plain = await capturePage(failed, [])
+      const masked = await capturePage(failed, [SHOWN_SECRET])
+      expect(plain.screenshot).toBeDefined()
+      expect(masked.screenshot).toBeDefined()
+      expect(masked.screenshot!.equals(plain.screenshot!)).toBe(false)
+      expect(await failed.locator("[data-apiweave-sensitive]").count()).toBe(0)
+    } finally {
+      await failed.close()
+    }
+  })
+
+  it("takes no screenshot when a remembered secret field does not answer", async (context) => {
+    if (channel === undefined) context.skip()
+    const stuck = await openPage(PAGE)
+    try {
+      const unanswered = { count: () => new Promise<number>(() => undefined) } as unknown as Locator
+      rememberSecretField(stuck, unanswered)
+      const capture = await capturePage(stuck, [])
+      expect(capture.screenshot).toBeUndefined()
+      expect(capture.note).toBe("The screenshot could not be taken.")
+    } finally {
+      await stuck.close()
+    }
+  })
+
+  it("takes no screenshot when a silent frame inside a closed shadow root cannot be masked, and removes its mark", async (context) => {
+    if (channel === undefined) context.skip()
+    requestedFrame = new Promise<void>((resolve) => {
+      frameRequested = resolve
+    })
+    const closed = await browser!.newPage({ viewport: { width: 800, height: 400 } })
+    try {
+      await closed.goto(`http://127.0.0.1:${silentServerPort}/closed-shadow`, { waitUntil: "commit" })
+      await Promise.race([
+        requestedFrame,
+        new Promise<void>((_, reject) => setTimeout(() => reject(new Error("the frame was not requested")), 5_000)),
+      ])
+      await closed.waitForTimeout(150)
+      const frame = closed.frames().find((candidate) => candidate !== closed.mainFrame())
+      expect(frame).toBeDefined()
+      const capture = await capturePage(closed, [], { screenshot: true, ariaSnapshot: "- heading \"Closed\"" })
+      expect(capture.screenshot).toBeUndefined()
+      expect(capture.note).toBe("The screenshot could not be taken.")
+      const element = await frame!.frameElement()
+      try {
+        expect(await element.evaluate((node) => node.hasAttribute("data-apiweave-sensitive"))).toBe(false)
+      } finally {
+        await element.dispose().catch(() => undefined)
+      }
+    } finally {
+      await closed.close().catch(() => undefined)
+    }
+  })
+
+  it("treats a detached frame as gone, not silent, and still takes the screenshot", async () => {
+    const passwordLocator = {} as Locator
+    const mainFrame = {
+      evaluate: async () => true,
+      locator: () => passwordLocator,
+      isDetached: () => false,
+    } as unknown as Frame
+    const frameElement = vi.fn(() => Promise.reject(new Error("Frame was detached")))
+    const detachedFrame = {
+      evaluate: async () => {
+        throw new Error("Frame was detached")
+      },
+      isDetached: () => true,
+      parentFrame: () => mainFrame,
+      frameElement,
+    } as unknown as Frame
+    const stub = {
+      context: () => ({ browser: () => null }),
+      url: () => "http://example.test/",
+      frames: () => [mainFrame, detachedFrame],
+      mainFrame: () => mainFrame,
+      screenshot: async () => Buffer.from([1, 2, 3]),
+    } as unknown as Page
+    const capture = await capturePage(stub, [], { screenshot: true, ariaSnapshot: '- heading "x"' })
+    expect(capture.screenshot).toBeDefined()
+    expect(capture.note).toBeUndefined()
+    expect(frameElement).not.toHaveBeenCalled()
+  })
+
+  it("reads a Firefox page's error answer and address from the same document, or reports the address unknown at the limit", async () => {
+    const failed = "http://race-user:race-pass@failed.test/path?token=race-marker"
+    const good = "https://good.test/after"
+    let attempts = 0
+    const raced = {
+      context: () => ({ browser: () => ({ browserType: () => ({ name: () => "firefox" }) }) }),
+      url: () => failed,
+      evaluate: () => {
+        attempts += 1
+        if (attempts === 1) return Promise.reject(new Error("Execution context was destroyed, most likely because of a navigation"))
+        return Promise.resolve({ failed: false, url: good })
+      },
+    } as unknown as Page
+    expect(await pageAddress(raced)).toBe(good)
+    expect(attempts).toBe(2)
+
+    vi.useFakeTimers()
+    try {
+      const silent = {
+        context: () => ({ browser: () => ({ browserType: () => ({ name: () => "firefox" }) }) }),
+        url: () => good,
+        evaluate: () => new Promise(() => undefined),
+      } as unknown as Page
+      const pending = pageAddress(silent)
+      await vi.advanceTimersByTimeAsync(1_000)
+      await expect(pending).resolves.toBeNull()
+    } finally {
+      vi.useRealTimers()
     }
   })
 })

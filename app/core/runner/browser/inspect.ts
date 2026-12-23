@@ -1,10 +1,12 @@
 import type { Page } from "playwright-core"
 import { redactUrlForRunHistory } from "../../services/secret_utils"
-import { capturePage, readTitle } from "./capture"
+import { capturePage, pageAddress, readTitle } from "./capture"
 import { settle } from "./settle"
 
 /** How long inspect waits for the page a run left open to settle. */
 const SETTLE_MAX_MS = 3_000
+/** Evidence note when Firefox did not answer the in-page address question. */
+export const PAGE_NO_ANSWER_NOTE = "The page did not answer, so its address could not be read."
 
 /** The page a run left open, as `browser_inspect` returns it: every string already through the run's masker. */
 export interface InspectedPage {
@@ -38,11 +40,16 @@ export async function inspectPage(
     mask: (text) => options.mask(text),
     ...(settled.ariaSnapshot !== undefined ? { ariaSnapshot: settled.ariaSnapshot } : {}),
   })
+  const url = await pageAddress(page)
+  const notes = [
+    ...(capture.note === undefined ? [] : [capture.note]),
+    ...(url === null ? [PAGE_NO_ANSWER_NOTE] : []),
+  ]
   return {
-    url: options.mask(redactUrlForRunHistory(page.url())),
+    url: url === null ? "" : options.mask(redactUrlForRunHistory(url)),
     title: options.mask(title),
     ...(capture.ariaSnapshot !== undefined ? { ariaSnapshot: options.mask(capture.ariaSnapshot) } : {}),
     ...(capture.screenshot !== undefined ? { screenshot: capture.screenshot } : {}),
-    ...(capture.note !== undefined ? { note: capture.note } : {}),
+    ...(notes.length > 0 ? { note: notes.join(" ") } : {}),
   }
 }

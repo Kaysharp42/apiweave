@@ -4,22 +4,26 @@ import type { LocatorRoot } from "./locator"
 /** What a page or frame the browser could not open shows instead of the browser's own error page. */
 export const ERROR_PAGE_TEXT = "The browser could not open this page."
 
-/** Whether `url` is where Chromium shows its own error page. */
+/** The address `pageAddress` reports for a Firefox error page, whose own URL keeps the failed address. */
+export const FIREFOX_ERROR_URL = "about:neterror"
+
+/** Whether `url` is where a browser shows its own error page. */
 export function isErrorPageUrl(url: string): boolean {
-  return url.startsWith("chrome-error:")
+  return url.startsWith("chrome-error:") || url.startsWith(FIREFOX_ERROR_URL)
 }
 
 /**
- * Replace Chromium's own error page, in every page and frame of `context`. It
- * quotes the whole address it failed to open, login and token included, and
+ * Replace the browser's own error page, in every page and frame of `context`.
+ * It quotes the whole address it failed to open, login and token included, and
  * any read of the page would keep that: a text, a snapshot, Playwright's
- * messages, the pixels.
+ * messages, the pixels. Firefox keeps the failed address in `page.url()` as
+ * well, so the document's own URL is how its error page is recognised.
  *
  * It normally runs before the document is parsed, and a document holds one
  * root element, so the browser's own page never enters it. In an iframe from
  * another site that its response refuses to have embedded (`X-Frame-Options`,
- * `frame-ancestors`), Chromium lets scripts in only once its page is there, so
- * whatever is there is removed first: `replaceChildren` alone throws then.
+ * `frame-ancestors`), or a Firefox error document, the browser lets scripts in
+ * only once its page is there, so the existing root is removed first.
  *
  * This only decides what is shown and kept. Whether a step may pass is
  * decided by `inOpenedPage` and `unlessErrorPage`, which test each document's
@@ -27,12 +31,17 @@ export function isErrorPageUrl(url: string): boolean {
  */
 export async function installErrorPage(context: BrowserContext): Promise<void> {
   await context.addInitScript((text) => {
-    if (location.protocol !== "chrome-error:") return
+    if (
+      location.protocol !== "chrome-error:" &&
+      !/^about:(?:neterror|certerror|httpsonlyerror|blocked)\b/.test(document.documentURI)
+    ) {
+      return
+    }
     const root = document.createElement("html")
     const body = document.createElement("body")
     body.textContent = text
     root.append(body)
-    document.replaceChildren()
+    document.documentElement?.remove()
     document.append(root)
   }, ERROR_PAGE_TEXT)
 }
@@ -49,8 +58,8 @@ export async function installErrorPage(context: BrowserContext): Promise<void> {
 const ENGINE = "apiweave-page"
 const KEEP = `${ENGINE}=opened`
 const REFUSE = `${ENGINE}=required`
-/** What the engine throws for `REFUSE`, as Playwright reports it. */
-const REFUSED_RE = /^\S+: Error: apiweave-error-page$/m
+/** What the engine throws for `REFUSE`, as Playwright reports it in either engine. */
+const REFUSED_RE = /^\S+: (?:Error: )?apiweave-error-page$/m
 
 let registered: Promise<void> | undefined
 
@@ -65,7 +74,9 @@ export function registerErrorPageCheck(): Promise<void> {
       ENGINE,
       () => ({
         queryAll(root: Element, mode: string): Element[] {
-          const failed = location.protocol === "chrome-error:"
+          const failed =
+            location.protocol === "chrome-error:" ||
+            /^about:(?:neterror|certerror|httpsonlyerror|blocked)\b/.test(document.documentURI)
           if (mode === "opened") return failed ? [] : [root]
           if (failed) throw new Error("apiweave-error-page")
           return [root]

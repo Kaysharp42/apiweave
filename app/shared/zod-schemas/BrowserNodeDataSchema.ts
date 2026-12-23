@@ -217,7 +217,7 @@ export const BrowserNodeDataSchema = z
         url: z
           .string()
           .min(1)
-          .describe('Expected page URL, read with `page.url()`. Supports `{{env.*}}`, `{{variables.*}}` and `{{prev.*}}` placeholders. `{{secrets.*}}` is refused here.'),
+          .describe('Expected page URL, read from the page. Supports `{{env.*}}`, `{{variables.*}}` and `{{prev.*}}` placeholders. `{{secrets.*}}` is refused here.'),
         match,
         ...stepBase,
       })
@@ -228,7 +228,7 @@ export const BrowserNodeDataSchema = z
         locator: optionalExtractLocator,
         from: z
           .enum(["text", "value", "attribute", "url", "title"])
-          .describe('What to read: the element\'s text (`locator.innerText()`), its form value (`locator.inputValue()`), one HTML attribute (`locator.getAttribute(attribute)`), the page URL (`page.url()`), or the page title (`page.title()`).'),
+          .describe('What to read: the element\'s text (`locator.innerText()`), its form value (`locator.inputValue()`), one HTML attribute (`locator.getAttribute(attribute)`), the page URL, or the page title (`page.title()`).'),
         attribute: z
           .string()
           .min(1)

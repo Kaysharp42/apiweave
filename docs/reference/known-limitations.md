@@ -173,8 +173,19 @@ browser, and a wildcard host entry is skipped there.
   reported as `browser_parallel_branches`, and a load run refuses a workflow with
   browser steps. The run is recorded complete before the browser finishes
   closing, so a headed window can linger briefly after the run reads finished.
-- **Chromium family only.** Runs drive an installed Chrome or Edge, or
-  Playwright's own Chromium. Firefox and WebKit are not supported.
+- **Chrome, Edge, and Playwright's Chromium and Firefox.** Firefox means the
+  build Playwright downloads, not the one you browse with. Safari and WebKit
+  are not supported.
+- **Firefox's own limits.** A `NO_PROXY` entry with a port is not honoured,
+  and that page uses the proxy. An error answer with an empty body (a bare
+  404 or 500) opens as a blank page: the navigate step passes, run history
+  keeps the address, and a check that something is not visible passes there.
+  A frame that failed to load is painted over in the screenshot, so the
+  screenshot keeps the rest of the page. **Settings > Browser** shows the
+  same not-found warning and install command whether Playwright Firefox is
+  missing or its system libraries are missing, because detection only reports
+  which browsers start; a run or the CLI's `--browser firefox` names the
+  missing-libraries command.
 - **A crashed cross-site iframe ends the step.** In Chromium, when an iframe from
   another site crashes (an advert, for instance), the page stops answering and
   the step fails with `the page crashed`.
@@ -214,8 +225,11 @@ browser, and a wildcard host entry is skipped there.
   secret, a typed password, an OAuth token — because an image cannot be masked
   after it is taken. The value-matching reads the page, its iframes and open
   shadow roots; text inside a closed shadow root cannot be read from script, so
-  it is not painted over, and a frame that cannot be read at all means no
-  screenshot is taken. Other sensitive text the page renders is still visible. A
+  it is not painted over, and a frame that cannot be read at all or a mark that
+  cannot be found when the screenshot is taken means no screenshot is taken.
+  Other sensitive text the page renders is still visible. A page that rewrites
+  a secret field or replaces its frame in the instant before a screenshot can
+  still show the value in it. A
   step's screenshot is stored with the run and never travels in an
   export; `apiweave run --evidence-dir` writes it and the ARIA snapshot to disk
   for the reports to link, `browser_inspect` takes one only when asked, and hands
@@ -223,7 +237,9 @@ browser, and a wildcard host entry is skipped there.
 - **Recording covers one page.** Actions in a popup or a new tab, the recorder
   toolbar's checkbox-state and ARIA snapshot checks, and other interactions the
   recorder cannot capture safely are saved as blocking **Needs review** steps,
-  with a warning toast once per recording. See the
+  with a warning toast once per recording. In Firefox a recorded navigation to a
+  page that did not open, or did not answer in time, is saved as
+  `processing-error` without an address. See the
   [Needs review](../features/browser-steps.md#needs-review) section.
 - **Uploads are not replayed automatically.** A file chosen for an upload is
   saved as a blocking **Needs review** step with no file name stored, not as a

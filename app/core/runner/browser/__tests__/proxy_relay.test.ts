@@ -4,7 +4,7 @@ import http from "node:http"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
-import { chromium } from "playwright-core"
+import { chromium, firefox, type Browser } from "playwright-core"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
@@ -67,17 +67,24 @@ async function waitClosed(port: number): Promise<void> {
 
 interface LaunchedProxy { readonly server: string; readonly username?: string; readonly password?: string }
 
+interface LaunchTarget {
+  launch(options?: { proxy?: { server: string; username?: string; password?: string } }): Promise<Browser>
+}
+
 async function captureLaunch<T>(work: (calls: LaunchedProxy[], fail: (make: () => Error) => void) => Promise<T>): Promise<{ readonly result: T; readonly calls: LaunchedProxy[] }> {
-  const original = chromium.launch.bind(chromium)
+  const targets = [chromium, firefox] as unknown as LaunchTarget[]
+  const originals = targets.map((target) => target.launch.bind(target))
   const calls: LaunchedProxy[] = []
   let failure: (() => Error) | undefined
-  const spy = vi.spyOn(chromium, "launch").mockImplementation(async (options) => {
-    const proxy = options?.proxy
-    calls.push({ server: proxy?.server ?? "", ...(proxy?.username === undefined ? {} : { username: proxy.username }), ...(proxy?.password === undefined ? {} : { password: proxy.password }) })
-    if (failure !== undefined) throw failure()
-    return original(options)
-  })
-  try { return { result: await work(calls, (make) => { failure = make }), calls } } finally { spy.mockRestore() }
+  const spies = targets.map((target, index) =>
+    vi.spyOn(target, "launch").mockImplementation(async (options) => {
+      const proxy = options?.proxy
+      calls.push({ server: proxy?.server ?? "", ...(proxy?.username === undefined ? {} : { username: proxy.username }), ...(proxy?.password === undefined ? {} : { password: proxy.password }) })
+      if (failure !== undefined) throw failure()
+      return originals[index]!(options)
+    }),
+  )
+  try { return { result: await work(calls, (make) => { failure = make }), calls } } finally { for (const spy of spies) spy.mockRestore() }
 }
 
 async function runWorkflow(urls: readonly string[], proxy: string, env: Record<string, string> = {}): Promise<{ code: number; output: string }> {
@@ -145,7 +152,7 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     expect(seen.some((length) => length > 20000)).toBe(true)
     const huge = await runWorkflow([`http://a.test/${"a".repeat(300000)}`], login(proxy))
     expect(huge.code).toBe(EXIT_FAILED)
-    expect(huge.output).toContain("Browser step: the page could not be loaded: net::")
+    expect(huge.output).toMatch(/Browser step: the page could not be loaded: (?:net::|NS_ERROR_)/)
     expect(huge.output).not.toContain("431")
   })
   it("delivers a whole slow read through a CONNECT tunnel", async () => {
@@ -293,8 +300,59 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     site = await openSite({ handler: (q, r) => { if (q.url === "/x.png") r.writeHead(200).end("x"); else r.writeHead(200, { "content-type": "text/html" }).end(`<img src="http://cdn.test:${site.port}/x.png">`) } })
     const { code, output } = await runWorkflow([`http://127.0.0.1:${site.port}/`, `http://127.0.0.1:${await unusedPort()}/`], login(proxy, WRONG_PASS), { NO_PROXY: "127.0.0.1" })
     expect(code).toBe(EXIT_FAILED)
-    expect(output).toContain("Browser step: the page could not be loaded: net::ERR_CONNECTION_REFUSED")
+    expect(output).toContain(
+      `Browser step: the page could not be loaded: ${channel === "firefox" ? "NS_ERROR_CONNECTION_REFUSED" : "net::ERR_CONNECTION_REFUSED"}`,
+    )
     expect(output).not.toContain("the proxy refused its login")
+  })
+  it("does not reuse an earlier refused login for a later reset", async (context) => {
+    if (channel === undefined) context.skip()
+    // Chrome sends requests of its own through the proxy at any moment, so the proxy accepts the login before the second page.
+    let refusing = true
+    const proxy = await openProxy({
+      respond: (_request, response) => {
+        if (refusing) response.writeHead(407, { "proxy-authenticate": 'Basic realm="P"', "content-length": 0 }).end()
+        else response.writeHead(204).end()
+      },
+    })
+    const target = await openSite({
+      handler: (request, response) => {
+        if (request.url === "/reset") {
+          request.socket.destroy()
+          return
+        }
+        response.writeHead(200, { "content-type": "text/html" }).end("ok")
+      },
+    })
+    const proxyOptions = browserProxy({ proxy: login(proxy, WRONG_PASS), noProxy: "127.0.0.1" })
+    if (proxyOptions === undefined) throw new Error("invalid test proxy URL")
+    const session = new BrowserSession({ headless: true, ...(channel === undefined ? {} : { channel }), proxy: proxyOptions })
+    try {
+      const first = await session.run(async ({ page }) => {
+        try {
+          await page.goto("http://a.test/start")
+          return undefined
+        } catch (error) {
+          return error
+        }
+      })
+      expect(first).toBeInstanceOf(Error)
+      expect(session.proxyFailure(first)).toBe("the proxy refused its login. Check Settings → Network, or --proxy.")
+      refusing = false
+      const second = await session.run(async ({ page }) => {
+        try {
+          await page.goto(`http://127.0.0.1:${target.port}/reset`)
+          return undefined
+        } catch (error) {
+          return error
+        }
+      })
+      expect(second).toBeInstanceOf(Error)
+      expect((second as Error).message).toMatch(/NS_ERROR_NET_RESET|ERR_EMPTY_RESPONSE/)
+      expect(session.proxyFailure(second)).toBeUndefined()
+    } finally {
+      await session.close()
+    }
   })
   it("leaves a proxy without a login on the direct path and starts no relay", async (context) => {
     if (channel === undefined) context.skip()

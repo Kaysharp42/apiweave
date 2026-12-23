@@ -103,7 +103,7 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--ca-cert <file>` | Also trust this CA certificate (PEM). Repeatable. |
 | `--use-system-ca` | Also trust the operating system's certificate store. |
 | `--client-cert <spec>` | Present a client certificate (mTLS) to a host. Repeatable. See [Network](#network-proxy-and-certificates). |
-| `--browser <chrome\|msedge\|chromium>` | Drive browser steps with this browser. Default: the first of `chrome`, `msedge` and `chromium` that starts on the machine. See [Browser steps](#browser-steps). |
+| `--browser <chrome\|msedge\|chromium\|firefox>` | Drive browser steps with this browser. Default: the first of `chrome`, `msedge` and `chromium` that starts on the machine. Automatic never picks `firefox`; choose it explicitly. See [Browser steps](#browser-steps). |
 | `--headed` | Show the browser window while browser steps run. |
 | `-h, --help` | Print the usage text and exit `0`. |
 
@@ -228,7 +228,7 @@ apiweave run api.aweproject --env Staging --browser msedge --headed
 
 ### Which browser
 
-`--browser chrome|msedge|chromium` picks the browser. Without it the CLI starts the first of Google Chrome, Microsoft Edge and Playwright's Chromium that starts on the machine. `--headed` opens its window, for watching a run locally. No display is needed when headless.
+`--browser chrome|msedge|chromium|firefox` picks the browser. Without it the CLI starts the first of Google Chrome, Microsoft Edge and Playwright's Chromium that starts on the machine; Automatic never picks Firefox, and an explicit choice is never replaced. `--headed` opens its window, for watching a run locally. No display is needed when headless.
 
 GitHub Actions' `ubuntu-latest` runner has Google Chrome preinstalled, so the default finds it and a workflow that runs browser steps needs no browser install step. On every pull request and push to `main`, the Quality workflow runs the built CLI on a browser workflow with `--browser chrome`. You can also run Quality manually on a branch before opening a pull request.
 
@@ -240,6 +240,15 @@ apiweave run api.aweproject --env Staging --browser chromium
 ```
 
 `--with-deps` installs the Linux system libraries the browser needs, so it wants root or `sudo`. A different version is not found, and the step fails with `no supported browser was found on this machine`. The alternative is the image `mcr.microsoft.com/playwright:v1.66.0-noble`, which holds that Chromium and Node.
+
+Playwright's Firefox is installed and chosen separately with the same version:
+
+```bash
+npx playwright@1.66.0 install --with-deps firefox
+apiweave run api.aweproject --env Staging --browser firefox
+```
+
+It is Playwright's build of Firefox, not an ordinary Firefox installation. A machine without it fails with a message naming `npx playwright@1.66.0 install firefox`.
 
 ### Credentials
 
@@ -429,6 +438,7 @@ The run step fails the job on exit code `1` or `2`. `if: always()` keeps the rep
 - **If a variable shows `<SECRET>` in the request**, the export replaced a secret-looking environment value with a placeholder. Supply the real value with `--var`, or move it to a secret.
 - **If the CLI exits `2` with `Unknown option`**, check the spelling against `apiweave --help`.
 - **If a browser step fails with `no supported browser was found on this machine`**, the machine has no Chrome, Edge or Playwright Chromium the CLI can start. GitHub Actions' `ubuntu-latest` image has Chrome already; a container needs the version the CLI uses, `npx playwright@1.66.0 install --with-deps chromium`, because a different version is not found.
+- **If a browser step fails with `Playwright Firefox was not found on this machine`**, install Playwright's Firefox at the CLI's version with `npx playwright@1.66.0 install --with-deps firefox`, or pass another `--browser`.
 - **If a browser step fails on a dev server's certificate**, the browser does not trust the server's CA. Pass `--insecure`.
 - **If pages fail to load behind a corporate proxy**, pass `--proxy`, or set `HTTPS_PROXY`, and list the hosts that bypass it in `NO_PROXY`. A wrong proxy login shows `Browser step: the proxy refused its login. Check Settings → Network, or --proxy.`; proxy authentication is Basic only, matching HTTP nodes. `--ca-cert` and `--use-system-ca` do not reach the browser: use `--insecure` for a private CA, or install the CA in the browser's or the operating system's store. `--client-cert` does reach the browser, for the exact host it names, but it does not make the browser trust a private CA.
 - **If a Call workflow node fails with `Call workflow node has no target workflow configured`**, its target was not in the file. A workflow export carries none of its Call workflow targets: export the project that holds both workflows instead, and run the caller with `--workflow`.
