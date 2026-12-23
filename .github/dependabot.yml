@@ -8,9 +8,18 @@ updates:
       default-days: 7
     open-pull-requests-limit: 5
     groups:
+      # On its own, so a change in how browser steps behave is seen and can be
+      # held back. Both packages must stay on one version.
+      playwright:
+        patterns:
+          - "playwright-core"
+          - "@playwright/test"
       minor-and-patch:
         patterns:
           - "*"
+        exclude-patterns:
+          - "playwright-core"
+          - "@playwright/test"
         update-types:
           - minor
           - patch
