@@ -111,6 +111,7 @@ is removed: only the MCP tool offered it.
 5. Stack the rows 84px apart, each starting at the left edge.
 
 - **Row width is never below 2,200px**, so a chain of up to 6 steps stays on one line.
+- **When the whole workflow cannot be read on one screen, rows are at most 3,630px.** That starts at about 100 branching steps, or 200 in a plain chain. Such a run is followed. Rows that fit the view let the camera move straight down instead of along each row and back.
 - **Rank spacing goes from 140 to 90.** At 80 to 140 the probe found no edge passing under a step, for 30 and 94 steps.
 - **A framed group wraps inside its own frame** when its line is longer than the row width.
 - **Disconnected parts** each take their own rows, largest first.

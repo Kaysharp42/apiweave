@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { getViewportForBounds } from "@xyflow/react";
+import { layoutGraph } from "@shared/layout/layoutGraph";
 import {
   WHOLE_VIEW_SIDE_MARGIN_PX,
   wholeViewPadding,
@@ -747,6 +748,38 @@ describe("a followed run at the graph's edges", () => {
     expect(motion.x).toBeGreaterThan(opening.x);
     expect(isAtRest(motion)).toBe(true);
     expect(heights).toEqual(new Set([opening.y]));
+  });
+
+  it("moves straight down a workflow too big for one screen", () => {
+    const window = { width: 1352, height: 914, insetTop: 56, insetBottom: 12 };
+    const size = { width: 280, height: 96 };
+    const steps = Array.from({ length: 300 }, (_, i) => ({
+      id: `n${i}`,
+      type: "http-request",
+      position: { x: 0, y: 0 },
+      ...size,
+    }));
+    const edges = steps.slice(1).map((step, i) => ({ source: steps[i]!.id, target: step.id }));
+    const placed = [...layoutGraph(steps, edges, "rows").values()];
+    const graph = {
+      x: 0,
+      y: 0,
+      width: Math.max(...placed.map((at) => at.x)) + size.width,
+      height: Math.max(...placed.map((at) => at.y)) + size.height,
+    };
+    const centreOf = (at: { x: number; y: number }) =>
+      focusOf(at.x + size.width / 2, at.y + size.height / 2);
+    const opening = keepOnGraph(framingFor(centreOf(placed[0]!), window, COMFORT_ZOOM), graph, window);
+    let motion: CameraMotion = { ...settled(focusOf(0, 0), COMFORT_ZOOM), ...opening };
+
+    for (const at of placed) {
+      for (let elapsed = 0; elapsed < 400; elapsed += FRAME) {
+        motion = stepCamera(motion, centreOf(at), window, FRAME, false, graph);
+        // Within a pixel on screen.
+        expect(Math.abs(motion.x - opening.x) * motion.zoom).toBeLessThan(1);
+      }
+    }
+    expect(motion.y).toBeGreaterThan(opening.y);
   });
 });
 

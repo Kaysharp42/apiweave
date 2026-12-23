@@ -5,7 +5,13 @@ export const ROW_GAP = 84
 /** A row is never narrower than this, so a short chain stays on one line. */
 const MIN_ROW_WIDTH = 2200
 const WIDTHS_TRIED = 60
-const TARGET = { width: 16, height: 9 }
+
+/** The canvas a layout is made for, in screen pixels: what a 1600px wide window leaves free. */
+const VIEW = { width: 1248, height: 702 }
+/** Further out than this, step names no longer read (`READABLE_NAME_PX`). */
+const READABLE_ZOOM = 0.25
+/** How close a run is followed when the whole workflow cannot be read (`COMFORT_ZOOM`). */
+const FOLLOW_ZOOM = 11 / 32
 
 interface Wrapped {
   readonly positions: Map<string, { x: number; y: number }>
@@ -75,20 +81,28 @@ function setRows(strips: readonly Strip[], width: number): Wrapped {
   return { positions, width: widest, height: top - ROW_GAP }
 }
 
-/** Wrap the strips at whichever row width shows the whole result largest on a 16:9 screen. */
-export function wrapRows(strips: readonly Strip[]): Map<string, { x: number; y: number }> {
-  const total = Math.max(0, ...strips.map((s) => s.ranks.at(-1)!.to - s.ranks[0]!.from))
-  const floor = Math.min(MIN_ROW_WIDTH, total)
-  let best: Wrapped["positions"] = new Map()
-  let bestZoom = 0
+/** The wrap that shows the whole result largest in {@link VIEW}, with no row longer than `longest`. */
+function bestWrap(strips: readonly Strip[], longest: number): Wrapped & { readonly zoom: number } {
+  const floor = Math.min(MIN_ROW_WIDTH, longest)
+  let best = { ...setRows(strips, floor), zoom: 0 }
   for (let k = 0; k <= WIDTHS_TRIED; k++) {
-    const made = setRows(strips, floor * (total / floor) ** (k / WIDTHS_TRIED))
-    const zoom = Math.min(TARGET.width / made.width, TARGET.height / made.height)
+    const made = setRows(strips, floor * (longest / floor) ** (k / WIDTHS_TRIED))
+    const zoom = Math.min(VIEW.width / made.width, VIEW.height / made.height)
     // A wider row has to earn it: a hair's gain keeps the narrower one.
-    if (zoom > bestZoom * 1.001) {
-      best = made.positions
-      bestZoom = zoom
-    }
+    if (zoom > best.zoom * 1.001) best = { ...made, zoom }
   }
   return best
+}
+
+/**
+ * Wrap the strips at whichever row width shows the whole result largest. When
+ * even that is too small to read, a run is followed from closer up instead, and
+ * rows no longer than that view let it move straight down rather than along
+ * every row and back.
+ */
+export function wrapRows(strips: readonly Strip[]): Map<string, { x: number; y: number }> {
+  const total = Math.max(0, ...strips.map((s) => s.ranks.at(-1)!.to - s.ranks[0]!.from))
+  const whole = bestWrap(strips, total)
+  if (whole.zoom >= READABLE_ZOOM) return whole.positions
+  return bestWrap(strips, Math.min(total, VIEW.width / FOLLOW_ZOOM)).positions
 }
