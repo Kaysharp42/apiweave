@@ -130,7 +130,7 @@ describe("BrowserSettingsPanel", () => {
     act(() => listener?.({ state: "installing", percent: 42 }));
     expect(await screen.findByText("Downloading Firefox… 42%")).toBeInTheDocument();
     act(() => listener?.({ state: "installing", percent: 100 }));
-    expect(await screen.findByText("Unpacking Firefox…")).toBeInTheDocument();
+    expect(await screen.findByText("Unpacking and checking Firefox…")).toBeInTheDocument();
 
     act(() => listener?.({ state: "idle" }));
     await vi.waitFor(() =>
@@ -177,13 +177,15 @@ describe("BrowserSettingsPanel", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 
-  it("cancels a running Firefox install", async () => {
+  it("checks browsers again when a cancelled install becomes idle and finds Firefox", async () => {
     const user = userEvent.setup();
     let listener: ((status: FirefoxInstallStatus) => void) | undefined;
     vi.mocked(browser.getSettings).mockResolvedValue({
       showBrowser: false,
       channel: "firefox",
     });
+    vi.mocked(browser.listInstalled).mockResolvedValueOnce(["msedge"]);
+    vi.mocked(browser.listInstalled).mockResolvedValue(["msedge", "firefox"]);
     vi.mocked(browser.onFirefoxInstallStatus).mockImplementation((callback) => {
       listener = callback;
       return () => {};
@@ -196,8 +198,40 @@ describe("BrowserSettingsPanel", () => {
 
     expect(browser.cancelFirefoxInstall).toHaveBeenCalled();
     act(() => listener?.({ state: "idle" }));
+    await vi.waitFor(() =>
+      expect(browser.listInstalled).toHaveBeenLastCalledWith(true),
+    );
+    await user.click(await screen.findByRole("button", { name: /^Browser:/ }));
     expect(
-      await screen.findByRole("button", { name: "Install" }),
+      screen.getByRole("option", { name: "Playwright Firefox" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Playwright Firefox did not start on this machine/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows a missing-libraries failure without suggesting Install", async () => {
+    const message = "Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with \"npx playwright@1.64.1 install-deps firefox\".";
+    vi.mocked(browser.getSettings).mockResolvedValue({
+      showBrowser: false,
+      channel: "firefox",
+    });
+    vi.mocked(browser.firefoxInstallStatus).mockResolvedValue({
+      state: "failed",
+      message,
+      missingLibraries: true,
+    });
+    render(<BrowserSettingsPanel />);
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Choose Install, or run the command below/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Install" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Check again" }),
     ).toBeInTheDocument();
   });
 

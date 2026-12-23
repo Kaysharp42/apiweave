@@ -48,7 +48,10 @@ function sameInstallStatus(
     return current.percent === next.percent;
   }
   if (current.state === "failed" && next.state === "failed") {
-    return current.message === next.message;
+    return (
+      current.message === next.message &&
+      current.missingLibraries === next.missingLibraries
+    );
   }
   return true;
 }
@@ -58,7 +61,6 @@ function useFirefoxInstall(check: (force: boolean) => void) {
     state: "idle",
   });
   const installingRef = useRef(false);
-  const cancelledRef = useRef(false);
 
   const apply = (next: FirefoxInstallStatus): void => {
     const wasInstalling = installingRef.current;
@@ -66,11 +68,7 @@ function useFirefoxInstall(check: (force: boolean) => void) {
     setStatus((current) =>
       sameInstallStatus(current, next) ? current : next,
     );
-    if (next.state !== "installing") {
-      const cancelled = cancelledRef.current;
-      cancelledRef.current = false;
-      if (wasInstalling && next.state === "idle" && !cancelled) check(true);
-    }
+    if (wasInstalling && next.state === "idle") check(true);
   };
 
   useEffect(() => {
@@ -97,9 +95,7 @@ function useFirefoxInstall(check: (force: boolean) => void) {
   };
 
   const cancel = (): void => {
-    cancelledRef.current = true;
     void browser.cancelFirefoxInstall().catch((cause: unknown) => {
-      cancelledRef.current = false;
       apply({ state: "failed", message: message(cause) });
     });
   };
@@ -111,6 +107,7 @@ function browserWarning(
   settings: BrowserSettings,
   installed: readonly BrowserChannel[] | null,
   installing: boolean,
+  missingLibraries: boolean,
 ): string | null {
   if (installed === null) return null;
   if (settings.channel === undefined) {
@@ -120,7 +117,7 @@ function browserWarning(
   }
   if (installed.includes(settings.channel)) return null;
   if (settings.channel !== "firefox") return NOT_INSTALLED_WARNING;
-  return installing ? null : FIREFOX_NOT_INSTALLED_WARNING;
+  return installing || missingLibraries ? null : FIREFOX_NOT_INSTALLED_WARNING;
 }
 
 function FirefoxInstallControls({
@@ -138,7 +135,7 @@ function FirefoxInstallControls({
         <div className="flex items-center justify-between gap-3">
           <span>
             {status.percent >= 100
-              ? "Unpacking Firefox…"
+              ? "Unpacking and checking Firefox…"
               : `Downloading Firefox… ${status.percent}%`}
           </span>
           <Button variant="secondary" size="sm" onClick={onCancel}>
@@ -173,6 +170,46 @@ function FirefoxInstallControls({
   );
 }
 
+function missingLibrariesMessage(
+  status: FirefoxInstallStatus,
+  firefoxMissing: boolean,
+): string | null {
+  if (
+    status.state !== "failed" ||
+    status.missingLibraries !== true ||
+    !firefoxMissing
+  ) {
+    return null;
+  }
+  return status.message;
+}
+
+function WarningNotice({ warning }: { readonly warning: string | null }) {
+  if (warning === null) return null;
+  return <Notice tone="warning">{warning}</Notice>;
+}
+
+function InstallControls({
+  visible,
+  status,
+  onInstall,
+  onCancel,
+}: {
+  readonly visible: boolean;
+  readonly status: FirefoxInstallStatus;
+  readonly onInstall: () => void;
+  readonly onCancel: () => void;
+}) {
+  if (!visible) return null;
+  return (
+    <FirefoxInstallControls
+      status={status}
+      onInstall={onInstall}
+      onCancel={onCancel}
+    />
+  );
+}
+
 function BrowserNotices({
   warning,
   firefoxMissing,
@@ -187,17 +224,25 @@ function BrowserNotices({
   readonly onCancel: () => void;
 }) {
   const installing = status.state === "installing";
-  if (warning === null && !installing) return null;
+  const missing = missingLibrariesMessage(status, firefoxMissing);
+  if (missing !== null) {
+    return (
+      <div className="space-y-2 px-4 py-3">
+        <Notice tone="error" live>{missing}</Notice>
+      </div>
+    );
+  }
+  const controls = installing || (firefoxMissing && warning !== null);
+  if (!controls && warning === null) return null;
   return (
     <div className="space-y-2 px-4 py-3">
-      {warning !== null && <Notice tone="warning">{warning}</Notice>}
-      {(installing || firefoxMissing) && (
-        <FirefoxInstallControls
-          status={status}
-          onInstall={onInstall}
-          onCancel={onCancel}
-        />
-      )}
+      <WarningNotice warning={warning} />
+      <InstallControls
+        visible={controls}
+        status={status}
+        onInstall={onInstall}
+        onCancel={onCancel}
+      />
     </div>
   );
 }
@@ -276,6 +321,8 @@ export function BrowserSettingsPanel() {
     settings,
     installed,
     install.status.state === "installing",
+    install.status.state === "failed" &&
+      install.status.missingLibraries === true,
   );
 
   const browserOptions: SelectOption[] = [

@@ -2,17 +2,14 @@ import fs from "node:fs"
 import path from "node:path"
 import { utilityProcess, type UtilityProcess } from "electron"
 import type { FirefoxInstallStatus } from "@shared/types/FirefoxInstallStatus"
-import {
-  describeInstallError,
-  firefoxInstallFailureMessage,
-  type FirefoxInstallFailure,
-} from "../core/browser/install_failure"
+import { describeInstallError, firefoxInstallFailureMessage, type FirefoxInstallFailure } from "../core/browser/install_failure"
 import type { BrowserInstallReply, BrowserInstallRequest } from "../core/browser/install_protocol"
 import { getLogger } from "../core/logging/logger"
 import { invalidateInstalledBrowsers } from "../core/runner/browser/detect"
-import { firefoxInstallFolder } from "../core/runner/browser/installed_firefox"
+import { firefoxInstallFolder, installedFirefox } from "../core/runner/browser/installed_firefox"
 import { browserNetwork } from "../core/runner/browser/network"
 import { startProxyRelay, type ProxyRelay } from "../core/runner/browser/proxy_relay"
+import { BrowserSessionError } from "../core/runner/browser/session"
 import type { NetworkConfig } from "../core/runner/network"
 
 export interface BrowserInstallerOptions {
@@ -23,13 +20,12 @@ export interface BrowserInstallerOptions {
   /** Settings > Network as the installer should use them. */
   readonly network: () => NetworkConfig
   readonly onStatus: (status: FirefoxInstallStatus) => void
-  /** Starts the installed copy once, headless, closing it; throws launchBrowser's own failure. */
+  /** Starts our Firefox copy once, headless, closing it; throws launchBrowser's error. */
   readonly verify: () => Promise<void>
 }
 
 const log = getLogger("browser-install")
-
-/** How long a killed install host gets to exit on quit before main stops waiting for it. */
+/** How long a killed or cancelled install host gets to exit before we stop waiting for it. */
 const HOST_EXIT_GRACE_MS = 2_000
 
 interface PreparedNetwork {
@@ -38,23 +34,25 @@ interface PreparedNetwork {
   readonly relay?: ProxyRelay
 }
 
-/**
- * Owns the Playwright Firefox install host and the one install status. Nothing
- * is downloaded until `install()` is called, only one install runs at a time,
- * and cancelling or quitting kills the host. A proxy with a login is reached
- * through main's loopback relay, so the login stays in main and never enters
- * the host's environment, its process list, or any log. After the host
- * installs, `verify` starts the new copy once before the install reports
- * success; a cancelled or quit install waits for that check to finish and
- * close its browser.
- */
+function verifyFailure(error: unknown): FirefoxInstallStatus {
+  const missingLibraries = error instanceof BrowserSessionError && error.missingLibraries
+  const message = error instanceof BrowserSessionError ? error.detail : error instanceof Error ? error.message : String(error)
+  return { state: "failed", message, ...(missingLibraries ? { missingLibraries: true } : {}) }
+}
+
+function hostFailure(reply: BrowserInstallReply | null): FirefoxInstallFailure {
+  return reply?.type === "failed"
+    ? { ...(typeof reply.code === "string" ? { code: reply.code } : {}), ...(typeof reply.status === "number" ? { status: reply.status } : {}) }
+    : {}
+}
+
+/** Owns the Playwright Firefox install host, its relay and its one status. Proxy logins stay in main. */
 export class BrowserInstaller {
   private current: FirefoxInstallStatus = { state: "idle" }
   private host: UtilityProcess | null = null
-  private hostOutcome: "installed" | "failed" | null = null
-  private hostFailure: string | null = null
+  private reply: BrowserInstallReply | null = null
   private relay: ProxyRelay | null = null
-  private verification: Promise<void> | null = null
+  private verifying = false
   private run = 0
   private cancelled = false
   private completion: Promise<FirefoxInstallStatus> | null = null
@@ -70,13 +68,8 @@ export class BrowserInstaller {
   public install(): FirefoxInstallStatus {
     if (this.current.state === "installing") return this.current
     this.cancelled = false
-    this.hostOutcome = null
-    this.hostFailure = null
-    this.verification = null
     const run = ++this.run
-    this.completion = new Promise((resolve) => {
-      this.resolveCompletion = resolve
-    })
+    this.completion = new Promise((resolve) => { this.resolveCompletion = resolve })
     this.setStatus({ state: "installing", percent: 0 })
     void this.launch(run)
     return this.current
@@ -87,31 +80,31 @@ export class BrowserInstaller {
     return this.completion ?? Promise.resolve(this.current)
   }
 
-  /** Cancel the download or launch check in progress; partial files are removed after the host exits. */
+  /** Cancel a download or unpack. A launch check runs to its end and its result decides, but no download follows it. */
   public cancel(): void {
     if (this.current.state !== "installing") return
     this.cancelled = true
-    if (this.verification !== null) return
+    if (this.verifying) return
     const host = this.host
-    if (host === null) {
-      this.finish(this.run, { state: "idle" })
-      return
-    }
-    // Before spawn kill() returns false: stay installing; the spawn listener kills it.
-    if (!host.kill()) return
+    if (host === null) return this.finish(this.run, { state: "idle" })
+    if (host.kill()) return
+    const run = this.run
+    const timer = setTimeout(() => {
+      if (run === this.run && this.host === host) this.finish(run, { state: "idle" })
+    }, HOST_EXIT_GRACE_MS)
+    timer.unref()
   }
 
-  /** Kill the host, wait for it and any launch check to finish, and close the relay when APIWeave quits. */
+  /** Kill the host and close the relay when APIWeave quits; the launch check is not waited on. */
   public async shutdown(): Promise<void> {
     this.cancelled = true
     const host = this.host
     this.host = null
     this.run += 1
+    this.reply = null
+    this.verifying = false
     this.closeRelay()
     if (host !== null) await this.stopHost(host)
-    const verification = this.verification
-    this.verification = null
-    if (verification !== null) await verification.catch(() => undefined)
     this.cleanupDownload()
     this.removePartialFirefox()
     const resolve = this.resolveCompletion
@@ -124,53 +117,64 @@ export class BrowserInstaller {
 
   private stopHost(host: UtilityProcess): Promise<void> {
     return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        host.kill()
-        resolve()
-      }, HOST_EXIT_GRACE_MS)
+      const timer = setTimeout(() => { host.kill(); resolve() }, HOST_EXIT_GRACE_MS)
       timer.unref()
-      host.once("exit", () => {
-        clearTimeout(timer)
-        resolve()
-      })
+      host.once("exit", () => { clearTimeout(timer); resolve() })
       host.kill()
     })
   }
 
   private async launch(run: number): Promise<void> {
     try {
+      if (installedFirefox(this.options.browsersDir) !== undefined && (await this.checkExisting(run))) return
       this.removeLeftovers()
       const prepared = await this.prepareNetwork()
-      if (run !== this.run) {
-        prepared.relay?.close()
-        return
-      }
+      if (run !== this.run) return void prepared.relay?.close()
       this.relay = prepared.relay ?? null
       log.info("Playwright Firefox install started")
-      const host = utilityProcess.fork(this.options.hostEntryPath, [], {
-        serviceName: "APIWeave browser install",
-        stdio: "pipe",
-      })
+      const host = utilityProcess.fork(this.options.hostEntryPath, [], { serviceName: "APIWeave browser install", stdio: "pipe" })
       host.stdout?.resume()
       host.stderr?.resume()
       this.host = host
       host.on("message", (message: unknown) => this.onHostMessage(run, message as BrowserInstallReply))
-      host.once("spawn", () => {
-        if (this.cancelled) host.kill()
-      })
+      host.once("spawn", () => { if (this.cancelled || this.host !== host) host.kill() })
       host.once("exit", () => this.onHostExit(run))
-      const request: BrowserInstallRequest = {
+      host.postMessage({
         type: "install",
         browsersDir: this.options.browsersDir,
         env: prepared.env,
         ...(prepared.ca === undefined ? {} : { ca: prepared.ca }),
-      }
-      host.postMessage(request)
+      } satisfies BrowserInstallRequest)
     } catch (error) {
       if (run !== this.run) return
       const message = firefoxInstallFailureMessage(describeInstallError(error))
       log.warn(`Playwright Firefox install failed: ${message}`)
       this.finish(run, { state: "failed", message })
+    }
+  }
+
+  /** Check a complete copy we already have; true means finished (success or missing libraries), false means download. */
+  private async checkExisting(run: number): Promise<boolean> {
+    this.verifying = true
+    try {
+      await this.options.verify()
+      if (run !== this.run) return true
+      this.verifying = false
+      this.succeed(run)
+      return true
+    } catch (error) {
+      if (run !== this.run) return true
+      this.verifying = false
+      if (error instanceof BrowserSessionError && error.missingLibraries) {
+        this.finish(run, verifyFailure(error))
+        return true
+      }
+      if (this.cancelled) {
+        this.finish(run, { state: "idle" })
+        return true
+      }
+      log.info("Existing Playwright Firefox did not start; downloading a fresh copy")
+      return false
     }
   }
 
@@ -190,11 +194,7 @@ export class BrowserInstaller {
       for (const name of ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"]) env[name] = server
       for (const name of ["NO_PROXY", "no_proxy"]) env[name] = bypass
     }
-    return {
-      env,
-      ...(settings.proxyCa === undefined ? {} : { ca: settings.proxyCa }),
-      ...(relay === undefined ? {} : { relay }),
-    }
+    return { env, ...(settings.proxyCa === undefined ? {} : { ca: settings.proxyCa }), ...(relay === undefined ? {} : { relay }) }
   }
 
   private onHostMessage(run: number, message: BrowserInstallReply): void {
@@ -205,65 +205,43 @@ export class BrowserInstaller {
       if (percent !== this.current.percent) this.setStatus({ state: "installing", percent })
       return
     }
-    if (message.type === "installed") {
-      this.hostOutcome = "installed"
-      return
-    }
-    if (message.type === "failed") {
-      const details: FirefoxInstallFailure = {
-        ...(typeof message.code === "string" ? { code: message.code } : {}),
-        ...(typeof message.status === "number" ? { status: message.status } : {}),
-      }
-      const messageText = firefoxInstallFailureMessage(this.failureWithRelay(details))
-      this.hostOutcome = "failed"
-      this.hostFailure = messageText
-      log.warn(`Playwright Firefox install failed: ${messageText}`)
-    }
+    this.reply = message
+    this.host?.kill()
   }
 
   private onHostExit(run: number): void {
-    if (run !== this.run) return
+    if (run !== this.run || this.host === null) return
     this.host = null
     this.cleanupDownload()
-    const outcome = this.hostOutcome
-    this.hostOutcome = null
-    if (this.cancelled) {
-      this.hostFailure = null
-      this.finish(run, { state: "idle" })
-      return
-    }
-    if (outcome === "installed") {
+    const reply = this.reply
+    this.reply = null
+    if (this.cancelled) return this.finish(run, { state: "idle" })
+    if (reply?.type === "installed") {
       this.closeRelay()
-      this.verification = Promise.resolve().then(() => this.runVerification(run))
-      return
+      return void this.runVerification(run)
     }
-    const message = outcome === "failed" ? (this.hostFailure ?? firefoxInstallFailureMessage({})) : firefoxInstallFailureMessage({})
-    this.hostFailure = null
-    if (outcome !== "failed") log.warn("Playwright Firefox install host exited before reporting an outcome")
+    const message = firefoxInstallFailureMessage(this.failureWithRelay(hostFailure(reply)))
+    if (reply?.type === "failed") log.warn(`Playwright Firefox install failed: ${message}`)
+    else log.warn("Playwright Firefox install host exited before reporting an outcome")
     this.finish(run, { state: "failed", message })
   }
 
   private async runVerification(run: number): Promise<void> {
-    let failed = false
-    let error: unknown
+    this.verifying = true
     try {
       await this.options.verify()
-    } catch (caught) {
-      failed = true
-      error = caught
-    }
-    this.verification = null
-    if (run !== this.run) return
-    if (this.cancelled) {
-      this.finish(run, { state: "idle" })
-      return
-    }
-    if (failed) {
-      const message = error instanceof Error ? error.message : String(error)
+    } catch (error) {
+      if (run !== this.run) return
+      this.verifying = false
       log.warn("Playwright Firefox did not start after install")
-      this.finish(run, { state: "failed", message })
-      return
+      return this.finish(run, verifyFailure(error))
     }
+    if (run !== this.run) return
+    this.verifying = false
+    this.succeed(run)
+  }
+
+  private succeed(run: number): void {
     invalidateInstalledBrowsers()
     log.info("Playwright Firefox installed")
     this.finish(run, { state: "idle" })
@@ -282,9 +260,8 @@ export class BrowserInstaller {
     const host = this.host
     this.host = null
     this.run += 1
-    this.hostOutcome = null
-    this.hostFailure = null
-    this.verification = null
+    this.reply = null
+    this.verifying = false
     if (host !== null) host.kill()
     this.closeRelay()
     this.cleanupDownload()

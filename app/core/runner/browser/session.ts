@@ -31,6 +31,9 @@ export interface BrowserLaunchSettings {
   readonly page?: WorkflowBrowserSettings
   /** The Playwright Firefox executable in APIWeave's own browsers folder, when installed there. */
   readonly firefoxPath?: string
+  /** Optional launch timeout in ms; only the Settings install check sets it. */
+  // fallow-ignore-next-line code-duplication -- Playwright option mirror; the timeout field is unique to the install check.
+  readonly timeout?: number
 }
 
 /**
@@ -105,8 +108,11 @@ export function proxyFailureExplanation(
 
 /** The browser could not be started, or was closed under a step. Its message is value-free. */
 export class BrowserSessionError extends Error {
-  public constructor(message: string) {
-    super(`${BROWSER_STEP_PREFIX} ${message}`)
+  public constructor(
+    public readonly detail: string,
+    public readonly missingLibraries = false,
+  ) {
+    super(`${BROWSER_STEP_PREFIX} ${detail}`)
     this.name = "BrowserSessionError"
   }
 }
@@ -338,6 +344,7 @@ async function launchOne(channel: BrowserChannel, settings: BrowserLaunchSetting
       headless: settings.headless,
       ...(launchProxy.proxy === undefined ? {} : { proxy: launchProxy.proxy }),
       ...(channel === "firefox" && settings.firefoxPath !== undefined ? { executablePath: settings.firefoxPath } : {}),
+      ...(settings.timeout === undefined ? {} : { timeout: settings.timeout }),
     })
     closeRelayWithBrowser(browser, relay)
     return {
@@ -349,7 +356,7 @@ async function launchOne(channel: BrowserChannel, settings: BrowserLaunchSetting
     const message = error instanceof Error ? error.message : String(error)
     if (MISSING_LIBRARIES_RE.test(message)) {
       invalidateInstalledBrowsers()
-      throw new BrowserSessionError(missingLibrariesMessage(channel))
+      throw new BrowserSessionError(missingLibrariesMessage(channel), true)
     }
     if (isMissingBrowser(error)) return undefined
     invalidateInstalledBrowsers()

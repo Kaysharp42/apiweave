@@ -121,6 +121,16 @@ describe("launchBrowser", () => {
     expect(chromiumLaunch).not.toHaveBeenCalled()
   })
 
+  it("passes an explicit launch timeout to Playwright and sets none otherwise", async () => {
+    const firefoxLaunch = vi.spyOn(firefox, "launch").mockResolvedValue(fakeBrowser)
+
+    await launchBrowser({ channel: "firefox", headless: true, timeout: 60_000 })
+    expect(firefoxLaunch).toHaveBeenLastCalledWith({ headless: true, timeout: 60_000 })
+
+    await launchBrowser({ channel: "firefox", headless: true })
+    expect(firefoxLaunch).toHaveBeenLastCalledWith({ headless: true })
+  })
+
   it("launches Firefox from the installed copy in the app's folder and never another browser", async () => {
     const firefoxLaunch = vi.spyOn(firefox, "launch").mockResolvedValue(fakeBrowser)
     const chromiumLaunch = vi.spyOn(chromium, "launch")

@@ -207,6 +207,9 @@ function applySavedNetwork(
 
 const versionOrUnknown = (version: string | undefined): string => version ?? "unknown"
 
+/** The Settings install check starts Firefox once; a hang must not hold the page or quit for Playwright's 180 s default. */
+const FIREFOX_CHECK_TIMEOUT_MS = 60_000
+
 /** A hidden launch is the user's own unless this is the smoke test, which always shows. */
 const launchedHiddenOutsideSmokeTest = (): boolean => !isSmokeTest && launchedHidden()
 
@@ -722,7 +725,13 @@ if (!hasSingleInstanceLock) {
     const verifyFirefox = async (): Promise<void> => {
       const firefoxPath = installedFirefox(browsersDir)
       if (firefoxPath === undefined) throw new Error("Playwright Firefox was not installed. Try again, or run the command below.")
-      const launched = await launchBrowser({ ...browserLaunch(), channel: "firefox", headless: true, firefoxPath })
+      const launched = await launchBrowser({
+        ...browserLaunch(),
+        channel: "firefox",
+        headless: true,
+        firefoxPath,
+        timeout: FIREFOX_CHECK_TIMEOUT_MS,
+      })
       try {
         verifiedFirefoxVersion = launched.browser.version()
       } finally {

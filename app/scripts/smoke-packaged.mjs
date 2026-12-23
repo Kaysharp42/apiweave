@@ -71,15 +71,18 @@ const timer = setTimeout(() => {
   child.kill("SIGKILL")
 }, TIMEOUT_MS)
 
-child.on("error", (error) => {
-  console.error(`[smoke] failed to launch: ${error.message}`)
-  process.exit(1)
-})
-// "close", not "exit": the last log lines may still be in the pipe when the app exits.
-child.on("close", (code, signal) => {
+let decided = false
+let closeTimer
+function exitLabel(code, signal) {
+  return code ?? signal
+}
+function decide(code, signal) {
+  if (decided) return
+  decided = true
   clearTimeout(timer)
+  clearTimeout(closeTimer)
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
-  console.log(`[smoke] exited with ${code ?? signal}`)
+  console.log(`[smoke] exited with ${exitLabel(code, signal)}`)
   if (code !== 0) {
     process.exit(1)
   }
@@ -88,4 +91,16 @@ child.on("close", (code, signal) => {
     process.exit(1)
   }
   process.exit(0)
+}
+
+child.on("error", (error) => {
+  console.error(`[smoke] failed to launch: ${error.message}`)
+  process.exit(1)
+})
+// The last log lines may still be in the pipe when the app exits; wait at most
+// 5 s for "close" (a leftover child can hold the pipe open), then judge.
+child.on("exit", (code, signal) => {
+  clearTimeout(timer)
+  closeTimer = setTimeout(() => decide(code, signal), 5_000)
+  child.once("close", (closeCode, closeSignal) => decide(closeCode ?? code, closeSignal ?? signal))
 })

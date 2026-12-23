@@ -2,8 +2,10 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { firefox } from "playwright-core"
 import type { FirefoxInstallStatus } from "@shared/types/FirefoxInstallStatus"
 import { firefoxInstallFolder } from "../../core/runner/browser/installed_firefox"
+import { BrowserSessionError } from "../../core/runner/browser/session"
 import {
   describeInstallError,
   firefoxInstallFailureMessage,
@@ -107,6 +109,18 @@ function tempDir(): string {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "apiweave-browser-installer-"))
   tempDirs.push(directory)
   return directory
+}
+
+function createCompleteCopy(browsersDir: string): string {
+  const folder = firefoxInstallFolder(browsersDir)!
+  const parts = firefox.executablePath().split(/[\\/]+/)
+  const index = parts.findIndex((part) => /^firefox-\d+$/.test(part))
+  const executable = path.join(browsersDir, ...parts.slice(index))
+  fs.mkdirSync(path.dirname(executable), { recursive: true })
+  fs.writeFileSync(executable, "")
+  fs.mkdirSync(folder, { recursive: true })
+  fs.writeFileSync(path.join(folder, "INSTALLATION_COMPLETE"), "")
+  return executable
 }
 
 describe("Firefox install failures", () => {
@@ -214,9 +228,9 @@ describe("BrowserInstaller", () => {
     expect(folder).toBeDefined()
     fs.mkdirSync(folder!, { recursive: true })
     fs.writeFileSync(path.join(folder!, "INSTALLATION_COMPLETE"), "")
-    const message = 'Browser step: Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@1.64.1 install-deps firefox".'
+    const message = 'Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@1.64.1 install-deps firefox".'
     const verify = vi.fn(async () => {
-      throw new Error(message)
+      throw new BrowserSessionError(message, false)
     })
     const installer = new BrowserInstaller({
       hostEntryPath: "/dist/desktop/browser-install-host.cjs",
@@ -260,7 +274,7 @@ describe("BrowserInstaller", () => {
     await installer.shutdown()
   })
 
-  it("waits for the launch check on cancel and quit", async () => {
+  it("ignores Cancel during the launch check and reports its success", async () => {
     const browsersDir = tempDir()
     let finishVerify!: () => void
     const verify = vi.fn(
@@ -282,41 +296,140 @@ describe("BrowserInstaller", () => {
     await vi.waitFor(() => expect(hosts).toHaveLength(1))
     const settled = installer.settled()
     hosts[0]?.reply({ type: "installed" })
-    hosts[0]?.exit(0)
     await vi.waitFor(() => expect(verify).toHaveBeenCalledTimes(1))
     installer.cancel()
     expect(installer.status()).toEqual({ state: "installing", percent: 0 })
     finishVerify()
     await expect(settled).resolves.toEqual({ state: "idle" })
     expect(statuses.at(-1)).toEqual({ state: "idle" })
-    expect(detectMock.invalidateInstalledBrowsers).not.toHaveBeenCalled()
+    expect(detectMock.invalidateInstalledBrowsers).toHaveBeenCalledTimes(1)
     await installer.shutdown()
+  })
 
-    let finishQuitVerify!: () => void
-    let closedOnQuit = false
-    const quitInstaller = new BrowserInstaller({
+  it("does not wait for a hanging launch check on quit", async () => {
+    const browsersDir = tempDir()
+    const verify = vi.fn(() => new Promise<void>(() => undefined))
+    const installer = new BrowserInstaller({
       hostEntryPath: "/dist/desktop/browser-install-host.cjs",
       browsersDir,
       network: () => ({}),
       onStatus: () => undefined,
-      verify: async () => {
-        await new Promise<void>((resolve) => {
-          finishQuitVerify = resolve
-        })
-        closedOnQuit = true
-      },
+      verify,
     })
-    quitInstaller.install()
-    await vi.waitFor(() => expect(hosts).toHaveLength(2))
-    const quitSettled = quitInstaller.settled()
-    hosts[1]?.reply({ type: "installed" })
-    hosts[1]?.exit(0)
-    await vi.waitFor(() => expect(finishQuitVerify).toBeDefined())
-    const shuttingDown = quitInstaller.shutdown()
-    finishQuitVerify()
-    await shuttingDown
-    expect(closedOnQuit).toBe(true)
-    await expect(quitSettled).resolves.toEqual({ state: "idle" })
+
+    installer.install()
+    await vi.waitFor(() => expect(hosts).toHaveLength(1))
+    const settled = installer.settled()
+    hosts[0]?.reply({ type: "installed" })
+    await vi.waitFor(() => expect(verify).toHaveBeenCalledTimes(1))
+    const result = await Promise.race([
+      installer.shutdown().then(() => "done"),
+      new Promise<string>((resolve) => setTimeout(() => resolve("waiting"), 100)),
+    ])
+    expect(result).toBe("done")
+    await expect(settled).resolves.toEqual({ state: "idle" })
+  })
+
+  it("uses a complete existing copy without downloading", async () => {
+    const browsersDir = tempDir()
+    createCompleteCopy(browsersDir)
+    const folder = firefoxInstallFolder(browsersDir)!
+    const verify = vi.fn(async () => undefined)
+    const installer = new BrowserInstaller({
+      hostEntryPath: "/dist/desktop/browser-install-host.cjs",
+      browsersDir,
+      network: () => ({}),
+      onStatus: () => undefined,
+      verify,
+    })
+
+    installer.install()
+    const result = await Promise.race([
+      installer.settled(),
+      new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 300)),
+    ])
+    expect(result).toEqual({ state: "idle" })
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(hosts).toHaveLength(0)
+    expect(fs.existsSync(folder)).toBe(true)
+    expect(detectMock.invalidateInstalledBrowsers).toHaveBeenCalledTimes(1)
+    await installer.shutdown()
+  })
+
+  it("does not download when an existing copy is missing system libraries", async () => {
+    const browsersDir = tempDir()
+    createCompleteCopy(browsersDir)
+    const folder = firefoxInstallFolder(browsersDir)!
+    const message = 'Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@1.64.1 install-deps firefox".'
+    const verify = vi.fn(async () => {
+      throw new BrowserSessionError(message, true)
+    })
+    const installer = new BrowserInstaller({
+      hostEntryPath: "/dist/desktop/browser-install-host.cjs",
+      browsersDir,
+      network: () => ({}),
+      onStatus: () => undefined,
+      verify,
+    })
+
+    installer.install()
+    const result = await Promise.race([
+      installer.settled(),
+      new Promise<string>((resolve) => setTimeout(() => resolve("timeout"), 300)),
+    ])
+    expect(result).toEqual({ state: "failed", message, missingLibraries: true })
+    expect(verify).toHaveBeenCalledTimes(1)
+    expect(hosts).toHaveLength(0)
+    expect(fs.existsSync(folder)).toBe(true)
+    expect(detectMock.invalidateInstalledBrowsers).not.toHaveBeenCalled()
+    await installer.shutdown()
+  })
+
+  it("removes an existing copy whose check fails for another reason and downloads", async () => {
+    const browsersDir = tempDir()
+    createCompleteCopy(browsersDir)
+    const folder = firefoxInstallFolder(browsersDir)!
+    const verify = vi
+      .fn<() => Promise<void>>()
+      .mockRejectedValueOnce(new BrowserSessionError("Playwright Firefox could not be started: exit code 1", false))
+      .mockResolvedValue(undefined)
+    const installer = new BrowserInstaller({
+      hostEntryPath: "/dist/desktop/browser-install-host.cjs",
+      browsersDir,
+      network: () => ({}),
+      onStatus: () => undefined,
+      verify,
+    })
+
+    installer.install()
+    await vi.waitFor(() => expect(hosts).toHaveLength(1))
+    expect(fs.existsSync(folder)).toBe(false)
+    const settled = installer.settled()
+    hosts[0]?.reply({ type: "installed" })
+    await expect(settled).resolves.toEqual({ state: "idle" })
+    expect(verify).toHaveBeenCalledTimes(2)
+    expect(detectMock.invalidateInstalledBrowsers).toHaveBeenCalledTimes(1)
+    await installer.shutdown()
+  })
+
+  it("downloads nothing when cancelled while an existing copy that does not start is checked", async () => {
+    const browsersDir = tempDir()
+    createCompleteCopy(browsersDir)
+    let failCheck: (error: Error) => void = () => undefined
+    const installer = new BrowserInstaller({
+      hostEntryPath: "/dist/desktop/browser-install-host.cjs",
+      browsersDir,
+      network: () => ({}),
+      onStatus: () => undefined,
+      verify: () => new Promise((_resolve, reject) => { failCheck = reject }),
+    })
+
+    installer.install()
+    installer.cancel()
+    failCheck(new BrowserSessionError("Playwright Firefox could not be started: exit code 1"))
+    await expect(installer.settled()).resolves.toEqual({ state: "idle" })
+    expect(hosts).toHaveLength(0)
+    expect(fs.existsSync(firefoxInstallFolder(browsersDir)!)).toBe(true)
   })
 
   it("stays installing when cancelled before the host spawned and kills it on spawn", async () => {
@@ -344,6 +457,25 @@ describe("BrowserInstaller", () => {
     expect(hosts).toHaveLength(1)
   })
 
+  it("ends a cancel after the exit grace when the host never spawns", async () => {
+    const browsersDir = tempDir()
+    spawnHostImmediately = false
+    const statuses: FirefoxInstallStatus[] = []
+    const installer = new BrowserInstaller({
+      hostEntryPath: "/dist/desktop/browser-install-host.cjs",
+      browsersDir,
+      network: () => ({}),
+      onStatus: (status) => statuses.push(status),
+      verify: async () => undefined,
+    })
+
+    installer.install()
+    await vi.waitFor(() => expect(hosts).toHaveLength(1))
+    installer.cancel()
+    expect(installer.status()).toEqual({ state: "installing", percent: 0 })
+    await vi.waitFor(() => expect(statuses.at(-1)).toEqual({ state: "idle" }), { timeout: 3_000 })
+  })
+
   it("removes an unpacked partial folder after the host exited when install did not succeed", async () => {
     const browsersDir = tempDir()
     const installer = new BrowserInstaller({
@@ -361,8 +493,8 @@ describe("BrowserInstaller", () => {
     fs.writeFileSync(path.join(folder, "partial.bin"), "x")
     const settled = installer.settled()
     hosts[0]?.reply({ type: "failed", code: "ENOSPC" })
-    expect(fs.existsSync(folder)).toBe(true)
-    hosts[0]?.exit(1)
+    // Old code waits for exit before this reply; the new installer kills on reply, so if still alive exit it.
+    if (hosts[0]?.killed !== true) hosts[0]?.exit(1)
     await expect(settled).resolves.toEqual({ state: "failed", message: FIREFOX_INSTALL_DISK_FULL_MESSAGE })
     expect(fs.existsSync(folder)).toBe(false)
     await installer.shutdown()

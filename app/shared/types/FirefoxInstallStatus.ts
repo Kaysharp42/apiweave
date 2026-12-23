@@ -5,4 +5,4 @@
 export type FirefoxInstallStatus =
   | { readonly state: "idle" }
   | { readonly state: "installing"; readonly percent: number }
-  | { readonly state: "failed"; readonly message: string }
+  | { readonly state: "failed"; readonly message: string; readonly missingLibraries?: boolean }
