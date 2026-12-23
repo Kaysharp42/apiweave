@@ -1269,3 +1269,11 @@ describe("apiweave run — snapshot identity across invocations", () => {
     expect((await run(["run", "project.aweproject", "--snapshots", snapshots])).code).toBe(EXIT_FAILED)
   })
 })
+
+it("does not quote a secrets file it cannot parse", async () => {
+  fs.writeFileSync(path.join(dir, "secrets.json"), '{"K": FAKEsecret1}')
+  const result = await run(["run", FIXTURE, "--secrets-file", "secrets.json"])
+  expect(result.code).toBe(EXIT_USAGE)
+  expect(result.stderr).toContain("secrets.json is not valid JSON")
+  expect(result.stderr).not.toContain("FAKE")
+})

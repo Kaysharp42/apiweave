@@ -147,7 +147,7 @@ A script reads a secret only by writing its name as a literal string: `aw.secret
 
 Because the names are found up front, a secret a script reads is treated like any other secret the workflow uses:
 
-- it is masked as `<SECRET>` in console output, test messages, errors, variables and everything else stored or shown, as long as it appears as written (a value derived from it, such as its HMAC or its base64, is not recognized);
+- it is masked as `<SECRET>` in console output, test messages, errors, variables and everything else stored or shown, as written or in URL, backslash and HTML escaped forms, and in base64 when it is long enough (a hash or HMAC of the secret is still not recognized);
 - it is listed as a required secret in an export, and `apiweave run` refuses to start until `APIWEAVE_SECRET_NAME` (or `--secret`) supplies it;
 - a run an agent starts over MCP that would read it waits for your approval (see below).
 

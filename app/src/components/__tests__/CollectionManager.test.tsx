@@ -178,7 +178,7 @@ describe("CollectionManager — Add more workflows", () => {
 
   it("keeps a workflow that could not be assigned out of the saved order", async () => {
     apiMock.projects.addWorkflow.mockRejectedValueOnce(
-      new Error("workflow wf-billing not found"),
+      new Error("workflow not found"),
     );
     const user = userEvent.setup();
     await openWorkflowOrder();
@@ -187,7 +187,7 @@ describe("CollectionManager — Add more workflows", () => {
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(
-        "workflow wf-billing not found",
+        "workflow not found",
       );
     });
     // The picker keeps offering it, because no membership was written.
