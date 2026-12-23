@@ -49,7 +49,7 @@ describe("pickElement", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
 
   beforeEach(async (context) => {
     if (channel === undefined) context.skip()
-    browser = await launchBrowser({ channel, headless: true })
+    browser = (await launchBrowser({ channel, headless: true })).browser
     page = await browser.newPage()
     await page.goto(base)
   })

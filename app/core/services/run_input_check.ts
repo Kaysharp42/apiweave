@@ -71,7 +71,7 @@ export class RunInputChecker {
    */
   async check(workspaceId: string, workflowId: string, selectedEnvironmentId: string | null | undefined): Promise<RunInputCheck> {
     const workflow = this.sources.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (workflow === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (workflow === undefined) throw new NotFoundError("workflow not found")
 
     const environment = this.environmentFor(workspaceId, workflow, selectedEnvironmentId)
     const variables = environment === undefined ? {} : this.sources.environments.resolveEffectiveVariables(environment.environmentId)
@@ -196,10 +196,14 @@ function splitKey(key: string): [MissingRunInput["kind"], string] {
 /**
  * The refusal in words, for whoever reads only the message — an agent, whose
  * error projection keeps no details. Says where each value goes and who can
- * fix it: an agent can set an environment variable, never a secret.
+ * fix it: an agent can set an environment variable, never a secret. It sets one
+ * by environment id, and names repeat, so this message alone carries the ids.
  */
 export function describeMissingRunInputs(refusal: RunInputsRefusal): string {
-  const summary = missingRunInputsSummary(refusal)
+  const environments = new Map(refusal.checks.flatMap((check) =>
+    check.environment !== null && check.missing.some((item) => item.kind === "env") ? [[check.environment.environmentId, check.environment.name] as const] : []))
+  const where = [...environments].map(([id, name]) => `'${name}' (${id})`).join(", ")
+  const summary = `${missingRunInputsSummary(refusal)}${where === "" ? "" : ` Set the variables in environment ${where}.`}`
   return refusal.checks.some((check) => check.missing.some((item) => item.kind === "secret"))
     ? `${summary} Only the user can add or change a secret, in APIWeave; they have been shown what is missing.`
     : summary
@@ -216,12 +220,12 @@ export function missingRunInputsSummary(refusal: RunInputsRefusal): string {
   for (const check of refusal.checks) {
     const env = check.missing.filter((item) => item.kind === "env")
     const secrets = check.missing.filter((item) => item.kind === "secret")
-    const where = refusal.target.kind === "project" ? `Workflow '${check.workflowName}' (${check.workflowId}): ` : ""
+    const where = refusal.target.kind === "project" ? `Workflow '${check.workflowName}': ` : ""
     if (env.length > 0) {
       parts.push(
         check.environment === null
           ? `${where}environment variables ${list(env, "env")} need an environment, and this run has none.`
-          : `${where}environment variables ${list(env, "env")} are not set (missing, or null) in environment '${check.environment.name}' (${check.environment.environmentId}).`,
+          : `${where}environment variables ${list(env, "env")} are not set (missing, or null) in environment '${check.environment.name}'.`,
       )
     }
     if (secrets.length > 0) {

@@ -323,7 +323,7 @@ describe("browser_inspect over MCP", { timeout: BROWSER_TEST_TIMEOUT_MS }, () =>
     const workflowId = create(loginFlow("Welcome"))
     const { isError, content } = await call("browser_inspect", { workflowId, beforeNodeId: "nope" })
     expect(isError).toBe(true)
-    expect(JSON.stringify(content)).toMatch(/nope is not in workflow/)
+    expect(JSON.stringify(content)).toMatch(/nope is not in the workflow/)
   })
 
   it("sends a failed step's screenshot as image content through runs_getNodeResult when asked", async () => {

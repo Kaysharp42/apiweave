@@ -120,7 +120,7 @@ export class CollectionService {
 
   private updateWorkflow(workflowId: string, patch: { readonly collectionId: string | null }): Workflow {
     const updated = this.workflows.update(workflowId, patch)
-    if (updated === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (updated === undefined) throw new NotFoundError("workflow not found")
     return updated
   }
 
@@ -134,7 +134,7 @@ export class CollectionService {
 
   private mustGetWorkflow(workspaceId: string, workflowId: string): Workflow {
     const workflow = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (workflow === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (workflow === undefined) throw new NotFoundError("workflow not found")
     return workflow
   }
 }

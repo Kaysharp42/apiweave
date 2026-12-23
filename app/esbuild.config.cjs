@@ -98,6 +98,11 @@ const noElectron = {
 const buildDesktop = () => Promise.all([
   esbuild.build({
     ...common,
+    entryPoints: ["core/db/startup_worker.ts"],
+    outfile: "dist/desktop/database-worker.cjs",
+  }),
+  esbuild.build({
+    ...common,
     entryPoints: ["electron/main.ts"],
     outfile: "dist/desktop/main.cjs",
   }),

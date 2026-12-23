@@ -219,7 +219,7 @@ export class BrowserRecordingService {
 
   private async begin(request: BrowserRecordingRequest): Promise<BrowserRecordingStatus> {
     const workflow = this.deps.workflows.getByIdInWorkspace(request.workflowId, request.workspaceId)
-    if (workflow === undefined) throw new NotFoundError(`workflow ${request.workflowId} not found`)
+    if (workflow === undefined) throw new NotFoundError("workflow not found")
     this.checkEnvironment(request)
     const values = await this.values(request)
     const startUrl = fillStartUrl(request.startUrl, values.env)
@@ -363,7 +363,7 @@ export class BrowserRecordingService {
   /** The request's node, which must be a node of the workflow in the request's workspace. */
   private browserNode(request: BrowserReplayRequest): { readonly type?: unknown; readonly config?: unknown } {
     const workflow = this.deps.workflows.getByIdInWorkspace(request.workflowId, request.workspaceId)
-    if (workflow === undefined) throw new NotFoundError(`workflow ${request.workflowId} not found`)
+    if (workflow === undefined) throw new NotFoundError("workflow not found")
     this.checkEnvironment(request)
     const nodes = Array.isArray(workflow.nodes) ? (workflow.nodes as readonly unknown[]) : []
     const node = nodes.find((candidate): candidate is { nodeId: string; type?: unknown; config?: unknown } =>

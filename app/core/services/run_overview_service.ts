@@ -195,7 +195,7 @@ export class RunOverviewService {
     const environmentId = this.resolveEnvironment(workspaceId, request.environmentId, now)
     const runsPerWorkflow = Math.min(RUN_OVERVIEW_MAX_RUNS, Math.max(1, request.runsPerWorkflow ?? RUN_OVERVIEW_MAX_RUNS))
     const workflow = this.deps.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (workflow === undefined) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (workflow === undefined) throw new NotFoundError("workflow not found")
     const filter = environmentId ?? undefined
 
     const recent = this.deps.runs
