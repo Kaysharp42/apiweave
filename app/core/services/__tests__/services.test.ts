@@ -5,6 +5,7 @@ import {
   CollectionRepository,
   EnvironmentRepository,
   NodePresetRepository,
+  RecordingOutboxRepository,
   RunRepository,
   WorkflowRepository,
   WorkspaceRepository,
@@ -447,6 +448,7 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
       ],
       edges: [{ edgeId: "start-end", source: "start", target: "end" }],
       nodeTemplates: [{ name: "Reusable request", type: "http-request" }],
+      browser: { locale: "fr-FR", timezoneId: "Europe/Paris" },
     })
     collections.update(collection.collectionId, {
       workflowOrder: [{ workflowId: workflow.workflowId, order: 0, enabled: false, continueOnFail: false }],
@@ -464,6 +466,7 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
     expect(bundle.workflows[0]?.nodes).toHaveLength(2)
     expect(bundle.workflows[0]?.edges).toHaveLength(1)
     expect(bundle.workflows[0]?.nodeTemplates).toEqual([{ name: "Reusable request", type: "http-request" }])
+    expect(bundle.workflows[0]?.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
     expect(bundle.workflows[0]?.variables).toEqual({ token: "<SECRET>", url: "{{secrets.MY_KEY}}" })
     expect(bundle.environments[0]?.variables).toEqual({ apiKey: "<SECRET>", base: "http://api" })
     expect(bundle.secretReferences.map((r) => r.name).sort()).toEqual(["MY_KEY", "apiKey"])
@@ -490,14 +493,35 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
     expect(importedWorkflow.nodes).toHaveLength(2)
     expect(importedWorkflow.edges).toHaveLength(1)
     expect(importedWorkflow.nodeTemplates).toEqual([{ name: "Reusable request", type: "http-request" }])
+    expect(importedWorkflow.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
     const bundle2 = await exportService().exportProject(wsB, project2.collectionId)
 
+    expect(bundle2.workflows[0]?.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
     expect(bundle2.workflows[0]?.variables).toEqual(bundle.workflows[0]?.variables)
     expect(bundle2.workflows[0]?.name).toBe(bundle.workflows[0]?.name)
     expect(bundle2.workflows[0]?.tags).toEqual(bundle.workflows[0]?.tags)
     expect(bundle2.secretReferences.map((r) => r.name).sort()).toEqual(
       bundle.secretReferences.map((r) => r.name).sort(),
     )
+  })
+
+  it("omits browser settings a workflow does not store and refuses invalid ones on import", async () => {
+    const wsA = seedWorkspace("a")
+    const collection = collections.create({ workspaceId: wsA, name: "Col" })
+    workflows.create({ workspaceId: wsA, name: "Plain", collectionId: collection.collectionId })
+    const bundle = await exportService().exportProject(wsA, collection.collectionId)
+    expect(bundle.workflows[0]).not.toHaveProperty("browser")
+
+    const invalid = {
+      ...bundle,
+      workflows: [{ ...bundle.workflows[0]!, browser: { locale: "fr_FR" } }],
+    }
+    await expect(exportService().importProject(seedWorkspace("b"), invalid as never)).rejects.toThrow(
+      "Workflow at index 0 has invalid browser settings",
+    )
+    const dryRun = await exportService().dryRunImport(wsA, invalid as never)
+    expect(dryRun.valid).toBe(false)
+    expect(dryRun.errors).toContain("Workflow at index 0 has invalid browser settings")
   })
 
   it("preserves indirection references in node config, templates and environment variables across a project round-trip", async () => {
@@ -711,5 +735,31 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
     expect(collections.listByWorkspace(wsB).items).toEqual([])
     expect(environments.listByWorkspace(wsB).items).toEqual([])
     expect(workflows.listByWorkspace(wsB, true).items).toEqual([])
+  })
+
+  it("leaves the recording outbox kv row out of a project export", async () => {
+    const ws = seedWorkspace("outbox-export")
+    const collection = collections.create({ workspaceId: ws, name: "Col" })
+    workflows.create({ workspaceId: ws, name: "WF", collectionId: collection.collectionId })
+    const outbox = new RecordingOutboxRepository(db.kvStore)
+    outbox.save({
+      status: { recordingId: "recording-outbox-export", workspaceId: ws, workflowId: "wf-outbox-export", operation: "record", anchorId: "start" },
+      steps: [{
+        seq: 1,
+        step: {
+          stepId: "browser-outbox-export",
+          config: { action: "fill", locator: { kind: "css", value: "#outbox" }, value: "OUTBOX-EXPORT-MARKER" },
+        },
+      }],
+      lastSeq: 1,
+      acknowledgedStepIds: [],
+    })
+    expect(db.kvStore.get("SELECT value FROM app_settings WHERE key = ?", ["browser.recording.outbox"])).toBeDefined()
+
+    const bundle = await exportService().exportProject(ws, collection.collectionId)
+    const serialized = JSON.stringify(bundle)
+    expect(serialized).not.toContain("browser.recording.outbox")
+    expect(serialized).not.toContain("recording-outbox-export")
+    expect(serialized).not.toContain("OUTBOX-EXPORT-MARKER")
   })
 })

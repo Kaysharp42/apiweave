@@ -1,7 +1,9 @@
 import { z } from "zod"
 import { slugify } from "../text/slugify"
 import type { JsonValue } from "../types/JsonValue"
+import type { WorkflowBrowserSettings } from "../types/WorkflowBrowserSettings"
 import type { Workspace } from "../types/Workspace"
+import { WorkflowBrowserSettingsSchema } from "../zod-schemas/WorkflowBrowserSettingsSchema"
 import { JsonValueSchema } from "../zod-schemas/JsonValueSchema"
 import { NodePresetNodeTypeSchema } from "../zod-schemas/NodePresetNodeTypeSchema"
 import { nodePresetConfigSchemaFor } from "../zod-schemas/NodePresetSchema"
@@ -168,6 +170,7 @@ export const WorkflowFileSchema = z
     name: NameSchema,
     description: DescriptionSchema,
     selectedEnvironmentId: RecordIdSchema.nullable(),
+    browser: WorkflowBrowserSettingsSchema.optional(),
     tags: z.array(z.string()),
     variables: VariablesSchema,
     nodes: z.array(conforming(WorkflowNodeSchema)),
@@ -237,6 +240,7 @@ interface WorkflowFileContent {
   readonly name: string
   readonly description?: string | null | undefined
   readonly selectedEnvironmentId?: string | null | undefined
+  readonly browser?: WorkflowBrowserSettings | undefined
   readonly tags: readonly string[]
   readonly variables: Readonly<Record<string, JsonValue>>
   readonly nodes: readonly JsonValue[]
@@ -335,11 +339,19 @@ export function workflowDocument(workflow: WorkflowFileContent, head: Readonly<R
     name: workflow.name,
     description: workflow.description ?? "",
     selectedEnvironmentId: workflow.selectedEnvironmentId ?? null,
+    ...(workflow.browser !== undefined ? { browser: browserDocument(workflow.browser) } : {}),
     tags: [...workflow.tags],
     variables: workflow.variables,
     nodes: sortNodes(workflow.nodes.map(roundPosition)),
     edges: [...workflow.edges].sort((left, right) => compare(field(left, "edgeId"), field(right, "edgeId"))),
     nodeTemplates: [...(workflow.nodeTemplates ?? [])],
+  }
+}
+
+function browserDocument(browser: WorkflowBrowserSettings): Record<string, JsonValue> {
+  return {
+    ...(browser.locale !== undefined ? { locale: browser.locale } : {}),
+    ...(browser.timezoneId !== undefined ? { timezoneId: browser.timezoneId } : {}),
   }
 }
 

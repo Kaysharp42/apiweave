@@ -10,6 +10,10 @@ export const BrowserRecordingRequestSchema = z
       .min(1)
       .nullable()
       .describe("The environment selected on the canvas. Typed values equal to its variables become `{{env.*}}`; its secrets and the workspace's become `{{secrets.*}}`."),
+    anchorId: z
+      .string()
+      .min(1)
+      .describe("The selected non-frame node, or Start: where the recording's steps go after."),
     startUrl: z
       .string()
       .min(1)

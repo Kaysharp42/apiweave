@@ -64,6 +64,8 @@ jobs:
         run: npm ci
       - name: Run tests
         run: npm test
+        env:
+          APIWEAVE_TEST_BROWSER: chrome
       - name: Audit type organization
         run: npm run audit:types
       - name: Type check
@@ -120,6 +122,15 @@ jobs:
             echo "::error::the test password leaked into the reports, evidence or console output"
             exit 1
           fi
+      # The CLI as users install it: one workflow with every main step must pass,
+      # and each must-fail workflow must fail at its own step. The release runs
+      # the same script on the package it ships.
+      - name: Check the packaged CLI with real workflows
+        run: |
+          npm run build:cli:package
+          prefix="$RUNNER_TEMP/apiweave-cli"
+          npm install -g --prefix "$prefix" ./dist/apiweave-cli-*.tgz
+          node scripts/check-cli.mjs "$(npm root -g --prefix "$prefix")/@apiweave/cli/dist/cli/apiweave.cjs"
 
   renderer:
     runs-on: ubuntu-latest
@@ -142,10 +153,41 @@ jobs:
       - name: Build
         run: npm run build:renderer
 
+  # The browser suites in Firefox, on the same runner type and in parallel
+  # with the tests job (which runs the browser tests on the runner's installed
+  # Google Chrome). Both Chromium and Firefox are installed because the
+  # cross-engine test records in one and replays in the other. A missing forced
+  # browser fails findTestBrowser instead of skipping the suite; the files are
+  # those that use the browser test channel.
+  browser-firefox:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: app/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright browsers
+        run: npx --no-install playwright-core install --with-deps chromium firefox
+      - name: Run the browser suites in Firefox
+        env:
+          APIWEAVE_TEST_BROWSER: firefox
+          APIWEAVE_TEST_HEADED: "1"
+        run: |
+          mapfile -t files < <(grep -rlE 'findTestBrowser|APIWEAVE_TEST_BROWSER' core --include='*.test.ts')
+          test "${#files[@]}" -gt 0
+          xvfb-run -a npx vitest run --project desktop --maxWorkers=2 "${files[@]}"
+
   # Branch protection requires "quality". It always runs, because a skipped job
   # would count as passing.
   quality:
-    needs: [workflows, tests, renderer]
+    needs: [workflows, tests, renderer, browser-firefox]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -156,8 +198,8 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "workflows, tests, renderer: $RESULTS"
-          test "$RESULTS" = "success success success"
+          echo "workflows, tests, renderer, browser-firefox: $RESULTS"
+          test "$RESULTS" = "success success success success"
 
   # A workspace bound to a git account pushes with a credential handed to one
   # git process through a `!` credential helper, and Git for Windows runs those

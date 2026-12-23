@@ -38,6 +38,15 @@ const dialog = z
     'How to answer a JavaScript dialog (alert, confirm or prompt) this step opens: "accept" clicks OK, "dismiss" cancels. Playwright dismisses dialogs by default, which cancels a confirm() flow, so set "accept" when the page asks for confirmation.',
   )
 
+const scrollTo = z
+  .number()
+  .min(0)
+  .max(1)
+  .optional()
+  .describe(
+    "Scroll the element to this place in the window before acting, 0 top to 1 bottom, and let the page react. The recorder sets it where the user scrolled. By hand use 0.5, on the step that opens a dropdown whose list closes on scroll, never on the option.",
+  )
+
 const match = z
   .enum(["equals", "contains", "matches"])
   .optional()
@@ -47,6 +56,47 @@ const valueMatch = z
   .enum(["equals", "contains", "matches"])
   .optional()
   .describe('How to compare the field value: "equals" is the whole string, "contains" is a substring, "matches" is a JavaScript regular expression. Defaults to "equals" at run time, unlike `expect-text`.')
+
+export const BrowserNeedsReviewReasonSchema = z
+  .enum([
+    "upload",
+    "image-map",
+    "popup",
+    "unsupported-check",
+    "click-unmeasured",
+    "processing-error",
+    "unsupported-action",
+    "delivery-unproven",
+    "input-before-recorder",
+  ])
+  .describe("Why this recorded interaction cannot run yet. The run refuses while this step exists.")
+
+/**
+ * Where on the target's padding box a recorded click landed, relative to its
+ * top-left corner. It carries the padding box's client size so the run can
+ * refuse to replay when the target changed size.
+ */
+export const BrowserClickPositionSchema = z
+  .object({
+    status: z.literal("measured"),
+    x: z.number().finite().nonnegative().describe("Horizontal offset from the target's padding box left edge, in CSS pixels."),
+    y: z.number().finite().nonnegative().describe("Vertical offset from the target's padding box top edge, in CSS pixels."),
+    width: z.number().int().positive().finite().describe("Width of the target's padding box when recorded, in CSS pixels."),
+    height: z.number().int().positive().finite().describe("Height of the target's padding box when recorded, in CSS pixels."),
+  })
+  .strict()
+  .superRefine((position, context) => {
+    if (position.x >= position.width) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["x"], message: "x must be inside the target's padding box width." })
+    }
+    if (position.y >= position.height) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["y"], message: "y must be inside the target's padding box height." })
+    }
+  })
+
+const position = BrowserClickPositionSchema.optional().describe(
+  "Where the recorded click landed in the target's padding box, relative to its top-left corner. Omit it for an ordinary click at the target's centre.",
+)
 
 /**
  * One browser action: a single step in a web page, run by a real browser. The
@@ -76,7 +126,9 @@ export const BrowserNodeDataSchema = z
           .max(4)
           .optional()
           .describe('Keys held down while clicking, e.g. ["Control"] for ctrl+click. "ControlOrMeta" is Control on Windows and Linux and Meta on macOS.'),
+        position,
         dialog,
+        scrollTo,
         ...stepBase,
       })
       .strict(),
@@ -84,6 +136,7 @@ export const BrowserNodeDataSchema = z
       .object({
         action: z.literal("fill"),
         locator,
+        scrollTo,
         value: z
           .string()
           .describe("Text to type into the field, replacing what is there (`locator.fill(value)`). May be empty to clear the field. Supports `{{env.*}}`, `{{secrets.*}}`, `{{variables.*}}` and `{{prev.*}}` placeholders; this is the only browser field that accepts `{{secrets.*}}`. A password must always be `{{secrets.NAME}}`, never a literal, so the value never reaches the workflow, a stored result or a sync."),
@@ -100,6 +153,7 @@ export const BrowserNodeDataSchema = z
           .max(64)
           .describe('Key or chord to press, using Playwright key names: "Enter", "Tab", "Escape", "ArrowDown", or "Control+A" for a chord. With a locator the element is focused first (`locator.press(key)`); without one the page keyboard is used (`page.keyboard.press(key)`).'),
         dialog,
+        scrollTo,
         ...stepBase,
       })
       .strict(),
@@ -107,6 +161,7 @@ export const BrowserNodeDataSchema = z
       .object({
         action: z.literal("check"),
         locator,
+        scrollTo,
         ...stepBase,
       })
       .strict(),
@@ -114,6 +169,7 @@ export const BrowserNodeDataSchema = z
       .object({
         action: z.literal("uncheck"),
         locator,
+        scrollTo,
         ...stepBase,
       })
       .strict(),
@@ -121,6 +177,7 @@ export const BrowserNodeDataSchema = z
       .object({
         action: z.literal("select"),
         locator,
+        scrollTo,
         values: z
           .array(z.string())
           .min(1)
@@ -133,6 +190,7 @@ export const BrowserNodeDataSchema = z
       .object({
         action: z.literal("hover"),
         locator,
+        scrollTo,
         ...stepBase,
       })
       .strict(),
@@ -175,7 +233,7 @@ export const BrowserNodeDataSchema = z
         url: z
           .string()
           .min(1)
-          .describe('Expected page URL, read with `page.url()`. Supports `{{env.*}}`, `{{variables.*}}` and `{{prev.*}}` placeholders. `{{secrets.*}}` is refused here.'),
+          .describe('Expected page URL, read from the page. Supports `{{env.*}}`, `{{variables.*}}` and `{{prev.*}}` placeholders. `{{secrets.*}}` is refused here.'),
         match,
         ...stepBase,
       })
@@ -186,7 +244,7 @@ export const BrowserNodeDataSchema = z
         locator: optionalExtractLocator,
         from: z
           .enum(["text", "value", "attribute", "url", "title"])
-          .describe('What to read: the element\'s text (`locator.innerText()`), its form value (`locator.inputValue()`), one HTML attribute (`locator.getAttribute(attribute)`), the page URL (`page.url()`), or the page title (`page.title()`).'),
+          .describe('What to read: the element\'s text (`locator.innerText()`), its form value (`locator.inputValue()`), one HTML attribute (`locator.getAttribute(attribute)`), the page URL, or the page title (`page.title()`).'),
         attribute: z
           .string()
           .min(1)
@@ -197,6 +255,14 @@ export const BrowserNodeDataSchema = z
           .string()
           .regex(/^[A-Za-z_][A-Za-z0-9_]*$/)
           .describe("Workflow variable to write the value into. Later nodes read it as `{{variables.<variable>}}`."),
+        ...stepBase,
+      })
+      .strict(),
+    z
+      .object({
+        action: z.literal("needs-review"),
+        reason: BrowserNeedsReviewReasonSchema,
+        locator: optionalLocator,
         ...stepBase,
       })
       .strict(),

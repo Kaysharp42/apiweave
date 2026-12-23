@@ -51,9 +51,9 @@ interface TabStoreState {
   /**
    * Records a server copy on the tabs with this workflow id. A clean tab takes
    * it whole. A tab with unsaved work takes it as its new base only when its
-   * nodes, edges, variables and selected environment still match the base
-   * (ignoring the environment when the workspace changed); a kept draft keeps
-   * its content on top of the copy's revision and metadata. Otherwise the old
+   * nodes, edges, variables, browser settings and selected environment still
+   * match the base (ignoring the environment when the workspace changed); a kept
+   * draft keeps its content on top of the copy's revision and metadata. Otherwise the old
    * base stays, so the next save reports a conflict.
    */
   updateTabWorkflow: (workflowId: string, workflow: Workflow) => void;
@@ -99,7 +99,7 @@ function patchTabs(
 
 /**
  * Whether `server` carries the same saved content as `base`: the same nodes,
- * edges, variables and selected environment. A workspace move clears the
+ * edges, variables, browser settings and selected environment. A workspace move clears the
  * environment, which belonged to the old workspace, so it is ignored there.
  */
 function sameSavedContent(base: Workflow, server: Workflow): boolean {
@@ -109,6 +109,7 @@ function sameSavedContent(base: Workflow, server: Workflow): boolean {
       workflow.nodes,
       workflow.edges,
       workflow.variables,
+      workflow.browser ?? {},
       moved ? null : (workflow.selectedEnvironmentId ?? null),
     ]);
   return content(base) === content(server);
@@ -136,13 +137,14 @@ function withServerCopy(tab: WorkspaceTab, workflow: Workflow): WorkspaceTab {
   }
   next.workflow = workflow;
   if (tab.draft) {
-    const { nodes, edges, variables, selectedEnvironmentId } = tab.draft;
+    const { nodes, edges, variables, browser, selectedEnvironmentId } = tab.draft;
     const moved = base.workspaceId !== workflow.workspaceId;
     next.draft = {
       ...workflow,
       nodes,
       edges,
       variables,
+      browser,
       selectedEnvironmentId: moved
         ? workflow.selectedEnvironmentId
         : selectedEnvironmentId,

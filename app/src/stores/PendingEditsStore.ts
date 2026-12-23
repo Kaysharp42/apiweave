@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { toast } from "sonner";
 import useTabStore from "./TabStore";
+import { discardFor } from "./BrowserRecordingStore";
 import { apiweave, IpcError } from "../utils/apiweaveClient";
 import { describeThrownSaveError } from "../utils/workflowSaveFailure";
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema";
@@ -52,6 +53,15 @@ export function registerPendingEdits(
   return () => {
     if (registered.get(workflowId) === edits) registered.delete(workflowId);
   };
+}
+
+/**
+ * Whether the workflow's mounted canvas still has unsaved edits; null when no
+ * canvas is registered for it (the tab is closed or no canvas is showing it).
+ */
+export function isWorkflowUnsaved(workflowId: string): boolean | null {
+  const edits = registered.get(workflowId);
+  return edits === undefined ? null : edits.isUnsaved();
 }
 
 /**
@@ -110,6 +120,7 @@ async function saveDraft(id: string): Promise<void> {
         nodes: draft.nodes,
         edges: draft.edges,
         variables: draft.variables,
+        browser: draft.browser ?? {},
         selectedEnvironmentId: draft.selectedEnvironmentId ?? null,
         // The draft was cut from the tab's workflow at this revision; a
         // newer one on the server is someone else's edit, not ours to replace.
@@ -137,15 +148,43 @@ function pendingEditsFor(id: string): PendingEdits | undefined {
   };
 }
 
+interface DiscardTarget {
+  readonly workspaceId: string;
+  readonly workflowId: string;
+}
+
 /** Whether the given tabs may close; prompts for each one with unsaved work. */
 export async function confirmCloseTabs(
   tabIds: readonly string[],
 ): Promise<boolean> {
+  const discards: DiscardTarget[] = [];
+  const seen = new Set<string>();
   for (const id of tabIds) {
     const edits = pendingEditsFor(id);
     if (!edits) continue;
-    const name = findTab(id)?.name ?? "Untitled";
-    if (!(await settlePendingEdits(edits, () => ask(name)))) return false;
+    const tab = findTab(id);
+    const name = tab?.name ?? "Untitled";
+    const settled = await settlePendingEdits(edits, async () => {
+      const choice = await ask(name);
+      if (choice === "discard" && tab !== undefined) {
+        const key = `${tab.workspaceId}\0${tab.workflowId}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          discards.push({ workspaceId: tab.workspaceId, workflowId: tab.workflowId });
+        }
+      }
+      return choice;
+    });
+    if (!settled) return false;
+  }
+  for (const target of discards) {
+    try {
+      await discardFor(target.workspaceId, target.workflowId);
+    } catch {
+      // Closing is never blocked by a discard confirmation; keep the
+      // diagnostic static so no raw error or workflow detail leaks.
+      console.warn("Recording discard could not be confirmed");
+    }
   }
   return true;
 }

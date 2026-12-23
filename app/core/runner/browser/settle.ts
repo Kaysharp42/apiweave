@@ -1,5 +1,5 @@
 import type { Page } from "playwright-core"
-import { within } from "./capture"
+import { readAriaSnapshot, within } from "./capture"
 
 /** How often settle checks that the page has stopped changing, unless the caller asks for a tighter check. */
 const SETTLE_INTERVAL_MS = 500
@@ -56,7 +56,7 @@ export async function settle(page: Page, maxMs: number, intervalMs: number = SET
     const left = (): number => Math.max(1, deadline - Date.now())
     const read = (): Promise<string> => {
       const budget = left()
-      return within(page.locator("body").ariaSnapshot({ timeout: Math.min(READ_TIMEOUT_MS, budget) }), Math.min(READ_MAX_MS, budget), "")
+      return readAriaSnapshot(page, Math.min(READ_TIMEOUT_MS, budget), Math.min(READ_MAX_MS, budget))
     }
     /** The last read, unless no read could be taken: an empty snapshot is no evidence to reuse. */
     const latest = (snapshot: string, settled: boolean, unreadable: boolean): SettledPage =>

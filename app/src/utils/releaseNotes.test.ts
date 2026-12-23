@@ -6,7 +6,7 @@ const release = (version: string): string =>
   `## [${version}] — 2026-01-01\n\n### Fixed\n\n- **Fix ${version}.**\n\n`;
 
 const FIXTURE = [
-  "# Changelog\n\n## Unreleased\n\n### Added\n\n- Not yet.\n\n",
+  "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- Not yet.\n\n",
   release("1.10.0"),
   release("1.9.2"),
   release("1.9.1"),
@@ -42,7 +42,7 @@ describe("release notes", () => {
   it("loses no line of a numbered release in the real changelog", () => {
     const sections = changelog
       .split(/^(?=## )/m)
-      .filter((section) => section.startsWith("## ["));
+      .filter((section) => /^## \[\d/.test(section));
     const releases = parseReleaseNotes(changelog);
     expect(releases).toHaveLength(sections.length);
 

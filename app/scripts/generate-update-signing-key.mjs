@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 // Generates the Ed25519 key pair that signs APIWeave's update manifests.
 //
-//   node scripts/generate-update-signing-key.mjs | gh secret set UPDATE_SIGNING_PRIVATE_KEY
+//   key="$(node scripts/generate-update-signing-key.mjs)"
+//   for env in release release-check; do
+//     printf '%s\n' "$key" | gh secret set UPDATE_SIGNING_PRIVATE_KEY --env "$env"
+//   done
+//   unset key
 //
 // The public key is written into electron/update_signing_key.ts, which is
 // compiled into the app and committed. The private key goes to stdout only —
-// pipe it straight into the GitHub secret, keep an offline backup, and never
+// put it straight into the GitHub secrets, keep an offline backup, and never
 // commit it. It never touches the disk here.
 //
 // Refuses to replace a real key without --force: installs only accept updates
@@ -43,7 +47,7 @@ export const UPDATE_SIGNING_PUBLIC_KEY: string = "${publicDer}"
 process.stdout.write(privateKey.export({ format: "pem", type: "pkcs8" }))
 console.error(`
 Wrote the public key to ${KEY_FILE} — commit that file.
-The private key was printed to stdout. If you did not pipe it into
-\`gh secret set UPDATE_SIGNING_PRIVATE_KEY\`, add it now as a repository secret
-named UPDATE_SIGNING_PRIVATE_KEY (Settings → Secrets and variables → Actions),
-store a backup offline, and clear it from your terminal scrollback.`)
+The private key was printed to stdout. Add it as a secret named
+UPDATE_SIGNING_PRIVATE_KEY in both the release and release-check environments
+(Settings → Environments), never as a repository secret. Store a backup offline,
+and clear it from your terminal scrollback if it was shown there.`)

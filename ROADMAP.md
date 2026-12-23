@@ -60,7 +60,7 @@ menu, and a release pipeline ready for macOS Developer ID and Windows code
 signing. The 1.0.0 installers themselves are unsigned.
 
 **1.1 (v1.1.0):** **browser steps** recorded, run and repaired in a real
-Chrome, Edge or Playwright Chromium, with pass-or-fail evidence agents can read
+Chrome, Edge, Playwright Chromium or Playwright Firefox, with pass-or-fail evidence agents can read
 and `--evidence-dir` files for CI reports; **gRPC** (unary and
 server-streaming), **WebSocket**, **SOAP/XML with WSDL import** and
 **JSON-RPC** nodes; **snapshot assertions**; **RFC 9535 JSONPath** and **XPath**

@@ -1,11 +1,10 @@
 import type { BrowserContext, Page } from "playwright-core"
-import { within } from "./capture"
+import { installInFrames, within } from "./capture"
 
 /** Registry key of the page-world observer, passed into both page functions. */
 const OBSERVER_KEY = "apiweave.recording.passwordObserver"
 const OBSERVE_TIMEOUT_MS = 1_000
 const OBSERVE_BUDGET_MS = 1_500
-const SEED_BUDGET_MS = 1_000
 
 /**
  * In the frame: install the observer once, exposing only a boolean predicate.
@@ -100,11 +99,7 @@ function isSensitiveFieldInPage(element: Element, arg: { readonly key: string; r
  * only `<input type="password">` is recognised without the observer.
  */
 export async function installPasswordObserver(context: BrowserContext, openPage?: Page): Promise<void> {
-  await context.addInitScript(installPasswordObserverInPage, OBSERVER_KEY)
-  if (openPage === undefined) return
-  await Promise.all(
-    openPage.frames().map((frame) => within(frame.evaluate(installPasswordObserverInPage, OBSERVER_KEY), SEED_BUDGET_MS, undefined)),
-  )
+  await installInFrames(context, installPasswordObserverInPage, OBSERVER_KEY, openPage)
 }
 
 /**
@@ -118,4 +113,20 @@ export function isSensitiveField(page: Page, selector: string, ref: string | und
     .locator(selector)
     .evaluate(isSensitiveFieldInPage, { key: OBSERVER_KEY, ref: ref ?? null }, { timeout: OBSERVE_TIMEOUT_MS })
   return within(answer, OBSERVE_BUDGET_MS, SENSITIVE_FALLBACK)
+}
+
+/** In the frame: whether any of these is or was a password field, as the observer remembers it. */
+function anyPasswordInPage(elements: Element[], key: string): boolean {
+  const predicate = (globalThis as unknown as Record<PropertyKey, unknown>)[Symbol.for(key)]
+  return elements.some((element) => typeof predicate !== "function" || (predicate as (node: Element) => boolean)(element) !== false)
+}
+
+/**
+ * Whether an element `selector` matches is or was a password field. Never waits
+ * for one: a field that is gone answers false. A page that does not answer in
+ * time counts as sensitive, as at the first key.
+ */
+export function isKnownPassword(page: Page, selector: string): Promise<boolean> {
+  const answer = page.locator(selector).evaluateAll(anyPasswordInPage, OBSERVER_KEY)
+  return within(answer.catch(() => false), OBSERVE_BUDGET_MS, true)
 }

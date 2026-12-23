@@ -118,6 +118,7 @@ export function buildOutlineView(
     description: workflow.description ?? null,
     rev: workflow.rev,
     collectionId: workflow.collectionId ?? null,
+    ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
     nodeCount: workflow.nodes.length,
     edgeCount: workflow.edges.length,
     nodes: window.map((node) => ({ nodeId: node.nodeId, type: node.type, label: node.label ?? null })),

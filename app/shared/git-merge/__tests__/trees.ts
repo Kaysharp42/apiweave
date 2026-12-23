@@ -25,7 +25,9 @@ import {
 export type Json = Record<string, JsonValue>
 export type WorkspaceFile = z.infer<typeof WorkspaceFileSchema>
 export type ProjectFile = z.infer<typeof ProjectFileSchema>
-export type WorkflowFile = z.infer<typeof WorkflowFileSchema>
+export type WorkflowFile = Omit<z.infer<typeof WorkflowFileSchema>, "browser"> & {
+  browser?: { locale?: string; timezoneId?: string }
+}
 export type EnvironmentFile = z.infer<typeof EnvironmentFileSchema>
 export type PresetFile = z.infer<typeof PresetFileSchema>
 

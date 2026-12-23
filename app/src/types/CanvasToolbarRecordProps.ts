@@ -7,6 +7,10 @@ export interface CanvasToolbarRecordProps {
   /** Stop has been pressed and the recording has not ended yet. */
   readonly stopping: boolean;
   readonly stepCount: number;
+  /** How many nodes in this workflow still need review; omitted or 0 hides the summary suffix. */
+  readonly needsReviewCount?: number;
+  /** Frame the first node that needs review on the canvas. */
+  readonly onReviewNeedsReview?: () => void;
   /** A run is in progress, or the canvas is still loading: nothing to record into yet. */
   readonly disabled: boolean;
   readonly onRecord: () => void;

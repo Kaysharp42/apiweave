@@ -2,18 +2,20 @@
 # (`--dir`: the app the installers wrap, without the installers) and launches it
 # with --smoke-test in a throwaway profile - see app/electron/smoke_test.ts and
 # app/scripts/smoke-packaged.mjs. The app exits 0 only once the database has
-# opened, the window has loaded app://local/ and the PTY host has started a
-# process, so this catches what tests run from the source tree cannot: a native
-# addon left inside app.asar, a dependency missing from the package, a broken
-# app:// protocol handler or preload.
+# opened, the window has loaded app://local/, the PTY host has started a
+# process, the browser driver has resolved, and Playwright Firefox has installed
+# into the throwaway profile and launched; smoke-packaged.mjs also fails if the
+# Firefox installed-and-launched log line is missing, so skipping cannot pass.
+# This catches what tests run from the source tree cannot: a native addon left
+# inside app.asar, a dependency missing from the package, a broken app://
+# protocol handler or preload.
 name: Desktop packaged smoke
 
 on:
   workflow_dispatch:
+  # No `paths` filter: these checks are meant to be required, and a required
+  # check that never starts blocks a pull request for ever.
   pull_request:
-    paths:
-      - app/**
-      - .github/workflows/desktop-smoke.yml
   push:
     branches: [main]
     paths:
@@ -74,6 +76,11 @@ jobs:
             libgbm1 \
             libasound2
 
+      - name: Install Playwright Firefox system dependencies
+        if: runner.os == 'Linux'
+        working-directory: app
+        run: npx playwright install-deps firefox
+
       - name: Launch the packaged app with --smoke-test
         working-directory: app
         shell: bash
@@ -83,3 +90,16 @@ jobs:
           else
             node scripts/smoke-packaged.mjs
           fi
+
+      # The CLI as users install it, on each system: see app/scripts/check-cli.mjs.
+      - name: Check the packaged CLI with real workflows
+        working-directory: app
+        shell: bash
+        run: |
+          npm run build:cli:package
+          prefix="$RUNNER_TEMP/apiweave-cli"
+          npm install -g --prefix "$prefix" ./dist/apiweave-cli-*.tgz
+          command="$prefix/bin/apiweave"
+          if [[ "$RUNNER_OS" == Windows ]]; then command="$prefix/apiweave.cmd"; fi
+          "$command" run --help
+          node scripts/check-cli.mjs "$(npm root -g --prefix "$prefix")/@apiweave/cli/dist/cli/apiweave.cjs"

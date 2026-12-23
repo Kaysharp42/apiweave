@@ -8,15 +8,17 @@ import { TemplateInput } from "../molecules/TemplateAutocomplete";
 import { BrowserLocatorEditor } from "../molecules/BrowserLocatorEditor";
 import { SwitchRow } from "../molecules/SwitchRow";
 import { MissingSecretNotice } from "../molecules/MissingSecretNotice";
+import { BrowserNeedsReviewView } from "./BrowserNeedsReviewView";
 import { createCardIcon } from "./createCardIcon";
 import { secretNameOf } from "./SecretNameField";
-import { BROWSER_ACTIONS } from "@shared/browser/browser_action_labels";
+import { describeLocator } from "@shared/browser/describe_locator";
 import {
   actionNeedsLocator,
   configFromDraft,
   defaultMatch,
   draftFromConfig,
   extractNeedsLocator,
+  SUPPORTED_BROWSER_ACTIONS,
 } from "../../utils/browserStep";
 import { labelledOptions } from "../../utils/labelledOptions";
 import type { BrowserConfigPanelProps, BrowserStepDraft } from "../../types";
@@ -44,10 +46,12 @@ function OptionSelect<T extends string>({
   options,
   value,
   onChange,
+  placeholder,
 }: {
   options: readonly { readonly value: T; readonly label: string }[];
-  value: T;
+  value: T | "";
   onChange: (value: T) => void;
+  placeholder?: string;
 }) {
   return (
     <Select
@@ -59,6 +63,9 @@ function OptionSelect<T extends string>({
         if (next) onChange(next.value);
       }}
     >
+      {placeholder !== undefined ? (
+        <option value="">{placeholder}</option>
+      ) : null}
       {options.map((option) => (
         <option key={option.value} value={option.value}>
           {option.label}
@@ -326,14 +333,41 @@ function ActionFields({
     case "check":
     case "uncheck":
     case "hover":
+    case "needs-review":
       return null;
   }
 }
+
+const SCROLL_TO_ACTIONS: ReadonlySet<BrowserStepDraft["action"]> = new Set([
+  "click",
+  "fill",
+  "press",
+  "check",
+  "uncheck",
+  "hover",
+  "select",
+]);
 
 function needsLocator(draft: BrowserStepDraft): boolean {
   if (draft.action === "press") return draft.pressOnElement;
   if (draft.action === "extract") return extractNeedsLocator(draft.from);
   return actionNeedsLocator(draft.action);
+}
+
+/** A click with a stored position is pinned to that point, so its target is not editable here. */
+function isPositionedClick(draft: BrowserStepDraft): boolean {
+  return (
+    draft.action === "click" &&
+    (draft.position !== undefined || draft.positionInvalid !== undefined)
+  );
+}
+
+function positionGuidance(draft: BrowserStepDraft): string {
+  if (draft.position === undefined) {
+    return "This click has an invalid position, so it is blocked. Re-record from here to record the click again.";
+  }
+  const { x, y, width, height } = draft.position;
+  return `This click is measured at offset ${x}, ${y} in a ${width} × ${height} px padding box. Its target is read-only; use Re-record from here to change it.`;
 }
 
 /** One browser step: what it does, the element it acts on, and how long it may wait. */
@@ -410,17 +444,36 @@ export function BrowserConfigPanel({
     );
   }
 
+  if (draft.action === "needs-review") {
+    return <BrowserNeedsReviewView draft={draft} update={update} />;
+  }
+
+  const positioned = isPositionedClick(draft);
+
   return (
     <div className="space-y-4">
       <Card title="Step" icon={GlobeCardIcon} headingLevel={3}>
         <div className="space-y-4">
           <FormField label="What this step does">
             <OptionSelect
-              options={BROWSER_ACTIONS}
+              options={SUPPORTED_BROWSER_ACTIONS}
               value={draft.action}
-              onChange={(action) =>
-                update({ action, match: defaultMatch(action) })
-              }
+              onChange={(action) => {
+                const returningToPositionedClick =
+                  action === "click" &&
+                  draft.action !== "click" &&
+                  (draft.position !== undefined ||
+                    draft.positionInvalid !== undefined);
+                update({
+                  action,
+                  match: defaultMatch(action),
+                  needsReviewReason: null,
+                  needsReviewHasLocator: false,
+                  ...(returningToPositionedClick
+                    ? { locator: draftFromConfig(initialConfig).locator }
+                    : {}),
+                });
+              }}
             />
           </FormField>
           <ActionFields draft={draft} update={update} />
@@ -428,10 +481,34 @@ export function BrowserConfigPanel({
       </Card>
       {needsLocator(draft) ? (
         <Card title="Element" icon={CrosshairCardIcon} headingLevel={3}>
-          <BrowserLocatorEditor
-            locator={draft.locator}
-            onChange={(locator) => update({ locator })}
-          />
+          {positioned ? (
+            <div className="space-y-3">
+              <p
+                role="note"
+                className="rounded-(--aw-radius-md) bg-well p-3 text-xs text-text-secondary shadow-inset"
+              >
+                {positionGuidance(draft)}
+              </p>
+              <p className="break-all font-mono text-xs text-text-secondary">
+                {`page.${describeLocator(draft.locator)}`}
+              </p>
+            </div>
+          ) : (
+            <BrowserLocatorEditor
+              locator={draft.locator}
+              onChange={(locator) => update({ locator })}
+            />
+          )}
+          {SCROLL_TO_ACTIONS.has(draft.action) ? (
+            <div className="-mx-4 -mb-4 mt-4 border-t border-border">
+              <SwitchRow
+                title="Scroll to it first"
+                description="Scrolls to it and lets the page react before the step acts. If a list closes when the page scrolls, turn this on for the step that opens the list, not for the option."
+                checked={draft.scrollTo !== null}
+                onChange={(next) => update({ scrollTo: next ? 0.5 : null })}
+              />
+            </div>
+          ) : null}
         </Card>
       ) : null}
     </div>

@@ -1,24 +1,25 @@
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
+import { AUTO_CHANNELS } from "@shared/browser/auto_channels"
+import { launchChannel } from "./launch_channel"
 
 /** Tried in the order Settings > Browser lists them. */
-const CHANNELS: readonly BrowserChannel[] = ["chrome", "msedge", "chromium"]
+const CHANNELS: readonly BrowserChannel[] = [...AUTO_CHANNELS, "firefox"]
 
 /**
- * The longest one browser may take to prove it starts. All three are tried at
- * once — Playwright's own default of 180 seconds would leave Settings waiting
+ * The longest one browser may take to prove it starts. All are tried at once
+ * — Playwright's own default of 180 seconds would leave Settings waiting
  * minutes on a browser that hangs instead of failing.
  */
 const LAUNCH_TIMEOUT_MS = 15_000
 
-async function probe(): Promise<BrowserChannel[]> {
-  const { chromium } = await import("playwright-core")
+async function probe(firefoxPath: string | undefined): Promise<BrowserChannel[]> {
   const results = await Promise.all(
     CHANNELS.map(async (channel) => {
       try {
-        const browser = await chromium.launch({
+        const browser = await launchChannel(channel, {
           headless: true,
           timeout: LAUNCH_TIMEOUT_MS,
-          ...(channel === "chromium" ? {} : { channel }),
+          ...(channel === "firefox" && firefoxPath !== undefined ? { executablePath: firefoxPath } : {}),
         })
         try {
           return channel
@@ -46,16 +47,18 @@ let inflight: Promise<BrowserChannel[]> | null = null
 export interface DetectOptions {
   /** Skip the cache and any detection already running: the user asked to look again. */
   readonly force?: boolean
+  /** The Playwright Firefox executable installed in APIWeave's own browsers folder. */
+  readonly firefoxPath?: string
 }
 
 /**
- * Which Chromium-family browsers start on this machine, in preference order.
+ * Which supported browsers start on this machine, in preference order.
  *
  * The only honest test is a launch: an installed Chrome can still be blocked by
- * policy, and `chromium` exists only after `npx playwright install chromium`.
- * `chromium.launch` is given no `channel`, which is what selects Playwright's
- * own build. Playwright is loaded lazily, like the run session does, so nothing
- * pays for it until Settings > Browser asks.
+ * policy, and Playwright's Chromium and Firefox exist only after their
+ * Playwright install command. `launchChannel` picks each channel's own engine;
+ * Playwright is loaded lazily, like the run session does, so nothing pays for
+ * it until Settings > Browser asks.
  *
  * Results are cached for a minute, overlapping calls share one in-flight
  * detection, and `force` bypasses both.
@@ -66,7 +69,7 @@ export function detectInstalledBrowsers(options: DetectOptions = {}): Promise<Br
     if (inflight !== null) return inflight.then((installed) => [...installed])
   }
   let run: Promise<BrowserChannel[]>
-  run = probe().then(
+  run = probe(options.firefoxPath).then(
     (installed) => {
       // A newer detection or an invalidation took over: this result is stale.
       if (inflight === run) {

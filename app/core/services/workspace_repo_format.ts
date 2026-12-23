@@ -4,6 +4,7 @@ import type { Environment } from "@shared/types/Environment"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { NodePreset } from "@shared/types/NodePreset"
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import type { Workspace } from "@shared/types/Workspace"
 import type { WorkspacePendingChangeKind } from "@shared/types/WorkspacePendingChangeKind"
 import { baseEnvironmentProblem } from "@shared/environments/environment_chain"
@@ -112,6 +113,7 @@ interface WorkflowContent {
   readonly variables: Readonly<Record<string, unknown>>
   readonly tags: readonly string[]
   readonly selectedEnvironmentId?: string | null | undefined
+  readonly browser?: WorkflowBrowserSettings | undefined
   readonly nodeTemplates?: readonly unknown[] | undefined
 }
 
@@ -242,6 +244,7 @@ export function exportWorkflow(workflow: WorkflowContent): ExportedWorkflow {
     variables: sanitizeVariablesForExport(asRecord(toPlain(workflow.variables))),
     tags: workflow.tags,
     selectedEnvironmentId: workflow.selectedEnvironmentId ?? null,
+    ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
     nodeTemplates: (workflow.nodeTemplates ?? []).map((template) => sanitizeExportValue(toPlain(template))),
   }
 }

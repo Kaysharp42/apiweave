@@ -35,7 +35,7 @@ export const browserStepsChapter: TutorialChapter = {
       ],
       durationMinutes: 8,
       prerequisites: [
-        "Google Chrome, Microsoft Edge or Playwright's Chromium on this machine.",
+        "Google Chrome, Microsoft Edge or Playwright's Chromium or Firefox on this machine.",
         "An environment that defines BASE_URL, and the test account's password stored as a secret.",
       ],
       steps: [
@@ -58,21 +58,21 @@ export const browserStepsChapter: TutorialChapter = {
           instruction:
             "Click Record, the button with a red dot in the canvas toolbar. In the Record browser steps dialog, keep or edit the start address and click Start recording.",
           detail:
-            "The address is prefilled with {{env.BASE_URL}}/ when the selected environment defines BASE_URL, and with https:// otherwise. It must start with http:// or https://.",
+            "The address is prefilled with {{env.BASE_URL}}/ when the selected environment defines BASE_URL, and with https:// otherwise. It must start with http:// or https://. Wait for the recording toolbar in the page before acting; input sent before it appears may be missed.",
         },
         {
           title: "Use the page",
           instruction:
-            "Click and type through the flow in the browser window. The toolbar reads Recording — N steps, and each action arrives as one step in a new frame named Recording <date and time>.",
+            "Click and type through the flow in the browser window. The toolbar reads Recording — N steps, and recorded actions arrive as steps in a new frame named Recording <date and time>.",
           detail:
-            "A page load becomes Open a page, a click becomes Click, typing becomes Type into a field (one step per field), and ticks, options, hover and key presses get their own steps. The step is titled after what it acts on, such as Fill Email, Click Continuer or Open /login, and a placeholder in that title reads as its variable or secret name. Clicking into a field before typing is not a step of its own.",
+            "A page load becomes Open a page, a click becomes Click, typing becomes Type into a field (one step per field), and ticks, options and key presses get their own steps. Moving the pointer and hover are not recorded: add a Hover step before a menu that opens only on hover. The step is titled after what it acts on, such as Fill Email, Click Continuer or Open /login, and a placeholder in that title reads as its variable or secret name. Clicking into a field before typing is not a step of its own.",
         },
         {
           title: "Let the recording add checks",
           instruction:
-            "After a click or key press that changes the page, the recording adds one check after it: Check the page address when the path changed, otherwise Check it is visible on the message, dialog or heading that appeared, such as Expect Step 2 visible.",
+            "After a click or key press that changes the page, the recording normally adds one check after it: Check the page address when the path changed, otherwise Check it is visible on the message, dialog or heading that appeared, such as Expect Step 2 visible.",
           detail:
-            "A run then waits for that change before the next step acts, so a page that swaps its content without changing the address does not race ahead. Nothing is added when nothing changed, or when the only new text holds a secret or a value you typed. If the steps still end on a click, the graph check notes browser_chain_without_check: add a check that proves the outcome.",
+            "A run then waits for that change before the next step acts, so a page that swaps its content without changing the address does not race ahead. Nothing is added when nothing changed, or when the only new text holds a secret or a value you typed. Automatic checks are best effort: one can be omitted when you stop or close the window soon after the action. If the steps still end on a click, or you need to prove the final outcome, add an explicit check.",
         },
         {
           title: "Record checks from the recorder toolbar",
@@ -100,7 +100,7 @@ export const browserStepsChapter: TutorialChapter = {
           instruction:
             "Press Stop in the toolbar, or close the browser window. The frame stays on the canvas as ordinary steps you can edit, move and run; Undo removes the recording.",
           detail:
-            "Recording only adds steps: nothing runs until you click Run. A dialog the page opens is answered with OK, and the step that opened it is recorded with If the page asks for confirmation: Click OK.",
+            "Recording adds steps to the workflow without executing it, but you are acting on the real site, so clicks and form submissions take effect there. The workflow's steps do not run until you click Run. A dialog the page opens is answered with OK, and the step that opened it is recorded with If the page asks for confirmation: Click OK. Before you run, compare any Needs review step marked input before recording or recording may be incomplete with what you did: it has no target, so Re-pick element is not offered; re-record the affected part, or delete the step only when you are sure nothing is missing.",
         },
       ],
       example: {
@@ -122,9 +122,9 @@ export const browserStepsChapter: TutorialChapter = {
             "The toast names the reason: the browser was not found, so choose another one in Settings → Browser, or the start page did not load.",
         },
         {
-          title: "A check or an action was not recorded",
+          title: "A check or an action needs review",
           instruction:
-            "A check that would hold a secret or a password field's value is dropped. Actions in a popup or a new tab, file uploads, and the toolbar's checkbox-state and ARIA snapshot checks are not recorded yet; each shows a warning toast.",
+            "A check that would hold a secret or a password field's value is dropped. Actions in a popup or a new tab, file uploads, and the toolbar's checkbox-state and ARIA snapshot checks are saved as Needs review steps instead, with a warning toast once per recording.",
         },
       ],
       relatedLessonIds: ["browser-run", "browser-fix", "secrets", "environments"],
@@ -159,7 +159,7 @@ export const browserStepsChapter: TutorialChapter = {
         {
           title: "Choose the browser",
           instruction:
-            "Open Settings → Browser. Leave Browser on Automatic to use the first of Chrome, Edge and Playwright Chromium that starts on this machine, or pick one.",
+            "Open Settings → Browser. Leave Browser on Automatic to use the first of Chrome, Edge and Playwright Chromium that starts on this machine, or pick one, including Playwright Firefox. Automatic never picks Firefox.",
           detail:
             "A browser that could not start is marked not found. The setting belongs to this machine and is never part of a workflow or an export.",
         },
@@ -207,7 +207,7 @@ export const browserStepsChapter: TutorialChapter = {
         {
           title: "Run them in CI",
           instruction:
-            "apiweave run runs browser steps headless. Add --browser chrome, msedge or chromium to pick the browser, --headed to watch locally, and --evidence-dir <dir> to write every step's screenshot and ARIA snapshot for the reports to link.",
+            "apiweave run runs browser steps headless. Add --browser chrome, msedge, chromium or firefox to pick the browser, --headed to watch locally, and --evidence-dir <dir> to write every step's screenshot and ARIA snapshot for the reports to link.",
         },
       ],
       example: {
@@ -221,7 +221,7 @@ export const browserStepsChapter: TutorialChapter = {
         {
           title: "A step fails with no supported browser was found on this machine",
           instruction:
-            "Install Google Chrome or Microsoft Edge, or Playwright's Chromium at the version the app uses, then pick it in Settings → Browser.",
+            "Install Google Chrome or Microsoft Edge, or Playwright's Chromium or Firefox at the version the app uses, then pick it in Settings → Browser.",
         },
         {
           title: "A step fails with matches N elements",

@@ -30,6 +30,7 @@ export function CanvasToolbar({
   canUngroup,
   onRuns,
   onMoveToProject,
+  onBrowserSettings,
   onVersionHistory,
   onJsonEditor,
   onImport,
@@ -142,6 +143,7 @@ export function CanvasToolbar({
             onJsonEditor,
             onImport,
             onMoveToProject,
+            onBrowserSettings,
           }}
         />
 

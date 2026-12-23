@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { WorkflowExecutor, type ExecutorProgressEvent, type ResolvedSubWorkflow, type WorkflowGraph } from "../executor"
+import { WorkflowExecutor, type ExecutorOutput, type ExecutorProgressEvent, type ResolvedSubWorkflow, type WorkflowGraph } from "../executor"
 import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
@@ -1421,6 +1421,15 @@ describe("WorkflowExecutor", () => {
       expect(output.status).toBe("failed")
       expect(output.failureMessage).toBe("Workflow contains a cycle: Fetch → Wait → Fetch")
       expect(output.failedNodes).toEqual(["http", "delay"])
+      expect(output.results.map((stored) => ({
+        nodeId: stored.nodeId,
+        status: stored.status,
+        duration: stored.duration,
+        error: stored.error,
+      }))).toEqual([
+        { nodeId: "http", status: "failed", duration: 0, error: output.failureMessage },
+        { nodeId: "delay", status: "failed", duration: 0, error: output.failureMessage },
+      ])
       expect(requests).toBe(0)
     })
   })
@@ -1676,6 +1685,50 @@ describe("WorkflowExecutor", () => {
       const output = await executor.executeWorkflow(callerWorkflow({ targetWorkflowId: "self" }))
       expect(output.status).toBe("failed")
       expect(output.failedNodes).toContain("call1")
+    })
+
+    it("refuses a child workflow with a needs-review step before any child node runs", async () => {
+      const outputs: ExecutorOutput[] = []
+      const executor = new WorkflowExecutor({
+        ...makeDeps(),
+        resolveWorkflow: (workflowId) =>
+          workflowId === "review-flow"
+            ? {
+                name: "Review flow",
+                nodes: [
+                  { nodeId: "start", type: "start" },
+                  { nodeId: "wait", type: "delay", label: "Wait", config: { duration: 0 } },
+                  { nodeId: "gap", type: "browser", label: "Upload passport", config: { action: "needs-review", reason: "upload" } },
+                  { nodeId: "end", type: "end" },
+                ],
+                edges: [
+                  { edgeId: "e1", source: "start", target: "wait" },
+                  { edgeId: "e2", source: "wait", target: "gap" },
+                  { edgeId: "e3", source: "gap", target: "end" },
+                ],
+              }
+            : undefined,
+        subRun: {
+          begin: () => ({ runId: "child-run", deps: makeDeps() }),
+          finish: (_runId, output) => {
+            if (output !== undefined) outputs.push(output)
+          },
+        },
+      })
+
+      const output = await executor.executeWorkflow(callerWorkflow({ targetWorkflowId: "review-flow" }))
+
+      expect(output.status).toBe("failed")
+      const call = output.results.find((result) => result.nodeId === "call1")
+      expect(call?.error).toBe(
+        'Sub-workflow Review flow failed at "Upload passport": Browser step: needs review: Upload passport (upload); repair or delete it',
+      )
+      const child = outputs[0]
+      expect(child?.status).toBe("failed")
+      expect(child?.results.map((result) => result.nodeId)).toEqual(["gap"])
+      expect(child?.failedNodes).toEqual(["gap"])
+      expect(child?.nodeStatuses["wait"]).toBeUndefined()
+      expect(child?.nodeStatuses["gap"]).toBe("failed")
     })
 
     /**

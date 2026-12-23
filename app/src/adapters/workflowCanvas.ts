@@ -103,6 +103,7 @@ export function workflowToCanvas(workflow: Workflow): CanvasWorkflowState {
   return {
     ...graphToCanvas(workflow),
     variables: { ...workflow.variables },
+    browser: { ...(workflow.browser ?? {}) },
     selectedEnvironmentId: workflow.selectedEnvironmentId ?? null,
   };
 }
@@ -149,11 +150,17 @@ export function canvasToWorkflow(
     });
   });
 
+  const browser = canvasState.browser;
+  const hasBrowser = browser.locale !== undefined || browser.timezoneId !== undefined;
+  const existing = { ...existingWorkflow };
+  delete existing.browser;
+
   return WorkflowSchema.parse({
-    ...existingWorkflow,
+    ...existing,
     nodes,
     edges,
     variables: canvasState.variables,
+    ...(hasBrowser ? { browser } : {}),
     selectedEnvironmentId: canvasState.selectedEnvironmentId,
   });
 }

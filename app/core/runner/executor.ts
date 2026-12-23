@@ -60,9 +60,15 @@ import type { JsonValueType } from "@shared/types/JsonValueType"
 import type { StreamFinishCondition } from "@shared/types/StreamFinishCondition"
 import type { Page } from "playwright-core"
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
-import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
-import { BROWSER_STEP_PREFIX, BrowserSession, BrowserSessionError, type BrowserLaunchSettings } from "./browser/session"
-import { runBrowserStep, pageFacts, type BrowserStepContext } from "./browser/step"
+import { BrowserNeedsReviewReasonSchema, BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
+import {
+  BROWSER_STEP_PREFIX,
+  BrowserSession,
+  BrowserSessionError,
+  type BrowserLaunchSettings,
+} from "./browser/session"
+import { lateWindowFailure, runBrowserStep, pageFacts, type BrowserStepContext } from "./browser/step"
 import { capturePage } from "./browser/capture"
 import { settle } from "./browser/settle"
 
@@ -147,6 +153,7 @@ export interface ResolvedSubWorkflow {
   readonly nodes: readonly WorkflowNode[]
   readonly edges: readonly WorkflowEdge[]
   readonly variables?: Readonly<Record<string, unknown>>
+  readonly browser?: WorkflowBrowserSettings | undefined
 }
 
 /** The Call Workflow node's config, as the executor reads it. */
@@ -207,6 +214,12 @@ export interface ExecutorDeps {
   /** How this run starts its browser for `browser` nodes. Absent: headless, first installed of Chrome, Edge, Chromium. */
   readonly browser?: BrowserLaunchSettings
   /**
+   * Why the run's browser settings cannot be used, when they conflict or are
+   * unsupported on this machine. A run that reaches a browser-driving step is
+   * refused before its first step.
+   */
+  readonly browserRefusal?: string
+  /**
    * The run's browser. Absent: the executor makes its own and closes it when
    * the run ends. A Call Workflow child always shares its caller's, so a login
    * sub-workflow leaves the caller's page signed in. A caller that passes one
@@ -222,9 +235,9 @@ export interface ExecutorDeps {
   /** Adds a value the run obtained itself (an OAuth token) to what its masker scrubs. */
   readonly maskValue?: (value: string) => void
   /**
-   * Every value the run's masker scrubs so far, read when a screenshot is
-   * taken: an image cannot be masked afterwards, so it paints over them as it
-   * is taken. Absent: the run's secrets.
+   * Every value the run's masker scrubs so far, read when a browser step masks
+   * detail text before capping, masks the ARIA snapshot, or paints over a
+   * screenshot. Absent: the run's secrets.
    */
   readonly maskedValues?: () => readonly string[]
   /** Writes a refreshed OAuth token set back to the secret it was read from. */
@@ -365,6 +378,13 @@ function isStreamNode(node: WorkflowNode): boolean {
 
 function isResponseNodeType(type: string | undefined): boolean {
   return type !== undefined && RESPONSE_NODE_TYPES.has(type)
+}
+
+/** Why a browser step needs review before it can run, or null for any other node. */
+function needsReviewReason(node: WorkflowNode): string | null {
+  if (node.type !== "browser" || node.config?.["action"] !== "needs-review") return null
+  const parsed = BrowserNeedsReviewReasonSchema.safeParse(node.config["reason"])
+  return parsed.success ? parsed.data : "unknown"
 }
 
 /**
@@ -589,6 +609,23 @@ export function retryDelayMs(retry: HttpRetryConfig, attempt: number): number {
   return Math.min(base, retry.maxIntervalMs ?? Number.POSITIVE_INFINITY)
 }
 
+/** Refusal message for a workflow graph with a cycle, naming the nodes around it. */
+function cycleRefusalMessage(names: readonly string[]): string {
+  return `Workflow contains a cycle: ${[...names, names[0] ?? ""].join(" → ")}`
+}
+
+/** Refusal message for browser steps on parallel branches, which would share one page and interleave. */
+function parallelBrowserRefusalMessage(names: readonly string[]): string {
+  return `${BROWSER_STEP_PREFIX} these nodes drive the run's page but are on parallel branches, ` +
+    `so their steps would interleave: ${names.join(", ")}; chain them one after another`
+}
+
+/** Refusal message for browser steps the recorder could not capture. */
+function needsReviewRefusalMessage(steps: readonly { readonly label: string; readonly reason: string }[]): string {
+  const listed = steps.map(({ label, reason }) => `${label} (${reason})`).join(", ")
+  return `${BROWSER_STEP_PREFIX} needs review: ${listed}; repair or delete it`
+}
+
 /**
  * The failure message for a JSON-RPC response that carries an `error` member,
  * or `undefined` when it does not. Per JSON-RPC 2.0 the error is an object
@@ -759,14 +796,7 @@ export class WorkflowExecutor {
     // (edited over MCP or in the JSON editor) fails here before any request.
     const cycle = findCycles(successorMap(edges))[0]
     if (cycle) {
-      const names = [...cycle, cycle[0]!].map((id) => nodes.get(id)?.label || id)
-      const message = `Workflow contains a cycle: ${names.join(" → ")}`
-      this.hasFailures = true
-      this.firstErrorMessage = message
-      for (const id of cycle) {
-        this.failedNodes.add(id)
-        this.updateNodeStatus(id, "failed", { status: "error", error: message })
-      }
+      this.refuseBeforeRun(cycle, nodes, cycleRefusalMessage)
       return this.buildOutput(caseName, startedAt, seed, "failed")
     }
 
@@ -778,16 +808,7 @@ export class WorkflowExecutor {
     if (workflow.nodes.some((node) => node.type === "browser" || node.type === "workflow")) {
       const parallelNodeIds = browserParallelNodeIds(workflow.nodes, edges, (node) => this.drivesBrowser(node))
       if (parallelNodeIds.length > 0) {
-        const names = parallelNodeIds.map((id) => nodes.get(id)?.label || id)
-        const message =
-          `${BROWSER_STEP_PREFIX} these nodes drive the run's page but are on parallel branches, ` +
-          `so their steps would interleave: ${names.join(", ")}; chain them one after another`
-        this.hasFailures = true
-        this.firstErrorMessage = message
-        for (const id of parallelNodeIds) {
-          this.failedNodes.add(id)
-          this.updateNodeStatus(id, "failed", { status: "error", error: message })
-        }
+        this.refuseBeforeRun(parallelNodeIds, nodes, parallelBrowserRefusalMessage)
         return this.buildOutput(caseName, startedAt, seed, "failed")
       }
     }
@@ -804,6 +825,56 @@ export class WorkflowExecutor {
       entryNodeIds = [startNode.nodeId]
     }
     this.resumeEntryIds = new Set(options.resume ? entryNodeIds : [])
+
+    // A browser step the recorder could not capture cannot run: its interaction
+    // was never recorded, so replay would have to guess. Refuse the whole run
+    // before any node executes, whichever node's `continueOnFail` is set. Only
+    // nodes this run would actually reach are checked, so a replay that stops
+    // before the gap still replays the earlier steps, and a rerun from a later
+    // node leaves the needs-review step seeded.
+    const scheduled = new Set<string>()
+    const pending = [...entryNodeIds]
+    while (pending.length > 0) {
+      const id = pending.pop()!
+      if (scheduled.has(id) || id === this.stopBeforeNodeId) continue
+      const node = nodes.get(id)
+      if (node === undefined) continue
+      scheduled.add(id)
+      if (id === this.stopAfterNodeId) continue
+      for (const edge of edges) {
+        if (edge.source === id) pending.push(edge.target)
+      }
+    }
+    const needsReviewSteps: Array<{ readonly nodeId: string; readonly label: string; readonly reason: string }> = []
+    for (const id of [...scheduled].sort()) {
+      const node = nodes.get(id)
+      if (node === undefined) continue
+      const reason = needsReviewReason(node)
+      if (reason !== null) needsReviewSteps.push({ nodeId: id, label: node.label || id, reason })
+    }
+    if (needsReviewSteps.length > 0) {
+      this.refuseBeforeRun(
+        needsReviewSteps.map((step) => step.nodeId),
+        nodes,
+        () => needsReviewRefusalMessage(needsReviewSteps),
+      )
+      return this.buildOutput(caseName, startedAt, seed, "failed")
+    }
+
+    if (this.deps.browserRefusal !== undefined) {
+      const browserNodeIds = [...scheduled].filter((id) => {
+        const node = nodes.get(id)
+        return node !== undefined && this.drivesBrowser(node)
+      })
+      if (browserNodeIds.length > 0) {
+        this.refuseBeforeRun(
+          browserNodeIds.sort(),
+          nodes,
+          () => `${BROWSER_STEP_PREFIX} ${this.deps.browserRefusal}`,
+        )
+        return this.buildOutput(caseName, startedAt, seed, "failed")
+      }
+    }
 
     if (options.cancelSignal?.aborted) {
       return this.buildOutput(caseName, startedAt, seed, "failed")
@@ -904,6 +975,28 @@ export class WorkflowExecutor {
       this.firstErrorMessage = String(error)
     }
     throw error
+  }
+
+  /**
+   * Refuse a run before any node executes: record the refusal on every node
+   * that caused it, with an error result so reports and agents show the reason
+   * instead of a generic "Node failed".
+   */
+  private refuseBeforeRun(
+    nodeIds: readonly string[],
+    nodes: ReadonlyMap<string, WorkflowNode>,
+    messageFor: (names: readonly string[]) => string,
+  ): void {
+    const names = nodeIds.map((id) => nodes.get(id)?.label || id)
+    const message = messageFor(names)
+    this.hasFailures = true
+    this.firstErrorMessage = message
+    for (const id of nodeIds) {
+      const result: NodeResult = { status: "error", duration: 0, error: message }
+      this.results.set(id, result)
+      this.failedNodes.add(id)
+      this.updateNodeStatus(id, "failed", result)
+    }
   }
 
   /**
@@ -1326,8 +1419,9 @@ export class WorkflowExecutor {
     }
     cancelSignal?.addEventListener("abort", closeOnCancel, { once: true })
     try {
-      return await this.browserSession.run(async (page): Promise<NodeResult> => {
-        let outcome = await runBrowserStep(page, config, context)
+      return await this.browserSession.run(async (pages): Promise<NodeResult> => {
+        const { page } = pages
+        let outcome = await runBrowserStep(pages, config, context)
         // A proxy failure only explains a navigation that already failed with
         // one of its network codes; it never fails a step on its own.
         const explanation = outcome.passed ? undefined : this.browserSession.proxyFailure(outcome.error)
@@ -1335,11 +1429,19 @@ export class WorkflowExecutor {
         // Evidence is kept for every step that ran, pass or fail; a cancelled
         // run's browser is already closed, so there is no page to capture.
         const evidence = cancelSignal?.aborted ? {} : await this.browserEvidence(page, node.nodeId, outcome.passed, cancelSignal)
+        // Windows can also open while the page settles. Closed after a failed
+        // step too, so the next step is not blamed for one.
+        const late = cancelSignal?.aborted === true ? undefined : await lateWindowFailure(pages)
+        // A cancel that landed while the check was pending wins over its outcome.
+        const error = outcome.error ?? (cancelSignal?.aborted === true ? undefined : late)
+        const notes = [outcome.result.evidenceNote, evidence.evidenceNote].filter(
+          (note): note is string => note !== undefined && note !== "",
+        )
         return {
-          status: outcome.passed ? "success" : "error",
+          status: error === undefined ? "success" : "error",
           duration: Date.now() - startTime,
-          ...(outcome.error !== undefined ? { error: outcome.error } : {}),
-          browser: { ...outcome.result, ...evidence },
+          ...(error !== undefined ? { error } : {}),
+          browser: { ...outcome.result, ...evidence, ...(notes.length > 0 ? { evidenceNote: notes.join(" ") } : {}) },
         }
       })
     } catch (error) {

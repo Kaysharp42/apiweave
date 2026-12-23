@@ -54,6 +54,22 @@ describe("createSecretMasker", () => {
     expect(mask(unrelated)).toBe(unrelated)
   })
 
+  it("masks a secret's collapsed form, but not unrelated text or a collapsed form under four characters", () => {
+    const keyMask = createSecretMasker(["-----BEGIN KEY-----\nabcdef\n-----END KEY-----"])
+    expect(keyMask('- textbox: "-----BEGIN KEY----- abcdef -----END KEY-----"')).toBe('- textbox: "<SECRET>"')
+    const spaced = createSecretMasker(["alpha\nbeta-99"])
+    expect(spaced("alpha beta-99 and alpha\nbeta-99")).toBe("<SECRET> and <SECRET>")
+    expect(spaced("alpha beta-9 alphabeta-99 alpha")).toBe("alpha beta-9 alphabeta-99 alpha")
+    const shortCollapsed = createSecretMasker(["a\n\n\nb"])
+    expect(shortCollapsed("a b")).toBe("a b")
+    expect(shortCollapsed("a\n\n\nb")).toBe("<SECRET>")
+  })
+
+  it("masks a CRLF secret where the text holds it with LF line endings", () => {
+    const mask = createSecretMasker(["line one\r\nline two"])
+    expect(mask("line one\nline two")).toBe("<SECRET>")
+  })
+
   it("masks a secret in URL, JSON, HTML and base64 escaped forms", () => {
     const secret = `p&ss<w>o"rd'x/9`
     const mask = createSecretMasker([secret])

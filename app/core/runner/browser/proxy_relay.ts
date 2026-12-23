@@ -13,6 +13,8 @@ export interface ProxyRelay {
   loginRefused(): boolean
   /** Whether the latest upstream proxy connection attempt failed before it connected. */
   proxyUnreachable(): boolean
+  /** Monotonic counts of upstream refusals and failed attempts, to check what one navigation raised. */
+  state(): { readonly refused: number; readonly unreachable: number }
 }
 
 /** Room for large SSO/intranet headers; Node's 16 KB default made the relay answer 431 itself. */
@@ -70,6 +72,8 @@ export async function startProxyRelay(proxy: BrowserProxy, ca?: readonly string[
   const requests = new Set<ClientRequest>()
   let refused = false
   let unreachable = false
+  let refusedCount = 0
+  let unreachableCount = 0
   let closing = false
 
   const track = (socket: Duplex): void => {
@@ -100,7 +104,12 @@ export async function startProxyRelay(proxy: BrowserProxy, ca?: readonly string[
       const onConnect = (): void => { connected = true; unreachable = false }
       if (upstreamUrl.protocol === "https:") (socket as TLSSocket).once("secureConnect", onConnect)
       else socket.once("connect", onConnect)
-      socket.on("error", () => { if (!connected) unreachable = true })
+      socket.on("error", () => {
+        if (!connected) {
+          unreachable = true
+          unreachableCount += 1
+        }
+      })
     })
     return request
   }
@@ -125,6 +134,7 @@ export async function startProxyRelay(proxy: BrowserProxy, ca?: readonly string[
       answered = true
       if (upstreamResponse.statusCode === 407) {
         refused = true
+        refusedCount += 1
         upstreamResponse.destroy()
         upstream.destroy()
         response.destroy()
@@ -165,7 +175,10 @@ export async function startProxyRelay(proxy: BrowserProxy, ca?: readonly string[
     }
     upstream.on("connect", (upstreamResponse, upstreamSocket, upstreamHead) => {
       if (upstreamResponse.statusCode !== 200) {
-        if (upstreamResponse.statusCode === 407) refused = true
+        if (upstreamResponse.statusCode === 407) {
+          refused = true
+          refusedCount += 1
+        }
         upstreamSocket.destroy()
         reject()
         return
@@ -207,5 +220,11 @@ export async function startProxyRelay(proxy: BrowserProxy, ca?: readonly string[
     agent.destroy()
     server.close()
   }
-  return { server: `http://127.0.0.1:${address.port}`, close, loginRefused: () => refused, proxyUnreachable: () => unreachable }
+  return {
+    server: `http://127.0.0.1:${address.port}`,
+    close,
+    loginRefused: () => refused,
+    proxyUnreachable: () => unreachable,
+    state: () => ({ refused: refusedCount, unreachable: unreachableCount }),
+  }
 }

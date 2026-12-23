@@ -1239,7 +1239,7 @@ describe("browser steps", () => {
   const nav = { action: "navigate", url: "https://app.example.test/login" }
   const click = (name: string) => ({ action: "click", locator: { kind: "role", role: "button", name } })
   function browserWorkflow(
-    nodes: ReadonlyArray<{ nodeId: string; type: string; config?: Record<string, unknown> }>,
+    nodes: ReadonlyArray<{ nodeId: string; type: string; label?: string; config?: Record<string, unknown> }>,
     edges: ReadonlyArray<[string, string, string?]>,
   ): Workflow {
     return WorkflowSchema.parse({
@@ -1261,6 +1261,29 @@ describe("browser steps", () => {
     })
   }
   const diagnose = (workflow: Workflow) => analyzeWorkflowGraph(workflow).diagnostics
+  /** Analyzer input without schema validation, for a persisted graph the current schema rejects. */
+  function browserGraph(
+    nodes: ReadonlyArray<{ nodeId: string; type: string; label?: string; config?: Record<string, unknown> }>,
+    edges: ReadonlyArray<[string, string, string?]>,
+  ): Workflow {
+    return {
+      workflowId: "workflow-browser",
+      workspaceId: "workspace-1",
+      name: "Web",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 }, config: {} },
+        ...nodes.map((node) => ({ position: { x: 0, y: 0 }, ...node })),
+        { nodeId: "end", type: "end", position: { x: 0, y: 0 }, config: {} },
+      ],
+      edges: edges.map(([source, target, sourceHandle], index) => ({ edgeId: `e${index}`, source, target, ...(sourceHandle ? { sourceHandle } : {}) })),
+      variables: {},
+      tags: [],
+      nodeTemplates: [],
+      rev: 1,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    } as unknown as Workflow
+  }
   /** The same check, with the Call Workflow targets the caller could read that have browser steps. */
   const diagnoseWithCalls = (workflow: Workflow, browserStepWorkflowIds: readonly string[]) =>
     analyzeWorkflowGraph({ ...workflow, browserStepWorkflowIds }).diagnostics
@@ -1334,6 +1357,41 @@ describe("browser steps", () => {
     })
   })
 
+  it("reports browser settings the run cannot use, and a called workflow recorded in other settings", () => {
+    const graph = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "call", type: "workflow", config: { targetWorkflowId: "login-flow" } },
+      ],
+      [["start", "open"], ["open", "call"], ["call", "end"]],
+    )
+    const unsupported = analyzeWorkflowGraph({ ...graph, name: "Root", browser: { locale: "xx-YY" } }).diagnostics
+    expect(unsupported.find((item) => item.code === "browser_settings_unsupported")).toMatchObject({
+      severity: "error",
+      message: expect.stringContaining('the workflow "Root" sets the language "xx-YY"'),
+    })
+    const conflict = analyzeWorkflowGraph({
+      ...graph,
+      calledBrowserSettings: [
+        { name: "Login", browser: { locale: "fr-FR" } },
+        { name: "Checkout", browser: { locale: "en-US" } },
+      ],
+    }).diagnostics
+    expect(conflict.find((item) => item.code === "browser_settings_conflict")).toMatchObject({
+      severity: "error",
+      message: expect.stringContaining('"Login" (fr-FR) and "Checkout" (en-US)'),
+    })
+    const overridden = analyzeWorkflowGraph({
+      ...graph,
+      browser: { locale: "fr-FR" },
+      calledBrowserSettings: [{ name: "Login", browser: { locale: "en-US" } }],
+    }).diagnostics
+    expect(overridden.find((item) => item.code === "browser_settings_overridden")).toMatchObject({
+      severity: "warning",
+      message: '"Login" was recorded in en-US, but runs called from here use fr-FR; its text checks may fail.',
+    })
+  })
+
   it("allows a called workflow and a browser step on the pass and fail sides of one assertion", () => {
     const workflow = browserWorkflow(
       [
@@ -1382,6 +1440,51 @@ describe("browser steps", () => {
       [["start", "open"], ["open", "raw"], ["raw", "end"]],
     )
     expect(diagnose(workflow).find((item) => item.code === "browser_selector_fallback")).toMatchObject({ severity: "notice", nodeIds: ["raw"] })
+  })
+
+  it("skips browser_selector_fallback for positioned clicks and needs-review steps, while an ordinary click with the same raw selector still notes it", () => {
+    const raw = { kind: "selector", value: "internal:role=button[name=\"Hit\"i]" }
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        {
+          nodeId: "raw-measured",
+          type: "browser",
+          config: {
+            action: "click",
+            locator: raw,
+            position: { status: "measured", x: 20, y: 50, width: 200, height: 100 },
+          },
+        },
+        {
+          nodeId: "raw-needs-review",
+          type: "browser",
+          config: {
+            action: "needs-review",
+            reason: "upload",
+            locator: raw,
+          },
+        },
+        { nodeId: "raw-ordinary", type: "browser", config: { action: "click", locator: raw } },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [
+        ["start", "open"],
+        ["open", "raw-measured"],
+        ["raw-measured", "raw-needs-review"],
+        ["raw-needs-review", "raw-ordinary"],
+        ["raw-ordinary", "saved"],
+        ["saved", "end"],
+      ],
+    )
+    const notices = diagnose(workflow).filter((item) => item.code === "browser_selector_fallback")
+    expect(notices).toEqual([
+      expect.objectContaining({
+        severity: "notice",
+        nodeIds: ["raw-ordinary"],
+        remediation: { kind: "replace_locator", nodeId: "raw-ordinary" },
+      }),
+    ])
   })
 
   it("notes CSS that picks its element by position, but not plain CSS or a positioned role", () => {
@@ -1468,6 +1571,169 @@ describe("browser steps", () => {
       [["start", "api"], ["api", "end"]],
     )
     expect(quiet(noBrowser)).toEqual([])
+  })
+
+  it("warns when a fill holds the browser file-picker placeholder, without echoing the file path", () => {
+    const filePath = "C:\\fakepath\\passport-scan.pdf"
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "upload", type: "browser", config: { action: "fill", locator: { kind: "label", value: "Passport" }, value: filePath } },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [["start", "open"], ["open", "upload"], ["upload", "saved"], ["saved", "end"]],
+    )
+    const diagnostics = diagnose(workflow)
+    const diagnostic = diagnostics.find((item) => item.code === "browser_fill_file_path")
+    expect(diagnostic).toMatchObject({
+      severity: "warning",
+      category: "execution",
+      nodeIds: ["upload"],
+      evidence: { action: "fill" },
+      remediation: { kind: "remove_step", nodeId: "upload" },
+    })
+    expect(diagnostic?.message).toBe("The recorder captured a file name from a file input; browser steps cannot upload files, so delete this step.")
+    expect(Object.keys(diagnostic?.evidence ?? {})).toEqual(["action"])
+    const serialized = JSON.stringify(diagnostics)
+    expect(serialized).not.toContain("fakepath")
+    expect(serialized).not.toContain("passport-scan")
+    expect(serialized).not.toContain(filePath)
+  })
+
+  it.each<[string, Record<string, unknown>]>([
+    ["an unrelated path", { action: "fill", locator: { kind: "label", value: "Upload" }, value: "C:\\Users\\alice\\passport.pdf" }],
+    ["a lowercase placeholder", { action: "fill", locator: { kind: "label", value: "Upload" }, value: "c:\\fakepath\\passport.pdf" }],
+    ["a placeholder later in the value", { action: "fill", locator: { kind: "label", value: "Upload" }, value: "prefix C:\\fakepath\\passport.pdf" }],
+    ["an env placeholder", { action: "fill", locator: { kind: "label", value: "Upload" }, value: "{{env.UPLOAD_PATH}}" }],
+    ["an empty value", { action: "fill", locator: { kind: "label", value: "Upload" }, value: "" }],
+    ["a select option", { action: "select", locator: { kind: "label", value: "Upload" }, values: ["C:\\fakepath\\passport.pdf"] }],
+  ])("does not warn for %s", (_name, config) => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "step", type: "browser", config },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [["start", "open"], ["open", "step"], ["step", "saved"], ["saved", "end"]],
+    )
+    expect(diagnose(workflow).map((item) => item.code)).not.toContain("browser_fill_file_path")
+  })
+
+  it.each(["upload", "image-map", "popup", "unsupported-check", "delivery-unproven", "input-before-recorder"] as const)(
+    "errors on a needs-review step (%s), naming its label and reason",
+    (reason) => {
+      const workflow = browserWorkflow(
+        [
+          { nodeId: "open", type: "browser", config: nav },
+          {
+            nodeId: "hit",
+            type: "browser",
+            label: "Upload passport",
+            config: {
+              action: "needs-review",
+              reason,
+              locator: { kind: "role", role: "button", name: "Upload" },
+            },
+          },
+          { nodeId: "saved", type: "browser", config: saved },
+        ],
+        [["start", "open"], ["open", "hit"], ["hit", "saved"], ["saved", "end"]],
+      )
+      const diagnostic = diagnose(workflow).find((item) => item.code === "browser_needs_review")
+      expect(diagnostic).toMatchObject({
+        code: "browser_needs_review",
+        severity: "error",
+        category: "execution",
+        nodeIds: ["hit"],
+        evidence: { action: "needs-review", reason },
+        remediation: { kind: "repair_or_delete_step", nodeId: "hit" },
+      })
+      expect(diagnostic?.message).toBe(
+        `Needs review (${reason}): Upload passport. Repair or delete it before running.`,
+      )
+      expect(analyzeWorkflowGraph(workflow).summary.errors).toBe(1)
+    },
+  )
+
+  it.each(["delivery-unproven", "input-before-recorder"] as const)(
+    "errors on a locator-less needs-review step (%s)",
+    (reason) => {
+      const workflow = browserWorkflow(
+        [
+          { nodeId: "open", type: "browser", config: nav },
+          {
+            nodeId: "hit",
+            type: "browser",
+            label: "Recording gap",
+            config: { action: "needs-review", reason },
+          },
+          { nodeId: "saved", type: "browser", config: saved },
+        ],
+        [["start", "open"], ["open", "hit"], ["hit", "saved"], ["saved", "end"]],
+      )
+      const diagnostic = diagnose(workflow).find((item) => item.code === "browser_needs_review")
+      expect(diagnostic).toMatchObject({
+        code: "browser_needs_review",
+        severity: "error",
+        evidence: { action: "needs-review", reason },
+        remediation: { kind: "repair_or_delete_step", nodeId: "hit" },
+      })
+      expect(diagnostic?.message).toBe(
+        `Needs review (${reason}): Recording gap. Repair or delete it before running.`,
+      )
+    },
+  )
+
+  it("leaves an ordinary click and a measured canvas click unaffected", () => {
+    const workflow = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "ordinary", type: "browser", config: click("Save") },
+        {
+          nodeId: "measured",
+          type: "browser",
+          config: {
+            action: "click",
+            locator: click("Draw").locator,
+            position: { status: "measured", x: 20, y: 50, width: 200, height: 100 },
+          },
+        },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [["start", "open"], ["open", "ordinary"], ["ordinary", "measured"], ["measured", "saved"], ["saved", "end"]],
+    )
+    expect(diagnose(workflow).map((item) => item.code)).not.toContain("browser_needs_review")
+    expect(analyzeWorkflowGraph(workflow).summary.errors).toBe(0)
+  })
+
+  it("falls back to the node id and never echoes an unexpected needs-review reason", () => {
+    const workflow = browserGraph(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        {
+          nodeId: "hit",
+          type: "browser",
+          config: {
+            action: "needs-review",
+            reason: "size-unread /home/alice/private.txt",
+          },
+        },
+        { nodeId: "saved", type: "browser", config: saved },
+      ],
+      [["start", "open"], ["open", "hit"], ["hit", "saved"], ["saved", "end"]],
+    )
+    const diagnostic = diagnose(workflow).find((item) => item.code === "browser_needs_review")
+    expect(diagnostic).toMatchObject({
+      severity: "error",
+      nodeIds: ["hit"],
+      evidence: { action: "needs-review" },
+    })
+    expect(diagnostic?.message).toBe(
+      "Needs review (unknown): hit. Repair or delete it before running.",
+    )
+    expect(Object.keys(diagnostic?.evidence ?? {})).toEqual(["action"])
+    const serialized = JSON.stringify(diagnostic)
+    expect(serialized).not.toContain("private.txt")
   })
 
   it("counts an extract step as the producer of its variable", () => {

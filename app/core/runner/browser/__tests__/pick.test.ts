@@ -31,10 +31,14 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
 })
 
+/** Wait until the recorder has actually entered pick mode in the page. */
+async function waitForPickMode(page: Page): Promise<void> {
+  await page.locator('body[data-pw-cursor="pointer"]').waitFor({ state: "attached" })
+}
+
 /** Move onto `name`'s button and click it, as the user does in pick mode. */
 async function clickButton(page: Page, name: string): Promise<void> {
-  // Pick mode is switched on in the page asynchronously.
-  await page.waitForTimeout(300)
+  await waitForPickMode(page)
   const box = await page.getByRole("button", { name }).boundingBox()
   if (box === null) throw new Error(`no ${name} button`)
   const x = box.x + box.width / 2
@@ -73,12 +77,15 @@ describe("pickElement", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
 
   it("is cancelled when the page closes or the pick is called off", async () => {
     const closed = pickElement(page, NO_VALUES)
-    await page.waitForTimeout(200)
+    await waitForPickMode(page)
     await page.cancelPickLocator()
     await expect(closed).resolves.toEqual({ kind: "cancelled" })
 
+    await page.evaluate(() => {
+      document.body.removeAttribute("data-pw-cursor")
+    })
     const picking = pickElement(page, NO_VALUES)
-    await page.waitForTimeout(200)
+    await waitForPickMode(page)
     await page.close()
     await expect(picking).resolves.toEqual({ kind: "cancelled" })
   })

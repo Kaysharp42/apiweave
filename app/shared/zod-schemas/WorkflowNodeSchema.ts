@@ -87,7 +87,7 @@ export const WorkflowNodeSchema = z.discriminatedUnion("type", [
     })
     .strict()
     .describe(
-      "One step in a web page, run in a real browser (Chrome or Edge). One input, one output. All browser nodes in a run share one page, in order: they must form a single chain (no parallel browser branches). The first one is usually a navigate.",
+      "One step in a web page, run in a real browser. One input, one output. All browser nodes in a run share one page, in order: they must form a single chain (no parallel browser branches). The first one is usually a navigate.",
     ),
   baseNode
     .extend({

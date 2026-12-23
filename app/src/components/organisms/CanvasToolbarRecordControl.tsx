@@ -24,6 +24,18 @@ function statusText({ state, stepCount, showLabel, stopping }: CanvasToolbarReco
   return showLabel ? `Recording — ${steps}` : steps;
 }
 
+/** `1 needs review`, `2 need review`: the verb agrees with the count. */
+export function needsReviewSuffix(count: number): string {
+  return count === 1 ? "1 needs review" : `${count} need review`;
+}
+
+/** What the toolbar says once a recording has stopped: its step count, and the gaps still in this workflow. */
+function recordedSummaryText(stepCount: number, showLabel: boolean, needsReviewCount: number): string {
+  const steps = stepCount === 1 ? "1 step" : `${stepCount} steps`;
+  const recorded = showLabel ? `${steps} recorded` : steps;
+  return needsReviewCount > 0 ? `${recorded} · ${needsReviewSuffix(needsReviewCount)}` : recorded;
+}
+
 /** Replay and pick say something is in progress; so does a stop that cancels one. */
 const badgeVariant = (props: CanvasToolbarRecordProps): "info" | "error" =>
   isWaiting(props.state) || isCancelling(props) ? "info" : "error";
@@ -103,12 +115,44 @@ function RecordButton({ state, disabled, onRecord, showLabel }: CanvasToolbarRec
   );
 }
 
+/** After Stop: how many steps were recorded, the gaps left in this workflow, and Record again. */
+function RecordedSummary(props: CanvasToolbarRecordProps & { showLabel: boolean }) {
+  const needsReviewCount = props.needsReviewCount ?? 0;
+  const text = recordedSummaryText(props.stepCount, props.showLabel, needsReviewCount);
+  return (
+    <div className="flex shrink-0 items-center gap-1">
+      {needsReviewCount > 0 ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={props.onReviewNeedsReview}
+          title="Frame the first step that needs review"
+          className="whitespace-nowrap"
+        >
+          {text}
+        </Button>
+      ) : (
+        <Badge variant="secondary" size="sm" className="shrink-0">
+          {text}
+        </Badge>
+      )}
+      <RecordButton {...props} />
+    </div>
+  );
+}
+
 /**
  * Record browser steps: a button while nothing records, then the live count
- * and Stop while this workflow is being recorded.
+ * and Stop while this workflow is being recorded. After Stop, the recording's
+ * count and any step still needing review stay in the toolbar, with Record
+ * still one click away.
  */
 export function CanvasToolbarRecordControl(props: CanvasToolbarRecordProps) {
-  const live = props.state !== "idle" && props.state !== "starting" && props.state !== "elsewhere";
   const shown = { ...props, showLabel: props.showLabel ?? true };
-  return live ? <RecordingStatus {...shown} /> : <RecordButton {...shown} />;
+  const live = props.state !== "idle" && props.state !== "starting" && props.state !== "elsewhere";
+  if (live) return <RecordingStatus {...shown} />;
+  if (props.state === "idle" && !props.stopping && props.stepCount > 0) {
+    return <RecordedSummary {...shown} />;
+  }
+  return <RecordButton {...shown} />;
 }

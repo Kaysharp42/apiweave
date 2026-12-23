@@ -12,7 +12,7 @@ describe("release content", () => {
   const released = parseReleaseNotes(changelog).map(({ version }) => version);
   const unreleased = changelog
     .split(/^(?=## )/m)
-    .find((section) => section.startsWith("## Unreleased"));
+    .find((section) => section.startsWith("## [Unreleased]"));
 
   it("has a changelog section for the package version and every setting", () => {
     expect(released).toContain(pkg.version);
