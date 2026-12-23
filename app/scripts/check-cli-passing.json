@@ -1,0 +1,400 @@
+{
+  "workflow": {
+    "workflowId": "wf_check_passing",
+    "name": "Every main step",
+    "description": "",
+    "nodes": [
+      {
+        "nodeId": "start",
+        "type": "start",
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "nodeId": "item",
+        "type": "http-request",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Get the item",
+        "config": {
+          "method": "GET",
+          "url": "{{env.BASE_URL}}/api/item",
+          "extractors": {
+            "itemName": "response.body.name"
+          },
+          "scripts": {
+            "preRequest": "aw.request.headers['X-Signature'] = 'signed-' + aw.request.method",
+            "postResponse": "aw.test('the signature arrived', () => { aw.expect(aw.response.json().signature).toBe('signed-GET') })"
+          }
+        }
+      },
+      {
+        "nodeId": "itemOk",
+        "type": "assertion",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "The item is right",
+        "config": {
+          "failureMode": "all",
+          "assertions": [
+            {
+              "source": "status",
+              "path": "",
+              "operator": "equals",
+              "expectedValue": 200
+            },
+            {
+              "source": "prev",
+              "path": "response.body.id",
+              "operator": "equals",
+              "expectedValue": 7
+            },
+            {
+              "source": "variables",
+              "path": "itemName",
+              "operator": "equals",
+              "expectedValue": "Widget"
+            }
+          ]
+        }
+      },
+      {
+        "nodeId": "echo",
+        "type": "http-request",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Send the token",
+        "config": {
+          "method": "GET",
+          "url": "{{env.BASE_URL}}/api/echo",
+          "headers": [
+            {
+              "key": "X-Check",
+              "value": "{{secrets.TOKEN}}"
+            }
+          ],
+          "scripts": {
+            "postResponse": "console.log(aw.response.text()); aw.test('the token arrived', () => { aw.expect(aw.response.json().seen).toBe(aw.secrets.get('TOKEN')) })"
+          }
+        }
+      },
+      {
+        "nodeId": "wait",
+        "type": "delay",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Wait",
+        "config": {
+          "duration": 50
+        }
+      },
+      {
+        "nodeId": "join",
+        "type": "merge",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Join",
+        "config": {
+          "mergeStrategy": "all"
+        }
+      },
+      {
+        "nodeId": "open",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Open the form",
+        "config": {
+          "action": "navigate",
+          "url": "{{env.BASE_URL}}/form"
+        }
+      },
+      {
+        "nodeId": "when",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Fill the date",
+        "config": {
+          "action": "fill",
+          "locator": {
+            "kind": "label",
+            "value": "When"
+          },
+          "value": "2026-12-31"
+        }
+      },
+      {
+        "nodeId": "amount",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Fill the slider",
+        "config": {
+          "action": "fill",
+          "locator": {
+            "kind": "label",
+            "value": "Amount"
+          },
+          "value": "40"
+        }
+      },
+      {
+        "nodeId": "name",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Fill the name",
+        "config": {
+          "action": "fill",
+          "locator": {
+            "kind": "label",
+            "value": "Name"
+          },
+          "value": "{{variables.itemName}}"
+        }
+      },
+      {
+        "nodeId": "pw",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Fill the password",
+        "config": {
+          "action": "fill",
+          "locator": {
+            "kind": "label",
+            "value": "Password"
+          },
+          "value": "{{secrets.PASSWORD}}"
+        }
+      },
+      {
+        "nodeId": "size",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Pick a size",
+        "config": {
+          "action": "select",
+          "locator": {
+            "kind": "label",
+            "value": "Size"
+          },
+          "values": [
+            "Large"
+          ]
+        }
+      },
+      {
+        "nodeId": "gift",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Tick Gift",
+        "config": {
+          "action": "check",
+          "locator": {
+            "kind": "label",
+            "value": "Gift"
+          }
+        }
+      },
+      {
+        "nodeId": "hid",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Hidden stays hidden",
+        "config": {
+          "action": "expect-visible",
+          "locator": {
+            "kind": "css",
+            "value": "#hidden"
+          },
+          "visible": false
+        }
+      },
+      {
+        "nodeId": "send",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "Send",
+        "config": {
+          "action": "click",
+          "locator": {
+            "kind": "role",
+            "role": "button",
+            "name": "Send"
+          }
+        }
+      },
+      {
+        "nodeId": "got",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "The server got every value",
+        "config": {
+          "action": "expect-text",
+          "locator": {
+            "kind": "role",
+            "role": "heading"
+          },
+          "text": "2026-12-31 | 40 | Widget | Large | on",
+          "match": "equals"
+        }
+      },
+      {
+        "nodeId": "addr",
+        "type": "browser",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "label": "The address changed",
+        "config": {
+          "action": "expect-url",
+          "url": "/submitted"
+        }
+      },
+      {
+        "nodeId": "end",
+        "type": "end",
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      }
+    ],
+    "edges": [
+      {
+        "edgeId": "e0",
+        "source": "start",
+        "target": "item"
+      },
+      {
+        "edgeId": "e1",
+        "source": "start",
+        "target": "echo"
+      },
+      {
+        "edgeId": "e2",
+        "source": "item",
+        "target": "itemOk"
+      },
+      {
+        "edgeId": "e3",
+        "source": "itemOk",
+        "target": "join",
+        "sourceHandle": "pass"
+      },
+      {
+        "edgeId": "e4",
+        "source": "echo",
+        "target": "wait"
+      },
+      {
+        "edgeId": "e5",
+        "source": "wait",
+        "target": "join"
+      },
+      {
+        "edgeId": "e6",
+        "source": "join",
+        "target": "open"
+      },
+      {
+        "edgeId": "e7",
+        "source": "open",
+        "target": "when"
+      },
+      {
+        "edgeId": "e8",
+        "source": "when",
+        "target": "amount"
+      },
+      {
+        "edgeId": "e9",
+        "source": "amount",
+        "target": "name"
+      },
+      {
+        "edgeId": "e10",
+        "source": "name",
+        "target": "pw"
+      },
+      {
+        "edgeId": "e11",
+        "source": "pw",
+        "target": "size"
+      },
+      {
+        "edgeId": "e12",
+        "source": "size",
+        "target": "gift"
+      },
+      {
+        "edgeId": "e13",
+        "source": "gift",
+        "target": "hid"
+      },
+      {
+        "edgeId": "e14",
+        "source": "hid",
+        "target": "send"
+      },
+      {
+        "edgeId": "e15",
+        "source": "send",
+        "target": "got"
+      },
+      {
+        "edgeId": "e16",
+        "source": "got",
+        "target": "addr"
+      },
+      {
+        "edgeId": "e17",
+        "source": "addr",
+        "target": "end"
+      }
+    ],
+    "variables": {},
+    "tags": [],
+    "selectedEnvironmentId": null
+  }
+}
