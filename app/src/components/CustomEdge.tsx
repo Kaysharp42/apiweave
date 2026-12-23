@@ -409,7 +409,7 @@ function CustomEdge({
 
   const sourceStatus = useSourceStatus(source);
 
-  // Set when the edge wraps to a lower row, where a curve would cross the steps.
+  // Set when a curve would cross the steps or the other edges.
   const route = useContext(RowRoutesContext).get(id);
   const [edgePath, labelX, labelY] = useMemo(
     () =>

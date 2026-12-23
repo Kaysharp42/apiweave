@@ -14,19 +14,17 @@ function toward(from: Point, to: Point, length: number): Point {
   return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
 }
 
-/**
- * The orthogonal path of an edge that wraps to a lower row, with its label
- * point: `[path, labelX, labelY]`, as `getBezierPath` returns it.
- */
-export function rowEdgePath(
-  source: Point,
-  target: Point,
-  { gapY, back }: RowRoute,
-): [path: string, labelX: number, labelY: number] {
+/** The corners of a route, its two ends included. */
+function cornersOf(source: Point, target: Point, route: RowRoute): Point[] {
+  if ("turnX" in route) {
+    const { turnX } = route;
+    return [source, { x: turnX, y: source.y }, { x: turnX, y: target.y }, target];
+  }
+  const { gapY, back } = route;
   const out = source.x + ROW_EDGE_STUB;
   const into = target.x - ROW_EDGE_STUB;
   const lastY = back?.targetGapY ?? gapY;
-  const points: Point[] = [
+  return [
     source,
     { x: out, y: source.y },
     { x: out, y: gapY },
@@ -40,6 +38,18 @@ export function rowEdgePath(
     { x: into, y: target.y },
     target,
   ];
+}
+
+/**
+ * The orthogonal path of a routed edge, with its label point:
+ * `[path, labelX, labelY]`, as `getBezierPath` returns it.
+ */
+export function rowEdgePath(
+  source: Point,
+  target: Point,
+  route: RowRoute,
+): [path: string, labelX: number, labelY: number] {
+  const points = cornersOf(source, target, route);
 
   let path = `M${source.x},${source.y}`;
   for (let i = 1; i < points.length - 1; i++) {

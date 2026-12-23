@@ -141,7 +141,7 @@ describe("routeRowEdges", () => {
       edge("a2", "b1"),
       edge("a3", "b1"),
     ]);
-    expect([...routes.values()].map((r) => r.gapY)).toEqual([133, 143]);
+    expect([...routes.values()].map((r) => "gapY" in r && r.gapY)).toEqual([133, 143]);
   });
 
   it("keeps the curve when a leg would cross a step", () => {
@@ -172,5 +172,29 @@ describe("routeRowEdges", () => {
       [edge("a3", "c1")],
     );
     expect(routes.get("a3-c1")).toEqual({ gapY: 1318 });
+  });
+
+  it("leaves and enters an open frame sideways by turning outside it", () => {
+    const frame = {
+      id: "frame",
+      type: "group",
+      position: { x: 0, y: 0 },
+      width: 1100,
+      height: 500,
+      data: {},
+    } as CanvasNode;
+    const members = grid("frame").filter(({ id }) => id !== "c3");
+    const nodes = [step("before", -400, 200), frame, ...members, step("after", 1200, 200)];
+    const routes = routesClearOfSteps(nodes, [
+      edge("before", "a1"),
+      edge("c2", "after"),
+      // Steps stand between this one and the way out.
+      edge("a1", "after"),
+    ]);
+
+    expect([...routes]).toEqual([
+      ["before-a1", { turnX: -60 }],
+      ["c2-after", { turnX: 1150 }],
+    ]);
   });
 });

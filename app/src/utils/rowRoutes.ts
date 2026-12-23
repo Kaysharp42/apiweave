@@ -34,6 +34,8 @@ interface Container {
   left: number;
 }
 
+type WrapRoute = Extract<RowRoute, { gapY: number }>;
+
 interface Candidate {
   id: string;
   container: string;
@@ -41,7 +43,15 @@ interface Candidate {
   gap: number;
   /** The gap of `route.back.targetGapY`. */
   backGap: number;
-  route: RowRoute;
+  route: WrapRoute;
+}
+
+/** An edge that changes height between two boxes standing side by side. */
+interface Turn {
+  id: string;
+  /** The empty space it turns in. */
+  from: number;
+  to: number;
 }
 
 function boxOf(
@@ -83,6 +93,10 @@ function gapBelow(bands: readonly Band[], index: number) {
 
 function crosses(box: Box, x: number, from: number, to: number): boolean {
   return x > box.left && x < box.right && to > box.top && from < box.bottom;
+}
+
+function spans(box: Box, y: number, from: number, to: number): boolean {
+  return y > box.top && y < box.bottom && to > box.left && from < box.right;
 }
 
 /** The frame both ends sit in, else the root canvas (""). */
@@ -170,6 +184,54 @@ function leftRun(wrap: Wrap): Path | undefined {
   };
 }
 
+const middle = (box: Box) => (box.top + box.bottom) / 2;
+
+/**
+ * Out of an open frame, or into one, sideways: the curve would cut across the
+ * frame's own rows, so the edge changes height in the space outside it.
+ */
+function turnFor(
+  { id, source: from, target: to }: CanvasEdge,
+  boxes: ReadonlyMap<string, Box>,
+): Turn | undefined {
+  const source = boxes.get(from);
+  const target = boxes.get(to);
+  if (!source || !target || source.parentId === target.parentId) return undefined;
+
+  const right = (boxes.get(source.parentId ?? "") ?? source).right;
+  const left = (boxes.get(target.parentId ?? "") ?? target).left;
+  if (left <= right) return undefined;
+
+  const turnX = (right + left) / 2;
+  const [out, into] = [middle(source), middle(target)];
+  const inTheWay = [...boxes.values()].some(
+    (box) =>
+      ![from, to, source.parentId, target.parentId].includes(box.id) &&
+      (crosses(box, turnX, Math.min(out, into), Math.max(out, into)) ||
+        spans(box, out, source.right, turnX) ||
+        spans(box, into, turnX, target.left)),
+  );
+  return inTheWay ? undefined : { id, from: right, to: left };
+}
+
+/** Side by side when several edges turn in the same space. */
+function turnRoutes(turns: readonly Turn[]): [string, RowRoute][] {
+  const spaces = new Map<string, Turn[]>();
+  for (const turn of turns) {
+    const space = `${turn.from}:${turn.to}`;
+    spaces.set(space, [...(spaces.get(space) ?? []), turn]);
+  }
+  return [...spaces.values()].flatMap((sharing) => {
+    const step = Math.min(SPREAD, (sharing[0]!.to - sharing[0]!.from) / sharing.length);
+    return [...sharing]
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(({ id, from, to }, i): [string, RowRoute] => [
+        id,
+        { turnX: (from + to) / 2 + (i - (sharing.length - 1) / 2) * step },
+      ]);
+  });
+}
+
 /** The route of one edge, if it wraps to a lower row and there is room for it. */
 function candidateFor(
   edge: CanvasEdge,
@@ -193,8 +255,9 @@ function candidateFor(
 }
 
 /**
- * The edges that wrap from one row to the start of a lower one, and where the
- * empty space they should be drawn through is. Read from positions on the
+ * The edges that wrap from one row to the start of a lower one, or that leave
+ * or enter a frame sideways, and where the empty space they should be drawn
+ * through is. Read from positions on the
  * canvas alone, so a hand-arranged graph is routed like a laid-out one.
  */
 export function routeRowEdges(
@@ -220,13 +283,13 @@ export function routeRowEdges(
     return container;
   };
 
-  const candidates: Candidate[] = [];
-  for (const edge of edges) {
-    const candidate = candidateFor(edge, boxes, containerFor);
-    if (candidate) candidates.push(candidate);
-  }
+  const candidates = edges.flatMap((edge) => candidateFor(edge, boxes, containerFor) ?? []);
   spread(candidates, containerFor);
-  return new Map(candidates.map(({ id, route }) => [id, route]));
+  const turns = edges.flatMap((edge) => turnFor(edge, boxes) ?? []);
+  return new Map([
+    ...turnRoutes(turns),
+    ...candidates.map(({ id, route }): [string, RowRoute] => [id, route]),
+  ]);
 }
 
 /** Keep edges that share a gap, or the left run, from being drawn on top of each other. */
