@@ -300,7 +300,10 @@ Narrow with \`hasText\`, \`nth\`, \`within\` and \`frame\`. A role \`name\` matc
 as a substring: in stacked overlays use \`exact: true\` plus \`nth: -1\`, or a
 \`css\` locator on the element's \`name\`/\`id\`, since \`nth\` order shifts when
 elements hide. A popover can close between steps (blur, outside click), so act
-on it right after opening it. A visually hidden radio or checkbox cannot be
+on it right after opening it. \`scrollTo\`: Scroll the element to this place in the window before acting, 0 top
+to 1 bottom, and let the page react. The recorder sets it where the user
+scrolled. By hand use 0.5, on the step that opens a dropdown whose list closes
+on scroll, never on the option. A visually hidden radio or checkbox cannot be
 clicked: click its label or \`press\` Space. A custom select wrapper is not a
 native \`<select>\`: after \`select\`, \`expect-text\` the visible control.
 

@@ -1,15 +1,16 @@
-import type { Dialog, Locator, Page } from "playwright-core"
+import type { Dialog, ElementHandle, Locator, Page } from "playwright-core"
 import { describeLocator } from "@shared/browser/describe_locator"
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
 import { SECRET_PLACEHOLDER, redactUrlForRunHistory } from "../../services/secret_utils"
-import { pageAddress, readTitle, rememberSecretField } from "./capture"
+import { pageAddress, readTitle, rememberSecretField, within } from "./capture"
 import { measureCanvas } from "./canvas_position"
 import { inOpenedPage, isErrorPageRefusal, isErrorPageUrl, registerErrorPageCheck, unlessErrorPage, withoutErrorPageCheck } from "./error_page"
 import { buildLocator } from "./locator"
 import { PageCrashedError, WindowStillOpenError, type PageTracker } from "./page_tracker"
 import { pollUntil } from "./poll"
+import { ScrollChangedError, locatorCounts, scrollFirst } from "./scroll_first"
 import { BROWSER_STEP_PREFIX } from "./session"
 
 export const DEFAULT_STEP_TIMEOUT_MS = 10_000
@@ -183,36 +184,50 @@ function howToWriteUnheld(element: Element, arg: { readonly value: string; reado
  * Fails a fill whose field cannot hold `value`. A page may still be setting up a
  * field it has disabled (raising a slider's max, say), so a first refusal waits
  * for the field to be editable and asks again. The message never quotes the value.
+ * `pinned`, when set, is the element `fill` will type into, and the only one asked.
  */
-async function refuseUnheldValue(element: Locator, value: string, described: string, deadline: number): Promise<void> {
-  // Playwright's own timeout covers finding the element, not the page's answer.
-  // The timer runs a little later, so an element that is not there is still reported as such.
+async function refuseUnheldValue(
+  element: Locator,
+  pinned: ElementHandle | null,
+  value: string,
+  locator: BrowserLocator,
+  deadline: number,
+): Promise<void> {
+  const left = (): number => Math.max(1, deadline - Date.now())
+  const arg = { value, hints: WRITTEN_AS }
   const ask = async (): Promise<string | null> => {
-    const left = Math.max(1, deadline - Date.now())
+    if (pinned !== null) {
+      const answer = await within<string | null | undefined>((pinned as ElementHandle<Element>).evaluate(howToWriteUnheld, arg), left(), undefined)
+      if (answer === undefined) throw new StepFailure(`${describeLocator(locator)}: after scrolling to it, it was gone or the page did not answer`)
+      return answer
+    }
+    // Playwright's own timeout covers finding the element, not the page's answer.
     let timer: ReturnType<typeof setTimeout> | undefined
     const silent = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new StepFailure(`${described}: the page did not answer`)), left + 250)
+      timer = setTimeout(() => reject(new StepFailure(`${describeLocator(locator)}: the page did not answer`)), left() + 250)
     })
     try {
-      return await Promise.race([element.evaluate(howToWriteUnheld, { value, hints: WRITTEN_AS }, { timeout: left }), silent])
+      return await Promise.race([element.evaluate(howToWriteUnheld, arg, { timeout: left() }), silent])
     } finally {
       clearTimeout(timer)
     }
   }
   if ((await ask()) === null) return
-  const handle = await element.elementHandle({ timeout: Math.max(1, deadline - Date.now()) })
+  const handle = pinned ?? (await element.elementHandle({ timeout: left() }))
   try {
     // "enabled" first, so a disabled field times out as disabled, as `fill` says it.
-    await handle.waitForElementState("enabled", { timeout: Math.max(1, deadline - Date.now()) })
-    await handle.waitForElementState("editable", { timeout: Math.max(1, deadline - Date.now()) })
+    await handle.waitForElementState("enabled", { timeout: left() })
+    await handle.waitForElementState("editable", { timeout: left() })
   } catch (error) {
     // A replaced element is left to the second question, through the locator.
-    if (!(error instanceof Error && error.message.includes("Element is not attached"))) throw error
+    // A pinned one cannot be replaced: `fill` could not type into its successor.
+    if (pinned !== null || !(error instanceof Error && error.message.includes("Element is not attached"))) throw error
   } finally {
-    await handle.dispose()
+    // `perform` disposes what it pinned.
+    if (pinned === null) await handle.dispose()
   }
   const written = await ask()
-  if (written !== null) throw new StepFailure(`${described}: the field cannot hold this value (${written})`)
+  if (written !== null) throw new StepFailure(`${describeLocator(locator)}: the field cannot hold this value (${written})`)
 }
 
 function hostOf(url: string): string {
@@ -494,11 +509,46 @@ async function clickAtPosition(
   }
 }
 
-// fallow-ignore-next-line complexity -- one case per browser action: the switch is the action table
+/** The host of the frame a held element is in; fails when that is not known, so no secret is typed blindly. */
+async function heldHost(held: ElementHandle, locator: BrowserLocator, timeout: number): Promise<string> {
+  const frame = await within(held.ownerFrame(), timeout, null)
+  if (frame === null) throw new StepFailure(`${describeLocator(locator)}: after scrolling to it, it was gone or the page did not answer`)
+  return hostOf(frame.url())
+}
+
 export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserStepContext, timeout: number): Promise<Compared> {
   const resolve = (text: string): string => resolveValue(ctx, text, false)
   const locate = (locator: BrowserLocator): Locator => buildLocator(inOpenedPage(page), locator, resolve, inOpenedPage)
   await registerErrorPageCheck()
+  let held: ElementHandle | null = null
+  let remaining = timeout
+  if ("scrollTo" in config && config.scrollTo !== undefined && config.locator !== undefined) {
+    const deadline = Date.now() + timeout
+    try {
+      held = await scrollFirst(locate(config.locator), config.scrollTo, locatorCounts(config.locator), deadline)
+    } catch (error) {
+      if (error instanceof ScrollChangedError) throw new StepFailure(`${describeLocator(config.locator)}: ${error.message}`)
+      throw error
+    }
+    remaining = Math.max(1, deadline - Date.now())
+  }
+  try {
+    return await performAction(page, config, ctx, resolve, locate, remaining, held)
+  } finally {
+    if (held !== null) await within(held.dispose(), 250, undefined)
+  }
+}
+
+// fallow-ignore-next-line complexity -- one case per browser action: the switch is the action table
+async function performAction(
+  page: Page,
+  config: BrowserNodeData,
+  ctx: BrowserStepContext,
+  resolve: (text: string) => string,
+  locate: (locator: BrowserLocator) => Locator,
+  timeout: number,
+  held: ElementHandle | null,
+): Promise<Compared> {
   switch (config.action) {
     case "navigate": {
       const url = resolveValue(ctx, config.url, false)
@@ -537,7 +587,7 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       const secret = SECRET_RE.test(config.value)
       if (secret) {
         requireHost(ctx, hostOf(page.url()), "typing a secret into")
-        requireHost(ctx, await ownerHost(element, timeout), "typing a secret into")
+        requireHost(ctx, held === null ? await ownerHost(element, timeout) : await heldHost(held, config.locator, timeout), "typing a secret into")
       }
       const type = await element.getAttribute("type", { timeout })
       const password = type?.toLowerCase() === "password"
@@ -550,9 +600,11 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       // The browser empties or clamps a value such a field cannot hold, and
       // `fill` then reports success.
       const deadline = Date.now() + timeout
-      await refuseUnheldValue(element, value, describeLocator(config.locator), deadline)
+      // A secret is typed into the element held after scrolling, so that one is asked.
+      const pinned = secret ? held : null
+      await refuseUnheldValue(element, pinned, value, config.locator, deadline)
       try {
-        await element.fill(value, { timeout: Math.max(1, deadline - Date.now()) })
+        await (pinned ?? element).fill(value, { timeout: Math.max(1, deadline - Date.now()) })
       } catch (error) {
         // Playwright's call log quotes what it was asked to type, colouring each line of it.
         if ((secret || password) && error instanceof Error) {

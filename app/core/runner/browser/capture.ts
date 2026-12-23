@@ -1,4 +1,4 @@
-import type { Frame, Locator, Page } from "playwright-core"
+import type { BrowserContext, Frame, Locator, Page } from "playwright-core"
 import { MIN_MASKED_SECRET_LENGTH, createSecretMasker } from "../secret_masker"
 import { ERROR_PAGE_TEXT, FIREFOX_ERROR_URL, isErrorPageUrl } from "./error_page"
 
@@ -17,6 +17,23 @@ export function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise
     timer = setTimeout(() => resolve(fallback), ms)
   })
   return Promise.race([promise.catch(() => fallback), timeout]).finally(() => clearTimeout(timer))
+}
+
+/** How long seeding an already-open page's frames with an observer may take. */
+const OBSERVER_SEED_BUDGET_MS = 1_000
+
+/** Install a keyed page observer in every new document and frame of `context`, and seed the frames of `openPage` too. */
+export async function installInFrames(
+  context: BrowserContext,
+  pageFunction: (key: string) => void,
+  key: string,
+  openPage?: Page,
+): Promise<void> {
+  await context.addInitScript(pageFunction, key)
+  if (openPage === undefined) return
+  await Promise.all(
+    openPage.frames().map((frame) => within(frame.evaluate(pageFunction, key), OBSERVER_SEED_BUDGET_MS, undefined)),
+  )
 }
 
 const PAGE_ADDRESS_LIMIT_MS = 1_000

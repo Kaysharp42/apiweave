@@ -27,6 +27,19 @@ describe("classifyRecorderAction", () => {
     })
   })
 
+  it("keeps a valid scrollTo and drops a bad one without losing the action", () => {
+    expect(classifyRecorderAction({ name: "click", selector: "#btn", scrollTo: 0.37 })).toStrictEqual({
+      kind: "action",
+      action: { name: "click", selector: "#btn", scrollTo: 0.37 },
+    })
+    for (const scrollTo of [2, -0.1, "0.5", Number.NaN]) {
+      expect(classifyRecorderAction({ name: "click", selector: "#btn", scrollTo })).toStrictEqual({
+        kind: "action",
+        action: { name: "click", selector: "#btn" },
+      })
+    }
+  })
+
   it("accepts a click with its button, modifier bitmask, count and raw point, stripping the rest", () => {
     const raw = {
       name: "click",

@@ -338,6 +338,16 @@ function ActionFields({
   }
 }
 
+const SCROLL_TO_ACTIONS: ReadonlySet<BrowserStepDraft["action"]> = new Set([
+  "click",
+  "fill",
+  "press",
+  "check",
+  "uncheck",
+  "hover",
+  "select",
+]);
+
 function needsLocator(draft: BrowserStepDraft): boolean {
   if (draft.action === "press") return draft.pressOnElement;
   if (draft.action === "extract") return extractNeedsLocator(draft.from);
@@ -489,6 +499,16 @@ export function BrowserConfigPanel({
               onChange={(locator) => update({ locator })}
             />
           )}
+          {SCROLL_TO_ACTIONS.has(draft.action) ? (
+            <div className="-mx-4 -mb-4 mt-4 border-t border-border">
+              <SwitchRow
+                title="Scroll to it first"
+                description="Scrolls to it and lets the page react before the step acts. If a list closes when the page scrolls, turn this on for the step that opens the list, not for the option."
+                checked={draft.scrollTo !== null}
+                onChange={(next) => update({ scrollTo: next ? 0.5 : null })}
+              />
+            </div>
+          ) : null}
         </Card>
       ) : null}
     </div>

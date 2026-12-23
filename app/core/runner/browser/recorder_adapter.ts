@@ -6,6 +6,7 @@ export type RawClickPoint = { readonly x: number; readonly y: number }
 /** The fields of a Playwright recorder action this converter reads; extra payload keys are dropped at this boundary. */
 export interface RecorderAction {
   readonly name: string
+  readonly scrollTo?: number
   readonly selector?: string
   readonly url?: string
   readonly text?: string
@@ -34,7 +35,11 @@ const nonBlankUrl = z.string().refine((url) => url.trim() !== "", "must not be b
 
 /** Build one recorder action shape with its literal `name`. */
 function actionSchema<Name extends string, Shape extends z.ZodRawShape>(name: Name, shape: Shape) {
-  return z.object({ name: z.literal(name), ...shape })
+  return z.object({
+    name: z.literal(name),
+    scrollTo: z.number().min(0).max(1).optional().catch(undefined),
+    ...shape,
+  })
 }
 
 const navigate = actionSchema("navigate", { url: nonBlankUrl })

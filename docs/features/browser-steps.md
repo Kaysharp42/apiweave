@@ -237,18 +237,20 @@ Each node has exactly one `action`. The table lists the action name as the workf
 | Action | Fields | What it does |
 | --- | --- | --- |
 | Open a page (`navigate`) | `url` | `page.goto(url, { waitUntil: "load" })`. The URL must be an absolute `http://` or `https://` address. Default timeout 30 seconds |
-| Click (`click`) | `locator`, optional `position`, `button` (`left`, `right`, `middle`), `clickCount` (1 to 3; 2 is a double-click), `modifiers` (`Alt`, `Control`, `ControlOrMeta`, `Meta`, `Shift`) and `dialog` | Clicks the element; with a measured canvas `position`, clicks that point inside the canvas |
-| Type into a field (`fill`) | `locator`, `value` | Replaces the field's contents with `value`; empty clears it. The only field on any step that accepts `{{secrets.*}}` |
-| Press a key (`press`) | `key`, optional `locator`, `dialog` | Presses a Playwright key name such as `Enter`, `Tab`, `Escape`, `ArrowDown`, or a chord such as `Control+A`. With a locator the element is focused first; without one the page's keyboard is used |
-| Choose an option (`select`) | `locator`, `values` | Selects one option by its value or its visible label. Several values select several options of a multi-select |
-| Tick a checkbox (`check`) | `locator` | Checks the box |
-| Untick a checkbox (`uncheck`) | `locator` | Unchecks the box |
-| Hover (`hover`) | `locator` | Moves the pointer onto the element, for a menu that opens on hover |
+| Click (`click`) | `locator`, optional `position`, `button` (`left`, `right`, `middle`), `clickCount` (1 to 3; 2 is a double-click), `modifiers` (`Alt`, `Control`, `ControlOrMeta`, `Meta`, `Shift`), `dialog` and optional `scrollTo` | Clicks the element; with a measured canvas `position`, clicks that point inside the canvas |
+| Type into a field (`fill`) | `locator`, `value`, optional `scrollTo` | Replaces the field's contents with `value`; empty clears it. The only field on any step that accepts `{{secrets.*}}` |
+| Press a key (`press`) | `key`, optional `locator`, `dialog` and optional `scrollTo` | Presses a Playwright key name such as `Enter`, `Tab`, `Escape`, `ArrowDown`, or a chord such as `Control+A`. With a locator the element is focused first; without one the page's keyboard is used |
+| Choose an option (`select`) | `locator`, `values`, optional `scrollTo` | Selects one option by its value or its visible label. Several values select several options of a multi-select |
+| Tick a checkbox (`check`) | `locator`, optional `scrollTo` | Checks the box |
+| Untick a checkbox (`uncheck`) | `locator`, optional `scrollTo` | Unchecks the box |
+| Hover (`hover`) | `locator`, optional `scrollTo` | Moves the pointer onto the element, for a menu that opens on hover |
 | Check it is visible (`expect-visible`) | `locator`, optional `visible` (default `true`) | Waits until the element is visible, or with `visible: false` until it is hidden or gone |
 | Check text (`expect-text`) | `locator`, `text`, optional `match` | Waits until the element's text matches. The check that a page loaded correctly |
 | Check a field's value (`expect-value`) | `locator`, `value` | Waits until a form field holds exactly this value, for a prefilled form |
 | Check the page address (`expect-url`) | `url`, optional `match` | Waits until the page's address matches, for a redirect after a sign-in |
 | Save a value (`extract`) | `from` (`text`, `value`, `attribute`, `url` or `title`), optional `locator` and `attribute`, `variable` | Reads something off the page into a workflow variable, which later nodes read as `{{variables.<variable>}}` |
+
+**Scrolling to an element first.** Click, fill, press on an element, check, uncheck, select and hover take an optional `scrollTo`: a place in the window from `0` (top) to `1` (bottom). Before acting, the step scrolls the element's middle there, lets the page draw a frame, then acts. The recorder sets it when you scrolled a box or the page before using something in it, so a dropdown whose list closes on scroll stays open. For an older recording, turn on **Scroll to it first** in the step's **Element** card — on the step that opens the list, never on the option — which stores `0.5`. If it is on for something inside a list that closes on scroll, the list closes and the step fails, or a key press passes without picking anything. Sideways scrolling is not noted. A field that is `display:none` or missing until you scroll is still not found (one hidden with `visibility:hidden` is found). A scroll of the page around an iframe is not noted for steps inside it. A closed shadow root is not seen.
 
 A recorded step can also be `needs-review`; it is not offered in the action picker and never runs. See [Needs review](#needs-review).
 

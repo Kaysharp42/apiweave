@@ -63,6 +63,34 @@ describe("BrowserConfigPanel", () => {
     ).not.toBeChecked();
   });
 
+  test("turns Scroll to it first on at the middle and off again", async () => {
+    const user = userEvent.setup();
+    const workingDataRef = renderPanel({ action: "click", locator: SAVE_BUTTON });
+
+    expect(
+      screen.getByRole("switch", { name: "Scroll to it first" }),
+    ).not.toBeChecked();
+    await user.click(screen.getByRole("switch", { name: "Scroll to it first" }));
+    expect(workingDataRef.current.config).toEqual({
+      action: "click",
+      locator: SAVE_BUTTON,
+      scrollTo: 0.5,
+    });
+    await user.click(screen.getByRole("switch", { name: "Scroll to it first" }));
+    expect(workingDataRef.current.config).toEqual({
+      action: "click",
+      locator: SAVE_BUTTON,
+    });
+  });
+
+  test("hides Scroll to it first on a Check it is visible step", () => {
+    renderPanel({ action: "expect-visible", locator: SAVE_BUTTON });
+
+    expect(
+      screen.queryByRole("switch", { name: "Scroll to it first" }),
+    ).not.toBeInTheDocument();
+  });
+
   test("names the failure switch by its row title", () => {
     const workingDataRef = { current: {} as Record<string, unknown> };
 

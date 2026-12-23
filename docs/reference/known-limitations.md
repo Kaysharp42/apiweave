@@ -241,6 +241,19 @@ browser, and a wildcard host entry is skipped there.
   page that did not open, or did not answer in time, is saved as
   `processing-error` without an address. See the
   [Needs review](../features/browser-steps.md#needs-review) section.
+- **Scrolling to an element first has limits.** The recorder notes where you
+  scrolled only when the scroll is yours — wheel, touch, scroll keys or
+  scrollbar — and only up and down: sideways scrolling is not noted. A field
+  that is `display:none` or missing until you scroll is still not found (one
+  hidden with `visibility:hidden` is found). A scroll of the page around an
+  iframe is not noted for steps inside it. A closed shadow root is not seen.
+  No mark is recorded when you click anywhere else or press any other key, even
+  Shift or Alt+Tab, between the scroll and the element, so scroll again just
+  before you use it. Nor is one recorded after Page Down inside a text field,
+  after a wheel with the pointer over a fixed header, or after dragging the
+  scrollbar of a right-to-left box. Scrolling can feel less smooth on a slow page while
+  recording. For a step added by hand or an older recording, turn on **Scroll
+  to it first** on the step that opens the list, never on the option.
 - **Uploads are not replayed automatically.** A file chosen for an upload is
   saved as a blocking **Needs review** step with no file name stored, not as a
   fill step or a reusable upload; browser steps still have no upload action. A
