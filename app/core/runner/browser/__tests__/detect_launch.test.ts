@@ -60,6 +60,17 @@ describe("detectInstalledBrowsers", () => {
     expect(harness.closed).toEqual(["chrome", "msedge", "chromium", "firefox"])
   })
 
+  it("probes Firefox from the app's installed copy when given its path", async () => {
+    const firefoxPath = "/data/browsers/firefox-1555/firefox/firefox"
+    await detectInstalledBrowsers({ firefoxPath })
+
+    expect(harness.launched.find((entry) => entry.engine === "firefox")?.options).toEqual({
+      headless: true,
+      timeout: 15_000,
+      executablePath: firefoxPath,
+    })
+  })
+
   it("reports only the browsers that start", async () => {
     harness.launchFails.add("msedge")
 

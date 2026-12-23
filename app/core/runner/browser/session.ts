@@ -25,9 +25,12 @@ export interface BrowserLaunchSettings {
   // fallow-ignore-next-line code-duplication -- Playwright option mirror; shares field shapes with the TLS settings by coincidence, not a common type.
   readonly ignoreHttpsErrors?: boolean
   /** The client certificates a page presents, per exact origin (`browserClientCertificates`). */
+  // fallow-ignore-next-line code-duplication -- plain optional fields; the match with other settings types is a coincidence.
   readonly clientCertificates?: readonly BrowserClientCertificate[]
   /** The language and time zone the workflow's pages see, when it sets them. */
   readonly page?: WorkflowBrowserSettings
+  /** The Playwright Firefox executable in APIWeave's own browsers folder, when installed there. */
+  readonly firefoxPath?: string
 }
 
 /**
@@ -334,6 +337,7 @@ async function launchOne(channel: BrowserChannel, settings: BrowserLaunchSetting
     const browser = await launchChannel(channel, {
       headless: settings.headless,
       ...(launchProxy.proxy === undefined ? {} : { proxy: launchProxy.proxy }),
+      ...(channel === "firefox" && settings.firefoxPath !== undefined ? { executablePath: settings.firefoxPath } : {}),
     })
     closeRelayWithBrowser(browser, relay)
     return {

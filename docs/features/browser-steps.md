@@ -6,7 +6,7 @@
 
 - [The Canvas](canvas.md) for the canvas, edges and running a graph.
 - An environment holding the addresses and the test account you use, such as `BASE_URL` and `TEST_EMAIL`, and the account's password in a secret. See [Environments and Secrets](environments-and-secrets.md).
-- Google Chrome, Microsoft Edge, or Playwright's own Chromium or Firefox build on the machine that runs the steps. [Settings > Browser](#settings--browser) says which one is used. Playwright's Firefox is a separate download (`npx playwright@1.64.1 install firefox`), not the Firefox you browse with; an ordinary Firefox cannot be used.
+- Google Chrome, Microsoft Edge, or Playwright's own Chromium or Firefox build on the machine that runs the steps. [Settings > Browser](#settings--browser) says which one is used. Playwright's Firefox is a separate download (choose **Install** in Settings → Browser, or run `npx playwright@1.64.1 install firefox`), not the Firefox you browse with; an ordinary Firefox cannot be used.
 
 ## Table of Contents
 
@@ -442,7 +442,9 @@ Agent runs are always headless, and a run that sends secrets is confined to the 
 | Browser | **Automatic** (the default) launches the first of Chrome, Edge and Playwright's Chromium that starts on this machine. Or pick one explicitly, including **Playwright Firefox**. Automatic never picks Firefox, and an explicit choice is never replaced. The page marks a browser it could not start as **not found** |
 | Show the browser during runs | Off by default. When on, runs you start from the app open a visible window so you can watch the steps. Runs an agent starts always stay hidden |
 
-If the chosen browser is missing, the step fails with a message naming it: `Microsoft Edge was not found on this machine. Choose another browser in Settings → Browser, or pass --browser to apiweave run.` Playwright Firefox's message names its install command, and **Settings > Browser** shows it with a copy button when Firefox is chosen without starting.
+If the chosen browser is missing, the step fails with a message naming it: `Microsoft Edge was not found on this machine. Choose another browser in Settings → Browser, or pass --browser to apiweave run.` Playwright Firefox's message names its install command, and **Settings > Browser** shows it with a copy button and an **Install** button when Firefox is chosen without starting.
+
+**Installing Playwright Firefox.** Nothing is downloaded unless you click **Install**. It downloads about 120 MB from Playwright's servers and uses about 310 MB of disk in `<userData>/browsers/` (see [Where Things Live](../getting-started/installation.md#where-things-live)); the page shows the download percentage and **Cancel**, and the download becomes **Unpacking Firefox…** at 100%. A cancelled, cut-off or interrupted download is never used. The download goes to `cdn.playwright.dev`, which redirects to `playwright.download.prss.microsoft.com`: allow both hosts through a firewall that filters outbound traffic. A proxy and trusted certificate authorities set in **Settings → Network** apply to the download; a proxy sign-in is sent by the app's loopback relay, so its password is never in another process's environment. Without proxy settings, `PLAYWRIGHT_DOWNLOAD_HOST` in the app's environment selects a mirror. A new version of Playwright needs a new Firefox revision: the old one stops being found and the next install removes it.
 
 **Agent runs.** A run an agent starts over MCP is always headless, whatever this setting says, so no window opens on your screen. Such a run is also confined to the hosts you approved for it: a `navigate` step to another host, or a secret typed into a page — or into an iframe — on another host, fails with `… was refused: this run may only reach the hosts approved for it`.
 
@@ -506,7 +508,7 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 - **If Make value a variable is missing from a step's menu**, the step holds no literal to move: every value field is empty or already a placeholder, or it is a fill whose element looks like a password field.
 - **If the recording could not start**, the toast names the reason: the browser was not found, so choose another one in **Settings → Browser**, or the start page did not load.
 - **If a step fails with `no supported browser was found on this machine`**, install Google Chrome or Microsoft Edge, or run `npx playwright@1.64.1 install chromium` (the version must match the app's), then pick it in **Settings > Browser**.
-- **If a step fails with `Playwright Firefox was not found on this machine`**, run the command in the message (`npx playwright@1.64.1 install firefox`), then choose **Check again** in **Settings > Browser**.
+- **If a step fails with `Playwright Firefox was not found on this machine`**, choose **Install** in **Settings > Browser** or run the command in the message (`npx playwright@1.64.1 install firefox`), then choose **Check again** in **Settings > Browser**.
 - **If a step fails with `… was not found on this machine`**, the chosen browser is not installed. Choose another one, **Automatic**, or pass `--browser` on the CLI.
 - **If a step fails with `matches N elements; add hasText, nth or within to pick one`**, the locator is not specific enough. Add the visible text with `hasText`, pick one with `nth`, or scope it to a parent with `within`.
 - **If a step fails with `{{…}} is not set`**, a workflow variable or a direct node reference could not be resolved: the value was not set earlier in the run, the node it names has not run yet, or the function is unknown. Check the spelling and the namespace it reads from. An unset `{{env.*}}` or `{{secrets.*}}` stops the run before its first step instead.

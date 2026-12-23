@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Card } from "../molecules/Card";
 import { Button } from "../atoms/Button";
@@ -13,6 +13,7 @@ import { INSTALL_FIREFOX_COMMAND } from "@shared/browser/playwright_version";
 import { browser } from "../../utils/apiweaveClient";
 import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
+import type { FirefoxInstallStatus } from "@shared/types/FirefoxInstallStatus";
 import type { SelectOption } from "../../types";
 
 const CHANNELS: readonly {
@@ -31,9 +32,129 @@ const NONE_FOUND_WARNING =
   "No supported browser was found. Install Google Chrome or Microsoft Edge to run browser steps.";
 const FIREFOX_NOT_INSTALLED_WARNING =
   "Playwright Firefox did not start on this machine, so browser steps will fail. It is a separate download, about 120 MB: an ordinary Firefox cannot be used. Run this command, then choose Check again.";
+const FIREFOX_INSTALL_DESCRIPTION =
+  "Downloads about 120 MB from Playwright's servers and uses about 310 MB of disk. The download tells them your operating system and Playwright version.";
 
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+function sameInstallStatus(
+  current: FirefoxInstallStatus,
+  next: FirefoxInstallStatus,
+): boolean {
+  if (current.state !== next.state) return false;
+  if (current.state === "installing" && next.state === "installing") {
+    return current.percent === next.percent;
+  }
+  if (current.state === "failed" && next.state === "failed") {
+    return current.message === next.message;
+  }
+  return true;
+}
+
+function useFirefoxInstall(check: (force: boolean) => void) {
+  const [status, setStatus] = useState<FirefoxInstallStatus>({
+    state: "idle",
+  });
+  const installingRef = useRef(false);
+  const cancelledRef = useRef(false);
+
+  const apply = (next: FirefoxInstallStatus): void => {
+    const wasInstalling = installingRef.current;
+    installingRef.current = next.state === "installing";
+    setStatus((current) =>
+      sameInstallStatus(current, next) ? current : next,
+    );
+    if (next.state !== "installing") {
+      const cancelled = cancelledRef.current;
+      cancelledRef.current = false;
+      if (wasInstalling && next.state === "idle" && !cancelled) check(true);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = browser.onFirefoxInstallStatus((next) => {
+      if (active) apply(next);
+    });
+    void browser.firefoxInstallStatus().then(
+      (next) => {
+        if (active) apply(next);
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const install = (): void => {
+    void browser.installFirefox().then(apply, (cause: unknown) => {
+      apply({ state: "failed", message: message(cause) });
+    });
+  };
+
+  const cancel = (): void => {
+    cancelledRef.current = true;
+    void browser.cancelFirefoxInstall().catch((cause: unknown) => {
+      cancelledRef.current = false;
+      apply({ state: "failed", message: message(cause) });
+    });
+  };
+
+  return { status, install, cancel };
+}
+
+function FirefoxInstallControls({
+  status,
+  onInstall,
+  onCancel,
+}: {
+  readonly status: FirefoxInstallStatus;
+  readonly onInstall: () => void;
+  readonly onCancel: () => void;
+}) {
+  if (status.state === "installing") {
+    return (
+      <Notice tone="info" live>
+        <div className="flex items-center justify-between gap-3">
+          <span>
+            {status.percent >= 100
+              ? "Unpacking Firefox…"
+              : `Downloading Firefox… ${status.percent}%`}
+          </span>
+          <Button variant="secondary" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+        </div>
+      </Notice>
+    );
+  }
+  return (
+    <>
+      <Notice tone="info">{FIREFOX_INSTALL_DESCRIPTION}</Notice>
+      {status.state === "failed" && (
+        <Notice tone="error" live>
+          {status.message}
+        </Notice>
+      )}
+      <div className="flex flex-wrap items-start gap-3">
+        <Button variant="secondary" size="sm" onClick={onInstall}>
+          Install
+        </Button>
+        <TutorialCodeBlock
+          className="min-w-0 flex-1"
+          example={{
+            caption: "Install Playwright Firefox",
+            language: "bash",
+            code: INSTALL_FIREFOX_COMMAND,
+          }}
+        />
+      </div>
+    </>
+  );
 }
 
 /**
@@ -55,6 +176,8 @@ export function BrowserSettingsPanel() {
       .listInstalled(force)
       .then(setInstalled, () => setInstalled([]));
   };
+
+  const install = useFirefoxInstall(check);
 
   useEffect(() => {
     void browser
@@ -173,12 +296,10 @@ export function BrowserSettingsPanel() {
           <div className="space-y-2 px-4 py-3">
             <Notice tone="warning">{warning}</Notice>
             {firefoxMissing && (
-              <TutorialCodeBlock
-                example={{
-                  caption: "Install Playwright Firefox",
-                  language: "bash",
-                  code: INSTALL_FIREFOX_COMMAND,
-                }}
+              <FirefoxInstallControls
+                status={install.status}
+                onInstall={install.install}
+                onCancel={install.cancel}
               />
             )}
           </div>

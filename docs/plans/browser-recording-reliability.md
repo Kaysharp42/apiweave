@@ -155,7 +155,7 @@ Each milestone ships on its own, leaves the product working, and adds a capabili
 ### M4 — Playwright Firefox (M)
 
 - Add `firefox` to `BrowserChannelSchema`, detection, launch (`firefox.launch()`), Settings › Browser, the CLI's `--browser`, `findTestBrowser` and the packaged smoke test. An explicitly chosen engine is never silently swapped.
-- **Installation.** Playwright drives only its own patched Firefox, about 110 MB, tied to the pinned `playwright-core` revision: every Playwright bump means a new download. Settings shows the exact command and a **Check again** button, and may offer an explicit **Install** that runs `playwright-core`'s own `install firefox` with Electron in Node mode. Nothing downloads without a click.
+- **Installation.** Playwright drives only its own patched Firefox, about 110 MB, tied to the pinned `playwright-core` revision: every Playwright bump means a new download. Settings shows the exact command, a **Check again** button, and **Install**, which downloads into the app's own `<userData>/browsers` folder through a utility-process host whose worker thread runs `playwright-core`'s own installer (`Electron in Node mode` is unavailable because packaged builds disable the runAsNode fuse; `child_process.fork` is replaced only inside that host). Nothing downloads without a click.
 - Verify on both engines: headed recording and the toolbar's checks, attach for re-record, re-pick, screenshot masking, the proxy, exact-origin client certificates and cancellation. Record in one engine and replay in the other for the shared fixtures.
 - CI installs Firefox next to Chromium and runs the browser fixtures with each engine required (`APIWEAVE_TEST_BROWSER`), so a missing binary fails instead of skipping.
 

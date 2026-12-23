@@ -9,7 +9,10 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 
 const releaseDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "release")
-const TIMEOUT_MS = 120_000
+// The app's smoke test allows itself five minutes for the real Playwright
+// Firefox download and launch; wait a little longer so its own timeout message
+// reaches the log before this parent gives up.
+const TIMEOUT_MS = 330_000
 
 // electron-builder's output layout: the prefix and suffix of the directories
 // it leaves behind for a platform, and the executable inside one.

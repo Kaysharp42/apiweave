@@ -19,6 +19,7 @@ import type { OAuthBridge } from "@shared/types/OAuthBridge"
 import type { NetworkBridge } from "@shared/types/NetworkBridge"
 import type { BrowserBridge } from "@shared/types/BrowserBridge"
 import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent"
+import type { FirefoxInstallStatus } from "@shared/types/FirefoxInstallStatus"
 import type { GitBridge } from "@shared/types/GitBridge"
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings"
 import type { WindowChromeRequest } from "@shared/types/WindowChromeState"
@@ -30,6 +31,7 @@ import {
   AGENT_SESSION_CHANGED_CHANNEL,
   AGENT_WRITE_CHANNEL,
   BROWSER_CHANNELS,
+  BROWSER_INSTALL_STATUS_CHANNEL,
   BROWSER_RECORDING_CHANNEL,
   GIT_CHANNELS,
   GIT_SIGN_IN_PROMPT_CHANNEL,
@@ -263,6 +265,9 @@ const browserBridge: BrowserBridge = {
   getSettings: invokeBridge(BROWSER_CHANNELS.getSettings),
   setSettings: invokeBridge(BROWSER_CHANNELS.setSettings),
   listInstalled: invokeBridge(BROWSER_CHANNELS.listInstalled),
+  installFirefox: invokeBridge(BROWSER_CHANNELS.installFirefox),
+  cancelFirefoxInstall: invokeBridge(BROWSER_CHANNELS.cancelFirefoxInstall),
+  firefoxInstallStatus: invokeBridge(BROWSER_CHANNELS.firefoxInstallStatus),
   startRecording: invokeBridge(BROWSER_CHANNELS.startRecording),
   stopRecording: invokeBridge(BROWSER_CHANNELS.stopRecording),
   recordingStatus: invokeBridge(BROWSER_CHANNELS.recordingStatus),
@@ -272,6 +277,7 @@ const browserBridge: BrowserBridge = {
   rerecordFrom: invokeBridge(BROWSER_CHANNELS.rerecordFrom),
   recordAfter: invokeBridge(BROWSER_CHANNELS.recordAfter),
   onRecording: (callback) => subscribe<BrowserRecordingEvent>(BROWSER_RECORDING_CHANNEL, callback),
+  onFirefoxInstallStatus: (callback) => subscribe<FirefoxInstallStatus>(BROWSER_INSTALL_STATUS_CHANNEL, callback),
 }
 
 contextBridge.exposeInMainWorld("__APIWEAVE_BROWSER__", browserBridge)

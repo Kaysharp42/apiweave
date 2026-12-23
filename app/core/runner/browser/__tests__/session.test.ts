@@ -121,6 +121,18 @@ describe("launchBrowser", () => {
     expect(chromiumLaunch).not.toHaveBeenCalled()
   })
 
+  it("launches Firefox from the installed copy in the app's folder and never another browser", async () => {
+    const firefoxLaunch = vi.spyOn(firefox, "launch").mockResolvedValue(fakeBrowser)
+    const chromiumLaunch = vi.spyOn(chromium, "launch")
+    const firefoxPath = "/data/browsers/firefox-1555/firefox/firefox"
+
+    const launched = await launchBrowser({ channel: "firefox", headless: true, firefoxPath })
+
+    expect(launched.browser).toBe(fakeBrowser)
+    expect(firefoxLaunch).toHaveBeenCalledWith({ headless: true, executablePath: firefoxPath })
+    expect(chromiumLaunch).not.toHaveBeenCalled()
+  })
+
   it("names the missing system libraries and their install command", async () => {
     for (const [channel, name, install] of [
       ["firefox", "Playwright Firefox", "firefox"],

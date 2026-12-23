@@ -68,6 +68,11 @@ jobs:
             libgbm1 \
             libasound2
 
+      - name: Install Playwright Firefox system dependencies
+        if: runner.os == 'Linux'
+        working-directory: app
+        run: npx playwright install-deps firefox
+
       - name: Launch the packaged app with --smoke-test
         working-directory: app
         shell: bash
