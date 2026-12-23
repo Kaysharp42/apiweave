@@ -488,6 +488,34 @@ describe("edge integrity on every write", () => {
     expect(analyzeWorkflowGraph(saved).diagnostics.map((item) => item.code)).not.toContain("duplicate_edge")
   })
 
+  it("stores the layout it arranged with, and leaves it alone otherwise", async () => {
+    const created = await service.create(workspaceId, { name: "Arranged", nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }] }, { layout: true })
+    expect(created.canvasLayout).toBe("rows")
+
+    await service.update(workspaceId, created.workflowId, { canvasLayout: "line" })
+    const patched = await service.patch(workspaceId, created.workflowId, { upsertNodes: [{ nodeId: "start", label: "Begin" }], layout: true })
+    expect(patched.canvasLayout).toBe("line")
+  })
+
+  it("saves the refitted size of a frame a patch adds a step to", async () => {
+    const delay = (nodeId: string) => ({ nodeId, type: "delay" as const, position: { x: 0, y: 0 }, parentId: "frame", config: { duration: 1 } })
+    const created = await service.create(workspaceId, {
+      name: "Framed",
+      nodes: [{ nodeId: "frame", type: "group", position: { x: 0, y: 0 }, config: { width: 320, height: 200 } }, delay("a")],
+    })
+
+    const patched = await service.patch(workspaceId, created.workflowId, {
+      upsertNodes: [delay("b")],
+      upsertEdges: [{ edgeId: "ab", source: "a", target: "b" }],
+      layout: true,
+    })
+
+    const frame = patched.nodes.find((node) => node.nodeId === "frame")!.config as { width: number; height: number }
+    const step = patched.nodes.find((node) => node.nodeId === "b")!.position
+    expect(step.x + 280).toBeLessThanOrEqual(frame.width)
+    expect(step.y + 120).toBeLessThanOrEqual(frame.height)
+  })
+
   it("rejects a carried-over edge whose node this update removes", async () => {
     const before = workflows.getById(workflowId)!
 

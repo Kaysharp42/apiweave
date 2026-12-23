@@ -37,13 +37,14 @@ export type WorkflowCreate = Pick<Workflow, "workspaceId" | "name"> &
       | "collectionId"
       | "selectedEnvironmentId"
       | "nodeTemplates"
+      | "canvasLayout"
     >
   >
 
 export type WorkflowUpdate = Partial<
   Pick<
     Workflow,
-    "name" | "description" | "nodes" | "edges" | "variables" | "tags" | "collectionId" | "selectedEnvironmentId" | "nodeTemplates"
+    "name" | "description" | "nodes" | "edges" | "variables" | "tags" | "collectionId" | "selectedEnvironmentId" | "nodeTemplates" | "canvasLayout"
   >
 >
 
@@ -163,6 +164,8 @@ interface WorkflowSettings {
   readonly collectionId: string | null
   readonly selectedEnvironmentId: string | null
   readonly nodeTemplates: readonly JsonValue[]
+  /** Left out while null, so a row stored before the field existed still serializes to the same text. */
+  readonly canvasLayout?: Workflow["canvasLayout"]
 }
 
 export class WorkflowRepository {
@@ -185,6 +188,7 @@ export class WorkflowRepository {
       collectionId: input.collectionId ?? null,
       selectedEnvironmentId: input.selectedEnvironmentId ?? null,
       nodeTemplates: requestTemplates(input.nodeTemplates),
+      ...(input.canvasLayout ? { canvasLayout: input.canvasLayout } : {}),
     }
     const created = insertAndRead(
       this.store,
@@ -370,6 +374,7 @@ export class WorkflowRepository {
         collectionId: merged.collectionId ?? null,
         selectedEnvironmentId: merged.selectedEnvironmentId ?? null,
         nodeTemplates: requestTemplates(merged.nodeTemplates),
+        ...(merged.canvasLayout ? { canvasLayout: merged.canvasLayout } : {}),
       }
       const name = merged.name
       const slug = slugify(merged.name, workflowId)
@@ -622,6 +627,7 @@ function rowToWorkflow(row: WorkflowRow): Workflow {
     collectionId: settings.collectionId,
     selectedEnvironmentId: settings.selectedEnvironmentId,
     nodeTemplates: [...settings.nodeTemplates],
+    canvasLayout: settings.canvasLayout ?? null,
     rev: row.rev,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,

@@ -139,6 +139,7 @@ import { markTabCleanIfSaved } from "../utils/markTabCleanIfSaved";
 import { moveWorkflowToProject } from "../utils/moveWorkflowToProject";
 import { trackSaveState } from "../utils/trackSaveState";
 import { autoLayoutRootNodes } from "../utils/autoLayout";
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import {
   OPENING_VIEW_PADDING,
   openingViewport,
@@ -312,6 +313,8 @@ function WorkflowCanvas({
     registerExtractors,
     updateVariable,
     updateVariables,
+    canvasLayout,
+    setCanvasLayout,
     onVariablesDeletedRef,
   } = useWorkflow();
   const setProvenance = useVariableProvenanceStore((s) => s.setProvenance);
@@ -528,6 +531,8 @@ function WorkflowCanvas({
   // a disagreement would keep the tab dirty after every save.
   const selectedEnvironmentRef = useRef(selectedEnvironment);
   selectedEnvironmentRef.current = selectedEnvironment;
+  const canvasLayoutRef = useRef(canvasLayout);
+  canvasLayoutRef.current = canvasLayout;
   // Refresh only means something when the environment the workflow is using
   // names an OpenAPI/Swagger document; without one the request would fail.
   const hasOpenApiSource = useMemo(
@@ -711,6 +716,7 @@ function WorkflowCanvas({
       );
       setEdges(canvasState.edges);
       updateVariables(canvasState.variables);
+      setCanvasLayout(canvasState.canvasLayout);
       if (workflowId) {
         useTabStore.getState().replaceTabWorkflow(workflowId, source);
         // The canvas now shows exactly what the server has, so any lingering
@@ -725,7 +731,14 @@ function WorkflowCanvas({
         edgeCount: canvasState.edges.length,
       });
     },
-    [workflowId, setNodes, setEdges, updateVariables, setHydratedBaseline],
+    [
+      workflowId,
+      setNodes,
+      setEdges,
+      updateVariables,
+      setCanvasLayout,
+      setHydratedBaseline,
+    ],
   );
 
   const reloadWorkflowFromServer = useCallback(
@@ -843,6 +856,7 @@ function WorkflowCanvas({
     nodes,
     edges,
     variables: workflowVariables,
+    canvasLayout,
     onWorkflow: (incoming) => {
       noteSavedWorkflow(incoming);
       showWorkflow(workflowToCanvas(incoming), incoming);
@@ -1461,6 +1475,7 @@ function WorkflowCanvas({
             edges: edgesRef.current,
             variables: workflowVariablesRef.current,
             selectedEnvironmentId: selectedEnvironment,
+            canvasLayout: canvasLayoutRef.current,
           },
           workflow,
         );
@@ -1468,6 +1483,7 @@ function WorkflowCanvas({
           nodes: canonicalWorkflow.nodes,
           edges: canonicalWorkflow.edges,
           variables: canonicalWorkflow.variables,
+          canvasLayout: canonicalWorkflow.canvasLayout ?? null,
           selectedEnvironmentId:
             canonicalWorkflow.selectedEnvironmentId ?? null,
         };
@@ -1584,6 +1600,7 @@ function WorkflowCanvas({
           edges: edgesRef.current,
           variables: workflowVariablesRef.current,
           selectedEnvironmentId: selectedEnvironmentRef.current,
+          canvasLayout: canvasLayoutRef.current,
         });
         return true;
       } catch (error) {
@@ -1686,14 +1703,16 @@ function WorkflowCanvas({
       );
       setEdges(entry.edges.slice());
       updateVariables(entry.variables);
+      setCanvasLayout(entry.canvasLayout);
     },
-    [setNodes, setEdges, updateVariables],
+    [setNodes, setEdges, updateVariables, setCanvasLayout],
   );
 
   const { undo, redo, canUndo, canRedo } = useCanvasHistory({
     nodes,
     edges,
     variables: workflowVariables,
+    canvasLayout,
     resetKey: hydrationVersionRef.current,
     enabled: isHydrated,
     apply: applyHistoryEntry,
@@ -1891,6 +1910,7 @@ function WorkflowCanvas({
     edges,
     workflowVariables,
     selectedEnvironment,
+    canvasLayout,
     // Every graph the server puts on the canvas is a new baseline, not an
     // edit: `showWorkflow`'s live snapshots and useHydration's re-hydrations
     // (a renamed workflow, a reload) both replace it.
@@ -1909,6 +1929,7 @@ function WorkflowCanvas({
       nodes: nodesRef.current,
       edges: edgesRef.current,
       variables: workflowVariablesRef.current,
+      canvasLayout: canvasLayoutRef.current,
     }),
   });
 
@@ -1936,13 +1957,16 @@ function WorkflowCanvas({
   );
 
   // Position changes flow through onNodesChange, so the 700ms autosave persists them.
-  const handleAutoLayout = useCallback(() => {
+  const applyLayout = useCallback((layout: CanvasLayout) => {
     // Re-laying out the graph and then fitting it is a camera act of its own; a
     // run camera still following would take the view straight back off it.
     suspendFollow();
-    setNodes((nds) => autoLayoutRootNodes(nds, edgesRef.current));
+    setNodes((nds) => autoLayoutRootNodes(nds, edgesRef.current, layout));
+    // In the same render as the positions: one undo step and one save.
+    setCanvasLayout(layout);
     requestAnimationFrame(() => rfInstanceRef.current?.fitView(fitViewOptions));
-  }, [setNodes, suspendFollow]);
+  }, [setNodes, setCanvasLayout, suspendFollow]);
+  const handleAutoLayout = useCallback(() => applyLayout("rows"), [applyLayout]);
 
   const addCommandNode = useCallback(
     (template: CanvasNodeTemplate) => {

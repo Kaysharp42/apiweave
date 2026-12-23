@@ -112,6 +112,7 @@ function seed(store: Store): void {
     name: "Login",
     collectionId: project.collectionId,
     selectedEnvironmentId: "env-staging",
+    canvasLayout: "rows",
     variables: { user: "alice", password: "hunter2" },
     tags: ["smoke"],
     nodes: [
@@ -227,7 +228,7 @@ describe("workspace repository format", () => {
       "workflows/orders-list--wf-orders.json",
       "workspace.json",
     ])
-    expect(files.get(".apiweave/format.json")).toBe('{\n  "format": "apiweave-workspace",\n  "version": 2\n}\n')
+    expect(files.get(".apiweave/format.json")).toBe('{\n  "format": "apiweave-workspace",\n  "version": 3\n}\n')
     expect(files.get(".gitattributes")).toBe("* text eol=lf\n")
     for (const text of files.values()) {
       expect(text.endsWith("\n")).toBe(true)
@@ -518,13 +519,14 @@ describe("reading a workspace repository", () => {
       doc["format"] = "apiweave-project"
     }))).toThrow(/\.apiweave\/format\.json: format: this is not an APIWeave workspace repository/)
     expect(() => parseWorkspace(editJson(tree(), ".apiweave/format.json", (doc) => {
-      doc["version"] = 3
+      doc["version"] = 4
     }))).toThrow(/written by a newer APIWeave .*update APIWeave/)
   })
 
   it("reads a version-1 environment file as extending no base, and writes the current version", () => {
     const files = tree()
     for (const [path, text] of files) {
+      if (path.startsWith("workflows/")) files.set(path, text.replace(/\s*"canvasLayout": [^,]*,/, ""))
       if (!path.startsWith("environments/")) continue
       const environment = JSON.parse(text) as Record<string, unknown>
       delete environment["baseEnvironmentId"]
@@ -538,6 +540,24 @@ describe("reading a workspace repository", () => {
     const rewritten = parseWorkspace(serializeWorkspace(snapshot))
     expect(rewritten).toEqual(snapshot)
     expect(rewritten.environments.every((environment) => environment.baseEnvironmentId === null)).toBe(true)
+  })
+
+  it("keeps a workflow's layout, and reads a version-2 workflow file as never arranged", () => {
+    const layoutOf = (snapshot: WorkspaceSnapshot) => snapshot.workflows.find((workflow) => workflow.workflowId === "wf-login")!.canvasLayout
+    expect(layoutOf(parseWorkspace(tree()))).toBe("rows")
+
+    const files = tree()
+    for (const [path, text] of files) {
+      if (!path.startsWith("workflows/")) continue
+      const workflow = JSON.parse(text) as Record<string, unknown>
+      delete workflow["canvasLayout"]
+      files.set(path, JSON.stringify(workflow))
+    }
+    files.set(".apiweave/format.json", JSON.stringify({ format: "apiweave-workspace", version: 2 }))
+
+    expect(layoutOf(parseWorkspace(files))).toBeNull()
+    // Read out of history, with no format.json to say which version wrote it.
+    expect(describeRecordFile("workflows/login--wf-login.json", files.get("workflows/login--wf-login.json")!)).toMatchObject({ id: "wf-login" })
   })
 
   it("refuses a base that is missing, names another workspace, or makes a cycle", () => {

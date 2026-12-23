@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import useTabStore from "../stores/TabStore";
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 
 interface UseAutoSaveParams {
   workflowId: string | undefined;
@@ -16,6 +17,7 @@ interface UseAutoSaveParams {
    * written anywhere else.
    */
   selectedEnvironment: string | null;
+  canvasLayout: CanvasLayout | null;
   saveWorkflow: (silent: boolean) => Promise<unknown>;
 }
 
@@ -24,6 +26,7 @@ interface Snapshot {
   edges: string | null;
   vars: Record<string, unknown> | null;
   env: string | null;
+  layout: CanvasLayout | null;
 }
 
 /** A snapshot holding nothing yet: the canvas has not shown a workflow. */
@@ -41,7 +44,8 @@ function isSameSnapshot(left: Snapshot, right: Snapshot): boolean {
     left.nodes === right.nodes &&
     left.edges === right.edges &&
     left.vars === right.vars &&
-    left.env === right.env
+    left.env === right.env &&
+    left.layout === right.layout
   );
 }
 
@@ -69,6 +73,7 @@ export default function useAutoSave({
   edges,
   workflowVariables,
   selectedEnvironment,
+  canvasLayout,
   saveWorkflow,
 }: UseAutoSaveParams): () => Promise<void> {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -84,6 +89,7 @@ export default function useAutoSave({
     edges: null,
     vars: null,
     env: null,
+    layout: null,
   });
   /**
    * The signature the previous tracked render showed. Compared with the current
@@ -159,12 +165,14 @@ export default function useAutoSave({
     edges: edgesSig,
     vars: workflowVariables,
     env: selectedEnvironment,
+    layout: canvasLayout,
   });
   currentSnapshotRef.current = {
     nodes: nodesSig,
     edges: edgesSig,
     vars: workflowVariables,
     env: selectedEnvironment,
+    layout: canvasLayout,
   };
 
   useEffect(() => {
@@ -245,6 +253,7 @@ export default function useAutoSave({
     edgesSig,
     workflowVariables,
     selectedEnvironment,
+    canvasLayout,
     autoSaveEnabled,
     workflowId,
     isHydrated,

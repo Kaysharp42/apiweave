@@ -407,6 +407,7 @@ export function remoteWorkflowFile(): string {
       name: "Fixed on the remote",
       description: "",
       selectedEnvironmentId: null,
+      canvasLayout: null,
       tags: [],
       variables: {},
       nodes: [],

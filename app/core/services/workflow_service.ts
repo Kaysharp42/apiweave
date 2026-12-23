@@ -500,10 +500,10 @@ export class WorkflowService {
       const defaulted = browserStepDefaultLabel(node.type, node.label, node.config)
       return defaulted === undefined ? node : { ...node, label: defaulted }
     })
-    const nodes = options?.layout === true && authored !== undefined
-      ? layoutWorkflowNodes(authored, input.edges ?? [])
-      : authored
-    return this.workflows.create({ ...input, workspaceId, ...(nodes !== undefined ? { nodes } : {}) })
+    const arranged = options?.layout === true && authored !== undefined
+    const canvasLayout = input.canvasLayout ?? (arranged ? "rows" : null)
+    const nodes = arranged ? layoutWorkflowNodes(authored, createdEdges, canvasLayout ?? "rows") : authored
+    return this.workflows.create({ ...input, workspaceId, canvasLayout, ...(nodes !== undefined ? { nodes } : {}) })
   }
 
   async get(workspaceId: string, workflowId: string): Promise<Workflow> {
@@ -649,7 +649,8 @@ export class WorkflowService {
       const nextNodes = patch.nodes ?? existing.nodes
       const nextEdges = patch.edges ?? existing.edges
       if (graphTopologyChanged(existing.nodes, existing.edges, nextNodes, nextEdges)) {
-        next = { ...patch, nodes: layoutWorkflowNodes(nextNodes, nextEdges) }
+        const canvasLayout = patch.canvasLayout ?? existing.canvasLayout ?? "rows"
+        next = { ...patch, canvasLayout, nodes: layoutWorkflowNodes(nextNodes, nextEdges, canvasLayout) }
       }
     }
     return this.writeAtRevision(workspaceId, workflowId, options?.expectedRevision, next, options?.source)
@@ -692,17 +693,12 @@ export class WorkflowService {
     // redacted or pre-dispatch copy. The service reads the stored (unredacted)
     // graph, merges this patch, and lays out that merged result when topology
     // changed. Config/label-only patches keep every position untouched.
-    let nodes = next.nodes
     const edges = next.edges ?? []
+    let persist: WorkflowUpdate & { nodes: Workflow["nodes"] } = { ...next, edges }
     if (patch.layout === true && graphTopologyChanged(existing.nodes, existing.edges, next.nodes, edges)) {
-      const laidOut = layoutWorkflowNodes(next.nodes, edges)
-      const positions = new Map(laidOut.map((node) => [node.nodeId, node.position]))
-      nodes = next.nodes.map((node) => {
-        const position = positions.get(node.nodeId)
-        return position === undefined ? node : { ...node, position }
-      })
+      const canvasLayout = existing.canvasLayout ?? "rows"
+      persist = { ...persist, canvasLayout, nodes: layoutWorkflowNodes(next.nodes, edges, canvasLayout) }
     }
-    const persist: WorkflowUpdate & { nodes: Workflow["nodes"] } = { ...next, nodes, edges }
 
     return this.writeAtRevision(workspaceId, workflowId, patch.expectedRevision, persist, source)
   }
@@ -782,7 +778,9 @@ export class WorkflowService {
     const revision = this.workflows.revisions.get(workflowId, revisionId)
     if (revision === undefined) throw new NotFoundError(`revision ${revisionId} not found`)
     this.assertCallWorkflowTargetsInWorkspace(revision.snapshot.nodes, workspaceId, workflowId)
-    return this.writeAtRevision(workspaceId, workflowId, expectedRevision, revision.snapshot, "restore")
+    // A version kept before layouts were recorded was never arranged by one.
+    const content = { ...revision.snapshot, canvasLayout: revision.snapshot.canvasLayout ?? null }
+    return this.writeAtRevision(workspaceId, workflowId, expectedRevision, content, "restore")
   }
 
   async delete(workspaceId: string, workflowId: string): Promise<void> {
@@ -832,6 +830,7 @@ export class WorkflowService {
       collectionId: source.collectionId ?? null,
       selectedEnvironmentId: source.selectedEnvironmentId ?? null,
       nodeTemplates: source.nodeTemplates,
+      canvasLayout: source.canvasLayout ?? null,
     })
   }
 

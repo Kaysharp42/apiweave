@@ -77,6 +77,7 @@ export function workflow(workflowId: string, fields: Partial<WorkflowFile> = {})
     name: `Flow ${workflowId}`,
     description: "",
     selectedEnvironmentId: null,
+    canvasLayout: null,
     tags: [],
     variables: {},
     nodes: [],

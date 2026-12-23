@@ -11,5 +11,6 @@ export const WorkflowRevisionSchema = WorkflowRevisionSummarySchema.extend({
     variables: true,
     tags: true,
     nodeTemplates: true,
+    canvasLayout: true,
   }),
 }).strict()

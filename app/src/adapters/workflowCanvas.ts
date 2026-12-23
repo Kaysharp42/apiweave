@@ -104,6 +104,7 @@ export function workflowToCanvas(workflow: Workflow): CanvasWorkflowState {
     ...graphToCanvas(workflow),
     variables: { ...workflow.variables },
     selectedEnvironmentId: workflow.selectedEnvironmentId ?? null,
+    canvasLayout: workflow.canvasLayout ?? null,
   };
 }
 
@@ -155,5 +156,6 @@ export function canvasToWorkflow(
     edges,
     variables: canvasState.variables,
     selectedEnvironmentId: canvasState.selectedEnvironmentId,
+    canvasLayout: canvasState.canvasLayout,
   });
 }

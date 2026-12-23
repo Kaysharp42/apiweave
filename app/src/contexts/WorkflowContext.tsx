@@ -10,6 +10,7 @@ import {
 import { usePalette } from "./PaletteContext";
 import { isWorkflowBoundaryNode } from "@shared/graph/boundaries";
 import type { JsonValue } from "@shared/types/JsonValue";
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import type {
   WorkflowAction,
   WorkflowContextValue,
@@ -87,6 +88,8 @@ function workflowReducer(
       return shallowEqual(current.extractorVariables, action.value)
         ? current
         : { ...current, extractorVariables: action.value };
+    case "set-canvas-layout":
+      return { ...current, canvasLayout: action.value };
     default:
       return current;
   }
@@ -100,6 +103,7 @@ export const WorkflowProvider = ({
   const wf = initialWorkflow as
     | {
         variables?: WorkflowVariables;
+        canvasLayout?: CanvasLayout | null;
         nodeTemplates?: {
           type?: string;
           label?: string;
@@ -126,6 +130,7 @@ export const WorkflowProvider = ({
   const [state, dispatch] = useReducer(workflowReducer, {
     variables: wf?.variables ?? {},
     extractorVariables: {},
+    canvasLayout: wf?.canvasLayout ?? null,
   });
 
   const { addImportedGroup, removeImportedGroup } = usePalette();
@@ -197,6 +202,10 @@ export const WorkflowProvider = ({
     dispatch({ type: "update-variables", value: newVariables });
   }, []);
 
+  const setCanvasLayout = useCallback((value: CanvasLayout | null) => {
+    dispatch({ type: "set-canvas-layout", value });
+  }, []);
+
   const registerExtractors = useCallback((extractors: WorkflowVariables) => {
     dispatch({ type: "register-extractors", value: extractors });
   }, []);
@@ -224,6 +233,8 @@ export const WorkflowProvider = ({
       deleteVariable,
       deleteVariablesWithCleanup,
       updateVariables,
+      canvasLayout: state.canvasLayout,
+      setCanvasLayout,
       registerExtractors,
       onVariablesDeletedRef,
     }),
@@ -236,6 +247,8 @@ export const WorkflowProvider = ({
       deleteVariable,
       deleteVariablesWithCleanup,
       updateVariables,
+      state.canvasLayout,
+      setCanvasLayout,
       registerExtractors,
     ],
   );

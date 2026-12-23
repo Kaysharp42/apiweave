@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { CanvasLayoutSchema } from "@shared/zod-schemas/CanvasLayoutSchema"
 import {
   CollectionSchema,
   JsonValueSchema,
@@ -59,6 +60,7 @@ const ExportedWorkflowSchema = z
     tags: z.array(z.string()),
     selectedEnvironmentId: z.string().nullable(),
     nodeTemplates: z.array(JsonValueSchema).optional(),
+    canvasLayout: CanvasLayoutSchema.nullable().optional(),
   })
   .strict()
 

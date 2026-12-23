@@ -104,7 +104,7 @@ platform can self-install.
 - **The clone is APIWeave's.** The repository at `<userData>/git/<workspace id>`
   is the app's working copy. Do not edit or commit in it by hand, and set its
   remote through **Connect to remote** / **Disconnect**.
-- **The format moves forward only.** Version 2 is written; version 1 is read and
+- **The format moves forward only.** Version 3 is written; versions 1 and 2 are read and
   upgraded on the next commit; a repository written by a newer APIWeave is
   refused with a message to update.
 

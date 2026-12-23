@@ -33,6 +33,7 @@ import { canonicalizeNodeConfig } from "../../repositories/helpers"
 import { DebugContextService } from "../../services/debug_context"
 import { REFERENCE_FILTER_RE } from "../../services/node_facts"
 import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
+import { CanvasLayoutSchema } from "@shared/zod-schemas/CanvasLayoutSchema"
 import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
 import { listResult, writeSource } from "./common"
@@ -92,6 +93,7 @@ const mutableFields = {
     .optional()
     .describe('Environment supplying "{{env.NAME}}" values for runs of this workflow, or null for none.'),
   nodeTemplates: z.array(JsonValueSchema).optional(),
+  canvasLayout: CanvasLayoutSchema.nullable().optional().describe("How the canvas is arranged; null when it never was."),
 }
 
 const createInput = z.object({ workspaceId: ws, ...mutableFields }).strict()
@@ -392,8 +394,9 @@ export function registerWorkflowHandlers(router: IpcRouter, deps: HandlerDeps): 
     output: WorkflowSchema,
     handle: async ({ workspaceId, workflowId }, context) => {
       const existing = await workflows.get(workspaceId, workflowId)
-      const nodes = layoutWorkflowNodes(existing.nodes, existing.edges)
-      return workflows.update(workspaceId, workflowId, { nodes }, { source: writeSource(context) })
+      const canvasLayout = existing.canvasLayout ?? "rows"
+      const nodes = layoutWorkflowNodes(existing.nodes, existing.edges, canvasLayout)
+      return workflows.update(workspaceId, workflowId, { nodes, canvasLayout }, { source: writeSource(context) })
     },
   })
 

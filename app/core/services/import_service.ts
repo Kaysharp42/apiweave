@@ -40,6 +40,8 @@ const DEFINITION_FETCH_CONCURRENCY = 6
 import { canonicalizeWorkflowGraph } from "../repositories/helpers"
 import { NODE_FALLBACK_HEIGHT } from "@shared/layout/layoutGraph"
 import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
+import { CanvasLayoutSchema } from "@shared/zod-schemas/CanvasLayoutSchema"
+import type { CanvasLayout } from "@shared/types/CanvasLayout"
 import { ROW_GAP } from "@shared/layout/wrapRows"
 import {
   parseCurlCommands,
@@ -84,6 +86,7 @@ export interface WorkflowBundle {
     readonly tags?: readonly string[] | undefined
     readonly environmentId?: string | null | undefined
     readonly selectedEnvironmentId?: string | null | undefined
+    readonly canvasLayout?: CanvasLayout | null | undefined
   }
   readonly environments?: readonly ExportedEnvironment[] | undefined
   readonly secretReferences?: readonly (SecretReference | string)[] | undefined
@@ -108,6 +111,7 @@ export const WorkflowBundleSchema: z.ZodType<WorkflowBundle> = z
       tags: z.array(z.string()).optional(),
       environmentId: z.string().nullable().optional(),
       selectedEnvironmentId: z.string().nullable().optional(),
+      canvasLayout: CanvasLayoutSchema.nullable().optional(),
     }).passthrough(),
     environments: z.array(z.object({
       environmentId: z.string(),
@@ -243,6 +247,7 @@ export class ImportService {
         variables: sanitizedVars,
         tags: workflow.tags,
         selectedEnvironmentId: envId,
+        canvasLayout: workflow.canvasLayout ?? null,
       },
       environments: envList,
       secretReferences: secretRefs,
@@ -322,6 +327,7 @@ export class ImportService {
       variables: wfVars as Record<string, JsonValue>,
       tags: [...(bundle.workflow.tags ?? [])],
       selectedEnvironmentId: null,
+      canvasLayout: bundle.workflow.canvasLayout ?? null,
       ...(collectionId !== undefined ? { collectionId } : {}),
     }
 
@@ -741,8 +747,14 @@ export class ImportService {
         mergedEdges.push({ edgeId: `edge_import_${Date.now()}_end`, source: lastHttpId, target: endNode.nodeId, label: null })
       }
 
+      // An arranged workflow is arranged again as a whole. Not past this size: dagre overflows
+      // the stack on chains of about 2,000 steps, so those keep the rows below.
+      const nodes = existing.canvasLayout && mergedNodes.length <= MAX_REARRANGED_NODES
+        ? layoutWorkflowNodes(mergedNodes, mergedEdges, existing.canvasLayout)
+        : mergedNodes
+
       const workflowId = opts.workflowId
-      const updated = this.workflows.update(workflowId, { nodes: mergedNodes, edges: mergedEdges }, "import")
+      const updated = this.workflows.update(workflowId, { nodes, edges: mergedEdges }, "import")
       if (!updated) throw new NotFoundError("workflow not found")
       return updated
     }
@@ -757,6 +769,7 @@ export class ImportService {
       edges: parseWorkflowEdges(parsed.edges.map((edge) => toJsonValue(edge))),
       variables: {},
       tags: [...parsed.tags],
+      canvasLayout: "rows",
       ...(opts.collectionId ? { collectionId: opts.collectionId } : {}),
     }
     return this.workflows.create(create)
@@ -788,6 +801,8 @@ export class ImportService {
     }
   }
 }
+
+const MAX_REARRANGED_NODES = 1500
 
 /**
  * Lay the new requests out by themselves, under what the workflow already holds

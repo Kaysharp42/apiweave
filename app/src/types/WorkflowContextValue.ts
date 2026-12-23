@@ -1,4 +1,5 @@
 import type { JsonValue } from "@shared/types/JsonValue";
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import type { WorkflowVariables } from "./WorkflowVariables";
 
 export interface WorkflowContextValue {
@@ -16,6 +17,9 @@ export interface WorkflowContextValue {
   deleteVariable: (varName: string) => void;
   deleteVariablesWithCleanup: (varNames: string[]) => void;
   updateVariables: (newVariables: WorkflowVariables) => void;
+  /** How the canvas was last arranged: what a save writes. */
+  canvasLayout: CanvasLayout | null;
+  setCanvasLayout: (layout: CanvasLayout | null) => void;
   registerExtractors: (extractors: WorkflowVariables) => void;
   onVariablesDeletedRef: React.MutableRefObject<
     ((varNames: string[]) => void) | null

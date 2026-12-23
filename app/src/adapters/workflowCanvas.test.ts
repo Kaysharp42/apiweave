@@ -138,6 +138,7 @@ const workflow: Workflow = {
   tags: ["checkout", "smoke"],
   collectionId: "collection-1",
   selectedEnvironmentId: "environment-1",
+  canvasLayout: "line",
   nodeTemplates: [{ label: "Create order", type: "http-request" }],
   rev: 7,
   createdAt: "2026-07-20T10:00:00.000Z",

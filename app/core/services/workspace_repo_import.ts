@@ -133,6 +133,7 @@ export class WorkspaceRepoImporter {
       tags: incoming.tags,
       selectedEnvironmentId: incoming.selectedEnvironmentId,
       nodeTemplates: incoming.nodeTemplates,
+      canvasLayout: incoming.canvasLayout,
     }
     if (stored !== undefined && stored.collectionId === incoming.projectId
       && workflowFileText(exportWorkflow(stored)) === workflowFileText(file)) return
@@ -148,6 +149,7 @@ export class WorkspaceRepoImporter {
       collectionId: incoming.projectId,
       selectedEnvironmentId: incoming.selectedEnvironmentId,
       nodeTemplates: keepWithheldNodeTemplates(stored, incoming.nodeTemplates),
+      canvasLayout: incoming.canvasLayout,
     }
     const warning = withheldPlaceholderWarning(incoming.name, stored, fields)
     if (warning !== undefined) warnings.push(warning)

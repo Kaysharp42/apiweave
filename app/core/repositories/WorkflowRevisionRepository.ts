@@ -120,6 +120,7 @@ function snapshotOf(workflow: Workflow): WorkflowRevision["snapshot"] {
     variables: workflow.variables,
     tags: workflow.tags,
     nodeTemplates: workflow.nodeTemplates,
+    canvasLayout: workflow.canvasLayout ?? null,
   }
 }
 

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { CanvasLayoutSchema } from "./CanvasLayoutSchema"
 import { JsonValueSchema } from "./JsonValueSchema"
 import { RevisionSchema } from "./RevisionSchema"
 import { TimestampSchema } from "./TimestampSchema"
@@ -18,6 +19,8 @@ export const WorkflowSchema = z
     collectionId: z.string().nullable().optional(),
     selectedEnvironmentId: z.string().nullable().optional(),
     nodeTemplates: z.array(JsonValueSchema).default([]),
+    /** The layout the workflow was last arranged with; null or absent when it never was. */
+    canvasLayout: CanvasLayoutSchema.nullable().optional(),
     rev: RevisionSchema,
     createdAt: TimestampSchema,
     updatedAt: TimestampSchema,

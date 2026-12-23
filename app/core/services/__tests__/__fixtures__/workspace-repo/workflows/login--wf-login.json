@@ -4,6 +4,7 @@
   "name": "Login",
   "description": "",
   "selectedEnvironmentId": "env-staging",
+  "canvasLayout": "rows",
   "tags": [
     "smoke"
   ],

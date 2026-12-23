@@ -17,6 +17,8 @@ import { callTargetClearedWarning, retargetCallWorkflows } from "./workspace_mov
 import { importedWorkflowId } from "./import_identity"
 import type { ScopeResolver } from "./scope_resolver"
 import { exportWorkflow } from "./workspace_repo_format"
+import { CanvasLayoutSchema } from "@shared/zod-schemas/CanvasLayoutSchema"
+import type { CanvasLayout } from "@shared/types/CanvasLayout"
 import {
   collectSecretRefs,
   sanitizeVariablesForExport,
@@ -41,6 +43,8 @@ export interface ExportedWorkflow {
   readonly tags: readonly string[]
   readonly selectedEnvironmentId: string | null
   readonly nodeTemplates?: readonly JsonValue[]
+  /** Absent in a bundle exported before layouts were recorded. */
+  readonly canvasLayout?: CanvasLayout | null
 }
 
 /** An environment as serialized into a v2 bundle — variables only, never secrets. */
@@ -278,6 +282,7 @@ export class ProjectExportService {
           collectionId: project.collectionId,
           selectedEnvironmentId: mappedEnvId ?? null,
           nodeTemplates: [...(workflow.nodeTemplates ?? [])],
+          canvasLayout: workflow.canvasLayout ?? null,
         }
         const created = this.workflows.create(create)
         createdWorkflows.push(created)
@@ -440,6 +445,9 @@ function validateBundle(bundle: ProjectBundle): string[] {
       }
       if (workflow["nodeTemplates"] !== undefined && !Array.isArray(workflow["nodeTemplates"])) {
         errors.push(`Workflow at index ${workflowIndex} has an invalid 'nodeTemplates' array`)
+      }
+      if (!CanvasLayoutSchema.nullable().optional().safeParse(workflow["canvasLayout"]).success) {
+        errors.push(`Workflow at index ${workflowIndex} has an invalid canvasLayout`)
       }
       if (!Array.isArray(workflow["nodes"])) {
         errors.push(`Workflow at index ${workflowIndex} missing 'nodes' array`)
