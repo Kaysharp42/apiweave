@@ -33,6 +33,15 @@ function nodeSize(node: CanvasNode): { width: number; height: number } {
   };
 }
 
+/** {@link nodeSize}, except that a frame nothing has sized is a frame's fallback size. */
+export function sizeWithFrames(node: CanvasNode): { width: number; height: number } {
+  const frame = isFrameNode(node);
+  return {
+    width: node.measured?.width ?? node.width ?? (frame ? FRAME_FALLBACK_WIDTH : NODE_FALLBACK_WIDTH),
+    height: node.measured?.height ?? node.height ?? (frame ? FRAME_FALLBACK_HEIGHT : NODE_FALLBACK_HEIGHT),
+  };
+}
+
 /**
  * React Flow requires a parent to precede its children in the array, and
  * paints in array order — so frames first is both the contract and the reason

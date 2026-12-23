@@ -948,6 +948,7 @@ export default function useRunCamera({
     return null;
   }, [containerRef, minimapVisible, release, schedule]);
 
+  // fallow-ignore-next-line complexity -- one animation frame: each guard returns before the next reads or writes camera state, so the order is the logic
   const step = useCallback(() => {
     frameRef.current = null;
     if (!followingRef.current || suspendedRef.current) return;

@@ -372,6 +372,12 @@ function browserStepDefaultLabel(type: unknown, label: unknown, config: unknown)
   return browserStepLabel(config)
 }
 
+/** `node` under its default label, when it has one and no label of its own. */
+function withBrowserStepLabel(node: WorkflowNode): WorkflowNode {
+  const defaulted = browserStepDefaultLabel(node.type, node.label, node.config)
+  return defaulted === undefined ? node : { ...node, label: defaulted }
+}
+
 /**
  * Merge node updates field-by-field. Existing nodes retain every omitted field,
  * including nested request configuration and canvas position; adding a node still
@@ -494,30 +500,25 @@ export class WorkflowService {
 
   async create(workspaceId: string, input: Omit<WorkflowCreate, "workspaceId" | "workflowId">, options?: { readonly source?: WorkflowWriteSource }): Promise<Workflow> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    this.assertCreatable(workspaceId, input)
+    const agent = agentSource(options?.source)
+    const nodes = newNodes(input, agent !== undefined)
+    const created = this.workflows.create({ ...input, workspaceId, canvasLayout: input.canvasLayout ?? null, ...(nodes !== undefined ? { nodes } : {}) })
+    if (agent !== undefined && created.nodes.length > 0) this.pendingLayouts.mark(created.workflowId, created.rev, agent)
+    return created
+  }
+
+  /** A new workflow's references stay in its workspace, and its edges are sound. */
+  private assertCreatable(workspaceId: string, input: Omit<WorkflowCreate, "workspaceId" | "workflowId">): void {
     this.assertCollectionInWorkspace(input.collectionId, workspaceId)
     this.assertEnvironmentInWorkspace(input.selectedEnvironmentId, workspaceId)
     this.assertCallWorkflowTargetsInWorkspace(input.nodes, workspaceId, undefined)
-    const createdEdges = input.edges ?? []
+    const edges = input.edges ?? []
     assertEdgeIntegrity(
-      createdEdges,
+      edges,
       input.nodes ?? [],
-      createdEdges.map((edge, index) => ({ edge, field: "edges", index, carriedOver: false })),
+      edges.map((edge, index) => ({ edge, field: "edges", index, carriedOver: false })),
     )
-    // Every node in a create is new, so an unlabelled browser step is named
-    // after its action here too — the same default a patch upsert gets.
-    const authored = input.nodes?.map((node) => {
-      const defaulted = browserStepDefaultLabel(node.type, node.label, node.config)
-      return defaulted === undefined ? node : { ...node, label: defaulted }
-    })
-    // An agent's positions are not used: its steps wait in free spots for the layout.
-    const source = options?.source
-    const agent = source !== undefined && isAgentSource(source)
-    const nodes = agent && authored !== undefined
-      ? placeNodes(authored, createdEdges, new Set(authored.map((node) => node.nodeId)))
-      : authored
-    const created = this.workflows.create({ ...input, workspaceId, canvasLayout: input.canvasLayout ?? null, ...(nodes !== undefined ? { nodes } : {}) })
-    if (agent && created.nodes.length > 0) this.pendingLayouts.mark(created.workflowId, created.rev, source)
-    return created
   }
 
   async get(workspaceId: string, workflowId: string): Promise<Workflow> {
@@ -1067,6 +1068,22 @@ function rearranged(before: Workflow, after: Workflow): boolean {
     const was = positions.get(node.nodeId)
     return was !== undefined && (was.x !== node.position.x || was.y !== node.position.y)
   })
+}
+
+/** `source` when an agent is writing. */
+function agentSource(source: WorkflowWriteSource | undefined): WorkflowWriteSource | undefined {
+  return source !== undefined && isAgentSource(source) ? source : undefined
+}
+
+/**
+ * A new workflow's nodes. All of them are new, so an unlabelled browser step is
+ * named after its action, as a patch upsert is, and an agent's positions are not
+ * used: its steps wait in free spots for the layout.
+ */
+function newNodes(input: Pick<WorkflowCreate, "nodes" | "edges">, forAgent: boolean): WorkflowCreate["nodes"] {
+  const nodes = input.nodes?.map(withBrowserStepLabel)
+  if (!forAgent || nodes === undefined) return nodes
+  return placeNodes(nodes, input.edges ?? [], new Set(nodes.map((node) => node.nodeId)))
 }
 
 /**

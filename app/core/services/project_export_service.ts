@@ -415,80 +415,7 @@ function validateBundle(bundle: ProjectBundle): string[] {
   if (!Array.isArray(bundle.workflows)) {
     errors.push("Invalid bundle: missing 'workflows' array")
   } else {
-    bundle.workflows.forEach((workflow, workflowIndex) => {
-      if (!isJsonRecord(workflow)) {
-        errors.push(`Workflow at index ${workflowIndex} must be an object`)
-        return
-      }
-      if (typeof workflow["workflowId"] !== "string" || workflow["workflowId"].length === 0) {
-        errors.push(`Workflow at index ${workflowIndex} missing 'workflowId'`)
-      } else if (workflowIds.has(workflow["workflowId"])) {
-        const name = typeof workflow["name"] === "string" && workflow["name"].length > 0 ? ` '${workflow["name"]}'` : ""
-        errors.push(`Workflow${name} at index ${workflowIndex} repeats an earlier workflow's id`)
-      } else {
-        workflowIds.add(workflow["workflowId"])
-      }
-      if (typeof workflow["name"] !== "string" || workflow["name"].length === 0) {
-        errors.push(`Workflow at index ${workflowIndex} missing 'name'`)
-      }
-      if (workflow["description"] !== undefined && typeof workflow["description"] !== "string") {
-        errors.push(`Workflow at index ${workflowIndex} has an invalid description`)
-      }
-      if (!isJsonRecord(workflow["variables"])) {
-        errors.push(`Workflow at index ${workflowIndex} missing 'variables' object`)
-      }
-      if (!Array.isArray(workflow["tags"]) || !workflow["tags"].every((tag) => typeof tag === "string")) {
-        errors.push(`Workflow at index ${workflowIndex} missing 'tags' array`)
-      }
-      if (workflow["selectedEnvironmentId"] !== null && typeof workflow["selectedEnvironmentId"] !== "string") {
-        errors.push(`Workflow at index ${workflowIndex} has an invalid selectedEnvironmentId`)
-      }
-      if (workflow["nodeTemplates"] !== undefined && !Array.isArray(workflow["nodeTemplates"])) {
-        errors.push(`Workflow at index ${workflowIndex} has an invalid 'nodeTemplates' array`)
-      }
-      if (!CanvasLayoutSchema.nullable().optional().safeParse(workflow["canvasLayout"]).success) {
-        errors.push(`Workflow at index ${workflowIndex} has an invalid canvasLayout`)
-      }
-      if (!Array.isArray(workflow["nodes"])) {
-        errors.push(`Workflow at index ${workflowIndex} missing 'nodes' array`)
-        return
-      }
-      const nodeIds = new Set<string>()
-      workflow["nodes"].forEach((node: JsonValue, nodeIndex: number) => {
-        if (!isJsonRecord(node) || typeof node["nodeId"] !== "string" || node["nodeId"].length === 0) {
-          errors.push(`Workflow ${workflowIndex}, node at index ${nodeIndex} missing 'nodeId'`)
-          return
-        }
-        const parsed = WorkflowNodeSchema.safeParse(node)
-        if (!parsed.success) {
-          errors.push(`Workflow ${workflowIndex}, node ${nodeIndex}: ${formatValidationIssue(parsed.error.issues[0])}`)
-          return
-        }
-        if (nodeIds.has(parsed.data.nodeId)) {
-          errors.push(`Workflow ${workflowIndex}, duplicate node ID: ${parsed.data.nodeId}`)
-        }
-        nodeIds.add(parsed.data.nodeId)
-      })
-      if (!Array.isArray(workflow["edges"])) {
-        errors.push(`Workflow at index ${workflowIndex} missing 'edges' array`)
-        return
-      }
-      const edgeIds = new Set<string>()
-      workflow["edges"].forEach((edge: JsonValue, edgeIndex: number) => {
-        const parsed = WorkflowEdgeSchema.safeParse(edge)
-        if (!parsed.success) {
-          errors.push(`Workflow ${workflowIndex}, edge ${edgeIndex}: ${formatValidationIssue(parsed.error.issues[0])}`)
-          return
-        }
-        if (edgeIds.has(parsed.data.edgeId)) {
-          errors.push(`Workflow ${workflowIndex}, duplicate edge ID: ${parsed.data.edgeId}`)
-        }
-        edgeIds.add(parsed.data.edgeId)
-        if (!nodeIds.has(parsed.data.source) || !nodeIds.has(parsed.data.target)) {
-          errors.push(`Workflow ${workflowIndex}, edge '${parsed.data.edgeId}' references a missing node`)
-        }
-      })
-    })
+    bundle.workflows.forEach((workflow, workflowIndex) => validateWorkflowEntry(workflow, workflowIndex, workflowIds, errors))
   }
   if (isJsonRecord(bundle.project) && bundle.project["workflowOrder"] !== undefined) {
     if (!Array.isArray(bundle.project["workflowOrder"])) {
@@ -542,6 +469,104 @@ function validateBundle(bundle: ProjectBundle): string[] {
   }
   assertNoSecretValues(toPlain(bundle))
   return errors
+}
+
+/** One workflow of a bundle. A readable id is added to `workflowIds`, which the project order refers to. */
+function validateWorkflowEntry(workflow: unknown, workflowIndex: number, workflowIds: Set<string>, errors: string[]): void {
+  if (!isJsonRecord(workflow)) {
+    errors.push(`Workflow at index ${workflowIndex} must be an object`)
+    return
+  }
+  validateWorkflowId(workflow, workflowIndex, workflowIds, errors)
+  validateWorkflowDetails(workflow, workflowIndex, errors)
+  validateWorkflowSettings(workflow, workflowIndex, errors)
+  if (!Array.isArray(workflow["nodes"])) {
+    errors.push(`Workflow at index ${workflowIndex} missing 'nodes' array`)
+    return
+  }
+  const nodeIds = validateWorkflowNodes(workflow["nodes"], workflowIndex, errors)
+  if (!Array.isArray(workflow["edges"])) {
+    errors.push(`Workflow at index ${workflowIndex} missing 'edges' array`)
+    return
+  }
+  validateWorkflowEdges(workflow["edges"], nodeIds, workflowIndex, errors)
+}
+
+function validateWorkflowId(workflow: Record<string, JsonValue>, workflowIndex: number, workflowIds: Set<string>, errors: string[]): void {
+  if (typeof workflow["workflowId"] !== "string" || workflow["workflowId"].length === 0) {
+    errors.push(`Workflow at index ${workflowIndex} missing 'workflowId'`)
+  } else if (workflowIds.has(workflow["workflowId"])) {
+    const name = typeof workflow["name"] === "string" && workflow["name"].length > 0 ? ` '${workflow["name"]}'` : ""
+    errors.push(`Workflow${name} at index ${workflowIndex} repeats an earlier workflow's id`)
+  } else {
+    workflowIds.add(workflow["workflowId"])
+  }
+}
+
+function validateWorkflowDetails(workflow: Record<string, JsonValue>, workflowIndex: number, errors: string[]): void {
+  if (typeof workflow["name"] !== "string" || workflow["name"].length === 0) {
+    errors.push(`Workflow at index ${workflowIndex} missing 'name'`)
+  }
+  if (workflow["description"] !== undefined && typeof workflow["description"] !== "string") {
+    errors.push(`Workflow at index ${workflowIndex} has an invalid description`)
+  }
+  if (!isJsonRecord(workflow["variables"])) {
+    errors.push(`Workflow at index ${workflowIndex} missing 'variables' object`)
+  }
+  if (!Array.isArray(workflow["tags"]) || !workflow["tags"].every((tag) => typeof tag === "string")) {
+    errors.push(`Workflow at index ${workflowIndex} missing 'tags' array`)
+  }
+}
+
+function validateWorkflowSettings(workflow: Record<string, JsonValue>, workflowIndex: number, errors: string[]): void {
+  if (workflow["selectedEnvironmentId"] !== null && typeof workflow["selectedEnvironmentId"] !== "string") {
+    errors.push(`Workflow at index ${workflowIndex} has an invalid selectedEnvironmentId`)
+  }
+  if (workflow["nodeTemplates"] !== undefined && !Array.isArray(workflow["nodeTemplates"])) {
+    errors.push(`Workflow at index ${workflowIndex} has an invalid 'nodeTemplates' array`)
+  }
+  if (!CanvasLayoutSchema.nullable().optional().safeParse(workflow["canvasLayout"]).success) {
+    errors.push(`Workflow at index ${workflowIndex} has an invalid canvasLayout`)
+  }
+}
+
+/** Returns the readable node ids, which the edges must name. */
+function validateWorkflowNodes(nodes: readonly JsonValue[], workflowIndex: number, errors: string[]): Set<string> {
+  const nodeIds = new Set<string>()
+  nodes.forEach((node, nodeIndex) => {
+    if (!isJsonRecord(node) || typeof node["nodeId"] !== "string" || node["nodeId"].length === 0) {
+      errors.push(`Workflow ${workflowIndex}, node at index ${nodeIndex} missing 'nodeId'`)
+      return
+    }
+    const parsed = WorkflowNodeSchema.safeParse(node)
+    if (!parsed.success) {
+      errors.push(`Workflow ${workflowIndex}, node ${nodeIndex}: ${formatValidationIssue(parsed.error.issues[0])}`)
+      return
+    }
+    if (nodeIds.has(parsed.data.nodeId)) {
+      errors.push(`Workflow ${workflowIndex}, duplicate node ID: ${parsed.data.nodeId}`)
+    }
+    nodeIds.add(parsed.data.nodeId)
+  })
+  return nodeIds
+}
+
+function validateWorkflowEdges(edges: readonly JsonValue[], nodeIds: ReadonlySet<string>, workflowIndex: number, errors: string[]): void {
+  const edgeIds = new Set<string>()
+  edges.forEach((edge, edgeIndex) => {
+    const parsed = WorkflowEdgeSchema.safeParse(edge)
+    if (!parsed.success) {
+      errors.push(`Workflow ${workflowIndex}, edge ${edgeIndex}: ${formatValidationIssue(parsed.error.issues[0])}`)
+      return
+    }
+    if (edgeIds.has(parsed.data.edgeId)) {
+      errors.push(`Workflow ${workflowIndex}, duplicate edge ID: ${parsed.data.edgeId}`)
+    }
+    edgeIds.add(parsed.data.edgeId)
+    if (!nodeIds.has(parsed.data.source) || !nodeIds.has(parsed.data.target)) {
+      errors.push(`Workflow ${workflowIndex}, edge '${parsed.data.edgeId}' references a missing node`)
+    }
+  })
 }
 
 function emptyStats(bundle: ProjectBundle): DryRunResult["stats"] {

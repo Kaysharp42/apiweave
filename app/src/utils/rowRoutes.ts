@@ -1,16 +1,11 @@
 import { isCanvasOnlyNode, isFrameNode } from "@shared/graph/frames";
-import {
-  NODE_FALLBACK_HEIGHT,
-  NODE_FALLBACK_WIDTH,
-} from "@shared/layout/layoutGraph";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasNode } from "../types/CanvasNode";
 import type { RowRoute } from "../types/RowRoute";
 import {
   absoluteNodePosition,
-  FRAME_FALLBACK_HEIGHT,
-  FRAME_FALLBACK_WIDTH,
   nodesById,
+  sizeWithFrames,
 } from "./canvasGroups";
 import { ROW_EDGE_STUB } from "./rowEdgePath";
 
@@ -53,16 +48,8 @@ function boxOf(
   node: CanvasNode,
   byId: ReadonlyMap<string, CanvasNode>,
 ): Box {
-  const frame = isFrameNode(node);
   const { x, y } = absoluteNodePosition(node, byId);
-  const width =
-    node.measured?.width ??
-    node.width ??
-    (frame ? FRAME_FALLBACK_WIDTH : NODE_FALLBACK_WIDTH);
-  const height =
-    node.measured?.height ??
-    node.height ??
-    (frame ? FRAME_FALLBACK_HEIGHT : NODE_FALLBACK_HEIGHT);
+  const { width, height } = sizeWithFrames(node);
   return {
     id: node.id,
     parentId: byId.has(node.parentId ?? "") ? node.parentId : undefined,
@@ -98,6 +85,113 @@ function crosses(box: Box, x: number, from: number, to: number): boolean {
   return x > box.left && x < box.right && to > box.top && from < box.bottom;
 }
 
+/** The frame both ends sit in, else the root canvas (""). */
+function sharedFrame(source: Box, target: Box): string {
+  return source.parentId !== undefined && source.parentId === target.parentId
+    ? source.parentId
+    : "";
+}
+
+/** A step's row; outside its frame's own rows, it stands where its frame does. */
+function bandOf(
+  box: Box,
+  frameId: string,
+  boxes: ReadonlyMap<string, Box>,
+  bands: readonly Band[],
+): number {
+  const stand = frameId ? box : (boxes.get(box.parentId ?? "") ?? box);
+  return bands.findIndex(
+    (band) => stand.top >= band.top && stand.top <= band.bottom,
+  );
+}
+
+/** Whether a vertical run is free. The borders of the ends' own frames may be crossed; nothing else may. */
+function clearance(
+  boxes: ReadonlyMap<string, Box>,
+  source: Box,
+  target: Box,
+): (x: number, from: number, to: number) => boolean {
+  const obstacles = [...boxes.values()].filter(
+    (box) =>
+      box !== source &&
+      box !== target &&
+      box.id !== source.parentId &&
+      box.id !== target.parentId,
+  );
+  return (x, from, to) => !obstacles.some((box) => crosses(box, x, from, to));
+}
+
+/** The two ends of an edge to route, and the rows they stand in. */
+interface Wrap {
+  source: Box;
+  target: Box;
+  sourceBand: number;
+  targetBand: number;
+  container: Container;
+  clear: (x: number, from: number, to: number) => boolean;
+}
+
+type Path = Pick<Candidate, "gap" | "backGap" | "route">;
+
+const sourceLegClear = ({ source, clear }: Wrap, gapY: number) =>
+  clear(source.right + ROW_EDGE_STUB, source.top, gapY);
+
+const targetLegClear = ({ target, clear }: Wrap, gapY: number) =>
+  clear(target.left - ROW_EDGE_STUB, gapY, target.bottom);
+
+/** One run through a gap between the rows, the one nearest the target first. */
+function singleRun(wrap: Wrap): Path | undefined {
+  const { bands } = wrap.container;
+  for (let gap = wrap.targetBand - 1; gap >= wrap.sourceBand; gap--) {
+    const { y } = gapBelow(bands, gap);
+    if (sourceLegClear(wrap, y) && targetLegClear(wrap, y)) {
+      return { gap, backGap: gap, route: { gapY: y } };
+    }
+  }
+  return undefined;
+}
+
+/** Between distant rows: out under the source's row, down the left, in above the target's. */
+function leftRun(wrap: Wrap): Path | undefined {
+  const { sourceBand, targetBand, container, clear } = wrap;
+  if (targetBand <= sourceBand + 1) return undefined;
+  const gapY = gapBelow(container.bands, sourceBand).y;
+  const targetGapY = gapBelow(container.bands, targetBand - 1).y;
+  const leftX = container.left - LEFT_MARGIN;
+  const free =
+    sourceLegClear(wrap, gapY) &&
+    targetLegClear(wrap, targetGapY) &&
+    clear(leftX, gapY, targetGapY);
+  if (!free) return undefined;
+  return {
+    gap: sourceBand,
+    backGap: targetBand - 1,
+    route: { gapY, back: { leftX, targetGapY } },
+  };
+}
+
+/** The route of one edge, if it wraps to a lower row and there is room for it. */
+function candidateFor(
+  edge: CanvasEdge,
+  boxes: ReadonlyMap<string, Box>,
+  containerFor: (frameId: string) => Container,
+): Candidate | undefined {
+  const source = boxes.get(edge.source);
+  const target = boxes.get(edge.target);
+  if (!source || !target || target.left >= source.right) return undefined;
+
+  const frameId = sharedFrame(source, target);
+  const container = containerFor(frameId);
+  const sourceBand = bandOf(source, frameId, boxes, container.bands);
+  const targetBand = bandOf(target, frameId, boxes, container.bands);
+  if (targetBand <= sourceBand) return undefined;
+
+  const clear = clearance(boxes, source, target);
+  const wrap = { source, target, sourceBand, targetBand, container, clear };
+  const path = singleRun(wrap) ?? leftRun(wrap);
+  return path && { id: edge.id, container: frameId, ...path };
+}
+
 /**
  * The edges that wrap from one row to the start of a lower one, and where the
  * empty space they should be drawn through is. Read from positions on the
@@ -128,67 +222,8 @@ export function routeRowEdges(
 
   const candidates: Candidate[] = [];
   for (const edge of edges) {
-    const source = boxes.get(edge.source);
-    const target = boxes.get(edge.target);
-    if (!source || !target || target.left >= source.right) continue;
-
-    const frameId =
-      source.parentId !== undefined && source.parentId === target.parentId
-        ? source.parentId
-        : "";
-    const { bands, left } = containerFor(frameId);
-    const bandOf = (box: Box) => {
-      // Outside its frame's own rows, a step stands where its frame does.
-      const stand = frameId ? box : (boxes.get(box.parentId ?? "") ?? box);
-      return bands.findIndex(
-        (band) => stand.top >= band.top && stand.top <= band.bottom,
-      );
-    };
-    const sourceBand = bandOf(source);
-    const targetBand = bandOf(target);
-    if (targetBand <= sourceBand) continue;
-
-    // The borders of the ends' own frames may be crossed; nothing else may.
-    const obstacles = [...boxes.values()].filter(
-      (box) =>
-        box !== source &&
-        box !== target &&
-        box.id !== source.parentId &&
-        box.id !== target.parentId,
-    );
-    const clear = (x: number, from: number, to: number) =>
-      !obstacles.some((box) => crosses(box, x, from, to));
-    const sourceLegClear = (gapY: number) =>
-      clear(source.right + ROW_EDGE_STUB, source.top, gapY);
-    const targetLegClear = (gapY: number) =>
-      clear(target.left - ROW_EDGE_STUB, gapY, target.bottom);
-    const found = (gap: number, backGap: number, route: RowRoute) =>
-      candidates.push({ id: edge.id, container: frameId, gap, backGap, route });
-
-    // One run if any gap between the rows allows it, nearest the target first.
-    let gap = targetBand - 1;
-    while (gap >= sourceBand) {
-      const { y } = gapBelow(bands, gap);
-      if (sourceLegClear(y) && targetLegClear(y)) break;
-      gap--;
-    }
-    if (gap >= sourceBand) {
-      found(gap, gap, { gapY: gapBelow(bands, gap).y });
-    } else if (targetBand > sourceBand + 1) {
-      const gapY = gapBelow(bands, sourceBand).y;
-      const targetGapY = gapBelow(bands, targetBand - 1).y;
-      const leftX = left - LEFT_MARGIN;
-      if (
-        sourceLegClear(gapY) &&
-        targetLegClear(targetGapY) &&
-        clear(leftX, gapY, targetGapY)
-      ) {
-        found(sourceBand, targetBand - 1, {
-          gapY,
-          back: { leftX, targetGapY },
-        });
-      }
-    }
+    const candidate = candidateFor(edge, boxes, containerFor);
+    if (candidate) candidates.push(candidate);
   }
   spread(candidates, containerFor);
   return new Map(candidates.map(({ id, route }) => [id, route]));

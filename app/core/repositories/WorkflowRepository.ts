@@ -168,6 +168,18 @@ interface WorkflowSettings {
   readonly canvasLayout?: Workflow["canvasLayout"]
 }
 
+/** The settings a new row starts with: everything it was not given, empty. */
+function newWorkflowSettings(input: WorkflowCreate): WorkflowSettings {
+  return {
+    description: input.description ?? null,
+    tags: input.tags ?? [],
+    collectionId: input.collectionId ?? null,
+    selectedEnvironmentId: input.selectedEnvironmentId ?? null,
+    nodeTemplates: requestTemplates(input.nodeTemplates),
+    ...(input.canvasLayout ? { canvasLayout: input.canvasLayout } : {}),
+  }
+}
+
 export class WorkflowRepository {
   /** Each workflow's earlier versions; every content write below records one first. */
   public readonly revisions: WorkflowRevisionRepository
@@ -182,14 +194,7 @@ export class WorkflowRepository {
   public create(input: WorkflowCreate): Workflow {
     const id = input.workflowId ?? generateId()
     const graph = canonicalWorkflow({ nodes: input.nodes ?? [], edges: input.edges ?? [] })
-    const settings: WorkflowSettings = {
-      description: input.description ?? null,
-      tags: input.tags ?? [],
-      collectionId: input.collectionId ?? null,
-      selectedEnvironmentId: input.selectedEnvironmentId ?? null,
-      nodeTemplates: requestTemplates(input.nodeTemplates),
-      ...(input.canvasLayout ? { canvasLayout: input.canvasLayout } : {}),
-    }
+    const settings = newWorkflowSettings(input)
     const created = insertAndRead(
       this.store,
       "INSERT INTO workflows (id, workspace_id, scopeId, name, slug, graph_json, variables_json, settings_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",

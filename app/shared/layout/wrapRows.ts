@@ -14,24 +14,34 @@ interface Wrapped {
 }
 
 /**
+ * What the row of ranks `start` to `end - 1` adds to `before`, or undefined when
+ * it is too long for one. The last row may stop short.
+ */
+function rowCost({ ranks, crossing }: Strip, start: number, end: number, width: number, before: number): number | undefined {
+  const length = ranks[end - 1]!.to - ranks[start]!.from
+  // A single rank wider than the row still gets a row of its own. The half
+  // pixel forgives the rounding in the widths tried.
+  if (length > width + 0.5 && start < end - 1) return undefined
+  const last = end === ranks.length
+  const slack = last ? 0 : ((width - length) / width) ** 2
+  const cut = last ? 0 : 0.5 * (crossing[end - 1]! - 1)
+  return before + slack + cut + 0.02
+}
+
+/**
  * Break a strip the way a text editor breaks a paragraph: even rows, cut where
  * one edge crosses. Returns each row as its first and last rank.
  */
-function breakLines({ ranks, crossing }: Strip, width: number): [number, number][] {
-  const count = ranks.length
+function breakLines(strip: Strip, width: number): [number, number][] {
+  const count = strip.ranks.length
   const best = new Array<number>(count + 1).fill(Infinity)
   const previous = new Array<number>(count + 1).fill(0)
   best[0] = 0
   for (let end = 1; end <= count; end++) {
     for (let start = end - 1; start >= 0; start--) {
-      const length = ranks[end - 1]!.to - ranks[start]!.from
-      // A single rank wider than the row still gets a row of its own. The half
-      // pixel forgives the rounding in the widths tried.
-      if (length > width + 0.5 && start < end - 1) break
-      const last = end === count
-      const slack = last ? 0 : ((width - length) / width) ** 2
-      const cut = last ? 0 : 0.5 * (crossing[end - 1]! - 1)
-      const cost = best[start]! + slack + cut + 0.02
+      const cost = rowCost(strip, start, end, width, best[start]!)
+      // Starting earlier only makes the row longer.
+      if (cost === undefined) break
       if (cost < best[end]!) {
         best[end] = cost
         previous[end] = start

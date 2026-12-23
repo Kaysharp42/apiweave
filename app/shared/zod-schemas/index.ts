@@ -14,8 +14,6 @@ export { AssertionSuggestionResultSchema } from "./AssertionSuggestionResultSche
 export { AssertionValidationResultSchema } from "./AssertionValidationResultSchema"
 export { AssertionNodeDataSchema } from "./AssertionNodeDataSchema"
 export { AuthConfigSchema, BearerAuthConfigSchema, BasicAuthConfigSchema, ApiKeyAuthConfigSchema, OAuth2AuthConfigSchema, AwsSigV4AuthConfigSchema, DigestAuthConfigSchema, JwtAuthConfigSchema } from "./AuthConfigSchema"
-export { CanvasLayoutSchema } from "./CanvasLayoutSchema"
-export { CanvasSettingsSchema } from "./CanvasSettingsSchema"
 export { CollectionBundleSchema } from "./CollectionBundleSchema"
 export { CollectionImportDryRunRequestSchema } from "./CollectionImportDryRunRequestSchema"
 export { CollectionImportRequestSchema } from "./CollectionImportRequestSchema"

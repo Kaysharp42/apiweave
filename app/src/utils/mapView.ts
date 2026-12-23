@@ -3,8 +3,6 @@ import type { EdgeChange, NodeChange } from "@xyflow/react";
 import { isFrameNode, NOTE_NODE_TYPE } from "@shared/graph/frames";
 import {
   layoutGraph,
-  NODE_FALLBACK_HEIGHT,
-  NODE_FALLBACK_WIDTH,
 } from "@shared/layout/layoutGraph";
 import { ROW_GAP } from "@shared/layout/wrapRows";
 import type { CanvasEdge } from "../types/CanvasEdge";
@@ -12,9 +10,8 @@ import type { CanvasNode } from "../types/CanvasNode";
 import { chapterProgress } from "./chapterProgress";
 import {
   absoluteNodePosition,
-  FRAME_FALLBACK_HEIGHT,
-  FRAME_FALLBACK_WIDTH,
   nodesById,
+  sizeWithFrames,
 } from "./canvasGroups";
 
 /*
@@ -62,14 +59,6 @@ function drawn(
   return node;
 }
 
-function sizeOf(node: CanvasNode): { width: number; height: number } {
-  const frame = isFrameNode(node);
-  return {
-    width: node.measured?.width ?? node.width ?? (frame ? FRAME_FALLBACK_WIDTH : NODE_FALLBACK_WIDTH),
-    height: node.measured?.height ?? node.height ?? (frame ? FRAME_FALLBACK_HEIGHT : NODE_FALLBACK_HEIGHT),
-  };
-}
-
 /** Which frame each member is in. */
 function framesOf(nodes: readonly CanvasNode[]): {
   frames: Map<string, CanvasNode>;
@@ -115,7 +104,7 @@ export function mapView(
     id: node.id,
     type: node.type,
     position: node.position,
-    ...(isFrameNode(node) && !openIds.has(node.id) ? { width: CARD_WIDTH, height: CARD_HEIGHT } : sizeOf(node)),
+    ...(isFrameNode(node) && !openIds.has(node.id) ? { width: CARD_WIDTH, height: CARD_HEIGHT } : sizeWithFrames(node)),
   }));
   const links = edges.flatMap(({ source, target }) => {
     const from = boxOf.get(source);
@@ -130,7 +119,7 @@ export function mapView(
   const noteX = new Map<string, number>();
   for (const note of [...notes].sort((a, b) => a.position.x - b.position.x)) {
     noteX.set(note.id, x);
-    x += sizeOf(note).width + NOTE_GAP;
+    x += sizeWithFrames(note).width + NOTE_GAP;
   }
 
   const view = nodes.map((node) => {

@@ -333,12 +333,7 @@ function decodeWorkflowFile(path: string, text: string): z.infer<typeof Workflow
 
 /** One file read without its tree's `format.json`: as the current version, else as the older one. */
 function decodeAnyVersion<T, L>(path: string, text: string, schema: z.ZodType<T>, legacySchema: z.ZodType<L>, upgrade: (legacy: L) => T): T {
-  const value = parseJsonText(path, text)
-  try {
-    assertNoSecretValues(value as JsonValue)
-  } catch (error) {
-    throw new ValidationError(`${path}: ${error instanceof Error ? error.message : String(error)}`)
-  }
+  const value = parseSecretFree(path, text)
   const current = schema.safeParse(value)
   if (current.success) return current.data
   const legacy = legacySchema.safeParse(value)
@@ -401,13 +396,18 @@ function readFile<T>(files: ReadonlyMap<string, string>, path: string, schema: z
 }
 
 function decode<T>(path: string, text: string, schema: z.ZodType<T>): T {
+  return checked(path, schema, parseSecretFree(path, text))
+}
+
+/** A file's JSON, refused when it holds a secret value. */
+function parseSecretFree(path: string, text: string): unknown {
   const value = parseJsonText(path, text)
   try {
     assertNoSecretValues(value as JsonValue)
   } catch (error) {
     throw new ValidationError(`${path}: ${error instanceof Error ? error.message : String(error)}`)
   }
-  return checked(path, schema, value)
+  return value
 }
 
 /** Every file of one record folder: directly inside it, named `<slug>--<id>.json` after the id it holds, each id once. */

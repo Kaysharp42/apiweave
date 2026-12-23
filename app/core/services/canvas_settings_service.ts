@@ -1,7 +1,7 @@
 import type { CanvasSettings } from "@shared/types/CanvasSettings"
 import { CanvasSettingsSchema } from "@shared/zod-schemas/CanvasSettingsSchema"
 import type { AppSettingsRepository } from "../repositories"
-import { ValidationError } from "../ipc/errors"
+import { readStoredSetting, saveStoredSetting } from "./stored_settings"
 
 const SETTINGS_KEY = "canvas.settings"
 
@@ -17,21 +17,11 @@ export class CanvasSettingsService {
 
   /** The stored settings; unreadable or stale data falls back to the default. */
   public get(): CanvasSettings {
-    const raw = this.settings.get(SETTINGS_KEY)
-    if (raw === undefined) return DEFAULT_CANVAS_SETTINGS
-    try {
-      const parsed = CanvasSettingsSchema.safeParse(JSON.parse(raw))
-      return parsed.success ? parsed.data : DEFAULT_CANVAS_SETTINGS
-    } catch {
-      return DEFAULT_CANVAS_SETTINGS
-    }
+    return readStoredSetting(this.settings, SETTINGS_KEY, CanvasSettingsSchema, DEFAULT_CANVAS_SETTINGS)
   }
 
   /** Validate, then store. Returns what was stored, so the caller reads one shape. */
   public save(input: unknown): CanvasSettings {
-    const parsed = CanvasSettingsSchema.safeParse(input)
-    if (!parsed.success) throw new ValidationError("These canvas settings are not valid", parsed.error.issues)
-    this.settings.set(SETTINGS_KEY, JSON.stringify(parsed.data))
-    return parsed.data
+    return saveStoredSetting(this.settings, SETTINGS_KEY, CanvasSettingsSchema, input, "These canvas settings are not valid")
   }
 }

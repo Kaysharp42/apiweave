@@ -107,26 +107,33 @@ describe("mapView", () => {
     expect(mapView(unframed, [], openIds).nodes).toBe(unframed);
   });
 
+  /** The real edits to a node: moving or resizing inside an open chapter, and renaming anywhere. */
+  const editOf = (change: NodeChange<CanvasNode>, real: CanvasNode): Partial<CanvasNode> | undefined => {
+    const inOpen = real.parentId === "open";
+    if (change.type === "position" && inOpen) return { position: { x: -999, y: -999 } };
+    if (change.type === "dimensions" && change.setAttributes && inOpen) return { width: 11, height: 12 };
+    if (change.type === "replace") return { data: { ...real.data, label: "renamed" } };
+    return undefined;
+  };
+
+  /** What one change to a drawn node may do to the saved nodes; deleting works on what is on screen. */
+  const expectedAfter = (change: NodeChange<CanvasNode>, drawnNode: CanvasNode) => {
+    const id = drawnNode.id;
+    const real = nodes.find((n) => n.id === id)!;
+    const patch = editOf(change, real);
+    if (patch) return saved(nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)));
+    if (change.type === "remove" && !["a", "b"].includes(id) && !drawnNode.hidden) {
+      return saved(nodes).filter((n) => n.id !== id);
+    }
+    if (change.type === "add") return [...saved(nodes), saved([real])[0]!];
+    return saved(nodes);
+  };
+
   it("never lets a drawn value reach the saved nodes", () => {
     for (const drawnNode of view.nodes) {
-      const id = drawnNode.id;
-      const real = nodes.find((n) => n.id === id)!;
-      const inOpen = real.parentId === "open";
       for (const change of changesFor(drawnNode)) {
         const next = applyNodeChanges(toRealChanges([change], nodes, openIds), nodes);
-        let expected = saved(nodes);
-        const only = (patch: Partial<CanvasNode>) =>
-          (expected = saved(nodes.map((n) => (n.id === id ? { ...n, ...patch } : n))));
-        const renamed = { data: { ...real.data, label: "renamed" } };
-        // The real edits: moving or resizing inside an open chapter, renaming, deleting what is on screen.
-        if (change.type === "position" && inOpen) only({ position: { x: -999, y: -999 } });
-        if (change.type === "dimensions" && change.setAttributes && inOpen) only({ width: 11, height: 12 });
-        if (change.type === "replace") only(renamed);
-        if (change.type === "remove" && !["a", "b"].includes(id) && !drawnNode.hidden) {
-          expected = expected.filter((n) => n.id !== id);
-        }
-        if (change.type === "add") expected = [...expected, saved([real])[0]!];
-        expect(saved(next), `${change.type} of ${id}`).toStrictEqual(expected);
+        expect(saved(next), `${change.type} of ${drawnNode.id}`).toStrictEqual(expectedAfter(change, drawnNode));
       }
     }
   });
