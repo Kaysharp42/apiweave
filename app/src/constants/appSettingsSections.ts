@@ -2,6 +2,7 @@ import {
   AppWindow,
   Bot,
   Globe,
+  HardDrive,
   Info,
   MousePointer2,
   Network,
@@ -64,6 +65,11 @@ export const APP_SETTINGS_SECTIONS: Readonly<
     icon: Network,
     title: "Network",
     subtitle: "Proxy, trusted certificates and client certificates",
+  },
+  storage: {
+    icon: HardDrive,
+    title: "Storage",
+    subtitle: "How long history is kept, and the space it takes",
   },
   updates: {
     icon: RefreshCw,

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { initDatabase, RUN_HISTORY_RETENTION_PER_WORKFLOW, SIDE_TABLE_THRESHOLD_BYTES } from "../../db"
+import { BLOB_THRESHOLD_BYTES, initDatabase } from "../../db"
+import { decompressText } from "../../db/blobs"
+import { RunResultSchema } from "@shared/zod-schemas/RunResultSchema"
+import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import type { InitializedDatabase } from "../../db"
 import {
   CollectionRepository,
@@ -479,37 +482,6 @@ describe("RunRepository", () => {
     expect(runs.listByWorkflow(workflowId, workflows.getById(workflowId)!.workspaceId).items[0]?.workflowRev).toBe(rev + 1)
   })
 
-  it("spills a large node body to the side table and cascades on delete (QA: side-table-cascade)", () => {
-    const { runId } = seedRun()
-    const body = Buffer.alloc(2 * 1024 * 1024, "x")
-    expect(runs.putNodeBody(runId, "http-1", body)).toBe("side")
-
-    const count = db.kvStore.get<{ n: number }>("SELECT count(*) AS n FROM run_responses WHERE run_id = ?", [runId])
-    expect(count?.n).toBe(1)
-
-    const stored = db.kvStore.get<{ response_body_size: number }>(
-      "SELECT response_body_size FROM runs WHERE id = ?",
-      [runId],
-    )
-    expect(stored?.response_body_size).toBe(0)
-
-    const fetched = runs.getNodeBody(runId, "http-1")
-    expect(fetched?.length).toBe(body.length)
-    expect(Buffer.isBuffer(fetched)).toBe(true)
-
-    runs.updateStatus(runId, "completed")
-    runs.delete(runId, db.kvStore.get<{ w: string }>("SELECT workspace_id AS w FROM runs WHERE id = ?", [runId])!.w)
-    const after = db.kvStore.get<{ n: number }>("SELECT count(*) AS n FROM run_responses WHERE run_id = ?", [runId])
-    expect(after?.n).toBe(0)
-  })
-
-  it("keeps sub-threshold bodies inline (not in the side table)", () => {
-    const { runId } = seedRun()
-    const small = Buffer.alloc(50 * 1024, "y")
-    expect(runs.putNodeBody(runId, "http-1", small)).toBe("inline")
-    expect(runs.getNodeBody(runId, "http-1")).toBeUndefined()
-  })
-
   it("lists by workflow and finds the latest failed run", () => {
     const { workflowId } = seedRun()
     const workspaceId = workflows.getById(workflowId)!.workspaceId
@@ -710,6 +682,122 @@ describe("RunRepository storage and retention", () => {
     expect(runs.getById(runId)!.results.map((r) => r.nodeId)).toEqual(["b"])
   })
 
+  it("writes only the results that differ when a run finishes, keeping the final order", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const { runId } = runs.create({ workspaceId, workflowId })
+    const result = (nodeId: string, duration = 1) => ({ nodeId, status: "passed" as const, duration })
+    const finish = (results: ReturnType<typeof result>[]): number => {
+      const changes = () => db.kvStore.get<{ n: number }>("SELECT total_changes() AS n")!.n
+      const before = changes()
+      runs.updateExecutionEvidence(runId, { results, extractedVariables: {}, failedNodes: [], failureMessage: null })
+      return changes() - before
+    }
+    const stored = () => runs.getById(runId)!.results.map((r) => [r.nodeId, r.duration])
+    for (const nodeId of ["a", "b", "c"]) runs.upsertNodeResult(runId, result(nodeId))
+
+    // Only the run row, counted twice with its touch trigger.
+    expect(finish([result("a"), result("b"), result("c")])).toBe(2)
+
+    // "a" changed, "b" removed, "d" missing.
+    expect(finish([result("a", 2), result("c"), result("d")])).toBe(5)
+    expect(stored()).toEqual([["a", 2], ["c", 1], ["d", 1]])
+
+    // Completion order differs from the final order.
+    finish([result("c"), result("a", 2), result("d")])
+    expect(stored()).toEqual([["c", 1], ["a", 2], ["d", 1]])
+  })
+
+  const withBody = (nodeId: string, body: JsonValue) => ({
+    nodeId,
+    status: "passed" as const,
+    duration: 1,
+    response: { statusCode: 200, body, headers: {} },
+  })
+  const blobs = (): number => count("SELECT count(*) AS n FROM run_blobs", [])
+  const finishWith = (runId: string, results: readonly RunResult[]): void =>
+    runs.updateExecutionEvidence(runId, { results, extractedVariables: {}, failedNodes: [], failureMessage: null })
+
+  it("stores large bodies apart and puts them back on every read, in the same key order", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const { runId } = runs.create({ workspaceId, workflowId })
+    const text = "délai 東京 😀 \u0000 \"quoted\"\n".repeat(1000)
+    const results: RunResult[] = [
+      withBody("text", text),
+      withBody("object", { zeta: text, alpha: [1, 2.5, null, true] }),
+      withBody("small", { ok: true }),
+      withBody("nothing", null),
+      { nodeId: "browser", status: "failed", duration: 2, browser: { action: "click", ariaSnapshot: text, url: "http://app.test" } },
+    ]
+    for (const result of results) runs.upsertNodeResult(runId, result)
+
+    expect(blobs()).toBe(2) // "text" and the snapshot are one text
+    expect(count("SELECT count(*) AS n FROM run_node_blobs", [])).toBe(3)
+    expect(count("SELECT max(length(result_json)) AS n FROM run_node_results", [])).toBeLessThan(500)
+
+    const reads = (): unknown[] => [
+      runs.getById(runId)!.results,
+      runs.listByWorkflow(workflowId, workspaceId).items[0]!.results,
+      runs.listByWorkspace(workspaceId).items[0]!.results,
+      runs.getLatestRun(workflowId, workspaceId)!.results,
+      runs.getNodeResults(runId, workspaceId, results.map((r) => r.nodeId))!.results,
+    ]
+    const expectStored = (expected: readonly RunResult[], read: unknown[]): void => {
+      const json = JSON.stringify(expected.map((result) => RunResultSchema.parse(result)))
+      for (const got of read) expect(JSON.stringify(got)).toBe(json)
+    }
+    expectStored(results, [...reads(), runs.listNonTerminal()[0]!.results])
+    expect(runs.getNodeResults(runId, workspaceId, ["small", "object"])!.results.map((r) => r.nodeId)).toEqual(["object", "small"])
+
+    // A final order unlike the completion order moves the rows, bodies and all.
+    const reordered = [...results].reverse()
+    finishWith(runId, reordered)
+    runs.updateStatus(runId, "failed", "boom")
+    expectStored(reordered, [...reads(), runs.getLatestFailedRun(workflowId, workspaceId)!.results])
+    expect(blobs()).toBe(2)
+  })
+
+  it("keeps a body two runs share once, until the last of them goes", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const body = "x".repeat(BLOB_THRESHOLD_BYTES)
+    const ids = [1, 2].map(() => {
+      const { runId } = runs.create({ workspaceId, workflowId })
+      runs.upsertNodeResult(runId, withBody("n", body))
+      runs.updateStatus(runId, "completed")
+      return runId
+    })
+    expect(blobs()).toBe(1)
+
+    runs.delete(ids[0]!, workspaceId)
+    expect(blobs()).toBe(1)
+    expect(runs.getById(ids[1]!)!.results[0]!.response).toMatchObject({ body })
+
+    runs.delete(ids[1]!, workspaceId)
+    expect(blobs()).toBe(0)
+    expect(count("SELECT count(*) AS n FROM run_node_blobs", [])).toBe(0)
+  })
+
+  it("drops the earlier, less masked copy of a body when the final evidence replaces it", () => {
+    const { workspaceId, workflowId } = seedWorkflow()
+    const { runId } = runs.create({ workspaceId, workflowId })
+    const filler = "x".repeat(BLOB_THRESHOLD_BYTES)
+    // Stored as the node completed, before the secret was known.
+    runs.upsertNodeResult(runId, withBody("n", `${filler} token=hunter2`))
+
+    finishWith(runId, [withBody("n", `${filler} token=<SECRET>`)])
+
+    const stored = db.kvStore.query<{ body: Buffer }>("SELECT body FROM run_blobs")
+    expect(stored.map((row) => decompressText(row.body))).toEqual([JSON.stringify(`${filler} token=<SECRET>`)])
+
+    // Masked to below the threshold, it goes back inline and no blob stays.
+    finishWith(runId, [withBody("n", "<SECRET>")])
+    expect(blobs()).toBe(0)
+    expect(runs.getById(runId)!.results[0]!.response).toMatchObject({ body: "<SECRET>" })
+
+    finishWith(runId, [withBody("n", filler)])
+    runs.clearNodeResults(runId)
+    expect(blobs()).toBe(0)
+  })
+
   it("ignores a node result for a run that no longer exists", () => {
     runs.upsertNodeResult("missing", { nodeId: "a", status: "passed", duration: 1 })
     expect(count("SELECT count(*) AS n FROM run_node_results", [])).toBe(0)
@@ -726,27 +814,26 @@ describe("RunRepository storage and retention", () => {
     db.kvStore.set("UPDATE runs SET createdAt = '2031-01-01T00:00:00.000Z' WHERE id = ?", [live])
     runs.updateStatus(live, "running")
     const ids: string[] = []
-    for (let i = 0; i < RUN_HISTORY_RETENTION_PER_WORKFLOW + 2; i += 1) {
+    for (let i = 0; i < DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 2; i += 1) {
       const runId = runs.create({ workspaceId, workflowId }).runId
       // Distinct creation times: runs created within one millisecond tie.
       db.kvStore.set("UPDATE runs SET createdAt = ? WHERE id = ?", [new Date(Date.UTC(2030, 0, 1, 0, 0, i)).toISOString(), runId])
-      runs.upsertNodeResult(runId, { nodeId: "n", status: "passed", duration: 1 })
-      runs.putNodeBody(runId, "n", Buffer.alloc(SIDE_TABLE_THRESHOLD_BYTES, "x"))
+      runs.upsertNodeResult(runId, withBody("n", "x".repeat(BLOB_THRESHOLD_BYTES)))
       runs.updateStatus(runId, "completed")
       ids.push(runId)
     }
 
     const kept = runs.listByWorkflow(workflowId, workspaceId).items.map((r) => r.runId)
     // The live run is the newest, so one fewer finished run is kept.
-    expect(kept).toHaveLength(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    expect(kept).toHaveLength(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     expect(kept).toContain(live)
-    expect(kept).toEqual(expect.arrayContaining(ids.slice(-(RUN_HISTORY_RETENTION_PER_WORKFLOW - 1))))
-    const pruned = ids.slice(0, ids.length - (RUN_HISTORY_RETENTION_PER_WORKFLOW - 1))
+    expect(kept).toEqual(expect.arrayContaining(ids.slice(-(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow - 1))))
+    const pruned = ids.slice(0, ids.length - (DEFAULT_STORAGE_SETTINGS.runsPerWorkflow - 1))
     expect(pruned).toHaveLength(3)
     for (const runId of pruned) {
       expect(runs.getById(runId)).toBeUndefined()
       expect(count("SELECT count(*) AS n FROM run_node_results WHERE run_id = ?", [runId])).toBe(0)
-      expect(count("SELECT count(*) AS n FROM run_responses WHERE run_id = ?", [runId])).toBe(0)
+      expect(count("SELECT count(*) AS n FROM run_node_blobs WHERE run_id = ?", [runId])).toBe(0)
     }
     // Another workflow's history is untouched.
     expect(runs.getById(otherRun)).toBeDefined()
@@ -757,17 +844,17 @@ describe("RunRepository storage and retention", () => {
     const at = (runId: string, second: number): void =>
       db.kvStore.set("UPDATE runs SET createdAt = ? WHERE id = ?", [new Date(Date.UTC(2030, 0, 1, 0, 0, second)).toISOString(), runId])
     const singles: string[] = []
-    for (let i = 0; i < RUN_HISTORY_RETENTION_PER_WORKFLOW; i += 1) {
+    for (let i = 0; i < DEFAULT_STORAGE_SETTINGS.runsPerWorkflow; i += 1) {
       const runId = runs.create({ workspaceId, workflowId }).runId
       at(runId, i)
       runs.updateStatus(runId, "completed")
       singles.push(runId)
     }
-    const rows = RUN_HISTORY_RETENTION_PER_WORKFLOW + 50
+    const rows = DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 50
     const iterations: string[] = []
     for (let index = 1; index <= rows; index += 1) {
       const runId = runs.create({ workspaceId, workflowId, iteration: { groupId: "grp", index, count: rows } }).runId
-      at(runId, RUN_HISTORY_RETENTION_PER_WORKFLOW + index)
+      at(runId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + index)
       runs.updateStatus(runId, "completed")
       iterations.push(runId)
     }
@@ -795,22 +882,22 @@ describe("RunRepository storage and retention", () => {
 
   it("skips history pruning when a load run iteration finishes", () => {
     const { workspaceId, workflowId } = seedWorkflow()
-    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const singles = seedSingles(workspaceId, workflowId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     const { runId } = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } })
     at(runId, 1000)
     runs.updateStatus(runId, "running")
     runs.updateStatus(runId, "completed")
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 1)
     expect(runs.getById(singles[0]!)).toBeDefined()
   })
 
   it("prunes history when a data-driven iteration finishes", () => {
     const { workspaceId, workflowId } = seedWorkflow()
-    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const singles = seedSingles(workspaceId, workflowId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     const { runId } = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1 } })
     at(runId, 1000)
     runs.updateStatus(runId, "completed")
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     expect(runs.getById(singles[0]!)).toBeUndefined()
   })
 
@@ -819,32 +906,31 @@ describe("RunRepository storage and retention", () => {
     const other = workflows.create({ workspaceId, name: "other" }).workflowId
     const otherRun = runs.create({ workspaceId, workflowId: other }).runId
     runs.updateStatus(otherRun, "completed")
-    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const singles = seedSingles(workspaceId, workflowId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     for (const runId of singles.slice(0, 2)) {
-      runs.upsertNodeResult(runId, { nodeId: "n", status: "passed", duration: 1 })
-      runs.putNodeBody(runId, "n", Buffer.alloc(SIDE_TABLE_THRESHOLD_BYTES, "x"))
+      runs.upsertNodeResult(runId, withBody("n", "x".repeat(BLOB_THRESHOLD_BYTES)))
     }
     const live = runs.create({ workspaceId, workflowId, status: "running" }).runId
     at(live, 500)
     const liveLoad = runs.create({ workspaceId, workflowId, status: "running", iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
     at(liveLoad, 501)
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 2)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 2)
 
     runs.pruneHistory(workflowId)
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     expect(runs.getById(live)).toBeDefined()
     expect(runs.getById(liveLoad)).toBeDefined()
     for (const runId of singles.slice(0, 2)) {
       expect(runs.getById(runId)).toBeUndefined()
       expect(count("SELECT count(*) AS n FROM run_node_results WHERE run_id = ?", [runId])).toBe(0)
-      expect(count("SELECT count(*) AS n FROM run_responses WHERE run_id = ?", [runId])).toBe(0)
+      expect(count("SELECT count(*) AS n FROM run_node_blobs WHERE run_id = ?", [runId])).toBe(0)
     }
     expect(runs.getById(otherRun)).toBeDefined()
   })
 
   it("lets a load group finish without pruning, then prunes once on demand", () => {
     const { workspaceId, workflowId } = seedWorkflow()
-    const singles = seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    const singles = seedSingles(workspaceId, workflowId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     const loadIds: string[] = []
     for (let i = 0; i < 150; i += 1) {
       const runId = runs.create({ workspaceId, workflowId, iteration: { groupId: "load", index: i + 1, count: 150, load: true } }).runId
@@ -863,15 +949,15 @@ describe("RunRepository storage and retention", () => {
 
   it("does not prune when a load iteration is interrupted or cancelled", () => {
     const { workspaceId, workflowId } = seedWorkflow()
-    seedSingles(workspaceId, workflowId, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+    seedSingles(workspaceId, workflowId, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
     const interrupted = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
     at(interrupted, 1000)
     runs.updateStatus(interrupted, "interrupted")
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 1)
     const cancelled = runs.create({ workspaceId, workflowId, iteration: { groupId: "g", index: 1, count: 1, load: true } }).runId
     at(cancelled, 1001)
     runs.updateStatus(cancelled, "cancelled")
-    expect(groupCount(workflowId)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW + 1)
+    expect(groupCount(workflowId)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 1)
   })
 
   it("round-trips the load marker on iterations", () => {

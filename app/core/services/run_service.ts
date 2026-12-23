@@ -426,7 +426,7 @@ export class RunService {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     const source = this.runs.getNodeResults(runId, workspaceId, selection.nodeIds)
     if (source === undefined) throw new NotFoundError(`run ${runId} not found`)
-    return buildNodeEvidencePage(source, selection)
+    return buildNodeEvidencePage(source, selection, (id) => this.runs.hasArtifact(id))
   }
 
   async cancel(workspaceId: string, runId: string): Promise<Run> {
@@ -458,6 +458,11 @@ export class RunService {
   async clearHistory(workspaceId: string, workflowId: string): Promise<{ deleted: number }> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     return { deleted: this.runs.deleteByWorkflow(workflowId, workspaceId) }
+  }
+
+  /** Whether a screenshot a step result names is still stored (Settings › Storage may have removed it). */
+  hasArtifact(artifactId: string): boolean {
+    return this.runs.hasArtifact(artifactId)
   }
 
   // --- Executor-internal progress writes (field-level, decision #6b) ---

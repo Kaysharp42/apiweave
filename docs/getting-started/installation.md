@@ -103,7 +103,7 @@ When APIWeave opens for the first time:
   - **Windows**: `%APPDATA%\APIWeave`
   - **macOS**: `~/Library/Application Support/APIWeave`
   - **Linux**: `~/.config/APIWeave`
-- APIWeave checks `apiweave.db` on every launch. Before an update changes the database schema, APIWeave saves a copy to `backups/` in the same directory and keeps the five newest copies. Leave the progress window open while the upgrade runs. SQLite reuses space freed by run-history pruning, so the file may stay the same size.
+- APIWeave checks `apiweave.db` on every launch. Before an update changes the database schema, APIWeave saves a copy to `backups/` in the same directory. It keeps only the newest copy, and deletes it once it is 14 days old. Leave the progress window open while the upgrade runs. Space freed by deleted runs is returned to the disk when APIWeave starts and quits, up to about 256 MB at a time. **Settings › Storage** sets how long backups, logs, runs and screenshots are kept (by default 100 runs per workflow, screenshots of passed steps for the newest 10 runs, and 14 days for backups and logs). The first launch of this version also compacts an existing database once, which needs free disk space of about twice its used size.
 - The keyfile for the encrypted secret store is generated and written to the data directory as `keyfile.json`. Its key is sealed by the operating system keychain (Keychain on macOS, DPAPI on Windows, GNOME Keyring or KWallet on Linux), so the file opens only for the same user on the same machine. On Linux without a running keyring it is stored unsealed, and the log says so; it is sealed in place the first time a keyring is available. If you delete it, the secret store is gone for good. If it is missing but the database holds secrets, APIWeave does not silently make a new one: it asks whether to quit (so you can restore `keyfile.json` from the same backup as the database) or to delete the secrets it can no longer open and continue.
 - The app opens on the workspace's **Home** page, not on a workflow: Home offers **New workflow**, **Start tutorial** (or **Continue tutorial** once any tutorial progress exists) and **Open from git…**, with the workflow list in the sidebar. Open a workflow from the sidebar or from a run on Home to reach the canvas. No login is required. See [Home with no workflow open](../features/app-tour.md#home-with-no-workflow-open). A workspace can instead be tracked in git and synced with a remote you own — see [Keep Tests in a Git Repository](../guides/git-workflows.md).
 
@@ -212,14 +212,14 @@ The data folder is left in place: `apiweave.db`, `keyfile.json`, the backups, th
 | What | Where |
 |------|-------|
 | Database (SQLite) | `<userData>/apiweave.db` |
-| Database backups (before each schema upgrade, newest 5) | `<userData>/backups/apiweave-<time>-v<schema>.db` |
+| Database backup (taken before a schema upgrade, deleted after 14 days by default) | `<userData>/backups/apiweave-<time>-v<schema>.db` |
 | Secret keyfile | `<userData>/keyfile.json` |
 | MCP token, token port, catalog and launch config | `<userData>/mcp-token`, `mcp-catalog.json`, `mcp-launch.json`; see [MCP Integration](../features/mcp-integration.md) |
 | MCP stdio launcher (copied on every launch) | `<userData>/apiweave-mcp.cjs` |
 | Per-session agent briefing and MCP config files | `<userData>/agent-files/` (scratch, removed when the session ends) |
 | Version history (git) repository of a tracked workspace | `<userData>/git/<workspace id>/`; see [Keep Tests in a Git Repository](../guides/git-workflows.md) |
 | Run reports (JUnit, HTML) | Not stored: built on demand from the **Runs** tab or a project run, saved where you choose |
-| Log (main, renderer, updates, crashes) | `<logs>/apiweave-main-YYYY-MM-DD.log`, one file per day, kept 14 days |
+| Log (main, renderer, updates, crashes) | `<logs>/apiweave-main-YYYY-MM-DD.log`, one file per day, kept 14 days by default |
 
 The data folder is also the one **Settings › About** shows, with **Reveal** and **Copy**.
 
