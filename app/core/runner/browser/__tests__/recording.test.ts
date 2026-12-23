@@ -406,6 +406,47 @@ describe("BrowserRecording", () => {
     BROWSER_TEST_TIMEOUT_MS,
   )
 
+  it.each([
+    ["aria-label", "n.setAttribute('aria-label', 'Password, visible')"],
+    ["placeholder", "n.placeholder = 'Your password'"],
+    ["name", "n.name = 'password-text'"],
+    ["label text", "document.querySelector('label').textContent = 'Password (visible)'"],
+    ["address", "history.replaceState(null, '', '?visible=1')"],
+  ])(
+    "keeps a password field one when its Show button also changes the %s",
+    async (_change, alsoChange) => {
+      const { steps } = await recordPage("/orders", async (page) => {
+        await page.setContent(`<!doctype html><title>Show</title>
+          <label for="p">Password</label><input type="password" id="p" data-testid="pw" aria-label="Password" placeholder="Password" name="password">
+          <button type="button" id="show" onclick="const o = document.getElementById('p'), n = o.cloneNode(); n.type = 'text'; n.value = o.value; ${alsoChange}; o.replaceWith(n)">Show</button>`)
+        await page.getByTestId("pw").click()
+        await page.keyboard.type("hunter22", { delay: 15 })
+        await page.locator("#show").click()
+        await page.getByTestId("pw").click()
+        await page.keyboard.press("Home")
+        await page.keyboard.press("Delete")
+        await page.keyboard.type("Z")
+      })
+      expect(JSON.stringify(steps)).not.toContain("unter22")
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "treats a field the page masks just after its first key as a password",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/orders", async (page) => {
+        await page.setContent(`<!doctype html><title>PIN</title><label>PIN <input id="p"></label>
+          <script>p.addEventListener("input", () => setTimeout(() => { p.type = "password" }, 60), { once: true })</script>`)
+        await page.locator("#p").click()
+        await page.keyboard.type("hunter22", { delay: 120 })
+      })
+      expect(JSON.stringify(steps)).not.toContain("hunter22")
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
   it(
     "keeps the text of a field the page removes on its last key",
     async (context) => {
