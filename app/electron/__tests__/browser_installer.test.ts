@@ -493,8 +493,6 @@ describe("BrowserInstaller", () => {
     fs.writeFileSync(path.join(folder, "partial.bin"), "x")
     const settled = installer.settled()
     hosts[0]?.reply({ type: "failed", code: "ENOSPC" })
-    // Old code waits for exit before this reply; the new installer kills on reply, so if still alive exit it.
-    if (hosts[0]?.killed !== true) hosts[0]?.exit(1)
     await expect(settled).resolves.toEqual({ state: "failed", message: FIREFOX_INSTALL_DISK_FULL_MESSAGE })
     expect(fs.existsSync(folder)).toBe(false)
     await installer.shutdown()

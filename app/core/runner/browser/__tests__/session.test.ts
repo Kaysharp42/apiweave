@@ -157,4 +157,12 @@ describe("launchBrowser", () => {
       launch.mockRestore()
     }
   })
+
+  it("does not blame system libraries when the browser lost one of its own files", async () => {
+    const launch = vi
+      .spyOn(firefox, "launch")
+      .mockRejectedValue(new Error("XPCOMGlueLoad error for file /data/browsers/firefox-1555/firefox/libxul.so:\n/data/browsers/firefox-1555/firefox/libxul.so: cannot open shared object file: No such file or directory"))
+    await expect(launchBrowser({ channel: "firefox", headless: true })).rejects.toMatchObject({ missingLibraries: false })
+    launch.mockRestore()
+  })
 })

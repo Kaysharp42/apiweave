@@ -144,7 +144,8 @@ function missingLibrariesMessage(channel: BrowserChannel): string {
   return `${name} could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@${PLAYWRIGHT_VERSION} install-deps ${packageName}".`
 }
 
-const MISSING_LIBRARIES_RE = /missing dependencies|cannot open shared object file/i
+/** The loader names a system library alone but the browser's own files with their full path: a lost own file is a damaged copy. */
+const MISSING_LIBRARIES_RE = /missing dependencies|(?:^|\s)[^\s/]+: cannot open shared object file/im
 
 /** Why an explicitly chosen browser could not be found, with its install command. */
 function missingBrowserMessage(channel: BrowserChannel): string {

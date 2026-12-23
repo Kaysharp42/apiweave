@@ -210,7 +210,7 @@ describe("BrowserSettingsPanel", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows a missing-libraries failure without suggesting Install", async () => {
+  it("shows a missing-libraries failure with its own command only, and can still install", async () => {
     const message = "Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with \"npx playwright@1.64.1 install-deps firefox\".";
     vi.mocked(browser.getSettings).mockResolvedValue({
       showBrowser: false,
@@ -227,9 +227,8 @@ describe("BrowserSettingsPanel", () => {
     expect(
       screen.queryByText(/Choose Install, or run the command below/),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Install" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(INSTALL_FIREFOX_COMMAND)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install" })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Check again" }),
     ).toBeInTheDocument();

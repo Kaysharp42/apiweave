@@ -145,9 +145,11 @@ function FirefoxInstallControls({
       </Notice>
     );
   }
+  // Missing system libraries come with their own command; the download's would not help.
+  const download = status.state === "idle" || status.missingLibraries !== true;
   return (
     <>
-      <Notice tone="info">{FIREFOX_INSTALL_DESCRIPTION}</Notice>
+      {download && <Notice tone="info">{FIREFOX_INSTALL_DESCRIPTION}</Notice>}
       {status.state === "failed" && (
         <Notice tone="error" live>
           {status.message}
@@ -157,56 +159,18 @@ function FirefoxInstallControls({
         <Button variant="secondary" size="sm" onClick={onInstall}>
           Install
         </Button>
-        <TutorialCodeBlock
-          className="min-w-0 flex-1"
-          example={{
-            caption: "Install Playwright Firefox",
-            language: "bash",
-            code: INSTALL_FIREFOX_COMMAND,
-          }}
-        />
+        {download && (
+          <TutorialCodeBlock
+            className="min-w-0 flex-1"
+            example={{
+              caption: "Install Playwright Firefox",
+              language: "bash",
+              code: INSTALL_FIREFOX_COMMAND,
+            }}
+          />
+        )}
       </div>
     </>
-  );
-}
-
-function missingLibrariesMessage(
-  status: FirefoxInstallStatus,
-  firefoxMissing: boolean,
-): string | null {
-  if (
-    status.state !== "failed" ||
-    status.missingLibraries !== true ||
-    !firefoxMissing
-  ) {
-    return null;
-  }
-  return status.message;
-}
-
-function WarningNotice({ warning }: { readonly warning: string | null }) {
-  if (warning === null) return null;
-  return <Notice tone="warning">{warning}</Notice>;
-}
-
-function InstallControls({
-  visible,
-  status,
-  onInstall,
-  onCancel,
-}: {
-  readonly visible: boolean;
-  readonly status: FirefoxInstallStatus;
-  readonly onInstall: () => void;
-  readonly onCancel: () => void;
-}) {
-  if (!visible) return null;
-  return (
-    <FirefoxInstallControls
-      status={status}
-      onInstall={onInstall}
-      onCancel={onCancel}
-    />
   );
 }
 
@@ -224,25 +188,18 @@ function BrowserNotices({
   readonly onCancel: () => void;
 }) {
   const installing = status.state === "installing";
-  const missing = missingLibrariesMessage(status, firefoxMissing);
-  if (missing !== null) {
-    return (
-      <div className="space-y-2 px-4 py-3">
-        <Notice tone="error" live>{missing}</Notice>
-      </div>
-    );
-  }
-  const controls = installing || (firefoxMissing && warning !== null);
+  const controls = installing || firefoxMissing;
   if (!controls && warning === null) return null;
   return (
     <div className="space-y-2 px-4 py-3">
-      <WarningNotice warning={warning} />
-      <InstallControls
-        visible={controls}
-        status={status}
-        onInstall={onInstall}
-        onCancel={onCancel}
-      />
+      {warning !== null && <Notice tone="warning">{warning}</Notice>}
+      {controls && (
+        <FirefoxInstallControls
+          status={status}
+          onInstall={onInstall}
+          onCancel={onCancel}
+        />
+      )}
     </div>
   );
 }
