@@ -4,7 +4,7 @@ import type { Database, BetterSqlite3Factory } from "./sqlite-types"
 /** The part of {@link StorageUsage} that lives in the database file. */
 export type DatabaseUsage = Pick<StorageUsage, "runs" | "screenshots" | "freeBytes">
 
-const RUN_TABLES = ["runs", "run_node_results", "run_node_statuses", "run_responses"]
+const RUN_TABLES = ["runs", "run_node_results", "run_node_statuses", "run_node_blobs", "run_blobs"]
 const LIVE = "(SELECT id FROM runs WHERE status IN ('pending', 'running'))"
 
 /**
@@ -28,6 +28,9 @@ export function readDatabaseUsage(database: Database): DatabaseUsage {
   const screenshots = one(`SELECT count(*) AS n FROM run_artifacts WHERE run_id NOT IN ${LIVE}`)
   const liveRunBytes = (): number =>
     one(`SELECT coalesce(sum(octet_length(result_json)), 0) AS n FROM run_node_results WHERE run_id IN ${LIVE}`) +
+    one(
+      `SELECT coalesce(sum(length(body)), 0) AS n FROM run_blobs WHERE hash IN (SELECT hash FROM run_node_blobs WHERE run_id IN ${LIVE})`,
+    ) +
     one(`SELECT coalesce(sum(octet_length(entry_json)), 0) AS n FROM run_node_statuses WHERE run_id IN ${LIVE}`) +
     one(
       "SELECT coalesce(sum(octet_length(extracted_variables_json) + octet_length(response_metadata_json)), 0) AS n " +

@@ -1,12 +1,11 @@
+/** A response body is read, and kept, up to this many bytes. */
+export const MAX_RESPONSE_BODY_BYTES = 1024 * 1024
+
 /**
- * Node-response bodies at or above this size spill to the `run_responses`
- * side table instead of riding inline in the run row (decision #7). The
- * executor (Task 14) reuses this threshold when persisting results.
- *
- * ponytail: fixed 1 MiB knob; make it a user setting only if real workloads
- * need per-install tuning.
+ * A response body or ARIA snapshot whose JSON text is at least this many bytes
+ * is stored once, compressed, in `run_blobs`. Migration 037 repeats the number.
  */
-export const SIDE_TABLE_THRESHOLD_BYTES = 1024 * 1024
+export const BLOB_THRESHOLD_BYTES = 10 * 1024
 
 /**
  * Finished project runs kept per project, pruned each time one

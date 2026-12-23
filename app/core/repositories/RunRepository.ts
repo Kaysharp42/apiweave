@@ -1,5 +1,6 @@
 import type { KVStore, SqliteRow, SqliteValue } from "../db"
-import { SIDE_TABLE_THRESHOLD_BYTES } from "../db"
+import { BLOB_THRESHOLD_BYTES } from "../db/constants"
+import { compressText, decompressText, hashText } from "../db/blobs"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
@@ -11,7 +12,7 @@ import type { RunnerNodeStatus } from "@shared/types/RunnerNodeStatus"
 import { generateId } from "../id"
 import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import { RunRetentionRepository, type RunLimits } from "./RunRetentionRepository"
-import { filteredSetSnapshot, getMapped, keysetRows, mustExist, parseJson, queryMapped, toJson } from "./helpers"
+import { filteredSetSnapshot, keysetRows, mustExist, parseJson, toJson } from "./helpers"
 import { AssertionEvaluationSchema } from "@shared/zod-schemas/AssertionEvaluationSchema"
 import { RunnerNodeStatusSchema } from "@shared/zod-schemas/RunnerNodeStatusSchema"
 import { RunResultSchema } from "@shared/zod-schemas/RunResultSchema"
@@ -200,11 +201,14 @@ export interface RunSummaryPage {
   readonly snapshot: string
 }
 
-/** Where a persisted node-response body ended up. */
-export type BodyStorage = "inline" | "side"
-
 const TERMINAL_STATUSES: ReadonlySet<Run["status"]> = new Set(["completed", "failed", "cancelled", "interrupted"])
 const TERMINAL_SQL = "status IN ('completed', 'failed', 'cancelled', 'interrupted')"
+
+/** The fields of a result that `run_blobs` holds when large, as `[parent, key]` in the result. */
+const BLOB_FIELDS = [
+  ["response", "body"],
+  ["browser", "ariaSnapshot"],
+] as const
 
 // Node results and node statuses live one row per node in `run_node_results`
 // and `run_node_statuses`; a full-run read stitches them back into the array
@@ -300,7 +304,7 @@ export class RunRepository {
   }
 
   public getById(runId: string): Run | undefined {
-    return getMapped<RunRow, Run>(this.store, `SELECT ${COLUMNS} FROM runs WHERE id = ?`, [runId], rowToRun)
+    return this.readRuns("WHERE id = ?", [runId])[0]
   }
 
   /** Start and finish broadcasts need no node results, bodies or variables. */
@@ -342,11 +346,13 @@ export class RunRepository {
             `SELECT result_json FROM run_node_results WHERE run_id = ? AND node_id IN (${ids.map(() => "?").join(", ")}) ORDER BY rowid`,
             [runId, ...ids],
           )
+      const results = rows.map((row) => parseJson<unknown>(row.result_json))
+      restoreBodies(tx, new Map([[header.id, results]]))
       return {
         runId: header.id,
         workflowId: header.workflow_id,
         status: header.status as Run["status"],
-        results: normalizeRunResults(rows.map((row) => parseJson<unknown>(row.result_json))),
+        results: normalizeRunResults(results),
       }
     })
   }
@@ -400,41 +406,24 @@ export class RunRepository {
   // columns stops a caller from reading another workspace's runs via a foreign
   // workflowId (existence-hiding: a mismatch just returns empty/undefined).
   public listByWorkflow(workflowId: string, workspaceId: string): { items: readonly Run[]; total: number } {
-    const items = queryMapped(
-      this.store,
-      `SELECT ${COLUMNS} FROM runs WHERE workflow_id = ? AND workspace_id = ? ORDER BY createdAt DESC, id DESC`,
-      [workflowId, workspaceId],
-      rowToRun,
-    )
+    const items = this.readRuns("WHERE workflow_id = ? AND workspace_id = ? ORDER BY createdAt DESC, id DESC", [workflowId, workspaceId])
     return { items, total: items.length }
   }
 
   public listByWorkspace(workspaceId: string): { items: readonly Run[]; total: number } {
-    const items = queryMapped(
-      this.store,
-      `SELECT ${COLUMNS} FROM runs WHERE workspace_id = ? ORDER BY createdAt DESC, id DESC`,
-      [workspaceId],
-      rowToRun,
-    )
+    const items = this.readRuns("WHERE workspace_id = ? ORDER BY createdAt DESC, id DESC", [workspaceId])
     return { items, total: items.length }
   }
 
   public getLatestRun(workflowId: string, workspaceId: string): Run | undefined {
-    return getMapped<RunRow, Run>(
-      this.store,
-      `SELECT ${COLUMNS} FROM runs WHERE workflow_id = ? AND workspace_id = ? ORDER BY createdAt DESC, id DESC LIMIT 1`,
-      [workflowId, workspaceId],
-      rowToRun,
-    )
+    return this.readRuns("WHERE workflow_id = ? AND workspace_id = ? ORDER BY createdAt DESC, id DESC LIMIT 1", [workflowId, workspaceId])[0]
   }
 
   public getLatestFailedRun(workflowId: string, workspaceId: string): Run | undefined {
-    return getMapped<RunRow, Run>(
-      this.store,
-      `SELECT ${COLUMNS} FROM runs WHERE workflow_id = ? AND workspace_id = ? AND status = 'failed' ORDER BY createdAt DESC, id DESC LIMIT 1`,
+    return this.readRuns(
+      "WHERE workflow_id = ? AND workspace_id = ? AND status = 'failed' ORDER BY createdAt DESC, id DESC LIMIT 1",
       [workflowId, workspaceId],
-      rowToRun,
-    )
+    )[0]
   }
 
   /**
@@ -745,12 +734,7 @@ export class RunRepository {
    * never auto-resumes (decision: re-run is the user's choice).
    */
   public listNonTerminal(): readonly Run[] {
-    return queryMapped(
-      this.store,
-      `SELECT ${COLUMNS} FROM runs WHERE status IN ('pending', 'running') ORDER BY createdAt ASC, id ASC`,
-      [],
-      rowToRun,
-    )
+    return this.readRuns("WHERE status IN ('pending', 'running') ORDER BY createdAt ASC, id ASC", [])
   }
 
   public update(runId: string, patch: RunUpdate): Run | undefined {
@@ -857,11 +841,9 @@ export class RunRepository {
    * exists stores nothing.
    */
   public upsertNodeResult(runId: string, result: RunResult): void {
-    this.store.set(
-      "INSERT INTO run_node_results (run_id, node_id, result_json) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM runs WHERE id = ?) " +
-        "ON CONFLICT(run_id, node_id) DO UPDATE SET result_json = excluded.result_json",
-      [runId, result.nodeId, toJson(result), runId],
-    )
+    this.store.transaction((tx) => {
+      if (tx.get<SqliteRow>("SELECT 1 FROM runs WHERE id = ?", [runId]) !== undefined) writeNodeResult(tx, runId, result)
+    })
   }
 
   /** Persist the executor's final evidence without rewriting per-node progress. */
@@ -898,7 +880,7 @@ export class RunRepository {
   }
 
   /**
-   * Delete one finished run of a workspace, with its node results, side-table
+   * Delete one finished run of a workspace, with its node results, their
    * bodies and evidence artifacts (FK cascade). A run still pending or running
    * is left alone: the scheduler is writing to it.
    */
@@ -916,24 +898,7 @@ export class RunRepository {
   }
 
   /**
-   * Persist a node's response body. Bodies at/above the side-table threshold
-   * spill to `run_responses` (decision #7); smaller ones stay inline in the
-   * run's results and are NOT written here.
-   */
-  public putNodeBody(runId: string, nodeId: string, body: Buffer): BodyStorage {
-    if (body.length < SIDE_TABLE_THRESHOLD_BYTES) {
-      return "inline"
-    }
-    this.store.set(
-      "INSERT INTO run_responses (run_id, node_id, body, size) VALUES (?, ?, ?, ?) " +
-        "ON CONFLICT(run_id, node_id) DO UPDATE SET body = excluded.body, size = excluded.size",
-      [runId, nodeId, body, body.length],
-    )
-    return "side"
-  }
-
-  /**
-   * Drop one run's per-node results, side-table bodies and evidence artifacts,
+   * Drop one run's per-node results, their bodies and evidence artifacts,
    * leaving the run row itself (status, timings, failed nodes) intact. Load mode
    * calls this on each finished iteration so a load run of thousands of
    * iterations retains only aggregate statistics plus the first failure per
@@ -942,17 +907,16 @@ export class RunRepository {
   public clearNodeResults(runId: string): void {
     this.store.transaction((tx) => {
       tx.delete("DELETE FROM run_node_results WHERE run_id = ?", [runId])
-      tx.delete("DELETE FROM run_responses WHERE run_id = ?", [runId])
       tx.delete("DELETE FROM run_artifacts WHERE run_id = ?", [runId])
     })
   }
 
-  public getNodeBody(runId: string, nodeId: string): Buffer | undefined {
-    const row = this.store.get<{ body: Buffer } & SqliteRow>(
-      "SELECT body FROM run_responses WHERE run_id = ? AND node_id = ?",
-      [runId, nodeId],
-    )
-    return row?.body
+  /** Full runs, the large bodies put back, matched by `clause` (a WHERE and what follows it). */
+  private readRuns(clause: string, params: string[]): Run[] {
+    const rows = this.store.query<RunRow>(`SELECT ${COLUMNS} FROM runs ${clause}`, params)
+    const results = new Map(rows.map((row) => [row.id, parseJson<unknown[]>(row.results_json)]))
+    restoreBodies(this.store, results)
+    return rows.map((row) => rowToRun(row, results.get(row.id)))
   }
 
   private writeRun(run: Run): void {
@@ -999,7 +963,7 @@ function replaceNodeStatuses(store: KVStore, runId: string, statuses: Readonly<R
  * Make the stored results equal `results`, writing only the rows that differ:
  * most are already stored, one by one, as their nodes completed. Reads return
  * rowid order, so when the rows kept are not the start of `results`, in order,
- * they are all reinserted.
+ * each is moved to the end in turn, which keeps its bodies.
  */
 function writeNodeResults(store: KVStore, runId: string, results: readonly RunResult[]): void {
   // A node listed twice keeps its first position and its last result.
@@ -1010,16 +974,94 @@ function writeNodeResults(store: KVStore, runId: string, results: readonly RunRe
     .map((row) => row.node_id)
   const kept = stored.filter((nodeId) => final.has(nodeId))
   const inOrder = kept.every((nodeId, index) => nodeId === order[index])
-  for (const nodeId of inOrder ? stored.filter((id) => !final.has(id)) : stored) {
+  for (const nodeId of stored.filter((id) => !final.has(id))) {
     store.delete("DELETE FROM run_node_results WHERE run_id = ? AND node_id = ?", [runId, nodeId])
   }
-  for (const [nodeId, result] of final) {
+  for (const result of final.values()) writeNodeResult(store, runId, result)
+  if (inOrder) return
+  for (const nodeId of order) {
+    store.set("UPDATE run_node_results SET rowid = (SELECT max(rowid) FROM run_node_results) + 1 WHERE run_id = ? AND node_id = ?", [
+      runId,
+      nodeId,
+    ])
+  }
+}
+
+/** Upsert one result: its large bodies as links into `run_blobs`, the rest as `result_json`. */
+function writeNodeResult(store: KVStore, runId: string, result: RunResult): void {
+  const stripped: Record<string, unknown> = { ...result }
+  const texts = new Map<string, string>()
+  for (const [parent, key] of BLOB_FIELDS) {
+    const holder = stripped[parent]
+    if (!isRecord(holder)) continue
+    const text = JSON.stringify(holder[key])
+    if (text === undefined || Buffer.byteLength(text) < BLOB_THRESHOLD_BYTES) continue
+    texts.set(`${parent}.${key}`, text)
+    stripped[parent] = { ...holder, [key]: null }
+  }
+  store.set(
+    "INSERT INTO run_node_results (run_id, node_id, result_json) VALUES (?, ?, ?) " +
+      "ON CONFLICT(run_id, node_id) DO UPDATE SET result_json = excluded.result_json " +
+      "WHERE result_json IS NOT excluded.result_json",
+    [runId, result.nodeId, toJson(stripped)],
+  )
+  // The links are compared on their own: a body can change while `result_json` does not.
+  const links = new Map(
+    store
+      .query<{ field: string; hash: string } & SqliteRow>("SELECT field, hash FROM run_node_blobs WHERE run_id = ? AND node_id = ?", [
+        runId,
+        result.nodeId,
+      ])
+      .map((row) => [row.field, row.hash]),
+  )
+  for (const field of links.keys()) {
+    if (texts.has(field)) continue
+    store.delete("DELETE FROM run_node_blobs WHERE run_id = ? AND node_id = ? AND field = ?", [runId, result.nodeId, field])
+  }
+  for (const [field, text] of texts) {
+    const hash = hashText(text)
+    if (links.get(field) === hash) continue
+    if (store.get<SqliteRow>("SELECT 1 FROM run_blobs WHERE hash = ?", [hash]) === undefined) {
+      store.set("INSERT INTO run_blobs (hash, body) VALUES (?, ?)", [hash, compressText(text)])
+    }
     store.set(
-      "INSERT INTO run_node_results (run_id, node_id, result_json) VALUES (?, ?, ?) " +
-        "ON CONFLICT(run_id, node_id) DO UPDATE SET result_json = excluded.result_json " +
-        "WHERE result_json IS NOT excluded.result_json",
-      [runId, nodeId, toJson(result)],
+      "INSERT INTO run_node_blobs (run_id, node_id, field, hash) VALUES (?, ?, ?, ?) " +
+        "ON CONFLICT(run_id, node_id, field) DO UPDATE SET hash = excluded.hash",
+      [runId, result.nodeId, field, hash],
     )
+  }
+}
+
+/**
+ * Put the bodies held in `run_blobs` back into parsed results, keyed by run id.
+ * Assigning to the `null` left behind keeps the key order. A text shared by
+ * several results is decompressed once and parsed for each.
+ */
+function restoreBodies(store: KVStore, resultsByRun: ReadonlyMap<string, readonly unknown[]>): void {
+  const links = store.query<{ run_id: string; node_id: string; field: string; hash: string } & SqliteRow>(
+    "SELECT run_id, node_id, field, hash FROM run_node_blobs WHERE run_id IN (SELECT value FROM json_each(?))",
+    [toJson([...resultsByRun.keys()])],
+  )
+  if (links.length === 0) return
+  const byNode = new Map<string, Record<string, unknown>>()
+  for (const [runId, results] of resultsByRun) {
+    for (const result of results) {
+      if (isRecord(result)) byNode.set(toJson([runId, result["nodeId"]]), result)
+    }
+  }
+  const texts = new Map<string, string>()
+  for (const link of links) {
+    const [parent, key] = link.field.split(".") as [string, string]
+    const holder = byNode.get(toJson([link.run_id, link.node_id]))?.[parent]
+    // No holder: a targeted read did not select this node.
+    if (!isRecord(holder)) continue
+    let text = texts.get(link.hash)
+    if (text === undefined) {
+      const row = store.get<{ body: Buffer } & SqliteRow>("SELECT body FROM run_blobs WHERE hash = ?", [link.hash])
+      text = decompressText(row!.body)
+      texts.set(link.hash, text)
+    }
+    holder[key] = parseJson<unknown>(text)
   }
 }
 
@@ -1034,9 +1076,10 @@ function workflowScopeClause(workflowIds: readonly string[] | undefined): string
   return workflowIds === undefined ? "" : `AND workflow_id IN (${workflowIds.map(() => "?").join(", ")})`
 }
 
-function rowToRun(row: RunRow): Run {
+/** `stored` is `results_json` parsed, its bodies put back. */
+function rowToRun(row: RunRow, stored: unknown): Run {
   const metadata = normalizeRunMetadata(parseJson<unknown>(row.response_metadata_json))
-  const results = normalizeRunResults(parseJson<unknown>(row.results_json))
+  const results = normalizeRunResults(stored)
   return {
     runId: row.id,
     workspaceId: row.workspace_id,

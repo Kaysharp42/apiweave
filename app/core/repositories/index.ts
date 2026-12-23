@@ -17,7 +17,6 @@ export { RunArtifactRepository } from "./RunArtifactRepository"
 export type {
   RunCreate,
   RunUpdate,
-  BodyStorage,
   RunHistoryCursor,
   RunHistoryFilters,
   RunSummaryPage,

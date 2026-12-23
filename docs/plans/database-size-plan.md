@@ -1,10 +1,11 @@
 # Database size: stop the growth, reclaim the space, keep it small
 
-Status: phases 1 to 4 done, 2026-12-23. Phases 5 and 6 are planned.
+Status: phases 1 to 5 done, 2026-12-23. Phase 6 (docs) was done along with each phase.
 
-The upgrade was tested on a copy of the measured database: 5.85 GB → 2.05 GB in
-59 s (backup 14 s, strip 5 s, `VACUUM` 37 s), row counts and run revisions
-unchanged, `integrity_check` ok. The next start took 0.7 s.
+The whole upgrade was tested on a copy of the measured database: 5.85 GB → 1.07 GB,
+then 0.56 GB once the default limits apply. All 2,337 runs read back identical to
+the code before phase 5, and `integrity_check` is ok. Backup, migrations and
+`VACUUM` took about 35 s, plus up to 24 s for `quick_check` on a cold disk.
 
 ## 1. Findings
 
