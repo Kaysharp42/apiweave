@@ -121,28 +121,135 @@ interface Confirmation {
   readonly run: () => void;
 }
 
+const NOTHING_ASKED: Confirmation = {
+  title: "",
+  message: "",
+  confirmLabel: "",
+  run: () => {},
+};
+
 function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-/**
- * Settings > Storage: how long run history, screenshots, backups and logs are
- * kept, what they take up now, and deleting them. Main does the deleting; this
- * asks before anything goes.
- */
-export function StorageSettingsPanel() {
-  const [settings, setSettings] = useState<StorageSettings | null>(null);
+/** The change or deletion in flight; every control waits for it. */
+type Busy = LimitKey | StorageDataKind | "compact" | null;
+
+function LimitsCard({
+  settings,
+  busy,
+  onChange,
+}: {
+  readonly settings: StorageSettings;
+  readonly busy: Busy;
+  readonly onChange: (key: LimitKey, next: StorageSettings) => void;
+}) {
+  return (
+    <Card title="Limits" flush>
+      <div className="divide-y divide-border">
+        {LIMITS.map(({ key, title, description, label }) => (
+          <SettingRow
+            key={key}
+            title={title}
+            description={description}
+            control={
+              <ButtonSelect
+                label={title}
+                containerClass="w-40"
+                options={STORAGE_LIMIT_CHOICES[key].map((choice) => ({
+                  value: String(choice),
+                  label: label(choice),
+                }))}
+                value={String(settings[key])}
+                loading={busy === key}
+                disabled={busy !== null && busy !== key}
+                onChange={(value: string) => {
+                  const choice = STORAGE_LIMIT_CHOICES[key].find(
+                    (entry) => String(entry) === value,
+                  );
+                  if (choice === undefined || choice === settings[key]) return;
+                  onChange(key, { ...settings, [key]: choice });
+                }}
+              />
+            }
+          />
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function SpaceUsedCard({
+  usage,
+  busy,
+  onAsk,
+  onPurge,
+  onCompact,
+}: {
+  readonly usage: StorageUsage;
+  readonly busy: Busy;
+  readonly onAsk: (confirmation: Confirmation) => void;
+  readonly onPurge: (kind: StorageDataKind, title: string) => void;
+  readonly onCompact: () => void;
+}) {
+  return (
+    <Card title="Space used" flush>
+      <div className="divide-y divide-border">
+        {KINDS.map(({ kind, title, button, question, warning }) => {
+          const { count, bytes } = usage[kind];
+          const items = counted(count, NOUNS[kind]);
+          return (
+            <SettingRow
+              key={kind}
+              title={title}
+              description={`${size(bytes)} · ${items}`}
+              control={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  intent="error"
+                  loading={busy === kind}
+                  disabled={count === 0 || busy !== null}
+                  onClick={() =>
+                    onAsk({
+                      title: question,
+                      message: `${warning(`${items} (${size(bytes)})`)} This can't be undone.`,
+                      confirmLabel: button,
+                      run: () => onPurge(kind, title),
+                    })
+                  }
+                >
+                  {button}
+                </Button>
+              }
+            />
+          );
+        })}
+        <SettingRow
+          title="Free space in the database"
+          description={`${size(usage.freeBytes)} · compacting returns it to the disk and deletes nothing`}
+          control={
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={busy === "compact"}
+              disabled={usage.freeBytes === 0 || busy !== null}
+              onClick={onCompact}
+            >
+              Compact now
+            </Button>
+          }
+        />
+      </div>
+    </Card>
+  );
+}
+
+function useStorageUsage() {
   const [usage, setUsage] = useState<StorageUsage | null>(null);
-  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [usageError, setUsageError] = useState<string | null>(null);
-  // The one change or deletion in flight; every control waits for it.
-  const [busy, setBusy] = useState<LimitKey | StorageDataKind | "compact" | null>(null);
-  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  // Apart from the question itself, so its words stay while the dialog fades out.
-  const [asking, setAsking] = useState(false);
   // Measuring takes a moment, so an older answer can land after a newer one.
   const usageRequest = useRef(0);
-  const available = storage.isAvailable();
 
   const loadUsage = async (): Promise<void> => {
     const request = ++usageRequest.current;
@@ -156,6 +263,32 @@ export function StorageSettingsPanel() {
       setUsageError(message(cause));
     }
   };
+
+  return { usage, usageError, loadUsage };
+}
+
+/** What a preview says would go, as "214 runs and 1,020 screenshots"; null for nothing. */
+function describePreview(preview: Readonly<Record<StorageDataKind, number>>): string | null {
+  const amounts = KINDS.filter(({ kind }) => preview[kind] > 0).map(({ kind }) =>
+    counted(preview[kind], NOUNS[kind]),
+  );
+  return amounts.length === 0 ? null : new Intl.ListFormat("en").format(amounts);
+}
+
+/**
+ * Settings > Storage: how long run history, screenshots, backups and logs are
+ * kept, what they take up now, and deleting them. Main does the deleting; this
+ * asks before anything goes.
+ */
+export function StorageSettingsPanel() {
+  const [settings, setSettings] = useState<StorageSettings | null>(null);
+  const { usage, usageError, loadUsage } = useStorageUsage();
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation>(NOTHING_ASKED);
+  // Apart from the question itself, so its words stay while the dialog fades out.
+  const [asking, setAsking] = useState(false);
+  const available = storage.isAvailable();
 
   const loadSettings = (): void => {
     setSettingsError(null);
@@ -197,16 +330,13 @@ export function StorageSettingsPanel() {
   const change = async (key: LimitKey, next: StorageSettings): Promise<void> => {
     setBusy(key);
     try {
-      const preview = await storage.preview(next);
-      const amounts = KINDS.filter(({ kind }) => preview[kind] > 0).map(
-        ({ kind }) => counted(preview[kind], NOUNS[kind]),
-      );
-      if (amounts.length === 0) {
+      const deleted = describePreview(await storage.preview(next));
+      if (deleted === null) {
         await save(next);
       } else {
         ask({
           title: "Delete old data?",
-          message: `This deletes ${new Intl.ListFormat("en").format(amounts)} now. This can't be undone.`,
+          message: `This deletes ${deleted} now. This can't be undone.`,
           confirmLabel: "Save and delete",
           run: () => {
             setBusy(key);
@@ -221,29 +351,29 @@ export function StorageSettingsPanel() {
     }
   };
 
-  const purge = async (kind: StorageDataKind, title: string): Promise<void> => {
-    setBusy(kind);
+  /** Deletes or compacts, says how it went, and measures again. */
+  const reclaim = async (key: Busy, failure: string, work: () => Promise<string>): Promise<void> => {
+    setBusy(key);
     try {
-      const { deleted } = await storage.purge(kind);
-      toast.success(`${counted(deleted, NOUNS[kind])} deleted`);
+      toast.success(await work());
     } catch (cause) {
-      toast.error(`Could not clear ${title.toLowerCase()} — ${message(cause)}`);
+      toast.error(`${failure} — ${message(cause)}`);
     }
     await loadUsage();
     setBusy(null);
   };
 
-  const compact = async (): Promise<void> => {
-    setBusy("compact");
-    try {
+  const purge = (kind: StorageDataKind, title: string): Promise<void> =>
+    reclaim(kind, `Could not clear ${title.toLowerCase()}`, async () => {
+      const { deleted } = await storage.purge(kind);
+      return `${counted(deleted, NOUNS[kind])} deleted`;
+    });
+
+  const compact = (): Promise<void> =>
+    reclaim("compact", "Could not compact the database", async () => {
       const { freedBytes } = await storage.compact();
-      toast.success(`Freed ${size(freedBytes)}`);
-    } catch (cause) {
-      toast.error(`Could not compact the database — ${message(cause)}`);
-    }
-    await loadUsage();
-    setBusy(null);
-  };
+      return `Freed ${size(freedBytes)}`;
+    });
 
   const retry = (load: () => void) => (
     <Button size="sm" variant="secondary" onClick={load}>
@@ -260,37 +390,11 @@ export function StorageSettingsPanel() {
       ) : settings === null ? (
         <SettingsLoadingCard title="Limits" label="Reading storage settings…" error={null} />
       ) : (
-        <Card title="Limits" flush>
-          <div className="divide-y divide-border">
-            {LIMITS.map(({ key, title, description, label }) => (
-              <SettingRow
-                key={key}
-                title={title}
-                description={description}
-                control={
-                  <ButtonSelect
-                    label={title}
-                    containerClass="w-40"
-                    options={STORAGE_LIMIT_CHOICES[key].map((choice) => ({
-                      value: String(choice),
-                      label: label(choice),
-                    }))}
-                    value={String(settings[key])}
-                    loading={busy === key}
-                    disabled={busy !== null && busy !== key}
-                    onChange={(value: string) => {
-                      const choice = STORAGE_LIMIT_CHOICES[key].find(
-                        (entry) => String(entry) === value,
-                      );
-                      if (choice === undefined || choice === settings[key]) return;
-                      void change(key, { ...settings, [key]: choice });
-                    }}
-                  />
-                }
-              />
-            ))}
-          </div>
-        </Card>
+        <LimitsCard
+          settings={settings}
+          busy={busy}
+          onChange={(key, next) => void change(key, next)}
+        />
       )}
 
       {usageError !== null ? (
@@ -300,64 +404,22 @@ export function StorageSettingsPanel() {
       ) : usage === null ? (
         <SettingsLoadingCard title="Space used" label="Measuring…" error={null} />
       ) : (
-        <Card title="Space used" flush>
-          <div className="divide-y divide-border">
-            {KINDS.map(({ kind, title, button, question, warning }) => {
-              const { count, bytes } = usage[kind];
-              const items = counted(count, NOUNS[kind]);
-              return (
-                <SettingRow
-                  key={kind}
-                  title={title}
-                  description={`${size(bytes)} · ${items}`}
-                  control={
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      intent="error"
-                      loading={busy === kind}
-                      disabled={count === 0 || busy !== null}
-                      onClick={() =>
-                        ask({
-                          title: question,
-                          message: `${warning(`${items} (${size(bytes)})`)} This can't be undone.`,
-                          confirmLabel: button,
-                          run: () => void purge(kind, title),
-                        })
-                      }
-                    >
-                      {button}
-                    </Button>
-                  }
-                />
-              );
-            })}
-            <SettingRow
-              title="Free space in the database"
-              description={`${size(usage.freeBytes)} · compacting returns it to the disk and deletes nothing`}
-              control={
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  loading={busy === "compact"}
-                  disabled={usage.freeBytes === 0 || busy !== null}
-                  onClick={() => void compact()}
-                >
-                  Compact now
-                </Button>
-              }
-            />
-          </div>
-        </Card>
+        <SpaceUsedCard
+          usage={usage}
+          busy={busy}
+          onAsk={ask}
+          onPurge={(kind, title) => void purge(kind, title)}
+          onCompact={() => void compact()}
+        />
       )}
 
       <ConfirmDialog
         open={asking}
         onClose={() => setAsking(false)}
-        onConfirm={() => confirmation?.run()}
-        title={confirmation?.title ?? ""}
-        message={confirmation?.message ?? ""}
-        confirmLabel={confirmation?.confirmLabel ?? ""}
+        onConfirm={confirmation.run}
+        title={confirmation.title}
+        message={confirmation.message}
+        confirmLabel={confirmation.confirmLabel}
       />
     </div>
   );
