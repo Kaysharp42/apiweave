@@ -3,6 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { firefox } from "playwright-core"
+import { PLAYWRIGHT_VERSION } from "@shared/browser/playwright_version"
 import type { FirefoxInstallStatus } from "@shared/types/FirefoxInstallStatus"
 import { firefoxInstallFolder } from "../../core/runner/browser/installed_firefox"
 import { BrowserSessionError } from "../../core/runner/browser/session"
@@ -228,7 +229,7 @@ describe("BrowserInstaller", () => {
     expect(folder).toBeDefined()
     fs.mkdirSync(folder!, { recursive: true })
     fs.writeFileSync(path.join(folder!, "INSTALLATION_COMPLETE"), "")
-    const message = 'Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@1.64.1 install-deps firefox".'
+    const message = `Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@${PLAYWRIGHT_VERSION} install-deps firefox".`
     const verify = vi.fn(async () => {
       throw new BrowserSessionError(message, false)
     })
@@ -360,7 +361,7 @@ describe("BrowserInstaller", () => {
     const browsersDir = tempDir()
     createCompleteCopy(browsersDir)
     const folder = firefoxInstallFolder(browsersDir)!
-    const message = 'Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@1.64.1 install-deps firefox".'
+    const message = `Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@${PLAYWRIGHT_VERSION} install-deps firefox".`
     const verify = vi.fn(async () => {
       throw new BrowserSessionError(message, true)
     })

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
-import { INSTALL_FIREFOX_COMMAND } from "@shared/browser/playwright_version";
+import { INSTALL_FIREFOX_COMMAND, PLAYWRIGHT_VERSION } from "@shared/browser/playwright_version";
 import type { FirefoxInstallStatus } from "@shared/types/FirefoxInstallStatus";
 import { BrowserSettingsPanel } from "../BrowserSettingsPanel";
 import { browser } from "../../../utils/apiweaveClient";
@@ -211,7 +211,7 @@ describe("BrowserSettingsPanel", () => {
   });
 
   it("shows a missing-libraries failure with its own command only, and can still install", async () => {
-    const message = "Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with \"npx playwright@1.64.1 install-deps firefox\".";
+    const message = `Playwright Firefox could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@${PLAYWRIGHT_VERSION} install-deps firefox".`;
     vi.mocked(browser.getSettings).mockResolvedValue({
       showBrowser: false,
       channel: "firefox",
