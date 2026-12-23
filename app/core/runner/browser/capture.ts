@@ -96,8 +96,8 @@ export interface PageCapture {
  * `options.ariaSnapshot` is a snapshot a caller has already read of this page
  * (settle's, usually): it is kept as the capture's snapshot rather than read
  * again, and read anew only when it is empty or missing. The returned snapshot
- * is already masked over `sensitiveValues`, before the cap, so a secret cut by
- * the cap is never kept.
+ * is masked over `sensitiveValues` before the cap, so a secret cut by the cap
+ * is never kept.
  *
  * The ARIA snapshot shows typed field values, passwords included:
  * `sensitiveValues` carries the run's secrets and every password a fill typed,
@@ -109,12 +109,12 @@ export interface PageCapture {
 export async function capturePage(
   page: Page,
   sensitiveValues: readonly string[],
-  options: { readonly screenshot: boolean; readonly ariaSnapshot?: string } = { screenshot: true },
+  options: { readonly screenshot: boolean; readonly ariaSnapshot?: string; readonly mask?: (text: string) => string } = { screenshot: true },
 ): Promise<PageCapture> {
   const notes: string[] = []
   let snapshot = options.ariaSnapshot ?? ""
   if (snapshot === "") snapshot = await readAriaSnapshot(page, 2_000, 3_000)
-  snapshot = createSecretMasker(sensitiveValues)(snapshot)
+  snapshot = (options.mask ?? createSecretMasker(sensitiveValues))(snapshot)
   if (snapshot === "") notes.push("The ARIA snapshot could not be taken.")
   const screenshot = options.screenshot ? await within(maskedScreenshot(page, sensitiveValues), 8_000, null) : undefined
   if (screenshot === null) notes.push("The screenshot could not be taken.")

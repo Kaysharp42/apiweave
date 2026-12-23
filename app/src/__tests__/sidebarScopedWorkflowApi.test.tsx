@@ -356,7 +356,7 @@ describe("sidebar workflow IPC calls", () => {
   it("reports a failed duplicate and opens nothing", async () => {
     installBridge({
       ok: false,
-      error: { code: "not_found", message: "workflow wf-open not found" },
+      error: { code: "not_found", message: "workflow not found" },
     });
 
     render(
@@ -369,7 +369,7 @@ describe("sidebar workflow IPC calls", () => {
     fireEvent.click(screen.getByText("duplicate workflow"));
 
     await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith("workflow wf-open not found"),
+      expect(mocks.toastError).toHaveBeenCalledWith("workflow not found"),
     );
     expect(useTabStore.getState().tabs).toEqual([]);
     expect(mocks.toastSuccess).not.toHaveBeenCalled();

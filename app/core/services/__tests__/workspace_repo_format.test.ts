@@ -448,26 +448,36 @@ describe("reading a workspace repository", () => {
     expect(() => parseWorkspace(new Map([...tree(), ...parts]))).toThrow(/docs\/part-9\.txt pushes the repository over its 104857600-byte limit/)
   })
 
-  it("refuses a name or description over its length limit, for the workspace and every record", () => {
+  it("refuses a name over its length limit, for the workspace and every record", () => {
     const files = tree()
     const tooLongName = "n".repeat(201)
-    const tooLongDescription = "d".repeat(2001)
 
     expect(() => parseWorkspace(editJson(files, "workspace.json", (doc) => {
       doc["name"] = tooLongName
     }))).toThrow(/workspace\.json: name: a name may be at most 200 characters/)
-    expect(() => parseWorkspace(editJson(files, "workspace.json", (doc) => {
-      doc["description"] = tooLongDescription
-    }))).toThrow(/workspace\.json: description: a description may be at most 2000 characters/)
     expect(() => parseWorkspace(editJson(files, "projects/shop-api--proj-shop.json", (doc) => {
       doc["name"] = tooLongName
     }))).toThrow(/projects\/shop-api--proj-shop\.json: name: a name may be at most 200 characters/)
-    expect(() => parseWorkspace(editJson(files, "environments/staging--env-staging.json", (doc) => {
-      doc["description"] = tooLongDescription
-    }))).toThrow(/environments\/staging--env-staging\.json: description: a description may be at most 2000 characters/)
-    expect(() => parseWorkspace(editJson(files, "workflows/login--wf-login.json", (doc) => {
-      doc["description"] = tooLongDescription
-    }))).toThrow(/workflows\/login--wf-login\.json: description: a description may be at most 2000 characters/)
+  })
+
+  it("round-trips descriptions longer than 2000 characters, as the editor allows", () => {
+    const description = "d".repeat(5000)
+    const records = seededRecords()
+    const snapshot = workspaceSnapshot({
+      ...records,
+      workspace: { ...records.workspace, description },
+      projects: records.projects.map((project) => ({ ...project, description })),
+      workflows: records.workflows.map((workflow) => ({ ...workflow, description })),
+      environments: records.environments.map((environment) => ({ ...environment, description })),
+    })
+
+    const read = parseWorkspace(serializeWorkspace(snapshot))
+
+    expect(read).toEqual(snapshot)
+    expect(read.workspace.description).toBe(description)
+    expect(read.projects.find((project) => project.projectId === "proj-shop")?.description).toBe(description)
+    expect(read.environments.find((environment) => environment.environmentId === "env-staging")?.description).toBe(description)
+    expect(read.workflows.find((workflow) => workflow.workflowId === "wf-login")?.description).toBe(description)
   })
 
   it.each(["NUL", "con", "Aux", "prn", "COM1", "lpt9", "com0"])("refuses the Windows device name %s as an id, saying why", (id) => {
@@ -492,7 +502,7 @@ describe("reading a workspace repository", () => {
     }))).toThrow(/workspace\.json: workspaceId: must be an APIWeave id of at most 128 characters/)
   })
 
-  it("refuses to write a name or description over its length limit too", () => {
+  it("refuses to write a name over its length limit too", () => {
     const snapshot = workspaceSnapshot(seededRecords())
 
     expect(() => serializeWorkspace({ ...snapshot, workspace: { ...snapshot.workspace, name: "n".repeat(201) } }))
@@ -534,12 +544,12 @@ describe("reading a workspace repository", () => {
     const missing = editJson(tree(), "environments/staging--env-staging.json", (doc) => {
       doc["baseEnvironmentId"] = "env-ghost"
     })
-    expect(() => parseWorkspace(missing)).toThrow(/environment env-staging extends env-ghost, which is not in this workspace/)
+    expect(() => parseWorkspace(missing)).toThrow(/environment 'Staging' extends an environment that is not in this workspace/)
 
     const self = editJson(tree(), "environments/staging--env-staging.json", (doc) => {
       doc["baseEnvironmentId"] = "env-staging"
     })
-    expect(() => parseWorkspace(self)).toThrow(/environment env-staging extends itself through env-staging/)
+    expect(() => parseWorkspace(self)).toThrow(/environment 'Staging' extends itself through 'Staging'/)
 
     const cyclic = editJson(editJson(tree(), "environments/base--env-base.json", (doc) => {
       doc["baseEnvironmentId"] = "env-staging"
@@ -556,7 +566,7 @@ describe("reading a workspace repository", () => {
       environments: snapshot.environments.map((environment) =>
         (environment.environmentId === "env-staging" ? { ...environment, baseEnvironmentId: "env-ghost" } : environment)),
     }
-    expect(() => serializeWorkspace(dangling)).toThrow(/environment env-staging extends env-ghost, which is not in this workspace/)
+    expect(() => serializeWorkspace(dangling)).toThrow(/environment 'Staging' extends an environment that is not in this workspace/)
 
     // A base that is user-scoped (and so never in the tree) is written as no base.
     const store = openStore()
@@ -595,7 +605,7 @@ describe("reading a workspace repository", () => {
   it("refuses to write an id that cannot name a file", () => {
     const snapshot = workspaceSnapshot(seededRecords())
 
-    expect(() => serializeWorkspace({ ...snapshot, workflows: [{ ...snapshot.workflows[0]!, workflowId: "../../evil" }] })).toThrow(/'\.\.\/\.\.\/evil' is not an APIWeave id/)
+    expect(() => serializeWorkspace({ ...snapshot, workflows: [{ ...snapshot.workflows[0]!, workflowId: "../../evil" }] })).toThrow(/workflow 'Login': its id is not an APIWeave id/)
   })
 
   it("says which record a single file holds, and nothing for the files that are not a record's", () => {
