@@ -21,6 +21,7 @@ import {
   attentionRadius,
   closingMotion,
   easeCamera,
+  followZoomFor,
   holdCamera,
   isAtRest,
   isWholeViewReadable,
@@ -879,12 +880,17 @@ export default function useRunCamera({
       chosenKeyRef.current = layoutKey(box, nodesRef.current);
       seenKeyRef.current = chosenKeyRef.current;
 
+      if (still) return carried;
       // A follow that is beginning — the run's start, or a run that has outgrown
-      // its still view — steps back to the far zoom. One the user is resuming
-      // keeps the zoom they chose.
-      if (still || !(starting || wasStill)) return carried;
+      // its still view — steps back to the far zoom. So does one already that
+      // far out, whose view may have been resized; a closer zoom the user
+      // resumed with is kept.
+      const beginning = starting || wasStill;
+      if (!beginning && carried.workZoom > COMFORT_ZOOM) return carried;
+      const workZoom = followZoomFor(boundsRef.current, box);
+      if (!beginning) return { ...carried, workZoom };
       subjectRef.current = null;
-      return { ...adoptCamera(live, box, true), workZoom: COMFORT_ZOOM };
+      return { ...adoptCamera(live, box, true), workZoom };
     },
     [nodesRef],
   );

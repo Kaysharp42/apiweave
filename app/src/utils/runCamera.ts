@@ -512,6 +512,21 @@ export function planRunFraming(
   };
 }
 
+/**
+ * The zoom a run is followed from: the comfortable one, or a little further out
+ * when that brings the graph's whole width into view with names that still read.
+ * Rows only slightly wider than the view would otherwise take the camera along
+ * each one and back; this way it only ever moves down.
+ */
+export function followZoomFor(bounds: Rect, viewport: CameraViewport): number {
+  const fit =
+    Math.max(1, usableSize(viewport).width - WHOLE_VIEW_SIDE_MARGIN_PX * 2) /
+    Math.max(1, bounds.width);
+  return nameOnScreen(fit) >= READABLE_NAME_PX
+    ? Math.min(COMFORT_ZOOM, fit)
+    : COMFORT_ZOOM;
+}
+
 /** Whether the whole workflow is already in the free area of this view, with
  * names that read: then there is nothing for the camera to add. */
 export function isWholeViewReadable(

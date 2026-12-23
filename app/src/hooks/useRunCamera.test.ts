@@ -258,6 +258,32 @@ describe("useRunCamera", () => {
     expect(instance.current.zoom).toBeCloseTo(MIN_READABLE_ZOOM, 2);
   });
 
+  it("only moves down through rows a little wider than the view", () => {
+    // Twelve columns are wider than the canvas at the comfortable zoom, and still
+    // read from far enough out to fit.
+    const rows = Array.from({ length: 200 }, (_, i) =>
+      makeNode(`r${i}`, (i % 12) * PITCH, Math.floor(i / 12) * 260),
+    );
+    const edges = rows.slice(1).map((node, i) => link(rows[i]!.id, node.id));
+    const { result, instance } = setup(rows, OVERVIEW_ZOOM, edges);
+
+    act(() => result.current.camera.onRunStart(["r0"]));
+    settle();
+    const opened = looking(instance);
+    expect(instance.current.zoom).toBeLessThan(COMFORT_ZOOM);
+
+    for (const { id } of rows.slice(1)) {
+      act(() => result.current.camera.onNodeShown(id, "running"));
+      frames(300);
+      act(() => result.current.camera.onNodeShown(id, "success"));
+      frames(300);
+      expect(
+        Math.abs(looking(instance).x - opened.x) * instance.current.zoom,
+      ).toBeLessThan(2);
+    }
+    expect(looking(instance).y).toBeGreaterThan(opened.y);
+  });
+
   it("keeps the closer zoom a user resumes with, for the whole run", () => {
     // The failure this replaced: rescaling to the camera's own preference and
     // back again, over and over.

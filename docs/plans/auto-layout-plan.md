@@ -269,7 +269,7 @@ When a run starts, `useRunCamera` chooses one of two modes, once per run:
 | Workflow too large for that | **Follow**, but from further back: zoom 0.34 instead of 0.7, where names are still 11px. |
 
 - The choice is a pure function, `planRunFraming(bounds, viewport)`, in `runCamera.ts`.
-- In follow mode, `MIN_READABLE_ZOOM` and `COMFORT_ZOOM` become 0.34. The existing physics stay. At that zoom about twice as much fits in each direction, so the camera moves in fewer, larger steps.
+- In follow mode, `MIN_READABLE_ZOOM` and `COMFORT_ZOOM` become 0.34. The existing physics stay. At that zoom about twice as much fits in each direction, so the camera moves in fewer, larger steps. When the graph is a little wider than that view, follow steps back further, down to 8px names, if its whole width then fits; otherwise rows would take the camera sideways and back on every row.
 - **If the user is already zoomed in further than that**, follow keeps their zoom, as today.
 - **A failure in still mode** does not move the camera. The failed step already glows red and the run panel links to it.
 - The camera lock, "resume following" and reduced motion work as today. Resuming in still mode eases back to the full view.
