@@ -1815,13 +1815,13 @@ describe("WorkflowExecutor", () => {
   })
 
   describe("http-request response bodies", () => {
-    async function fetchOnce(handler: (response: import("node:http").ServerResponse) => void) {
+    async function fetchOnce(handler: (response: import("node:http").ServerResponse) => void, secrets?: Record<string, string>) {
       const { createServer } = await import("node:http")
       const server = createServer((_request, response) => handler(response))
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
       const port = (server.address() as { port: number }).port
       try {
-        const output = await new WorkflowExecutor(makeDeps()).executeWorkflow({
+        const output = await new WorkflowExecutor(makeDeps({ secrets })).executeWorkflow({
           nodes: [
             { nodeId: "start", type: "start" },
             { nodeId: "http_1", type: "http-request", config: { url: `http://127.0.0.1:${port}/x` } },
@@ -1867,6 +1867,33 @@ describe("WorkflowExecutor", () => {
       expect(response["bodyEncoding"]).toBe("base64")
       expect(response["body"]).toBe(png.toString("base64"))
       expect(response["responseSizeBytes"]).toBe(png.byteLength)
+    })
+
+    it("cuts a truncated binary body to whole base64 triples before encoding it", async () => {
+      const limit = 1024 * 1024
+      const response = await fetchOnce((res) => {
+        res.setHeader("Content-Type", "application/octet-stream")
+        res.end(Buffer.alloc(limit + 5, 0xff))
+      })
+      expect(response["truncated"]).toBe(true)
+      expect(response["bodyEncoding"]).toBe("base64")
+      const stored = Buffer.from(response["body"] as string, "base64")
+      expect(stored.length).toBe(limit - (limit % 3))
+      expect(stored.length % 3).toBe(0)
+    })
+
+    it("does not leave the start of a secret at the cut of a truncated binary body", async () => {
+      const limit = 1024 * 1024
+      const secret = "FAKE-secret-0123456789"
+      const body = Buffer.concat([Buffer.alloc(limit - 8, 0xff), Buffer.from(secret)])
+      const response = await fetchOnce((res) => {
+        res.setHeader("Content-Type", "application/octet-stream")
+        res.end(body)
+      }, { BIN: secret })
+      expect(response["truncated"]).toBe(true)
+      expect(response["bodyEncoding"]).toBe("base64")
+      const stored = Buffer.from(response["body"] as string, "base64")
+      expect(stored.toString("latin1")).not.toContain(secret.slice(0, 6))
     })
 
     it("decodes a text body in its declared charset rather than storing it base64", async () => {
