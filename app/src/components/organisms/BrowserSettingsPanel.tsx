@@ -31,7 +31,7 @@ const NOT_INSTALLED_WARNING =
 const NONE_FOUND_WARNING =
   "No supported browser was found. Install Google Chrome or Microsoft Edge to run browser steps.";
 const FIREFOX_NOT_INSTALLED_WARNING =
-  "Playwright Firefox did not start on this machine, so browser steps will fail. It is a separate download, about 120 MB: an ordinary Firefox cannot be used. Run this command, then choose Check again.";
+  "Playwright Firefox did not start on this machine, so browser steps will fail. It is a separate download, about 120 MB: an ordinary Firefox cannot be used. Choose Install, or run the command below and then choose Check again.";
 const FIREFOX_INSTALL_DESCRIPTION =
   "Downloads about 120 MB from Playwright's servers and uses about 310 MB of disk. The download tells them your operating system and Playwright version.";
 
@@ -107,6 +107,22 @@ function useFirefoxInstall(check: (force: boolean) => void) {
   return { status, install, cancel };
 }
 
+function browserWarning(
+  settings: BrowserSettings,
+  installed: readonly BrowserChannel[] | null,
+  installing: boolean,
+): string | null {
+  if (installed === null) return null;
+  if (settings.channel === undefined) {
+    return AUTO_CHANNELS.some((channel) => installed.includes(channel))
+      ? null
+      : NONE_FOUND_WARNING;
+  }
+  if (installed.includes(settings.channel)) return null;
+  if (settings.channel !== "firefox") return NOT_INSTALLED_WARNING;
+  return installing ? null : FIREFOX_NOT_INSTALLED_WARNING;
+}
+
 function FirefoxInstallControls({
   status,
   onInstall,
@@ -154,6 +170,35 @@ function FirefoxInstallControls({
         />
       </div>
     </>
+  );
+}
+
+function BrowserNotices({
+  warning,
+  firefoxMissing,
+  status,
+  onInstall,
+  onCancel,
+}: {
+  readonly warning: string | null;
+  readonly firefoxMissing: boolean;
+  readonly status: FirefoxInstallStatus;
+  readonly onInstall: () => void;
+  readonly onCancel: () => void;
+}) {
+  const installing = status.state === "installing";
+  if (warning === null && !installing) return null;
+  return (
+    <div className="space-y-2 px-4 py-3">
+      {warning !== null && <Notice tone="warning">{warning}</Notice>}
+      {(installing || firefoxMissing) && (
+        <FirefoxInstallControls
+          status={status}
+          onInstall={onInstall}
+          onCancel={onCancel}
+        />
+      )}
+    </div>
   );
 }
 
@@ -223,22 +268,15 @@ export function BrowserSettingsPanel() {
     installed === null
       ? "Automatic (checking which browsers are installed…)"
       : `Automatic${firstInstalled ? ` (${firstInstalled.label})` : " (none found)"}`;
-  const chosenMissing =
-    settings.channel !== undefined &&
+  const firefoxMissing =
+    settings.channel === "firefox" &&
     installed !== null &&
-    !installed.includes(settings.channel);
-  const automaticMissing =
-    settings.channel === undefined &&
-    installed !== null &&
-    !AUTO_CHANNELS.some((channel) => installed.includes(channel));
-  const firefoxMissing = settings.channel === "firefox" && chosenMissing;
-  const warning = automaticMissing
-    ? NONE_FOUND_WARNING
-    : chosenMissing
-      ? firefoxMissing
-        ? FIREFOX_NOT_INSTALLED_WARNING
-        : NOT_INSTALLED_WARNING
-      : null;
+    !installed.includes("firefox");
+  const warning = browserWarning(
+    settings,
+    installed,
+    install.status.state === "installing",
+  );
 
   const browserOptions: SelectOption[] = [
     { value: "", label: automatic },
@@ -292,18 +330,13 @@ export function BrowserSettingsPanel() {
           }
         />
 
-        {warning !== null && (
-          <div className="space-y-2 px-4 py-3">
-            <Notice tone="warning">{warning}</Notice>
-            {firefoxMissing && (
-              <FirefoxInstallControls
-                status={install.status}
-                onInstall={install.install}
-                onCancel={install.cancel}
-              />
-            )}
-          </div>
-        )}
+        <BrowserNotices
+          warning={warning}
+          firefoxMissing={firefoxMissing}
+          status={install.status}
+          onInstall={install.install}
+          onCancel={install.cancel}
+        />
 
         <SwitchRow
           title="Show the browser during runs"

@@ -105,6 +105,9 @@ describe("BrowserSettingsPanel", () => {
         "Downloads about 120 MB from Playwright's servers and uses about 310 MB of disk. The download tells them your operating system and Playwright version.",
       ),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Choose Install, or run the command below and then choose Check again/),
+    ).toBeInTheDocument();
   });
 
   it("shows install progress and checks browsers again when Firefox is installed", async () => {
@@ -140,6 +143,38 @@ describe("BrowserSettingsPanel", () => {
     expect(
       screen.queryByText(/Playwright Firefox did not start on this machine/),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps progress and Cancel visible when another browser is chosen and during Check again", async () => {
+    const user = userEvent.setup();
+    let listener: ((status: FirefoxInstallStatus) => void) | undefined;
+    vi.mocked(browser.getSettings).mockResolvedValue({
+      showBrowser: false,
+      channel: "firefox",
+    });
+    vi.mocked(browser.listInstalled).mockResolvedValue(["msedge"]);
+    vi.mocked(browser.onFirefoxInstallStatus).mockImplementation((callback) => {
+      listener = callback;
+      return () => {};
+    });
+    render(<BrowserSettingsPanel />);
+
+    await user.click(await screen.findByRole("button", { name: "Install" }));
+    act(() => listener?.({ state: "installing", percent: 42 }));
+    expect(await screen.findByText("Downloading Firefox… 42%")).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Playwright Firefox did not start on this machine/),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Browser:/ }));
+    await user.click(screen.getByRole("option", { name: "Automatic (Microsoft Edge)" }));
+    expect(screen.getByText("Downloading Firefox… 42%")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+
+    vi.mocked(browser.listInstalled).mockReturnValue(new Promise(() => undefined));
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    expect(screen.getByText("Downloading Firefox… 42%")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   });
 
   it("cancels a running Firefox install", async () => {

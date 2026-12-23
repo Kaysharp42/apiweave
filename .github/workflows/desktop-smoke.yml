@@ -2,10 +2,13 @@
 # (`--dir`: the app the installers wrap, without the installers) and launches it
 # with --smoke-test in a throwaway profile - see app/electron/smoke_test.ts and
 # app/scripts/smoke-packaged.mjs. The app exits 0 only once the database has
-# opened, the window has loaded app://local/ and the PTY host has started a
-# process, so this catches what tests run from the source tree cannot: a native
-# addon left inside app.asar, a dependency missing from the package, a broken
-# app:// protocol handler or preload.
+# opened, the window has loaded app://local/, the PTY host has started a
+# process, the browser driver has resolved, and Playwright Firefox has installed
+# into the throwaway profile and launched; smoke-packaged.mjs also fails if the
+# Firefox installed-and-launched log line is missing, so skipping cannot pass.
+# This catches what tests run from the source tree cannot: a native addon left
+# inside app.asar, a dependency missing from the package, a broken app://
+# protocol handler or preload.
 name: Desktop packaged smoke
 
 on:

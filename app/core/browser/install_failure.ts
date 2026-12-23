@@ -33,21 +33,44 @@ export function firefoxInstallFailureMessage(failure: FirefoxInstallFailure): st
   return `The download failed (${detail}). Try again, or run the command below.`
 }
 
+interface ErrorRecord {
+  readonly code?: unknown
+  readonly status?: unknown
+  readonly message?: unknown
+}
+
+function errorRecord(error: unknown): ErrorRecord | undefined {
+  return typeof error === "object" && error !== null ? (error as ErrorRecord) : undefined
+}
+
+function errorMessage(error: unknown, record: ErrorRecord | undefined): string | undefined {
+  if (typeof record?.message === "string") return record.message
+  if (error instanceof Error) return error.message
+  return typeof error === "string" ? error : undefined
+}
+
+function codeFromMessage(message: string | undefined): string | undefined {
+  if (message === undefined) return undefined
+  if (/timed out after/i.test(message)) return "ETIMEDOUT"
+  if (/server closed connection/i.test(message)) return "ECONNRESET"
+  return undefined
+}
+
 /**
  * Extract only the diagnostic code or HTTP status from an error. The message
  * is never kept: Playwright's download errors include the full URL, which may
  * carry an address, and proxy errors may quote credentials.
  */
 export function describeInstallError(error: unknown): FirefoxInstallFailure {
-  const record = typeof error === "object" && error !== null ? (error as { readonly code?: unknown; readonly status?: unknown; readonly message?: unknown }) : undefined
-  const code = typeof record?.code === "string" && record.code !== "" ? record.code : undefined
+  const record = errorRecord(error)
+  const message = errorMessage(error, record)
+  const code = typeof record?.code === "string" && record.code !== "" ? record.code : codeFromMessage(message)
   if (code !== undefined) return { code }
-  const status = typeof record?.status === "number" && Number.isInteger(record.status) ? record.status : statusFromMessage(record?.message ?? error)
+  const status = typeof record?.status === "number" && Number.isInteger(record.status) ? record.status : statusFromMessage(message)
   return status === undefined ? {} : { status }
 }
 
-function statusFromMessage(value: unknown): number | undefined {
-  const message = typeof value === "string" ? value : value instanceof Error ? value.message : undefined
+function statusFromMessage(message: string | undefined): number | undefined {
   if (message === undefined) return undefined
   const match = /\b(?:server returned code|status(?: code)?|returned code)\s+(\d{3})\b/i.exec(message)
   return match === null ? undefined : Number(match[1])

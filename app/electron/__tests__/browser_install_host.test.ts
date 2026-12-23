@@ -173,7 +173,16 @@ describe("browser install host", () => {
     const { child, messages } = startHost()
     children.push(child)
     await messages.waitFor((message) => message.type === "ready")
-    child.send({ type: "install", browsersDir, env: { PLAYWRIGHT_DOWNLOAD_HOST: server.url, NO_PROXY: "*" } })
+    child.send({
+      type: "install",
+      browsersDir,
+      env: {
+        PLAYWRIGHT_DOWNLOAD_HOST: server.url,
+        NO_PROXY: "*",
+        PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
+        npm_config_playwright_skip_browser_download: "true",
+      },
+    })
 
     expect(await messages.waitFor((message) => message.type === "installed" || message.type === "failed")).toEqual({ type: "installed" })
     await waitForExit(child)
@@ -182,6 +191,8 @@ describe("browser install host", () => {
     expect(executable).toBeDefined()
     expect(fs.existsSync(executable!)).toBe(true)
     expect(markerExists(browsersDir)).toBe(true)
+    fs.rmSync(executable!)
+    expect(installedFirefox(browsersDir)).toBeUndefined()
   })
 
   it("leaves nothing launchable when the host is cancelled mid-download", async () => {

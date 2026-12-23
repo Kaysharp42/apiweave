@@ -70,6 +70,15 @@ describe("runSmokeTest", () => {
     )
   })
 
+  it("skips the Firefox check plainly when no throwaway profile was passed", async () => {
+    const log = vi.fn()
+
+    await expect(
+      runSmokeTest({ windowLoaded: Promise.resolve(true), spawnPty: async () => 1, loadBrowserDriver }, log),
+    ).resolves.toBe(0)
+    expect(log).toHaveBeenCalledWith("Playwright Firefox check skipped: --user-data-dir was not passed")
+  })
+
   it("fails instead of hanging when a check never settles", async () => {
     const never = new Promise<boolean>(() => {})
 

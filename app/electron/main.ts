@@ -214,7 +214,7 @@ const launchedHiddenOutsideSmokeTest = (): boolean => !isSmokeTest && launchedHi
 function startSmokeTest(
   windowLoaded: Promise<boolean>,
   agentPtyHost: AgentProcessManager,
-  installAndLaunchFirefox: () => Promise<string>,
+  installAndLaunchFirefox: (() => Promise<string>) | undefined,
 ): void {
   if (!isSmokeTest) return
   void runSmokeTest(
@@ -232,11 +232,11 @@ function startSmokeTest(
           sessionIdPattern: null,
         }),
       loadBrowserDriver,
-      installAndLaunchFirefox,
+      ...(installAndLaunchFirefox === undefined ? {} : { installAndLaunchFirefox }),
     },
     (message) => bootstrapLog.info(message),
-  ).then((code) => {
-    browserInstaller?.shutdown()
+  ).then(async (code) => {
+    await browserInstaller?.shutdown()
     browserInstaller = null
     database?.close()
     database = null
@@ -718,6 +718,17 @@ if (!hasSingleInstanceLock) {
         ...(firefoxPath === undefined ? {} : { firefoxPath }),
       }
     }
+    let verifiedFirefoxVersion = ""
+    const verifyFirefox = async (): Promise<void> => {
+      const firefoxPath = installedFirefox(browsersDir)
+      if (firefoxPath === undefined) throw new Error("Playwright Firefox was not installed. Try again, or run the command below.")
+      const launched = await launchBrowser({ ...browserLaunch(), channel: "firefox", headless: true, firefoxPath })
+      try {
+        verifiedFirefoxVersion = launched.browser.version()
+      } finally {
+        await launched.browser.close().catch(() => undefined)
+      }
+    }
     const installer = new BrowserInstaller({
       hostEntryPath: path.join(__dirname, "browser-install-host.cjs"),
       browsersDir,
@@ -727,6 +738,7 @@ if (!hasSingleInstanceLock) {
           mainWindow.webContents.send(BROWSER_INSTALL_STATUS_CHANNEL, status)
         }
       },
+      verify: verifyFirefox,
     })
     browserInstaller = installer
     const functions = new DynamicFunctions(clock, rng)
@@ -1452,20 +1464,23 @@ if (!hasSingleInstanceLock) {
     })
 
     const windowLoaded = createWindow(!startedHidden)
-    startSmokeTest(windowLoaded, agentPtyHost, async () => {
-      installer.install()
-      const status = await installer.settled()
-      if (status.state === "failed") throw new Error(status.message)
-      if (status.state !== "idle") throw new Error("Playwright Firefox installation did not finish")
-      const firefoxPath = installedFirefox(browsersDir)
-      if (firefoxPath === undefined) throw new Error("Playwright Firefox was not installed")
-      const launched = await launchBrowser({ channel: "firefox", headless: true, firefoxPath })
-      try {
-        return launched.browser.version()
-      } finally {
-        await launched.browser.close().catch(() => undefined)
-      }
-    })
+    const hasUserDataDir =
+      app.commandLine.hasSwitch("user-data-dir") ||
+      process.argv.some((arg) => arg === "--user-data-dir" || arg.startsWith("--user-data-dir="))
+    startSmokeTest(
+      windowLoaded,
+      agentPtyHost,
+      hasUserDataDir
+        ? async () => {
+            verifiedFirefoxVersion = ""
+            installer.install()
+            const status = await installer.settled()
+            if (status.state === "failed") throw new Error(status.message)
+            if (status.state !== "idle") throw new Error("Playwright Firefox installation did not finish")
+            return verifiedFirefoxVersion
+          }
+        : undefined,
+    )
 
     // macOS dock click: also brings back a window hidden to the tray.
     app.on("activate", showMainWindow)

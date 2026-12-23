@@ -21,7 +21,7 @@ describe("Playwright version", () => {
       }
     }
     expect(typeof core.registry?.installBrowsersForNpmInstall).toBe("function")
-    expect(core.registry?.registry?.findExecutable?.("firefox")?.installType).not.toBe("none")
+    expect(core.registry?.registry?.findExecutable?.("firefox")?.installType).toBe("download-by-default")
     const { firefox } = require("playwright-core") as typeof import("playwright-core")
     expect(firefox.executablePath()).toMatch(/[\\/]firefox-\d+[\\/]/)
   })

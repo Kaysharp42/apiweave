@@ -1,7 +1,9 @@
 // Launch the packaged app electron-builder left in release/ with --smoke-test
 // (see electron/smoke_test.ts) in a throwaway profile, and exit with its code.
-// Run after `electron-builder --dir` or any full build: both leave the unpacked
-// app beside the installers. On Linux it needs a display — `xvfb-run` in CI.
+// It also fails if the app's Playwright Firefox install-and-launch log line is
+// missing, so skipping that check can never pass CI. Run after
+// `electron-builder --dir` or any full build: both leave the unpacked app beside
+// the installers. On Linux it needs a display — `xvfb-run` in CI.
 import { spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -54,7 +56,16 @@ const userData = mkdtempSync(path.join(tmpdir(), "apiweave-smoke-"))
 const args = ["--smoke-test", `--user-data-dir=${userData}`, ...(process.platform === "linux" ? ["--no-sandbox"] : [])]
 console.log(`[smoke] ${binary} ${args.join(" ")}`)
 
-const child = spawn(binary, args, { stdio: "inherit" })
+const child = spawn(binary, args, { stdio: ["inherit", "pipe", "pipe"] })
+let output = ""
+child.stdout.on("data", (chunk) => {
+  output += String(chunk)
+  process.stdout.write(chunk)
+})
+child.stderr.on("data", (chunk) => {
+  output += String(chunk)
+  process.stderr.write(chunk)
+})
 const timer = setTimeout(() => {
   console.error(`[smoke] no exit after ${TIMEOUT_MS}ms`)
   child.kill("SIGKILL")
@@ -64,9 +75,17 @@ child.on("error", (error) => {
   console.error(`[smoke] failed to launch: ${error.message}`)
   process.exit(1)
 })
-child.on("exit", (code, signal) => {
+// "close", not "exit": the last log lines may still be in the pipe when the app exits.
+child.on("close", (code, signal) => {
   clearTimeout(timer)
   rmSync(userData, { recursive: true, force: true, maxRetries: 5 })
   console.log(`[smoke] exited with ${code ?? signal}`)
-  process.exit(code === 0 ? 0 : 1)
+  if (code !== 0) {
+    process.exit(1)
+  }
+  if (!output.includes("Playwright Firefox installed and launched")) {
+    console.error("[smoke] the Playwright Firefox install and launch check did not run or report success")
+    process.exit(1)
+  }
+  process.exit(0)
 })

@@ -187,6 +187,8 @@ async function runHostInstall(request: BrowserInstallRequest, send: (reply: Brow
     const download = prepareFolder(browsersDir)
     Object.assign(process.env, env, {
       PLAYWRIGHT_BROWSERS_PATH: browsersDir,
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "0",
+      npm_config_playwright_skip_browser_download: "0",
       TMPDIR: download,
       TEMP: download,
       TMP: download,

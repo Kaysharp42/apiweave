@@ -181,9 +181,10 @@ browser, and a wildcard host entry is skipped there.
   the step's timeout instead of failing at once. A frame that failed to load
   is painted over in the screenshot, so the screenshot keeps the rest of the
   page. **Settings > Browser** shows the same not-found warning and install
-  command whether Playwright Firefox is missing or its system libraries are
-  missing, because detection only reports which browsers start; a run or the
-  CLI's `--browser firefox` names the missing-libraries command.
+  command before installing whether Playwright Firefox is missing or its system
+  libraries are missing, because detection only reports which browsers start;
+  installing and letting APIWeave start it once shows the launch error, and a
+  run or the CLI's `--browser firefox` names the missing-libraries command.
 - **One page at a time.** Popups and new tabs are not supported: a step that opens
   one closes it and fails with "the step opened a new tab or window". A window
   that opens while the step's evidence is taken fails that step too, and one that
