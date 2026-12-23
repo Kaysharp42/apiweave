@@ -827,7 +827,8 @@ test.describe("Home", () => {
     await page.setViewportSize({ width: 1024, height: 800 });
     await captureEvidence(page, "home-light-1024.png", { fullPage: true });
     await page.setViewportSize({ width: 800, height: 700 });
-    await expect(page.getByRole("button", { name: "New workflow" })).toBeVisible();
+    // The sidebar has a New workflow button too, until it collapses at this width.
+    await expect(page.getByRole("main").getByRole("button", { name: "New workflow" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Start tutorial" })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await captureEvidence(page, "home-light-800.png", { fullPage: true });
