@@ -1,4 +1,4 @@
-import type { CDPSession, Dialog, Locator, Page } from "playwright-core"
+import type { Dialog, Locator, Page } from "playwright-core"
 import { describeLocator } from "@shared/browser/describe_locator"
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
@@ -8,6 +8,7 @@ import { readTitle, rememberSecretField } from "./capture"
 import { measureCanvas } from "./canvas_position"
 import { inOpenedPage, isErrorPageRefusal, isErrorPageUrl, registerErrorPageCheck, unlessErrorPage, withoutErrorPageCheck } from "./error_page"
 import { buildLocator } from "./locator"
+import { PageCrashedError, WindowStillOpenError, type PageTracker } from "./page_tracker"
 import { pollUntil } from "./poll"
 import { BROWSER_STEP_PREFIX } from "./session"
 
@@ -17,6 +18,18 @@ export const DEFAULT_NAVIGATE_TIMEOUT_MS = 30_000
 const DETAIL_MAX_CHARS = 2_000
 /** The longest a single read inside a polling `expect-*` waits before the next try. */
 const POLL_READ_MAX_MS = 1_000
+
+/** How long closing a tab or window may take before the step gives up on it. */
+const CLOSE_WINDOWS_MS = 3_000
+
+const OPENED_FAILURES = {
+  opened: "the step opened a new tab or window, which browser steps do not support yet",
+  stillOpen: "the step opened a new tab or window that could not be closed",
+} as const
+const OPENED_BEFORE_FAILURES = {
+  opened: "a new tab or window opened after the previous step, which browser steps do not support yet; this step did not run",
+  stillOpen: "a tab or window that opened before this step could not be closed; this step did not run",
+} as const
 
 /** What a step needs from the run it belongs to. */
 export interface BrowserStepContext {
@@ -124,73 +137,6 @@ export function disarmDialog(page: Page): void {
   if (handler === undefined) return
   pendingDialogs.delete(page)
   page.off("dialog", handler)
-}
-
-/** The page's own DevTools session, and the ids that tell its tab from any other. */
-interface TabWatch {
-  readonly session: CDPSession
-  readonly targetId: string
-  readonly browserContextId: string | undefined
-}
-
-const tabWatches = new WeakMap<Page, Promise<TabWatch>>()
-
-function tabWatch(page: Page): Promise<TabWatch> {
-  const known = tabWatches.get(page)
-  if (known !== undefined) return known
-  const watch = page
-    .context()
-    .newCDPSession(page)
-    .then(async (session) => {
-      const { targetInfo } = await session.send("Target.getTargetInfo")
-      return { session, targetId: targetInfo.targetId, browserContextId: targetInfo.browserContextId }
-    })
-  tabWatches.set(page, watch)
-  // A failed start is not kept, so the next step asks again.
-  watch.catch(() => tabWatches.delete(page))
-  return watch
-}
-
-/**
- * Close every tab or window the page's browser context holds besides the page
- * itself, and say whether there was one. Steps drive one page in a context of
- * the run's own, so any other tab was opened by the step that just ran.
- * Chromium is asked directly because it lists a new tab by the time the click
- * that opened it returns, while Playwright's `popup` event waits for the new
- * tab's first page to load: a slow one let the step pass.
- */
-async function closeListedTabs(page: Page): Promise<boolean> {
-  const { session, targetId, browserContextId } = await tabWatch(page)
-  const { targetInfos } = await session.send("Target.getTargets")
-  const opened = targetInfos.filter(
-    (target) => target.type === "page" && target.browserContextId === browserContextId && target.targetId !== targetId,
-  )
-  await Promise.all(opened.map((target) => session.send("Target.closeTarget", { targetId: target.targetId }).catch(() => undefined)))
-  return opened.length > 0
-}
-
-/**
- * Like {@link closeListedTabs}, but never outlasts the page or `timeout`:
- * Chromium does not answer a new DevTools session while it is closing, which
- * left a cancelled run stuck. Not being able to check is a failure, never "no tab".
- */
-async function closeOpenedTabs(page: Page, timeout: number): Promise<boolean> {
-  let release = (): void => undefined
-  const ended = new Promise<never>((_resolve, reject) => {
-    const onClose = (): void => reject(new StepFailure("the browser was closed"))
-    const timer = setTimeout(() => reject(new StepFailure(`APIWeave could not check for a new tab or window within ${seconds(timeout)}`)), timeout)
-    page.once("close", onClose)
-    release = () => {
-      clearTimeout(timer)
-      page.off("close", onClose)
-    }
-    if (page.isClosed()) onClose()
-  })
-  try {
-    return await Promise.race([closeListedTabs(page), ended])
-  } finally {
-    release()
-  }
 }
 
 /** Text without terminal colors, which Playwright puts in its messages. */
@@ -817,7 +763,7 @@ export function navigationFailure(error: unknown, timeoutMs: number): string {
 
 /** A Playwright error as a value-free message about this step. */
 export function diagnose(error: unknown, config: BrowserNodeData, timeout: number): string {
-  if (error instanceof StepFailure) return error.message
+  if (error instanceof StepFailure || error instanceof PageCrashedError) return error.message
   const message = error instanceof Error ? error.message : String(error)
   const target = "locator" in config && config.locator !== undefined ? describeLocator(config.locator) : "the page"
   if (isClosed(error)) return "the browser was closed"
@@ -841,7 +787,7 @@ const LOGGED_ADDRESS_RE = /^(\s*(?:- |\d+ × )(?:waiting for|navigated to)) ".*"
 
 /** Playwright's message without terminal colors, masked, capped, for the result's `detail`. */
 function detailOf(error: unknown, mask: (text: string) => string): string | undefined {
-  if (error instanceof StepFailure || !(error instanceof Error)) return undefined
+  if (error instanceof StepFailure || error instanceof PageCrashedError || !(error instanceof Error)) return undefined
   const plain = mask(
     withoutErrorPageCheck(withoutColors(error.message))
       .replace(LOGGED_ADDRESS_RE, "$1 <address>")
@@ -863,32 +809,80 @@ export async function pageFacts(page: Page): Promise<Pick<BrowserStepResult, "ur
   return { ...(url !== "" ? { url: redactUrlForRunHistory(url) } : {}), ...(title !== "" ? { title } : {}) }
 }
 
+/** Close every window but the step's own, and fail the step when there was one. */
+async function refuseWindows(
+  pages: Pick<PageTracker, "closeOpened">,
+  failures: { readonly opened: string; readonly stillOpen: string },
+): Promise<void> {
+  let opened: boolean
+  try {
+    opened = await pages.closeOpened(CLOSE_WINDOWS_MS)
+  } catch (error) {
+    if (error instanceof WindowStillOpenError) throw new StepFailure(failures.stillOpen)
+    if (error instanceof PageCrashedError) throw error
+    throw new StepFailure("the browser was closed")
+  }
+  if (opened) throw new StepFailure(failures.opened)
+}
+
 /**
- * Run one browser step on `page`. Never throws for a failure of the step
- * itself: the outcome says whether it passed, with a value-free error and,
- * for `expect-*`, what was expected and what the page showed.
+ * A window that opens while the page settles is closed after the step's
+ * evidence. For a passed step it is why the step fails; a failed step keeps
+ * its own error, and clearing the window stops the next step being blamed.
  */
-export async function runBrowserStep(page: Page, config: BrowserNodeData, ctx: BrowserStepContext): Promise<BrowserStepOutcome> {
+export async function lateWindowFailure(pages: Pick<PageTracker, "closeOpened">): Promise<string | undefined> {
+  try {
+    await refuseWindows(pages, OPENED_FAILURES)
+    return undefined
+  } catch (error) {
+    return `${BROWSER_STEP_PREFIX} ${error instanceof Error ? error.message : String(error)}`
+  }
+}
+
+/** Close a failed step's windows, reporting a crashed page over its action's own failure. */
+async function failureAfterCleanup(pages: Pick<PageTracker, "page" | "closeOpened">, error: unknown): Promise<unknown> {
+  if (isClosed(error) || error instanceof PageCrashedError || pages.page.isClosed()) return error
+  return await pages.closeOpened(CLOSE_WINDOWS_MS).then(
+    () => error,
+    (caught: unknown) => (caught instanceof PageCrashedError ? caught : error),
+  )
+}
+
+/**
+ * Run one browser step on the page in `pages`. Never throws for a failure of
+ * the step itself: the outcome says whether it passed, with a value-free error
+ * and, for `expect-*`, what was expected and what the page showed.
+ */
+export async function runBrowserStep(
+  pages: Pick<PageTracker, "page" | "closeOpened">,
+  config: BrowserNodeData,
+  ctx: BrowserStepContext,
+): Promise<BrowserStepOutcome> {
+  const { page } = pages
   disarmDialog(page)
   const timeout = config.timeoutMs ?? (config.action === "navigate" ? DEFAULT_NAVIGATE_TIMEOUT_MS : DEFAULT_STEP_TIMEOUT_MS)
   try {
+    await refuseWindows(pages, OPENED_BEFORE_FAILURES)
     const compared = await perform(page, config, ctx, timeout)
+    // Read the page facts before checking for a window: the round trip gives
+    // a window that is still opening time to be listed.
+    const facts = await pageFacts(page)
     // Steps drive one page. A step that opens another would leave the next
     // steps acting on the wrong one, so the new page is closed and the step fails.
-    if (await closeOpenedTabs(page, timeout)) throw new StepFailure("the step opened a new tab or window, which browser steps do not support yet")
-    return { passed: true, result: { action: config.action, ...compared, ...(await pageFacts(page)) } }
+    await refuseWindows(pages, OPENED_FAILURES)
+    if (page.isClosed()) throw new StepFailure("the browser was closed")
+    return { passed: true, result: { action: config.action, ...compared, ...facts } }
   } catch (error) {
-    // A step that failed may still have opened a tab; left open, it would fail the next step instead.
-    if (!isClosed(error) && !page.isClosed()) await closeOpenedTabs(page, 2_000).catch(() => false)
-    const detail = detailOf(error, ctx.mask)
+    const failure = await failureAfterCleanup(pages, error)
+    const detail = detailOf(failure, ctx.mask)
     return {
       passed: false,
-      error: `${BROWSER_STEP_PREFIX} ${diagnose(error, config, timeout)}`,
+      error: `${BROWSER_STEP_PREFIX} ${diagnose(failure, config, timeout)}`,
       result: {
         action: config.action,
-        ...(error instanceof StepFailure ? error.compared : {}),
+        ...(failure instanceof StepFailure ? failure.compared : {}),
         ...(detail !== undefined ? { detail } : {}),
-        ...(isClosed(error) ? {} : await pageFacts(page)),
+        ...(isClosed(failure) || failure instanceof PageCrashedError ? {} : await pageFacts(page)),
       },
     }
   }

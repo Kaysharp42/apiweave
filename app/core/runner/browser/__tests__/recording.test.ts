@@ -191,7 +191,7 @@ async function replay(steps: readonly BrowserNodeData[], ctx: BrowserStepContext
   const session = new BrowserSession({ headless: true, ...(channel === undefined ? {} : { channel }) })
   try {
     for (const step of steps) {
-      const outcome = await session.run((page) => runBrowserStep(page, step, ctx))
+      const outcome = await session.run((pages) => runBrowserStep(pages, step, ctx))
       if (outcome.error !== undefined) return outcome.error
     }
     return undefined
@@ -825,7 +825,7 @@ describe("BrowserRecording", () => {
         { action: "navigate", url: `${base}/orders` },
         { action: "click", locator: { kind: "role", role: "heading", name: "Orders" }, dialog: "dismiss" },
       ]
-      for (const step of replayed) expect((await session.run((page) => runBrowserStep(page, step, ctx))).error).toBeUndefined()
+      for (const step of replayed) expect((await session.run((pages) => runBrowserStep(pages, step, ctx))).error).toBeUndefined()
       const page = await session.currentPage()
       if (page === null) throw new Error("no page")
 

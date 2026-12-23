@@ -9,6 +9,7 @@ import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { capturePage } from "../capture"
 import { ERROR_PAGE_TEXT, installErrorPage } from "../error_page"
+import { PageTracker } from "../page_tracker"
 import { BrowserRecording } from "../recording"
 import { runBrowserStep, type BrowserStepContext, type BrowserStepOutcome } from "../step"
 import { waitForRecordingMode } from "./support/recording_mode"
@@ -25,6 +26,7 @@ let base = ""
 let browser: Browser
 let context: BrowserContext
 let page: Page
+let pages: PageTracker
 
 const stepContext: BrowserStepContext = {
   resolve: (text) => text,
@@ -79,6 +81,7 @@ beforeEach(async ({ skip }) => {
   context = await browser.newContext({ viewport: { width: 800, height: 400 } })
   await installErrorPage(context)
   page = await context.newPage()
+  pages = new PageTracker(page)
 }, BROWSER_TEST_TIMEOUT_MS)
 
 afterEach(async () => {
@@ -87,7 +90,7 @@ afterEach(async () => {
 })
 
 function run(config: BrowserNodeData): Promise<BrowserStepOutcome> {
-  return runBrowserStep(page, { timeoutMs: 500, ...config }, stepContext)
+  return runBrowserStep(pages, { timeoutMs: 500, ...config }, stepContext)
 }
 
 function hidden(locator: BrowserLocator): Promise<BrowserStepOutcome> {
@@ -176,19 +179,19 @@ describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, (
       else await openBroken()
       return waitFor.call(this, options)
     })
-    const outcome = await runBrowserStep(page, { action: "expect-visible", visible: false, locator: H, timeoutMs: 1_500 }, stepContext)
+    const outcome = await runBrowserStep(pages, { action: "expect-visible", visible: false, locator: H, timeoutMs: 1_500 }, stepContext)
     expect(outcome.passed).toBe(false)
   })
 
   it("is waited out by a read and by a hidden check", async () => {
     await openBroken()
-    const read = runBrowserStep(page, { action: "expect-text", locator: H, text: "ready", timeoutMs: 5_000 }, stepContext)
+    const read = runBrowserStep(pages, { action: "expect-text", locator: H, text: "ready", timeoutMs: 5_000 }, stepContext)
     await page.waitForTimeout(150)
     await page.goto(`${base}/site`)
     expect((await read).error).toBeUndefined()
 
     await openBroken()
-    const gone = runBrowserStep(page, { action: "expect-visible", visible: false, locator: H, timeoutMs: 5_000 }, stepContext)
+    const gone = runBrowserStep(pages, { action: "expect-visible", visible: false, locator: H, timeoutMs: 5_000 }, stepContext)
     await page.waitForTimeout(150)
     await page.goto(`${base}/empty`)
     expect((await gone).error).toBeUndefined()

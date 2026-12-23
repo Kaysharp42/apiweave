@@ -175,8 +175,15 @@ browser, and a wildcard host entry is skipped there.
   closing, so a headed window can linger briefly after the run reads finished.
 - **Chromium family only.** Runs drive an installed Chrome or Edge, or
   Playwright's own Chromium. Firefox and WebKit are not supported.
+- **A crashed cross-site iframe ends the step.** In Chromium, when an iframe from
+  another site crashes (an advert, for instance), the page stops answering and
+  the step fails with `the page crashed`.
 - **One page at a time.** Popups and new tabs are not supported: a step that opens
-  one closes it and fails with "the step opened a new tab or window".
+  one closes it and fails with "the step opened a new tab or window". A window
+  that opens while the step's evidence is taken fails that step too, and one that
+  opens later stops the next step before it acts. When a window cannot be closed,
+  later steps do not run until it is gone; a window that opens after the last
+  step's final check is not reported.
 - **No file upload, download or drag and drop.** None of the three has a step.
 - **No visual diffs.** A step compares text, field values and visibility; there
   is no pixel comparison and no baseline image.
@@ -297,8 +304,9 @@ browser, and a wildcard host entry is skipped there.
   known because it was never typed; and while a password is retyped in a
   visible field, its start can be recorded.
 - **`playwright-core` stays pinned to an exact version.** Recording uses
-  Playwright's own recorder through an internal API, so the dependency is not
-  moved by a range bump.
+  Playwright's own recorder through an internal API, and runs use its internal
+  window list to find and close windows, so the dependency is not moved by a
+  range bump.
 - **Re-record replaces a straight line of browser steps only.** It replaces
   the step and the browser steps after it until another kind of step, a branch
   or a merge; the steps after that are kept. The new steps go back into the

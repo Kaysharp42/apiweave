@@ -5,6 +5,7 @@ import { chromium, firefox, type Browser } from "playwright-core"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { PageTracker } from "../page_tracker"
 import { runBrowserStep, type BrowserStepContext } from "../step"
 
 const USER = "m25-fake-user-7Qa"
@@ -146,9 +147,10 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
       const browser = await launch(engine)
       const context = await browser.newContext()
       const page = await context.newPage()
+      const pages = new PageTracker(page)
       try {
         const outcome = await runBrowserStep(
-          page,
+          pages,
           { action: "navigate", url: address(closedHost, "x"), timeoutMs: 5_000 },
           stepContext(),
         )
@@ -184,9 +186,10 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
       const browser = await launch(engine)
       const context = await browser.newContext()
       const page = await context.newPage()
+      const pages = new PageTracker(page)
       try {
         const outcome = await runBrowserStep(
-          page,
+          pages,
           { action: "navigate", url: address(baseHost, "held"), timeoutMs: 1_200 },
           stepContext(),
         )
@@ -208,6 +211,7 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
       const browser = await launch(engine)
       const context = await browser.newContext()
       const page = await context.newPage()
+      const pages = new PageTracker(page)
       try {
         await page.goto(`http://${USER}:${PASS}@${baseHost}/page`, { waitUntil: "load" })
         const held = nextHeldRequest()
@@ -217,7 +221,7 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
         }, `/${PATH}/held?token=${QUERY}#${FRAG}`)
         await Promise.all([held, requestSeen])
         const outcome = await runBrowserStep(
-          page,
+          pages,
           { action: "hover", locator: { kind: "css", value: "#hover-target" }, timeoutMs: 800 },
           stepContext(),
         )
@@ -239,6 +243,7 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
       const browser = await launch(engine)
       const context = await browser.newContext()
       const page = await context.newPage()
+      const pages = new PageTracker(page)
       try {
         await page.goto(`http://${USER}:${PASS}@${baseHost}/page`, { waitUntil: "load" })
         const held = nextHeldRequest()
@@ -248,7 +253,7 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
         await held
         const setValues: Array<readonly [string, string]> = []
         const outcome = await runBrowserStep(
-          page,
+          pages,
           { action: "extract", from: "title", variable: "pageTitle", timeoutMs: 1_200 },
           stepContext({
             setVariable: (name, value) => {
@@ -275,6 +280,7 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
       const browser = await launch(engine)
       const context = await browser.newContext()
       const page = await context.newPage()
+      const pages = new PageTracker(page)
       try {
         for (const [route, expected] of [
           ["/form-title", "Form Shadow Title"],
@@ -284,7 +290,7 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
           await page.goto(`http://${baseHost}${route}`, { waitUntil: "load" })
           let variable: string | undefined
           const outcome = await runBrowserStep(
-            page,
+            pages,
             { action: "extract", from: "title", variable: "pageTitle", timeoutMs: 3_000 },
             stepContext({
               setVariable: (_name, value) => {

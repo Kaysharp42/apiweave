@@ -200,7 +200,7 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     const httpsSite = await openSite({ https: true, requireClientCert: true })
     const session = new BrowserSession(settingsFor(login(proxy), { ignoreHttpsErrors: true, clientCertificates: [{ origin: `https://a.test:${httpsSite.port}`, cert: fixture("client.pem"), key: fixture("client.key") }] }))
     try {
-      await session.run(async (page) => {
+      await session.run(async ({ page }) => {
         for (const load of ["/1", "/2"]) {
           // Full Chrome fails a 401 navigation without credentials; these loads are proven by the site requests below.
           await page.goto(httpSite.url("a.test", load)).catch(() => undefined)
@@ -302,7 +302,7 @@ describe("browser proxy login", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     const captured = await captureLaunch(async () => {
       const session = new BrowserSession(settingsFor(proxy.url))
       try {
-        return await session.run(async (page) => { await page.goto("http://noauth.test/"); return page.title() })
+        return await session.run(async ({ page }) => { await page.goto("http://noauth.test/"); return page.title() })
       } finally {
         await session.close()
       }

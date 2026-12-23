@@ -6,6 +6,7 @@ import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { createSecretMasker } from "../../secret_masker"
 import { capturePage } from "../capture"
+import { PageTracker } from "../page_tracker"
 import { runBrowserStep, type BrowserStepOutcome } from "../step"
 
 vi.hoisted(() => {
@@ -20,12 +21,14 @@ const FIELD = "<input id=a disabled>"
 let channel: BrowserChannel | undefined
 let browser: Browser | undefined
 let page: Page
+let pages: PageTracker | undefined
 
 beforeAll(async () => {
   channel = await findTestBrowser()
   if (channel === undefined) return
   browser = await chromium.launch({ headless: true, ...(channel === "chromium" ? {} : { channel }) })
   page = await browser.newPage()
+  pages = new PageTracker(page)
 }, BROWSER_SEARCH_TIMEOUT_MS)
 
 afterAll(async () => {
@@ -40,7 +43,8 @@ describe("typed values", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
   async function step(html: string, config: object, secret = ""): Promise<BrowserStepOutcome> {
     await page.setContent(html)
     const known = new Set([secret])
-    return await runBrowserStep(page, { timeoutMs: 400, ...config } as BrowserNodeData, {
+    if (pages === undefined) throw new Error("browser is not ready")
+    return await runBrowserStep(pages, { timeoutMs: 400, ...config } as BrowserNodeData, {
       resolve: (text) => text.replaceAll("{{secrets.X}}", () => secret),
       assertHostAllowed: () => undefined,
       maskValue: (value) => void known.add(value),

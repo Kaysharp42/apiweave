@@ -4,12 +4,12 @@ import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { EXIT_PASSED } from "../../../cli/cli"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { launchFirefoxInstead } from "./support/firefox_launch"
 import { FIXTURES, type Fixture } from "./support/fixtures"
 import { startFixtureServer, type FixtureServer } from "./support/fixture_server"
 import {
   expectServerState,
   judge,
-  performFirefox,
   recordFixture,
   replayCli,
   serialize,
@@ -21,19 +21,12 @@ const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
 const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 const REPLAY_ORDER = ["A03", "A01", "A02"] as const
 
-async function replayFixture(
-  engine: Engine,
-  server: FixtureServer,
-  file: string,
-  configs: readonly BrowserNodeData[],
-  channel: BrowserChannel | undefined,
-): Promise<void> {
+function replayChannel(engine: Engine, channel: BrowserChannel | undefined): BrowserChannel {
   if (engine === "chromium") {
-    const result = await replayCli(file, channel!)
-    expect(result.code).toBe(EXIT_PASSED)
-    return
+    if (channel === undefined) throw new Error("Chromium is required")
+    return channel
   }
-  await performFirefox(server, configs)
+  return "chromium"
 }
 
 function expectMissingWrite(server: FixtureServer, fixture: Fixture): void {
@@ -45,14 +38,17 @@ function expectMissingWrite(server: FixtureServer, fixture: Fixture): void {
 
 describe.each(ENGINES)("%s fixture loop", (engine) => {
   let channel: BrowserChannel | undefined
+  let restoreFirefox: (() => void) | undefined
   let server: FixtureServer
 
   beforeAll(async () => {
     server = await startFixtureServer()
     if (engine === "chromium") channel = await findTestBrowser()
+    else restoreFirefox = launchFirefoxInstead()
   }, BROWSER_SEARCH_TIMEOUT_MS)
 
   afterAll(async () => {
+    restoreFirefox?.()
     await server.close()
   })
 
@@ -88,29 +84,23 @@ describe.each(ENGINES)("%s fixture loop", (engine) => {
     )
 
     const expectedGaps = fixture.expectedNeedsReview ?? []
-    if (!(engine === "firefox" && expectedGaps.length > 0)) {
-      it(
-        `${fixture.name} replays to the expected server state`,
-        async () => {
-          if (workflow === undefined) throw new Error("fixture workflow was not serialized")
-          if (engine === "chromium") {
-            const started = Date.now()
-            const result = await replayCli(workflow.file, channel!)
-            expect(result.code).toBe(fixture.expectedExitCode ?? EXIT_PASSED)
-            if (expectedGaps.length > 0) {
-              // The preflight refuses the gap before a browser launches or the page gets a write.
-              expect(Date.now() - started).toBeLessThan(8_000)
-              expect(server.writes()).toEqual([])
-              return
-            }
-          } else {
-            await performFirefox(server, configs)
-          }
-          expect(judge(server, fixture)).toEqual({ ok: true, reason: "" })
-        },
-        BROWSER_TEST_TIMEOUT_MS,
-      )
-    }
+    it(
+      `${fixture.name} replays to the expected server state`,
+      async () => {
+        if (workflow === undefined) throw new Error("fixture workflow was not serialized")
+        const started = Date.now()
+        const result = await replayCli(workflow.file, replayChannel(engine, channel))
+        expect(result.code).toBe(fixture.expectedExitCode ?? EXIT_PASSED)
+        if (expectedGaps.length > 0) {
+          // The preflight refuses the gap before a browser launches or the page gets a write.
+          expect(Date.now() - started).toBeLessThan(8_000)
+          expect(server.writes()).toEqual([])
+          return
+        }
+        expect(judge(server, fixture)).toEqual({ ok: true, reason: "" })
+      },
+      BROWSER_TEST_TIMEOUT_MS,
+    )
 
     it(
       `${fixture.name} negative control: ignored action is caught`,
@@ -121,7 +111,8 @@ describe.each(ENGINES)("%s fixture loop", (engine) => {
           const withoutGaps = configs.filter((config) => config.action !== "needs-review")
           const stripped = serialize(withoutGaps)
           try {
-            await replayFixture(engine, server, stripped.file, withoutGaps, channel)
+            const result = await replayCli(stripped.file, replayChannel(engine, channel))
+            expect(result.code).toBe(EXIT_PASSED)
           } finally {
             fs.rmSync(stripped.dir, { recursive: true, force: true })
           }
@@ -137,7 +128,8 @@ describe.each(ENGINES)("%s fixture loop", (engine) => {
         }
         server.ignore(true)
         try {
-          await replayFixture(engine, server, workflow.file, configs, channel)
+          const result = await replayCli(workflow.file, replayChannel(engine, channel))
+          expect(result.code).toBe(EXIT_PASSED)
         } finally {
           server.ignore(false)
         }

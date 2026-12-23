@@ -49,7 +49,7 @@ The recorder uses `playwright-core` **1.64.1** and its private `_startRecording`
 | Range slider, date input, right-click with the page's own menu | Correct | Correct | Keep. |
 | HTTP Basic intranet page | 401; APIWeave has no way to supply credentials | Same | Credentials per origin from a secret. |
 
-**Firefox replay.** With only the launch engine switched, every Firefox replay failed on its first step: `step.ts` asks Chromium's CDP for extra tabs after each action, and Firefox rejects `newCDPSession`. A failure is then reported *after* the action already ran. Replacing that check with an immediate `context.pages()` count made most cases pass but let the popup login **pass while signed out** — the popup had not appeared yet. Tab tracking must be event-based and armed before the action.
+**Firefox replay.** With only the launch engine switched, every Firefox replay failed on its first step: `step.ts` asks Chromium's CDP for extra tabs after each action, and Firefox rejects `newCDPSession`. A failure is then reported *after* the action already ran. Replacing that check with an immediate `context.pages()` count made most cases pass but let the popup login **pass while signed out** — the popup had not appeared yet. Tab tracking must see a window before it responds and be armed before the action; M3 reads Playwright's server-side window list and closes through it.
 
 ### Root causes, by layer
 
@@ -63,7 +63,7 @@ The pinned Playwright recorder is a black box APIWeave cannot change. Each gap i
 | Playwright recorder | A picked file arrives as `fill` with `C:\fakepath\<name>`, not `setInputFiles` | File name stored; the converter's upload warning never fires | M0 |
 | Converter (`recording.ts`, `recorded.ts`) | Password status cached per selector for the whole recording | A field replaced under the same selector keeps the first answer | M0 |
 | Converter | `readRecorderAction` drops `position`; a page-level key press keeps a body-text locator; several cases skip with no warning; queue errors are swallowed | Wrong replays and invisible gaps | M1, M2 |
-| Runner (`step.ts`, `session.ts`) | CDP-only tab check; `fill` only; centre clicks; no `httpCredentials`, `locale` or `timezoneId` | Firefox cannot run; legacy auth and locale-dependent text fail | M1, M3–M5 |
+| Runner (`step.ts`, `session.ts`) | CDP-only tab check (replaced by the server window list in M3); `fill` only; centre clicks; no `httpCredentials`, `locale` or `timezoneId` | Firefox cannot run; legacy auth and locale-dependent text fail | M1, M3–M5 |
 | Tests | `recorded.test.ts` feeds a hand-written `setInputFiles` payload that the real recorder never sends | A passing test hid the upload leak | M0 |
 
 ### Where the code lives
@@ -93,7 +93,7 @@ Repeat this cycle for **each numbered task** below, including any smaller steps 
 | M0 | 1. Real recorder reproductions; 2. Passwords; 3. File inputs; 4. Existing workflows | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
 | M1 | 1. Canvas position; 2. Page-level keys. Hover docs already corrected in `e98e7b01`. | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
 | M2 | 1. Fixture harness; 2. Needs review and repair; 3. Recorder adapter; 4. Stop and crash | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
-| M3 | 1. Page tracking; 2. Unexpected windows; 3. Slow-window tests and CDP removal | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
+| M3 | 1. Page tracking; 2. Unexpected windows (M3.3 slow-window tests and CDP removal folded in) | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
 | M4 | 1. Firefox selection and launch; 2. Installation; 3. Cross-engine verification; 4. CI | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
 | M5 | 1. HTTP authentication; 2. Locale and time zone; 3. Certificates and encodings; 4. Permissions | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
 | M6 | 1. Stable locators; 2. Target confirmation; 3. Frames; 4. Target and origin checks | Claude Opus 5.6 | DeepSeek Flash | Claude Opus 5.6 |
@@ -144,9 +144,11 @@ Each milestone ships on its own, leaves the product working, and adds a capabili
 
 ### M3 — Engine-neutral page tracking (M)
 
-- Move tab tracking from `step.ts` into `BrowserSession`. Subscribe to the context's `page` event and each page's `popup` and `close` events at launch, so a window opened during a step is known even if its first response is slow. Deduplicate by page identity.
+- Page tracking (M3.1) and unexpected windows (M3.2) ship as one PR; M3.3 (slow-window tests and CDP removal) is folded into M3.2.
+- Move tab tracking from `step.ts` into `BrowserSession`. Playwright's public events hold a window back until its first response, so `PageTracker` reads Playwright's internal server-side window list and its `page` event, which know every window from the moment the browser creates it on both engines. It closes a window through the server half (`closePage(false)`), asks again when the browser ignores the first close, waits for a closed popup's own popup, and fails while one stays open so later steps do not act. The list misses a window that opens and closes between two looks, so the server `page` event stays. Check before a step acts, after its action and after the page's evidence. Internal access is covered by a pinned-version real-browser test.
+- Service workers stay allowed in both engines: the server list sees windows behind them, so M3.1's `javascript:`, service-worker and named-window limits no longer apply. With the list, CDP is deleted with no known gap.
 - Until M8, a step that opens a page still fails clearly, closes it and keeps the original page — now on both engines.
-- Cases: response delayed past the action, `about:blank` then redirect, a popup that closes itself, two windows at once, the existing slow-window test in [executor_browser.test.ts](../../app/core/runner/__tests__/executor_browser.test.ts#L562). Keep the CDP check on Chromium until the event-based version passes all of them, then delete it.
+- Cases: response delayed past the action, `about:blank` then redirect, a popup that closes itself, two windows at once, a `javascript:` window, a window that stays open, a window opened while the last step's page settles, cancel while closing, and the existing slow-window test in [executor_browser.test.ts](../../app/core/runner/__tests__/executor_browser.test.ts#L863).
 
 **Exit:** a delayed unexpected window cannot let a step pass or redirect the next step, in either engine. Both M1 probes pass full Firefox replay.
 
@@ -219,7 +221,7 @@ Page messages from the observer are untrusted: bounded in size and rate, reconci
 
 - Playwright 1.64.1's bundled recorder (`playwright-core/lib/coreBundle.js`: `positionForEvent`, `_shouldGenerateKeyPressFor`, `onInput`) and the probes above establish what the recorder emits.
 - [MDN: quirks and standards modes](https://developer.mozilla.org/en-US/docs/Web/HTML/Guides/Quirks_mode_and_standards_mode), [form submission](https://developer.mozilla.org/en-US/docs/Web/API/HTMLFormElement/submit_event), [image submit coordinates](https://developer.mozilla.org/en-US/docs/Glossary/Submit_button), [Firefox 56 removing `showModalDialog`](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/56) and [ASP.NET partial updates](https://learn.microsoft.com/en-us/aspnet/web-forms/overview/older-versions-getting-started/aspnet-ajax/understanding-partial-page-updates-with-asp-net-ajax) inform the legacy fixtures and exclusions.
-- [Playwright: browsers](https://playwright.dev/docs/browsers), [BrowserContext](https://playwright.dev/docs/api/class-browsercontext), [request timing](https://playwright.dev/docs/api/class-request#request-frame) and [pages](https://playwright.dev/docs/pages) cover the patched Firefox, Chromium-only CDP and popup timing.
+- [Playwright: browsers](https://playwright.dev/docs/browsers), [BrowserContext](https://playwright.dev/docs/api/class-browsercontext), [request timing](https://playwright.dev/docs/api/class-request#request-frame) and [pages](https://playwright.dev/docs/pages) cover the patched Firefox, window closing and popup timing.
 - [Browser context options](https://playwright.dev/docs/api/class-browser#browser-new-context) document `httpCredentials` with per-origin entries, `locale`, `timezoneId`, `permissions` and `locateOnlyVisible`.
 - [Code generation](https://playwright.dev/docs/codegen-intro), [locators](https://playwright.dev/docs/locators), [FrameLocator](https://playwright.dev/docs/api/class-framelocator) and [actionability](https://playwright.dev/docs/actionability) inform target selection and strictness.
 - [Input actions](https://playwright.dev/docs/input), [navigation and hydration](https://playwright.dev/docs/navigations), [MDN input events](https://developer.mozilla.org/en-US/docs/Web/API/Element/input_event) and [Chrome Recorder's reference](https://developer.chrome.com/docs/devtools/recorder/reference) inform typing, hover and guided capture.

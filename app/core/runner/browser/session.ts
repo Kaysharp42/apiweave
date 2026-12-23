@@ -2,6 +2,7 @@ import type { Browser, BrowserContextOptions, Page } from "playwright-core"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { invalidateInstalledBrowsers } from "./detect"
 import { installErrorPage, registerErrorPageCheck } from "./error_page"
+import { PageTracker } from "./page_tracker"
 import { startProxyRelay, type ProxyRelay } from "./proxy_relay"
 
 /** How a run's browser is started. */
@@ -107,7 +108,7 @@ export async function loadBrowserDriver(): Promise<string> {
  * act on each other's state.
  */
 export class BrowserSession {
-  private pagePromise: Promise<Page> | null = null
+  private pagesPromise: Promise<PageTracker> | null = null
   private browser: Browser | null = null
   private closed = false
   private queue: Promise<void> = Promise.resolve()
@@ -122,7 +123,7 @@ export class BrowserSession {
   }
 
   /** Run `step` on the page once every step queued before it has finished, launching the browser first if needed. */
-  public async run<T>(step: (page: Page) => Promise<T>): Promise<T> {
+  public async run<T>(step: (pages: PageTracker) => Promise<T>): Promise<T> {
     const previous = this.queue
     let release!: () => void
     this.queue = new Promise<void>((resolve) => {
@@ -130,7 +131,7 @@ export class BrowserSession {
     })
     await previous
     try {
-      return await step(await this.page())
+      return await step(await this.pages())
     } finally {
       release()
     }
@@ -138,9 +139,9 @@ export class BrowserSession {
 
   /** The page, if a step has already launched the browser; never launches one. */
   public async currentPage(): Promise<Page | null> {
-    if (this.pagePromise === null || this.closed) return null
+    if (this.pagesPromise === null || this.closed) return null
     try {
-      return await this.pagePromise
+      return (await this.pagesPromise).page
     } catch {
       return null
     }
@@ -154,13 +155,13 @@ export class BrowserSession {
     if (browser !== null) await browser.close().catch(() => undefined)
   }
 
-  private page(): Promise<Page> {
+  private pages(): Promise<PageTracker> {
     if (this.closed) return Promise.reject(new BrowserSessionError("the browser was closed before this step"))
-    this.pagePromise ??= this.launch()
-    return this.pagePromise
+    this.pagesPromise ??= this.launch()
+    return this.pagesPromise
   }
 
-  private async launch(): Promise<Page> {
+  private async launch(): Promise<PageTracker> {
     const launched = await launchBrowser(this.settings)
     this.proxyRefusedCheck = launched.proxyRefused
     this.proxyUnreachableCheck = launched.proxyUnreachable
@@ -173,7 +174,7 @@ export class BrowserSession {
     try {
       const context = await browser.newContext(contextOptions(this.settings))
       await installErrorPage(context)
-      return await context.newPage()
+      return new PageTracker(await context.newPage())
     } catch (error) {
       await browser.close().catch(() => undefined)
       throw error
