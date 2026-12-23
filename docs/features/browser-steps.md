@@ -87,13 +87,14 @@ The canvas toolbar has a **Record** button beside the Run controls, marked with 
 | Type into a field | **Type into a field**, one step per field, updated as you type |
 | Tick or untick a box | **Tick a checkbox** / **Untick a checkbox** |
 | Choose an option | **Choose an option** |
-| Move onto an element | **Hover** |
-| Press a key | **Press a key**, with its modifiers: `ControlOrMeta+Enter` |
+| Press Enter, Tab, Escape, an arrow or a shortcut | **Press a key**, with its modifiers: `ControlOrMeta+Enter` |
 | Click **Assert visibility** in the recorder toolbar | **Check it is visible** |
 | Confirm **Assert text** in the recorder toolbar | **Check text**, `contains` the confirmed text |
 | Click **Assert value** on a form field | **Check a field's value** |
 
-Clicking into a field before typing into it is not a step of its own.
+Clicking into a field before typing into it is not a step of its own. Letters and digits typed into a field are part of its **Type into a field** step, not separate key presses.
+
+Moving the pointer is never recorded. A menu that opens only on hover records the click on its item but not the hover that opened it, so the step fails when it runs: add a **Hover** step on the menu before that click.
 
 **How a step is named.** Each recorded step is titled after what it acts on: **Fill Email**, **Click Continuer**, **Open /login**, **Choose Plan**, **Expect Total visible**. A placeholder in that name reads as the variable or secret it stands for — `{{variables.client}}` is shown as `client`, and `{{secrets.TEST_PASSWORD}}` as `TEST_PASSWORD` — never as its raw braces. A title you rename is yours and is not overwritten by later edits or recordings.
 
@@ -386,8 +387,7 @@ The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chr
 - **A re-pick, re-record or record-after needs the steps it replays to pass.** Fix or re-pick the failing step first, from the first failure.
 - **Record after this step inserts; it never branches.** On a step with more than one way out it is not offered, because a run interleaves parallel branches' browser steps on its one page.
 - **Re-pick changes only the element.** To change what the step does, edit it, or use **Re-record from here**.
-- **Only password fields are treated as passwords.** Text typed into a field that is not an `<input type="password">` is stored as typed, unless it matches an environment variable or a secret. Save a value as a secret before recording and it is recorded as `{{secrets.NAME}}`.
-- **Only `type="password"` fields are treated as passwords.** A secret typed into an ordinary text field is recorded as text, unless it is saved as a secret first, in which case it becomes `{{secrets.NAME}}`.
+- **Only `<input type="password">` fields are treated as passwords.** Text typed into any other field is stored as typed, unless it matches an environment variable or a secret. Save a value as a secret before recording and it is recorded as `{{secrets.NAME}}`.
 
 The [Known Limitations](../reference/known-limitations.md#browser-steps) page keeps the same list with the rest of the product's boundaries.
 
