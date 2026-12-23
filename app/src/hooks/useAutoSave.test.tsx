@@ -30,6 +30,7 @@ function useHarness({
     nodes,
     edges: [],
     workflowVariables: vars,
+    workflowBrowser: {},
     selectedEnvironment: environment,
     saveWorkflow,
   });
@@ -257,6 +258,7 @@ describe("useAutoSave", () => {
           nodes,
           edges,
           workflowVariables: vars,
+          workflowBrowser: {},
           selectedEnvironment: null,
           saveWorkflow: save,
         }),

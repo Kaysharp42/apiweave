@@ -1,11 +1,12 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import { QuickJSContext } from "quickjs-emscripten-core"
 import { RunResultSchema } from "@shared/zod-schemas"
 import type { AssertionItem } from "@shared/types/AssertionItem"
 import { WorkflowExecutor, effectiveContract, responseSchemaKey, type WorkflowGraph } from "../executor"
 import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
-import { RegexSandbox, MAX_REGEX_INPUT_LENGTH } from "../regex_sandbox"
+import { RegexSandbox, MAX_REGEX_INPUT_LENGTH, REGEX_TIMEOUT_MS } from "../regex_sandbox"
 import { compileSchema, schemaViolations } from "../json_schema"
 
 const BODY = {
@@ -124,6 +125,23 @@ describe("assertion operators: matches, notMatches, type", () => {
     expect(Date.now() - started).toBeLessThan(2000)
     expect(outcome).toMatchObject({ outcome: "fail", reasonCode: "comparison-error" })
     expect(outcome!.detail).toMatch(/timed out after 100 ms/)
+  })
+
+  it("does not count a slow setup against the match's time limit", async () => {
+    const sandbox = await RegexSandbox.load()
+    let now = 1_000_000
+    vi.spyOn(Date, "now").mockImplementation(() => now)
+    const evalCode = QuickJSContext.prototype.evalCode
+    const spy = vi.spyOn(QuickJSContext.prototype, "evalCode").mockImplementation(function (this: QuickJSContext, code: string, filename?: string) {
+      now += REGEX_TIMEOUT_MS + 1
+      return evalCode.call(this, code, filename)
+    })
+    try {
+      expect(sandbox.test("^ok$", "ok")).toBe(true)
+    } finally {
+      spy.mockRestore()
+      vi.restoreAllMocks()
+    }
   })
 
   it("refuses a value longer than the input cap rather than testing part of it", async () => {

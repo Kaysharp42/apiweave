@@ -1,5 +1,7 @@
 import { analyzeWorkflowGraph } from "@shared/analysis/workflow_graph_analyzer"
 import { callerSuppliedVariableNames } from "@shared/analysis/variable_references"
+import { calledBrowserSources, workflowsWithBrowserSteps, type BrowserWorkflowSource } from "@shared/browser/workflow_browser_sources"
+import type { BrowserSettingsSource } from "@shared/types/BrowserSettingsSource"
 import type { Workflow } from "@shared/types/Workflow"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import type { WorkflowDiagnosis } from "@shared/types/WorkflowDiagnosis"
@@ -31,10 +33,10 @@ export class WorkflowAnalysisService {
 
   async diagnose(workspaceId: string, workflowId: string, runId?: string): Promise<WorkflowDiagnosis> {
     const workflow = await this.workflows.get(workspaceId, workflowId)
-    const browserStepWorkflowIds = await this.browserStepWorkflowIds(workspaceId, workflow)
+    const { browserStepWorkflowIds, calledBrowserSettings } = await this.browserContext(workspaceId, workflow)
     const callers = await this.workflows.listCallers(workspaceId, workflowId)
     const callerVariableNames = callerSuppliedVariableNames(callers.flatMap((caller) => caller.nodes), workflowId)
-    const input = { ...workflow, browserStepWorkflowIds, callerVariableNames }
+    const input = { ...workflow, browserStepWorkflowIds, callerVariableNames, calledBrowserSettings }
     if (runId === undefined) return analyzeWorkflowGraph(input)
 
     const run = await this.runs.get(workspaceId, runId)
@@ -47,31 +49,28 @@ export class WorkflowAnalysisService {
 
   /**
    * Which of the workflows this one calls, directly or through further calls,
-   * have a `browser` step. The analyzer counts a Call Workflow node into one of
-   * them as part of the browser chain, because the call drives the same page.
-   * A target that no longer exists contributes nothing.
+   * have a `browser` step, and the browser settings of the called workflows.
+   * The analyzer counts a Call Workflow node into one of them as part of the
+   * browser chain, because the call drives the same page. A middle workflow's
+   * settings count even when it has no browser step of its own, matching the
+   * runner. A target that no longer exists contributes nothing.
    */
-  private async browserStepWorkflowIds(workspaceId: string, workflow: Workflow): Promise<readonly string[]> {
-    const nodesByWorkflowId = new Map<string, Workflow["nodes"]>()
+  private async browserContext(
+    workspaceId: string,
+    workflow: Workflow,
+  ): Promise<{ readonly browserStepWorkflowIds: readonly string[]; readonly calledBrowserSettings: readonly BrowserSettingsSource[] }> {
+    const graphs = new Map<string, BrowserWorkflowSource>([[workflow.workflowId, workflow]])
     const pending = calledWorkflowIds(workflow)
     for (let targetId = pending.pop(); targetId !== undefined; targetId = pending.pop()) {
-      if (nodesByWorkflowId.has(targetId)) continue
+      if (graphs.has(targetId)) continue
       const target = await this.getOrUndefined(workspaceId, targetId)
       if (target === undefined) continue
-      nodesByWorkflowId.set(targetId, target.nodes)
+      graphs.set(targetId, target)
       pending.push(...calledWorkflowIds(target))
     }
-
-    const reachesBrowser = (workflowId: string, seen: ReadonlySet<string>): boolean => {
-      const nodes = nodesByWorkflowId.get(workflowId)
-      if (nodes === undefined || seen.has(workflowId)) return false
-      const path = new Set(seen).add(workflowId)
-      return nodes.some((node) => {
-        const targetId = calledWorkflowId(node)
-        return node.type === "browser" || (targetId !== undefined && reachesBrowser(targetId, path))
-      })
-    }
-    return [...nodesByWorkflowId.keys()].filter((workflowId) => reachesBrowser(workflowId, new Set()))
+    const browserStepWorkflowIds = [...workflowsWithBrowserSteps(graphs)].filter((id) => id !== workflow.workflowId)
+    const calledBrowserSettings = calledBrowserSources(graphs, workflow.workflowId)
+    return { browserStepWorkflowIds, calledBrowserSettings }
   }
 
   private async getOrUndefined(workspaceId: string, workflowId: string): Promise<Workflow | undefined> {

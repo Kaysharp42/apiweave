@@ -1,5 +1,6 @@
 import type { Page } from "playwright-core"
 import type { RunTerminalStatus } from "@shared/types/RunProgressEvent"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import { BrowserSession, type BrowserLaunchSettings } from "../runner/browser/session"
 import type { EnqueueRequest, ReplayStop } from "../runner/scheduler"
 
@@ -16,12 +17,14 @@ export interface ReplayRequest {
   readonly environmentId: string | null
   /** Where the run stops: before a node, or once it has run. */
   readonly stop: ReplayStop
+  /** The desktop's language and time zone, used for a recording unless the workflow sets its own. */
+  readonly page?: WorkflowBrowserSettings
 }
 
 /** Where a replay left the user. */
 export type ReplayOutcome =
   /** Every step up to where it stops passed; the page is open on the user's screen, and `close` closes its browser. */
-  | { readonly kind: "page"; readonly page: Page; readonly close: () => Promise<void> }
+  | { readonly kind: "page"; readonly page: Page; readonly browser: WorkflowBrowserSettings; readonly close: () => Promise<void> }
   /** The run did not pass (or was cancelled): its browser is closed. */
   | { readonly kind: "failed"; readonly runId: string; readonly status: RunTerminalStatus }
   /** The run passed, but no browser step up to where it stops opened a page. */
@@ -40,7 +43,7 @@ export async function replayToNode(
   request: ReplayRequest,
   signal: AbortSignal,
 ): Promise<ReplayOutcome> {
-  const session = new BrowserSession(launch)
+  const session = new BrowserSession({ ...launch, ...(request.page !== undefined ? { page: request.page } : {}) })
   const runId = scheduler.enqueue({
     workspaceId: request.workspaceId,
     workflowId: request.workflowId,
@@ -55,7 +58,7 @@ export async function replayToNode(
     // Read before closing the session, which closes the page too.
     const closedByUser = page?.isClosed() ?? false
     if (page !== null && !closedByUser && status === "completed" && !signal.aborted) {
-      return { kind: "page", page, close: () => session.close() }
+      return { kind: "page", page, browser: session.pageSettings(), close: () => session.close() }
     }
     await session.close()
     if (signal.aborted || closedByUser) return { kind: "failed", runId, status: "cancelled" }

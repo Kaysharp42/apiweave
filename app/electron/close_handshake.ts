@@ -53,8 +53,9 @@ export function askRendererToClose(
  * Gates quitting on one handshake at a time. `mayQuit` answers whether the
  * close or quit in progress can go ahead now; when it cannot, the caller
  * cancels that one and the gate quits again itself once the renderer agrees.
- * After that the gate stays open, so the second pass through `before-quit`
- * and the window's `close` goes straight through instead of asking again.
+ * After that the gate stays open, so later passes through `before-quit` and
+ * the window's `close` skip the prompt instead of asking again. The quit
+ * coordinator still holds `before-quit` while asynchronous shutdown drains.
  * A caller that quits some other way — installing an update — passes that as
  * `then`, so the user is asked before anything irreversible starts.
  */
@@ -75,6 +76,46 @@ export function createQuitGate(
         then()
       })
     }
+    return false
+  }
+}
+
+/** The work a quit drains after the renderer gate has opened. */
+export interface QuitLifecycle {
+  /** Starts every asynchronous shutdown and returns the promises to wait for. */
+  readonly shutdown: () => readonly Promise<unknown>[]
+  /** Releases synchronous resources once every shutdown promise has settled. */
+  readonly close: () => void
+  /** Asks the application to quit after close has run. */
+  readonly quit: () => void
+}
+
+/**
+ * Coordinates the asynchronous part of a quit. Returns whether a `before-quit`
+ * pass may proceed; false means the caller must call `event.preventDefault()`.
+ *
+ * Once shutdown starts, every repeated pass is also refused until all shutdown
+ * promises have settled and `close` has run. Letting a repeated pass through on
+ * an "already quitting" flag would let Electron exit before services finish
+ * and before the database closes. Only the pass after `close` is allowed.
+ */
+export function createQuitCoordinator(lifecycle: QuitLifecycle): () => boolean {
+  let phase: "idle" | "draining" | "ready" = "idle"
+  return () => {
+    if (phase === "ready") return true
+    if (phase === "draining") return false
+    phase = "draining"
+    const pending = lifecycle.shutdown()
+    if (pending.length === 0) {
+      lifecycle.close()
+      phase = "ready"
+      return true
+    }
+    void Promise.allSettled(pending).finally(() => {
+      lifecycle.close()
+      phase = "ready"
+      lifecycle.quit()
+    })
     return false
   }
 }

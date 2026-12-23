@@ -96,10 +96,80 @@ async function run(argv: readonly string[]): Promise<{ code: number; stdout: str
 
 describe("apiweave run with browser steps", () => {
   it("rejects an unknown --browser", async () => {
-    const result = await run(["run", "web.json", "--browser", "firefox"])
+    const result = await run(["run", "web.json", "--browser", "webkit"])
     expect(result.code).toBe(EXIT_USAGE)
-    expect(result.stderr).toContain("--browser must be chrome, msedge or chromium")
+    expect(result.stderr).toContain("--browser must be chrome, msedge, chromium or firefox")
   })
+
+  it("refuses a needs-review step before launching a browser", async () => {
+    const nodes = [
+      { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+      {
+        nodeId: "b1",
+        type: "browser",
+        label: "upload the invoice",
+        position: { x: 0, y: 0 },
+        config: {
+          action: "needs-review",
+          reason: "upload",
+          locator: { kind: "label", value: "Invoice" },
+        },
+      },
+      { nodeId: "end", type: "end", position: { x: 0, y: 0 } },
+    ]
+    const workflow = {
+      workflowId: "wf_needs_review",
+      name: "Needs review",
+      description: "",
+      nodes,
+      edges: nodes.slice(1).map((next, index) => ({ edgeId: `e${index}`, source: nodes[index]!.nodeId, target: next.nodeId })),
+      variables: {},
+      tags: [],
+      selectedEnvironmentId: null,
+    }
+    fs.writeFileSync(path.join(dir, "needs-review.json"), JSON.stringify({ workflow }))
+
+    const result = await run(["run", "needs-review.json"])
+
+    expect(result.code).toBe(EXIT_FAILED)
+    expect(result.stdout).toContain("needs review")
+    expect(result.stdout).toContain("upload the invoice (upload)")
+  })
+
+  it.each(["delivery-unproven", "input-before-recorder"] as const)(
+    "refuses a locator-less %s needs-review step before launching a browser",
+    async (reason) => {
+      const nodes = [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        {
+          nodeId: "b1",
+          type: "browser",
+          label: "the recording gap",
+          position: { x: 0, y: 0 },
+          config: { action: "needs-review", reason },
+        },
+        { nodeId: "end", type: "end", position: { x: 0, y: 0 } },
+      ]
+      const workflow = {
+        workflowId: `wf_needs_review_${reason}`,
+        name: "Needs review",
+        description: "",
+        nodes,
+        edges: nodes.slice(1).map((next, index) => ({ edgeId: `e${index}`, source: nodes[index]!.nodeId, target: next.nodeId })),
+        variables: {},
+        tags: [],
+        selectedEnvironmentId: null,
+      }
+      fs.writeFileSync(path.join(dir, `needs-review-${reason}.json`), JSON.stringify({ workflow }))
+
+      const result = await run(["run", `needs-review-${reason}.json`])
+
+      expect(result.code).toBe(EXIT_FAILED)
+      expect(result.stderr).toBe("")
+      expect(result.stdout).toContain("needs review")
+      expect(result.stdout).toContain(`the recording gap (${reason})`)
+    },
+  )
 
   it("passes, then fails with exit 1 once the page changes", { timeout: BROWSER_TEST_TIMEOUT_MS }, async (context) => {
     if (channel === undefined) context.skip()

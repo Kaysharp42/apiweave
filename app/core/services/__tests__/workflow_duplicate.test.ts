@@ -89,6 +89,7 @@ describe("WorkflowService.duplicate", () => {
       nodeTemplates: [{ name: "Saved", type: "delay" }],
       collectionId: project.collectionId,
       selectedEnvironmentId: env.environmentId,
+      browser: { locale: "fr-FR", timezoneId: "Europe/Paris" },
     })
 
     const copy = await service.duplicate(workspaceId, source.workflowId)
@@ -102,6 +103,7 @@ describe("WorkflowService.duplicate", () => {
     expect(copy.variables).toEqual(source.variables)
     expect(copy.tags).toEqual(["smoke", "orders"])
     expect(copy.nodeTemplates).toEqual(source.nodeTemplates)
+    expect(copy.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
     expect(copy.rev).toBe(1)
 
     // The graph is equivalent: same ids, so every edge, handle, group parent,

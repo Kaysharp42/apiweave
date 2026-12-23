@@ -3,6 +3,7 @@ import {
   Command,
   FolderInput,
   Frame,
+  Globe,
   ListChecks,
   MoreHorizontal,
   Redo2,
@@ -114,6 +115,11 @@ export function CanvasToolbarOverflowMenu(
           icon={FolderInput}
           label="Move to project…"
           onSelect={props.onMoveToProject}
+        />
+        <CanvasToolbarMenuItem
+          icon={Globe}
+          label="Browser for this workflow…"
+          onSelect={props.onBrowserSettings}
         />
       </MenuItems>
     </Menu>

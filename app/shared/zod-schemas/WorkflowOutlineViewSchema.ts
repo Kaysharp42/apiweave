@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { RevisionSchema } from "./RevisionSchema"
 import { WorkflowEdgeSchema } from "./WorkflowEdgeSchema"
+import { WorkflowBrowserSettingsSchema } from "./WorkflowBrowserSettingsSchema"
 
 const OutlineNodeSchema = z
   .object({
@@ -26,6 +27,7 @@ export const WorkflowOutlineViewSchema = z
     description: z.string().nullable(),
     rev: RevisionSchema,
     collectionId: z.string().min(1).nullable(),
+    browser: WorkflowBrowserSettingsSchema.optional(),
     nodeCount: z.number().int().nonnegative(),
     edgeCount: z.number().int().nonnegative(),
     nodes: z.array(OutlineNodeSchema),

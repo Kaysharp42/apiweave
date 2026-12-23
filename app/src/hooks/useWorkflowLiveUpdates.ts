@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Edge, Node } from "@xyflow/react";
 import type { Workflow } from "@shared/types/Workflow";
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type { JsonValue } from "@shared/types/JsonValue";
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema";
 import { canvasToWorkflow, workflowToCanvas } from "../adapters/workflowCanvas";
@@ -19,6 +20,7 @@ interface UseWorkflowLiveUpdatesParams {
   nodes: Node<WorkflowCanvasNodeData>[];
   edges: Edge<WorkflowCanvasEdgeData>[];
   variables: Record<string, JsonValue>;
+  browser: WorkflowBrowserSettings;
   onWorkflow: (workflow: Workflow) => void;
   /** The open workflow was deleted, or moved out of this workspace. */
   onDetached: () => void;
@@ -52,6 +54,7 @@ function localContentSignature(
   nodes: Node<WorkflowCanvasNodeData>[],
   edges: Edge<WorkflowCanvasEdgeData>[],
   variables: Record<string, JsonValue>,
+  browser: WorkflowBrowserSettings,
   workflow: Workflow,
 ): string | null {
   try {
@@ -61,6 +64,7 @@ function localContentSignature(
           nodes,
           edges,
           variables,
+          browser,
           selectedEnvironmentId: workflow.selectedEnvironmentId ?? null,
         },
         workflow,
@@ -83,10 +87,11 @@ export function canvasDiffersFromWorkflow(
   nodes: Node<WorkflowCanvasNodeData>[],
   edges: Edge<WorkflowCanvasEdgeData>[],
   variables: Record<string, JsonValue>,
+  browser: WorkflowBrowserSettings,
   workflow: Workflow,
 ): boolean {
   return (
-    localContentSignature(nodes, edges, variables, workflow) !==
+    localContentSignature(nodes, edges, variables, browser, workflow) !==
     normalizedContentSignature(workflow)
   );
 }
@@ -240,6 +245,7 @@ export default function useWorkflowLiveUpdates({
   nodes,
   edges,
   variables,
+  browser,
   onWorkflow,
   onDetached,
 }: UseWorkflowLiveUpdatesParams): void {
@@ -347,6 +353,7 @@ export default function useWorkflowLiveUpdates({
           nodes,
           edges,
           variables,
+          browser,
           workflow,
         ),
       }),
@@ -371,5 +378,5 @@ export default function useWorkflowLiveUpdates({
         applyToCanvas: () => onWorkflowRef.current(incoming),
       },
     );
-  }, [edges, nodes, pendingVersion, variables, workflow, workflowId]);
+  }, [browser, edges, nodes, pendingVersion, variables, workflow, workflowId]);
 }

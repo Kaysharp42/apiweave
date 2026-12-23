@@ -778,7 +778,7 @@ export const versionHistoryChapter: TutorialChapter = {
         {
           title: "Run browser steps and keep their evidence",
           instruction:
-            "Browser steps run headless. Add --browser chrome, msedge or chromium to pick the browser, and --evidence-dir <dir> to write every step's screenshot and ARIA snapshot, which the console, JUnit and HTML reports link.",
+            "Browser steps run headless. Add --browser chrome, msedge, chromium or firefox to pick the browser, and --evidence-dir <dir> to write every step's screenshot and ARIA snapshot, which the console, JUnit and HTML reports link.",
           detail:
             "--headed shows the window when you run it locally. The files land in <dir>/<runId>/<nodeId>.jpg and <dir>/<runId>/<nodeId>.aria.yml; upload the folder with the reports.",
         },

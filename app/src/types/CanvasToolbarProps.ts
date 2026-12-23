@@ -15,6 +15,8 @@ export interface CanvasToolbarProps {
   onRuns: () => void;
   /** Open the Move to project dialog for the canvas's workflow. */
   onMoveToProject: () => void;
+  /** Open the Browser for this workflow dialog. */
+  onBrowserSettings: () => void;
   /** Open the workflow's earlier versions. */
   onVersionHistory: () => void;
   onJsonEditor: () => void;

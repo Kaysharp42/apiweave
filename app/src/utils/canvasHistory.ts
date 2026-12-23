@@ -1,4 +1,5 @@
 import type { JsonValue } from "@shared/types/JsonValue";
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasHistoryEntry } from "../types/CanvasHistoryEntry";
 import type { CanvasNode } from "../types/CanvasNode";
@@ -20,6 +21,7 @@ export function captureCanvasHistory(
   nodes: readonly CanvasNode[],
   edges: readonly CanvasEdge[],
   variables: Record<string, JsonValue>,
+  browser: WorkflowBrowserSettings,
 ): CanvasHistoryEntry {
   const persistedNodes: CanvasNode[] = nodes.map((node) => ({
     id: node.id,
@@ -59,7 +61,7 @@ export function captureCanvasHistory(
     };
   });
 
-  return { nodes: persistedNodes, edges: persistedEdges, variables };
+  return { nodes: persistedNodes, edges: persistedEdges, variables, browser };
 }
 
 /**
@@ -73,6 +75,7 @@ export function canvasHistorySignature(entry: CanvasHistoryEntry): string {
     nodes: entry.nodes,
     edges: entry.edges,
     variables: entry.variables,
+    browser: entry.browser,
   });
 }
 

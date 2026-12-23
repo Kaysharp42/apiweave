@@ -126,8 +126,9 @@ Options:
       --update-snapshots          Record every snapshot baseline again instead of comparing
       --contract <off|warn|fail>  Override every node's contract check (default: each node's
                                   own setting, fail for OpenAPI-imported nodes)
-      --browser <name>            Browser for browser steps: chrome, msedge or chromium
-                                  (default: the first of them installed)
+      --browser <name>            Browser for browser steps: chrome, msedge, chromium
+                                  or firefox (default: the first of chrome, msedge
+                                  and chromium that starts)
       --headed                    Show the browser window while browser steps run
   -k, --insecure                  Do not verify TLS certificates
       --proxy <url>               Send requests through this proxy (default: the
@@ -196,7 +197,7 @@ interface CliOptions {
   /** Where snapshot baselines are read and written. */
   readonly snapshotsPath: string
   readonly updateSnapshots: boolean
-  /** Absent: the first installed of Chrome, Edge and Chromium. */
+  /** Absent: the first of Chrome, Edge and Chromium that starts. */
   readonly browser: BrowserChannel | undefined
   readonly headed: boolean
   readonly insecure: boolean
@@ -251,7 +252,7 @@ function parseCliArgs(argv: readonly string[], cwd: string): CliOptions | "help"
   const iterationCount = positiveInteger(values["iteration-count"], "--iteration-count must be a positive whole number")
   const contract = parseContract(values.contract)
   const browser = values.browser === undefined ? undefined : BrowserChannelSchema.safeParse(values.browser)
-  if (browser !== undefined && !browser.success) throw new UsageError("--browser must be chrome, msedge or chromium")
+  if (browser !== undefined && !browser.success) throw new UsageError("--browser must be chrome, msedge, chromium or firefox")
   const snapshotsPath = path.resolve(cwd, values.snapshots ?? ".apiweave-snapshots.json")
   const concurrency = positiveInteger(values.concurrency, "--concurrency must be a positive whole number")
   const durationMs = parseDuration(values.duration, "--duration")

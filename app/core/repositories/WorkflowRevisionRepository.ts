@@ -119,6 +119,7 @@ function snapshotOf(workflow: Workflow): WorkflowRevision["snapshot"] {
     edges: workflow.edges,
     variables: workflow.variables,
     tags: workflow.tags,
+    ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
     nodeTemplates: workflow.nodeTemplates,
   }
 }

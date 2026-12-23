@@ -36,7 +36,7 @@ function privateKey() {
   if (!pem) {
     fail(
       "UPDATE_SIGNING_PRIVATE_KEY is not set. Update manifests must be signed; " +
-        "generate a key with app/scripts/generate-update-signing-key.mjs and add it as a repository secret.",
+        "generate a key with app/scripts/generate-update-signing-key.mjs and add it to the release and release-check environments.",
     )
   }
   try {

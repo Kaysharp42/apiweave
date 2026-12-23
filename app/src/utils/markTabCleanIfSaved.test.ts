@@ -77,6 +77,17 @@ describe("markTabCleanIfSaved", () => {
     expect(isDirty()).toBe(true);
   });
 
+  it("keeps the tab dirty when the browser settings changed while saving", () => {
+    const saved = makeWorkflow();
+    const canvas = {
+      ...workflowToCanvas(saved),
+      browser: { locale: "fr-FR", timezoneId: "Europe/Paris" },
+    };
+
+    expect(markTabCleanIfSaved("wf1", saved, canvas)).toBe(false);
+    expect(isDirty()).toBe(true);
+  });
+
   it("clears the tab for a metadata-only difference, which the save did not send", () => {
     // A rename landing mid-save rewrites the row's name; the graph and the tab's
     // name come from the echo, so the canvas is still exactly what was written.

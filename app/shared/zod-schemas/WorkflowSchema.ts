@@ -2,6 +2,7 @@ import { z } from "zod"
 import { JsonValueSchema } from "./JsonValueSchema"
 import { RevisionSchema } from "./RevisionSchema"
 import { TimestampSchema } from "./TimestampSchema"
+import { WorkflowBrowserSettingsSchema } from "./WorkflowBrowserSettingsSchema"
 import { WorkflowEdgeSchema } from "./WorkflowEdgeSchema"
 import { WorkflowNodeSchema } from "./WorkflowNodeSchema"
 
@@ -17,6 +18,7 @@ export const WorkflowSchema = z
     tags: z.array(z.string()).default([]),
     collectionId: z.string().nullable().optional(),
     selectedEnvironmentId: z.string().nullable().optional(),
+    browser: WorkflowBrowserSettingsSchema.optional(),
     nodeTemplates: z.array(JsonValueSchema).default([]),
     rev: RevisionSchema,
     createdAt: TimestampSchema,

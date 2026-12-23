@@ -1,6 +1,6 @@
-import { chromium } from "playwright-core"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BrowserChannelSchema } from "@shared/zod-schemas/BrowserChannelSchema"
+import { launchChannel } from "../browser/launch_channel"
 
 /** The longest one candidate may take to start before the next is tried. */
 const LAUNCH_TIMEOUT_MS = 30_000
@@ -29,7 +29,8 @@ export async function findTestBrowser(): Promise<BrowserChannel | undefined> {
   const candidates: readonly BrowserChannel[] = forced ? [BrowserChannelSchema.parse(forced)] : ["chromium", "chrome", "msedge"]
   for (const channel of candidates) {
     try {
-      const browser = await chromium.launch({ headless: true, timeout: LAUNCH_TIMEOUT_MS, ...(channel === "chromium" ? {} : { channel }) })
+      const browser = await launchChannel(channel, { headless: true, timeout: LAUNCH_TIMEOUT_MS })
+      process.stdout.write(`[browser-tests] ${channel} ${browser.version()}\n`)
       await browser.close()
       return channel
     } catch (error) {

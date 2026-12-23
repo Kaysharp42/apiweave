@@ -65,6 +65,15 @@ describe("BrowserNode", () => {
     expect(chip).toHaveAttribute("title", expect.stringContaining("runs are refused until it is"));
   });
 
+  it("shows a persistent Needs review badge on a needs-review step", () => {
+    mount({ config: { action: "needs-review", reason: "upload", locator: { kind: "label", value: "Receipt" } } });
+
+    expect(screen.getByText("Needs review")).toBeInTheDocument();
+    expect(screen.getByText("Needs review")).toHaveAttribute("title", expect.stringContaining("needs review"));
+    expect(screen.getByText("needs review")).toBeTruthy();
+    expect(screen.getByText("file upload")).toBeTruthy();
+  });
+
   it("caps the node width and truncates the locator with the full text in its title", () => {
     const locator = { kind: "role" as const, role: "button", name: "Checkout" };
     const { container } = mount({

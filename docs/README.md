@@ -74,7 +74,7 @@ None for this page. This is the navigation hub. If you have not installed APIWea
 
 ## Browser Testing
 
-- [Browser Steps](features/browser-steps.md): record, run and fix steps that drive a real Chrome or Edge beside your API requests.
+- [Browser Steps](features/browser-steps.md): record, run and fix steps that drive a real browser beside your API requests.
 
 ## Run and Debug
 

@@ -29,6 +29,9 @@ import { createSecretMasker } from "./secret_masker"
 import type { OAuthTokenCache } from "./oauth"
 import { BROWSER_STEP_PREFIX, BrowserSession, type BrowserLaunchSettings } from "./browser/session"
 import { inspectPage, type InspectedPage } from "./browser/inspect"
+import { calledBrowserSources } from "@shared/browser/workflow_browser_sources"
+import { reachableWorkflows } from "./reachable_workflows"
+import { resolveWorkflowBrowser } from "@shared/browser/resolve_workflow_browser"
 
 const DEFAULT_CONCURRENCY_CAP = 4
 
@@ -254,10 +257,9 @@ export class RunScheduler {
   }
 
   /** Whether the workflow, or any workflow it calls, has browser steps. */
-  // fallow-ignore-next-line unused-class-member -- implements LoadScheduler; load runs call it through the interface.
   public hasBrowserSteps(workflowId: string, workspaceId: string): boolean {
     const workflow = this.deps.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    return workflow ? this.reachableWorkflows(workflowId, workflow, workspaceId).nodes.some((node) => node.type === "browser") : false
+    return workflow ? reachableWorkflows(this.deps.workflows, workflowId, workflow, workspaceId).nodes.some((node) => node.type === "browser") : false
   }
 
   public getActiveCount(): number {
@@ -512,7 +514,14 @@ export class RunScheduler {
       // agent approval and the Call Workflow nodes all see the same graphs, so
       // an edit made while the run waits for approval or runs cannot change
       // where an approved secret goes.
-      const reachable = this.reachableWorkflows(workflow.workflowId, workflow, run.workspaceId)
+      const reachable = reachableWorkflows(this.deps.workflows, workflow.workflowId, workflow, run.workspaceId)
+      const browserResolution = resolveWorkflowBrowser(
+        { name: workflow.name, ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}) },
+        calledBrowserSources(reachable.workflows, workflow.workflowId),
+      )
+      if (browserResolution.kind === "settings") {
+        browserSession?.usePageSettings(browserResolution.settings)
+      }
       const secretResolution = await this.resolveRunSecrets(reachable.nodes, selectedEnvironmentId, run.workspaceId)
       if (secretResolution.resolvedSecrets.length > 0) {
         void this.deps.runs.setResolvedSecrets(runId, secretResolution.resolvedSecrets)
@@ -588,6 +597,7 @@ export class RunScheduler {
         maskValue,
         maskedValues: () => [...maskedValues],
         ...(browserSession !== undefined ? { browserSession } : {}),
+        ...(browserResolution.kind === "refused" ? { browserRefusal: browserResolution.message } : {}),
         ...(this.deps.saveArtifact !== undefined ? { saveArtifact: this.deps.saveArtifact } : {}),
         ...(saveSecret
           ? {
@@ -787,8 +797,7 @@ export class RunScheduler {
     if (node.type === "browser") return true
     const targetId = node.type === "workflow" ? node.config?.["targetWorkflowId"] : undefined
     if (typeof targetId !== "string") return false
-    const target = this.deps.workflows.getByIdInWorkspace(targetId, workspaceId)
-    return target ? this.reachableWorkflows(targetId, target, workspaceId).nodes.some((reached) => reached.type === "browser") : false
+    return this.hasBrowserSteps(targetId, workspaceId)
   }
 
   /**
@@ -871,49 +880,6 @@ export class RunScheduler {
       }
     }
     return true
-  }
-
-  /**
-   * The run's workflow and every workflow its Call Workflow nodes reach, read
-   * once. A sub-execution shares this run's secret map, so the secrets scan
-   * must see all of them — and the executor is then served these same
-   * snapshots rather than re-reading the database mid-run. Each snapshot's
-   * revision is kept too: a sub-run records the graph it executes, which is
-   * this one.
-   */
-  private reachableWorkflows(
-    workflowId: string,
-    root: { readonly name: string; readonly nodes: readonly unknown[]; readonly edges: readonly unknown[]; readonly variables: Readonly<Record<string, unknown>>; readonly rev: number },
-    workspaceId: string,
-  ): { nodes: WorkflowGraph["nodes"]; workflows: Map<string, ResolvedSubWorkflow>; revisions: Map<string, number> } {
-    const revisions = new Map<string, number>()
-    const snapshot = (targetId: string, target: typeof root): ResolvedSubWorkflow => {
-      revisions.set(targetId, target.rev)
-      return {
-        name: target.name,
-        nodes: withoutCanvasOnlyNodes(target.nodes as WorkflowGraph["nodes"]) as unknown as WorkflowGraph["nodes"],
-        edges: target.edges as unknown as WorkflowGraph["edges"],
-        variables: target.variables as Record<string, unknown>,
-      }
-    }
-    const workflows = new Map<string, ResolvedSubWorkflow>([[workflowId, snapshot(workflowId, root)]])
-    const nodes: WorkflowGraph["nodes"][number][] = []
-    const pending = [workflows.get(workflowId)!.nodes]
-    for (let batch = pending.pop(); batch; batch = pending.pop()) {
-      for (const node of batch) {
-        nodes.push(node)
-        // Same lookup the executor's `resolveWorkflow` does, so a target it
-        // could not reach contributes nothing here either.
-        const target = node.type === "workflow" ? node.config?.["targetWorkflowId"] : undefined
-        if (typeof target !== "string" || workflows.has(target)) continue
-        const child = this.deps.workflows.getByIdInWorkspace(target, workspaceId)
-        if (!child) continue
-        const resolved = snapshot(target, child)
-        workflows.set(target, resolved)
-        pending.push(resolved.nodes)
-      }
-    }
-    return { nodes, workflows, revisions }
   }
 
   /**

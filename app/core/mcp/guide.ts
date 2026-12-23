@@ -133,7 +133,7 @@ rejected config names its node's list index and field in the error path.
 | \`sse\` | starts a bounded SSE listener and captures its final events | 1 in, **2 out: \`ready\` and \`complete\`** |
 | \`websocket\` | opens a bounded WebSocket, sends its messages, captures what comes back | 1 in, **2 out: \`ready\` and \`complete\`** |
 | \`grpc\` | calls a gRPC method, unary or server-streaming | 1 in, 1 out; a server-streaming call has **2 out: \`ready\` and \`complete\`** |
-| \`browser\` | one step in a web page, in a real Chrome or Edge | 1 in, 1 out; all browser steps share one ordered chain |
+| \`browser\` | one step in a web page, in a real browser | 1 in, 1 out; all browser steps share one ordered chain |
 | \`assertion\` | checks the upstream response and branches | 1 in, **2 out: \`pass\` and \`fail\`** |
 | \`delay\` | waits a fixed number of milliseconds | 1 in, 1 out |
 | \`merge\` | joins parallel branches | many in, 1 out |
@@ -271,12 +271,40 @@ bytes as base64), \`response.status\` (code name), \`response.statusCode\`, \`re
 One action per \`browser\` node — \`navigate\`, \`click\`, \`fill\`, \`press\`,
 \`check\`/\`uncheck\`, \`select\`, \`hover\`, \`expect-visible\`, \`expect-text\`,
 \`expect-value\`, \`expect-url\` or \`extract\`; \`workflows_nodeSchema\` lists each
-one's fields. Every step that acts on an element takes \`locator\`.
+one's fields. Every step that acts on an element takes \`locator\`. A step the
+recorder could not capture is stored with \`action: "needs-review"\` instead
+(see below).
+
+**A \`needs-review\` step is a gap, not an action.** Its \`reason\` says what the
+recorder could not capture (\`upload\`, \`image-map\`, \`popup\`,
+\`unsupported-check\`, a click whose position could not be measured,
+\`processing-error\` for a recorded action that could not be processed,
+\`unsupported-action\` for a recorded action with no matching step,
+\`delivery-unproven\` when the recording ended before delivery could be
+confirmed, or \`input-before-recorder\` when page input happened before the
+recorder was listening), and it may keep the \`locator\` it saw. A run refuses
+while any such step exists. Repair it by replacing it with a supported action,
+keeping the locator if it is suitable, or delete it if the flow does not need
+it. For \`processing-error\`, \`delivery-unproven\` and
+\`input-before-recorder\`, the user can re-record from here in the desktop app;
+re-recording is not an agent capability. Never invent the missing value, file
+name, URL or check; if the gap needs information only the user has, ask them.
 
 All browser steps of a workflow share one page and must form **one ordered
 chain**: start it with a \`navigate\` and never put two steps on parallel
 branches (\`browser_parallel_branches\` is an error; the two sides of one
-assertion are fine). A Call workflow child shares the page.
+assertion are fine). A Call workflow child shares the page. Never add a
+\`navigate\` after a step that makes the page navigate by itself (a dropdown
+that submits its form, or a form button): the step already went there, and
+opening the address again discards the choice or repeats a write. A workflow's
+\`browser\` settings (\`locale\`, \`timezoneId\`) are the language and time zone
+pages see in every run; a recording fills them in, and changing them changes
+how pages write dates and amounts. The first recording adopts the desktop's
+values; a language the chosen browser cannot format in is refused when the
+browser starts, before its first page, after any earlier HTTP steps. Language
+support differs by browser; a recording using only a desktop language the
+browser lacks falls back to en-US with a warning, while a stored language is
+refused.
 
 \`locator\` is structured, never a selector string:
 \`{"kind": "role", "role": "button", "name": "Sign in"}\` first, then \`label\`,
@@ -287,7 +315,10 @@ Narrow with \`hasText\`, \`nth\`, \`within\` and \`frame\`. A role \`name\` matc
 as a substring: in stacked overlays use \`exact: true\` plus \`nth: -1\`, or a
 \`css\` locator on the element's \`name\`/\`id\`, since \`nth\` order shifts when
 elements hide. A popover can close between steps (blur, outside click), so act
-on it right after opening it. A visually hidden radio or checkbox cannot be
+on it right after opening it. \`scrollTo\`: Scroll the element to this place in the window before acting, 0 top
+to 1 bottom, and let the page react. The recorder sets it where the user
+scrolled. By hand use 0.5, on the step that opens a dropdown whose list closes
+on scroll, never on the option. A visually hidden radio or checkbox cannot be
 clicked: click its label or \`press\` Space. A custom select wrapper is not a
 native \`<select>\`: after \`select\`, \`expect-text\` the visible control.
 
@@ -349,7 +380,7 @@ own stored evidence (above) instead of inspecting again; \`beforeNodeId\` stops
 
 **Repair.** A browser step's evidence is in \`workflows_debugContext\`, or in
 \`runs_getNodeResult\` with \`sections: ["browser"]\`: \`expected\` vs \`actual\`,
-Playwright's \`detail\`, the page URL and title, and the scoped masked ARIA
+Playwright's \`detail\` (absent for a failed \`navigate\`; read \`error\`), the page URL and title, and the scoped masked ARIA
 snapshot at the step. Add \`screenshot: true\` with one id in \`nodeIds\` when the
 tree is not enough; the image arrives as image content. Patch only that node
 with \`workflows_patch\`, then rerun with \`runs_create\` \`resume: { nodeId }\` — a
@@ -491,7 +522,7 @@ stream edge without \`ready\`/\`complete\` is a \`stream_edge_handle_invalid\` e
 
 Change an existing workflow with \`workflows_patch\`, which upserts and removes
 by id and leaves everything you do not name as stored — including name,
-description and tags:
+description, tags and browser settings:
 
 \`\`\`json
 {
@@ -824,8 +855,13 @@ Clear every \`error\` before running.
 | --- | --- |
 | \`browser_parallel_branches\` | browser steps share one page, so page-driving nodes (a \`browser\` step, or a \`workflow\` call into a workflow with browser steps) on branches neither of which reaches the other would act on it in the same run — an error; wire them into one chain |
 | \`browser_chain_starts_without_navigate\` | the first step of the chain is not a \`navigate\`, so it runs on an empty page (warning) |
-| \`browser_selector_fallback\` | the locator is a raw recorder \`selector\` or \`css\` picked by \`nth\`, which works but breaks easily (notice) — prefer a role, label or test id |
+| \`browser_selector_fallback\` | the locator is a raw recorder \`selector\` or \`css\` picked by \`nth\`, which works but breaks easily (notice) — prefer a role, label or test id. Never raised for a click with \`position\` or for a \`needs-review\` step: leave their locator alone |
 | \`browser_chain_without_check\` | the last browser step is an action, not an \`expect-*\` or \`extract\`, and no assertion follows it, so the run passes as long as that action does not error (notice) — add an expect step that proves the outcome, such as the confirmation message or the next page's address |
+| \`browser_fill_file_path\` | the fill's value is the browser's file-input placeholder path, captured by the recorder for a file upload; browser steps cannot upload files — delete the step (warning) |
+| \`browser_needs_review\` | a recorded step the recorder could not capture is stored as \`needs-review\`; a run refuses while one exists — replace it with a supported action or delete it (error) |
+| \`browser_settings_unsupported\` | the workflow's language or time zone is not supported: a value this machine does not know refuses the run before its first step, and a language the chosen browser cannot format in refuses it when the browser starts, before its first page (after any earlier HTTP steps); support differs by browser — change it in Browser for this workflow or clear it (error) |
+| \`browser_settings_conflict\` | called workflows that have or reach a browser step need different languages or time zones and the root sets neither; a run refuses before its first step — set the language and time zone on this workflow (error) |
+| \`browser_settings_overridden\` | a called workflow that has or reaches a browser step stores another language or time zone than runs from here use; its text checks may fail (warning) |
 
 ## Run-correlated (pass a \`runId\`)
 
