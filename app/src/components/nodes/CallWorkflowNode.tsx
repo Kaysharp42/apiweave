@@ -1,4 +1,5 @@
 import { memo, useMemo } from "react";
+import { subWorkflowWarning } from "@shared/text/subWorkflowWarning";
 import {
   Workflow,
   CheckCircle,
@@ -200,11 +201,17 @@ const SubWorkflowSummary = ({
   // On a failure the expanded body only adds the reason; repeating the counts
   // here said the same thing twice.
   const showCounts = result.error === undefined;
+  // A failed call speaks through its error.
+  const warning =
+    subWorkflow.status === "passed" && subWorkflowWarning(subWorkflow);
   const Summary = subWorkflow.forEach ? ForEachSummary : SingleCallSummary;
 
   return (
     <div className="rounded-node-ctl bg-well p-2 text-xs shadow-inset">
       <SubWorkflowHeader subWorkflow={subWorkflow} result={result} />
+      {warning && (
+        <p className="mt-1 wrap-break-word text-status-warning">{warning}</p>
+      )}
       <Summary
         subWorkflow={subWorkflow}
         workspaceId={workspaceId}
@@ -319,27 +326,22 @@ function summaryFor(
   }
 
   // The count leads, so the line is a figure: DM Sans tabular, not mono.
-  if (subWorkflow.forEach) {
-    const operation = countOf(subWorkflow.forEach.itemCount, "item");
-    if (subWorkflow.forEach.failedCount > 0) {
-      return {
-        operation,
-        argument: `${subWorkflow.forEach.failedCount} failed`,
-        figure: true,
-      };
-    }
-    return { operation, figure: true };
-  }
+  const operation = subWorkflow.forEach
+    ? countOf(subWorkflow.forEach.itemCount, "item")
+    : countOf(subWorkflow.nodeCount, "node");
+  const argument = summaryOutcome(subWorkflow);
+  return { operation, ...(argument && { argument }), figure: true };
+}
 
-  const operation = countOf(subWorkflow.nodeCount, "node");
-  if (subWorkflow.failedNodeCount > 0) {
-    return {
-      operation,
-      argument: `${subWorkflow.failedNodeCount} failed`,
-      figure: true,
-    };
-  }
-  return { operation, figure: true };
+/** What follows the count: the failures, else the warnings of a passed call. */
+function summaryOutcome(subWorkflow: SubWorkflow): string | undefined {
+  const failed =
+    subWorkflow.forEach?.failedCount ?? subWorkflow.failedNodeCount;
+  if (failed > 0) return `${failed} failed`;
+  const { status, warningCount } = subWorkflow;
+  return status === "passed" && warningCount
+    ? countOf(warningCount, "warning")
+    : undefined;
 }
 
 /**

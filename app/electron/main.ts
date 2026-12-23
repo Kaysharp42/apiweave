@@ -3,13 +3,14 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, 
 import type { MenuItemConstructorOptions, Tray } from "electron"
 import path from "node:path"
 import os from "node:os"
-import { mkdirSync, renameSync } from "node:fs"
+import { existsSync, mkdirSync, renameSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
 import { emitRunProgress, isTrustedSender } from "../core/ipc/register"
 import { registerAllHandlers, type HandlerDeps } from "../core/ipc/handlers"
 import { canonicalizeExistingWorkflows } from "../core/db/canonicalize_existing_workflows"
 import type { InitializedDatabase } from "../core/db"
+import { resolveDatabasePath } from "../core/db/connection"
 import { readStorageUsage, startDatabase } from "./database_startup"
 import { registerStorageHandlers } from "./storage"
 import { STORAGE_LIMIT_CHOICES } from "@shared/constants/storageLimits"
@@ -64,6 +65,7 @@ import {
   BrowserRecordingService,
   GrpcDiscoveryService,
   StorageService,
+  OnboardingService,
 } from "../core/services"
 import { replayToNode } from "../core/services/browser_replay"
 import { machineBrowserSettings } from "../core/services/machine_browser_settings"
@@ -637,6 +639,8 @@ if (!hasSingleInstanceLock) {
     installApplicationMenu()
     restrictPermissions(session.defaultSession)
     const startedHidden = launchedHiddenOutsideSmokeTest()
+    // Asked before startup creates the file: only then is this a new profile.
+    const isNewProfile = !existsSync(resolveDatabasePath(app.getPath("userData")))
     preparingDatabase = true
     const startup = await startDatabase(app.getPath("userData"), startedHidden || isSmokeTest)
     preparingDatabase = false
@@ -922,7 +926,10 @@ if (!hasSingleInstanceLock) {
       },
     }
     const runService = new RunService(runs, scopeResolver, scheduler, runEvents, runInputGate)
+    const onboarding = new OnboardingService(appSettings)
+    onboarding.start({ installedVersion: app.getVersion(), isNewProfile })
     const deps: HandlerDeps = {
+      onboarding,
       // About describes this process; none of it is configurable from there.
       app: {
         info: {

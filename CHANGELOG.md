@@ -11,6 +11,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+> **Upgrade note: the first start upgrades the database and deletes older screenshots and backups.** Earlier versions cannot open the upgraded database. Screenshots of passed steps older than the newest 10 runs of each workflow are deleted, and older database backups are deleted once the backup for this upgrade is complete.
+
 ### Security
 
 - **A typed password could be stored in a recorded workflow.** When you typed a password that was not saved as a secret, the recording could keep it in plain text in another step's element name or page address, or in the password's own step; earlier recordings from a login that reuses the same test ID — by replacing the field or changing its type — may hold literal passwords. The recorder now stores `{{secrets.NAME}}` instead and leaves out steps that would show the typed password, warning once per recording. Check your recorded workflows, their exports and their Git history for passwords: review **Type into a field** steps, replace literal passwords with `{{secrets.NAME}}`, and rotate any exposed password.
@@ -23,10 +25,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Setup for a new install, and What's new after an update.** A new profile gets an optional setup checklist on an empty Home, which **Settings › Getting started** reopens. After an update Home shows one quiet notice, and **Settings › Updates › What's new** shows what changed, offline. The first update to this version cannot know which version you had, so it shows this version's changes, with **All releases** for the rest; later updates include every version you skipped. **Later** on a new setting saves a reminder under **Saved for later** in Updates.
 - **Install Playwright Firefox from Settings → Browser.** When **Playwright Firefox** is selected and missing, **Install** downloads it (about 120 MB, about 310 MB on disk) into APIWeave's data folder, with progress and **Cancel**. Nothing downloads until you click **Install**, and the download uses **Settings → Network**'s proxy and certificate authorities.
 - **Run and record browser steps in Firefox.** Choose **Playwright Firefox** in **Settings → Browser**, or pass `--browser firefox` to `apiweave run`. It uses the Firefox build Playwright downloads, not the one you browse with. Automatic still picks Chrome, Edge or Chromium only.
 - **A workflow remembers its browser language and time zone.** The first recording stores your computer's, so dates and numbers on a page look the same on another computer and in CI. Change them under **More actions → Browser for this workflow…**. Language support differs by browser: a run stops with an error when the browser cannot format in the stored language, instead of silently using another one.
 - **Needs review: element not unique.** When nothing lasting tells an element apart from others like it, such as a record that shows only dates, prices, statuses or counts, or only a name beside a passing time, the recording saves a blocking **Needs review** step with reason `ambiguous-target` instead of guessing. Open it, pick the element again or edit the step to name a lasting detail, or delete it if it was a stray click. Steps now have **Record shows** (texts a row, item or card must all show, with an optional column or part number) and **Under heading** (the heading above the element) in the editor and MCP guide. A calendar click on day "15" is saved as "15" and finds the 15th in another month.
+- **A missing extractor value is no longer silent.** A step whose extractor finds no value still passes, now with a warning on the node, in the step result, in console, JUnit and HTML reports and in `runs_get`. A Call workflow step says how many steps inside it passed with such a warning or a contract warning. Workflows with stale extractors will start showing it. Set **When a value is missing** to **Fail the step** to fail instead.
 - **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.
 
 ### Changed
@@ -38,6 +42,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **HTML reports show warnings.** Contract-check warnings were in the console and JUnit reports only.
 - **The database no longer grows by gigabytes.** Every step of every run stored a full copy of all the run's variables. They are no longer stored per step, and the existing copies are removed.
 - **Space freed by deleted runs goes back to the disk**, when APIWeave starts and quits. The database's write log is emptied then too, so it no longer stays at several gigabytes after a shutdown.
 - **`scripts/setup.sh` works from any folder.**
@@ -49,6 +54,25 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **A browser run stops for windows that close themselves or stay open.** A step that opens a window now fails even when that window closes itself, and a window that opens while the last step's page settles fails the run. While a window cannot be closed, later steps do not run until it is gone.
 - **Unsaved edits no longer overwrite a workflow that changed elsewhere.** When an agent, a Git sync or another device saves a newer version while a tab has unsaved edits, the next save asks whether to **Load latest** or **Overwrite** instead of silently replacing the newer version.
 - **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations. Development builds now keep their database and MCP launcher in `APIWeave-dev` so they cannot upgrade the installed app's database by default ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
+
+## [1.6.2] — 2026-12-22
+
+### Changed
+
+- **The first start upgrades the database.** Each step's run status is now stored on its own, so a run records its progress with less disk work. 1.6.1 and earlier cannot open the upgraded database.
+- **Home, the sidebar and the canvas respond faster.** Home reads recent runs in one pass and no longer preloads the code editor, the sidebar lists workflows without loading their graphs, and an unchanged workflow is no longer redrawn when the canvas reloads it.
+- **Long and parallel runs cost less.** The live run view refreshes at most four times a second, the canvas stops following a run while another page covers it, and a load run trims old history when it starts and ends instead of after every iteration.
+- **Less memory stays in use when idle.** Script workers beyond one are stopped after a quiet period, and run progress events are no longer kept for replay.
+- **The installed app is smaller.** Each build ships only its own platform's native modules, and no source maps.
+- **Settings › Browser checks for installed browsers less often.** The result is kept for a minute, and **Check again** shows progress while it looks.
+
+### Fixed
+
+- **A long description no longer stops a workspace's git sync.** Descriptions over 2,000 characters were refused.
+- **Errors name workflows and environments instead of internal ids**, including a Call Workflow node whose target is gone, a broken base environment, and sync and import errors.
+- **The Runs tab no longer jumps between a load run's parallel iterations.** Each one is labelled **Load run** instead of **Iteration i/n**, and finishing the load run no longer shows the data-run message.
+- **The agent terminal fits its panel once its font has loaded.**
+- **Switching workspace while the sidebar is loading no longer lists the previous workspace's workflows or projects.**
 
 ## [1.6.1] — 2026-12-18
 

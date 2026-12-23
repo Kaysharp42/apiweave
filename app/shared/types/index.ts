@@ -161,3 +161,5 @@ export type { ImportedVariable } from "./ImportedVariable"
 export type { VariablesFile } from "./VariablesFile"
 // fallow-ignore-next-line unused-type -- design requires BrowserRecordFact exported from the shared types index
 export type { BrowserRecordFact } from "./BrowserRecordFact"
+export type { OnboardingState } from "./OnboardingState"
+export type { ReleaseInterval } from "./ReleaseInterval"

@@ -18,6 +18,7 @@ import {
  * its own "Agents" button, and a title-only match hits that first.
  */
 const ROWS = [
+  ["Optional setup, in any order", "Getting started"],
   ["Launch a coding agent", "Agents"],
   ["Theme for the whole app", "Appearance"],
   ["Let agents drive your workflows", "MCP server"],

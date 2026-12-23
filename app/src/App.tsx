@@ -14,6 +14,7 @@ import { Spinner } from "./components/atoms/Spinner";
 import MainLayout from "./components/layout/MainLayout";
 import useNavigationStore from "./stores/NavigationStore";
 import useWindowChromeStore from "./stores/WindowChromeStore";
+import useOnboardingStore from "./stores/OnboardingStore";
 import { useAgentRunNotice } from "./hooks/useAgentRunNotice";
 import { useRunInputsMissingNotice } from "./hooks/useRunInputsMissingNotice";
 import { useAgentDataUpdates } from "./hooks/useAgentDataUpdates";
@@ -55,6 +56,10 @@ const WorkspaceProjectPage = lazyNamed(
 const AppSettingsPage = lazyNamed(
   () => import("./pages/AppSettingsPage"),
   "AppSettingsPage",
+);
+const WhatsNewPage = lazyNamed(
+  () => import("./pages/WhatsNewPage"),
+  "WhatsNewPage",
 );
 const TutorialPage = lazy(() => import("./pages/TutorialPage"));
 const HomePage = lazyNamed(() => import("./pages/HomePage"), "HomePage");
@@ -319,6 +324,10 @@ function App() {
   }, []);
 
   useEffect(() => {
+    void useOnboardingStore.getState().load();
+  }, []);
+
+  useEffect(() => {
     try {
       setStoredValue("autoSaveEnabled", autoSaveEnabled ? "true" : "false");
     } catch {
@@ -460,6 +469,14 @@ function App() {
                 />
                 {/* The app-scoped settings — one page each, matched after the
                     static workspace-scoped paths above. */}
+                <Route
+                  path="/:orgSlug/:workspaceSlug/settings/updates/whats-new"
+                  element={
+                    <WorkspacePageRoute>
+                      <WhatsNewPage />
+                    </WorkspacePageRoute>
+                  }
+                />
                 <Route
                   path="/:orgSlug/:workspaceSlug/settings/:section"
                   element={

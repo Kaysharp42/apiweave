@@ -18,7 +18,7 @@ describe("scripts/check-cli.mjs", () => {
     fs.rmSync(dir, { recursive: true, force: true })
 
     expect(result.status).toBe(1)
-    expect(result.stdout.match(/FALSE PASS/g)).toHaveLength(20)
-    expect(result.stdout).toContain("21 wrong: passing workflow")
+    expect(result.stdout.match(/FALSE PASS/g)).toHaveLength(21)
+    expect(result.stdout).toContain("22 wrong: passing workflow")
   })
 })

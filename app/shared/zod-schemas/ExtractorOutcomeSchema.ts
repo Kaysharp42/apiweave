@@ -9,5 +9,7 @@ export const ExtractorOutcomeSchema = z
     matched: z.boolean(),
     observedType: JsonValueTypeSchema.nullable(),
     failureReason: z.enum(["path-missing", "type-mismatch", "invalid-path"]).nullable().optional(),
+    /** On a miss: whether the variable still holds a value from before. */
+    keptEarlierValue: z.boolean().optional(),
   })
   .strict()

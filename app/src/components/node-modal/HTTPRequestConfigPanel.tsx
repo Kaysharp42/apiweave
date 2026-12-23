@@ -1143,6 +1143,24 @@ export function HTTPRequestConfigPanel({
           )}
         </div>
 
+        {extractorEntries.length > 0 && (
+          <FormField label="When a value is missing" className="mb-3">
+            <ButtonSelect
+              label="When a value is missing"
+              options={[
+                { label: "Warn", value: "warn" },
+                { label: "Fail the step", value: "fail" },
+              ]}
+              value={draftConfig.extractorMiss ?? "warn"}
+              onChange={(next) =>
+                updateConfig({
+                  extractorMiss: next === "fail" ? "fail" : undefined,
+                })
+              }
+            />
+          </FormField>
+        )}
+
         {showManualExtractorForm ? (
           <ExtractorForm
             existingNames={Object.keys(draftConfig.extractors || {})}

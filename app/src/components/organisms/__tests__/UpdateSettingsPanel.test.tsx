@@ -1,9 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { toast } from "sonner";
+import useOnboardingStore from "../../../stores/OnboardingStore";
 import { UpdateSettingsPanel } from "../UpdateSettingsPanel";
 import type { UpdateStatusContextValue } from "../../../types";
 import type { UpdateStatus } from "@shared/types/UpdateStatus";
+
+vi.mock("sonner", () => ({ toast: vi.fn() }));
 
 const context = vi.hoisted(() => ({
   value: {} as UpdateStatusContextValue,
@@ -47,15 +52,24 @@ function install(next: Partial<UpdateStatus> = {}) {
   return { setPolicy };
 }
 
+function renderPanel() {
+  render(
+    <MemoryRouter>
+      <UpdateSettingsPanel />
+    </MemoryRouter>,
+  );
+}
+
 beforeEach(() => {
   install();
+  useOnboardingStore.setState({ onboarding: null });
 });
 
 describe("UpdateSettingsPanel", () => {
   it("names the version an available update would install", () => {
     install({ state: "available", latestVersion: "0.7.0" });
 
-    render(<UpdateSettingsPanel />);
+    renderPanel();
 
     expect(screen.getByText("v0.7.0 is available.")).toBeInTheDocument();
   });
@@ -63,7 +77,7 @@ describe("UpdateSettingsPanel", () => {
   it("hides Automatic where the app cannot install its own update", () => {
     install({ state: "available", supportsAutoInstall: false });
 
-    render(<UpdateSettingsPanel />);
+    renderPanel();
 
     expect(screen.getByText("Notify me")).toBeInTheDocument();
     expect(screen.queryByText("Automatic")).not.toBeInTheDocument();
@@ -75,7 +89,7 @@ describe("UpdateSettingsPanel", () => {
   it("offers a restart instead of a check once an update is staged", () => {
     install({ state: "downloaded", latestVersion: "0.7.0" });
 
-    render(<UpdateSettingsPanel />);
+    renderPanel();
 
     expect(
       screen.getByRole("button", { name: /Restart & install/ }),
@@ -88,17 +102,43 @@ describe("UpdateSettingsPanel", () => {
   it("sends the chosen policy through", async () => {
     const { setPolicy } = install();
 
-    render(<UpdateSettingsPanel />);
+    renderPanel();
     await userEvent.click(screen.getByText("Manual only"));
 
     expect(setPolicy).toHaveBeenCalledWith("manual");
+  });
+
+  it("dismisses a saved setting, and Undo brings it back", async () => {
+    const setSaved = (savedSettings: readonly string[]) =>
+      useOnboardingStore.setState({
+        onboarding: { setupPending: false, release: null, savedSettings },
+      });
+    useOnboardingStore.setState({
+      saveSettingForLater: async (id) => setSaved([id]),
+      clearSavedSetting: async () => setSaved([]),
+    });
+    // The second id is of a setting since removed: not listed, not counted.
+    setSaved(["storage.retention", "gone.setting"]);
+
+    renderPanel();
+    expect(screen.getByText("Saved for later (1)")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    expect(screen.queryByText(/Saved for later/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /new$/ })).toHaveFocus();
+
+    const options = vi.mocked(toast).mock.calls[0]?.[1];
+    const action = options?.action as unknown as { onClick: () => void };
+    await act(async () => action.onClick());
+
+    expect(screen.getByText("Saved for later (1)")).toBeInTheDocument();
   });
 
   it("says where updates are unavailable", () => {
     install();
     context.value = { ...context.value, isAvailable: false };
 
-    render(<UpdateSettingsPanel />);
+    renderPanel();
 
     expect(
       screen.getByText("Update checks are only available in the desktop app."),

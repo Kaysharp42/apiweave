@@ -26,6 +26,16 @@ https://github.com/Kaysharp42/apiweave/releases/latest/download/<asset>
 
 Nothing reads `api.github.com` (60 requests/hour per IP, unauthenticated — a corporate NAT exhausts it) and nothing parses `releases.atom` or an HTML page. `build.publish` in `app/package.json` lists electron-builder's **generic** provider first for exactly this reason; see the header comment in `app/electron/updater.ts` for the full rationale.
 
+## Before you tag
+
+The app ships [`CHANGELOG.md`](../../CHANGELOG.md) and shows it under **Settings › Updates › What's new**. In the release commit:
+
+1. Rename `## [Unreleased]` to `## [x.y.z] — YYYY-MM-DD`, with the version in `app/package.json`, and start an empty `## [Unreleased]` above it. Only headings of that exact shape are shown.
+2. For each new setting worth offering as **Configure now** or **Later**, add an entry to `app/src/constants/releaseSettings.ts` with the version being released and the settings section it opens. `description` is the decision to make; `change` says what already changed by default and what **Later** cannot undo. Never reuse or rename an id: saved reminders refer to it.
+3. Read **What's new** against the changelog. Information needed before installing also belongs in the GitHub release notes.
+
+`app/src/constants/releaseSettings.test.ts` fails when the package version, or a setting up to that version, has no changelog section; when a setting names a later version while **Unreleased** has no entry, as happens if it was released under another number; when two settings share an id; or when a section does not exist.
+
 ## Cutting a release
 
 Push a SemVer tag. `.github/workflows/desktop-release.yml` does the rest:
@@ -48,7 +58,7 @@ Push a SemVer tag. `.github/workflows/desktop-release.yml` does the rest:
 
 It runs on every pull request (Linux in `quality.yml`; all three systems in `desktop-smoke.yml`) and on every tag, on all three systems.
 
-**What it does not check:** anything no case covers, screenshots for secrets, browsers other than Chrome, and the desktop app's own runner. A browser "open page" step that gets a 404 or 500, and an HTTP extractor that finds nothing, both pass today and have no case.
+**What it does not check:** anything no case covers, screenshots for secrets, browsers other than Chrome, and the desktop app's own runner. A browser "open page" step that gets a 404 or 500 passes today and has no case.
 
 **When it fails on a tag:** `publish` is skipped and `cleanup` deletes the draft. To retry, choose **Re-run all jobs**; re-running only the failed job finds no draft to publish. The log ends with what each case expected and got, and prints the CLI's output for the wrong ones.
 

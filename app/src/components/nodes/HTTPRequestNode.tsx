@@ -13,6 +13,7 @@ import { useWorkflow } from "../../contexts/WorkflowContext";
 import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
+import { extractorMisses } from "@shared/extractors/extractorWarnings";
 import { IconButton } from "../atoms/IconButton";
 import FileUploadSection from "../FileUploadSection";
 import type { FileUpload } from "../../types/FileUpload";
@@ -492,9 +493,20 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
   // than by a colour at rest.
 
   const attemptCount = data.executionResult?.attempts?.length;
+  const missed =
+    data.executionStatus === "success"
+      ? extractorMisses(data.executionResult?.extractorOutcomes)
+      : [];
+  // Short, so it fits: a chip that does not fit the header line is hidden.
+  const missedNames = missed.map((miss) => miss.variableName).join(", ");
   const typeChip = useMemo(
     () => (
       <>
+        {missedNames && (
+          <NodeChip tone="warning" title={`No value for ${missedNames}`}>
+            No value<span className="sr-only"> for {missedNames}</span>
+          </NodeChip>
+        )}
         {data.schemaRefreshWarning && (
           <SchemaWarningBadge warning={data.schemaRefreshWarning} />
         )}
@@ -516,7 +528,7 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
         )}
       </>
     ),
-    [branchCount, data.schemaRefreshWarning, attemptCount],
+    [branchCount, data.schemaRefreshWarning, attemptCount, missedNames],
   );
 
   const status = data.executionStatus ?? "idle";

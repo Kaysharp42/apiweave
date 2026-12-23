@@ -16,6 +16,9 @@ const sharedTestConfig = {
 
 export default defineConfig({
   plugins: [react()],
+  // The release tests import ../CHANGELOG.md. It is outside Vite's allowed root,
+  // so without this a run that follows an edit to it is refused ("Denied ID").
+  server: { fs: { allow: [".."] } },
   resolve: {
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),

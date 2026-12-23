@@ -270,6 +270,8 @@ With the check on, the node picks the most specific key for the actual status â€
 
 **Store response as variables** on **Settings** holds the node's extractors: `{name, path}` pairs that pull values from the response into workflow variables. Each row shows the name, the path and what the path resolved to in the last response, so a path that no longer matches says so before the next run. Add one by hand with **Add manually**, or run the request and use the variable icon on a value in the response tree.
 
+An extractor that finds no value passes the step with a warning. Set **When a value is missing** to **Fail the step** when later steps depend on it; see [When a value is missing](../variables-and-extractors.md#when-a-value-is-missing).
+
 A node's own extractors are not available to itself; they are available to every later node in the run. See [Variables and Extractors](../variables-and-extractors.md).
 
 ## Scripts
