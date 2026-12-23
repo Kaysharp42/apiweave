@@ -593,7 +593,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     expect(JSON.stringify(stored)).not.toContain(SECRET_KEY_MARKER)
     const workflow = workflows.getById(stored.workflowId)!
     const agentRead = sanitizeAgentReadValue(
-      buildNodeEvidencePage(stored, { nodeIds: ["open", "key", "secretFail", "paddedFail"] }) as never,
+      buildNodeEvidencePage(stored, { nodeIds: ["open", "key", "secretFail", "paddedFail"] }, () => true) as never,
     )
     expect(JSON.stringify(agentRead)).not.toContain(SECRET_KEY_MARKER)
     const input = { kind: "run", run: stored, workflow } as never
