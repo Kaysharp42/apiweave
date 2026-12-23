@@ -69,4 +69,4 @@ export type {
   CurlDryRunResult,
   OpenApiPreviewData,
 } from "./import_parsers"
-export { StorageService, type StorageServiceDeps } from "./storage_service"
+export { StorageService } from "./storage_service"

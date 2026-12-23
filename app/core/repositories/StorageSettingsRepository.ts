@@ -1,7 +1,7 @@
 import type { StorageSettings } from "@shared/types/StorageSettings"
 import { DEFAULT_STORAGE_SETTINGS, STORAGE_LIMIT_CHOICES } from "@shared/constants/storageLimits"
 import type { KVStore } from "../db"
-import { getSetting, setSetting } from "./helpers"
+import { getSetting, setSetting } from "./settings_table"
 
 const KEYS = Object.keys(DEFAULT_STORAGE_SETTINGS) as (keyof StorageSettings)[]
 
