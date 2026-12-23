@@ -31,6 +31,7 @@ function stubPage(snapshot: (read: number) => string, dead = false, title = "Tit
   const reject = (): Promise<never> => Promise.reject(new Error("Target page, context or browser has been closed"))
   const page = {
     context: () => ({ browser: () => (firefox ? { browserType: () => ({ name: () => "firefox" }) } : null) }),
+    isClosed: () => dead,
     ...(firefox ? { evaluate: () => new Promise<never>(() => undefined) } : {}),
     url: () => "http://example.test/",
     title: () => Promise.resolve(title),
