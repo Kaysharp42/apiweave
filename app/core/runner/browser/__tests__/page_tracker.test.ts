@@ -195,7 +195,7 @@ describe.each(ENGINES)("PageTracker in %s", (engine) => {
   })
 
   it.skipIf(engine === "firefox")(
-    "ignores a crashed cross-site iframe",
+    "reports a crashed page after a cross-site iframe crashes",
     async () => {
       const selected = channel
       if (selected === undefined) throw new Error("Chromium is required")
@@ -213,9 +213,10 @@ describe.each(ENGINES)("PageTracker in %s", (engine) => {
         const cdp = await page.context().newCDPSession(frame)
         void cdp.send("Page.crash").catch(() => undefined)
         await vi.waitFor(() => expect(crashes).toBeGreaterThan(0), { timeout: 5_000 })
-        await expect(tracker.closeOpened(5_000)).resolves.toBe(false)
+        // Since Playwright 1.66 the page runs nothing more, though it stays open.
+        await expect(tracker.closeOpened(5_000)).rejects.toThrow(PageCrashedError)
         expect(page.isClosed()).toBe(false)
-        await expect(page.title()).resolves.toBe("frame")
+        await expect(page.evaluate(() => true)).rejects.toThrow(/crashed/i)
       } finally {
         await browser.close()
       }
