@@ -30,8 +30,9 @@ import { isExpiredLogFile, logFileName } from "../core/logging/daily_files"
 //
 // A file that grows past maxSize within its day is rotated into a timestamped
 // sibling (`apiweave-main-2026-08-23.143005123.log`) rather than clobbering an
-// `.old` copy, and files older than RETENTION_DAYS are deleted on launch and
-// hourly afterwards, so months of uptime cannot fill the disk.
+// `.old` copy, and files older than the limit in Settings › Storage are deleted
+// once it is read from the database and hourly afterwards, so months of uptime
+// cannot fill the disk.
 //
 // Renderer output lands in the same daily files two ways:
 //   - log.initialize() injects a session preload exposing `window.__electronLog`,
@@ -40,7 +41,6 @@ import { isExpiredLogFile, logFileName } from "../core/logging/daily_files"
 //     (uncaught errors, third-party libs) into the main logger.
 // ---------------------------------------------------------------------------
 
-const RETENTION_DAYS = 14
 /** Per-day size cap; past this the day splits into timestamped chunks. */
 const MAX_FILE_BYTES = 10 * 1024 * 1024
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000
@@ -122,7 +122,17 @@ function configureTransports(): void {
   log.transports.console.format = "[{h}:{i}:{s}.{ms}] [{level}]{scope} {text}"
 }
 
+/** Unknown until the database is open; nothing is deleted before then. */
+let retentionDays: number | undefined
+
+/** Sets how long logs are kept and sweeps at once. */
+export function setLogRetentionDays(days: number): void {
+  retentionDays = days
+  sweepExpiredLogs()
+}
+
 function sweepExpiredLogs(): void {
+  if (retentionDays === undefined) return
   let logsDir: string
   try {
     logsDir = app.getPath("logs")
@@ -139,7 +149,7 @@ function sweepExpiredLogs(): void {
 
   const now = new Date()
   for (const entry of entries) {
-    if (!isExpiredLogFile(entry, now, RETENTION_DAYS)) {
+    if (!isExpiredLogFile(entry, now, retentionDays)) {
       continue
     }
     try {
@@ -186,7 +196,6 @@ export function initLogging(): void {
   )
 
   void app.whenReady().then(() => {
-    sweepExpiredLogs()
     const timer = setInterval(sweepExpiredLogs, SWEEP_INTERVAL_MS)
     timer.unref?.()
   })

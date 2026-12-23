@@ -242,7 +242,6 @@ describe("run progress streaming", () => {
       runId: "run-1",
       nodeId: "node-a",
       status: "passed",
-      variables: { token: "abc" },
     }
     emitRunProgress(webContents, event)
     expect(send).toHaveBeenCalledWith(runProgressChannel("run-1"), event)
