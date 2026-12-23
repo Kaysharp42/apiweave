@@ -82,8 +82,8 @@ console.log("signed with", aw.secrets.get("SIGNING_KEY"))`,
     const result = output.results.find((r) => r.nodeId === "order")!
     expect(RunResultSchema.safeParse(result).success).toBe(true)
     expect(result.secretRefs).toEqual(["SIGNING_KEY"])
-    // The executor keeps real values; masking is the scheduler's (see scheduler.test.ts).
-    expect(result.scripts).toEqual([{ phase: "preRequest", duration: expect.any(Number), logs: ["signed with k3y-material"], tests: [] }])
+    // Script output is masked before it is cut to length, so it never holds the value the request was signed with.
+    expect(result.scripts).toEqual([{ phase: "preRequest", duration: expect.any(Number), logs: ["signed with <SECRET>"], tests: [] }])
   })
 
   it("passes a value a post-response script sets to the next node", async () => {

@@ -24,7 +24,7 @@ import type { Validator } from "@cfworker/json-schema"
 import { ASSERTION_VALUE_TYPES, parseSchemaValue } from "@shared/analysis/assertion_expected"
 import type { SchemaViolation } from "@shared/types/SchemaViolation"
 import { SECRET_PLACEHOLDER, extractSecretRefsFromString, scriptSecretNames } from "../services/secret_utils"
-import { createSecretMasker } from "./secret_masker"
+import { createSecretMasker, withoutCutSecret, type SecretMasker } from "./secret_masker"
 import { isMasked, type ResumeSeed } from "./resume"
 import { SIDE_TABLE_THRESHOLD_BYTES } from "../db"
 import type { RunEvent } from "@shared/types/RunProgressEvent"
@@ -157,6 +157,7 @@ export interface ResolvedSubWorkflow {
 /** The Call Workflow node's config, as the executor reads it. */
 interface WorkflowCallConfig {
   readonly targetWorkflowId?: string | null
+  readonly targetWorkflowName?: string | null
   readonly inputMapping?: Record<string, string>
   readonly outputMapping?: Record<string, string>
   readonly forEach?: WorkflowCallForEachConfig
@@ -221,6 +222,8 @@ export interface ExecutorDeps {
   readonly saveArtifact?: (artifact: RunArtifactInput) => string | undefined
   /** OAuth 2.0 tokens fetched so far — shared across runs when the caller keeps one. Absent: per executor. */
   readonly oauthTokens?: OAuthTokenCache
+  /** The run's masker, shared with the scheduler so a new token is masked without rebuilding. */
+  readonly mask?: SecretMasker
   /** Adds a value the run obtained itself (an OAuth token) to what its masker scrubs. */
   readonly maskValue?: (value: string) => void
   /**
@@ -721,6 +724,26 @@ export class WorkflowExecutor {
     this.cookieJar = deps.cookieJar ?? new CookieJar()
     this.ownsBrowserSession = deps.browserSession === undefined
     this.browserSession = deps.browserSession ?? new BrowserSession(deps.browser ?? { headless: true })
+  }
+
+  private maskerInstance: SecretMasker | undefined
+
+  private get masker(): SecretMasker {
+    return (this.maskerInstance ??= this.deps.mask ?? createSecretMasker(this.maskedValues()))
+  }
+
+  private maskedValues(): readonly string[] {
+    return this.deps.maskedValues?.() ?? Object.values(this.deps.secrets ?? {})
+  }
+
+  private maskValue(value: string): void {
+    if (this.deps.maskValue !== undefined) this.deps.maskValue(value)
+    else this.masker.add(value)
+  }
+
+  /** `text` masked, then cut: cut first, half a secret would be left at the end, which the run's masker cannot recognize. */
+  private maskThenCut(text: string, maxChars: number): string {
+    return this.masker(text).slice(0, maxChars)
   }
 
   public async executeWorkflow(
@@ -1341,11 +1364,6 @@ export class WorkflowExecutor {
 
   // -------------------- Browser --------------------
 
-  /** Every value the run's masker scrubs so far. */
-  private maskedValues(): readonly string[] {
-    return this.deps.maskedValues?.() ?? Object.values(this.deps.secrets ?? {})
-  }
-
   /**
    * One step on the run's page. The step module never throws for a failure of
    * the step itself; what lands here is a browser that could not start or
@@ -1362,8 +1380,8 @@ export class WorkflowExecutor {
     const context: BrowserStepContext = {
       resolve: (text, allowSecrets) => this.substituteVariables(text, { allowSecrets }),
       assertHostAllowed: (host) => this.deps.http.assertHostAllowed(host),
-      maskValue: (value) => this.deps.maskValue?.(value),
-      mask: (text) => createSecretMasker(this.maskedValues())(text),
+      maskValue: (value) => this.maskValue(value),
+      mask: (text) => this.masker(text),
       regexTest: async (pattern, text) => {
         this.regex ??= await RegexSandbox.load()
         return this.regex.test(pattern, text)
@@ -1457,7 +1475,7 @@ export class WorkflowExecutor {
     const evidence = await capturePage(
       page,
       this.maskedValues(),
-      { screenshot: true, ...(settled.ariaSnapshot !== undefined ? { ariaSnapshot: settled.ariaSnapshot } : {}) },
+      { screenshot: true, mask: (text) => this.masker(text), ...(settled.ariaSnapshot !== undefined ? { ariaSnapshot: settled.ariaSnapshot } : {}) },
     )
     const notes: string[] = []
     // Two reads disagreed: the page really was still changing, and what
@@ -1688,7 +1706,10 @@ export class WorkflowExecutor {
       const { bytes, truncated } = await this.deps.http.readBodyCapped(response, SIDE_TABLE_THRESHOLD_BYTES)
       const statusCode = response.status
       const duration = Date.now() - startTime
-      const responseText = decodeBody(bytes, response.headers.get("content-type") ?? "", truncated)
+      const decoded = decodeBody(bytes, response.headers.get("content-type") ?? "", truncated)
+      // Later steps read this body too, so it cannot be masked here: a cut one loses the part of a secret at its end instead.
+      const kept = (text: string): string => (truncated ? withoutCutSecret(text, this.maskedValues()) : text)
+      const responseText = decoded === null ? null : kept(decoded)
       // fetch decodes gzip/br/deflate, but Content-Length counts the encoded
       // bytes, so it is only the body's size when nothing was decoded.
       const encoding = response.headers.get("content-encoding")
@@ -1697,7 +1718,9 @@ export class WorkflowExecutor {
 
       let responseBody: unknown
       if (responseText === null) {
-        responseBody = bytes.toString("base64")
+        // A cut mid-triple would base64-encode part of the next byte, leaving a character prefix of a secret at the edge.
+        const complete = truncated ? bytes.subarray(0, bytes.length - (bytes.length % 3)) : bytes
+        responseBody = kept(complete.toString("base64"))
       } else if (truncated) {
         responseBody = responseText
       } else {
@@ -1898,6 +1921,7 @@ export class WorkflowExecutor {
       env: this.environmentVariables,
       data: this.deps.data ?? {},
       secrets,
+      maskedValues: this.maskedValues(),
       ...subject,
       uuid: () => this.deps.functions.uuid(),
     }, cancelSignal)
@@ -2218,6 +2242,7 @@ export class WorkflowExecutor {
         http: this.deps.http, url, headers, signal, sslVerify, timeoutMs: timeout * 1000,
         followRedirects: followRedirects && auth?.type !== "awsSigV4",
         cookieJar: this.cookieJar,
+        maskedValues: this.maskedValues(),
         ...(eventType === undefined ? {} : { eventType }),
       }),
       request: { method: "GET", url },
@@ -2593,7 +2618,7 @@ export class WorkflowExecutor {
         outcome: "fail",
         reasonCode: "comparison-error",
         // The engine's own words for a bad pattern or schema; they carry the rule's text, not the response's.
-        ...(error instanceof Error ? { detail: error.message.slice(0, 300) } : {}),
+        ...(error instanceof Error ? { detail: this.maskThenCut(error.message, 300) } : {}),
       }
     }
   }
@@ -2616,7 +2641,11 @@ export class WorkflowExecutor {
     if (store === undefined || workflowId === undefined) {
       return { ...evaluated, outcome: "fail", reasonCode: "comparison-error", detail: "Snapshot storage is unavailable for this run" }
     }
-    const value = snapshotValue(actual)
+    // A baseline is stored, and with the CLI committed, so it holds what run
+    // history would. Both sides are masked with this run's secrets, so a value
+    // that became a secret after the baseline was recorded still matches.
+    const mask = this.masker
+    const value = mask(snapshotValue(actual), true)
     const baseline = store.read(workflowId, nodeId, ruleIndex)
     if (baseline === undefined || this.deps.updateSnapshots === true) {
       store.write(workflowId, nodeId, ruleIndex, value, this.deps.clock.isoNow())
@@ -2629,9 +2658,9 @@ export class WorkflowExecutor {
     }
     let comparison
     try {
-      comparison = compareSnapshot(baseline.value, value, ignorePaths)
+      comparison = compareSnapshot(mask(baseline.value, true), value, ignorePaths)
     } catch (error) {
-      return { ...evaluated, outcome: "fail", reasonCode: "comparison-error", detail: error instanceof Error ? error.message.slice(0, 300) : "Invalid ignore path" }
+      return { ...evaluated, outcome: "fail", reasonCode: "comparison-error", detail: error instanceof Error ? this.maskThenCut(error.message, 300) : "Invalid ignore path" }
     }
     if (comparison.equal) {
       return { ...evaluated, outcome: "pass", reasonCode: "passed", detail: "Snapshot matched" }
@@ -2987,7 +3016,8 @@ export class WorkflowExecutor {
     }
     const target = this.deps.resolveWorkflow(targetWorkflowId)
     if (!target) {
-      return { status: "error", error: `Called workflow ${targetWorkflowId} not found` }
+      const name = config.targetWorkflowName ? ` '${config.targetWorkflowName}'` : ""
+      return { status: "error", error: `Called workflow${name} not found` }
     }
 
     const inputMapping = config.inputMapping ?? {}
@@ -3021,7 +3051,7 @@ export class WorkflowExecutor {
       }
     }
 
-    const targetLabel = target.name ?? targetWorkflowId
+    const targetLabel = target.name || "Untitled"
     const subWorkflow = {
       workflowId: targetWorkflowId,
       ...(runId ? { runId } : {}),
@@ -3055,11 +3085,11 @@ export class WorkflowExecutor {
   private subWorkflowFailureMessage(targetLabel: string, target: ResolvedSubWorkflow, childOutput: ExecutorOutput): string {
     const failedNodeId = childOutput.failedNodes[0]
     if (failedNodeId === undefined) {
-      return `Sub-workflow ${targetLabel} failed${childOutput.failureMessage ? `: ${childOutput.failureMessage.slice(0, 300)}` : ""}`
+      return `Sub-workflow ${targetLabel} failed${childOutput.failureMessage ? `: ${this.maskThenCut(childOutput.failureMessage, 300)}` : ""}`
     }
     const stepName = target.nodes.find((node) => node.nodeId === failedNodeId)?.label || failedNodeId
     const result = childOutput.results.find((entry) => entry.nodeId === failedNodeId)
-    const cause = this.failedNodeCause(result).slice(0, 300)
+    const cause = this.maskThenCut(this.failedNodeCause(result), 300)
     const others = childOutput.failedNodes.length - 1
     return `Sub-workflow ${targetLabel} failed at "${stepName}": ${cause}${others > 0 ? ` (+${others} more)` : ""}`
   }
@@ -3186,7 +3216,7 @@ export class WorkflowExecutor {
     const ranCount = iterations.length
     const allPassed = failedCount === 0 && ranCount === capped.length
 
-    const targetLabel = target.name ?? targetWorkflowId
+    const targetLabel = target.name || "Untitled"
     const summary = (): NonNullable<NodeResult["subWorkflow"]> => ({
       workflowId: targetWorkflowId,
       status: cancelled ? "cancelled" : allPassed ? "passed" : "failed",
@@ -3689,7 +3719,7 @@ export class WorkflowExecutor {
   private applyJwtAuth(jwt: JwtAuthConfig | undefined, headers: Record<string, string>): void {
     const token = this.signedJwt(jwt)
     // A fresh token per request, and as good as a password until it expires.
-    this.deps.maskValue?.(token)
+    this.maskValue(token)
     const prefix = jwt?.prefix ?? "Bearer"
     headers[jwt?.headerName?.trim() || "Authorization"] = prefix ? `${prefix} ${token}` : token
   }
@@ -3725,7 +3755,7 @@ export class WorkflowExecutor {
         ...(context.signal ? { signal: context.signal } : {}),
         timeoutMs: context.timeoutMs,
         rejectUnauthorized: context.sslVerify,
-        mask: (value) => this.deps.maskValue?.(value),
+        mask: (value) => this.maskValue(value),
         ...(this.deps.saveSecret ? { save: this.deps.saveSecret } : {}),
       },
       context.forceRefresh,

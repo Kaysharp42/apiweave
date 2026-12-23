@@ -3,13 +3,14 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, 
 import type { MenuItemConstructorOptions, Tray } from "electron"
 import path from "node:path"
 import os from "node:os"
-import { renameSync } from "node:fs"
+import { mkdirSync, renameSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
 import { emitRunProgress, isTrustedSender } from "../core/ipc/register"
 import { registerAllHandlers, type HandlerDeps } from "../core/ipc/handlers"
 import { canonicalizeExistingWorkflows } from "../core/db/canonicalize_existing_workflows"
-import { initDatabase, type InitializedDatabase } from "../core/db"
+import type { InitializedDatabase } from "../core/db"
+import { startDatabase } from "./database_startup"
 import {
   AgentRepository,
   AgentRunApprovalRepository,
@@ -141,6 +142,13 @@ import type { UpdatePolicy, UpdateStatus } from "@shared/types/UpdateStatus"
 import { isUpdatePolicy } from "@shared/types/UpdateStatus"
 import type { AppInfo } from "@shared/types/AppInfo"
 
+if (!app.isPackaged && !app.commandLine.hasSwitch("user-data-dir")) {
+  const devData = path.join(app.getPath("appData"), "APIWeave-dev")
+  mkdirSync(devData, { recursive: true })
+  app.setPath("userData", devData)
+  app.setPath("sessionData", devData)
+}
+
 const bootstrapLog = getLogger("bootstrap")
 const isSmokeTest = app.commandLine.hasSwitch(SMOKE_TEST_SWITCH)
 const rendererLog = getLogger("renderer")
@@ -248,6 +256,8 @@ let gitSignIns: GitSignIns | null = null
 // its steps and persisting what is still unsaved for the next launch.
 let browserRecording: BrowserRecordingService | null = null
 let isQuitting = false
+let preparingDatabase = false
+let showAfterStartup = false
 // Closing the window hides it to the tray (app_settings background.closeToTray).
 let closeToTray = false
 // Set once an update install is under way: it closes the window itself, and hiding would stall it.
@@ -597,12 +607,17 @@ if (!hasSingleInstanceLock) {
     bootstrapLog.info("second-instance event; showing existing window")
     // Also the way back to a window hidden on a desktop that shows no tray.
     if (mainWindow !== null) showMainWindow()
+    else showAfterStartup = true
   })
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     installApplicationMenu()
     restrictPermissions(session.defaultSession)
-    database = initDatabase({ userDataPath: app.getPath("userData") })
+    const startedHidden = launchedHiddenOutsideSmokeTest()
+    preparingDatabase = true
+    const startup = await startDatabase(app.getPath("userData"), startedHidden || isSmokeTest)
+    preparingDatabase = false
+    database = startup.database
     // One-shot in-place rewrite: any workflow row persisted before the
     // strict canonical-node schema landed is rewritten so its http-request
     // KV fields (headers/cookies/queryParams/pathVariables) become
@@ -1083,7 +1098,6 @@ if (!hasSingleInstanceLock) {
 
     // Off the router like updates:*: registering a login item is not something
     // a local agent on the MCP bridge gets to do.
-    const startedHidden = launchedHiddenOutsideSmokeTest()
     closeToTray = appSettings.getBoolean("background.closeToTray")
     syncTray(startedHidden)
     const backgroundSettings = (): BackgroundSettings => ({ closeToTray, openAtLogin: getOpenAtLogin() })
@@ -1400,7 +1414,8 @@ if (!hasSingleInstanceLock) {
       })
     })
 
-    const windowLoaded = createWindow(!startedHidden)
+    const windowLoaded = createWindow(!startedHidden || showAfterStartup)
+    startup.progress?.destroy()
     startSmokeTest(windowLoaded, agentPtyHost)
 
     // macOS dock click: also brings back a window hidden to the tray.
@@ -1487,6 +1502,10 @@ const permitQuit = createQuitCoordinator({
 })
 
 app.on("before-quit", (event) => {
+  if (preparingDatabase) {
+    event.preventDefault()
+    return
+  }
   // Nothing below may start — the database closes at the end of it — until
   // the renderer has saved, or the user has chosen to discard or cancel.
   if (!mayQuit()) {
