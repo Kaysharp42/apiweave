@@ -1,9 +1,12 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { render as renderBare, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandPalette } from "../CommandPalette";
 import useCanvasStore from "../../../stores/CanvasStore";
 import useTabStore from "../../../stores/TabStore";
+import useCanvasSurfaceStore from "../../../stores/CanvasSurfaceStore";
 import useAboutStore from "../../../stores/AboutStore";
 import useShortcutsHelpStore from "../../../stores/ShortcutsHelpStore";
 import { apiweave } from "../../../utils/apiweaveClient";
@@ -19,6 +22,22 @@ vi.mock("../../../utils/apiweaveClient", () => ({
     },
   },
 }));
+
+vi.mock("../../../hooks/useScopeContext", () => ({
+  useScopeContext: () => ({ workspaceId: "ws-1", workspaceSlug: "shop", orgId: null, orgSlug: null, isReady: true }),
+}));
+
+function Path() {
+  return <output data-testid="path">{useLocation().pathname}</output>;
+}
+
+const render = (palette: ReactElement) =>
+  renderBare(
+    <MemoryRouter initialEntries={["/home"]}>
+      {palette}
+      <Path />
+    </MemoryRouter>,
+  );
 
 // jsdom has no ResizeObserver; Headless UI's combobox observes the input as results change.
 vi.stubGlobal(
@@ -92,6 +111,7 @@ describe("CommandPalette", () => {
       });
     vi.mocked(apiweave.workflows.get).mockReset();
     useCanvasStore.setState({ pendingFocus: null });
+    useCanvasSurfaceStore.setState({ isCovered: false });
     useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
   });
 
@@ -157,6 +177,8 @@ describe("CommandPalette", () => {
       name: "Orders",
     } as Workflow;
     vi.mocked(apiweave.workflows.get).mockResolvedValue(workflow);
+    // Opened over a page, as it is from Home.
+    useCanvasSurfaceStore.setState({ isCovered: true });
     render(
       <CommandPalette open commands={[]} workspaceId="ws-1" onClose={onClose} />,
     );
@@ -176,6 +198,9 @@ describe("CommandPalette", () => {
       ),
     );
     expect(apiweave.workflows.get).toHaveBeenCalledWith("ws-1", "wf-orders");
+    await waitFor(() =>
+      expect(screen.getByTestId("path")).toHaveTextContent("/personal/shop/workflows"),
+    );
   });
 
   it("switches to an already open workflow without fetching it", async () => {
