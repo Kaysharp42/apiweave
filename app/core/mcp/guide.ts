@@ -178,6 +178,10 @@ rejected config names its node's list index and field in the error path.
   JSONPath over the whole node result
   (\`$.response.body.items[?@.id==3].name\`), or, for an XML body, XPath
   (\`xpath://*[local-name()="Total"]/text()\`).
+- An extractor that finds no value passes the node with a warning and leaves the
+  variable as it was (\`runs_get\` lists these as \`extractorWarnings\`). Set
+  \`"extractorMiss": "fail"\` when later steps depend on the value. \`null\` and
+  an empty string are values.
 - \`continueOnFail: true\` lets the run continue past a failed request.
 - \`expectedStatus\` — the status code(s) this request is expected to return (a number
   or an array of numbers, 100-599). The node passes when the response matches and
@@ -487,6 +491,11 @@ starting iterations at the first failure. Under \`forEach\`, \`outputMapping\`
 variables become arrays in item order — \`null\` where an iteration did not run
 or did not produce the variable — and each iteration is its own sub-run of the
 target, listed in the node result under \`subWorkflow.forEach\`.
+
+\`runs_get\` lists as \`subWorkflowWarnings\` the calls whose target had steps that
+passed with a warning; to reach them, read the child's \`runId\` with
+\`runs_getNodeResult\` \`sections: ["call"]\` and call \`runs_get\` on it (a For each
+call does not say which run warned, so open each child run).
 
 ## Edges
 
@@ -858,7 +867,7 @@ Clear every \`error\` before running.
 
 | code | meaning |
 | --- | --- |
-| \`http_request_failed\` | a request failed, and \`evidence.cause\` says why: \`transport\` (no response arrived), \`status\` (>= 400), \`expected_status\` (not one of the node's \`expectedStatus\`), \`rpc_error\` (a JSON-RPC \`error\` member), \`soap_fault\` (a SOAP Fault) or \`post_response\` (a failed post-response script, or a retry whose \`until\` condition never held). \`evidence.statusCode\` is present when a response arrived; \`evidence.blockedNodeIds\` lists what it stopped |
+| \`http_request_failed\` | a request failed, and \`evidence.cause\` says why: \`transport\` (no response arrived), \`status\` (>= 400), \`expected_status\` (not one of the node's \`expectedStatus\`), \`rpc_error\` (a JSON-RPC \`error\` member), \`soap_fault\` (a SOAP Fault), \`extractor_miss\` (an extractor found no value on a node with \`extractorMiss: "fail"\`) or \`post_response\` (a failed post-response script, or a retry whose \`until\` condition never held). \`evidence.statusCode\` is present when a response arrived; \`evidence.blockedNodeIds\` lists what it stopped |
 | \`contract_violation\` | with the \`responseSchemas\` check failing the node, the body did not match the schema for its status, or the status is not declared at all; read the violations in the node result's \`assertions\` → \`schemaErrors\`, via \`runs_getNodeResult\` with \`sections: ["assertions"]\` |
 | \`sse_stream_failed\` / \`websocket_stream_failed\` | an SSE stream or WebSocket connection failed in transport or returned an error status; \`evidence.blockedNodeIds\` lists what it stopped |
 | \`grpc_call_failed\` | a gRPC call ended with a status other than the expected one; \`evidence.statusCode\` is the gRPC code number |

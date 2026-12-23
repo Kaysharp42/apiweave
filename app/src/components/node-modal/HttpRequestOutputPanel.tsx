@@ -17,6 +17,7 @@ import {
 } from "./nodeModalUtils";
 import { buildCurlCommand, buildFetchCommand } from "./copyAsCurl";
 import { ScriptOutcomes } from "./ScriptOutcomes";
+import { ExtractorWarningNotice } from "./ExtractorWarningNotice";
 import type { HttpAttempt } from "@shared/types/HttpAttempt";
 import type { ScriptOutcome } from "@shared/types/ScriptOutcome";
 import type { SentCookie } from "@shared/types/SentCookie";
@@ -220,6 +221,10 @@ export function HttpRequestOutputPanel({
             </Notice>
           </div>
         )}
+        <ExtractorWarningNotice
+          status={node.data.executionStatus}
+          outcomes={outputRecord?.extractorOutcomes}
+        />
         <SnapshotReview
           nodeId={node.id}
           assertions={assertions}

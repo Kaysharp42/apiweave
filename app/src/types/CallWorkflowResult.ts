@@ -10,6 +10,8 @@ export interface CallWorkflowResult {
     nodeCount: number;
     failedNodeCount: number;
     outputVariableNames: string[];
+    warningCount?: number;
+    workflowName?: string;
     forEach?: {
       itemCount: number;
       ranCount: number;

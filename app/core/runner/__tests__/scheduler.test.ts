@@ -2327,6 +2327,7 @@ describe("safeErrorClass", () => {
       ["Failed to build request: s3cr3t", "Request configuration invalid"],
       ["s3cr3t is not a requestable URL", "Request configuration invalid"],
       ["Error: Bearer s3cr3t", "Node execution failed"],
+      ["Extractor found no value: token (response.body.timeout) (+2 more)", "Extractor found no value: token (response.body.timeout) (+2 more)"],
     ]
     for (const [input, expected] of cases) expect(safeErrorClass(input), input).toBe(expected)
   })

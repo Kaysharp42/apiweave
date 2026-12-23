@@ -4,6 +4,7 @@ import type { FileUpload } from "./FileUpload";
 import type { KeyValuePair } from "@shared/types/KeyValuePair";
 import type { SchemaWarning } from "./SchemaWarning";
 import type { HttpAttempt } from "@shared/types/HttpAttempt";
+import type { ExtractorOutcome } from "@shared/types/ExtractorOutcome";
 
 export interface HTTPRequestNodeData {
   label?: string;
@@ -19,6 +20,7 @@ export interface HTTPRequestNodeData {
     cookies?: Record<string, string>;
     error?: string;
     attempts?: readonly HttpAttempt[];
+    extractorOutcomes?: readonly ExtractorOutcome[];
   };
   config?: {
     method?: HttpMethod;

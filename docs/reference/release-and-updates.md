@@ -48,7 +48,7 @@ Push a SemVer tag. `.github/workflows/desktop-release.yml` does the rest:
 
 It runs on every pull request (Linux in `quality.yml`; all three systems in `desktop-smoke.yml`) and on every tag, on all three systems.
 
-**What it does not check:** anything no case covers, screenshots for secrets, browsers other than Chrome, and the desktop app's own runner. A browser "open page" step that gets a 404 or 500, and an HTTP extractor that finds nothing, both pass today and have no case.
+**What it does not check:** anything no case covers, screenshots for secrets, browsers other than Chrome, and the desktop app's own runner. A browser "open page" step that gets a 404 or 500 passes today and has no case.
 
 **When it fails on a tag:** `publish` is skipped and `cleanup` deletes the draft. To retry, choose **Re-run all jobs**; re-running only the failed job finds no draft to publish. The log ends with what each case expected and got, and prints the CLI's output for the wrong ones.
 

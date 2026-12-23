@@ -26,6 +26,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Install Playwright Firefox from Settings → Browser.** When **Playwright Firefox** is selected and missing, **Install** downloads it (about 120 MB, about 310 MB on disk) into APIWeave's data folder, with progress and **Cancel**. Nothing downloads until you click **Install**, and the download uses **Settings → Network**'s proxy and certificate authorities.
 - **Run and record browser steps in Firefox.** Choose **Playwright Firefox** in **Settings → Browser**, or pass `--browser firefox` to `apiweave run`. It uses the Firefox build Playwright downloads, not the one you browse with. Automatic still picks Chrome, Edge or Chromium only.
 - **A workflow remembers its browser language and time zone.** The first recording stores your computer's, so dates and numbers on a page look the same on another computer and in CI. Change them under **More actions → Browser for this workflow…**. Language support differs by browser: a run stops with an error when the browser cannot format in the stored language, instead of silently using another one.
+- **A missing extractor value is no longer silent.** A step whose extractor finds no value still passes, now with a warning on the node, in the step result, in console, JUnit and HTML reports and in `runs_get`. A Call workflow step says how many steps inside it passed with such a warning or a contract warning. Workflows with stale extractors will start showing it. Set **When a value is missing** to **Fail the step** to fail instead.
 - **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.
 
 ### Changed
@@ -37,6 +38,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **HTML reports show warnings.** Contract-check warnings were in the console and JUnit reports only.
 - **The database no longer grows by gigabytes.** Every step of every run stored a full copy of all the run's variables. They are no longer stored per step, and the existing copies are removed.
 - **Space freed by deleted runs goes back to the disk**, when APIWeave starts and quits. The database's write log is emptied then too, so it no longer stays at several gigabytes after a shutdown.
 - **`scripts/setup.sh` works from any folder.**

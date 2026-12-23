@@ -1,3 +1,4 @@
+import { EXTRACTOR_MISS_PREFIX } from "../extractors/extractorWarnings"
 import type { JsonValue } from "../types/JsonValue"
 import type { Run } from "../types/Run"
 import type { RunResult } from "../types/RunResult"
@@ -1311,6 +1312,7 @@ type HttpRequestFailure = {
     | "soap_fault"
     | "status"
     | "post_response"
+    | "extractor_miss"
   readonly message: string
   readonly evidence: Readonly<Record<string, JsonValue>>
   readonly remediation: WorkflowDiagnostic["remediation"]
@@ -1348,6 +1350,17 @@ function httpRequestFailure(
     }
   }
   const statusEvidence = { statusCode }
+  // Set only on a request that otherwise passed, so it goes before the status
+  // rules: a matched 404 expectation is not why this one failed.
+  if (result.error?.startsWith(EXTRACTOR_MISS_PREFIX)) {
+    return {
+      code: "http_request_failed",
+      cause: "extractor_miss",
+      message: "An extractor found no value and the node's extractorMiss is \"fail\".",
+      evidence: statusEvidence,
+      remediation,
+    }
+  }
   // The contract check is the only thing that puts a `matchesSchema` evaluation
   // on an http-request result, so a failed one is a contract violation — for a
   // 2xx as much as for any other status.
@@ -1511,7 +1524,8 @@ function addRunDiagnostics(workflow: WorkflowGraphInput, run: Run, diagnostics: 
           const invalidPath = outcome.failureReason === "invalid-path"
           diagnostics.push(diagnostic(
             invalidPath ? "extractor_path_invalid" : typeMismatch ? "extractor_type_mismatch" : "extractor_path_missing",
-            "error",
+            // A miss is only an error when it is why the step failed.
+            result.status === "failed" && result.error?.startsWith(EXTRACTOR_MISS_PREFIX) ? "error" : "warning",
             "dataflow",
             [outcome.producerNodeId],
             invalidPath

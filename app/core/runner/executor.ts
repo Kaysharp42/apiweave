@@ -52,6 +52,7 @@ import { DEFAULT_SCRIPT_TIMEOUT_MS } from "@shared/zod-schemas/HttpScriptsConfig
 import { WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY, WORKFLOW_CALL_FOR_EACH_MAX_ITERATIONS } from "@shared/zod-schemas/WorkflowCallForEachSchema"
 import { isQueryPath, readDotPath, resolveExtractorPath } from "@shared/extractors/extractorPath"
 import { findSoapFault } from "@shared/extractors/xmlDocument"
+import { extractorMissError, extractorMisses } from "@shared/extractors/extractorWarnings"
 import type { SoapBody } from "@shared/types/SoapBody"
 import type { SoapFault } from "@shared/types/SoapFault"
 import { compareSnapshot, describeSnapshotDifference, snapshotValue, type SnapshotStore } from "./snapshots"
@@ -506,6 +507,8 @@ export interface NodeResult {
     readonly nodeCount: number
     readonly failedNodeCount: number
     readonly outputVariableNames: readonly string[]
+    readonly warningCount?: number
+    readonly workflowName?: string
     /** Present only when the node ran with `forEach`: one entry per iteration, in item order. */
     readonly forEach?: {
       /** The number of items resolved (after the iteration cap). */
@@ -1860,9 +1863,19 @@ export class WorkflowExecutor {
    * Finally the contract check: with `contract` on, the response body must
    * match the `responseSchemas` entry for its status (exact, then class, then
    * default), and a status the schemas do not declare is itself a violation.
+   * Last, with `extractorMiss: "fail"`, a request that otherwise passed fails
+   * when an extractor found no value.
    */
   private async executeHttpRequestNode(node: WorkflowNode, cancelSignal?: AbortSignal): Promise<NodeResult> {
-    const result = await this.executeHttpRequestWithScript(node, cancelSignal)
+    const scripted = await this.executeHttpRequestWithScript(node, cancelSignal)
+    const result = await this.applyContractCheck(node, scripted, cancelSignal)
+    // An unfollowed redirect passes too. A cancelled run records a step failed here as cancelled.
+    if (node.config?.["extractorMiss"] !== "fail" || (result.status !== "success" && result.status !== "redirect")) return result
+    const error = extractorMissError(result.extractorOutcomes)
+    return error === undefined ? result : { ...result, status: "error", error }
+  }
+
+  private async applyContractCheck(node: WorkflowNode, result: NodeResult, cancelSignal?: AbortSignal): Promise<NodeResult> {
     const contract = effectiveContract(node.config, this.deps.contract)
     if (contract === "off") return result
     const schemas = node.config?.["responseSchemas"] as Readonly<Record<string, unknown>> | undefined
@@ -3091,6 +3104,7 @@ export class WorkflowExecutor {
       nodeCount: target.nodes.length,
       failedNodeCount: childOutput.failedNodes.length,
       outputVariableNames: Object.keys(outputMapping),
+      ...subWorkflowWarnings(targetLabel, childOutput.results),
     }
     if (childOutput.status === "passed") {
       return { status: "success", message: `Sub-workflow ${targetLabel} completed`, subWorkflow }
@@ -3255,6 +3269,7 @@ export class WorkflowExecutor {
       nodeCount: target.nodes.length,
       failedNodeCount: 0,
       outputVariableNames: Object.keys(outputMapping),
+      ...subWorkflowWarnings(targetLabel, iterations.flatMap((o) => o.output.results)),
       forEach: {
         itemCount: capped.length,
         ranCount,
@@ -3648,6 +3663,7 @@ export class WorkflowExecutor {
           matched,
           observedType: jsonValueType(value),
           failureReason: resolution.failureReason,
+          ...(matched ? {} : { keptEarlierValue: Object.hasOwn(this.workflowVariables, varName) }),
         })
       } catch {
         outcomes.push({
@@ -3657,6 +3673,7 @@ export class WorkflowExecutor {
           matched: false,
           observedType: null,
           failureReason: "path-missing",
+          keptEarlierValue: Object.hasOwn(this.workflowVariables, varName),
         })
       }
     }
@@ -4195,6 +4212,16 @@ function buildRunResultResponse(result: NodeResult): JsonValue {
     ...(result.headers !== undefined ? { headers: result.headers } : {}),
     ...(result.body !== undefined ? { body: result.body } : {}),
   })
+}
+
+/** What a call's summary says of the warnings in the runs it made: a count and the name, never their content. */
+function subWorkflowWarnings(workflowName: string, results: readonly RunResult[]): { readonly warningCount?: number; readonly workflowName?: string } {
+  let warningCount = 0
+  for (const result of results) {
+    const warned = extractorMisses(result.extractorOutcomes).length > 0 || result.assertions?.some((rule) => rule.outcome === "fail")
+    warningCount += (result.status === "passed" && warned ? 1 : 0) + (result.subWorkflow?.warningCount ?? 0)
+  }
+  return warningCount > 0 ? { warningCount, workflowName } : {}
 }
 
 type RunResultDiagnostics = Partial<

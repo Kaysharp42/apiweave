@@ -125,6 +125,16 @@ Later node:
 
 You can add more than one extractor per node. Each extractor writes to its own workflow variable name.
 
+## When a value is missing
+
+An extractor finds no value when the field, header or element is not there, when the path runs through a value of the wrong type (or the body is not the JSON or XML the path expects), or when the expression is invalid. `null`, an empty string, `0`, `false` and `[]` are values: the server sent them. Use an [Assertion](nodes/assertion.md) to refuse them.
+
+The variable is left as it was, so later steps either use the value it had before or, if it was never set, send the text `{{variables.name}}`.
+
+By default the step passes with a warning that names the variable and the path, and says which of the two happened. The warning shows on the node, above the response, in `apiweave run` output and in JUnit and HTML reports; the run still passes and the CLI still exits `0`. Agents see it in `runs_get`. Inside a [called workflow](nodes/call-workflow.md), the calling step says how many steps passed with a warning.
+
+If later steps depend on the value, set **Settings -> Store response as variables -> When a value is missing** to **Fail the step** (`extractorMiss: "fail"`). It applies to all of the step's extractors, once, after any retries and the post-response script; it does not cause a retry (use **Until** for that). gRPC, SSE and WebSocket steps warn in reports and `runs_get` and have no fail option.
+
 ## Path Syntax
 
 An extractor path selects a value from the node's response object. Two grammars are supported and are chosen by the first character of the path.

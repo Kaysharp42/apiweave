@@ -953,9 +953,9 @@ describe("WorkflowExecutor", () => {
       )
 
       expect(outcomes).toEqual([
-        { producerNodeId: "http_1", variableName: "missing", path: "body.missing", matched: false, observedType: null, failureReason: "path-missing" },
+        { producerNodeId: "http_1", variableName: "missing", path: "body.missing", matched: false, observedType: null, failureReason: "path-missing", keptEarlierValue: false },
         { producerNodeId: "http_1", variableName: "nullable", path: "body.nullable", matched: true, observedType: "null", failureReason: null },
-        { producerNodeId: "http_1", variableName: "wrongType", path: "body.items[0].id", matched: false, observedType: null, failureReason: "type-mismatch" },
+        { producerNodeId: "http_1", variableName: "wrongType", path: "body.items[0].id", matched: false, observedType: null, failureReason: "type-mismatch", keptEarlierValue: false },
       ])
       expect(JSON.stringify(outcomes)).not.toContain("value")
     })
