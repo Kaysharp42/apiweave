@@ -294,8 +294,12 @@ browser, and a wildcard host entry is skipped there.
   that opened it is recorded to do the same. To record the path where it is
   cancelled, record the flow and then set that step to Click Cancel.
 - **Only password fields are treated as passwords.** Text typed into a field
-  whose markup is not `<input type="password">` is stored as text; save the value
+  that was never an `<input type="password">` is stored as text; save the value
   as a secret first and it is recorded as `{{secrets.NAME}}`.
+- **Some password typing is not covered while recording.** A password typed in a
+  popup is not tracked; a password already filled in before recording is not
+  known because it was never typed; and while a password is retyped in a
+  visible field, its start can be recorded.
 - **`playwright-core` stays pinned to an exact version.** Recording uses
   Playwright's own recorder through an internal API, and runs use its internal
   window list to find and close windows, so the dependency is not moved by a
@@ -435,6 +439,24 @@ browser, and a wildcard host entry is skipped there.
   credentials as `<SECRET>`; neither includes secret values or run history.
   JUnit and HTML run reports are built from the stored, masked run and leave out
   headers, bodies and variables.
+- **A secret that is itself a JSON object is not masked as a whole.** When a
+  response echoes its fields as ordinary values, each field is treated like any
+  other text, so a short field name or value can stay readable. Keep secrets
+  that are JSON objects out of fields that are echoed back.
+- **Some escaped and wrapped forms are not recognized.** Masking decodes
+  percent/`+`, backslash (JSON, YAML and JavaScript `\uXXXX`/`\xXX`), HTML
+  entity and YAML doubled-quote escapes, mixed and nested up to three decode
+  layers (`+` and `%XX` are decoded in the same layer). It does not decode
+  JavaScript `\u{...}` escapes, YAML block scalars or folded
+  multi-line values (so a PEM key echoed in a YAML block can stay readable),
+  base64 wrapped across lines at 76 columns, or a multi-line secret shown with
+  its line breaks removed.
+- **Short secrets are not recognized in base64.** A secret is looked for in
+  base64 only when its encoded run is at least 12 characters (some alignments
+  of a 9-character secret fall below that), and values shorter than four
+  characters are not masked at all.
+- **A hash or HMAC of a secret is not recognized.** Masking matches the secret
+  as written, escaped or in base64, not a derived value.
 - **There is no APIWeave Cloud.** The Cloud account, Cloud sync and hosted team
   workspaces are retired. Git is the only supported way to keep a workspace in
   sync between machines.
