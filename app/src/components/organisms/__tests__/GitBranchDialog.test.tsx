@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { GitBridge } from "@shared/types/GitBridge";
+import type { Workflow } from "@shared/types/Workflow";
 import { trackedStatus, installGitBridge } from "../../../__tests__/gitFixtures";
+import useTabStore from "../../../stores/TabStore";
+import { registerPendingEdits } from "../../../stores/PendingEditsStore";
 import { GitBranchDialog } from "../GitBranchDialog";
 
 function renderDialog(
@@ -58,7 +61,7 @@ describe("GitBranchDialog", () => {
   it("shows why a switch was refused, and leaves the dialog open", async () => {
     const switchBranch = vi.fn<GitBridge["switchBranch"]>(async () => {
       throw new Error(
-        "This branch has 2 commits that main on the remote does not. Push or discard them before switching branches; nothing was switched.",
+        "A run is in progress in this workspace.",
       );
     });
     const { onClose, onSwitched } = renderDialog({
@@ -74,19 +77,53 @@ describe("GitBranchDialog", () => {
     await user.click(screen.getByRole("button", { name: "Switch branch" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This branch has 2 commits that main on the remote does not.",
+      "A run is in progress in this workspace.",
     );
     expect(onClose).not.toHaveBeenCalled();
     expect(onSwitched).not.toHaveBeenCalled();
   });
 
-  it("says when the remote has no other branch", async () => {
+  it("sends a canvas's pending edits before it switches", async () => {
+    const calls: string[] = [];
+    useTabStore.getState().openTab({
+      workflowId: "wf-1",
+      workspaceId: "ws-1",
+      name: "Checkout",
+      nodes: [],
+      edges: [],
+      variables: {},
+    } as unknown as Workflow);
+    const unregister = registerPendingEdits("wf-1", {
+      flush: async () => void calls.push("flush"),
+      save: async () => undefined,
+      isUnsaved: () => false,
+    });
+    renderDialog({
+      listBranches: async () => ({
+        branches: ["feature", "main"],
+        defaultBranch: null,
+      }),
+      switchBranch: async () => {
+        calls.push("switch");
+        return trackedStatus({ branch: "feature" });
+      },
+    });
+    const user = userEvent.setup();
+
+    await screen.findByRole("combobox", { name: "Branch" });
+    await user.click(screen.getByRole("button", { name: "Switch branch" }));
+
+    await waitFor(() => expect(calls).toEqual(["flush", "switch"]));
+    unregister();
+  });
+
+  it("says when there is no other branch", async () => {
     renderDialog({
       listBranches: async () => ({ branches: ["main"], defaultBranch: null }),
     });
 
     expect(
-      await screen.findByText("The remote has no other branch to switch to."),
+      await screen.findByText("There is no other branch to switch to."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Switch branch" })).toBeDisabled();
   });

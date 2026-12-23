@@ -13,10 +13,12 @@ import { generateId } from "../id"
 import { getLogger } from "../logging/logger"
 import {
   canonicalizeWorkflowGraph,
+  deleteRow,
   filteredSetSnapshot,
   getMapped,
   insertAndRead,
   keysetRows,
+  parkRow,
   parseJson,
   queryMapped,
   toJson,
@@ -88,10 +90,10 @@ const COLUMNS =
   "id, workspace_id, name, graph_json, variables_json, settings_json, rev, createdAt, updatedAt"
 
 /** The one-row read `getById` shares with `create`'s read-back. */
-const GET_BY_ID_SQL = `SELECT ${COLUMNS} FROM workflows WHERE id = ?`
+const GET_BY_ID_SQL = `SELECT ${COLUMNS} FROM workflows WHERE id = ? AND parked = 0`
 
 /** `update`'s no-op guard compares every column it writes, so its read adds `slug` to {@link COLUMNS}. */
-const GET_BY_ID_FOR_UPDATE_SQL = `SELECT ${COLUMNS}, slug FROM workflows WHERE id = ?`
+const GET_BY_ID_FOR_UPDATE_SQL = `SELECT ${COLUMNS}, slug FROM workflows WHERE id = ? AND parked = 0`
 
 /** Where the one project-attachment test lives: `collectionId` is a settings_json key, null or absent when unattached. */
 const COLLECTION_ID = "json_extract(settings_json, '$.collectionId')"
@@ -110,10 +112,10 @@ const LIST_ITEMS_SQL = `SELECT id, workspace_id, name, rev,
      FROM json_each(graph_json, '$.nodes') AS node
      WHERE json_extract(node.value, '$.type') = 'workflow'
        AND json_type(node.value, '$.config.targetWorkflowId') = 'text') AS call_target_ids
-FROM workflows WHERE workspace_id = ?`
+FROM workflows WHERE workspace_id = ? AND parked = 0`
 
 /** `listCallers`: workflows holding a Call Workflow node whose `targetWorkflowId` is the second parameter. */
-const LIST_CALLERS_SQL = `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? AND EXISTS (
+const LIST_CALLERS_SQL = `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? AND parked = 0 AND EXISTS (
   SELECT 1 FROM json_each(graph_json, '$.nodes')
   WHERE json_extract(value, '$.type') = 'workflow' AND json_extract(value, '$.config.targetWorkflowId') = ?
 ) ORDER BY createdAt DESC, id DESC`
@@ -228,10 +230,15 @@ export class WorkflowRepository {
     return getMapped<WorkflowRow, Workflow>(this.store, GET_BY_ID_SQL, [workflowId], rowToWorkflow)
   }
 
+  /** Whether a row holds this id, set aside or not: an id that is free to create with has none. */
+  public isIdTaken(workflowId: string): boolean {
+    return this.store.get("SELECT 1 FROM workflows WHERE id = ?", [workflowId]) !== undefined
+  }
+
   public getByIdInWorkspace(workflowId: string, workspaceId: string): Workflow | undefined {
     return getMapped<WorkflowRow, Workflow>(
       this.store,
-      `SELECT ${COLUMNS} FROM workflows WHERE id = ? AND workspace_id = ?`,
+      `SELECT ${COLUMNS} FROM workflows WHERE id = ? AND workspace_id = ? AND parked = 0`,
       [workflowId, workspaceId],
       rowToWorkflow,
     )
@@ -245,7 +252,7 @@ export class WorkflowRepository {
   public listByWorkspace(workspaceId: string, includeAttached = false): { items: readonly Workflow[]; total: number } {
     const items = queryMapped(
       this.store,
-      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ?${includeAttached ? "" : ` AND ${COLLECTION_ID} IS NULL`} ORDER BY createdAt DESC, id DESC`,
+      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? AND parked = 0${includeAttached ? "" : ` AND ${COLLECTION_ID} IS NULL`} ORDER BY createdAt DESC, id DESC`,
       [workspaceId],
       rowToWorkflow,
     )
@@ -255,7 +262,7 @@ export class WorkflowRepository {
   public listByCollection(workspaceId: string, collectionId: string): { items: readonly Workflow[]; total: number } {
     const items = queryMapped(
       this.store,
-      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? AND ${COLLECTION_ID} = ? ORDER BY createdAt DESC, id DESC`,
+      `SELECT ${COLUMNS} FROM workflows WHERE workspace_id = ? AND parked = 0 AND ${COLLECTION_ID} = ? ORDER BY createdAt DESC, id DESC`,
       [workspaceId, collectionId],
       rowToWorkflow,
     )
@@ -282,7 +289,7 @@ export class WorkflowRepository {
     const scope = workflowIds === undefined ? "" : ` AND id IN (${workflowIds.map(() => "?").join(", ")})`
     return this.store
       .query<{ id: string; name: string; collection_id: string | null } & SqliteRow>(
-        `SELECT id, name, json_extract(settings_json, '$.collectionId') AS collection_id FROM workflows WHERE workspace_id = ?${scope} ORDER BY name COLLATE NOCASE, id`,
+        `SELECT id, name, json_extract(settings_json, '$.collectionId') AS collection_id FROM workflows WHERE workspace_id = ? AND parked = 0${scope} ORDER BY name COLLATE NOCASE, id`,
         [workspaceId, ...(workflowIds ?? [])],
       )
       .map((row) => ({ workflowId: row.id, name: row.name, collectionId: row.collection_id }))
@@ -354,7 +361,7 @@ export class WorkflowRepository {
 
   public countByCollection(workspaceId: string, collectionId: string): number {
     return this.store.get<{ count: number } & SqliteRow>(
-      `SELECT COUNT(*) AS count FROM workflows WHERE workspace_id = ? AND ${COLLECTION_ID} = ?`,
+      `SELECT COUNT(*) AS count FROM workflows WHERE workspace_id = ? AND parked = 0 AND ${COLLECTION_ID} = ?`,
       [workspaceId, collectionId],
     )?.count ?? 0
   }
@@ -490,13 +497,20 @@ export class WorkflowRepository {
   }
 
   public delete(workflowId: string): boolean {
+    return this.remove(workflowId, deleteRow)
+  }
+
+  /** Set it aside: the open branch does not have it, and another one may. Observers hear a delete, which is what it is to them. */
+  public park(workflowId: string): boolean {
+    return this.remove(workflowId, parkRow)
+  }
+
+  private remove(workflowId: string, remove: typeof deleteRow | typeof parkRow): boolean {
     const existing = this.getById(workflowId)
     if (existing === undefined) return false
-    const deleted = this.store.delete("DELETE FROM workflows WHERE id = ?", [workflowId]).changes > 0
-    if (deleted) {
-      this.notifyDeleted(existing.workspaceId, workflowId)
-    }
-    return deleted
+    const removed = remove(this.store, "workflows", workflowId)
+    if (removed) this.notifyDeleted(existing.workspaceId, workflowId)
+    return removed
   }
 
   /**
@@ -539,7 +553,7 @@ function summaryFilterClauses(
   workspaceId: string,
   filters: WorkflowSummaryFilters,
 ): { clauses: string[]; params: (string | number)[] } {
-  const clauses = ["workspace_id = ?"]
+  const clauses = ["workspace_id = ?", "parked = 0"]
   const params: (string | number)[] = [workspaceId]
   if (filters.query !== undefined) {
     clauses.push("lower(name) LIKE ? ESCAPE '\\'")

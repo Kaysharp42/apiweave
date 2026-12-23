@@ -54,6 +54,8 @@ export interface HarnessOptions {
   readonly onImported?: (workspaceId: string) => void
   /** Told every workspace an open created. */
   readonly onOpened?: (workspaceId: string) => void
+  /** Why the workspace's records may not be replaced now, or null. */
+  readonly busyWith?: GitSyncServiceOptions["busyWith"]
 }
 
 /** A database whose repositories report their writes to a sync service over real git in a temporary root. */
@@ -83,6 +85,7 @@ export function openHarness(options: HarnessOptions = {}): Harness {
       credentials: options.credentials,
       onImported: options.onImported,
       onOpened: options.onOpened,
+      busyWith: options.busyWith,
     })
   sync = start()
   const harness: Harness = {
@@ -133,10 +136,12 @@ export function passthrough(git: GitService): GitSyncGit {
     readTreeFiles: git.readTreeFiles.bind(git),
     resetHard: git.resetHard.bind(git),
     countAheadBehind: git.countAheadBehind.bind(git),
-    countCommits: git.countCommits.bind(git),
+    countUnpushed: git.countUnpushed.bind(git),
     firstRemoteRef: git.firstRemoteRef.bind(git),
     listRemoteHeads: git.listRemoteHeads.bind(git),
     remoteBranches: git.remoteBranches.bind(git),
+    localBranches: git.localBranches.bind(git),
+    remoteDefaultBranch: git.remoteDefaultBranch.bind(git),
     checkout: git.checkout.bind(git),
   }
 }

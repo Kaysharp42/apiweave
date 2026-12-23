@@ -1,11 +1,11 @@
+import { renameSync, rmSync } from "node:fs"
 import path from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { environmentDocument, fileText, presetDocument, WORKSPACE_FILE } from "@shared/workspace-repo/format"
+import { RunRepository } from "../../repositories"
 import { readWorkspaceTree, writeWorkspaceTree } from "../workspace_tree"
-import { openHarness, type Harness } from "./git_sync_harness"
+import { openHarness, passthrough, type Harness } from "./git_sync_harness"
 import { makeBareRemote } from "./git_test_utils"
-
-const NOT_CONNECTED = "Connect a remote before choosing a branch."
 
 async function trackedHarness(): Promise<Harness> {
   const harness = openHarness()
@@ -74,10 +74,12 @@ describe("GitSyncService branches", () => {
     expect(await harness.sync.listBranches(harness.workspaceId)).toEqual({ branches: ["feature", "main"], defaultBranch: null })
   })
 
-  it("refuses to list branches without a remote", async () => {
-    const harness = await trackedHarness()
+  it("lists what it knows when the remote cannot be reached", async () => {
+    const { harness, remote } = await connectedHarness()
+    await harness.sync.createBranch(harness.workspaceId, "feature")
+    rmSync(remote.dir, { recursive: true })
 
-    await expect(harness.sync.listBranches(harness.workspaceId)).rejects.toThrow(NOT_CONNECTED)
+    expect(await harness.sync.listBranches(harness.workspaceId)).toEqual({ branches: ["feature", "main"], defaultBranch: null })
   })
 
   it("switches to another branch, imports its tree, and switching back restores the first", async () => {
@@ -121,21 +123,136 @@ describe("GitSyncService branches", () => {
     expect(harness.repositories.presets.getById("preset-feature")).toBeUndefined()
   })
 
-  it("refuses to switch while this branch has commits the remote does not, and leaves everything where it was", async () => {
-    const { harness } = await connectedHarness()
-    await addBranch(harness, "feature", () => undefined)
-    harness.repositories.workspaces.update(harness.workspaceId, { description: "Unpushed work" })
-    await harness.sync.commitLocal(harness.workspaceId)
-    const head = await harness.git.revParse(harness.dir, "HEAD")
+  it("keeps what a branch alone has, with its runs, versions and secrets, while another is open", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, repositories, db } = harness
+    const { workflows, environments, collections, presets } = repositories
+    await harness.sync.createBranch(workspaceId, "feature")
+    const project = collections.create({ workspaceId, name: "Payments" }).collectionId
+    const workflow = workflows.create({ workspaceId, name: "Checkout", collectionId: project }).workflowId
+    workflows.update(workflow, { name: "Checkout v2" })
+    const environment = environments.create({ workspaceId, name: "Staging" }).environmentId
+    const preset = presets.create({ workspaceId, name: "Wait", nodeType: "delay", config: { duration: 5 } }).presetId
+    const runs = new RunRepository(db.kvStore)
+    const run = runs.create({ workspaceId, workflowId: workflow, status: "completed" }).runId
+    db.kvStore.set("INSERT INTO secrets_metadata (id, workspace_id, scopeType, scopeId, key, label) VALUES ('s1', ?, 'environment', ?, 'TOKEN', 'TOKEN')", [workspaceId, environment])
+    const before = workflows.getById(workflow)
 
-    await expect(harness.sync.switchBranch(harness.workspaceId, "feature")).rejects.toThrow(/has 1 commit that main on the remote does not/)
+    await harness.sync.switchBranch(workspaceId, "main")
 
-    expect(binding(harness).branch).toBe("main")
-    expect(await harness.git.revParse(harness.dir, "HEAD")).toBe(head)
-    expect((await harness.git.status(harness.dir)).branch).toBe("main")
-    expect(harness.repositories.workspaces.getById(harness.workspaceId)?.description).toBe("Unpushed work")
+    expect(workflows.getById(workflow)).toBeUndefined()
+    expect(workflows.listItems(workspaceId, true).items).toEqual([])
+    expect(workflows.listSummaries(workspaceId, { query: "checkout" }, undefined, 10).items).toEqual([])
+    expect(environments.listByWorkspace(workspaceId).items).toEqual([])
+    expect(collections.listByWorkspace(workspaceId).items).toEqual([])
+    expect(presets.listByWorkspace(workspaceId).items).toEqual([])
+    expect(runs.listByWorkspace(workspaceId).items).toEqual([])
+
+    await harness.sync.switchBranch(workspaceId, "feature")
+
+    expect(workflows.getById(workflow)).toEqual(before)
+    expect(workflows.revisions.list(workflow)).toHaveLength(1)
+    expect(environments.getById(environment)?.name).toBe("Staging")
+    expect(collections.getById(project)?.name).toBe("Payments")
+    expect(presets.getById(preset)?.config).toEqual({ duration: 5 })
+    expect(db.kvStore.query("SELECT id, branch FROM runs")).toEqual([{ id: run, branch: "feature" }])
+    expect(db.kvStore.query("SELECT key FROM secrets_metadata WHERE scopeId = ?", [environment])).toEqual([{ key: "TOKEN" }])
   })
 
+  it("does not take a record deleted on a branch from main, and deletes it once no branch holds it", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, repositories, db } = harness
+    const { workflows } = repositories
+    const kept = workflows.create({ workspaceId, name: "Login" }).workflowId
+    await harness.sync.commitLocal(workspaceId)
+    await harness.sync.createBranch(workspaceId, "feature")
+    const temporary = workflows.create({ workspaceId, name: "Scratch" }).workflowId
+
+    workflows.delete(kept)
+    workflows.delete(temporary)
+    await harness.sync.switchBranch(workspaceId, "main")
+
+    expect(workflows.getById(kept)?.name).toBe("Login")
+    expect(db.kvStore.query("SELECT id FROM workflows WHERE id = ?", [temporary])).toEqual([])
+    workflows.delete(kept)
+    expect(db.kvStore.query("SELECT id FROM workflows WHERE id = ?", [kept])).toEqual([])
+  })
+
+  it("starts a branch from the open one with its uncommitted edits, and from main without them", async () => {
+    const harness = await trackedHarness()
+    const { workspaceId, repositories } = harness
+    repositories.workspaces.update(workspaceId, { description: "Edit in progress" })
+
+    expect(await harness.sync.createBranch(workspaceId, "feature")).toMatchObject({ branch: "feature", uncommitted: true })
+    await harness.sync.createBranch(workspaceId, "fix", "main")
+
+    expect(repositories.workspaces.getById(workspaceId)?.description).toBeNull()
+    await harness.sync.switchBranch(workspaceId, "feature")
+    expect(repositories.workspaces.getById(workspaceId)?.description).toBe("Edit in progress")
+    await expect(harness.sync.createBranch(workspaceId, "fix")).rejects.toThrow("A branch called fix already exists.")
+  })
+
+  it("switches with unpushed commits and no network, and pushes them when the branch is open again", async () => {
+    const { harness, remote } = await connectedHarness()
+    const { workspaceId, repositories, dir, git } = harness
+    await harness.sync.createBranch(workspaceId, "feature")
+    repositories.workspaces.update(workspaceId, { description: "Unpushed work" })
+    const moved = `${remote.dir}-away`
+    renameSync(remote.dir, moved)
+
+    expect(await harness.sync.switchBranch(workspaceId, "main")).toMatchObject({ branch: "main", state: "idle", lastError: null })
+    expect(repositories.workspaces.getById(workspaceId)?.description).toBeNull()
+    expect(await harness.sync.switchBranch(workspaceId, "feature")).toMatchObject({ branch: "feature", outgoing: 1 })
+    expect(repositories.workspaces.getById(workspaceId)?.description).toBe("Unpushed work")
+
+    renameSync(moved, remote.dir)
+    expect(await harness.sync.syncNow(workspaceId)).toMatchObject({ state: "idle", outgoing: 0 })
+    expect((await git.listRemoteHeads(remote.url)).branches).toEqual(["feature", "main"])
+    expect(await git.revParse(dir, "origin/feature")).toBe(await git.revParse(dir, "HEAD"))
+  })
+
+  it("puts a clone the app quit on in the middle of a switch back on its own branch, and keeps the other's commits", async () => {
+    let crash = false
+    const harness = openHarness({
+      wrap: (git) => ({
+        ...passthrough(git),
+        checkout: async (dir, branch, rev) => {
+          await git.checkout(dir, branch, rev)
+          if (crash) await new Promise(() => undefined)
+        },
+      }),
+      disposeWaitMs: 10,
+    })
+    const { workspaceId, repositories, dir, git } = harness
+    await harness.sync.track(workspaceId)
+    await harness.sync.createBranch(workspaceId, "feature")
+    repositories.workspaces.update(workspaceId, { description: "Only on feature" })
+    await harness.sync.switchBranch(workspaceId, "main")
+    const [main, feature] = [await git.revParse(dir, "refs/heads/main"), await git.revParse(dir, "refs/heads/feature")]
+    crash = true
+    void harness.sync.switchBranch(workspaceId, "feature")
+    await vi.waitFor(async () => expect((await git.status(dir)).branch).toBe("feature"))
+    crash = false
+
+    await harness.restart()
+    await harness.sync.reconcile()
+
+    expect((await git.status(dir)).branch).toBe("main")
+    expect(await git.revParse(dir, "refs/heads/main")).toBe(main)
+    expect(await git.revParse(dir, "refs/heads/feature")).toBe(feature)
+    expect(repositories.workspaces.getById(workspaceId)?.description).toBeNull()
+  })
+
+  it("does not replace the records of a workspace that is busy", async () => {
+    let busy: string | null = null
+    const harness = openHarness({ busyWith: () => busy })
+    await harness.sync.track(harness.workspaceId)
+    await harness.sync.createBranch(harness.workspaceId, "feature")
+    busy = "A run is in progress."
+
+    await expect(harness.sync.switchBranch(harness.workspaceId, "main")).rejects.toThrow("A run is in progress.")
+    expect(binding(harness).branch).toBe("feature")
+  })
   it("refuses a branch that holds another workspace's history", async () => {
     const { harness } = await connectedHarness()
     await addBranch(harness, "feature", (files) => {

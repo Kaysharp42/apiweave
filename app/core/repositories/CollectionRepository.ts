@@ -3,7 +3,7 @@ import type { Collection } from "@shared/types/Collection"
 import type { WorkflowOrderItem } from "@shared/types/WorkflowOrderItem"
 import { slugify } from "@shared/text/slugify"
 import { generateId } from "../id"
-import { deleteFromWorkspace, moveToWorkspace, mustExist, parseJson, toJson } from "./helpers"
+import { deleteRow, moveToWorkspace, mustExist, parkRow, parseJson, removeFromWorkspace, toJson } from "./helpers"
 import { holdNotificationsUntilCommit, notifyWorkspaceWrite, type WorkspaceWriteObserver } from "./transactionNotifications"
 
 export type CollectionCreate = Pick<Collection, "workspaceId" | "name"> &
@@ -67,14 +67,14 @@ export class CollectionRepository {
   }
 
   public getById(collectionId: string): Collection | undefined {
-    const row = this.store.get<CollectionRow>(`SELECT ${COLUMNS} FROM collections WHERE id = ?`, [collectionId])
+    const row = this.store.get<CollectionRow>(`SELECT ${COLUMNS} FROM collections WHERE id = ? AND parked = 0`, [collectionId])
     return row === undefined ? undefined : rowToCollection(row)
   }
 
   public listByWorkspace(workspaceId: string): { items: readonly Collection[]; total: number } {
     const items = this.store
       .query<CollectionRow>(
-        `SELECT ${COLUMNS} FROM collections WHERE workspace_id = ? ORDER BY createdAt DESC, id DESC`,
+        `SELECT ${COLUMNS} FROM collections WHERE workspace_id = ? AND parked = 0 ORDER BY createdAt DESC, id DESC`,
         [workspaceId],
       )
       .map(rowToCollection)
@@ -133,7 +133,12 @@ export class CollectionRepository {
   }
 
   public delete(collectionId: string): boolean {
-    return deleteFromWorkspace(this.store, "collections", collectionId, this.notifyChanged)
+    return removeFromWorkspace(this.store, "collections", collectionId, deleteRow, this.notifyChanged)
+  }
+
+  /** Set it aside: the open branch does not have it, and another one may. */
+  public park(collectionId: string): boolean {
+    return removeFromWorkspace(this.store, "collections", collectionId, parkRow, this.notifyChanged)
   }
 
   private readonly notifyChanged = (workspaceId: string): void => {

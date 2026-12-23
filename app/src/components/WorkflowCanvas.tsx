@@ -864,7 +864,7 @@ function WorkflowCanvas({
     // Closing before the toast is what makes a repeated notification a no-op.
     useTabStore.getState().closeTab(workflowId);
     toast.info(
-      "This workflow was deleted or moved by another process or agent",
+      "This workflow was deleted or moved, or is not on the branch that is open now",
     );
   }, [workflowId]);
 

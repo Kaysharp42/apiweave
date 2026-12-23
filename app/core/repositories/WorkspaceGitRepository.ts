@@ -7,14 +7,17 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import { isWorkspaceGitMode, type WorkspaceGitMode } from "@shared/types/WorkspaceGitMode"
 import type { WorkspaceGitError } from "@shared/types/WorkspaceGitError"
 import type { WorkspaceGitState } from "@shared/types/WorkspaceGitState"
-import { getMapped, mustExist, parseJson, queryMapped, toJson } from "./helpers"
+import { BRANCH_TABLES, getMapped, mustExist, parseJson, queryMapped, toJson } from "./helpers"
 
 /** A tracked workspace's binding to its git repository: one `workspace_git` row. */
 export interface WorkspaceGitBinding {
   readonly workspaceId: string
   /** Null while the history is local only. */
   readonly remoteUrl: string | null
+  /** The branch open now: the one the database holds and the remote is synced with. */
   readonly branch: string
+  /** The branch the others start from and merge into. */
+  readonly baseBranch: string
   readonly mode: WorkspaceGitMode
   readonly readOnly: boolean
   readonly state: WorkspaceGitState
@@ -38,7 +41,7 @@ export interface WorkspaceGitBinding {
 }
 
 const COLUMNS =
-  "workspace_id, remote_url, branch, mode, read_only, state, last_error, last_synced_commit, last_synced_at, integrating_from, " +
+  "workspace_id, remote_url, branch, base_branch, mode, read_only, state, last_error, last_synced_commit, last_synced_at, integrating_from, " +
   "account_provider, account_host, account_login, unrelated_merge"
 
 /** The codes of a failure that is the remote's, as a SQL list: one that is gone has none. */
@@ -81,6 +84,7 @@ interface WorkspaceGitRow extends SqliteRow {
   readonly workspace_id: string
   readonly remote_url: string | null
   readonly branch: string
+  readonly base_branch: string
   readonly mode: string
   readonly read_only: number
   readonly state: string
@@ -130,9 +134,51 @@ export class WorkspaceGitRepository {
     return this.store.set("UPDATE workspace_git SET mode = ? WHERE workspace_id = ?", [mode, workspaceId]).changes > 0
   }
 
-  /** The branch the clone and the remote are tracked on, after a switch that has already moved the clone. */
-  public setBranch(workspaceId: string, branch: string): boolean {
-    return this.store.set("UPDATE workspace_git SET branch = ? WHERE workspace_id = ?", [branch, workspaceId]).changes > 0
+  /**
+   * `branch` is open now, after a switch that has already moved the clone. How
+   * the branch being left stood, whether the host refused its pushes and what
+   * its last cycle ran into, says nothing about this one.
+   */
+  public openBranch(workspaceId: string, branch: string): void {
+    this.store.set(
+      `UPDATE workspace_git SET branch = ?, state = 'idle', last_error = NULL, unrelated_merge = 0, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
+      [branch, workspaceId],
+    )
+  }
+
+  public setBaseBranch(workspaceId: string, branch: string): void {
+    this.store.set("UPDATE workspace_git SET base_branch = ? WHERE workspace_id = ?", [branch, workspaceId])
+  }
+
+  /** Bring back the workspace's records with these ids that were set aside, as they were left. */
+  public restoreParked(workspaceId: string, ids: readonly string[]): void {
+    for (const table of BRANCH_TABLES) {
+      this.store.set(`UPDATE ${table} SET parked = 0 WHERE workspace_id = ? AND parked = 1 AND id IN (SELECT value FROM json_each(?))`, [
+        workspaceId,
+        toJson(ids),
+      ])
+    }
+  }
+
+  /** The ids of the workspace's records that are set aside: some other branch had them when they were. */
+  public listParked(workspaceId: string): readonly string[] {
+    return BRANCH_TABLES.flatMap((table) =>
+      this.store
+        .query<{ id: string } & SqliteRow>(`SELECT id FROM ${table} WHERE workspace_id = ? AND parked = 1`, [workspaceId])
+        .map((row) => row.id),
+    )
+  }
+
+  /** Delete these records for good, with their runs, versions and secrets, unless one has been brought back since. */
+  public deleteParked(workspaceId: string, ids: readonly string[]): void {
+    this.store.transaction((store) => {
+      for (const table of BRANCH_TABLES) {
+        store.delete(`DELETE FROM ${table} WHERE workspace_id = ? AND parked = 1 AND id IN (SELECT value FROM json_each(?))`, [
+          workspaceId,
+          toJson(ids),
+        ])
+      }
+    })
   }
 
   /** Whether the host refuses this user's pushes. Not part of {@link CLEAR_SYNC_RECORD}: a push sets and clears it, not a change of remote. */
@@ -176,12 +222,14 @@ export class WorkspaceGitRepository {
    * sync time and a read-only flag belong to the remote they came from, so
    * none survives a change of remote. `state` and `last_error` are about the
    * local repository's last cycle, which a remote does not undo: they are
-   * left as they are.
+   * left as they are. The main branch follows the one connected, unless another
+   * branch is open.
    */
   public setRemote(workspaceId: string, remoteUrl: string, branch: string, account: GitAccountRef | null): boolean {
     return this.store.set(
-      `UPDATE workspace_git SET remote_url = ?, branch = ?, ${SET_ACCOUNT}, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
-      [remoteUrl, branch, ...accountValues(account), workspaceId],
+      `UPDATE workspace_git SET remote_url = ?, branch = ?, base_branch = CASE WHEN branch = base_branch THEN ? ELSE base_branch END, ` +
+        `${SET_ACCOUNT}, ${CLEAR_SYNC_RECORD} WHERE workspace_id = ?`,
+      [remoteUrl, branch, branch, ...accountValues(account), workspaceId],
     ).changes > 0
   }
 
@@ -221,8 +269,12 @@ export class WorkspaceGitRepository {
     })
   }
 
+  /** Stop tracking. Its other branches go with its history, so nothing can bring back what they had set aside: that goes too. */
   public delete(workspaceId: string): boolean {
-    return this.store.delete("DELETE FROM workspace_git WHERE workspace_id = ?", [workspaceId]).changes > 0
+    return this.store.transaction((store) => {
+      this.deleteParked(workspaceId, this.listParked(workspaceId))
+      return store.delete("DELETE FROM workspace_git WHERE workspace_id = ?", [workspaceId]).changes > 0
+    })
   }
 
   /**
@@ -313,6 +365,7 @@ function rowToBinding(row: WorkspaceGitRow): WorkspaceGitBinding {
     workspaceId: row.workspace_id,
     remoteUrl: row.remote_url,
     branch: row.branch,
+    baseBranch: row.base_branch,
     mode: row.mode,
     readOnly: row.read_only === 1,
     state: row.state,

@@ -100,10 +100,12 @@ export function watchingWrites(git: GitSyncGit, cache: GitStatusFactsCache): Git
     show: git.show.bind(git),
     readTreeFiles: git.readTreeFiles.bind(git),
     countAheadBehind: git.countAheadBehind.bind(git),
-    countCommits: git.countCommits.bind(git),
+    countUnpushed: git.countUnpushed.bind(git),
     firstRemoteRef: git.firstRemoteRef.bind(git),
     listRemoteHeads: git.listRemoteHeads.bind(git),
     remoteBranches: git.remoteBranches.bind(git),
+    localBranches: git.localBranches.bind(git),
+    remoteDefaultBranch: git.remoteDefaultBranch.bind(git),
     // Writes.
     init: write(git.init.bind(git)),
     clone: write(git.clone.bind(git)),

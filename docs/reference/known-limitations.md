@@ -72,10 +72,16 @@ platform can self-install.
   remote. Choose an existing branch when connecting or opening from git, and use
   **Switch branch…** later. Creating branches, opening pull requests and
   reviewing them happen in your git host, not in APIWeave.
-- **Switching branches refuses to lose work.** A switch is refused while the
-  branch being left has unpushed commits, while a merge is waiting, when the
-  target branch already exists locally with unpushed commits of its own, or when
-  the target holds another workspace.
+- **Switching branches can be refused.** It is refused while a run or a browser
+  recording is in progress, while a merge is waiting, or when the target holds
+  another workspace. A branch that holds a record you have since moved to another
+  workspace cannot be opened until you move the record back.
+- **Run history is not split by branch.** A workflow on two branches has one run
+  history, so its last run may have happened on the other branch.
+- **A typed-in credential can be lost between branches.** A password typed
+  straight into a request is never written to git. If the other branch has the
+  same workflow without that request, the request comes back with `<SECRET>` in
+  place of the password. Use `{{secrets.NAME}}` instead.
 - **Local version history is not git history.** A workflow's version history
   stays in the local database. The git repository holds the workspace's current
   records and their commits, not the app's revision snapshots.

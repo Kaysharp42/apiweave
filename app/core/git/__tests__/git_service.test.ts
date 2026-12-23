@@ -351,17 +351,19 @@ describe("history", () => {
     expect(fs.existsSync(path.join(dir, "pwned"))).toBe(false)
   })
 
-  it("counts the commits a revision reaches, and refuses a revision that reads as an option", async () => {
+  it("counts the commits a revision reaches that no remote branch does, and refuses a revision that reads as an option", async () => {
     const sandbox = makeSandbox()
     const dir = await repoWithCommit(sandbox)
     writeFile(dir, "b.json", "{}\n")
     await sandbox.service.add(dir, ["b.json"])
     await sandbox.service.commit(dir, "second")
 
-    expect(await sandbox.service.countCommits(dir, "HEAD")).toBe(2)
-    expect(await sandbox.service.countCommits(dir, "HEAD~1")).toBe(1)
+    expect(await sandbox.service.countUnpushed(dir, "HEAD", "origin")).toBe(2)
+    expect(await sandbox.service.countUnpushed(dir, "HEAD~1", "origin")).toBe(1)
+    rawGit(dir, sandbox.env, "update-ref", "refs/remotes/origin/main", "HEAD~1")
+    expect(await sandbox.service.countUnpushed(dir, "HEAD", "origin")).toBe(1)
 
-    await expect(sandbox.service.countCommits(dir, "--output=pwned")).rejects.toBeInstanceOf(GitInvalidArgumentError)
+    await expect(sandbox.service.countUnpushed(dir, "--output=pwned", "origin")).rejects.toBeInstanceOf(GitInvalidArgumentError)
     expect(fs.existsSync(path.join(dir, "pwned"))).toBe(false)
   })
 

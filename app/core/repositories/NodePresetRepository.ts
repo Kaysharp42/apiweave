@@ -2,7 +2,7 @@ import type { KVStore, SqliteRow } from "../db"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { NodePreset } from "@shared/types/NodePreset"
 import { generateId } from "../id"
-import { canonicalizeNodeConfig, mustExist, parseJson, toJson } from "./helpers"
+import { canonicalizeNodeConfig, deleteRow, mustExist, parkRow, parseJson, toJson } from "./helpers"
 
 export type NodePresetCreate = Pick<NodePreset, "workspaceId" | "name" | "nodeType"> &
   Partial<Pick<NodePreset, "presetId" | "config">>
@@ -35,13 +35,13 @@ export class NodePresetRepository {
   }
 
   public getById(presetId: string): NodePreset | undefined {
-    const row = this.store.get<NodePresetRow>(`SELECT ${COLUMNS} FROM node_presets WHERE id = ?`, [presetId])
+    const row = this.store.get<NodePresetRow>(`SELECT ${COLUMNS} FROM node_presets WHERE id = ? AND parked = 0`, [presetId])
     return row === undefined ? undefined : rowToNodePreset(row)
   }
 
   public listByWorkspace(workspaceId: string): { items: readonly NodePreset[]; total: number } {
     const items = this.store
-      .query<NodePresetRow>(`SELECT ${COLUMNS} FROM node_presets WHERE workspace_id = ? ORDER BY name ASC, id ASC`, [
+      .query<NodePresetRow>(`SELECT ${COLUMNS} FROM node_presets WHERE workspace_id = ? AND parked = 0 ORDER BY name ASC, id ASC`, [
         workspaceId,
       ])
       .map(rowToNodePreset)
@@ -62,7 +62,12 @@ export class NodePresetRepository {
   }
 
   public delete(presetId: string): boolean {
-    return this.store.delete("DELETE FROM node_presets WHERE id = ?", [presetId]).changes > 0
+    return deleteRow(this.store, "node_presets", presetId)
+  }
+
+  /** Set it aside: the open branch does not have it, and another one may. */
+  public park(presetId: string): boolean {
+    return parkRow(this.store, "node_presets", presetId)
   }
 }
 

@@ -286,7 +286,8 @@ export class RunRepository {
     const nodeStatuses = input.nodeStatuses ?? {}
     this.store.transaction((tx) => {
       tx.set(
-        "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, extracted_variables_json, response_metadata_json, workflow_rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, extracted_variables_json, response_metadata_json, workflow_rev, branch) " +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT branch FROM workspace_git WHERE workspace_id = ?))",
         [
           id,
           input.workspaceId,
@@ -296,6 +297,7 @@ export class RunRepository {
           toJson(input.variables ?? {}),
           toJson(metadata),
           input.workflowRev ?? null,
+          input.workspaceId,
         ],
       )
       replaceNodeStatuses(tx, id, nodeStatuses)
@@ -411,7 +413,7 @@ export class RunRepository {
   }
 
   public listByWorkspace(workspaceId: string): { items: readonly Run[]; total: number } {
-    const items = this.readRuns("WHERE workspace_id = ? ORDER BY createdAt DESC, id DESC", [workspaceId])
+    const items = this.readRuns(`WHERE workspace_id = ? AND ${ON_THIS_BRANCH} ORDER BY createdAt DESC, id DESC`, [workspaceId])
     return { items, total: items.length }
   }
 
@@ -1485,11 +1487,14 @@ function latestRunsSql(workflowCount: number): string {
   )
 }
 
+/** Leaves out the runs of a workflow the open branch does not have. */
+const ON_THIS_BRANCH = "workflow_id NOT IN (SELECT id FROM workflows WHERE parked = 1)"
+
 function runHistoryFilterClauses(
   workspaceId: string,
   filters: RunHistoryFilters,
 ): { clauses: string[]; params: (string | number)[] } {
-  const clauses = ["workspace_id = ?"]
+  const clauses = ["workspace_id = ?", ON_THIS_BRANCH]
   const params: (string | number)[] = [workspaceId]
   if (filters.workflowId !== undefined) {
     clauses.push("workflow_id = ?")

@@ -9,13 +9,16 @@ import { Spinner } from "../atoms/Spinner";
 import { BranchOptions } from "./BranchOptions";
 import { git } from "../../utils/apiweaveClient";
 import { errorText } from "../../utils/gitRemote";
+import { confirmCloseTabs } from "../../stores/PendingEditsStore";
+import useTabStore from "../../stores/TabStore";
 import type { GitBranchDialogProps } from "../../types";
 
 /**
- * Switch which remote branch the workspace tracks. The list is the remote's,
- * read when the dialog opens; the current branch is named but not offered.
- * The switch itself refuses when this branch has unpushed commits or a merge
- * waits, and the reason is shown here without closing.
+ * Open another branch of the workspace. The list is read when the dialog
+ * opens; the current branch is named but not offered. Unsaved canvas edits are
+ * settled first, as closing their tabs would, because they belong to the branch
+ * being left. A refused switch (a merge waiting, a run in progress) says why
+ * here without closing.
  */
 export function GitBranchDialog({
   workspaceId,
@@ -57,6 +60,10 @@ export function GitBranchDialog({
     setSwitching(true);
     setError(null);
     try {
+      const open = useTabStore
+        .getState()
+        .tabs.filter((tab) => tab.workspaceId === workspaceId);
+      if (!(await confirmCloseTabs(open.map((tab) => tab.id)))) return;
       const status: WorkspaceGitStatus = await git.switchBranch(
         workspaceId,
         branch,
@@ -98,18 +105,18 @@ export function GitBranchDialog({
           <strong className="font-semibold text-text-primary">
             {currentBranch}
           </strong>
-          . Switching loads another branch&apos;s files into the workspace. It
-          is refused while this branch has commits the remote does not, so
-          nothing unpushed is left behind.
+          . Switching shows another branch&apos;s workflows, projects and
+          environments instead. Your edits stay on this branch and come back when
+          you switch back to it.
         </p>
         {loading ? (
           <p className="flex items-center gap-2 text-body text-text-secondary">
             <Spinner size="sm" />
-            Reading the remote&apos;s branches…
+            Reading the branches…
           </p>
         ) : branches.length === 0 && error === null ? (
           <p className="text-body text-text-secondary">
-            The remote has no other branch to switch to.
+            There is no other branch to switch to.
           </p>
         ) : (
           <FormField label="Branch">

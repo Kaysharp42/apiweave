@@ -243,13 +243,14 @@ export class GitService {
   }
 
   /**
-   * How many commits `rev` reaches. The caller checks that `rev` names
-   * something first: `rev-list` fails on an unborn HEAD rather than counting
-   * zero for it.
+   * How many commits `rev` reaches that no branch fetched from `remote` does.
+   * The caller checks that `rev` names something first: `rev-list` fails on an
+   * unborn HEAD rather than counting zero for it.
    */
-  async countCommits(repoDir: string, rev: string): Promise<number> {
+  async countUnpushed(repoDir: string, rev: string, remote: string): Promise<number> {
     assertRevision(rev)
-    return this.revList(repoDir, ["rev-list", "--count", rev, "--"], parseCommitCount)
+    assertRefName(remote)
+    return this.revList(repoDir, ["rev-list", "--count", rev, "--not", `--remotes=${remote}`, "--"], parseCommitCount)
   }
 
   /** A `git rev-list` whose output `parse` must accept: anything else is a failure, not a count. */
@@ -292,30 +293,41 @@ export class GitService {
    */
   async remoteBranches(repoDir: string, remote: string): Promise<string[]> {
     assertRefName(remote)
-    const output = await this.run(
-      "forEachRef",
-      ["for-each-ref", "--format=%(refname)", `refs/remotes/${remote}/`],
-      repoDir,
-    )
-    const prefix = `refs/remotes/${remote}/`
+    return (await this.refNames(repoDir, `refs/remotes/${remote}/`)).filter((name) => name !== "HEAD")
+  }
+
+  /** The branches this clone holds itself, `refs/heads/<name>`. Sorted. An unborn one is not there yet. */
+  async localBranches(repoDir: string): Promise<string[]> {
+    return this.refNames(repoDir, "refs/heads/")
+  }
+
+  /** Every ref under `prefix`, without it, sorted. */
+  private async refNames(repoDir: string, prefix: string): Promise<string[]> {
+    const output = await this.run("forEachRef", ["for-each-ref", "--format=%(refname)", prefix], repoDir)
     return output
       .split(/\r?\n/)
       .map((line) => line.trim())
-      .filter((ref) => ref.startsWith(prefix) && ref !== `${prefix}HEAD`)
+      .filter((ref) => ref.startsWith(prefix))
       .map((ref) => ref.slice(prefix.length))
       .sort()
   }
 
+  /** The branch `remote`'s HEAD named when it was cloned, or undefined when the clone does not know. */
+  async remoteDefaultBranch(repoDir: string, remote: string): Promise<string | undefined> {
+    assertRefName(remote)
+    const prefix = `refs/remotes/${remote}/`
+    const target = (await this.run("forEachRef", ["for-each-ref", "--format=%(symref)", `${prefix}HEAD`], repoDir)).trim()
+    return target.startsWith(prefix) ? target.slice(prefix.length) : undefined
+  }
+
   /**
    * Check out `branch`, resetting it to `startPoint` (`-B`): a target branch
-   * that already exists locally moves rather than being refused. With
-   * `track`, the branch's upstream becomes the remote-tracking branch.
+   * that already exists locally moves rather than being refused.
    */
-  async checkout(repoDir: string, branch: string, startPoint: string, options: { readonly track?: boolean } = {}): Promise<void> {
+  async checkout(repoDir: string, branch: string, startPoint: string): Promise<void> {
     assertRefName(branch)
     assertRevision(startPoint)
-    const track = options.track === true ? ["--track"] : []
-    await this.run("checkout", ["checkout", "-B", branch, ...track, startPoint, "--"], repoDir)
+    await this.run("checkout", ["checkout", "-B", branch, startPoint, "--"], repoDir)
   }
 
   /** The file as stored at `rev` (`git show <rev>:<path>`), or undefined when `rev` has no such path. */

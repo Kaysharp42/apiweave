@@ -147,17 +147,18 @@ export interface GitBridge {
    */
   readonly listRemoteBranches: (url: string, account?: GitAccountRef | null) => Promise<GitBranchList>
   /**
-   * The branches this tracked, connected workspace can switch to, refreshed
-   * from the remote. Rejects for an untracked workspace or one with no remote.
+   * The branches this tracked workspace can switch to: its own, and the
+   * remote's as they are now, or as last seen when it cannot be reached.
    * Read-only: nothing is committed or switched.
    */
   readonly listBranches: (workspaceId: string) => Promise<GitBranchList>
   /**
-   * Move the workspace onto another branch of its remote, importing that
-   * branch's tree. Refuses rather than losing anything: when the current
-   * branch has commits the remote does not, when a merge waits, or when the
-   * target branch holds another workspace. A failed import puts the clone back
-   * on the branch it was on. Resolves to the status after the switch.
+   * Open another branch of the workspace. Edits are committed to the branch
+   * being left and its unpushed commits stay there; what the other branch
+   * lacks is set aside until it is opened again. Refused while a merge waits,
+   * while a run or a recording is in progress, and for a branch that holds
+   * another workspace. A switch that fails leaves the workspace where it was.
+   * Resolves to the status after the switch.
    */
   readonly switchBranch: (workspaceId: string, branch: string) => Promise<WorkspaceGitStatus>
   /**

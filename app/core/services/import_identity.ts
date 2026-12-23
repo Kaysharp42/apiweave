@@ -13,5 +13,5 @@ import type { WorkflowRepository } from "../repositories"
  */
 export function importedWorkflowId(workflows: WorkflowRepository, declaredId: string | undefined, name: string): string | undefined {
   const candidate = declaredId !== undefined && declaredId !== "" ? declaredId : stableId(`workflow:${name}`)
-  return workflows.getById(candidate) === undefined ? candidate : undefined
+  return workflows.isIdTaken(candidate) ? undefined : candidate
 }

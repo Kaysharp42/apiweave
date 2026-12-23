@@ -1331,6 +1331,14 @@ if (!hasSingleInstanceLock) {
         }
       },
       publishDataRefresh,
+      (workspaceId) => {
+        const recording = recordingService.status()
+        if (recording?.active === true && recording.status.workspaceId === workspaceId) {
+          return "A browser recording is in progress. Stop it before switching branches."
+        }
+        const running = [...runs.listNonTerminal(), ...projectRuns.listNonTerminal()].some((run) => run.workspaceId === workspaceId)
+        return running ? "A run is in progress in this workspace. Wait for it to finish, or cancel it, before switching branches." : null
+      },
     )
     gitSync = sync
     gitSignIns = registerGitHandlers(ipcMain, requireTrustedSender, sync, hostCli, {

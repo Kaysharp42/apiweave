@@ -558,9 +558,9 @@ describe("GitSyncService", () => {
     const harness = openHarness({
       wrap: (git) => ({
         ...passthrough(git),
-        countCommits: async (dir, rev) => {
+        countUnpushed: async (dir, rev, remote) => {
           counts += 1
-          return git.countCommits(dir, rev)
+          return git.countUnpushed(dir, rev, remote)
         },
       }),
     })

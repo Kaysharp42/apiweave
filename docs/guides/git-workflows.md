@@ -2,7 +2,7 @@
 
 *How a workspace is written as a git repository: the layout of its files, why they diff and merge well, what never reaches them, and how to run one in CI. For teams that want their API tests next to the code they test.*
 
-> **In this release.** APIWeave tracks a workspace in a local git repository and commits to it: **Settings → Workspace → Version history (git)** has **Track this workspace**, a **Commit automatically** switch, **Sync now**, **Connect to remote** and **Stop tracking…**. That repository lives on your machine, in the app's data folder. Connect a remote and the workspace keeps itself in step with it: after each commit the app fetches the remote's branch, fast-forwards and imports it when the remote moved alone, merges the two field by field when both moved, and pushes your commits. The remote branch it tracks is chosen when you connect, and **Switch branch…** in Version history moves the workspace to another one without leaving unpushed commits behind. A second computer can [open the same workspace](#open-a-workspace-from-git) against the same remote, on the branch you choose, and sync with it. The sidebar footer shows [where the workspace stands](#the-sync-status-in-the-sidebar) — synced, pending, syncing, incoming, merge needed, diverged, read-only or an error — in words and an icon, never colour alone. Sign in to a [GitHub or GitLab account](#git-accounts) from the sidebar footer and a workspace can sync as that account, while APIWeave [creates the repository](#create-the-repository-from-apiweave) for you. When both sides changed, non-overlapping edits survive as a real merge commit; a field both sides changed differently waits for a decision, and nothing is overwritten. When the host refuses your push, the workspace becomes read-only and keeps committing locally. `apiweave run` runs a repository's files in CI, so a checkout of the connected repository is all a pipeline needs.
+> **In this release.** APIWeave tracks a workspace in a local git repository and commits to it: **Settings → Workspace → Version history (git)** has **Track this workspace**, a **Commit automatically** switch, **Sync now**, **Connect to remote** and **Stop tracking…**. That repository lives on your machine, in the app's data folder. Connect a remote and the workspace keeps itself in step with it: after each commit the app fetches the remote's branch, fast-forwards and imports it when the remote moved alone, merges the two field by field when both moved, and pushes your commits. The remote branch it tracks is chosen when you connect, and **Switch branch…** in Version history opens another one, keeping what only this branch has for when you switch back. A second computer can [open the same workspace](#open-a-workspace-from-git) against the same remote, on the branch you choose, and sync with it. The sidebar footer shows [where the workspace stands](#the-sync-status-in-the-sidebar) — synced, pending, syncing, incoming, merge needed, diverged, read-only or an error — in words and an icon, never colour alone. Sign in to a [GitHub or GitLab account](#git-accounts) from the sidebar footer and a workspace can sync as that account, while APIWeave [creates the repository](#create-the-repository-from-apiweave) for you. When both sides changed, non-overlapping edits survive as a real merge commit; a field both sides changed differently waits for a decision, and nothing is overwritten. When the host refuses your push, the workspace becomes read-only and keeps committing locally. `apiweave run` runs a repository's files in CI, so a checkout of the connected repository is all a pipeline needs.
 
 ## Prerequisites
 
@@ -155,14 +155,16 @@ A sync can reach the same two-way merge without a connect: if this device's hist
 
 A workspace tracks one branch of its remote. The branch is chosen when the workspace is connected (step 3 under [Connect a remote](#connect-a-remote)) and when a repository is [opened from git](#open-a-workspace-from-git). On connect, **This workspace's branch** keeps the one its history is already on; on open, it opens the repository's default branch. The chosen branch is what every cycle fetches, merges and pushes.
 
-**Switch branch…** under **Version history (git) → Remote** lists the remote's other branches and moves the workspace to another one:
+**Switch branch…** under **Version history (git) → Remote** lists the other branches and opens another one in place of this one:
 
-- The list is read from the remote when the dialog opens, so a branch created on another machine appears without reconnecting.
-- Local edits are committed on the branch being left first. The switch is refused, and everything stays as it was, when that branch has commits the remote does not — push or discard them first — when a merge is waiting, when the target already exists on this device with commits of its own, when the target holds another workspace, or when the remote no longer has the branch.
-- With none of those, the clone checks out the target branch, its tree is imported in one transaction, and **Branch** shows the new name. The old branch stays in the repository, at the commit it was on.
+- The list is read when the dialog opens, so a branch created on another machine appears without reconnecting. Offline, it shows the branches this device already knows, and one of those opens without the network.
+- Your edits are committed on the branch being left first, and commits not pushed yet stay on it. They are pushed the next time that branch is open and syncs.
+- A workflow, project, environment or preset the other branch does not have is set aside, not deleted. It is hidden until you open a branch that has it, and comes back with its run history, earlier versions and secrets. Deleting a record on a branch other than the main one sets it aside in the same way, because main may still have it. Records that no branch on this device has are deleted for good after a later switch or pull.
+- The switch is refused, and everything stays as it was, while a run or a browser recording is in progress, while a merge is waiting, when the target holds another workspace, or when no branch has that name.
+- Secret values and run history are shared by every branch on this device. Environment variables belong to the branch, like the rest of the environment.
 - A checkout that cannot be imported puts the clone back on the branch and commit it was on, so the next sync cannot push one branch's tree onto another.
 
-The workspace's local git history is never rewritten by a switch: a commit that was not pushed is either kept on the branch it belongs to or the switch does not happen. `apiweave run` reads whichever branch was checked out, so a CI checkout needs `--branch` for any branch other than the repository's default.
+The workspace's local git history is never rewritten by a switch: a commit that was not pushed stays on the branch it belongs to. `apiweave run` reads whichever branch was checked out, so a CI checkout needs `--branch` for any branch other than the repository's default.
 
 ## Git accounts
 
@@ -331,7 +333,7 @@ A `.aweproject` bundle, a single workflow export and a Postman collection still 
 
 ## Not covered in this release
 
-- **Creating branches or opening pull requests is not done from the app.** Choose an existing branch to track; create one with your usual git tool. **Switch branch…** reads the remote's branches each time it opens, so a new branch appears there.
+- **Creating branches or opening pull requests is not done from the app.** Choose an existing branch to track; create one with your usual git tool. **Switch branch…** reads the branches each time it opens, so a new branch appears there.
 - **Local history stays separate.** A workflow's [version history](../features/canvas.md#version-history) in the app is not the git history.
 
 ## Troubleshooting
