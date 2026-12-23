@@ -13,6 +13,7 @@ import { useWorkflow } from "../../contexts/WorkflowContext";
 import { NODE_KIND_NAMES } from "../../constants/NodeKinds";
 import { BaseNode } from "../atoms/flow/BaseNode";
 import { NodeChip } from "../atoms/flow/NodeChip";
+import { extractorMisses } from "@shared/extractors/extractorWarnings";
 import { IconButton } from "../atoms/IconButton";
 import FileUploadSection from "../FileUploadSection";
 import type { FileUpload } from "../../types/FileUpload";
@@ -492,6 +493,14 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
   // than by a colour at rest.
 
   const attemptCount = data.executionResult?.attempts?.length;
+  const missed =
+    data.executionStatus === "success"
+      ? extractorMisses(data.executionResult?.extractorOutcomes)
+      : [];
+  const missedLabel =
+    missed.length === 0
+      ? undefined
+      : `No value: ${missed.length === 1 ? missed[0]!.variableName : `${missed.length} variables`}`;
   const typeChip = useMemo(
     () => (
       <>
@@ -514,9 +523,10 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
             {attemptCount}
           </NodeChip>
         )}
+        {missedLabel && <NodeChip tone="warning">{missedLabel}</NodeChip>}
       </>
     ),
-    [branchCount, data.schemaRefreshWarning, attemptCount],
+    [branchCount, data.schemaRefreshWarning, attemptCount, missedLabel],
   );
 
   const status = data.executionStatus ?? "idle";

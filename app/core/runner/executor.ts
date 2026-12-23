@@ -52,6 +52,7 @@ import { DEFAULT_SCRIPT_TIMEOUT_MS } from "@shared/zod-schemas/HttpScriptsConfig
 import { WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY, WORKFLOW_CALL_FOR_EACH_MAX_ITERATIONS } from "@shared/zod-schemas/WorkflowCallForEachSchema"
 import { isQueryPath, readDotPath, resolveExtractorPath } from "@shared/extractors/extractorPath"
 import { findSoapFault } from "@shared/extractors/xmlDocument"
+import { extractorMissError } from "@shared/extractors/extractorWarnings"
 import type { SoapBody } from "@shared/types/SoapBody"
 import type { SoapFault } from "@shared/types/SoapFault"
 import { compareSnapshot, describeSnapshotDifference, snapshotValue, type SnapshotStore } from "./snapshots"
@@ -1758,9 +1759,18 @@ export class WorkflowExecutor {
    * Finally the contract check: with `contract` on, the response body must
    * match the `responseSchemas` entry for its status (exact, then class, then
    * default), and a status the schemas do not declare is itself a violation.
+   * Last, with `extractorMiss: "fail"`, a request that otherwise passed fails
+   * when an extractor found no value.
    */
   private async executeHttpRequestNode(node: WorkflowNode, cancelSignal?: AbortSignal): Promise<NodeResult> {
-    const result = await this.executeHttpRequestWithScript(node, cancelSignal)
+    const scripted = await this.executeHttpRequestWithScript(node, cancelSignal)
+    const result = await this.applyContractCheck(node, scripted, cancelSignal)
+    if (node.config?.["extractorMiss"] !== "fail" || result.status !== "success" || cancelSignal?.aborted) return result
+    const error = extractorMissError(result.extractorOutcomes)
+    return error === undefined ? result : { ...result, status: "error", error }
+  }
+
+  private async applyContractCheck(node: WorkflowNode, result: NodeResult, cancelSignal?: AbortSignal): Promise<NodeResult> {
     const contract = effectiveContract(node.config, this.deps.contract)
     if (contract === "off") return result
     const schemas = node.config?.["responseSchemas"] as Readonly<Record<string, unknown>> | undefined
@@ -3546,6 +3556,7 @@ export class WorkflowExecutor {
           matched,
           observedType: jsonValueType(value),
           failureReason: resolution.failureReason,
+          ...(matched ? {} : { keptEarlierValue: Object.hasOwn(this.workflowVariables, varName) }),
         })
       } catch {
         outcomes.push({
@@ -3555,6 +3566,7 @@ export class WorkflowExecutor {
           matched: false,
           observedType: null,
           failureReason: "path-missing",
+          keptEarlierValue: Object.hasOwn(this.workflowVariables, varName),
         })
       }
     }

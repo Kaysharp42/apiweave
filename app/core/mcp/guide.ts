@@ -178,6 +178,10 @@ rejected config names its node's list index and field in the error path.
   JSONPath over the whole node result
   (\`$.response.body.items[?@.id==3].name\`), or, for an XML body, XPath
   (\`xpath://*[local-name()="Total"]/text()\`).
+- An extractor that finds no value passes the node with a warning and leaves the
+  variable as it was (\`runs_get\` lists these as \`extractorWarnings\`). Set
+  \`"extractorMiss": "fail"\` when later steps depend on the value. \`null\` and
+  an empty string are values.
 - \`continueOnFail: true\` lets the run continue past a failed request.
 - \`expectedStatus\` — the status code(s) this request is expected to return (a number
   or an array of numbers, 100-599). The node passes when the response matches and

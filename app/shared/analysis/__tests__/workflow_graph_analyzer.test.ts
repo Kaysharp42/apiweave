@@ -1729,3 +1729,42 @@ describe("variable producers and readers", () => {
     expect(findings(workflow, ["case", "i", "tenant"])).toEqual([])
   })
 })
+
+describe("extractor miss severity", () => {
+  it("is a warning on a passed step and an error when it failed the step", () => {
+    const diagnose = (status: "passed" | "failed", error: string | null) =>
+      analyzeWorkflowGraph(
+        healthyWorkflow(),
+        RunSchema.parse({
+          runId: "run-1",
+          workspaceId: "workspace-1",
+          workflowId: "workflow-1",
+          status: status === "passed" ? "completed" : "failed",
+          trigger: "manual",
+          variables: {},
+          nodeStatuses: {},
+          results: [
+            {
+              nodeId: "login",
+              status,
+              duration: 1,
+              request: null,
+              response: { statusCode: 200, body: {} },
+              error,
+              extractorOutcomes: [
+                { producerNodeId: "login", variableName: "token", path: "response.body.token", matched: false, observedType: null },
+              ],
+            },
+          ],
+          rev: 1,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        }),
+      ).diagnostics
+
+    expect(diagnose("passed", null).find((item) => item.code === "extractor_path_missing")?.severity).toBe("warning")
+    const failed = diagnose("failed", "Extractor found no value: token (response.body.token)")
+    expect(failed.find((item) => item.code === "extractor_path_missing")?.severity).toBe("error")
+    expect(failed.find((item) => item.code === "http_request_failed")?.evidence).toMatchObject({ cause: "extractor_miss" })
+  })
+})

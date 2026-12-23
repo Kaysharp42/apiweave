@@ -806,3 +806,28 @@ describe("load run reports", () => {
     expect(text).toContain("Thresholds breached: 1")
   })
 })
+
+describe("extractor warnings in reports", () => {
+  it("shows them on a passed step in console, JUnit and HTML without counting a failure", () => {
+    const run = makeRun({
+      nodeStatuses: { http_1: { status: "passed" } },
+      results: [
+        result("http_1", {
+          extractorOutcomes: [
+            { producerNodeId: "http_1", variableName: "token", path: "response.body.access_token", matched: false, observedType: null, keptEarlierValue: true },
+          ],
+        }),
+      ],
+    })
+    const input: ReportInput = { kind: "run", run, workflow: WORKFLOW }
+    const line = "No value for token at response.body.access_token. The variable keeps its earlier value."
+
+    expect(buildConsoleReport(input, false)).toContain(line)
+    expect(buildHtmlReport(input)).toContain(line)
+    const junit = parseXml(buildJUnitReport(input))
+    expect(junit.attrs["failures"]).toBe("0")
+    const testCase = all(all(junit, "testsuite")[0]!, "testcase")[0]!
+    expect(all(testCase, "failure")).toHaveLength(0)
+    expect(all(testCase, "system-out")[0]!.text).toContain(line)
+  })
+})

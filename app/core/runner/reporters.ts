@@ -1,5 +1,6 @@
 import fs from "node:fs"
 import { assertionTypeMismatch } from "@shared/analysis/assertion_failure"
+import { extractorWarnings } from "@shared/extractors/extractorWarnings"
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation"
 import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { ReportFormat } from "@shared/types/ReportFormat"
@@ -113,7 +114,7 @@ interface ReportCase {
   readonly attempts: number | null
   /** What the node's scripts printed with console.log, in order. */
   readonly logs: readonly string[]
-  /** Contract violations recorded on a node that still passed (contract mode `warn`). */
+  /** What a node that still passed should be looked at for: contract violations (contract mode `warn`) and extractors that found no value. */
   readonly warnings: readonly string[]
   /** Browser steps' evidence files, when they were written. */
   readonly evidence?: readonly ReportEvidence[]
@@ -377,9 +378,14 @@ function nodeCase(name: string, type: string, result: RunResult | undefined, ent
     details: details(result, outcome),
     attempts: result?.attempts?.length ?? null,
     logs: (result?.scripts ?? []).flatMap((script) => script.logs),
-    warnings: outcome === "passed" ? (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").flatMap(describeRule).map((line) => `Contract warning: ${line}`) : [],
+    warnings: outcome === "passed" ? passedWarnings(result) : [],
     ...evidenceOf(evidence),
   }
+}
+
+function passedWarnings(result: RunResult | undefined): string[] {
+  const contract = (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").flatMap(describeRule)
+  return [...contract.map((line) => `Contract warning: ${line}`), ...extractorWarnings(result?.extractorOutcomes)]
 }
 
 /** Evidence files belong to their step, whether it passed or failed. */
@@ -684,7 +690,9 @@ function htmlSuite(suite: ReportSuite): string {
           <td>${escapeHtml(testCase.name)}<div class="type">${escapeHtml(testCase.type)}</div></td>
           <td><span class="badge ${testCase.outcome}">${OUTCOME_LABEL[testCase.outcome]}</span></td>
           <td class="num">${seconds(testCase.durationMs)}s</td>
-          <td>${testCase.message === null ? "" : `<div class="message">${escapeHtml(testCase.message)}</div>`}${testCase.details
+          <td>${testCase.message === null ? "" : `<div class="message">${escapeHtml(testCase.message)}</div>`}${testCase.warnings
+            .map((line) => `<div class="warning">${escapeHtml(line)}</div>`)
+            .join("")}${testCase.details
             .map((line) => `<div class="detail">${escapeHtml(line)}</div>`)
             .join("")}${testCase.logs.length === 0 ? "" : `<pre class="logs">${escapeHtml(testCase.logs.join("\n"))}</pre>`}${htmlEvidence(testCase.evidence)}</td>
         </tr>`,
@@ -738,6 +746,7 @@ export function buildHtmlReport(input: ReportInput, evidence?: ReportEvidenceLoo
   .badge { font-size: 0.75rem; font-weight: 600; }
   .badge.passed { color: var(--pass); } .badge.failed { color: var(--fail); } .badge.skipped { color: var(--skip); }
   .message { color: var(--fail); } tr.skipped .message { color: var(--skip); }
+  .warning { color: var(--skip); }
   .logs { margin: 4px 0 0; white-space: pre-wrap; font-size: 0.78rem; color: var(--muted); }
   .detail { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.78rem; color: var(--muted); word-break: break-all; }
   .evidence { margin-top: 4px; font-size: 0.8rem; }

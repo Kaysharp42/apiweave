@@ -32,6 +32,7 @@ export const MUST_FAIL = [
   bad("a request that times out", [get("Get a slow item", "/api/slow", { timeout: 1 })], /timed out after 1s/),
   bad("a wrong value", [get("Get the item", "/api/item"), check("Name is Gadget", { source: "prev", path: "response.body.name", operator: "equals", expectedValue: "Gadget" })], /1 of 1 assertion rules failed/),
   bad("a field that is not there", [get("Get the item", "/api/item"), check("Price exists", { source: "prev", path: "response.body.price", operator: "exists" })], /1 of 1 assertion rules failed/),
+  bad("a missing value set to fail the step", [get("Get the item", "/api/item", { extractors: { token: "response.body.access_token" }, extractorMiss: "fail" })], /Extractor found no value: token/),
   bad("a script that throws", [get("Throw", "/api/item", { scripts: { postResponse: "throw new Error('boom')" } })], /boom/),
   bad("a script check that fails", [get("Test", "/api/item", { scripts: { postResponse: "aw.test('id is 8', () => { aw.expect(aw.response.json().id).toBe(8) })" } })], /id is 8/),
   bad("a secret that is not set", [get("Send it", "/api/echo", { headers: [{ key: "X-Check", value: "{{secrets.NOT_SET}}" }] })], /NOT_SET/, { code: 2 }),

@@ -1,4 +1,5 @@
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
+import { EXTRACTOR_MISS_PREFIX } from "@shared/extractors/extractorWarnings"
 import type { RunEvent, RunTerminalStatus } from "@shared/types/RunProgressEvent"
 import type { JsonValue } from "@shared/types/JsonValue"
 import { withoutCanvasOnlyNodes } from "@shared/graph/frames"
@@ -1159,6 +1160,8 @@ function runnerDiagnosis(error: string): string | undefined {
   if (unwrapped.startsWith(RERUN_REFUSED)) return unwrapped
   // A browser step's own diagnosis names the action and the locator as written; what the page showed is in the result's `browser`.
   if (error.startsWith(BROWSER_STEP_PREFIX)) return error
+  // An extractor verdict names variables and paths as written, never a value.
+  if (error.startsWith(EXTRACTOR_MISS_PREFIX)) return error
   // A responseSchemas verdict names only the status key; the violations are in the result's assertions.
   if (/^Response does not match the schema for status (?:[1-5](?:\d\d|XX)|default)$/.test(error)) return error
   return undefined

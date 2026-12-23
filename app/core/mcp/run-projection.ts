@@ -1,4 +1,5 @@
 import type { z } from "zod"
+import { extractorMisses } from "@shared/extractors/extractorWarnings"
 import { RunSchema, RunSnapshotSourceSchema } from "@shared/zod-schemas"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { Run } from "@shared/types/Run"
@@ -73,8 +74,18 @@ function projectRunSummary(run: Run, options: RunToolReadOptions): Record<string
     failedNodeDetails: run.results
       .filter((result) => result.status === "failed")
       .map((result) => projectFailedNode(result, run)),
+    ...projectExtractorWarnings(run.results),
     ...(options.variables === true ? { variables: projectRunVariables(run.variables, RUN_VARIABLES_BUDGET_BYTES) } : {}),
   }
+}
+
+/** The passed steps whose extractors found no value, by variable name; absent when there are none. */
+function projectExtractorWarnings(results: Run["results"]): Record<string, JsonValue> {
+  const extractorWarnings = results.flatMap((result) => {
+    const variableNames = result.status === "passed" ? extractorMisses(result.extractorOutcomes).map((miss) => miss.variableName) : []
+    return variableNames.length > 0 ? [{ nodeId: result.nodeId, variableNames }] : []
+  })
+  return extractorWarnings.length > 0 ? { extractorWarnings } : {}
 }
 
 /**

@@ -358,3 +358,29 @@ describe("HTTPRequestNode", () => {
     expect(body.parentElement?.className).toContain("inset-ring-status-error");
   });
 });
+
+describe("HTTPRequestNode extractor warning", () => {
+  const miss = (variableName: string) => ({
+    producerNodeId: "http-1",
+    variableName,
+    path: `response.body.${variableName}`,
+    matched: false,
+    observedType: null,
+  });
+
+  it("chips the variables a passed step found no value for, and not a failed step's", () => {
+    const one = renderNode({ executionStatus: "success", executionResult: { extractorOutcomes: [miss("token")] } });
+    expect(screen.getByText("No value: token")).toBeTruthy();
+    one.unmount();
+
+    const many = renderNode({
+      executionStatus: "success",
+      executionResult: { extractorOutcomes: [miss("a"), miss("b"), miss("c")] },
+    });
+    expect(screen.getByText("No value: 3 variables")).toBeTruthy();
+    many.unmount();
+
+    renderNode({ executionStatus: "error", executionResult: { extractorOutcomes: [miss("token")] } });
+    expect(screen.queryByText("No value: token")).toBeNull();
+  });
+});

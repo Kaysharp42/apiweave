@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { describe, expect, test, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HTTPRequestConfigPanel } from "./HTTPRequestConfigPanel";
 import type {
   FormDataEntry,
@@ -416,5 +417,25 @@ describe("HTTPRequestConfigPanel form-data rows", () => {
     expect(empty).not.toBeNull();
     expect(empty?.className).toContain("py-6");
     expect(empty?.className).not.toContain("border-dashed");
+  });
+});
+
+describe("HTTPRequestConfigPanel missing values", () => {
+  test("offers warn or fail only with extractors, and keeps warn out of the config", async () => {
+    const user = userEvent.setup();
+    const changes: NodeModalHTTPRequestConfig[] = [];
+    const view = render(<Harness onConfigChange={(next) => changes.push(next)} />);
+    const pick = async (from: string, to: string) => {
+      await user.click(screen.getByRole("button", { name: new RegExp(`When a value is missing.*${from}`) }));
+      await user.click(screen.getByRole("option", { name: to }));
+    };
+    await pick("Warn", "Fail the step");
+    expect(changes.at(-1)?.extractorMiss).toBe("fail");
+    await pick("Fail the step", "Warn");
+    expect(changes.at(-1)).not.toHaveProperty("extractorMiss", expect.anything());
+    view.unmount();
+
+    render(<Harness initialConfig={{ url: "https://api.example.com" }} />);
+    expect(screen.queryByText("When a value is missing")).toBeNull();
   });
 });

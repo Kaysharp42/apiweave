@@ -483,7 +483,7 @@ export const requestsAndDataChapter: TutorialChapter = {
         {
           title: "An extractor did not set a value",
           instruction:
-            "The path does not match the real response shape. Inspect the response body for the exact field name and casing; arrays are zero-based.",
+            "The path does not match the real response shape. Inspect the response body for the exact field name and casing; arrays are zero-based. The step passes with a warning; set When a value is missing to Fail the step if later steps depend on the value.",
         },
         {
           title: "{{variable.token}} resolves to nothing",
