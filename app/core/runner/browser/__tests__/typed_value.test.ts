@@ -1,11 +1,12 @@
 // fallow-ignore-file weakened-tests -- this suite drives a real browser and skips itself when none is installed, so a machine without one still passes.
-import { chromium, type Browser, type Page } from "playwright-core"
+import type { Browser, Page } from "playwright-core"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { createSecretMasker } from "../../secret_masker"
 import { capturePage } from "../capture"
+import { launchChannel } from "../launch_channel"
 import { PageTracker } from "../page_tracker"
 import { runBrowserStep, type BrowserStepOutcome } from "../step"
 
@@ -26,7 +27,7 @@ let pages: PageTracker | undefined
 beforeAll(async () => {
   channel = await findTestBrowser()
   if (channel === undefined) return
-  browser = await chromium.launch({ headless: true, ...(channel === "chromium" ? {} : { channel }) })
+  browser = await launchChannel(channel, { headless: true })
   page = await browser.newPage()
   pages = new PageTracker(page)
 }, BROWSER_SEARCH_TIMEOUT_MS)

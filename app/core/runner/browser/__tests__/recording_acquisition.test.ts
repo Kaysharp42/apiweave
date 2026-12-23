@@ -7,6 +7,7 @@ import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { launchChannel } from "../launch_channel"
 import { BrowserRecording, type RecordingListener, type RecordingOptions } from "../recording"
 import { navigationFailure } from "../step"
 import { PAGE_VIEWPORT } from "../session"
@@ -16,9 +17,6 @@ const WAIT_MS = 5_000
 const CANCEL_WAIT_MS = 4_000
 const START_FAILURE_WAIT_MS = 15_000
 const MARKER = "M0PWACQUIRE73xzq"
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 const FORM_PAGE = `<!doctype html><meta charset="utf-8"><title>Acquire</title>
@@ -184,8 +182,8 @@ interface LaunchProbe {
   readonly restore: () => void
 }
 
-/** Test-only: observe the browser and context that `chromium.launch` creates, optionally holding or wrapping them. */
-function interceptChromiumLaunch(
+/** Test-only: observe the browser and context that the tested engine's `launch` creates, optionally holding or wrapping them. */
+function interceptBrowserLaunch(
   hooks: {
     readonly afterLaunch?: (browser: Browser) => Promise<void> | void
     readonly onContext?: (context: BrowserContext) => Promise<void> | void
@@ -197,10 +195,11 @@ function interceptChromiumLaunch(
   })
   let captured: Browser | null = null
   const contexts: BrowserContext[] = []
-  const target = chromium as unknown as Record<string, unknown>
-  const original = chromium.launch as unknown as (this: unknown, options?: unknown) => Promise<Browser>
-  const hadOwn = Object.prototype.hasOwnProperty.call(chromium, "launch")
-  const ownDescriptor = Object.getOwnPropertyDescriptor(chromium, "launch")
+  const engine = channel === "firefox" ? firefox : chromium
+  const target = engine as unknown as Record<string, unknown>
+  const original = engine.launch as unknown as (this: unknown, options?: unknown) => Promise<Browser>
+  const hadOwn = Object.prototype.hasOwnProperty.call(engine, "launch")
+  const ownDescriptor = Object.getOwnPropertyDescriptor(engine, "launch")
   const patched = async function (this: unknown, options?: unknown): Promise<Browser> {
     const browser = await original.call(this, options)
     captured = browser
@@ -220,7 +219,7 @@ function interceptChromiumLaunch(
     if (hooks.afterLaunch !== undefined) await hooks.afterLaunch(browser)
     return browser
   }
-  Object.defineProperty(chromium, "launch", {
+  Object.defineProperty(engine, "launch", {
     value: patched,
     writable: true,
     configurable: true,
@@ -231,17 +230,18 @@ function interceptChromiumLaunch(
     contexts,
     current: () => captured,
     restore: () => {
-      if (hadOwn && ownDescriptor !== undefined) Object.defineProperty(chromium, "launch", ownDescriptor)
+      if (hadOwn && ownDescriptor !== undefined) Object.defineProperty(target, "launch", ownDescriptor)
       else delete target["launch"]
     },
   }
 }
 
-function patchChromiumLaunch(patched: (this: unknown, options?: unknown) => Promise<Browser>): LaunchProbe {
-  const target = chromium as unknown as Record<string, unknown>
-  const hadOwn = Object.prototype.hasOwnProperty.call(chromium, "launch")
-  const ownDescriptor = Object.getOwnPropertyDescriptor(chromium, "launch")
-  Object.defineProperty(chromium, "launch", {
+function patchBrowserLaunch(patched: (this: unknown, options?: unknown) => Promise<Browser>): LaunchProbe {
+  const engine = channel === "firefox" ? firefox : chromium
+  const target = engine as unknown as Record<string, unknown>
+  const hadOwn = Object.prototype.hasOwnProperty.call(engine, "launch")
+  const ownDescriptor = Object.getOwnPropertyDescriptor(engine, "launch")
+  Object.defineProperty(engine, "launch", {
     value: patched,
     writable: true,
     configurable: true,
@@ -252,7 +252,7 @@ function patchChromiumLaunch(patched: (this: unknown, options?: unknown) => Prom
     contexts: [],
     current: () => null,
     restore: () => {
-      if (hadOwn && ownDescriptor !== undefined) Object.defineProperty(chromium, "launch", ownDescriptor)
+      if (hadOwn && ownDescriptor !== undefined) Object.defineProperty(target, "launch", ownDescriptor)
       else delete target["launch"]
     },
   }
@@ -443,12 +443,9 @@ function holdExposeBinding(context: BrowserContext): BindingGate {
   }
 }
 
-async function launchExplicit(engine: Engine): Promise<Browser> {
-  if (engine === "chromium") {
-    if (channel === undefined) throw new Error("Chromium is required")
-    return chromium.launch({ headless: true, channel })
-  }
-  return firefox.launch({ headless: true })
+async function launchExplicit(): Promise<Browser> {
+  if (channel === undefined) throw new Error("A browser is required")
+  return launchChannel(channel, { headless: true })
 }
 
 interface ExplicitFixture {
@@ -458,8 +455,8 @@ interface ExplicitFixture {
   readonly cleanup: () => Promise<void>
 }
 
-async function setupExplicitPage(engine: Engine, path: string): Promise<ExplicitFixture> {
-  const browser = await launchExplicit(engine)
+async function setupExplicitPage(path: string): Promise<ExplicitFixture> {
+  const browser = await launchExplicit()
   try {
     const context = await browser.newContext({ viewport: PAGE_VIEWPORT })
     const page = await context.newPage()
@@ -478,13 +475,13 @@ async function setupExplicitPage(engine: Engine, path: string): Promise<Explicit
   }
 }
 
-function startOptions(engine: Engine, path: string, signal: AbortSignal | undefined, target: CaptureBuffers): RecordingOptions & {
+function startOptions(path: string, signal: AbortSignal | undefined, target: CaptureBuffers): RecordingOptions & {
   readonly launch: { readonly headless: boolean; readonly channel?: BrowserChannel }
   readonly startUrl: string
 } {
-  if (channel === undefined) throw new Error("Chromium is required")
+  if (channel === undefined) throw new Error("A browser is required")
   return {
-    ...recordingOptions(signal, target, `start-${engine}`),
+    ...recordingOptions(signal, target, "start"),
     launch: { headless: true, channel },
     startUrl: `${base}${path}`,
   }
@@ -511,22 +508,22 @@ async function waitForStartGate(gate: RecorderStateGate, probe: LaunchProbe): Pr
     .toBeGreaterThan(0)
 }
 
-describe.each(ENGINES)("%s recording acquisition on attach", (engine) => {
+describe("recording acquisition on attach", () => {
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) skip()
+    if (channel === undefined) skip()
   })
 
   it(
     "cancellation while observer installation is held closes the browser promptly and silently",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const controller = new AbortController()
       const target = buffers()
       const logs = spyConsole()
       const gate = holdExposeBinding(fixture.context)
       const attaching = BrowserRecording.attach(
         fixture.page,
-        recordingOptions(controller.signal, target, `attach-observer-${engine}`),
+        recordingOptions(controller.signal, target, "attach-observer"),
       )
       void attaching.catch(() => undefined)
       try {
@@ -556,14 +553,14 @@ describe.each(ENGINES)("%s recording acquisition on attach", (engine) => {
   it(
     "cancellation while recorder readiness is held rejects before the readiness budget and closes the browser",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const controller = new AbortController()
       const target = buffers()
       const logs = spyConsole()
       const gate = await holdRecorderState(fixture.context, fixture.page)
       const attaching = BrowserRecording.attach(
         fixture.page,
-        recordingOptions(controller.signal, target, `attach-ready-${engine}`),
+        recordingOptions(controller.signal, target, "attach-ready"),
       )
       void attaching.catch(() => undefined)
       try {
@@ -594,14 +591,14 @@ describe.each(ENGINES)("%s recording acquisition on attach", (engine) => {
   it(
     "pre-aborted attach rejects without changing the page or browser and installs no observer",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const controller = new AbortController()
       controller.abort(new Error(MARKER))
       const target = buffers()
       const logs = spyConsole()
       const attaching = BrowserRecording.attach(
         fixture.page,
-        recordingOptions(controller.signal, target, `attach-pre-${engine}`),
+        recordingOptions(controller.signal, target, "attach-pre"),
       )
       void attaching.catch(() => undefined)
       try {
@@ -634,14 +631,14 @@ describe.each(ENGINES)("%s recording acquisition on attach", (engine) => {
   it(
     "successful attach transfers ownership: a later abort does nothing and normal Stop ends once",
     async () => {
-      const fixture = await setupExplicitPage(engine, "/form")
+      const fixture = await setupExplicitPage("/form")
       const controller = new AbortController()
       const target = buffers()
       let recording: BrowserRecording | null = null
       try {
         recording = await BrowserRecording.attach(
           fixture.page,
-          recordingOptions(controller.signal, target, `attach-ok-${engine}`),
+          recordingOptions(controller.signal, target, "attach-ok"),
         )
         expect(getEventListeners(controller.signal, "abort")).toHaveLength(0)
         controller.abort(new Error(MARKER))
@@ -673,7 +670,7 @@ describe.each(ENGINES)("%s recording acquisition on attach", (engine) => {
   )
 })
 
-describe("chromium recording acquisition on start and failures", () => {
+describe("recording acquisition on start and failures", () => {
   beforeEach(({ skip }) => {
     if (channel === undefined) skip()
   })
@@ -686,11 +683,11 @@ describe("chromium recording acquisition on start and failures", () => {
       const target = buffers()
       const logs = spyConsole()
       let launches = 0
-      const probe = patchChromiumLaunch(async () => {
+      const probe = patchBrowserLaunch(async () => {
         launches += 1
         throw new Error("unexpected browser launch")
       })
-      const starting = BrowserRecording.start(startOptions("chromium", "/form", controller.signal, target))
+      const starting = BrowserRecording.start(startOptions("/form", controller.signal, target))
       void starting.catch(() => undefined)
       try {
         const error = await rejectionWithin(starting, CANCEL_WAIT_MS)
@@ -720,13 +717,13 @@ describe("chromium recording acquisition on start and failures", () => {
         releaseLaunch = resolve
       })
       let closeCount = (): number => 0
-      const probe = interceptChromiumLaunch({
+      const probe = interceptBrowserLaunch({
         afterLaunch: async (browser) => {
           closeCount = trackClose(browser)
           await launchGate
         },
       })
-      const starting = BrowserRecording.start(startOptions("chromium", "/form", controller.signal, target))
+      const starting = BrowserRecording.start(startOptions("/form", controller.signal, target))
       void starting.catch(() => undefined)
       try {
         const browser = await probe.browser
@@ -768,12 +765,12 @@ describe("chromium recording acquisition on start and failures", () => {
       const launchStarted = new Promise<void>((resolve) => {
         signalLaunchStarted = resolve
       })
-      const probe = patchChromiumLaunch(async () => {
+      const probe = patchBrowserLaunch(async () => {
         signalLaunchStarted()
         await launchGate
         throw new Error(`${MARKER} launch failed`)
       })
-      const starting = BrowserRecording.start(startOptions("chromium", "/form", controller.signal, target))
+      const starting = BrowserRecording.start(startOptions("/form", controller.signal, target))
       void starting.catch(() => undefined)
       try {
         await launchStarted
@@ -807,7 +804,7 @@ describe("chromium recording acquisition on start and failures", () => {
       const gateReady = new Promise<BindingGate>((resolve) => {
         resolveGate = resolve
       })
-      const probe = interceptChromiumLaunch({
+      const probe = interceptBrowserLaunch({
         afterLaunch: (browser) => {
           closeCount = trackClose(browser)
         },
@@ -815,7 +812,7 @@ describe("chromium recording acquisition on start and failures", () => {
           resolveGate(holdExposeBinding(context))
         },
       })
-      const starting = BrowserRecording.start(startOptions("chromium", "/form", controller.signal, target))
+      const starting = BrowserRecording.start(startOptions("/form", controller.signal, target))
       void starting.catch(() => undefined)
       let gate: BindingGate | null = null
       try {
@@ -853,12 +850,12 @@ describe("chromium recording acquisition on start and failures", () => {
       const logs = spyConsole()
       let closeCount = (): number => 0
       const held = nextHeldRequest()
-      const probe = interceptChromiumLaunch({
+      const probe = interceptBrowserLaunch({
         afterLaunch: (browser) => {
           closeCount = trackClose(browser)
         },
       })
-      const starting = BrowserRecording.start(startOptions("chromium", "/held", controller.signal, target))
+      const starting = BrowserRecording.start(startOptions("/held", controller.signal, target))
       void starting.catch(() => undefined)
       try {
         const [browser] = await Promise.all([probe.browser, held])
@@ -896,7 +893,7 @@ describe("chromium recording acquisition on start and failures", () => {
       const gateReady = new Promise<RecorderStateGate>((resolve) => {
         resolveGate = resolve
       })
-      const probe = interceptChromiumLaunch({
+      const probe = interceptBrowserLaunch({
         afterLaunch: (browser) => {
           closeCount = trackClose(browser)
         },
@@ -904,7 +901,7 @@ describe("chromium recording acquisition on start and failures", () => {
           resolveGate(await holdRecorderState(context))
         },
       })
-      const starting = BrowserRecording.start(startOptions("chromium", "/form", controller.signal, target))
+      const starting = BrowserRecording.start(startOptions("/form", controller.signal, target))
       void starting.catch(() => undefined)
       let gate: RecorderStateGate | null = null
       try {
@@ -942,7 +939,7 @@ describe("chromium recording acquisition on start and failures", () => {
       const controller = new AbortController()
       const target = buffers()
       let closeCount = (): number => 0
-      const probe = interceptChromiumLaunch({
+      const probe = interceptBrowserLaunch({
         afterLaunch: (browser) => {
           closeCount = trackClose(browser)
         },
@@ -950,12 +947,12 @@ describe("chromium recording acquisition on start and failures", () => {
           throw new Error("context setup failed")
         },
       })
-      const starting = BrowserRecording.start(startOptions("chromium", "/form", controller.signal, target))
+      const starting = BrowserRecording.start(startOptions("/form", controller.signal, target))
       void starting.catch(() => undefined)
       try {
+        const browser = await probe.browser
         const error = await rejectionWithin(starting, CANCEL_WAIT_MS)
         expect(error).toBeInstanceOf(Error)
-        const browser = await probe.browser
         expect(browser.isConnected()).toBe(false)
         expect(closeCount()).toBe(1)
         expect(getEventListeners(controller.signal, "abort")).toHaveLength(0)
@@ -974,7 +971,7 @@ describe("chromium recording acquisition on start and failures", () => {
   it(
     "attach failure after acquisition closes the browser and removes the abort listener",
     async () => {
-      const fixture = await setupExplicitPage("chromium", "/form")
+      const fixture = await setupExplicitPage("/form")
       const controller = new AbortController()
       const target = buffers()
       const scope = fixture.context as unknown as { exposeBinding: (...args: unknown[]) => Promise<void> }
@@ -1010,7 +1007,7 @@ describe("chromium recording acquisition on start and failures", () => {
       const target = buffers()
       let recording: BrowserRecording | null = null
       try {
-        recording = await BrowserRecording.start(startOptions("chromium", "/form", controller.signal, target))
+        recording = await BrowserRecording.start(startOptions("/form", controller.signal, target))
         expect(getEventListeners(controller.signal, "abort")).toHaveLength(0)
         const page = recording.page
         if (page === null) throw new Error("BrowserRecording started without a page")
@@ -1047,7 +1044,7 @@ describe("chromium recording acquisition on start and failures", () => {
   )
 })
 
-describe("chromium start page failure safety", () => {
+describe("start page failure safety", () => {
   beforeEach(({ skip }) => {
     if (channel === undefined) skip()
   })
@@ -1059,14 +1056,18 @@ describe("chromium start page failure safety", () => {
       const target = buffers()
       const logs = spyConsole()
       const startUrl = await refusedAddress(marker)
+      const probe = interceptBrowserLaunch()
       const starting = BrowserRecording.start({
-        ...startOptions("chromium", "/form", undefined, target),
+        ...startOptions("/form", undefined, target),
         startUrl,
       })
       void starting.catch(() => undefined)
       try {
+        await probe.browser
         const error = await rejectionWithin(starting, START_FAILURE_WAIT_MS)
-        expect(error.message).toBe("Browser step: the start page could not be opened: net::ERR_CONNECTION_REFUSED")
+        expect(error.message).toBe(
+          `Browser step: the start page could not be opened: ${channel === "firefox" ? "NS_ERROR_CONNECTION_REFUSED" : "net::ERR_CONNECTION_REFUSED"}`,
+        )
         expect(error.message).not.toContain(marker)
         expectNoMarker(logs.calls)
         expect(target.events).toEqual([])
@@ -1075,6 +1076,7 @@ describe("chromium start page failure safety", () => {
         expect(target.ended).toBe(0)
       } finally {
         logs.restore()
+        probe.restore()
         await disposeStartup(starting)
       }
     },

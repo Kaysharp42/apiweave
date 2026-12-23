@@ -1,14 +1,11 @@
 import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
-import { chromium, firefox, type BrowserContext, type Page } from "playwright-core"
+import type { BrowserContext, Page } from "playwright-core"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { installCanvasObserver, measureCanvas, recordedCanvasPosition } from "../canvas_position"
-
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
+import { launchChannel } from "../launch_channel"
 
 const CANVAS_PAGE = `<!doctype html><meta charset="utf-8"><title>Canvas</title>
 <style>body{margin:0} canvas{display:block;width:200px;height:100px}</style>
@@ -81,11 +78,9 @@ function observerKey(): string {
   return `apiweave.recording.canvas.${Math.random().toString(36).slice(2)}`
 }
 
-async function withPage(engine: Engine, run: (page: Page, context: BrowserContext) => Promise<void>): Promise<void> {
-  const browser =
-    engine === "chromium"
-      ? await chromium.launch({ headless: true, ...(channel === undefined ? {} : { channel }) })
-      : await firefox.launch({ headless: true })
+async function withPage(run: (page: Page, context: BrowserContext) => Promise<void>): Promise<void> {
+  if (channel === undefined) throw new Error("A browser is required")
+  const browser = await launchChannel(channel, { headless: true })
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
     const page = await context.newPage()
@@ -105,15 +100,15 @@ async function measure(page: Page, selector: string): Promise<unknown> {
   }
 }
 
-describe.each(ENGINES)("%s canvas position", (engine) => {
+describe("canvas position", () => {
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) skip()
+    if (channel === undefined) skip()
   })
 
   it(
     "measures a plain canvas and refuses other elements, transforms, zoom, fractional origins and hidden canvases",
     async () => {
-      await withPage(engine, async (page) => {
+      await withPage(async (page) => {
         await page.setContent(MEASURE_PAGE, { waitUntil: "load" })
         expect(await measure(page, "#ok")).toEqual({ width: 200, height: 100 })
         expect(await measure(page, "#div")).toEqual({ reason: "not-canvas" })
@@ -131,7 +126,7 @@ describe.each(ENGINES)("%s canvas position", (engine) => {
   it(
     "records the offset and size captured at mousedown before a click handler resizes the canvas",
     async () => {
-      await withPage(engine, async (page, context) => {
+      await withPage(async (page, context) => {
         const key = observerKey()
         await installCanvasObserver(context, key)
         await page.goto(`${base}/dynamic`, { waitUntil: "load" })
@@ -152,7 +147,7 @@ describe.each(ENGINES)("%s canvas position", (engine) => {
   it(
     "fails closed for missing, offset-mismatched, ref-mismatched and stale observations",
     async () => {
-      await withPage(engine, async (page, context) => {
+      await withPage(async (page, context) => {
         const key = observerKey()
         await installCanvasObserver(context, key)
         await page.goto(`${base}/canvas`, { waitUntil: "load" })
@@ -177,7 +172,7 @@ describe.each(ENGINES)("%s canvas position", (engine) => {
   it(
     "observes a canvas inside an iframe that was already open when the observer was seeded",
     async () => {
-      await withPage(engine, async (page, context) => {
+      await withPage(async (page, context) => {
         const key = observerKey()
         await page.goto(`${base}/iframe`, { waitUntil: "load" })
         await installCanvasObserver(context, key, page)

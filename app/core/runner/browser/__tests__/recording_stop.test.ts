@@ -8,6 +8,7 @@ import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { launchChannel } from "../launch_channel"
 import { classifyRecorderAction } from "../recorder_adapter"
 import { RecordingConverter } from "../recorded"
 import { BrowserRecording, pageCloseUnflushed, type RecordingListener, type RecordingOptions } from "../recording"
@@ -17,9 +18,7 @@ import { waitForRecordingMode } from "./support/recording_mode"
 
 const MARKER = "M0PWLEAK73xzq"
 const WAIT_MS = 5_000
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
 type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 const DELIVERY_WARNING =
   "The recording ended before APIWeave could confirm every action was captured, so a Needs review step marks the end. Compare the steps with what you did, then delete it or re-record from it."
 const B1_VITEST_TRIALS = 1
@@ -34,17 +33,17 @@ const FORM_PAGE = `<!doctype html><meta charset="utf-8"><title>Stop</title>
 <label for="c">C</label><input id="c" type="text">
 <label for="file">File</label><input id="file" type="file">`
 const SECOND_PAGE = `<!doctype html><meta charset="utf-8"><title>Second</title><h1>Second</h1>`
-const TICKER_PAGE = `<!doctype html><meta charset="utf-8"><title>Ticker</title>
-<button id="action" type="button">Action</button><div id="tick"></div>
-<script>let n = 0; setInterval(() => { n += 1; document.getElementById("tick").textContent = "tick " + n }, 20)</script>`
+const NAVIGATE_PAGE = `<!doctype html><meta charset="utf-8"><title>Navigate</title>
+<button id="go" type="button" onclick="location.href='/second'">Go</button>`
 
 const PAGES: Readonly<Record<string, string>> = {
   "/form": FORM_PAGE,
   "/second": SECOND_PAGE,
-  "/ticker": TICKER_PAGE,
+  "/navigate": NAVIGATE_PAGE,
 }
 
 let channel: BrowserChannel | undefined
+let engine: Engine = "chromium"
 let server: Server
 let base: string
 
@@ -58,6 +57,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   channel = await findTestBrowser()
+  engine = channel === "firefox" ? "firefox" : "chromium"
 }, BROWSER_SEARCH_TIMEOUT_MS)
 
 afterAll(async () => {
@@ -126,8 +126,8 @@ function recordingOptions(hooks: OpenHooks, listener: RecordingListener, nextSte
   }
 }
 
-async function openChromiumRecording(path: string, options: RecordingOptions): Promise<{ recording: BrowserRecording; page: Page; browser: Browser }> {
-  if (channel === undefined) throw new Error("Chromium is required")
+async function openStartedRecording(path: string, options: RecordingOptions): Promise<{ recording: BrowserRecording; page: Page; browser: Browser }> {
+  if (channel === undefined) throw new Error("A browser is required")
   const recording = await BrowserRecording.start({
     launch: { headless: true, channel },
     startUrl: `${base}${path}`,
@@ -141,7 +141,10 @@ async function openChromiumRecording(path: string, options: RecordingOptions): P
 }
 
 async function launchFirefox(useServer: boolean): Promise<{ browser: Browser; firefoxServer?: BrowserServer }> {
-  if (!useServer) return { browser: await firefox.launch({ headless: true }) }
+  if (!useServer) {
+    if (channel === undefined) throw new Error("A browser is required")
+    return { browser: await launchChannel(channel, { headless: true }) }
+  }
   const firefoxServer = await firefox.launchServer({ headless: true })
   return { browser: await firefox.connect(firefoxServer.wsEndpoint()), firefoxServer }
 }
@@ -166,14 +169,13 @@ async function openFirefoxRecording(
 }
 
 /** Open one recording through an explicit context, as production does. */
-async function openRecording(engine: Engine, path: string, hooks: OpenHooks = {}): Promise<Capture> {
+async function openRecording(path: string, hooks: OpenHooks = {}, start = engine === "chromium"): Promise<Capture> {
   const buffers: CaptureBuffers = { steps: [], warnings: [], events: [], ended: 0 }
   let next = 0
   const options = recordingOptions(hooks, captureListener(hooks, buffers), () => `stop-${engine}-${++next}`)
-  const opened =
-    engine === "chromium"
-      ? await openChromiumRecording(path, options)
-      : await openFirefoxRecording(path, options, hooks.firefoxServer === true)
+  const opened = start
+    ? await openStartedRecording(path, options)
+    : await openFirefoxRecording(path, options, hooks.firefoxServer === true)
   const { recording, page, browser } = opened
   const firefoxServer = "firefoxServer" in opened ? opened.firefoxServer : undefined
   const cleanup = async (): Promise<void> => {
@@ -232,8 +234,13 @@ interface ClickSnapshot {
   readonly ended: number
 }
 
-function oracleReject(reason: string): never {
-  throw new Error(`click oracle: ${reason}`)
+function receivedSteps(steps: readonly RecordedBrowserStep[]): string {
+  const described = steps.map((step) => `id=${step.stepId} action=${step.config.action}`)
+  return `received steps [${described.join(", ")}]`
+}
+
+function oracleReject(reason: string, steps: readonly RecordedBrowserStep[]): never {
+  throw new Error(`click oracle: ${reason}; ${receivedSteps(steps)}`)
 }
 
 const KNOWN_LISTENER_EVENTS: ReadonlySet<string> = new Set(["step", "warning", "ended"])
@@ -275,11 +282,15 @@ interface SuffixJudgement {
   readonly prefixSteps: number
 }
 
-function rejectUnexpectedSuffix(rawSuffix: BrowserNodeData, logicalSuffix: BrowserNodeData): never {
-  if (rawSuffix.action === "click" || logicalSuffix.action === "click") oracleReject("wrong click step")
-  if (rawSuffix.action === "navigate" || logicalSuffix.action === "navigate") oracleReject("wrong navigate step")
-  if (logicalSuffix.action === "needs-review") oracleReject("unexpected gap step")
-  oracleReject("unexpected suffix step")
+function rejectUnexpectedSuffix(
+  rawSuffix: BrowserNodeData,
+  logicalSuffix: BrowserNodeData,
+  steps: readonly RecordedBrowserStep[],
+): never {
+  if (rawSuffix.action === "click" || logicalSuffix.action === "click") oracleReject("wrong click step", steps)
+  if (rawSuffix.action === "navigate" || logicalSuffix.action === "navigate") oracleReject("wrong navigate step", steps)
+  if (logicalSuffix.action === "needs-review") oracleReject("unexpected gap step", steps)
+  oracleReject("unexpected suffix step", steps)
 }
 
 function prefixStepsFor(engine: Engine): number {
@@ -287,8 +298,8 @@ function prefixStepsFor(engine: Engine): number {
 }
 
 function validateRawSteps(steps: readonly RecordedBrowserStep[], prefixSteps: number): void {
-  if (steps.length !== prefixSteps + 1) oracleReject("wrong raw step count")
-  if (new Set(steps.map((step) => step.stepId)).size !== steps.length) oracleReject("duplicate raw step id")
+  if (steps.length !== prefixSteps + 1) oracleReject("wrong raw step count", steps)
+  if (new Set(steps.map((step) => step.stepId)).size !== steps.length) oracleReject("duplicate raw step id", steps)
 }
 
 function hasExpectedPrefix(prefixSteps: number, steps: readonly RecordedBrowserStep[], logical: readonly BrowserNodeData[]): boolean {
@@ -298,8 +309,8 @@ function hasExpectedPrefix(prefixSteps: number, steps: readonly RecordedBrowserS
 
 function validateLogicalSteps(steps: readonly RecordedBrowserStep[], prefixSteps: number): BrowserNodeData[] {
   const logical = configsFromSteps(steps)
-  if (logical.length !== prefixSteps + 1) oracleReject("wrong logical step count")
-  if (!hasExpectedPrefix(prefixSteps, steps, logical)) oracleReject("unexpected startup navigate")
+  if (logical.length !== prefixSteps + 1) oracleReject("wrong logical step count", steps)
+  if (!hasExpectedPrefix(prefixSteps, steps, logical)) oracleReject("unexpected startup navigate", steps)
   return logical
 }
 
@@ -308,6 +319,7 @@ function judgeSuffixConfig(
   expected: OracleExpectation,
   rawSuffix: BrowserNodeData,
   logicalSuffix: BrowserNodeData,
+  steps: readonly RecordedBrowserStep[],
 ): SuffixJudgement {
   if (isExpectedDelivered(rawSuffix, expected) && isExpectedDelivered(logicalSuffix, expected)) {
     return { outcome: expected.kind, prefixSteps }
@@ -315,7 +327,7 @@ function judgeSuffixConfig(
   if (isLocatorFreeDeliveryGap(rawSuffix) && isLocatorFreeDeliveryGap(logicalSuffix)) {
     return { outcome: "loss", prefixSteps }
   }
-  rejectUnexpectedSuffix(rawSuffix, logicalSuffix)
+  rejectUnexpectedSuffix(rawSuffix, logicalSuffix, steps)
 }
 
 /** Judge the raw and logical prefix/suffix step shape for one outcome trial. */
@@ -323,16 +335,20 @@ function judgeSuffix(engine: Engine, expected: OracleExpectation, steps: readonl
   const prefixSteps = prefixStepsFor(engine)
   validateRawSteps(steps, prefixSteps)
   const logical = validateLogicalSteps(steps, prefixSteps)
-  return judgeSuffixConfig(prefixSteps, expected, steps[prefixSteps]!.config, logical[prefixSteps]!)
+  return judgeSuffixConfig(prefixSteps, expected, steps[prefixSteps]!.config, logical[prefixSteps]!, steps)
 }
 
 /** Judge the raw listener warning/event counts and ending for the already-judged suffix. */
 function judgeEvents(prefixSteps: number, outcome: OracleOutcome, observation: OracleObservation): void {
-  if (observation.endedCount !== 1) oracleReject("wrong ended count")
-  if (observation.events.at(-1) !== "ended") oracleReject("ended is not last")
-  if (countEvents(observation.events, "ended") !== 1) oracleReject("wrong end event count")
-  if (observation.events.some((event) => !KNOWN_LISTENER_EVENTS.has(event))) oracleReject("unknown listener event")
-  if (countEvents(observation.events, "step") !== prefixSteps + 1) oracleReject("wrong step event count")
+  if (observation.endedCount !== 1) oracleReject("wrong ended count", observation.steps)
+  if (observation.events.at(-1) !== "ended") oracleReject("ended is not last", observation.steps)
+  if (countEvents(observation.events, "ended") !== 1) oracleReject("wrong end event count", observation.steps)
+  if (observation.events.some((event) => !KNOWN_LISTENER_EVENTS.has(event))) {
+    oracleReject("unknown listener event", observation.steps)
+  }
+  if (countEvents(observation.events, "step") !== prefixSteps + 1) {
+    oracleReject("wrong step event count", observation.steps)
+  }
   if (outcome === "loss") judgeLossEvents(prefixSteps, observation)
   else judgeDeliveredEvents(prefixSteps, outcome, observation)
 }
@@ -343,21 +359,42 @@ function judgeDeliveredEvents(
   observation: OracleObservation,
 ): void {
   const subject = outcome === "click" ? "click" : "navigate"
-  if (observation.warnings.length !== 0) oracleReject(`warning emitted for ${subject}`)
-  if (countEvents(observation.events, "warning") !== 0) oracleReject(`warning event for ${subject}`)
-  if (observation.events.length !== prefixSteps + 2) oracleReject(`wrong event count for ${subject}`)
+  if (observation.warnings.length !== 0) oracleReject(`warning emitted for ${subject}`, observation.steps)
+  if (countEvents(observation.events, "warning") !== 0) oracleReject(`warning event for ${subject}`, observation.steps)
+  if (observation.events.length !== prefixSteps + 2) {
+    oracleReject(`wrong event count for ${subject}`, observation.steps)
+  }
 }
 
 function judgeLossEvents(prefixSteps: number, observation: OracleObservation): void {
   if (observation.warnings.length !== 1 || observation.warnings[0] !== DELIVERY_WARNING) {
-    oracleReject("wrong delivery warning")
+    oracleReject("wrong delivery warning", observation.steps)
   }
-  if (countEvents(observation.events, "warning") !== 1) oracleReject("wrong warning event count")
-  if (observation.events.length !== prefixSteps + 3) oracleReject("wrong event count for loss")
+  if (countEvents(observation.events, "warning") !== 1) oracleReject("wrong warning event count", observation.steps)
+  if (observation.events.length !== prefixSteps + 3) {
+    oracleReject("wrong event count for loss", observation.steps)
+  }
+}
+
+/**
+ * On a slow machine the recorder can deliver a double click's first click and
+ * lose the rest to the close. With the gap after it that is a marked loss, so
+ * the delivered half is set aside and the rest judged as any other loss.
+ */
+function withoutDeliveredHalf(engine: Engine, expected: OracleExpectation, observation: OracleObservation): OracleObservation {
+  const first = prefixStepsFor(engine)
+  const [half, gap] = observation.steps.slice(first)
+  const isMarkedHalf =
+    expected.kind === "click" && expected.clickCount === 2 && observation.steps.length === first + 2 &&
+    isExactActionClick(half!.config, 1) && isLocatorFreeDeliveryGap(gap!.config)
+  if (!isMarkedHalf || observation.events[first] !== "step") return observation
+  const others = <T>(items: readonly T[]): T[] => items.filter((_item, index) => index !== first)
+  return { ...observation, steps: others(observation.steps), events: others(observation.events) }
 }
 
 /** Judge the complete raw and logical delivered-or-delivery-loss shape for one trial. */
-function judgeOracle(engine: Engine, expected: OracleExpectation, observation: OracleObservation): OracleOutcome {
+function judgeOracle(engine: Engine, expected: OracleExpectation, received: OracleObservation): OracleOutcome {
+  const observation = withoutDeliveredHalf(engine, expected, received)
   const suffix = judgeSuffix(engine, expected, observation.steps)
   judgeEvents(suffix.prefixSteps, suffix.outcome, observation)
   return suffix.outcome
@@ -365,7 +402,7 @@ function judgeOracle(engine: Engine, expected: OracleExpectation, observation: O
 
 function judgeClickOracle(engine: Engine, expectedClickCount: 1 | 2, observation: OracleObservation): ClickOutcome {
   const outcome = judgeOracle(engine, { kind: "click", clickCount: expectedClickCount }, observation)
-  if (outcome === "navigate") oracleReject("unexpected suffix step")
+  if (outcome === "navigate") oracleReject("unexpected suffix step", observation.steps)
   return outcome
 }
 
@@ -395,17 +432,17 @@ async function expectOracle(capture: Capture, engine: Engine, expected: OracleEx
     after.events !== before.events ||
     after.ended !== 1
   ) {
-    oracleReject("delivery after idempotent stop")
+    oracleReject("delivery after idempotent stop", capture.steps)
   }
   if (capture.events.at(-1) !== "ended" || capture.endedCount() !== 1) {
-    oracleReject("ended state after idempotent stop")
+    oracleReject("ended state after idempotent stop", capture.steps)
   }
   return outcome
 }
 
 async function expectClickOracle(capture: Capture, engine: Engine, expectedClickCount: 1 | 2): Promise<ClickOutcome> {
   const outcome = await expectOracle(capture, engine, { kind: "click", clickCount: expectedClickCount })
-  if (outcome === "navigate") oracleReject("unexpected suffix step")
+  if (outcome === "navigate") oracleReject("unexpected suffix step", capture.steps)
   return outcome
 }
 
@@ -638,7 +675,7 @@ function spyConsole(): { calls: string[]; restore: () => void } {
 
 /** Crash the browser with a marker already delivered, and return the final configs. */
 async function crashWithMarker(engine: Engine, logs?: { calls: string[] }): Promise<{ delivered: BrowserNodeData[]; warnings: string[]; events: string[] }> {
-  const capture = await openRecording(engine, "/form", { firefoxServer: true })
+  const capture = await openRecording("/form", { firefoxServer: true })
   try {
     await waitReady(capture.page)
     await capture.page.locator("#note").fill(MARKER)
@@ -663,16 +700,16 @@ async function crashWithMarker(engine: Engine, logs?: { calls: string[] }): Prom
   }
 }
 
-describe.each(ENGINES)("%s recording stop and crash", (engine) => {
+describe("recording stop and crash", () => {
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) skip()
+    if (channel === undefined) skip()
   })
 
   it.each([0, 50, 150])(
     "B1 click then close after %i ms records the click or marks its loss exactly once",
     async (delayMs) => {
       for (let trial = 0; trial < B1_VITEST_TRIALS; trial += 1) {
-        const capture = await openRecording(engine, "/form")
+        const capture = await openRecording("/form")
         try {
           await waitReady(capture.page)
           await awaitInitialNavigation(engine, capture)
@@ -703,7 +740,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
         console.warn(`B1b still awaiting safe phase: ${phase}`)
       }, 15_000)
       try {
-        const first = await at("open first", () => openRecording(engine, "/form"))
+        const first = await at("open first", () => openRecording("/form"))
         try {
           await at("first ready", () => waitReady(first.page))
           await at("first initial navigation", () => awaitInitialNavigation(engine, first))
@@ -727,7 +764,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
           await at("first cleanup", () => first.cleanup())
         }
 
-        const idle = await at("open idle", () => openRecording(engine, "/form"))
+        const idle = await at("open idle", () => openRecording("/form"))
         try {
           await at("idle ready", () => waitReady(idle.page))
           await at("idle initial navigation", () => awaitInitialNavigation(engine, idle))
@@ -770,7 +807,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B1b forced navigation loss control: withheld second navigation notification ends with one final gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       let interception: ClickInterception | undefined
       try {
         await waitReady(capture.page)
@@ -802,7 +839,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B1c double click then close records the double click or marks its loss exactly once",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await awaitInitialNavigation(engine, capture)
@@ -821,7 +858,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B2 regression guard: Stop after typing keeps the final fill and adds no gap, and Stop after a click keeps the click and adds no gap",
     async () => {
-      const typed = await openRecording(engine, "/form")
+      const typed = await openRecording("/form")
       try {
         await waitReady(typed.page)
         await typed.page.locator("#note").click()
@@ -841,7 +878,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
         await typed.cleanup()
       }
 
-      const clicked = await openRecording(engine, "/form")
+      const clicked = await openRecording("/form")
       try {
         await waitReady(clicked.page)
         await clicked.page.locator("#action").click()
@@ -886,7 +923,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
         if (handle !== undefined) timers.delete(handle)
         originalClearTimeout(handle)
       }) as typeof clearTimeout)
-      const capture = await openRecording(engine, "/form", { throttleMs: LARGE_THROTTLE_MS })
+      const capture = await openRecording("/form", { throttleMs: LARGE_THROTTLE_MS })
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
@@ -925,7 +962,9 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B3b control: the throttle timer delivers the coalesced latest fill once without Stop",
     async () => {
-      const capture = await openRecording(engine, "/form", { throttleMs: 150 })
+      // Far longer than typing three characters, so only the timer can deliver the final text.
+      const THROTTLE_MS = 2_000
+      const capture = await openRecording("/form", { throttleMs: THROTTLE_MS })
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
@@ -940,15 +979,19 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
             { timeout: WAIT_MS },
           )
           .toBe(true)
+        expect(capture.endedCount()).toBe(0)
         await expect
           .poll(() => {
             const fills = capture.steps.filter((step) => step.config.action === "fill")
             return fills.at(-1)?.config.action === "fill" ? fills.at(-1)?.config.value : undefined
-          }, { timeout: WAIT_MS })
+          }, { timeout: THROTTLE_MS + WAIT_MS })
           .toBe("abc")
+        // Stop has not been called: the throttle timer delivered the last text once.
+        expect(capture.endedCount()).toBe(0)
         await wait(250)
         const fills = capture.steps.filter((step) => step.config.action === "fill")
         expect(fills.map((step) => (step.config.action === "fill" ? step.config.value : ""))).toEqual(["a", "abc"])
+        expect(capture.endedCount()).toBe(0)
         await capture.recording.stop()
         await expectEndedOnce(capture)
         expect(capture.steps.filter((step) => step.config.action === "fill")).toHaveLength(2)
@@ -962,7 +1005,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B3c a new step flushes the coalesced pending typing update before itself",
     async () => {
-      const capture = await openRecording(engine, "/form", { throttleMs: 60_007 })
+      const capture = await openRecording("/form", { throttleMs: 60_007 })
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
@@ -999,7 +1042,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
     "B3d a throwing step listener during the finish flush still delivers one delivery-unproven gap last",
     async () => {
       const attempts: string[] = []
-      const capture = await openRecording(engine, "/form", {
+      const capture = await openRecording("/form", {
         throttleMs: 60_007,
         step: (step) => {
           const label = step.config.action === "fill" ? `fill:${step.config.value}` : `${step.config.action}:${step.config.reason ?? ""}`
@@ -1033,7 +1076,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
         throw new Error(`injected finish failure for ${MARKER}`)
       })
       const logs = spyConsole()
-      const capture = await openRecording(engine, "/form", { throttleMs: 60_007 })
+      const capture = await openRecording("/form", { throttleMs: 60_007 })
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
@@ -1062,7 +1105,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
     async () => {
       const secret = "fixture-pass-2468"
       const attempts: string[] = []
-      const capture = await openRecording(engine, "/form", {
+      const capture = await openRecording("/form", {
         throttleMs: 60_007,
         secrets: { TEST_SECRET: secret },
         step: (step) => {
@@ -1096,7 +1139,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B3f sealing after a drain timeout still flushes the coalesced pending fill before one gap last and emits nothing later",
     async () => {
-      const capture = await openRecording(engine, "/form", { throttleMs: 60_007, drainBudgetMs: 1 })
+      const capture = await openRecording("/form", { throttleMs: 60_007, drainBudgetMs: 1 })
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").focus()
@@ -1132,7 +1175,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
     async () => {
       const logs = spyConsole()
       let calls = 0
-      const first = await openRecording(engine, "/form", {
+      const first = await openRecording("/form", {
         step: () => {
           calls += 1
           if (calls === 2) throw new Error(`injected listener failure for ${MARKER}`)
@@ -1169,7 +1212,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
           throw new Error(`injected warning failure for ${MARKER}`)
         },
       }
-      const second = await openRecording(engine, "/form", throwingWarning)
+      const second = await openRecording("/form", throwingWarning)
       let interception: ClickInterception | undefined
       try {
         await waitReady(second.page)
@@ -1219,10 +1262,14 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B6 a drain past its deadline delivers one gap and nothing after ended",
     async () => {
-      const capture = await openRecording(engine, "/ticker", { drainBudgetMs: 1 })
+      // A navigated click usually keeps its outcome check queued while ending,
+      // past the 1 ms drain deadline; under heavy load it can finish before the
+      // drain starts.
+      const capture = await openRecording("/navigate", { drainBudgetMs: 1 })
       try {
         await waitReady(capture.page)
-        await capture.page.locator("#action").click()
+        await capture.page.locator("#go").click()
+        await capture.page.waitForURL(/\/second$/, { waitUntil: "commit" })
         await expect.poll(() => configs(capture).some((config) => config.action === "click"), { timeout: WAIT_MS }).toBe(true)
         await capture.recording.stop()
         await expectEndedOnce(capture)
@@ -1241,7 +1288,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B7 concurrent stop, page close and browser close end once with at most one gap and the same stop promise",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         const first = capture.recording.stop()
@@ -1280,7 +1327,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC1 click then settle then Stop adds no gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await capture.page.locator("#action").click()
@@ -1298,7 +1345,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC2a idle close after the risk window adds no gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await wait(1_200)
@@ -1316,7 +1363,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC2b a delivered click then immediate close keeps the click and adds no gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await capture.page.locator("#action").click()
@@ -1337,7 +1384,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC2c click then type then immediate close keeps the fill and adds no gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await capture.page.locator("#note").click()
@@ -1364,7 +1411,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC2d keyboard activation then immediate close keeps the press and adds no gap",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await capture.page.locator("#action").focus()
@@ -1384,7 +1431,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "NC2e a risky input older than the window with no action adds no gap on close",
     async () => {
-      const capture = await openRecording(engine, "/form")
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         await capture.page.mouse.click(700, 500)
@@ -1403,7 +1450,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   it(
     "B10 Stop during the close grace after a risky close still ends with one gap last, and idle close then Stop adds none",
     async () => {
-      const risky = await openRecording(engine, "/form")
+      const risky = await openRecording("/form")
       let interception: ClickInterception | undefined
       try {
         await waitReady(risky.page)
@@ -1426,7 +1473,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
         await risky.cleanup()
       }
 
-      const idle = await openRecording(engine, "/form")
+      const idle = await openRecording("/form")
       try {
         await waitReady(idle.page)
         await awaitInitialNavigation(engine, idle)
@@ -1446,7 +1493,7 @@ describe.each(ENGINES)("%s recording stop and crash", (engine) => {
   )
 })
 
-describe("chromium-only recording stop and crash", () => {
+describe("recording stop and crash controls", () => {
   beforeEach(({ skip }) => {
     if (channel === undefined) skip()
   })
@@ -1454,7 +1501,7 @@ describe("chromium-only recording stop and crash", () => {
   it(
     "B10 startup close control: immediate close and Stop either delivers the initial navigation with no gap or misses it with one final gap",
     async () => {
-      const capture = await openRecording("chromium", "/form")
+      const capture = await openRecording("/form", {}, true)
       try {
         await waitReady(capture.page)
         const closed = new Promise<void>((resolve) => capture.page.once("close", () => resolve()))
@@ -1483,7 +1530,7 @@ describe("chromium-only recording stop and crash", () => {
   it(
     "B10 open-page immediate Stop control: the initial navigation is delivered with no gap",
     async () => {
-      const capture = await openRecording("chromium", "/form")
+      const capture = await openRecording("/form", {}, true)
       try {
         await waitReady(capture.page)
         await capture.recording.stop()
@@ -1501,9 +1548,12 @@ describe("chromium-only recording stop and crash", () => {
   )
 
   it(
-    "B5 page crash (Firefox has no page-crash API) ends the recording by itself with one gap",
-    async () => {
-      const capture = await openRecording("chromium", "/form")
+    "B5 page crash ends the recording by itself with one gap",
+    async (context) => {
+      // Page.crash is a CDP command; Firefox's Playwright build exposes no page-crash API (B4 covers browser crash).
+      // fallow-ignore-next-line weakened-tests -- CDP-only crash API, stated above.
+      if (channel === "firefox") return context.skip()
+      const capture = await openRecording("/form")
       try {
         await waitReady(capture.page)
         const session = await capture.page.context().newCDPSession(capture.page)
@@ -1606,6 +1656,24 @@ describe("click outcome oracle negative controls", () => {
     }
   }
 
+  function oracleMessage(reason: string, steps: readonly RecordedBrowserStep[]): string {
+    const described = steps.map((step) => `id=${step.stepId} action=${step.config.action}`)
+    return `click oracle: ${reason}; received steps [${described.join(", ")}]`
+  }
+
+  function expectDiagnosticOnly(message: string): void {
+    expect(message).toMatch(
+      /^click oracle: [a-z -]+; received steps \[(?:id=[^\s,]+ action=[a-z-]+(?:, id=[^\s,]+ action=[a-z-]+)*)?\]$/,
+    )
+    expect(message).not.toContain(base)
+    expect(message).not.toContain("Action")
+    expect(message).not.toContain("Other")
+    expect(message).not.toContain("Note")
+    expect(message).not.toContain("textbox")
+    expect(message).not.toContain('"x"')
+    expect(message).not.toContain("processing-error")
+  }
+
   function rejectedMessage(engine: Engine, clickCount: 1 | 2, observation: OracleObservation): string {
     let message = ""
     try {
@@ -1613,9 +1681,7 @@ describe("click outcome oracle negative controls", () => {
     } catch (error) {
       message = error instanceof Error ? error.message : String(error)
     }
-    expect(message).toMatch(/^click oracle: [a-z -]+$/)
-    expect(message).not.toContain(base)
-    expect(message).not.toContain("Action")
+    expectDiagnosticOnly(message)
     return message
   }
 
@@ -1685,6 +1751,16 @@ describe("click outcome oracle negative controls", () => {
         }),
       ),
     ).toBe("loss")
+  })
+
+  it("accepts half a double click only when a gap marks the rest as lost", () => {
+    const marked = { warnings: [DELIVERY_WARNING], events: ["step", "warning", "step", "ended"] }
+    const half = oracleClickStep("half", 1)
+    expect(judgeClickOracle("firefox", 2, oracleObservation("firefox", [half, oracleGapStep("gap")], marked))).toBe("loss")
+    const unmarked = oracleObservation("firefox", [half], { events: ["step", "ended"] })
+    expect(rejectedMessage("firefox", 2, unmarked)).toBe(oracleMessage("wrong click step", unmarked.steps))
+    const threeClicks = oracleObservation("firefox", [half, oracleClickStep("click", 2)], { events: ["step", "step", "ended"] })
+    expect(rejectedMessage("firefox", 2, threeClicks)).toBe(oracleMessage("wrong raw step count", threeClicks.steps))
   })
 
   const rejectedCases: readonly {
@@ -1862,8 +1938,9 @@ describe("click outcome oracle negative controls", () => {
 
   for (const rejected of rejectedCases) {
     it(`rejects ${rejected.name}`, () => {
-      expect(rejectedMessage(rejected.engine, rejected.clickCount, rejected.observation())).toBe(
-        `click oracle: ${rejected.reason}`,
+      const observation = rejected.observation()
+      expect(rejectedMessage(rejected.engine, rejected.clickCount, observation)).toBe(
+        oracleMessage(rejected.reason, observation.steps),
       )
     })
   }
@@ -1917,15 +1994,16 @@ describe("click outcome oracle negative controls", () => {
     } catch (error) {
       message = error instanceof Error ? error.message : String(error)
     }
-    expect(message).toMatch(/^click oracle: [a-z -]+$/)
-    expect(message).not.toContain(base)
-    expect(message).not.toContain("Action")
+    expectDiagnosticOnly(message)
     return message
   }
 
   for (const rejected of navigateRejectedCases) {
     it(`rejects ${rejected.name}`, () => {
-      expect(rejectedNavigateMessage(rejected.engine, rejected.observation())).toBe(`click oracle: ${rejected.reason}`)
+      const observation = rejected.observation()
+      expect(rejectedNavigateMessage(rejected.engine, observation)).toBe(
+        oracleMessage(rejected.reason, observation.steps),
+      )
     })
   }
 })

@@ -1,16 +1,14 @@
 import { spawnSync } from "node:child_process"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { chromium, firefox, type Browser, type BrowserContext, type Page } from "playwright-core"
+import type { Browser, BrowserContext, Page } from "playwright-core"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import { installInputObserver, waitForRecorder, type InputSignal } from "../input_observer"
+import { launchChannel } from "../launch_channel"
 import { PAGE_VIEWPORT } from "../session"
 
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FIREFOX ? ["chromium", "firefox"] : ["chromium"]
 const MARKER = "M0PWLEAK73xzq"
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -37,12 +35,9 @@ interface ObserverHarness {
   readonly cleanup: () => Promise<void>
 }
 
-async function launchObserverPage(engine: Engine): Promise<{ browser: Browser; context: BrowserContext; page: Page }> {
-  if (engine === "chromium" && channel === undefined) throw new Error("Chromium is required")
-  const browser =
-    engine === "chromium"
-      ? await chromium.launch({ headless: true, channel: channel! })
-      : await firefox.launch({ headless: true })
+async function launchObserverPage(): Promise<{ browser: Browser; context: BrowserContext; page: Page }> {
+  if (channel === undefined) throw new Error("A browser is required")
+  const browser = await launchChannel(channel, { headless: true })
   try {
     const context = await browser.newContext({ viewport: PAGE_VIEWPORT })
     const page = await context.newPage()
@@ -53,8 +48,8 @@ async function launchObserverPage(engine: Engine): Promise<{ browser: Browser; c
   }
 }
 
-async function openObserver(engine: Engine, html = BUTTON_PAGE): Promise<ObserverHarness> {
-  const { browser, context, page } = await launchObserverPage(engine)
+async function openObserver(html = BUTTON_PAGE): Promise<ObserverHarness> {
+  const { browser, context, page } = await launchObserverPage()
   try {
     const name = `apiweave_observer_${Math.random().toString(36).slice(2)}`
     const signals: InputSignal[] = []
@@ -79,10 +74,9 @@ async function openObserver(engine: Engine, html = BUTTON_PAGE): Promise<Observe
 }
 
 async function openSeededObserver(
-  engine: Engine,
   prepare: (page: Page) => Promise<void>,
 ): Promise<ObserverHarness> {
-  const { browser, context, page } = await launchObserverPage(engine)
+  const { browser, context, page } = await launchObserverPage()
   try {
     await gotoHtml(page, BUTTON_PAGE)
     await prepare(page)
@@ -136,15 +130,15 @@ function spyConsole(): { calls: string[]; restore: () => void } {
   }
 }
 
-describe.each(ENGINES)("%s input observer", (engine) => {
+describe("input observer", () => {
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) skip()
+    if (channel === undefined) skip()
   })
 
   it(
     "click fires once per trusted left click, not for synthetic, right-click or Enter activation",
     async () => {
-      const harness = await openObserver(engine)
+      const harness = await openObserver()
       try {
         const clicks = (): number => harness.signals.filter((signal) => signal === "click").length
         await harness.page.locator("#btn").click()
@@ -172,7 +166,7 @@ describe.each(ENGINES)("%s input observer", (engine) => {
   it(
     "early fires once per top-level document and forged glass or hook without a recording reply does not suppress it",
     async () => {
-      const harness = await openObserver(engine)
+      const harness = await openObserver()
       try {
         const early = (): number => harness.signals.filter((signal) => signal === "early").length
         await harness.page.locator("#btn").click()
@@ -211,7 +205,7 @@ describe.each(ENGINES)("%s input observer", (engine) => {
     "the binding ignores arguments outside the closed set and never logs the marker",
     async () => {
       const logs = spyConsole()
-      const harness = await openObserver(engine)
+      const harness = await openObserver()
       try {
         await harness.page.evaluate(
           async ([name, marker]) => {
@@ -246,11 +240,8 @@ describe.each(ENGINES)("%s input observer", (engine) => {
   it(
     "seeds into an already-open page and its existing frames (the attach path)",
     async () => {
-      if (engine === "chromium" && channel === undefined) throw new Error("Chromium is required")
-      const browser =
-        engine === "chromium"
-          ? await chromium.launch({ headless: true, channel: channel! })
-          : await firefox.launch({ headless: true })
+      if (channel === undefined) throw new Error("A browser is required")
+      const browser = await launchChannel(channel, { headless: true })
       const context = await browser.newContext({ viewport: PAGE_VIEWPORT })
       try {
         const page = await context.newPage()
@@ -281,7 +272,7 @@ describe.each(ENGINES)("%s input observer", (engine) => {
   it(
     "recording reply suppresses early through an existing __pw_recorderState and preserves its contract",
     async () => {
-      const harness = await openSeededObserver(engine, async (page) => {
+      const harness = await openSeededObserver(async (page) => {
         await page.evaluate(() => {
           const scope = window as unknown as Record<string, unknown>
           scope["__statePromise"] = Promise.resolve({ mode: "recording" })
@@ -335,7 +326,7 @@ describe.each(ENGINES)("%s input observer", (engine) => {
   it(
     "recording reply suppresses early through the setter trap and preserves the exact promise",
     async () => {
-      const harness = await openSeededObserver(engine, async () => undefined)
+      const harness = await openSeededObserver(async () => undefined)
       try {
         const result = await harness.page.evaluate(async () => {
           const scope = window as unknown as Record<string, unknown>
@@ -384,7 +375,7 @@ describe.each(ENGINES)("%s input observer", (engine) => {
   it(
     "none, null and rejected replies do not count, recording stays sticky, and the exact promise stays catchable",
     async () => {
-      const harness = await openObserver(engine)
+      const harness = await openObserver()
       try {
         const earlyCount = (): number => harness.signals.filter((signal) => signal === "early").length
         const expectEarlyOnClick = async (expected: number): Promise<void> => {
@@ -510,7 +501,7 @@ describe.each(ENGINES)("%s input observer", (engine) => {
   it(
     "waitForRecorder requires its own recorded mode, ignoring forged glass, hook and unrelated symbols",
     async () => {
-      const { browser, context, page } = await launchObserverPage(engine)
+      const { browser, context, page } = await launchObserverPage()
       try {
         await page.setContent(BUTTON_PAGE, { waitUntil: "load" })
         const name = `apiweave_wait_${Math.random().toString(36).slice(2)}`

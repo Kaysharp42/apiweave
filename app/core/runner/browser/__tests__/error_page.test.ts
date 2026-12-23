@@ -109,6 +109,8 @@ async function openBroken(target: Page = page, name = "main"): Promise<void> {
   } else {
     await target.waitForURL(/^chrome-error:/)
   }
+  // Wait for the replacement document to be live before a timed step runs on it; `untouched` has no replacement script.
+  if (target === page) await target.getByText(ERROR_PAGE_TEXT).waitFor({ timeout: 5_000 })
 }
 
 describe("the browser's own error page", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {

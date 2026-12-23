@@ -16,11 +16,6 @@ const QUERY = "m25-fake-query-4Ld"
 const FRAG = "m25-fake-frag-6Me"
 const MARKERS = [USER, PASS, PATH, QUERY, FRAG] as const
 
-const FORCED_FIREFOX = process.env["APIWEAVE_TEST_BROWSER"] === "firefox"
-const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
-type Engine = "chromium" | "firefox"
-const ENGINES: readonly Engine[] = FORCED_FIREFOX ? ["firefox"] : FIREFOX ? ["chromium", "firefox"] : ["chromium"]
-
 let channel: BrowserChannel | undefined
 let server: Server
 let baseHost: string
@@ -112,9 +107,9 @@ function serveNavigationRequest(request: IncomingMessage, response: ServerRespon
   response.writeHead(404).end()
 }
 
-async function launch(engine: Engine): Promise<Browser> {
-  if (engine === "chromium" && channel === undefined) throw new Error("Chromium is required")
-  return launchChannel(engine === "firefox" ? "firefox" : channel!, { headless: true })
+async function launch(): Promise<Browser> {
+  if (channel === undefined) throw new Error("A browser is required")
+  return launchChannel(channel, { headless: true })
 }
 
 beforeAll(async () => {
@@ -135,15 +130,15 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()))
 })
 
-describe.each(ENGINES)("%s navigation addresses", (engine) => {
+describe("navigation addresses", () => {
   beforeEach(({ skip }) => {
-    if (engine === "chromium" && channel === undefined) skip()
+    if (channel === undefined) skip()
   })
 
   it(
     "a refused navigation keeps the network code and no part of its address",
     async () => {
-      const browser = await launch(engine)
+      const browser = await launch()
       const context = await browser.newContext()
       const page = await context.newPage()
       const pages = new PageTracker(page)
@@ -153,14 +148,14 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
           { action: "navigate", url: address(closedHost, "x"), timeoutMs: 5_000 },
           stepContext(),
         )
-        const code = engine === "chromium" ? "net::ERR_CONNECTION_REFUSED" : "NS_ERROR_CONNECTION_REFUSED"
+        const code = channel === "firefox" ? "NS_ERROR_CONNECTION_REFUSED" : "net::ERR_CONNECTION_REFUSED"
         expect(outcome.passed).toBe(false)
         expect(outcome.error).toBe(`Browser step: the page could not be loaded: ${code}`)
         expect(outcome.result.detail).toBeUndefined()
         // The browser's error page may not have committed yet, and Firefox
         // keeps the failed address in page.url() once it has; pageAddress never
         // stores any part of it in either engine.
-        expect(["about:blank", engine === "firefox" ? "about:neterror" : "chrome-error://chromewebdata/"]).toContain(outcome.result.url)
+        expect(["about:blank", channel === "firefox" ? "about:neterror" : "chrome-error://chromewebdata/"]).toContain(outcome.result.url)
         expectNoMarkers(JSON.stringify(outcome))
       } finally {
         await context.close().catch(() => undefined)
@@ -173,7 +168,7 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
   it(
     "a navigation that times out stores neither its address nor Playwright's stand-in title",
     async () => {
-      const browser = await launch(engine)
+      const browser = await launch()
       const context = await browser.newContext()
       const page = await context.newPage()
       const pages = new PageTracker(page)
@@ -198,7 +193,7 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
   it(
     "a step waiting on another navigation does not quote where the page is going",
     async () => {
-      const browser = await launch(engine)
+      const browser = await launch()
       const context = await browser.newContext()
       const page = await context.newPage()
       const pages = new PageTracker(page)
@@ -230,7 +225,7 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
   it(
     "extracting the title of a page that is still loading fails instead of storing its address",
     async () => {
-      const browser = await launch(engine)
+      const browser = await launch()
       const context = await browser.newContext()
       const page = await context.newPage()
       const pages = new PageTracker(page)
@@ -267,7 +262,7 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
   it(
     "extract from title reads the document title getter on HTML, SVG and XHTML pages",
     async () => {
-      const browser = await launch(engine)
+      const browser = await launch()
       const context = await browser.newContext()
       const page = await context.newPage()
       const pages = new PageTracker(page)
@@ -289,10 +284,8 @@ describe.each(ENGINES)("%s navigation addresses", (engine) => {
             }),
           )
           expect(variable, route).toBe(expected)
-          if (engine === "chromium") {
-            expect(outcome.passed, route).toBe(true)
-            expect(outcome.result.actual, route).toBe(expected)
-          }
+          expect(outcome.passed, route).toBe(true)
+          expect(outcome.result.actual, route).toBe(expected)
         }
       } finally {
         await context.close().catch(() => undefined)
