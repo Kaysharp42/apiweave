@@ -14,7 +14,7 @@ import {
   CanvasCornerGutter,
   CanvasToolbarBand,
   MiniMapSize,
-  WHOLE_VIEW_MARGIN_PX,
+  WHOLE_VIEW_SIDE_MARGIN_PX,
 } from "../constants/CanvasChrome";
 import type { CameraViewport } from "../types/CameraViewport";
 import useCanvasSurfaceStore from "../stores/CanvasSurfaceStore";
@@ -242,7 +242,7 @@ describe("useRunCamera", () => {
     // The entry point is where the graph begins, so it is framed one margin in
     // from the left rather than in the middle with empty canvas before it.
     expect(CANVAS.width / 2 + offsetPx(instance, start.position.x)).toBeCloseTo(
-      WHOLE_VIEW_MARGIN_PX,
+      WHOLE_VIEW_SIDE_MARGIN_PX,
       -1,
     );
   });
@@ -579,10 +579,10 @@ describe("useRunCamera", () => {
       // canvas past the end of the run is not left empty, and the camera is on the
       // composition rather than on wherever the deadzone let it stop.
       expect(rightGapPx(instance, faraway)).toBeGreaterThanOrEqual(
-        WHOLE_VIEW_MARGIN_PX - 3,
+        WHOLE_VIEW_SIDE_MARGIN_PX - 3,
       );
       expect(rightGapPx(instance, faraway)).toBeLessThanOrEqual(
-        WHOLE_VIEW_MARGIN_PX + 2,
+        WHOLE_VIEW_SIDE_MARGIN_PX + 2,
       );
       expect(result.current.isFollowing).toBe(false);
     });
@@ -712,8 +712,8 @@ describe("useRunCamera", () => {
       const gap = rightGapPx(instance, last);
       // A pixel more slack than the snap: the last frames' zoom changes are too
       // small to be written, which this far along the row is a couple of pixels.
-      expect(gap).toBeGreaterThanOrEqual(WHOLE_VIEW_MARGIN_PX - 3);
-      expect(gap).toBeLessThanOrEqual(WHOLE_VIEW_MARGIN_PX + 2);
+      expect(gap).toBeGreaterThanOrEqual(WHOLE_VIEW_SIDE_MARGIN_PX - 3);
+      expect(gap).toBeLessThanOrEqual(WHOLE_VIEW_SIDE_MARGIN_PX + 2);
       // Within one node width of the free area's right edge, and the start of the
       // row is off screen — the whole difference from the overview.
       expect(gap).toBeLessThan(NODE.width);

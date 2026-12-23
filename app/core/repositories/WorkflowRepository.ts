@@ -8,6 +8,7 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import type { AssertionItem } from "@shared/types/AssertionItem"
 import { slugify } from "@shared/text/slugify"
 import { isWorkflowBoundaryNode } from "@shared/graph/boundaries"
+import { FRAME_NODE_TYPE, NOTE_NODE_TYPE } from "@shared/graph/frames"
 import { generateId } from "../id"
 import { getLogger } from "../logging/logger"
 import {
@@ -97,14 +98,16 @@ const COLLECTION_ID = "json_extract(settings_json, '$.collectionId')"
 
 /**
  * `listItems`: the sidebar's rows, projected inside SQLite so no graph crosses
- * into JS. `json_array_length` counts nodes; the subquery gathers each Call
- * Workflow node's string target (mirrors the renderer's `departingCallTargets`).
+ * into JS. The first subquery counts steps, leaving out groups and notes; the
+ * second gathers each Call Workflow node's string target. Both mirror the
+ * renderer's `toWorkflowListItem`.
  */
 const LIST_ITEMS_SQL = `SELECT id, workspace_id, name, rev,
   json_extract(settings_json, '$.description') AS description,
   ${COLLECTION_ID} AS collection_id,
   json_extract(settings_json, '$.selectedEnvironmentId') AS selected_environment_id,
-  COALESCE(json_array_length(graph_json, '$.nodes'), 0) AS node_count,
+  (SELECT count(*) FROM json_each(graph_json, '$.nodes') AS node
+     WHERE json_extract(node.value, '$.type') NOT IN ('${FRAME_NODE_TYPE}', '${NOTE_NODE_TYPE}')) AS node_count,
   (SELECT json_group_array(json_extract(node.value, '$.config.targetWorkflowId'))
      FROM json_each(graph_json, '$.nodes') AS node
      WHERE json_extract(node.value, '$.type') = 'workflow'

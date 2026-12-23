@@ -6,7 +6,10 @@ import type { CameraMotion } from "../types/CameraMotion";
 import type { CameraViewport } from "../types/CameraViewport";
 import type { RunFraming } from "../types/RunFraming";
 import { nameOnScreen, READABLE_NAME_PX } from "./farNames";
-import { WHOLE_VIEW_MARGIN_PX } from "../constants/CanvasChrome";
+import {
+  WHOLE_VIEW_MARGIN_PX,
+  WHOLE_VIEW_SIDE_MARGIN_PX,
+} from "../constants/CanvasChrome";
 
 /**
  * The camera that follows a run: a physical model, integrated per frame.
@@ -490,7 +493,7 @@ export function planRunFraming(
   const usable = usableSize(viewport);
   const zoom = Math.min(
     1,
-    Math.max(1, usable.width - WHOLE_VIEW_MARGIN_PX * 2) /
+    Math.max(1, usable.width - WHOLE_VIEW_SIDE_MARGIN_PX * 2) /
       Math.max(1, bounds.width),
     Math.max(1, usable.height - WHOLE_VIEW_MARGIN_PX * 2) /
       Math.max(1, bounds.height),
@@ -559,7 +562,6 @@ export function keepOnGraph(
 ): CameraFraming {
   const scale = Math.max(framing.zoom, 1e-6);
   const usable = usableSize(viewport);
-  const margin = WHOLE_VIEW_MARGIN_PX / scale;
   const shift = centreShiftPx(viewport) / scale;
 
   return {
@@ -569,7 +571,7 @@ export function keepOnGraph(
       bounds.x,
       bounds.width,
       usable.width / scale,
-      margin,
+      WHOLE_VIEW_SIDE_MARGIN_PX / scale,
     ),
     y:
       onGraphAxis(
@@ -577,7 +579,7 @@ export function keepOnGraph(
         bounds.y,
         bounds.height,
         usable.height / scale,
-        margin,
+        WHOLE_VIEW_MARGIN_PX / scale,
       ) - shift,
   };
 }
@@ -1125,18 +1127,20 @@ function followAim(
   }
 
   const kept = keepOnGraph(wanted, bounds, viewport);
-  const margins = WHOLE_VIEW_MARGIN_PX * 2;
   return aimOf(
     motion,
     heldOnGraph(x, {
       moved: kept.x !== wanted.x,
-      fits: bounds.width * zoomTarget + margins <= usable.width,
+      fits:
+        bounds.width * zoomTarget + WHOLE_VIEW_SIDE_MARGIN_PX * 2 <=
+        usable.width,
       engaged: motion.engagedX,
       awayPx: Math.abs(kept.x - motion.x) * motion.zoom,
     }),
     heldOnGraph(y, {
       moved: kept.y !== wanted.y,
-      fits: bounds.height * zoomTarget + margins <= usable.height,
+      fits:
+        bounds.height * zoomTarget + WHOLE_VIEW_MARGIN_PX * 2 <= usable.height,
       engaged: motion.engagedY,
       awayPx: Math.abs(kept.y - motion.y) * motion.zoom,
     }),

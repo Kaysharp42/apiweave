@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { getViewportForBounds } from "@xyflow/react";
-import { wholeViewPadding } from "../../constants/CanvasChrome";
+import {
+  WHOLE_VIEW_SIDE_MARGIN_PX,
+  wholeViewPadding,
+} from "../../constants/CanvasChrome";
 import {
   adoptCamera,
   attentionFocus,
@@ -738,7 +741,7 @@ describe("a followed run at the graph's edges", () => {
       motion = stepCamera(motion, focus, box, FRAME, false, row);
       heights.add(motion.y);
       const rightEdge = motion.x + box.width / 2 / motion.zoom;
-      expect(rightEdge).toBeLessThanOrEqual(row.width + 32 / motion.zoom + 1);
+      expect(rightEdge).toBeLessThanOrEqual(row.width + WHOLE_VIEW_SIDE_MARGIN_PX / motion.zoom + 1);
     }
 
     expect(motion.x).toBeGreaterThan(opening.x);

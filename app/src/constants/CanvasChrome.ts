@@ -120,21 +120,6 @@ export function canvasActionsBottom(minimapVisible: boolean): number {
  */
 export const CanvasToolbarBand = 56;
 
-/** Margin around a whole-workflow view, inside the area the chrome leaves free.
- * Pixels rather than a share of the screen: a big workflow needs every bit of it
- * for its names to read. */
-export const WHOLE_VIEW_MARGIN_PX = 32;
-
-/** That view as ReactFlow's `fitView` padding, so the wand, the fit button and
- * the run camera frame a workflow the same way. */
-export function wholeViewPadding(minimapVisible: boolean) {
-  return {
-    top: `${CanvasToolbarBand + WHOLE_VIEW_MARGIN_PX}px`,
-    bottom: `${canvasActionsBottom(minimapVisible) + WHOLE_VIEW_MARGIN_PX}px`,
-    x: `${WHOLE_VIEW_MARGIN_PX}px`,
-  } as const;
-}
-
 /**
  * Left inset for anything floating in the bottom-left corner beside the
  * ReactFlow control column — currently the tutorial follow-along companion.
@@ -147,3 +132,22 @@ export function wholeViewPadding(minimapVisible: boolean) {
  * press while the companion is open.
  */
 export const CanvasControlsClearance = CanvasCornerGutter * 2 + 28;
+
+/** Margin around a whole-workflow view, inside the area the chrome leaves free.
+ * Pixels rather than a share of the screen: a big workflow needs every bit of it
+ * for its names to read. */
+export const WHOLE_VIEW_MARGIN_PX = 32;
+
+/** The same at the sides, where the zoom controls and the action stack float:
+ * wide enough that neither covers a step. */
+export const WHOLE_VIEW_SIDE_MARGIN_PX = CanvasControlsClearance;
+
+/** That view as ReactFlow's `fitView` padding, so the wand, the fit button and
+ * the run camera frame a workflow the same way. */
+export function wholeViewPadding(minimapVisible: boolean) {
+  return {
+    top: `${CanvasToolbarBand + WHOLE_VIEW_MARGIN_PX}px`,
+    bottom: `${canvasActionsBottom(minimapVisible) + WHOLE_VIEW_MARGIN_PX}px`,
+    x: `${WHOLE_VIEW_SIDE_MARGIN_PX}px`,
+  } as const;
+}

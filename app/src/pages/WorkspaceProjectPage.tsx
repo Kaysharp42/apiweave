@@ -1,3 +1,4 @@
+import { withoutCanvasOnlyNodes } from "@shared/graph/frames";
 import { initialWorkflowGraph } from "@shared/graph/initial_workflow_graph";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router";
@@ -375,7 +376,7 @@ export function WorkspaceProjectPage() {
                   leading={<FileText className="h-4 w-4 text-text-secondary" />}
                   title={workflow.name}
                   meta={workflow.description ?? undefined}
-                  trailing={`${workflow.nodes?.length ?? 0} nodes`}
+                  trailing={`${withoutCanvasOnlyNodes(workflow.nodes ?? []).length} nodes`}
                 />
               ))}
             </RowList>
