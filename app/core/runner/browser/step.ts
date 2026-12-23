@@ -196,10 +196,21 @@ async function refuseUnheldValue(
   const left = (): number => Math.max(1, deadline - Date.now())
   const arg = { value, hints: WRITTEN_AS }
   const ask = async (): Promise<string | null> => {
-    if (pinned === null) return element.evaluate(howToWriteUnheld, arg, { timeout: left() })
-    const answer = await within<string | null | undefined>((pinned as ElementHandle<Element>).evaluate(howToWriteUnheld, arg), left(), undefined)
-    if (answer === undefined) throw new StepFailure(`${describeLocator(locator)}: after scrolling to it, it was gone or the page did not answer`)
-    return answer
+    if (pinned !== null) {
+      const answer = await within<string | null | undefined>((pinned as ElementHandle<Element>).evaluate(howToWriteUnheld, arg), left(), undefined)
+      if (answer === undefined) throw new StepFailure(`${describeLocator(locator)}: after scrolling to it, it was gone or the page did not answer`)
+      return answer
+    }
+    // Playwright's own timeout covers finding the element, not the page's answer.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const silent = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new StepFailure(`${describeLocator(locator)}: the page did not answer`)), left() + 250)
+    })
+    try {
+      return await Promise.race([element.evaluate(howToWriteUnheld, arg, { timeout: left() }), silent])
+    } finally {
+      clearTimeout(timer)
+    }
   }
   if ((await ask()) === null) return
   const handle = pinned ?? (await element.elementHandle({ timeout: left() }))
