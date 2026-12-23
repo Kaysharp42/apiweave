@@ -1357,7 +1357,7 @@ describe("RunScheduler", () => {
       expect(finished[0]?.status).toBe(runs.getById(runId)?.status)
     })
 
-    it("redacts secret-looking extracted variables from node.status events and persisted nodeStatuses", async () => {
+    it("keeps variables off node statuses and redacts secret-looking extracted variables on the run", async () => {
       const ws = seedWorkspace()
       const { createServer } = await import("node:http")
       const server = createServer((_req, res) => {
@@ -1395,16 +1395,16 @@ describe("RunScheduler", () => {
       await new Promise((resolve) => setTimeout(resolve, 300))
       server.close()
 
-      // "running" fires before extraction; the terminal "passed"/"failed" event carries the extracted variable.
       const httpEvents = events.filter((e) => e.kind === "node.status" && e.nodeId === "http_1")
       const httpEvent = httpEvents[httpEvents.length - 1]
-      expect(httpEvent && "variables" in httpEvent ? httpEvent.variables : undefined).toMatchObject({ api_key: "<SECRET>" })
+      expect(httpEvent).not.toHaveProperty("variables")
       expect(JSON.stringify(httpEvents)).not.toContain("super-secret-value-xyz")
 
       // The raw HTTP response body legitimately stays in `results[].response` (that's
-      // the point of an API tester); only the *extracted variable* snapshot is redacted.
+      // the point of an API tester); node statuses carry no variables at all.
       const persisted = runs.getById(runId)?.nodeStatuses?.["http_1"] as Record<string, unknown> | undefined
-      expect(persisted?.["variables"]).toMatchObject({ api_key: "<SECRET>" })
+      expect(persisted).toMatchObject({ status: "passed" })
+      expect(persisted).not.toHaveProperty("variables")
       expect(JSON.stringify(persisted)).not.toContain("super-secret-value-xyz")
 
       const completedRun = runs.getById(runId)

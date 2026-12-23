@@ -2843,7 +2843,7 @@ describe("MCP resources — live subscriptions over the run event broker", () =>
     await client.subscribeResource({ uri })
 
     broker.publish(runId, { kind: "run.started", runId })
-    broker.publish(runId, { kind: "node.status", runId, nodeId: "a", status: "passed", variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "a", status: "passed" })
     await tick()
 
     expect(notified.filter((u) => u === uri).length).toBeGreaterThanOrEqual(2)
@@ -2875,13 +2875,13 @@ describe("MCP resources — live subscriptions over the run event broker", () =>
     }
 
     runRepository.appendNodeStatus(runId, "n1", { status: "running", variables: {} })
-    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "running", variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "running" })
     await tick()
     expect(notified.filter((u) => u === uri)).toHaveLength(1)
     expect((await readNodes())["n1"]).toEqual({ status: "running" })
 
     runRepository.appendNodeStatus(runId, "n1", { status: "passed", statusCode: 200, variables: {} })
-    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "passed", variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "passed" })
     await tick()
     expect(notified.filter((u) => u === uri)).toHaveLength(2)
     expect((await readNodes())["n1"]).toEqual({ status: "passed", statusCode: 200 })

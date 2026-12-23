@@ -270,7 +270,7 @@ describe("database migrations", () => {
     const rev = old.kvStore.query("SELECT id, rev, updatedAt FROM runs ORDER BY id")
     old.close()
 
-    const upgraded = initDatabase({ databasePath })
+    const upgraded = initDatabase({ databasePath, migrationsPath: copyMigrations(tempRoot, 35) })
     try {
       const runs = new RunRepository(upgraded.kvStore)
       expect(JSON.stringify(runs.getById("run-1")?.nodeStatuses)).toBe(run1Statuses)

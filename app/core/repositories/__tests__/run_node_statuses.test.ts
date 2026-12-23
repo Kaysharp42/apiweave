@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { initDatabase, RUN_HISTORY_RETENTION_PER_WORKFLOW, type InitializedDatabase } from "../../db"
 import { RunRepository, WorkflowRepository, WorkspaceRepository } from "../index"
@@ -191,5 +193,22 @@ describe("RunRepository node statuses", () => {
     for (const nodeId of ["n1", "n2", "n3"]) {
       expect(statuses[nodeId]).toEqual({ status: "passed", step: 49, variables: big })
     }
+  })
+
+  it("migration 036 strips stored variables without touching the run", () => {
+    const { runId } = seedRun()
+    runs.appendNodeStatus(runId, "n1", { status: "passed", variables: { token: "x" }, statusCode: 200 })
+    runs.appendNodeStatus(runId, "n2", "passed")
+    runs.appendNodeStatus(runId, "n3", ["variables"])
+    runs.appendNodeStatus(runId, "n4", null)
+    const before = runs.getById(runId)!
+
+    db.database.exec(readFileSync(path.join(__dirname, "../../db/migrations/036_strip_node_status_variables.sql"), "utf8"))
+
+    const after = runs.getById(runId)!
+    expect(after.nodeStatuses).toEqual({ n1: { status: "passed", statusCode: 200 }, n2: "passed", n3: ["variables"], n4: null })
+    expect([after.rev, after.updatedAt]).toEqual([before.rev, before.updatedAt])
+    runs.appendNodeStatus(runId, "n1", { status: "failed" })
+    expect(runs.getById(runId)?.rev).toBe(before.rev + 1)
   })
 })

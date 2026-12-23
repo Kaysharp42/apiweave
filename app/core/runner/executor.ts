@@ -3968,7 +3968,6 @@ export class WorkflowExecutor {
         runId: this.activeRunId,
         nodeId,
         status,
-        variables: { ...this.workflowVariables },
         ...(status === "failed" && error ? { error } : {}),
         ...(status === "failed" && message ? { message } : {}),
         ...(status === "failed" && statusCode !== undefined ? { statusCode } : {}),
