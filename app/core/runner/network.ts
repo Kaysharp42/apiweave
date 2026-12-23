@@ -56,6 +56,13 @@ export interface ClientCertificateFiles {
   readonly passphrase?: string
 }
 
+/** The trusted CA list undici, Node and the browser relay use to verify a TLS peer. */
+export function trustedCaCertificates(config: Pick<NetworkConfig, "ca" | "useSystemCa">): string[] | undefined {
+  return config.useSystemCa === true || (config.ca?.length ?? 0) > 0
+    ? [...tls.getCACertificates("default"), ...(config.useSystemCa === true ? tls.getCACertificates("system") : []), ...(config.ca ?? [])]
+    : undefined
+}
+
 /**
  * The dispatchers (connection pools) for one {@link NetworkConfig}: one per
  * client certificate and TLS-verification choice, created on first use and
@@ -68,9 +75,7 @@ export class NetworkDispatchers {
 
   public constructor(private readonly config: NetworkConfig = {}) {
     // `ca` replaces Node's roots rather than adding to them, so the defaults go in first.
-    this.ca = config.useSystemCa || (config.ca?.length ?? 0) > 0
-      ? [...tls.getCACertificates("default"), ...(config.useSystemCa ? tls.getCACertificates("system") : []), ...(config.ca ?? [])]
-      : undefined
+    this.ca = trustedCaCertificates(config)
   }
 
   /** The dispatcher for a request to `url`, or undefined for undici's global agent. */

@@ -28,7 +28,7 @@ let page: Page
 beforeAll(async () => {
   channel = await findTestBrowser()
   if (channel === undefined) return
-  browser = await launchBrowser({ headless: true, channel })
+  browser = (await launchBrowser({ headless: true, channel })).browser
   page = await browser.newPage()
   await page.setContent(PAGE)
 }, BROWSER_SEARCH_TIMEOUT_MS)
