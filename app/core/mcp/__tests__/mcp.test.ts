@@ -7,7 +7,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js"
 import { ResourceUpdatedNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
-import { AGENT_CHANNELS, BROWSER_CHANNELS, GIT_CHANNELS, NETWORK_CHANNELS, OAUTH_CHANNELS } from "../../ipc/channels"
+import { AGENT_CHANNELS, BROWSER_CHANNELS, GIT_CHANNELS, NETWORK_CHANNELS, OAUTH_CHANNELS, STORAGE_CHANNELS } from "../../ipc/channels"
 import { RunEventBroker } from "../../runner/run_event_broker"
 import { initDatabase, type InitializedDatabase } from "../../db"
 import {
@@ -379,9 +379,13 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
    * world. None of them may be published as a tool, under its own name.
    */
   it("publishes no privileged channel as a tool", () => {
-    const privileged = [GIT_CHANNELS, NETWORK_CHANNELS, BROWSER_CHANNELS, OAUTH_CHANNELS, AGENT_CHANNELS].flatMap((channels) => Object.values(channels))
+    const privileged = [GIT_CHANNELS, NETWORK_CHANNELS, BROWSER_CHANNELS, OAUTH_CHANNELS, AGENT_CHANNELS, STORAGE_CHANNELS].flatMap((channels) => Object.values(channels))
     const published = new Set(MCP_TOOLS.map((spec) => `${spec.domain}:${spec.action}`))
     for (const channel of privileged) expect(published.has(channel), channel).toBe(false)
+    // Purging history or shortening how long it is kept is not on the router at all.
+    for (const channel of Object.values(STORAGE_CHANNELS)) {
+      expect(router.getRegistration(...(channel.split(":") as [string, string])), channel).toBeUndefined()
+    }
   })
 
   /**
@@ -2891,7 +2895,7 @@ describe("MCP resources — live subscriptions over the run event broker", () =>
     await client.subscribeResource({ uri })
 
     broker.publish(runId, { kind: "run.started", runId })
-    broker.publish(runId, { kind: "node.status", runId, nodeId: "a", status: "passed", variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "a", status: "passed" })
     await tick()
 
     expect(notified.filter((u) => u === uri).length).toBeGreaterThanOrEqual(2)
@@ -2923,13 +2927,13 @@ describe("MCP resources — live subscriptions over the run event broker", () =>
     }
 
     runRepository.appendNodeStatus(runId, "n1", { status: "running", variables: {} })
-    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "running", variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "running" })
     await tick()
     expect(notified.filter((u) => u === uri)).toHaveLength(1)
     expect((await readNodes())["n1"]).toEqual({ status: "running" })
 
     runRepository.appendNodeStatus(runId, "n1", { status: "passed", statusCode: 200, variables: {} })
-    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "passed", variables: {} })
+    broker.publish(runId, { kind: "node.status", runId, nodeId: "n1", status: "passed" })
     await tick()
     expect(notified.filter((u) => u === uri)).toHaveLength(2)
     expect((await readNodes())["n1"]).toEqual({ status: "passed", statusCode: 200 })

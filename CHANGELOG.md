@@ -20,10 +20,24 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Change the password of a proxy login used with browser steps.** A configured proxy login could be sent to websites that asked for a sign-in during browser steps and recordings in Chrome, Edge and Chromium. Every release since 1.1.0 is affected. The browser no longer receives the login. If you set a proxy username and password for browser steps or recordings, change that password.
 - **Delete upload fills from older recordings.** The recorder no longer saves a file name from a file input. A new warning flags fills that captured the browser's file-input placeholder path; delete that **Type into a field** step, since browser steps cannot upload files.
 
+### Added
+
+- **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.
+
+### Changed
+
+- **Screenshots of passed steps are kept for the newest 10 runs of each workflow.** Older ones are deleted shortly after the first start. Failed steps keep their screenshots as long as the run. Change this in Settings › Storage.
+- **One database backup is kept, for 14 days.** It was the newest five, with no age limit. Older copies are deleted once the backup for this upgrade is complete.
+- **Large response bodies and page snapshots are compressed, and repeated ones are stored once.**
+- **The first start upgrades and compacts the database.** This can take a minute or more on a large database. It needs free disk space for a full backup plus roughly the size of the database while it runs. Earlier versions cannot open the upgraded database.
+
 ### Fixed
 
+- **The database no longer grows by gigabytes.** Every step of every run stored a full copy of all the run's variables. They are no longer stored per step, and the existing copies are removed.
+- **Space freed by deleted runs goes back to the disk**, when APIWeave starts and quits. The database's write log is emptied then too, so it no longer stays at several gigabytes after a shutdown.
+- **`scripts/setup.sh` works from any folder.**
 - **Unsaved edits no longer overwrite a workflow that changed elsewhere.** When an agent, a Git sync or another device saves a newer version while a tab has unsaved edits, the next save asks whether to **Load latest** or **Overwrite** instead of silently replacing the newer version.
-- **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations. SQLite reuses free space instead of compacting the file at startup. Development builds now keep their database and MCP launcher in `APIWeave-dev` so they cannot upgrade the installed app's database by default ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
+- **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations. Development builds now keep their database and MCP launcher in `APIWeave-dev` so they cannot upgrade the installed app's database by default ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
 
 ## [1.6.1] — 2026-12-18
 

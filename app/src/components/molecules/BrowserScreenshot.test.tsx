@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { BrowserScreenshot } from "./BrowserScreenshot";
 import { Modal } from "./Modal";
-import { apiweave } from "../../utils/apiweaveClient";
+import { apiweave, IpcError } from "../../utils/apiweaveClient";
 
 type Artifact = Awaited<ReturnType<typeof apiweave.runs.getArtifact>>;
 
@@ -13,6 +13,14 @@ function stubArtifact() {
 describe("BrowserScreenshot", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("says so when the screenshot has been removed", async () => {
+    vi.spyOn(apiweave.runs, "getArtifact").mockRejectedValue(new IpcError("not_found", "artifact artifact-1 not found"));
+    render(<BrowserScreenshot workspaceId="workspace-1" artifactId="artifact-1" expandable />);
+
+    await screen.findByText("Screenshot no longer kept");
+    expect(screen.queryByRole("img")).toBeNull();
   });
 
   it("is a plain image unless it is expandable", async () => {
