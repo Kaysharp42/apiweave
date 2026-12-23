@@ -108,3 +108,11 @@ export function isSensitiveField(page: Page, selector: string, ref: string | und
     .evaluate(isSensitiveFieldInPage, { key: OBSERVER_KEY, ref: ref ?? null }, { timeout: OBSERVE_TIMEOUT_MS })
   return within(answer, OBSERVE_BUDGET_MS, true)
 }
+
+/** Whether an element `selector` matches right now is a password input. Never waits for one: a field that is gone answers false. */
+export function isShownPassword(page: Page, selector: string): Promise<boolean> {
+  const answer = page
+    .locator(selector)
+    .evaluateAll((elements) => elements.some((element) => element instanceof HTMLInputElement && element.type.toLowerCase() === "password"))
+  return within(answer, OBSERVE_BUDGET_MS, false)
+}
