@@ -15,6 +15,7 @@ import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
 import { installCanvasObserver, recordedCanvasPosition } from "./canvas_position"
+import { installPageKeyObserver, isPageKey } from "./page_key"
 import { installPasswordObserver, isSensitiveField, isKnownPassword, type SensitiveFieldFlags } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
@@ -202,6 +203,7 @@ export class BrowserRecording {
     try {
       const context = await browser.newContext(contextOptions(options.launch))
       recording = new BrowserRecording(browser, context, options, false)
+      await installPageKeyObserver(context)
       await installPasswordObserver(context)
       await installCanvasObserver(context, recording.canvasObserverKey)
       await recording.listen()
@@ -241,6 +243,7 @@ export class BrowserRecording {
     disarmDialog(page)
     const recording = new BrowserRecording(browser, context, options, true)
     try {
+      await installPageKeyObserver(context, page)
       await installPasswordObserver(context, page)
       await installCanvasObserver(context, recording.canvasObserverKey, page)
       recording.watch(page)
@@ -338,34 +341,92 @@ export class BrowserRecording {
     // after the action Playwright sent it, and the queue may lag behind that.
     this.lastActionAt = Date.now()
     const onMainPage = page === this.mainPage
+    const ref = readRecorderText(raw, "ref") ?? undefined
     // Asked of the page now, not when the queue reaches the event: a click's
     // outcome check holds the queue for a moment, and by then the field may
     // be gone — a password field read too late would count as one not found.
-    const field =
-      readsField(action) && onMainPage && action.selector !== undefined
-        ? this.isPasswordField(kind, page, action.selector, readRecorderText(raw, "ref") ?? undefined)
-        : undefined
+    const field = this.fieldFlags(kind, page, action, onMainPage, ref)
+    // Asked at receipt: a page-level key handler may already have replaced the
+    // page text and moved focus by the time the queue reaches this event.
+    const pageLevel = this.pageLevelKey(page, action, onMainPage, ref)
     // The path the page was on when the user acted, read before the selector is
     // improved: a navigation the action itself caused has moved the page by now.
     const actedPath = this.pathAsActed()
     // A positioned click keeps the recorder's raw selector and has its target
     // measured now, while the action is still the one the user made.
-    const position =
-      onMainPage && action.name === "click" && action.position != null && action.selector !== undefined
-        ? recordedCanvasPosition(page, action.selector, action.position, this.canvasObserverKey, readRecorderText(raw, "ref") ?? undefined)
-        : undefined
-    const selector =
-      action.selector === undefined || !onMainPage || position !== undefined
-        ? undefined
-        : this.improvedSelector(page, action.selector, action.name === "click", actedPath)
-    const before = changesPage(kind, action) && onMainPage ? this.pageAsActed(actedPath, raw) : null
+    const position = this.clickPosition(page, action, onMainPage, ref)
+    const selector = this.improvedSelectorAtReceipt(page, action, onMainPage, actedPath, position !== undefined)
+    const before = this.pageBeforeAction(kind, action, onMainPage, actedPath, raw)
     // This action joins the queue's tally until its own turn: a check made
     // meanwhile would show what this one did too, or the text it types.
-    const unhandled = affectsOutcome(action) ? this.mayChangeOutcome(page, action, onMainPage) : null
+    const unhandled = this.outcomeTracker(page, action, onMainPage)
     if (unhandled !== null) this.waitingOutcomes.add(unhandled)
     this.queue = this.queue
-      .then(() => this.handle(kind, page, action, onMainPage, field, selector, before, unhandled, position))
+      .then(() => this.handle(kind, page, action, onMainPage, field, selector, before, unhandled, position, pageLevel))
       .catch(() => undefined)
+  }
+
+  /** The page's answer on whether the action's field is sensitive, asked at receipt. */
+  private fieldFlags(
+    kind: "added" | "updated",
+    page: Page,
+    action: RecorderAction,
+    onMainPage: boolean,
+    ref: string | undefined,
+  ): Promise<SensitiveFieldFlags> | undefined {
+    if (!readsField(action) || !onMainPage || action.selector === undefined) return undefined
+    return this.isPasswordField(kind, page, action.selector, ref)
+  }
+
+  /** Whether a main-page press is a page-level key, asked at receipt. */
+  private pageLevelKey(
+    page: Page,
+    action: RecorderAction,
+    onMainPage: boolean,
+    ref: string | undefined,
+  ): Promise<boolean> | undefined {
+    if (!onMainPage || action.name !== "press") return undefined
+    return isPageKey(page, action, ref)
+  }
+
+  /** Measure a positioned main-page click's target now, while it is still the element the user clicked. */
+  private clickPosition(
+    page: Page,
+    action: RecorderAction,
+    onMainPage: boolean,
+    ref: string | undefined,
+  ): ReturnType<typeof recordedCanvasPosition> | undefined {
+    if (!onMainPage || action.name !== "click" || action.position == null || action.selector === undefined) return undefined
+    return recordedCanvasPosition(page, action.selector, action.position, this.canvasObserverKey, ref)
+  }
+
+  /** Ask for a sturdier selector unless the raw selector stays, the page is elsewhere, or a click keeps its point. */
+  private improvedSelectorAtReceipt(
+    page: Page,
+    action: RecorderAction,
+    onMainPage: boolean,
+    actedPath: string | null,
+    hasPosition: boolean,
+  ): Promise<string> | undefined {
+    if (action.selector === undefined || !onMainPage || hasPosition) return undefined
+    return this.improvedSelector(page, action.selector, action.name === "click", actedPath)
+  }
+
+  /** The page as the user acted, for an action that can change it. */
+  private pageBeforeAction(
+    kind: "added" | "updated",
+    action: RecorderAction,
+    onMainPage: boolean,
+    actedPath: string | null,
+    raw: unknown,
+  ): PageState | null {
+    if (!changesPage(kind, action) || !onMainPage) return null
+    return this.pageAsActed(actedPath, raw)
+  }
+
+  /** Track an action that may still change what a check under way would read. */
+  private outcomeTracker(page: Page, action: RecorderAction, onMainPage: boolean): Promise<boolean> | null {
+    return affectsOutcome(action) ? this.mayChangeOutcome(page, action, onMainPage) : null
   }
 
   /**
@@ -421,17 +482,20 @@ export class BrowserRecording {
     before: PageState | null,
     unhandled: Promise<boolean> | null,
     position: ReturnType<typeof recordedCanvasPosition> | undefined,
+    pageLevel: Promise<boolean> | undefined,
   ): Promise<void> {
     if (unhandled !== null) this.waitingOutcomes.delete(unhandled)
     const flags = await field
     const selector = improved === undefined ? action.selector : await improved
     const resolvedPosition = await position
+    const resolvedPageLevel = await pageLevel
     const output = this.converter.apply({
       kind,
       action: selector === undefined || selector === action.selector ? action : { ...action, selector },
       onMainPage,
       ...(flags === undefined ? {} : { isPassword: flags.isPassword, isFile: flags.isFile }),
       ...(resolvedPosition === undefined ? {} : { position: resolvedPosition }),
+      ...(resolvedPageLevel === undefined ? {} : { pageLevel: resolvedPageLevel }),
     })
     this.report(output)
     // A click into a text field only puts the cursor where the user types

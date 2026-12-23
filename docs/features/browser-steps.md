@@ -94,6 +94,8 @@ The canvas toolbar has a **Record** button beside the Run controls, marked with 
 
 Clicking into a field before typing into it is not a step of its own. Letters and digits typed into a field are part of its **Type into a field** step, not separate key presses.
 
+A key that does not edit text (Escape, Tab, Enter, an arrow, Home, End, Page Up, Page Down or F1–F12, alone or with Shift) pressed while nothing on the page is focused is recorded with no element, so the run sends it to the page's keyboard. A key that loads a new page keeps the element the recorder named.
+
 Moving the pointer is never recorded. A menu that opens only on hover records the click on its item but not the hover that opened it, so the step fails when it runs: add a **Hover** step on the menu before that click.
 
 **How a step is named.** Each recorded step is titled after what it acts on: **Fill Email**, **Click Continuer**, **Open /login**, **Choose Plan**, **Expect Total visible**. A placeholder in that name reads as the variable or secret it stands for — `{{variables.client}}` is shown as `client`, and `{{secrets.TEST_PASSWORD}}` as `TEST_PASSWORD` — never as its raw braces. A title you rename is yours and is not overwritten by later edits or recordings.

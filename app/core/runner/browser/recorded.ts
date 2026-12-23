@@ -54,6 +54,8 @@ export interface RecorderEvent {
   readonly isFile?: boolean
   /** A separate, validated click measurement queued by the recording. */
   readonly position?: NonNullable<Extract<BrowserNodeData, { action: "click" }>["position"]>
+  /** For a main-page press: whether the recording judged it a page-level key. */
+  readonly pageLevel?: boolean
 }
 
 /** The recorder actions whose field the recording asks the page about: is it a password, or a file? */
@@ -285,6 +287,8 @@ interface StepState {
   unsetSecret?: string
   /** The last update was held back because it ended in the start of a secret. */
   withheld: boolean
+  /** For a press: whether it was judged a page-level key, kept across its updates. */
+  pageLevel?: boolean
   /** The latest value this password fill step remembered, if any. */
   passwordEntry?: RecordedPassword
   /** The selector and text last recorded while this password field's selector stayed the same as its text changed. */
@@ -403,6 +407,7 @@ export class RecordingConverter {
     if (state === null) return { steps: [], warnings }
     applyClickPosition(state, event)
     state.isPassword ||= event.isPassword === true
+    if (event.action.name === "press" && event.pageLevel !== undefined) state.pageLevel = event.pageLevel
     this.noteSelectorStability(state, event.action)
     state.action = event.action
     const passwordFill = state.action.name === "fill" && state.isPassword
@@ -599,22 +604,35 @@ export class RecordingConverter {
 
   private convert(state: StepState): Converted {
     const { action } = state
-    if (action.name === "navigate") {
-      if (action.url === undefined) return { kind: "skip" }
-      const url = templateUrl(action.url, this.values)
-      return url === null ? { kind: "skip", warning: "secretUrl" } : this.checked({ action: "navigate", url }, action)
-    }
+    if (action.name === "navigate") return this.convertNavigate(action)
+    if (action.name === "press") return this.convertPress(state)
     const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
     if (locator === null) return { kind: "skip", warning: "element" }
-    if (action.name === "press") {
-      if (action.key === undefined) return { kind: "skip" }
-      const key = [...modifierKeys(action.modifiers), action.key].join("+")
-      const config: BrowserNodeData = { action: "press", key, ...(locator === undefined ? {} : { locator }), ...dialogField(state) }
-      return this.checked(config, action)
-    }
     if (locator === undefined) return { kind: "skip" }
     if (action.name.startsWith("assert")) return this.convertCheck(state, locator)
     return this.convertOnElement(state, locator)
+  }
+
+  private convertNavigate(action: RecorderAction): Converted {
+    if (action.url === undefined) return { kind: "skip" }
+    const url = templateUrl(action.url, this.values)
+    return url === null ? { kind: "skip", warning: "secretUrl" } : this.checked({ action: "navigate", url }, action)
+  }
+
+  private convertPress(state: StepState): Converted {
+    const { action } = state
+    if (action.key === undefined) return { kind: "skip" }
+    const key = [...modifierKeys(action.modifiers), action.key].join("+")
+    if (state.pageLevel === true) {
+      // The locator is dropped deliberately: the selector held page text and
+      // is not part of the step, so it is not judged as text that might show
+      // a secret either.
+      return this.checked({ action: "press", key, ...dialogField(state) }, { name: action.name })
+    }
+    const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
+    if (locator === null) return { kind: "skip", warning: "element" }
+    const config: BrowserNodeData = { action: "press", key, ...(locator === undefined ? {} : { locator }), ...dialogField(state) }
+    return this.checked(config, action)
   }
 
   /**
