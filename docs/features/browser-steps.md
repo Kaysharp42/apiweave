@@ -443,6 +443,7 @@ The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chr
 
 - **Chromium family only.** Firefox and WebKit are not supported.
 - **One page.** Popups and new tabs are not supported: a step that opens one closes it and fails with "the step opened a new tab or window". A window that opens while the step's evidence is being taken fails that step too, and one that opens later stops the next step before it acts. When a window cannot be closed, later steps do not run until it is gone; a window that opens after the last step's final check is not reported.
+- **A crashed cross-site iframe ends the step.** In Chromium, when an iframe from another site crashes (an advert, for instance), the page stops answering and the step fails with `the page crashed`.
 - **No files.** Uploading and downloading files, and drag and drop, are not supported.
 - **No visual diffs.** Steps compare text, values and visibility, not pixels.
 - **No saved login state.** Every run starts signed out, so sign in with steps, ideally once, in a sub-workflow called through **Call workflow**.

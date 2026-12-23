@@ -5,7 +5,7 @@ import { chromium, firefox, type Page } from "playwright-core"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
-import { PageTracker, WindowStillOpenError } from "../page_tracker"
+import { PageTracker, PageCrashedError, WindowStillOpenError } from "../page_tracker"
 
 interface FakeWindow {
   readonly delegate: { closePage(runBeforeUnload: boolean): Promise<void> }
@@ -159,7 +159,7 @@ describe.each(ENGINES)("PageTracker in %s", (engine) => {
   })
 
   it.skipIf(engine === "firefox")(
-    "ignores a crashed cross-site iframe",
+    "reports a crashed page after a cross-site iframe crashes",
     async () => {
       const selected = channel
       if (selected === undefined) throw new Error("Chromium is required")
@@ -177,9 +177,10 @@ describe.each(ENGINES)("PageTracker in %s", (engine) => {
         const cdp = await page.context().newCDPSession(frame)
         void cdp.send("Page.crash").catch(() => undefined)
         await vi.waitFor(() => expect(crashes).toBeGreaterThan(0), { timeout: 5_000 })
-        await expect(tracker.closeOpened(5_000)).resolves.toBe(false)
+        // Since Playwright 1.66 the page runs nothing more, though it stays open.
+        await expect(tracker.closeOpened(5_000)).rejects.toThrow(PageCrashedError)
         expect(page.isClosed()).toBe(false)
-        await expect(page.title()).resolves.toBe("frame")
+        await expect(page.evaluate(() => true)).rejects.toThrow(/crashed/i)
       } finally {
         await browser.close()
       }
