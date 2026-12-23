@@ -7,6 +7,7 @@ import { NODE_STATUS_STYLES } from "../../constants/NodeStatusStyles";
 import { CARD_HEIGHT, CARD_WIDTH } from "../../utils/mapView";
 import type { ChapterProgress } from "../../types/ChapterProgress";
 import type { GroupTint } from "../../types/GroupTint";
+import type { NodeStatus } from "../../types/NodeStatus";
 
 interface ChapterCardProps {
   readonly name: string;
@@ -19,13 +20,60 @@ interface ChapterCardProps {
   readonly onUngroup: () => void;
 }
 
-// What only the card adds to a step's status styles: the colour of its progress bar.
-const PROGRESS_FILL: Record<ChapterProgress["status"], string> = {
-  idle: "bg-text-muted",
+// What only the card adds to a step's status styles: the colour of its mark.
+const MARK_FILL: Record<NodeStatus, string> = {
+  idle: "bg-text-muted/50",
   running: "bg-status-running",
   success: "bg-status-success",
   error: "bg-status-error",
+  warning: "bg-status-warning",
+  skipped: "bg-text-muted/20",
 };
+
+/** Lines under the name. A failed card gives one to the step that failed. */
+const LINES = 3;
+/** Marks past this many are too thin to stand apart. */
+const SPACED_MARKS = 60;
+
+/** What the chapter calls, in at most `lines` lines: the last says how many are left out. */
+function CallLines({ calls, lines }: Pick<ChapterProgress, "calls"> & { readonly lines: number }) {
+  const shown = calls.slice(0, calls.length > lines ? lines - 1 : lines);
+  return (
+    <div className="aw-chapter-card__steps flex flex-col">
+      {shown.map(({ name: call, target }) => (
+        <div key={`${call} ${target}`} className="flex items-baseline justify-between gap-3">
+          <span className={`truncate text-text-secondary ${target ? "max-w-1/2 shrink-0" : ""}`}>{call}</span>
+          {target && (
+            <span className="truncate font-mono text-2xs text-text-muted" title={target}>
+              {target}
+            </span>
+          )}
+        </div>
+      ))}
+      {calls.length > shown.length && (
+        <div className="text-text-muted">+{calls.length - shown.length} more</div>
+      )}
+    </div>
+  );
+}
+
+/** One mark for each step in the order they run: tall for a call, short for a check. */
+function StepMarks({ steps }: Pick<ChapterProgress, "steps">) {
+  return (
+    <div
+      aria-hidden="true"
+      className={`flex h-2.5 items-end ${steps.length > SPACED_MARKS ? "" : "gap-0.5"}`}
+    >
+      {steps.map(({ status, isCall }, i) => (
+        <span
+          // Marks have no identity of their own: only their place.
+          key={i}
+          className={`min-w-0 max-w-6 flex-1 rounded-[1px] transition-colors duration-aw-fast ease-aw-standard motion-reduce:transition-none ${isCall ? "h-full" : "h-1"} ${MARK_FILL[status]}`}
+        />
+      ))}
+    </div>
+  );
+}
 
 function accessibleName(name: string, { total, status, failedStep }: ChapterProgress): string {
   const state = failedStep
@@ -54,7 +102,7 @@ export function ChapterCard({
 }: ChapterCardProps) {
   const [isRenaming, setIsRenaming] = useState(false);
   const look = NODE_STATUS_STYLES[chapter.status];
-  const { failedStep, done, total } = chapter;
+  const { failedStep, done, total, calls } = chapter;
   const hasRun = done > 0 || chapter.status !== "idle";
 
   const rename = (value: string): void => {
@@ -128,7 +176,9 @@ export function ChapterCard({
             )}
           </div>
           {look.icon && <look.icon className={`h-4 w-4 shrink-0 ${look.iconClass}`} aria-hidden="true" />}
-          <span className="shrink-0 tabular-nums text-text-secondary">{total}</span>
+          <span className="aw-chapter-card__count shrink-0 tabular-nums text-text-secondary">
+            {hasRun ? `${done} of ${total}` : total}
+          </span>
           <span className="flex shrink-0 items-center" onDoubleClick={(event) => event.stopPropagation()}>
             {selected && (
               <IconButton size="xs" tooltip="Ungroup" aria-label={`Ungroup ${name}`} onClick={onUngroup}>
@@ -141,11 +191,9 @@ export function ChapterCard({
           </span>
         </div>
 
-        <div className="aw-chapter-card__steps truncate text-text-secondary">
-          {chapter.stepNames.join(", ")}
-        </div>
+        <CallLines calls={calls} lines={failedStep ? LINES - 1 : LINES} />
 
-        <div className="mt-auto flex flex-col gap-1">
+        <div className="mt-auto flex flex-col gap-1 pb-1">
           {failedStep && (
             <button
               type="button"
@@ -157,19 +205,7 @@ export function ChapterCard({
               {failedStep.name}
             </button>
           )}
-          {hasRun && (
-            <div className="flex items-center gap-2">
-              <div aria-hidden="true" className="h-1 flex-1 overflow-hidden rounded-full bg-well">
-                <div
-                  className={`h-full ${PROGRESS_FILL[chapter.status]} transition-[width] duration-aw-fast ease-aw-standard motion-reduce:transition-none`}
-                  style={{ width: `${total === 0 ? 0 : (done / total) * 100}%` }}
-                />
-              </div>
-              <span className="shrink-0 tabular-nums text-text-secondary">
-                {done} of {total}
-              </span>
-            </div>
-          )}
+          <StepMarks steps={chapter.steps} />
         </div>
       </div>
     </div>

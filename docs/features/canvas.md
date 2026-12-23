@@ -114,7 +114,7 @@ When you zoom out, each step shows only its name, in larger text, with its statu
 
 ### Map
 
-**Map** groups related steps into chapters, such as **Auth**, **Cart** and **Payments**. Each chapter is shown as one card. The card has the chapter's name, the number of steps and the first step names. A workflow with only one subject gets no chapters and looks like **Rows**.
+**Map** groups related steps into chapters, such as **Auth**, **Cart** and **Payments**. Each chapter is shown as one card. The card has the chapter's name, the number of steps, the requests it makes, and a row of marks along the bottom: one for each step in the order they run, tall for a request and short for a check. During a run each mark takes the colour of its step, so you can see where a chapter is and where it failed. A workflow with only one subject gets no chapters and looks like **Rows**.
 
 A chapter is a [frame](nodes/note-and-frame.md). APIWeave finds them when you choose **Map**, and finds them again each time you choose it. Frames you drew are kept.
 

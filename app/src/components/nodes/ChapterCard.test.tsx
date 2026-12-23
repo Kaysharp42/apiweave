@@ -17,7 +17,8 @@ describe("ChapterCard", () => {
           total: 12,
           done: 8,
           status: "error",
-          stepNames: ["Create order"],
+          steps: [{ status: "error", isCall: true }],
+          calls: ["a", "b", "c"].map((name) => ({ name, target: `GET /${name}` })),
           failedStep: { id: "s1", name: "Create order" },
         }}
         selected={false}
@@ -28,6 +29,10 @@ describe("ChapterCard", () => {
       />,
     );
     expect(screen.getByRole("group", { name: "Orders, 12 steps, failed at Create order" })).toBeInTheDocument();
+
+    // Two lines beside the failed step: one call, and how many are left out.
+    expect(screen.getByText("GET /a")).toBeInTheDocument();
+    expect(screen.getByText("+2 more")).toBeInTheDocument();
 
     await user.dblClick(screen.getByRole("button", { name: "Show failed step Create order" }));
     expect(onOpenFailed).toHaveBeenCalledWith("s1");

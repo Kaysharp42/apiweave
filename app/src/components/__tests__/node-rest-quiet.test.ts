@@ -93,8 +93,8 @@ const LEGITIMATE: Record<string, string[]> = {
   ],
   // A passed sub-workflow's glyph.
   "CallWorkflowNode.tsx": ["text-status-success"],
-  // The fill of a chapter's run progress bar, drawn only once it has run.
-  "ChapterCard.tsx": ["bg-status-error", "bg-status-running", "bg-status-success"],
+  // A chapter's step marks, neutral until each step has run.
+  "ChapterCard.tsx": ["bg-status-error", "bg-status-running", "bg-status-success", "bg-status-warning"],
 };
 
 /**

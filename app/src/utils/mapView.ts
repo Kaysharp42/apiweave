@@ -106,10 +106,15 @@ export function mapView(
     position: node.position,
     ...(isFrameNode(node) && !openIds.has(node.id) ? { width: CARD_WIDTH, height: CARD_HEIGHT } : sizeWithFrames(node)),
   }));
-  const links = edges.flatMap(({ source, target }) => {
-    const from = boxOf.get(source);
-    const to = boxOf.get(target);
-    return from !== undefined && to !== undefined && from !== to ? [{ source: from, target: to }] : [];
+  /** The edges between two members of the same frame. */
+  const inside = new Map<string, CanvasEdge[]>([...frames.keys()].map((id) => [id, []]));
+  const links = edges.flatMap((edge) => {
+    const source = boxOf.get(edge.source);
+    const target = boxOf.get(edge.target);
+    if (source === undefined || target === undefined) return [];
+    if (source !== target) return [{ source, target }];
+    inside.get(source)?.push(edge);
+    return [];
   });
   // An open frame goes in without its members, so its inside stays as saved.
   const places = layoutGraph(sized, links, "rows");
@@ -136,7 +141,7 @@ export function mapView(
     const position = { x: left, y: top };
     if (!isFrameNode(node)) return drawn(node, { position, draggable: false });
     if (openIds.has(node.id)) return drawn(node, { position, draggable: false }, { folded: false });
-    const chapter = chapterProgress(members.get(node.id)!);
+    const chapter = chapterProgress(members.get(node.id)!, inside.get(node.id)!);
     return drawn(
       node,
       {

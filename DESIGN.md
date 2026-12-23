@@ -574,8 +574,11 @@ Governed by §7. Component-level form:
   layout; pointing at it, right-click or a long press opens a menu of **Rows**,
   **Map** and **Line**, in that order, that stays open after a choice.
 - **Chapter card (Map):** a 300×132 slab for one folded frame: tint dot, name,
-  step count and open arrow, one line of step names, then the run's progress bar
-  and `done of total`. It takes a step's state border, wash, glow and glyph
+  step count (`done of total` once it runs) and open arrow; up to three lines of
+  what it calls, name left and `POST /orders` right in mono, each different call
+  once; and along the bottom one mark per step in the order they run, 10px tall
+  for a call and 4px for a check, neutral at rest and in the step's own state
+  colour after. It takes a step's state border, wash, glow and glyph
   (`NODE_STATUS_STYLES`), and a failed card names the step that failed.
 - **Detail levels:** from 62% zoom a step shows everything; from 20% its icon,
   name and status; below that a status block. A step never changes size.
