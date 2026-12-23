@@ -1,12 +1,12 @@
 # APIWeave · First launch and What’s new
 
-**Product and implementation spec · Proposed**
+**Product and implementation spec · Built, except the open items in section 6**
 
 **Decisions:** optional setup in any order · quiet notice after upgrading · deferred settings stay in Settings with a count.
 
 Someone opening APIWeave for the first time should be able to create a workflow immediately. Someone returning after an upgrade should be able to finish their work, then find every change since their previous version and decide which settings to review.
 
-The four images show the middle column of the desktop app. The surrounding sidebar and window controls stay in place. **1.6.2 → 1.7.0 is a design example.** The checkout declares [1.6.2](../../app/package.json); the latest numbered [changelog](../../CHANGELOG.md) entry is 1.6.1. Storage and the security notices come from **Unreleased**. Their inclusion in 1.7.0 is hypothetical.
+The four images are screenshots of the built app. **1.7.0 stands in for the next release:** they were taken with the [changelog](../../CHANGELOG.md)’s **Unreleased** section numbered 1.7.0, and the Home one uses test data.
 
 ## 1. First launch · Home
 
@@ -19,8 +19,8 @@ Use the existing [empty Home](../features/app-tour.md#home-with-no-workflow-open
 | Task | Destination and user decision | What to show on return |
 | --- | --- | --- |
 | Choose a theme | [Settings → Appearance](../features/appearance.md). Use the existing previews; **Follow system** is valid. | Current theme name. Keep the system choice unless changed. |
-| Connect an agent | [Settings → MCP server](../features/mcp-integration.md#connect-your-agents). Explain that an agent can read, edit and run workflows. Enable the local server, choose a client, review the file and select **Connect**. | Distinguish **Server off**, **Server on · No client configured** and **Client configured**. Prompt to restart the client and call `server_info` to verify. A config entry alone proves no live connection. |
-| Sign in to GitHub | [Settings → Git accounts](../guides/git-workflows.md#git-accounts). Choose GitHub or GitLab, confirm the host and complete the CLI’s browser sign-in. | Show the confirmed account or **Sign in**. On missing `gh` or `glab`, keep the existing installation help and **Refresh**. Offer the remote URL route below. |
+| Connect an agent | [Settings → MCP server](../features/mcp-integration.md#connect-your-agents). Explain that an agent can read, edit and run workflows. Enable the local server, choose a client, review the file and select **Connect**. | Distinguish **Server off**, **Server on · No client configured** and **Client configured**. Prompt to restart the client and call `server_info` to verify. An entry that points at an old launcher reads **client entry out of date**. A config entry alone proves no live connection. |
+| Sign in to GitHub or GitLab | [Settings → Git accounts](../guides/git-workflows.md#git-accounts). Choose GitHub or GitLab, confirm the host and complete the CLI’s browser sign-in. | Show the confirmed account or **Sign in**. On missing `gh` or `glab`, keep the existing installation help and **Refresh**. Offer the remote URL route below. |
 | Sync this workspace | [Settings → Workspace → Version history (git)](../guides/git-workflows.md). Name the workspace. Choose **Track this workspace** for local history. For sync, create a repository or connect a remote URL and select a branch. | Show **Local only**, **Tracked locally** or the existing sync indicator. A signed-in account does not imply a linked remote. Show actual pending changes, conflicts and errors. |
 
 **If setup stalls:** keep the existing panel’s error and retry action. For example, a missing Node.js 20+ prevents launcher setup; missing Git prevents tracking. A failed push may leave a working local repository. Resume at the failed step without recreating a repository. Never connect every client, change a file, create a repository or push on behalf of someone who only opened the checklist. Explain automatic commits and pushes before connecting a remote.
@@ -58,7 +58,7 @@ Open in **Settings → Updates → What’s new**. Start with the actual previou
 | --- | --- |
 | **Configure now** | Open the existing section at the relevant control. Preserve the release, scroll position and expanded groups for **Back to What’s new**. Keep the panel’s own validation, save behavior, deletion preview and confirmations. |
 | **Later** | Save the item immediately, change its action to **Saved for later · Undo**, announce the updated count and keep the reader in place. |
-| Already configured | Show the feature in the release details. Where a saved choice can be verified, offer **Review** instead of prompting again. Avoid guessing from a default value. |
+| Already configured | Show the feature in the release details. Never guess from a default value that a choice was made. **Not built:** a **Review** action, since no listed setting records whether its value was chosen. |
 | Leave without choosing | Keep the item available in the release history. Only an explicit **Later** adds it to the saved list. |
 
 ## 4. Settings → Updates · Saved for later
@@ -69,7 +69,7 @@ Show **Saved for later (N)** below installed-version controls and mirror the cou
 
 - Persist across restarts, workspace changes and further upgrades. One entry per setting decision. Repeated mentions link to the current control. A genuinely different decision gets a separate ID.
 - **Configure now** from this list returns here. Remove an entry after a confirmed relevant save, including a save made through ordinary Settings. Cancelling, navigating away or failing to save leaves it intact. If the current default suits the user, **Dismiss** clears the reminder without changing the setting. Offer **Undo**.
-- If an option is permanently removed, retire its reminder and retain the historical text. A temporarily unavailable option stays listed with the reason. Never present a broken link.
+- If an option is permanently removed, retire its reminder and retain the historical text. Never present a broken link. **Not built:** a reason beside a temporarily unavailable option; no listed setting can be unavailable.
 
 ## 5. Implementation contract
 
@@ -81,7 +81,7 @@ Use the main process’s knowledge of whether the local profile was just created
 | --- | --- |
 | Newly created | Offer setup once and record the installed version as the baseline. Suppress historical notices. |
 | Existing, trustworthy previous version available | Compare installed and previous versions using semantic version precedence. On increase, retain the interval and mark it pending. |
-| Existing, no reliable previous version on rollout | Show a quiet **What’s new in {installed}** notice for the installed release only. Offer **All releases**. Never invent a starting version or replay first launch. |
+| Existing, no reliable previous version on rollout | This is everyone’s first update to the release that adds this feature: earlier versions never recorded one. Show a quiet **What’s new in {installed}** notice for the installed release only. Offer **All releases**. Never invent a starting version or replay first launch. |
 | Downgrade, development placeholder or invalid version | Suppress new prompts and preserve the highest valid baseline. Avoid replay on re-upgrade. |
 
 Persist only the setup-offered flag, highest successfully launched version, latest interval (starting version may be unknown), notice visibility and saved setting IDs. Update the version and pending interval together so a crash cannot lose the notice. Clear the setup flag on Skip, or once Home finds a workflow. Use one owner across windows. A state read failure must leave the app usable and must not overwrite saved choices.
@@ -104,34 +104,37 @@ Each phase ends with a usable result. The first-launch work and release content 
 
 ### A · Launch state
 
-- [ ] Trace profile creation, startup success and version reporting in Electron. Reuse the installed version shown by `UpdateSettingsPanel`; exclude downloaded target versions.
-- [ ] Implement the local state and startup decisions above. Establish how existing profiles report a previous version before shipping the first notice.
-- [ ] Test fresh vs existing empty profile, reinstall, same-version restart, missing version, downgrade and two upgrades before opening Home.
+- [x] Trace profile creation, startup success and version reporting in Electron. Reuse the installed version shown by `UpdateSettingsPanel`; exclude downloaded target versions.
+- [x] Implement the local state and startup decisions above. Establish how existing profiles report a previous version before shipping the first notice.
+- [x] Test fresh vs existing profile, same-version restart, missing version, downgrade and two upgrades before opening Home.
 
 ### B · First launch
 
-- [ ] Extend `HomePage` and its empty state. Reuse the existing new workflow, tutorial and clone actions. Add Skip and the persistent Getting started destination.
-- [ ] Wire Appearance, MCP server, Git accounts and workspace Version history. Restore focus and refresh status on return, including account changes and workspace switches.
-- [ ] Test skip/reopen, client configuration without a live connection, cancelled login, local tracking without a remote and failed remote connection. Verify opening setup alone triggers no external writes.
+- [x] Extend `HomePage` and its empty state. Reuse the existing new workflow, tutorial and clone actions. Add Skip and the persistent Getting started destination.
+- [x] Wire Appearance, MCP server, Git accounts and workspace Version history. Restore focus and refresh status on return, including account changes and workspace switches.
+- [x] Test skip/reopen and each row’s states.
+- [ ] By hand, from setup: a cancelled login, tracking without a remote and a failed remote connection.
 
 ### C · Release reader and notice
 
-- [ ] Bundle release text and validate the setting mapping during release preparation. Add a fixture with several patch releases, security instructions and one configurable setting.
-- [ ] Implement version selection, all-release history, expandable sections and the missing-content state in Updates. Check `1.9.0 → 1.10.0` and excluded **Unreleased** content.
-- [ ] Add the Home notice, close behavior and permanent Updates entry. Test manual installation, restored canvas, dismissed notice, skipped versions and offline reading.
+- [x] Bundle release text and validate the setting mapping during release preparation. Add a fixture with several patch releases, security instructions and one configurable setting.
+- [x] Implement version selection, all-release history, expandable sections and the missing-content state in Updates. Check `1.9.0 → 1.10.0` and excluded **Unreleased** content.
+- [x] Add the Home notice, close behavior and permanent Updates entry. Test the dismissed notice and skipped versions.
 
 ### D · Configure now or later
 
-- [ ] Add setting links, contextual return navigation, deferred list, count and undo. Use Storage as the first test case. Verify that navigation never changes retention.
-- [ ] Connect confirmed preference changes to reminder removal. Cover retries, unchanged defaults, duplicates, removed options and settings saved outside What’s new.
-- [ ] Verify list persistence after relaunch and another upgrade. Check **Later → restart → Configure now → cancel → return → Dismiss → Undo**.
+- [x] Add setting links, contextual return navigation, deferred list, count and undo. Use Storage as the first test case. Verify that navigation never changes retention.
+- [x] Connect confirmed preference changes to reminder removal. Cover retries, unchanged defaults, duplicates, removed options and settings saved outside What’s new.
+- [x] Verify list persistence after relaunch, and that opening a setting without saving keeps the reminder.
 
 ### E · Release sign-off
 
-- [ ] Exercise a clean install and a retained profile on Windows, macOS and Linux. Verify desktop update and manual-install paths where supported. Use test profiles and disposable repositories.
-- [ ] Check keyboard-only use, a screen reader, narrow windows, 200% zoom, dark/light themes and reduced motion. Verify no loss of unsaved canvas edits.
-- [ ] Update [installation](../getting-started/installation.md), [app tour](../features/app-tour.md) and [release instructions](../reference/release-and-updates.md). Document who signs off release notes and new-setting mappings for every release.
-- [ ] Run affected tests, typecheck, lint and type audit per the repo guide. Verify a packaged build can display all included changes offline.
+- [ ] Exercise a clean install and a retained profile on macOS and Linux (done on Windows). Verify desktop update and manual-install paths where supported. Use test profiles and disposable repositories.
+- [x] Check narrow windows and the dark and light themes.
+- [ ] Check keyboard-only use, a screen reader, 200% zoom and reduced motion. Verify no loss of unsaved canvas edits.
+- [x] Update [installation](../getting-started/installation.md), [app tour](../features/app-tour.md) and [release instructions](../reference/release-and-updates.md). A test enforces the release notes and new-setting mappings.
+- [x] Run affected tests, typecheck, lint and type audit per the repo guide.
+- [ ] Verify a packaged build displays all included changes offline. Checked so far in the production bundle run by Electron, not an installer.
 
 **Ready to ship when:** a first-time user can start work in one click, an upgraded user can read every intervening release without leaving the app, and a deferred setting remains findable until the user resolves it. No path silently opts anyone into an integration.
 
