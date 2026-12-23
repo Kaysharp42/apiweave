@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import type { Database } from "./sqlite-types"
 import { timed } from "./maintenance"
+import { registerBlobFunctions } from "./blobs"
 
 type Migration = {
   readonly version: number
@@ -29,8 +30,9 @@ export const CONTENT_TABLES: ReadonlySet<string> = new Set([
   "environments",
   "secrets_metadata",
   "runs",
-  "run_responses",
   "run_node_results",
+  "run_node_blobs",
+  "run_blobs",
   "run_node_statuses",
   "run_artifacts",
   "project_runs",
@@ -72,6 +74,7 @@ export function runMigrations(
   beforeApply?: (currentVersion: number) => void,
   log?: (message: string) => void,
 ): number {
+  registerBlobFunctions(database)
   const migrations = readMigrations(migrationsPath)
   const latestVersion = migrations.at(-1)?.version ?? 0
   const currentVersion = getUserVersion(database)
