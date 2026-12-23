@@ -1,46 +1,13 @@
 ---
 name: react-doctor
-description: Use when finishing a feature, fixing a bug, before committing React code, or when the user types `/doctor`, asks to scan, triage, or clean up React diagnostics. Covers lint, accessibility, bundle size, architecture. Includes a regression check and a full local-triage workflow that fetches the canonical playbook.
-version: "1.1.0"
+description: Scan the renderer's React code for security, performance, correctness and architecture problems. Use after a large React change, or when asked to run react-doctor or clean up React diagnostics.
 ---
 
 # React Doctor
 
-Scans React codebases for security, performance, correctness, and architecture issues. Outputs a 0–100 health score.
+Run the version pinned in `app/package.json`, from `app/`:
 
-## After making React code changes:
+- **After a change:** `npm run doctor -- --verbose --scope changed --base <branch this one is stacked on, or main>` reports only the issues the change introduced. Fix those before committing.
+- **For a cleanup:** `npm run doctor -- --verbose` scans everything. Fix errors first, then warnings.
 
-Run `npx react-doctor@latest --verbose --diff` and check the score did not regress.
-
-If the score dropped, fix the regressions before committing.
-
-## For general cleanup or code improvement:
-
-Run `npx react-doctor@latest --verbose` (without `--diff`) to scan the full codebase. Fix issues by severity — errors first, then warnings.
-
-## /doctor — full local triage workflow
-
-When the user types `/doctor`, says "run react doctor", or asks for a full triage / cleanup pass (not just a regression check), fetch the canonical local-triage playbook and follow every step in it:
-
-```bash
-curl --fail --silent --show-error \
-  --header 'Cache-Control: no-cache' \
-  https://www.react.doctor/prompts/react-doctor-agent.md
-```
-
-The playbook is the single source of truth — a scan → filter → triage → fix → validate loop that edits the working tree directly (never commits, never opens PRs). Updating the prompt at its source updates every agent on its next fetch — no skill reinstall needed.
-
-Pair it with the matching per-rule prompts at `https://www.react.doctor/prompts/rules/<plugin>/<rule>.md` (fetched on demand inside the playbook) so each fix uses the canonical, reviewer-tested recipe.
-
-## Command
-
-```bash
-npx react-doctor@latest --verbose --diff
-```
-
-| Flag        | Purpose                                       |
-| ----------- | --------------------------------------------- |
-| `.`         | Scan current directory                        |
-| `--verbose` | Show affected files and line numbers per rule |
-| `--diff`    | Only scan changed files vs base branch        |
-| `--score`   | Output only the numeric score                 |
+`doctor.config.json` holds the rules this project ignores on purpose. If a finding is wrong for this codebase, say so instead of bending the code to satisfy it.
