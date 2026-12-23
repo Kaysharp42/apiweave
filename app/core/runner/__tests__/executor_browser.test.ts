@@ -1229,6 +1229,21 @@ describe("a fill step on a field that takes only some values", { timeout: BROWSE
     await page.close()
   })
 
+  it("ends the step when the page stops answering during the check", async () => {
+    if (browser === undefined) return
+    const started = Date.now()
+    // The check asks a clone of the field, so a slow `cloneNode` freezes the page inside it.
+    const { page, outcome } = await fill(
+      `<input id="f" type="range"><script>HTMLInputElement.prototype.cloneNode = function () { const end = Date.now() + 8_000; while (Date.now() < end); return Node.prototype.cloneNode.call(this) }</script>`,
+      "40",
+      1_000,
+    )
+
+    expect(Date.now() - started).toBeLessThan(6_000)
+    expect(outcome.error).toContain("the page did not answer")
+    await page.close()
+  })
+
   it("fills an editable element inside a date field's label", async () => {
     if (browser === undefined) return
     const { page, outcome } = await fill(`<label for="d"><span id="f" contenteditable="true">x</span></label><input id="d" type="date">`, "31/12/2026")
