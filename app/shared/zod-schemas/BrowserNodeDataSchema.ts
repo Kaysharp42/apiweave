@@ -49,7 +49,15 @@ const valueMatch = z
   .describe('How to compare the field value: "equals" is the whole string, "contains" is a substring, "matches" is a JavaScript regular expression. Defaults to "equals" at run time, unlike `expect-text`.')
 
 export const BrowserNeedsReviewReasonSchema = z
-  .enum(["upload", "image-map", "popup", "unsupported-check", "click-unmeasured"])
+  .enum([
+    "upload",
+    "image-map",
+    "popup",
+    "unsupported-check",
+    "click-unmeasured",
+    "processing-error",
+    "unsupported-action",
+  ])
   .describe("Why this recorded interaction cannot run yet. The run refuses while this step exists.")
 
 /**

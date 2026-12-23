@@ -19,6 +19,8 @@ export interface FixtureServer {
   close(): Promise<void>
 }
 
+const SELECTIVE_POST_PATHS: ReadonlySet<string> = new Set(["/zone", "/close", "/selected"])
+
 function readBody(request: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
@@ -69,7 +71,7 @@ export async function startFixtureServer(): Promise<FixtureServer> {
     const path = url.pathname
     const rowMatch = /^\/rows\/([^/]+)$/.exec(path)
     const mapMatch = /^\/map\/([^/]+)$/.exec(path)
-    if (rowMatch === null && mapMatch === null && path !== "/zone" && path !== "/close") {
+    if (rowMatch === null && mapMatch === null && !SELECTIVE_POST_PATHS.has(path)) {
       response.writeHead(404).end()
       return
     }
