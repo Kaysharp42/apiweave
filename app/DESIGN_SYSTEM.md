@@ -743,7 +743,7 @@ The following patterns are **explicitly forbidden** in the redesign and in all f
 2. **Use DaisyUI component classes** (`btn`, `badge`, `modal`, etc.) only when custom atoms don't cover the use case
 3. **Use design tokens** (Tailwind `colors.primary`, `colors.surface`, etc.) instead of raw hex values
 4. **Use CSS custom properties** (`var(--aw-*)`) only when raw CSS is needed (e.g., inline styles, ReactFlow edge colors)
-5. **Dark mode**: Always use Tailwind `dark:` prefix — never hardcode colors for dark mode in components
+5. **Themes**: Use the token classes, which follow every theme. Reach for `dark:` only where no token fits, and never hardcode a theme's colors in a component
 6. **Fonts**: Use `font-sans` (default), `font-display` (headings), `font-mono` (code) — never inline font-family
 7. **Keyboard shortcuts**: Bind via `useKeyboardShortcuts` hook — never use raw `addEventListener('keydown')` in components
 8. **Loading states**: Use `Skeleton` atom for content placeholders, `Spinner` atom for action-in-progress indicators
@@ -768,7 +768,7 @@ The following patterns are **explicitly forbidden** in the redesign and in all f
 
 | Intent    | Color          | Usage                       |
 | --------- | -------------- | --------------------------- |
-| `default` | Primary (teal) | Standard actions            |
+| `default` | Accent on `primary`, ink otherwise | Standard actions |
 | `success` | Green          | Create, save, confirm       |
 | `error`   | Red            | Delete, cancel, destructive |
 | `warning` | Yellow/amber   | Caution actions             |

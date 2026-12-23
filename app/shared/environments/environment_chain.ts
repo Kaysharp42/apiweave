@@ -10,9 +10,10 @@
  */
 export const MAX_BASE_ENVIRONMENT_CHAIN_DEPTH = 8
 
-/** The two fields of an environment a chain is made from. */
+/** The two fields of an environment a chain is made from, and the name a problem is reported with. */
 export interface EnvironmentBaseLink {
   readonly environmentId: string
+  readonly name: string
   readonly baseEnvironmentId: string | null
 }
 
@@ -32,14 +33,14 @@ export function baseEnvironmentProblem(environments: readonly EnvironmentBaseLin
       const baseId = current.baseEnvironmentId
       const base = byId.get(baseId)
       if (base === undefined) {
-        return `environment ${environment.environmentId} extends ${baseId}, which is not in this workspace`
+        return `environment '${environment.name}' extends an environment that is not in this workspace`
       }
       if (chain.has(baseId)) {
-        return `environment ${environment.environmentId} extends itself through ${baseId}: the base environment chain would create a cycle`
+        return `environment '${environment.name}' extends itself through '${base.name}': the base environment chain would create a cycle`
       }
       chain.add(baseId)
       if (chain.size > MAX_BASE_ENVIRONMENT_CHAIN_DEPTH) {
-        return `environment ${environment.environmentId} would make the base environment chain deeper than ${MAX_BASE_ENVIRONMENT_CHAIN_DEPTH} environments`
+        return `environment '${environment.name}' would make the base environment chain deeper than ${MAX_BASE_ENVIRONMENT_CHAIN_DEPTH} environments`
       }
       current = base
     }
