@@ -2,16 +2,21 @@ import { describe, expect, it } from "vitest"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { RecordingConverter, locatorFromSelector, readRecorderAction, readRecorderSignal, type RecorderEvent } from "../recorded"
+import { outcomeCheck, type Landmark, type PageState } from "../outcome_check"
 import { templateCheck, templateFill, templateUrl, type RecordingValues } from "../recording_values"
 import events from "./fixtures/recorder-events.json"
 
 const BASE = "http://127.0.0.1:54460"
 const NO_VALUES: RecordingValues = { env: {}, secrets: {} }
+const UPLOAD_WARNING = "File uploads are not supported by browser steps yet, so this one was not recorded."
 
 function converter(values: RecordingValues = NO_VALUES, taken: ReadonlySet<string> = new Set()): RecordingConverter {
   let next = 0
   return new RecordingConverter(values, () => `step-${++next}`, taken)
 }
+
+const heading = (name: string): Landmark => ({ role: "heading", name, text: "", level: 2 })
+const outcomePage = (...landmarks: Landmark[]): PageState => ({ path: "/upload", landmarks })
 
 /** Replay the Phase 0 recording; the password field is the one named "Password". */
 function replay(values: RecordingValues): { sent: RecordedBrowserStep[]; steps: Map<string, BrowserNodeData>; warnings: string[] } {
@@ -169,10 +174,10 @@ describe("RecordingConverter rules", () => {
       [...recording.apply({ kind: "added", action: { name, selector: "#x" }, onMainPage: true }).warnings]
     expect(add("assertChecked")).toHaveLength(1)
     expect(add("assertSnapshot")).toEqual([])
-    expect(add("setInputFiles")).toHaveLength(1)
+    expect(add("setInputFiles")).toEqual([UPLOAD_WARNING])
   })
 
-  it("characterizes the upload leak from a real file chooser payload", () => {
+  it("does not record the upload leak from a real file chooser payload, and warns once", () => {
     const recording = converter()
     // Playwright's recorder sends a chosen file as a fill with the fake path, not setInputFiles.
     const upload = recording.apply({
@@ -180,19 +185,187 @@ describe("RecordingConverter rules", () => {
       action: { name: "fill", selector: 'internal:role=button[name="Choose File"i]', text: "C:\\fakepath\\example.pdf" },
       onMainPage: true,
     })
-    // Characterization of the current leak: M0.3 will flip these to assert no fake path
-    // and the upload warning.
-    expect(upload.steps).toEqual([
-      {
-        stepId: "step-1",
-        config: {
-          action: "fill",
-          locator: { kind: "role", role: "button", name: "Choose File" },
-          value: "C:\\fakepath\\example.pdf",
-        },
-      },
-    ])
-    expect(upload.warnings).toEqual([])
+    expect(upload).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+  })
+
+  it("skips a file input flagged by the recording even when its text is a bare file name", () => {
+    const recording = converter()
+    const output = recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#avatar", text: "photo.png" },
+      onMainPage: true,
+      isFile: true,
+    })
+    expect(output).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(recording.typedValues()).toEqual([])
+    expect(recording.avoidedTexts()).toEqual(["photo.png"])
+  })
+
+  it("keeps only the basename of a flagged or mixed-separator upload path in avoidedTexts", () => {
+    const cases: readonly { readonly text: string; readonly name: string; readonly isFile?: true }[] = [
+      { text: "C:\\fakepath\\dir/report.pdf", name: "report.pdf" },
+      { text: "C:/fakepath/mixed\\photo.png", name: "photo.png", isFile: true },
+      { text: "notes.txt", name: "notes.txt", isFile: true },
+    ]
+    for (const { text, name, isFile } of cases) {
+      const recording = converter()
+      const output = recording.apply({
+        kind: "added",
+        action: { name: "fill", selector: "#upload", text },
+        onMainPage: true,
+        ...(isFile === true ? { isFile: true } : {}),
+      })
+      expect(output).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+      expect(JSON.stringify(output)).not.toContain(name)
+      expect(recording.typedValues()).toEqual([])
+      expect(recording.avoidedTexts()).toEqual([name])
+      expect(recording.finish()).toEqual({ steps: [], warnings: [] })
+    }
+  })
+
+  it("keeps skipped upload basenames out of typedValues and suppresses automatic outcome headings that mention them", () => {
+    const recording = converter()
+    const upload = recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#upload", text: "C:\\fakepath\\report.pdf" },
+      onMainPage: true,
+    })
+    expect(upload).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(JSON.stringify(upload)).not.toContain("report.pdf")
+    expect(recording.typedValues()).toEqual([])
+    expect(recording.avoidedTexts()).toEqual(["report.pdf"])
+    const before = outcomePage()
+    const after = outcomePage(heading("Uploaded report.pdf"))
+    expect(outcomeCheck(before, after, recording.typedValues(), NO_VALUES)).not.toBeNull()
+    expect(outcomeCheck(before, after, recording.avoidedTexts(), NO_VALUES)).toBeNull()
+    expect(recording.typedValues()).toEqual([])
+    expect(recording.finish()).toEqual({ steps: [], warnings: [] })
+  })
+
+  it("suppresses a short upload name only when it matches exactly in an automatic outcome heading", () => {
+    const recording = converter()
+    recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#upload", text: "C:\\fakepath\\a.b" },
+      onMainPage: true,
+    })
+    expect(recording.typedValues()).toEqual([])
+    expect(recording.avoidedTexts()).toEqual(["a.b"])
+    expect(outcomeCheck(outcomePage(), outcomePage(heading("a.b")), recording.avoidedTexts(), NO_VALUES)).toBeNull()
+    const mention = outcomeCheck(outcomePage(), outcomePage(heading("Uploaded a.b")), recording.avoidedTexts(), NO_VALUES)
+    expect(mention?.config).toMatchObject({ action: "expect-visible", locator: { role: "heading", name: "Uploaded a.b", exact: true } })
+  })
+
+  it("keeps a click step when an upload is skipped, and still lets an ordinary fill take it over", () => {
+    const recording = converter()
+    const [click] = recording.apply({ kind: "added", action: { name: "click", selector: "#upload" }, onMainPage: true }).steps
+    const upload = recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#upload", text: "C:\\fakepath\\report.pdf" },
+      onMainPage: true,
+    })
+    expect(upload).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    // An update for the skipped upload must not touch the click either.
+    expect(
+      recording.apply({ kind: "updated", action: { name: "fill", selector: "#upload", text: "report.pdf" }, onMainPage: true }),
+    ).toEqual({ steps: [], warnings: [] })
+    expect(recording.typedValues()).toEqual([])
+    expect(recording.avoidedTexts()).toEqual(["report.pdf"])
+    const [typed] = recording.apply({ kind: "added", action: { name: "fill", selector: "#upload", text: "typed" }, onMainPage: true }).steps
+    expect(typed?.stepId).toBe(click?.stepId)
+    expect(typed?.config).toMatchObject({ action: "fill", value: "typed" })
+    expect(recording.typedValues()).toEqual(["typed"])
+    expect(recording.avoidedTexts()).toEqual(["typed", "report.pdf"])
+  })
+
+  it("skips added and updated uploads and warns once, including repeated selections", () => {
+    const recording = converter()
+    const selector = 'internal:role=button[name="Choose File"i]'
+    expect(
+      recording.apply({ kind: "added", action: { name: "fill", selector, text: "c:\\FAKEPATH\\first.pdf" }, onMainPage: true }),
+    ).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(
+      recording.apply({ kind: "updated", action: { name: "fill", selector, text: "C:\\fakepath\\first.pdf" }, onMainPage: true }),
+    ).toEqual({ steps: [], warnings: [] })
+    expect(
+      recording.apply({ kind: "added", action: { name: "fill", selector, text: "C:\\fakepath\\second.pdf" }, onMainPage: true }),
+    ).toEqual({ steps: [], warnings: [] })
+    expect(
+      recording.apply({ kind: "updated", action: { name: "fill", selector, text: "second.pdf" }, onMainPage: true, isFile: true }),
+    ).toEqual({ steps: [], warnings: [] })
+    expect(recording.finish()).toEqual({ steps: [], warnings: [] })
+    expect(recording.typedValues()).toEqual([])
+  })
+
+  it("skips updates for a skipped upload until an added action, without contaminating later fields", () => {
+    const recording = converter()
+    recording.apply({ kind: "added", action: { name: "fill", selector: "#upload", text: "C:\\fakepath\\secret.txt" }, onMainPage: true })
+    expect(
+      recording.apply({ kind: "updated", action: { name: "fill", selector: "#upload", text: "secret.txt" }, onMainPage: true }),
+    ).toEqual({ steps: [], warnings: [] })
+    expect(recording.typedValues()).toEqual([])
+    const [added] = recording.apply({ kind: "added", action: { name: "fill", selector: "#title", text: "ordinary" }, onMainPage: true }).steps
+    expect(added?.config).toMatchObject({ action: "fill", value: "ordinary" })
+    const [updated] = recording.apply({
+      kind: "updated",
+      action: { name: "fill", selector: "#title", text: "ordinary more" },
+      onMainPage: true,
+    }).steps
+    expect(updated?.config).toMatchObject({ action: "fill", value: "ordinary more" })
+    expect(recording.typedValues()).toEqual(["ordinary more"])
+  })
+
+  it("records ordinary text after an upload, including a fake path that is not at the start", () => {
+    const recording = converter()
+    recording.apply({ kind: "added", action: { name: "fill", selector: "#upload", text: "C:\\fakepath\\file.pdf" }, onMainPage: true })
+    const [plain] = recording.apply({ kind: "added", action: { name: "fill", selector: "#note", text: "hello" }, onMainPage: true }).steps
+    const [note] = recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#note", text: "note: C:\\fakepath\\kept.txt" },
+      onMainPage: true,
+    }).steps
+    expect(plain?.config).toMatchObject({ value: "hello" })
+    expect(note?.config).toMatchObject({ value: "note: C:\\fakepath\\kept.txt" })
+    expect(recording.typedValues()).toEqual(["hello", "note: C:\\fakepath\\kept.txt"])
+  })
+
+  it.each(["C:/fakepath/docs", "C:\\fakepath"])("records %j as ordinary text, not an upload", (text) => {
+    const recording = converter()
+    const output = recording.apply({ kind: "added", action: { name: "fill", selector: "#note", text }, onMainPage: true })
+    expect(output.warnings).toEqual([])
+    expect(output.steps[0]?.config).toMatchObject({ action: "fill", value: text })
+    const check = converter().apply({
+      kind: "added",
+      action: { name: "assertValue", selector: "#note", value: text },
+      onMainPage: true,
+    })
+    expect(check.warnings).toEqual([])
+    expect(check.steps[0]?.config).toMatchObject({ action: "expect-value", value: text })
+  })
+
+  it.each([
+    ["a fake file path", { name: "assertValue", selector: "#file", value: "C:\\fakepath\\photo.png" }, undefined],
+    ["a field flagged as a file", { name: "assertValue", selector: "#file", value: "photo.png" }, true],
+  ] as const)("skips a value check on %s", (_why, action, isFile) => {
+    const recording = converter()
+    const output = recording.apply({ kind: "added", action, onMainPage: true, ...(isFile === undefined ? {} : { isFile }) })
+    expect(output).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(recording.typedValues()).toEqual([])
+    expect(recording.avoidedTexts()).toEqual(["photo.png"])
+  })
+
+  it("treats a file fill as an upload even when the field is flagged as a password", () => {
+    const recording = converter()
+    const output = recording.apply({
+      kind: "added",
+      action: { name: "fill", selector: "#pw", text: "C:\\fakepath\\passwords.txt" },
+      onMainPage: true,
+      isPassword: true,
+      isFile: true,
+    })
+    expect(output).toEqual({ steps: [], warnings: [UPLOAD_WARNING] })
+    expect(recording.finish()).toEqual({ steps: [], warnings: [] })
+    expect(JSON.stringify(output)).not.toContain("UNSET_PASSWORD")
   })
 
   it("does not record a step whose locator shows a secret, or an address that contains one", () => {

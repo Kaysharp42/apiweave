@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
+import { isSensitiveField } from "../password_observer"
 import { BrowserRecording } from "../recording"
 
 const MARKER = "M0PWLEAK73xzq"
@@ -12,6 +13,8 @@ const TEST_ID = "stage-user-alpha"
 const FRAME_TEXT_ID = "stage-note-beta"
 const USERNAME = "ada@example.test"
 const UPLOAD_NAME = "m0-private-5521.pdf"
+const UPLOAD_NOTE = "ordinary note"
+const UPLOAD_WARNING = "File uploads are not supported by browser steps yet, so this one was not recorded."
 const WAIT_MS = 5_000
 const PASSWORD_PLACEHOLDER = /^\{\{secrets\.UNSET_PASSWORD_\d+\}\}$/
 const FIREFOX = process.env["APIWEAVE_TEST_FIREFOX"] === "1"
@@ -70,7 +73,8 @@ const PAGES: Readonly<Record<string, string>> = {
   "/swap-on-input": SWAP_ON_INPUT_PAGE,
   "/frame-password": `<!doctype html><meta charset="utf-8"><title>Frame password</title><iframe title="Inner" src="/frame-password-inner" style="width:320px;height:80px"></iframe>`,
   "/frame-password-inner": `<!doctype html><meta charset="utf-8"><title>Inner password</title><label for="field">Password</label><input id="field" data-testid="${TEST_ID}" type="password"><label for="note">Note</label><input id="note" data-testid="${FRAME_TEXT_ID}" type="text">`,
-  "/upload": `<!doctype html><meta charset="utf-8"><title>Upload</title><label for="file">Choose File</label><input id="file" type="file">`,
+  "/upload": `<!doctype html><meta charset="utf-8"><title>Upload</title><label for="file">Choose File</label><input id="file" type="file"><label for="note">Note</label><input id="note" type="text">`,
+  "/fields": `<!doctype html><meta charset="utf-8"><title>Fields</title><label for="file">Choose File</label><input id="file" type="file"><label for="note">Note</label><input id="note" type="text"><label for="pw">Password</label><input id="pw" type="password">`,
 }
 
 const SCENARIOS = [
@@ -101,6 +105,19 @@ afterAll(async () => {
 
 function fillValues(steps: readonly RecordedBrowserStep[]): string[] {
   return steps.flatMap((step) => (step.config.action === "fill" ? [step.config.value] : []))
+}
+
+function finalFillValues(steps: readonly RecordedBrowserStep[]): string[] {
+  const values = new Map<string, string>()
+  for (const step of steps) if (step.config.action === "fill") values.set(step.stepId, step.config.value)
+  return [...values.values()]
+}
+
+function expectNoUploadLeak(steps: readonly RecordedBrowserStep[], warnings: readonly string[]): void {
+  const transcript = JSON.stringify({ steps, warnings })
+  expect(transcript).not.toContain(UPLOAD_NAME)
+  expect(transcript.toLowerCase()).not.toContain("fakepath")
+  expect(warnings).toEqual([UPLOAD_WARNING])
 }
 
 function expectSafePassword(steps: readonly RecordedBrowserStep[], warnings: readonly string[], literal?: string): void {
@@ -308,20 +325,40 @@ describe.each(ENGINES)("%s BrowserRecording leaks", (engine) => {
   )
 
   it(
-    "characterizes the upload leak from a real file chooser",
+    "warns once and records no upload from a real file chooser, while recording an ordinary neighbor",
     async () => {
       const { steps, warnings } = await capture(engine, "/upload", async (page, steps, warnings) => {
         const [chooser] = await Promise.all([page.waitForEvent("filechooser", { timeout: WAIT_MS }), page.getByRole("button", { name: "Choose File" }).click()])
         await chooser.setFiles({ name: UPLOAD_NAME, mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") })
         const selected = await page.getByLabel("Choose File").evaluate((input) => (input instanceof HTMLInputElement ? (input.files?.[0]?.name ?? null) : null))
         expect(selected).toBe(UPLOAD_NAME)
-        await expect
-          .poll(() => warnings.some((warning) => warning.includes("File uploads are not supported")) || fillValues(steps).some((value) => value.includes(UPLOAD_NAME) || value.toLowerCase().includes("fakepath")), { timeout: WAIT_MS })
-          .toBe(true)
+        await expect.poll(() => warnings.length, { timeout: WAIT_MS }).toBe(1)
+        expect(fillValues(steps)).toEqual([])
+        expectNoUploadLeak(steps, warnings)
+        await page.getByLabel("Note").click()
+        await page.keyboard.type(UPLOAD_NOTE, { delay: 15 })
+        expect(await page.getByLabel("Note").inputValue()).toBe(UPLOAD_NOTE)
+        await expect.poll(() => fillValues(steps).includes(UPLOAD_NOTE), { timeout: WAIT_MS }).toBe(true)
+        expect(finalFillValues(steps)).toEqual([UPLOAD_NOTE])
+        expectNoUploadLeak(steps, warnings)
       })
-      // Characterization of the current leak: M0.3 will flip these to assert no file name or
-      // fakepath in steps or warnings, and the upload warning.
-      expect(fillValues(steps)).toContain(`C:\\fakepath\\${UPLOAD_NAME}`)
+      expect(finalFillValues(steps)).toEqual([UPLOAD_NOTE])
+      expectNoUploadLeak(steps, warnings)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "detects a file input from the DOM even when a stale ref looks sensitive, and fails closed on lookup errors",
+    async () => {
+      const { steps, warnings } = await capture(engine, "/fields", async (page) => {
+        expect(await isSensitiveField(page, "#file", undefined)).toEqual({ isPassword: false, isFile: true })
+        expect(await isSensitiveField(page, "#file", "stale-ref")).toEqual({ isPassword: false, isFile: true })
+        expect(await isSensitiveField(page, "#pw", undefined)).toEqual({ isPassword: true, isFile: false })
+        expect(await isSensitiveField(page, "#note", undefined)).toEqual({ isPassword: false, isFile: false })
+        expect(await isSensitiveField(page, "#missing", undefined)).toEqual({ isPassword: true, isFile: false })
+      })
+      expect(fillValues(steps)).toEqual([])
       expect(warnings).toEqual([])
     },
     BROWSER_TEST_TIMEOUT_MS,

@@ -13,7 +13,7 @@ import {
 import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
-import { installPasswordObserver, isSensitiveField, isKnownPassword } from "./password_observer"
+import { installPasswordObserver, isSensitiveField, isKnownPassword, type SensitiveFieldFlags } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
 import {
@@ -172,7 +172,7 @@ export class BrowserRecording {
   /** Selectors that matched a password field at any time in this recording. */
   private readonly passwordSelectors = new Set<string>()
   /** The field being typed into, and whether it is a password field. */
-  private typing: { readonly selector: string; readonly isPassword: Promise<boolean> } | null = null
+  private typing: { readonly selector: string; readonly field: Promise<SensitiveFieldFlags> } | null = null
   /** The last selector made sturdier, by {@link selectorImprovementKey}, and its answer: only the run of events that repeat it reuses it. */
   private lastImproved: { readonly key: string; readonly answer: Promise<string> } | null = null
   private readonly sentStepIds = new Set<string>()
@@ -336,7 +336,7 @@ export class BrowserRecording {
     // Asked of the page now, not when the queue reaches the event: a click's
     // outcome check holds the queue for a moment, and by then the field may
     // be gone — a password field read too late would count as one not found.
-    const isPassword =
+    const field =
       readsField(action) && onMainPage && action.selector !== undefined
         ? this.isPasswordField(kind, page, action.selector, readRecorderText(raw, "ref") ?? undefined)
         : undefined
@@ -349,7 +349,7 @@ export class BrowserRecording {
     // meanwhile would show what this one did too, or the text it types.
     const unhandled = affectsOutcome(action) ? this.mayChangeOutcome(page, action, onMainPage) : null
     if (unhandled !== null) this.waitingOutcomes.add(unhandled)
-    this.queue = this.queue.then(() => this.handle(kind, page, action, onMainPage, isPassword, selector, before, unhandled)).catch(() => undefined)
+    this.queue = this.queue.then(() => this.handle(kind, page, action, onMainPage, field, selector, before, unhandled)).catch(() => undefined)
   }
 
   /**
@@ -400,19 +400,19 @@ export class BrowserRecording {
     page: Page,
     action: RecorderAction,
     onMainPage: boolean,
-    passwordAnswer: Promise<boolean> | undefined,
+    field: Promise<SensitiveFieldFlags> | undefined,
     improved: Promise<string> | undefined,
     before: PageState | null,
     unhandled: Promise<boolean> | null,
   ): Promise<void> {
     if (unhandled !== null) this.waitingOutcomes.delete(unhandled)
-    const isPassword = await passwordAnswer
+    const flags = await field
     const selector = improved === undefined ? action.selector : await improved
     const output = this.converter.apply({
       kind,
       action: selector === undefined || selector === action.selector ? action : { ...action, selector },
       onMainPage,
-      ...(isPassword === undefined ? {} : { isPassword }),
+      ...(flags === undefined ? {} : { isPassword: flags.isPassword, isFile: flags.isFile }),
     })
     this.report(output)
     // A click into a text field only puts the cursor where the user types
@@ -439,7 +439,7 @@ export class BrowserRecording {
     // action did, or nothing of what this one will, so no check here rather
     // than one pinned on the wrong step.
     if ((await Promise.all([...this.waitingOutcomes])).some((changes) => changes)) return
-    const check = outcomeCheck(before, after, this.converter.typedValues(), this.converter.checkValues())
+    const check = outcomeCheck(before, after, this.converter.avoidedTexts(), this.converter.checkValues())
     if (check === null) return
     if (check.probe !== null) {
       const count = await within(buildLocator(page, check.probe, (text) => text).count(), OBSERVE_MAX_MS, 0)
@@ -471,21 +471,26 @@ export class BrowserRecording {
    * have removed the field. A selector that was a password field stays one,
    * because a Show button can swap in another input.
    */
-  private isPasswordField(kind: "added" | "updated", page: Page, selector: string, ref: string | undefined): Promise<boolean> {
-    const started = kind === "updated" && this.typing?.selector === selector ? this.typing.isPassword : null
+  private isPasswordField(
+    kind: "added" | "updated",
+    page: Page,
+    selector: string,
+    ref: string | undefined,
+  ): Promise<SensitiveFieldFlags> {
+    const started = kind === "updated" && this.typing?.selector === selector ? this.typing.field : null
     const answer = started === null ? isSensitiveField(page, selector, ref) : this.stillTyping(page, selector, started)
-    const isPassword = answer.then((password) => {
-      if (password) this.passwordSelectors.add(selector)
-      return this.passwordSelectors.has(selector)
+    const field = answer.then((flags) => {
+      if (flags.isPassword) this.passwordSelectors.add(selector)
+      return this.passwordSelectors.has(selector) ? { ...flags, isPassword: true } : flags
     })
-    this.typing = { selector, isPassword }
-    return isPassword
+    this.typing = { selector, field }
+    return field
   }
 
   /** The run's earlier answer, unless the field has since become a password; a field that is gone changes nothing. */
-  private async stillTyping(page: Page, selector: string, started: Promise<boolean>): Promise<boolean> {
-    const [password, masked] = await Promise.all([started, isKnownPassword(page, selector)])
-    return password || masked
+  private async stillTyping(page: Page, selector: string, started: Promise<SensitiveFieldFlags>): Promise<SensitiveFieldFlags> {
+    const [flags, masked] = await Promise.all([started, isKnownPassword(page, selector)])
+    return masked ? { ...flags, isPassword: true } : flags
   }
 
   /**
