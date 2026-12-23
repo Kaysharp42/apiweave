@@ -10,7 +10,10 @@ import { emitRunProgress, isTrustedSender } from "../core/ipc/register"
 import { registerAllHandlers, type HandlerDeps } from "../core/ipc/handlers"
 import { canonicalizeExistingWorkflows } from "../core/db/canonicalize_existing_workflows"
 import type { InitializedDatabase } from "../core/db"
-import { startDatabase } from "./database_startup"
+import { readStorageUsage, startDatabase } from "./database_startup"
+import { registerStorageHandlers } from "./storage"
+import { STORAGE_LIMIT_CHOICES } from "@shared/constants/storageLimits"
+import { cleanUpDatabase } from "../core/db/maintenance"
 import {
   AgentRepository,
   AgentRunApprovalRepository,
@@ -20,6 +23,8 @@ import {
   NodePresetRepository,
   RunArtifactRepository,
   RunRepository,
+  RunRetentionRepository,
+  StorageSettingsRepository,
   ProjectRunRepository,
   SecretRepository,
   SnapshotRepository,
@@ -57,6 +62,7 @@ import {
   BrowserSettingsService,
   BrowserRecordingService,
   GrpcDiscoveryService,
+  StorageService,
 } from "../core/services"
 import { replayToNode } from "../core/services/browser_replay"
 import { RunScheduler, RunEventBroker, SafeHttp, DynamicFunctions, ProjectRunner } from "../core/runner"
@@ -100,7 +106,7 @@ import {
 import { UpdateManager } from "./updater"
 import { CONTENT_SECURITY_POLICY, isAppUrl, restrictPermissions } from "./web_security"
 import { getLogger } from "../core/logging/logger"
-import { initLogging, ipcLog, logFilePath, revealLogFile } from "./logging"
+import { initLogging, ipcLog, logFilePath, revealLogFile, setLogRetentionDays } from "./logging"
 import { startupFailureMessage } from "./startup_failure"
 import { runSmokeTest, SMOKE_TEST_SWITCH } from "./smoke_test"
 import { loadBrowserDriver, type BrowserLaunchSettings } from "../core/runner/browser/session"
@@ -237,6 +243,7 @@ function startSmokeTest(windowLoaded: Promise<boolean>, agentPtyHost: AgentProce
 
 let database: InitializedDatabase | null = null
 let scheduler: RunScheduler | null = null
+let storage: StorageService | null = null
 let mcpHost: McpHost | null = null
 // Module scope for the same reason `mcpHost` is: `before-quit` has to reach it,
 // and it is built inside the composition root.
@@ -633,7 +640,24 @@ if (!hasSingleInstanceLock) {
       }
     }
     const workflows = new WorkflowRepository(database.kvStore, sendWorkflowChanged)
-    const runs = new RunRepository(database.kvStore)
+    // Settings > Storage. Read by the run repository on every prune, so a saved limit applies at once.
+    const storageSettings = new StorageSettingsRepository(database.kvStore)
+    const runs = new RunRepository(database.kvStore, () => storageSettings.read())
+    const { databasePath } = database
+    const storageService = new StorageService({
+      settings: storageSettings,
+      retention: new RunRetentionRepository(database.kvStore),
+      database: database.database,
+      databasePath,
+      logsDirectory: app.getPath("logs"),
+      setLogRetention: setLogRetentionDays,
+      readDatabaseUsage: () => readStorageUsage(databasePath),
+      // The domain every run list already reloads on.
+      onRunsDeleted: () => publishDataRefresh({ domain: "workflows", action: "clearRunHistory" }),
+      log: (message) => bootstrapLog.warn(message),
+    })
+    storage = storageService
+    storageService.start()
     const runArtifacts = new RunArtifactRepository(database.kvStore)
     const environments = new EnvironmentRepository(database.kvStore, noteWorkspaceWrite)
     const collections = new CollectionRepository(database.kvStore, noteWorkspaceWrite)
@@ -1197,6 +1221,8 @@ if (!hasSingleInstanceLock) {
     ipcMain.handle(BROWSER_CHANNELS.rerecordFrom, requireTrustedSender((request: unknown) => recordingService.rerecord(request)))
     ipcMain.handle(BROWSER_CHANNELS.recordAfter, requireTrustedSender((request: unknown) => recordingService.recordAfter(request)))
 
+    registerStorageHandlers(ipcMain, requireTrustedSender, storageService)
+
     // Version history. Off the router like network:* — see registerGitHandlers.
     const hostCli = new HostCliService()
     const sync = createGitSync(
@@ -1414,6 +1440,8 @@ if (!hasSingleInstanceLock) {
     // Without this a throw above leaves a windowless process holding the
     // single-instance lock, so every relaunch is silently rejected.
     bootstrapLog.error("startup failed", error)
+    // The saved log limit may never have been read; the longest choice deletes nothing it would keep.
+    setLogRetentionDays(Math.max(...STORAGE_LIMIT_CHOICES.logMaxAgeDays))
     // A modal nobody can dismiss would hang CI instead of failing it.
     if (!isSmokeTest) {
       dialog.showErrorBox(
@@ -1492,13 +1520,21 @@ app.on("before-quit", (event) => {
   if (shutdowns.length > 0) {
     event.preventDefault()
     void Promise.allSettled(shutdowns).finally(() => {
-      database?.close()
-      database = null
+      closeDatabaseOnQuit()
       app.quit()
     })
     return
   }
 
-  database?.close()
-  database = null
+  closeDatabaseOnQuit()
 })
+
+function closeDatabaseOnQuit(): void {
+  if (database === null) return
+  // A purge still going stops at its next batch.
+  storage?.dispose()
+  // An installer waiting on this process should not wait for the vacuum too.
+  cleanUpDatabase(database.database, (message) => bootstrapLog.warn(message), { vacuum: !installingUpdate })
+  database.close()
+  database = null
+}
