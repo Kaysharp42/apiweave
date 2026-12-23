@@ -6,7 +6,7 @@
 
 - [The Canvas](canvas.md) for the canvas, edges and running a graph.
 - An environment holding the addresses and the test account you use, such as `BASE_URL` and `TEST_EMAIL`, and the account's password in a secret. See [Environments and Secrets](environments-and-secrets.md).
-- Google Chrome, Microsoft Edge, or Playwright's own Chromium or Firefox build on the machine that runs the steps. [Settings > Browser](#settings--browser) says which one is used. Playwright's Firefox is a separate download (`npx playwright@1.64.1 install firefox`), not the Firefox you browse with; an ordinary Firefox cannot be used.
+- Google Chrome, Microsoft Edge, or Playwright's own Chromium or Firefox build on the machine that runs the steps. [Settings > Browser](#settings--browser) says which one is used. Playwright's Firefox is a separate download (`npx playwright@1.66.0 install firefox`), not the Firefox you browse with; an ordinary Firefox cannot be used.
 
 ## Table of Contents
 
@@ -442,7 +442,7 @@ The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chr
 ## Limitations
 
 - **Chrome, Edge, and Playwright's Chromium and Firefox.** Firefox means the build Playwright downloads, not the one you browse with. Safari and WebKit are not supported.
-- **Firefox's own limits.** A `NO_PROXY` entry with a port is not honoured, and that page uses the proxy. An error answer with an empty body waits for the step's timeout instead of failing at once. A frame that failed to load is painted over in the screenshot, so the screenshot keeps the rest of the page. Settings shows Playwright Firefox as not found both when it is missing and when its system libraries are missing (detection reports only which browsers start); a run's error names the missing-libraries command.
+- **Firefox's own limits.** A `NO_PROXY` entry with a port is not honoured, and that page uses the proxy. An error answer with an empty body (a bare 404 or 500) opens as a blank page: the navigate step passes, run history keeps the address, and a check that something is not visible passes there. A frame that failed to load is painted over in the screenshot, so the screenshot keeps the rest of the page. Settings shows Playwright Firefox as not found both when it is missing and when its system libraries are missing (detection reports only which browsers start); a run's error names the missing-libraries command.
 - **One page.** Popups and new tabs are not supported: a step that opens one closes it and fails with "the step opened a new tab or window". A window that opens while the step's evidence is being taken fails that step too, and one that opens later stops the next step before it acts. When a window cannot be closed, later steps do not run until it is gone; a window that opens after the last step's final check is not reported.
 - **A crashed cross-site iframe ends the step.** In Chromium, when an iframe from another site crashes (an advert, for instance), the page stops answering and the step fails with `the page crashed`.
 - **No files.** Uploading and downloading files, and drag and drop, are not supported.
