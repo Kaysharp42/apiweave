@@ -203,7 +203,10 @@ describe("CallWorkflowNode", () => {
     expect(screen.queryByText("01MY_TARGET_WORKFLOW")).toBeNull();
   });
 
-  it("says on a passed call that steps inside it passed with warnings", () => {
+  it.each([
+    [1, "1 warning", "1 step passed with a warning."],
+    [2, "2 warnings", "2 steps passed with warnings."],
+  ])("says on a passed call that steps inside it passed with warnings (%i)", (warningCount, short, line) => {
     render(
       <ReactFlowProvider>
         <CallWorkflowNode
@@ -218,7 +221,7 @@ describe("CallWorkflowNode", () => {
                 nodeCount: 2,
                 failedNodeCount: 0,
                 outputVariableNames: [],
-                warningCount: 1,
+                warningCount,
                 workflowName: "Log in",
               },
             },
@@ -227,7 +230,8 @@ describe("CallWorkflowNode", () => {
       </ReactFlowProvider>,
     );
 
+    expect(screen.getByText(short)).toBeTruthy();
     fireEvent.click(screen.getByTitle("Expand"));
-    expect(screen.getByText("Sub-workflow Log in: 1 step passed with a warning.")).toBeTruthy();
+    expect(screen.getByText(`Sub-workflow Log in: ${line}`)).toBeTruthy();
   });
 });

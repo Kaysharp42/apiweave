@@ -461,6 +461,11 @@ variables become arrays in item order — \`null\` where an iteration did not ru
 or did not produce the variable — and each iteration is its own sub-run of the
 target, listed in the node result under \`subWorkflow.forEach\`.
 
+\`runs_get\` lists as \`subWorkflowWarnings\` the calls whose target had steps that
+passed with a warning; to reach them, read the child's \`runId\` with
+\`runs_getNodeResult\` \`sections: ["call"]\` and call \`runs_get\` on it (a For each
+call does not say which run warned, so open each child run).
+
 ## Edges
 
 \`\`\`json
