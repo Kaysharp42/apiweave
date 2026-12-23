@@ -1789,6 +1789,47 @@ describe("MCP graph writes — mistakes surface statically, before any live requ
     await client.close()
   })
 
+  it("sets and clears browser settings through MCP, refuses an unknown key, and shows them in the outline", async () => {
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
+    const client = await connectClient()
+    const created = JSON.parse(
+      textOf(
+        (await client.callTool({
+          name: "workflows_create",
+          arguments: { workspaceId: workspace.workspaceId, ...brokenGraph },
+        })) as { content: Array<{ type: string; text?: string }> },
+      ),
+    ) as { result: { workflowId: string } }
+    const ids = { workspaceId: workspace.workspaceId, workflowId: created.result.workflowId }
+
+    const patched = await client.callTool({
+      name: "workflows_patch",
+      arguments: { ...ids, browser: { locale: "fr-FR", timezoneId: "Europe/Paris" } },
+    })
+    expect(patched.isError).toBeFalsy()
+    const outline = JSON.parse(
+      textOf((await client.callTool({
+        name: "workflows_get",
+        arguments: { ...ids, view: "outline" },
+      })) as { content: Array<{ type: string; text?: string }> }),
+    ) as { browser?: unknown }
+    expect(outline.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
+
+    const cleared = await client.callTool({
+      name: "workflows_patch",
+      arguments: { ...ids, browser: {} },
+    })
+    expect(cleared.isError).toBeFalsy()
+    expect(await dispatchOk<{ browser?: unknown }>("workflows", "get", ids)).not.toHaveProperty("browser")
+
+    const unknown = await client.callTool({
+      name: "workflows_patch",
+      arguments: { ...ids, browser: { locale: "fr-FR", colorScheme: "dark" } },
+    })
+    expect(unknown.isError).toBe(true)
+    await client.close()
+  })
+
   it("workflows_get nodes view returns selected configs, incident edges and boundary identities", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme" })
     const workflow = await dispatchOk<{ workflowId: string }>("workflows", "create", {

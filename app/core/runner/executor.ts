@@ -61,6 +61,7 @@ import type { StreamFinishCondition } from "@shared/types/StreamFinishCondition"
 import type { Page } from "playwright-core"
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
 import { BrowserNeedsReviewReasonSchema, BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import {
   BROWSER_STEP_PREFIX,
   BrowserSession,
@@ -152,6 +153,7 @@ export interface ResolvedSubWorkflow {
   readonly nodes: readonly WorkflowNode[]
   readonly edges: readonly WorkflowEdge[]
   readonly variables?: Readonly<Record<string, unknown>>
+  readonly browser?: WorkflowBrowserSettings | undefined
 }
 
 /** The Call Workflow node's config, as the executor reads it. */
@@ -210,6 +212,12 @@ export interface ExecutorDeps {
   readonly cookieJar?: CookieJar
   /** How this run starts its browser for `browser` nodes. Absent: headless, first installed of Chrome, Edge, Chromium. */
   readonly browser?: BrowserLaunchSettings
+  /**
+   * Why the run's browser settings cannot be used, when they conflict or are
+   * unsupported on this machine. A run that reaches a browser-driving step is
+   * refused before its first step.
+   */
+  readonly browserRefusal?: string
   /**
    * The run's browser. Absent: the executor makes its own and closes it when
    * the run ends. A Call Workflow child always shares its caller's, so a login
@@ -828,6 +836,21 @@ export class WorkflowExecutor {
         () => needsReviewRefusalMessage(needsReviewSteps),
       )
       return this.buildOutput(caseName, startedAt, seed, "failed")
+    }
+
+    if (this.deps.browserRefusal !== undefined) {
+      const browserNodeIds = [...scheduled].filter((id) => {
+        const node = nodes.get(id)
+        return node !== undefined && this.drivesBrowser(node)
+      })
+      if (browserNodeIds.length > 0) {
+        this.refuseBeforeRun(
+          browserNodeIds.sort(),
+          nodes,
+          () => `${BROWSER_STEP_PREFIX} ${this.deps.browserRefusal}`,
+        )
+        return this.buildOutput(caseName, startedAt, seed, "failed")
+      }
     }
 
     if (options.cancelSignal?.aborted) {

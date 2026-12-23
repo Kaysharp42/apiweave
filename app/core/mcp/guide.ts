@@ -292,7 +292,15 @@ branches (\`browser_parallel_branches\` is an error; the two sides of one
 assertion are fine). A Call workflow child shares the page. Never add a
 \`navigate\` after a step that makes the page navigate by itself (a dropdown
 that submits its form, or a form button): the step already went there, and
-opening the address again discards the choice or repeats a write.
+opening the address again discards the choice or repeats a write. A workflow's
+\`browser\` settings (\`locale\`, \`timezoneId\`) are the language and time zone
+pages see in every run; a recording fills them in, and changing them changes
+how pages write dates and amounts. The first recording adopts the desktop's
+values; a language the chosen browser cannot format in is refused when the
+browser starts, before its first page, after any earlier HTTP steps. Language
+support differs by browser; a recording using only a desktop language the
+browser lacks falls back to en-US with a warning, while a stored language is
+refused.
 
 \`locator\` is structured, never a selector string:
 \`{"kind": "role", "role": "button", "name": "Sign in"}\` first, then \`label\`,
@@ -505,7 +513,7 @@ stream edge without \`ready\`/\`complete\` is a \`stream_edge_handle_invalid\` e
 
 Change an existing workflow with \`workflows_patch\`, which upserts and removes
 by id and leaves everything you do not name as stored — including name,
-description and tags:
+description, tags and browser settings:
 
 \`\`\`json
 {
@@ -842,6 +850,9 @@ Clear every \`error\` before running.
 | \`browser_chain_without_check\` | the last browser step is an action, not an \`expect-*\` or \`extract\`, and no assertion follows it, so the run passes as long as that action does not error (notice) — add an expect step that proves the outcome, such as the confirmation message or the next page's address |
 | \`browser_fill_file_path\` | the fill's value is the browser's file-input placeholder path, captured by the recorder for a file upload; browser steps cannot upload files — delete the step (warning) |
 | \`browser_needs_review\` | a recorded step the recorder could not capture is stored as \`needs-review\`; a run refuses while one exists — replace it with a supported action or delete it (error) |
+| \`browser_settings_unsupported\` | the workflow's language or time zone is not supported: a value this machine does not know refuses the run before its first step, and a language the chosen browser cannot format in refuses it when the browser starts, before its first page (after any earlier HTTP steps); support differs by browser — change it in Browser for this workflow or clear it (error) |
+| \`browser_settings_conflict\` | called workflows that have or reach a browser step need different languages or time zones and the root sets neither; a run refuses before its first step — set the language and time zone on this workflow (error) |
+| \`browser_settings_overridden\` | a called workflow that has or reaches a browser step stores another language or time zone than runs from here use; its text checks may fail (warning) |
 
 ## Run-correlated (pass a \`runId\`)
 

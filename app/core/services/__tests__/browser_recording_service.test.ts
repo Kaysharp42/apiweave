@@ -7,15 +7,20 @@ import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent"
 import type { BrowserRecordingStatus } from "@shared/types/BrowserRecordingStatus"
 import type { BrowserRerecordScope } from "@shared/types/BrowserRerecordScope"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
+import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { initDatabase, type InitializedDatabase } from "../../db"
 import { getLogger } from "../../logging/logger"
 import { ConflictError, ValidationError } from "../../ipc/errors"
-import { RECORDING_OUTBOX_KEY, RecordingOutboxRepository } from "../../repositories"
+import { RECORDING_OUTBOX_KEY, RecordingOutboxRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../runner/__tests__/browser_test_channel"
 import type { PickOutcome } from "../../runner/browser/pick"
 import { BrowserRecording, type NewRecordingOptions, type RecordingListener, type RecordingOptions } from "../../runner/browser/recording"
+import { DynamicFunctions } from "../../runner/dynamic_functions"
+import { FixedClockProvider, SeededRandomProvider } from "../../runner/harness/providers"
+import { SafeHttp } from "../../runner/safe_http"
+import { RunScheduler } from "../../runner/scheduler"
 import { BrowserRecordingService, QUIT_ACK_BUDGET_MS, type BrowserRecordingDeps } from "../browser_recording_service"
-import type { ReplayOutcome, ReplayRequest } from "../browser_replay"
+import { replayToNode, type ReplayOutcome, type ReplayRequest } from "../browser_replay"
 
 const WORKSPACE = "ws-1"
 const ENVIRONMENT = "env-1"
@@ -85,6 +90,7 @@ function harness(overrides: Partial<BrowserRecordingDeps> = {}): Harness {
       resolvePlaintext: async (name) => ({ plaintext: plaintext[name] ?? null }),
     },
     launch: () => ({ channel: "msedge" }),
+    machine: () => ({}),
     publish: (event) => events.push(event),
     now: () => 1_700_000_000_000,
     record: async (options) => {
@@ -528,9 +534,11 @@ describe("BrowserRecordingService.recordAfter", () => {
     expect(replays).toEqual([])
   })
 
-  it("says the step itself is replayed when the replay fails or opens no page", async () => {
+  it("says the step itself is replayed when the replay fails or opens no page, and mentions language and time zone", async () => {
     const failed = harness({ replay: async () => ({ kind: "failed", runId: "run-1", status: "failed" }) })
-    await expect(failed.service.recordAfter(replayRequest)).rejects.toThrow(/^The steps up to and including this one did not pass/)
+    await expect(failed.service.recordAfter(replayRequest)).rejects.toThrow(
+      /^The steps up to and including this one did not pass.*fix the step that failed first\..*set the language and time zone in Browser for this workflow and try again\./,
+    )
     const blank = harness({ replay: async () => ({ kind: "no-page" }) })
     await expect(blank.service.recordAfter(replayRequest)).rejects.toThrow(/No browser step up to this one opens a page/)
     expect(blank.service.status()).toBeNull()
@@ -2507,4 +2515,291 @@ describe("BrowserRecordingService start stop cancellation and seal diagnostics",
       saveSpy.mockRestore()
     }
   })
+})
+
+describe("BrowserRecordingService browser settings", () => {
+  const machine = { locale: "fr-FR", timezoneId: "Europe/Paris" }
+  const workflowWith = (browser?: { locale?: string; timezoneId?: string }) => ({
+    name: "Checkout",
+    nodes: WORKFLOW_NODES,
+    edges: [],
+    variables: {},
+    rev: 1,
+    ...(browser !== undefined ? { browser } : {}),
+  })
+
+  it("records with the machine's values and reports them, while stored values win", async () => {
+    const { service, started } = harness({
+      machine: () => machine,
+      workflows: {
+        getByIdInWorkspace: (workflowId, workspaceId) =>
+          workspaceId === WORKSPACE && workflowId === WORKFLOW ? workflowWith({ locale: "de-DE" }) : undefined,
+      },
+    })
+
+    const status = await service.start(request)
+
+    expect(status.browser).toEqual({ locale: "de-DE", timezoneId: "Europe/Paris" })
+    expect(started[0]?.launch.page).toEqual({ locale: "de-DE", timezoneId: "Europe/Paris" })
+    expect(service.status()?.status.browser).toEqual({ locale: "de-DE", timezoneId: "Europe/Paris" })
+  })
+
+  it("passes the machine's values to a re-record's replay and none to a re-pick", async () => {
+    const english = { locale: "en-US", timezoneId: "UTC" }
+    const picked = harness({
+      machine: () => english,
+      workflows: { getByIdInWorkspace: (id, ws) => ws === WORKSPACE && id === WORKFLOW ? workflowWith() : undefined },
+    })
+    await picked.service.repick(replayRequestBase)
+    expect(picked.replays[0]).not.toHaveProperty("page")
+
+    const rerecorded = harness({
+      machine: () => english,
+      workflows: { getByIdInWorkspace: (id, ws) => ws === WORKSPACE && id === WORKFLOW ? workflowWith() : undefined },
+      replay: async (replayRequest) => {
+        rerecorded.replays.push(replayRequest)
+        return { kind: "page", page: REPLAYED_PAGE, browser: english, close: async () => undefined }
+      },
+    })
+    const status = await rerecorded.service.rerecord(rerecordRequest())
+    expect(rerecorded.replays[0]?.page).toEqual(english)
+    expect(status?.browser).toEqual(english)
+  })
+
+  it("refuses a stored setting this machine does not support", async () => {
+    const { service } = harness({
+      machine: () => machine,
+      workflows: {
+        getByIdInWorkspace: (id, ws) =>
+          ws === WORKSPACE && id === WORKFLOW ? workflowWith({ locale: "xx-YY" }) : undefined,
+      },
+    })
+    await expect(service.start(request)).rejects.toThrow(
+      'the workflow "Checkout" sets the language "xx-YY", which is not supported on this machine. Change it in Browser for this workflow.',
+    )
+  })
+
+  it("takes this machine's values on a workflow that already has browser steps and no stored settings", async () => {
+    const { service, started } = harness({
+      machine: () => machine,
+      workflows: { getByIdInWorkspace: (id, ws) => ws === WORKSPACE && id === WORKFLOW ? workflowWith() : undefined },
+    })
+    const status = await service.start(request)
+    expect(status.browser).toEqual(machine)
+    expect(started[0]?.launch.page).toEqual(machine)
+  })
+
+  it("keeps the browser settings a recording ran with across quit and resume", async () => {
+    const previous = outboxHarness({
+      machine: () => machine,
+      workflows: {
+        getByIdInWorkspace: (workflowId, workspaceId) =>
+          workspaceId === WORKSPACE && workflowId === WORKFLOW ? workflowWith() : undefined,
+      },
+    })
+    const status = await previous.service.start(request)
+    expect(status.browser).toEqual(machine)
+    previous.started[0]?.listener.step(stepAt(1))
+    await shutdownAfterBudget(previous.service)
+
+    expect(previous.outbox.load()?.status.browser).toEqual(machine)
+
+    const restored = harness({ outbox: previous.outbox, machine: () => ({ locale: "en-US", timezoneId: "UTC" }) })
+    expect(restored.service.status()?.status.browser).toEqual(machine)
+  })
+})
+
+describe("BrowserRecordingService desktop language fallback", () => {
+  let channel: BrowserChannel | undefined
+  beforeAll(async () => {
+    channel = await findTestBrowser()
+  }, BROWSER_SEARCH_TIMEOUT_MS)
+
+  const workflowWith = (browser?: { locale?: string; timezoneId?: string }) => ({
+    name: "Checkout",
+    nodes: WORKFLOW_NODES,
+    edges: [],
+    variables: {},
+    rev: 1,
+    ...(browser !== undefined ? { browser } : {}),
+  })
+
+  it(
+    "falls back to en-US for a desktop language the browser refuses, keeping the time zone",
+    async ({ skip }) => {
+      if (channel === undefined) {
+        skip()
+        return
+      }
+      const realChannel = channel
+      const probe = createServer((_request, response) => {
+        response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Probe</title><p>ok</p>")
+      })
+      await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve))
+      const base = `http://127.0.0.1:${(probe.address() as AddressInfo).port}`
+      const started: BrowserRecording[] = []
+      const { service, events } = harness({
+        machine: () => ({ locale: "eu", timezoneId: "Europe/Paris" }),
+        workflows: { getByIdInWorkspace: (id, ws) => ws === WORKSPACE && id === WORKFLOW ? workflowWith() : undefined },
+        launch: () => ({ channel: realChannel }),
+        record: async (options) => {
+          const recording = await BrowserRecording.start({ ...options, launch: { ...options.launch, headless: true } })
+          started.push(recording)
+          return recording
+        },
+      })
+      try {
+        const status = await service.start({ ...request, startUrl: `${base}/` })
+        expect(status.browser).toEqual({ locale: "en-US", timezoneId: "Europe/Paris" })
+        expect(await started[0]?.page?.evaluate(() => Intl.DateTimeFormat().resolvedOptions().locale)).toBe("en-US")
+        expect(events[0]?.kind).toBe("started")
+        const warning = events.find((event) => event.kind === "warning")
+        const message = warning !== undefined && warning.kind === "warning" ? warning.message : ""
+        expect(message).toContain("eu")
+        expect(message).toContain("en-US")
+        expect(message).toContain("Browser for this workflow")
+        expect(events.find((event) => event.kind === "started")).toMatchObject({
+          status: { browser: { locale: "en-US", timezoneId: "Europe/Paris" } },
+        })
+        await service.stop()
+      } finally {
+        await service.stop().catch(() => undefined)
+        for (const recording of started) await recording.page?.context().browser()?.close().catch(() => undefined)
+        probe.closeAllConnections()
+        await new Promise<void>((resolve) => probe.close(() => resolve()))
+      }
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "still refuses a language stored on the workflow",
+    async ({ skip }) => {
+      if (channel === undefined) {
+        skip()
+        return
+      }
+      const realChannel = channel
+      const started: BrowserRecording[] = []
+      const { service, events } = harness({
+        machine: () => ({ locale: "fr-FR", timezoneId: "Europe/Paris" }),
+        workflows: { getByIdInWorkspace: (id, ws) => ws === WORKSPACE && id === WORKFLOW ? workflowWith({ locale: "eu" }) : undefined },
+        launch: () => ({ channel: realChannel }),
+        record: async (options) => {
+          const recording = await BrowserRecording.start({ ...options, launch: { ...options.launch, headless: true } })
+          started.push(recording)
+          return recording
+        },
+      })
+      try {
+        await expect(service.start({ ...request, startUrl: "http://127.0.0.1:1/" })).rejects.toThrow(
+          /the language "eu" is not supported by this browser\. Choose another under "Browser for this workflow", or use another browser\./,
+        )
+        expect(events).toEqual([])
+        expect(service.status()).toBeNull()
+      } finally {
+        await service.stop().catch(() => undefined)
+        for (const recording of started) await recording.page?.context().browser()?.close().catch(() => undefined)
+      }
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "checks the desktop language before a re-record replay, so an earlier HTTP step runs once",
+    async ({ skip }) => {
+      if (channel === undefined) {
+        skip()
+        return
+      }
+      const realChannel = channel
+      const hits: string[] = []
+      const web = createServer((request, response) => {
+        hits.push(`${request.method} ${request.url}`)
+        response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Probe</title><button>Delete</button>")
+      })
+      await new Promise<void>((resolve) => web.listen(0, "127.0.0.1", resolve))
+      const base = `http://127.0.0.1:${(web.address() as AddressInfo).port}`
+      const db = initDatabase({ databasePath: ":memory:" })
+      const attached: Page[] = []
+      try {
+        const workflows = new WorkflowRepository(db.kvStore)
+        const runs = new RunRepository(db.kvStore)
+        const workspaceId = new WorkspaceRepository(db.kvStore).create({ name: "Local", slug: "local" }).workspaceId
+        const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
+        const rng = new SeededRandomProvider("0xDEADBEEF")
+        const scheduler = new RunScheduler({
+          runs,
+          workflows,
+          http: new SafeHttp(),
+          functions: new DynamicFunctions(clock, rng),
+          clock,
+          rng,
+        })
+        const node = (nodeId: string, type: string, config?: Record<string, unknown>): WorkflowNode =>
+          ({ nodeId, type, position: { x: 0, y: 0 }, ...(config ? { config } : {}) }) as WorkflowNode
+        const nodes = [
+          node("start", "start"),
+          node("order", "http-request", { method: "POST", url: `${base}/create-order`, body: "{}" }),
+          node("open", "browser", { action: "navigate", url: `${base}/` }),
+          node("delete", "browser", { action: "click", locator: DELETE_BUTTON }),
+          node("end", "end"),
+        ]
+        const edges = nodes.slice(1).map((next, index) => ({ edgeId: `e${index}`, source: nodes[index]!.nodeId, target: next.nodeId }))
+        const workflow = workflows.create({ workspaceId, name: "Checkout", nodes, edges, variables: {} })
+        const replayPages: Array<ReplayRequest["page"]> = []
+        const { service, events } = harness({
+          machine: () => ({ locale: "eu", timezoneId: "Europe/Paris" }),
+          workflows: { getByIdInWorkspace: (id, ws) => ws === workspaceId && id === workflow.workflowId ? workflow : undefined },
+          launch: () => ({ channel: realChannel }),
+          replay: (replayRequest, signal) => {
+            replayPages.push(replayRequest.page)
+            return replayToNode(scheduler, { channel: realChannel, headless: true }, replayRequest, signal)
+          },
+          attach: async (page, options) => {
+            attached.push(page)
+            return {
+              stop: async () => {
+                await page.context().browser()?.close().catch(() => undefined)
+                options.listener.ended()
+              },
+            }
+          },
+        })
+        try {
+          const status = await service.rerecord({
+            workspaceId,
+            workflowId: workflow.workflowId,
+            environmentId: null,
+            nodeId: "delete",
+            rerecordScope: {
+              predecessorId: "open",
+              replacedIds: ["delete"],
+              successorId: null,
+              frameId: null,
+              digest: "a".repeat(64),
+            },
+          })
+          expect(status?.browser).toEqual({ locale: "en-US", timezoneId: "Europe/Paris" })
+          expect(hits.filter((hit) => hit === "POST /create-order")).toHaveLength(1)
+          expect(replayPages).toEqual([{ locale: "en-US", timezoneId: "Europe/Paris" }])
+          expect(events.map((event) => event.kind)).toEqual(["started", "warning"])
+          const warning = events.find((event) => event.kind === "warning")
+          const message = warning !== undefined && warning.kind === "warning" ? warning.message : ""
+          expect(message).toContain("eu")
+          expect(message).toContain("en-US")
+          expect(message).toContain("Browser for this workflow")
+          await service.stop()
+        } finally {
+          await service.stop().catch(() => undefined)
+          for (const page of attached) await page.context().browser()?.close().catch(() => undefined)
+        }
+      } finally {
+        db.close()
+        web.closeAllConnections()
+        await new Promise<void>((resolve) => web.close(() => resolve()))
+      }
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
 })

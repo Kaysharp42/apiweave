@@ -10,6 +10,7 @@ export const WorkflowRevisionSchema = WorkflowRevisionSummarySchema.extend({
     edges: true,
     variables: true,
     tags: true,
+    browser: true,
     nodeTemplates: true,
   }),
 }).strict()

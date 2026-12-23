@@ -1,4 +1,6 @@
 import type { JsonValue } from "./JsonValue"
+import type { BrowserSettingsSource } from "./BrowserSettingsSource"
+import type { WorkflowBrowserSettings } from "./WorkflowBrowserSettings"
 import type { WorkflowEdge } from "./WorkflowEdge"
 import type { WorkflowNode } from "./WorkflowNode"
 
@@ -14,6 +16,14 @@ import type { WorkflowNode } from "./WorkflowNode"
  */
 export interface WorkflowGraphInput {
   readonly workflowId?: string | undefined
+  readonly name?: string | undefined
+  readonly browser?: WorkflowBrowserSettings | undefined
+  /**
+   * The browser settings of the workflows this one calls, for the settings
+   * conflict and override rules. Absent when the caller cannot read other
+   * workflows (the canvas gate).
+   */
+  readonly calledBrowserSettings?: readonly BrowserSettingsSource[] | undefined
   readonly nodes: readonly WorkflowNode[]
   readonly edges: readonly WorkflowEdge[]
   readonly variables?: Readonly<Record<string, JsonValue>> | undefined

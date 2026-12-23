@@ -8,6 +8,7 @@ import { isWorkflowUnsaved } from "../stores/PendingEditsStore";
 import type { BrowserRerecordScope } from "@shared/types/BrowserRerecordScope";
 import type { BrowserRecordingStatus } from "@shared/types/BrowserRecordingStatus";
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep";
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { CanvasNode } from "../types/CanvasNode";
 import type { UseBrowserRecordingParams } from "../types/UseBrowserRecordingParams";
@@ -98,6 +99,10 @@ function anchorFor(nodes: readonly CanvasNode[]): string | null {
 const recordingLabel = (): string =>
   `Recording ${new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`;
 
+function browserLabel(settings: WorkflowBrowserSettings): string {
+  return [settings.locale, settings.timezoneId].filter((value): value is string => value !== undefined).join(" and ");
+}
+
 /** True when the canvas was re-hydrated or replaced since the last placement pass. */
 function placementWasReset(lastResetKeyRef: { current: number | null }, resetKey: number): boolean {
   if (lastResetKeyRef.current === null) {
@@ -183,6 +188,30 @@ function graphInputsAreCurrent(
   );
 }
 
+function olderStepsNotice(stored: WorkflowBrowserSettings): string {
+  const fields = [stored.locale, stored.timezoneId].filter((value): value is string => value !== undefined);
+  const words = fields.length === 2 ? "that language and time zone" : fields[0] === stored.locale ? "that language" : "that time zone";
+  return ` Its older browser steps now run in ${words} too; change it under More actions → Browser for this workflow…`;
+}
+
+function adoptRecordedBrowser(
+  adoptBrowser: UseBrowserRecordingParams["adoptBrowser"],
+  snapshot: PlacementSnapshot,
+  recorded: WorkflowBrowserSettings,
+): void {
+  if (snapshot.placedSteps.length > 0 || snapshot.acknowledgedStepIds.length > 0 || Object.keys(recorded).length === 0) return;
+  const { stored, added } = adoptBrowser(recorded);
+  if (browserLabel(recorded) !== browserLabel(stored)) {
+    toast.warning(
+      `The recording used ${browserLabel(recorded)}, but this workflow stores ${browserLabel(stored)}. Record again, or change the setting under More actions → Browser for this workflow…`,
+    );
+    return;
+  }
+  if (!added) return;
+  const older = snapshot.nodes.some((node) => node.type === "browser") ? olderStepsNotice(stored) : "";
+  toast.info(`This workflow's browser now uses ${browserLabel(stored)}, as recorded.${older}`);
+}
+
 /**
  * Put the recording's steps on this canvas as they arrive, when it is the
  * workflow being recorded. Placement is planned fully before one edit through
@@ -196,7 +225,7 @@ function usePlaceRecordedSteps(
   resetKey: number,
   params: UseBrowserRecordingParams,
 ): void {
-  const { isHydrated, nodesRef, edgesRef, setNodes, setEdges } = params;
+  const { isHydrated, nodesRef, edgesRef, setNodes, setEdges, adoptBrowser } = params;
   const workspaceIdProp = params.workspaceId;
   // Both fields are compared by identity: the recording's id is a primitive and
   // `steps` is replaced on every edit, so this re-renders exactly when the two
@@ -394,6 +423,11 @@ function usePlaceRecordedSteps(
         edgesRef.current = plan.graph.edges;
         setNodes(plan.graph.nodes);
         setEdges(plan.graph.edges);
+        adoptRecordedBrowser(
+          adoptBrowser,
+          snapshot,
+          useBrowserRecordingStore.getState().browser,
+        );
       }
       if (plan.derived !== null) {
         useBrowserRecordingStore.getState().setAnchor(plan.derived.anchorId, plan.derived.frameId);
@@ -409,6 +443,7 @@ function usePlaceRecordedSteps(
     };
   }, [
     acknowledgedStepIds,
+    adoptBrowser,
     dismissConflictToast,
     edgesRef,
     isHydrated,
@@ -428,12 +463,77 @@ function usePlaceRecordedSteps(
   ]);
 }
 
+/** Save pending edits, then open the recording; if the canvas went away meanwhile, do not open a browser. */
+function startRecordingAfterSave(args: {
+  readonly workflowId: string;
+  readonly workspaceId: string;
+  readonly environmentId: string | null;
+  readonly startUrl: string;
+  readonly anchorId: string;
+  readonly saveWorkflowRef: UseBrowserRecordingParams["saveWorkflowRef"];
+  readonly mountedRef: { current: boolean };
+  readonly startPendingRef: { current: boolean };
+  readonly setStartPending: (value: boolean) => void;
+}): void {
+  void (async () => {
+    try {
+      if (args.saveWorkflowRef.current !== null && !(await args.saveWorkflowRef.current(false))) return;
+      if (!args.mountedRef.current) return;
+      await useBrowserRecordingStore
+        .getState()
+        .start(
+          { workspaceId: args.workspaceId, workflowId: args.workflowId, environmentId: args.environmentId, startUrl: args.startUrl, anchorId: args.anchorId },
+          recordingLabel(),
+        );
+    } finally {
+      args.startPendingRef.current = false;
+      if (args.mountedRef.current) args.setStartPending(false);
+    }
+  })();
+}
+
+/** The Record dialog and its save-before-start state, including the busy flag while the save runs. */
+function useRecordingStart(params: UseBrowserRecordingParams): {
+  readonly dialogOpen: boolean;
+  readonly setDialogOpen: (open: boolean) => void;
+  readonly startPending: boolean;
+  readonly startPendingRef: { current: boolean };
+  readonly onStart: (startUrl: string) => void;
+} {
+  const { workflowId, workspaceId, environmentId, nodesRef, saveWorkflowRef } = params;
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [startPending, setStartPending] = useState(false);
+  const startPendingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const onStart = useCallback(
+    (startUrl: string) => {
+      if (workflowId === undefined || workspaceId === undefined || startPendingRef.current) return;
+      const anchorId = anchorFor(nodesRef.current);
+      if (anchorId === null) {
+        toast.warning(MISSING_ANCHOR_WARNING);
+        return;
+      }
+      startPendingRef.current = true;
+      setStartPending(true);
+      startRecordingAfterSave({ workflowId, workspaceId, environmentId, startUrl, anchorId, saveWorkflowRef, mountedRef, startPendingRef, setStartPending });
+    },
+    [environmentId, nodesRef, saveWorkflowRef, workflowId, workspaceId],
+  );
+  return { dialogOpen, setDialogOpen, startPending, startPendingRef, onStart };
+}
+
 /**
  * Recording a page into this workflow: the Record control's state, the start
  * dialog, and placing each step on the canvas as it arrives.
  */
 export function useBrowserRecording(params: UseBrowserRecordingParams): UseBrowserRecordingResult {
-  const { workflowId, workspaceId, environmentId, isHydrated, isRunning, nodesRef, resetKey = 0 } = params;
+  const { workflowId, isHydrated, isRunning, resetKey = 0 } = params;
   // One selector rather than four. `useShallow` compares the four primitive
   // fields, so the object changes identity exactly when one of them does —
   // the same re-renders the four subscriptions produced, in one hook call.
@@ -447,7 +547,7 @@ export function useBrowserRecording(params: UseBrowserRecordingParams): UseBrows
   );
   const environments = useEnvironmentStore((state) => state.environments);
   const savedRev = useTabStore((state) => state.tabs.find((tab) => tab.id === workflowId)?.workflow?.rev);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const { dialogOpen, setDialogOpen, startPending, startPendingRef, onStart } = useRecordingStart(params);
 
   useEffect(() => subscribeToRecording(), []);
 
@@ -460,33 +560,21 @@ export function useBrowserRecording(params: UseBrowserRecordingParams): UseBrows
   }, [isHydrated, savedRev, workflowId]);
 
   const defaultUrl = useMemo(() => {
-    const chain = resolveInheritedVariables(environmentId, environments);
+    const chain = resolveInheritedVariables(params.environmentId, environments);
     return chain.some((link) => link.variables["BASE_URL"] !== undefined) ? "{{env.BASE_URL}}/" : "https://";
-  }, [environmentId, environments]);
+  }, [params.environmentId, environments]);
 
-  const onStart = useCallback(
-    (startUrl: string) => {
-      if (workflowId === undefined || workspaceId === undefined) return;
-      const anchorId = anchorFor(nodesRef.current);
-      if (anchorId === null) {
-        toast.warning(MISSING_ANCHOR_WARNING);
-        return;
-      }
-      void useBrowserRecordingStore
-        .getState()
-        .start(
-          { workspaceId, workflowId, environmentId, startUrl, anchorId },
-          recordingLabel(),
-        );
-    },
-    [environmentId, nodesRef, workflowId, workspaceId],
-  );
+  const onRecord = useCallback(() => {
+    if (!startPendingRef.current) setDialogOpen(true);
+  }, [setDialogOpen, startPendingRef]);
 
+  const view = recordingControlView(phase, isThisWorkflow, stopping, stepCount);
   return {
     control: {
-      ...recordingControlView(phase, isThisWorkflow, stopping, stepCount),
-      disabled: isRecordControlDisabled(isRunning, isHydrated, workflowId, workspaceId),
-      onRecord: () => setDialogOpen(true),
+      ...view,
+      state: startPending && view.state === "idle" ? "starting" : view.state,
+      disabled: startPending || isRecordControlDisabled(isRunning, isHydrated, workflowId, params.workspaceId),
+      onRecord,
       onStop: () => void useBrowserRecordingStore.getState().stop(),
     },
     dialog: { open: dialogOpen, defaultUrl, onClose: () => setDialogOpen(false), onStart },

@@ -170,6 +170,7 @@ There is no top bar (DESIGN.md §5 Shell and navigation; geometry in `app/DESIGN
 - **Page routes** use `PageColumn` (drag row + 1160px column) with `PageTitle`; `PageRouteFrame` paints them over the kept-mounted canvas and mounts the decorative `AsciiField`. The canvas is full-bleed and never gets the field.
 - **StatusBar** floats at the bottom centre of the main column: run state, and save state on the canvas only. It is display-only. Never add a control to it: the save paths are autosave, the Save button and Ctrl+S, and nothing else.
 - **Toasts** are bottom-right, positioned from `ToastOffsets` in `constants/CanvasChrome.ts`; canvas coverage comes from `stores/CanvasSurfaceStore`.
+- **Browser for this workflow** opens from the canvas toolbar's **More actions** menu. The dialog (`components/organisms/WorkflowBrowserDialog.tsx`) edits the workflow's `browser.locale` and `browser.timezoneId` through `WorkflowContext.setBrowser`, so the normal auto-save writes them; an empty field clears it. A first recording adopts the desktop's values and says so in a toast; a run refuses unsupported values or a conflict between called workflows before its first step.
 
 ### Button System
 

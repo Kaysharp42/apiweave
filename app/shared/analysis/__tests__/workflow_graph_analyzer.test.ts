@@ -1357,6 +1357,41 @@ describe("browser steps", () => {
     })
   })
 
+  it("reports browser settings the run cannot use, and a called workflow recorded in other settings", () => {
+    const graph = browserWorkflow(
+      [
+        { nodeId: "open", type: "browser", config: nav },
+        { nodeId: "call", type: "workflow", config: { targetWorkflowId: "login-flow" } },
+      ],
+      [["start", "open"], ["open", "call"], ["call", "end"]],
+    )
+    const unsupported = analyzeWorkflowGraph({ ...graph, name: "Root", browser: { locale: "xx-YY" } }).diagnostics
+    expect(unsupported.find((item) => item.code === "browser_settings_unsupported")).toMatchObject({
+      severity: "error",
+      message: expect.stringContaining('the workflow "Root" sets the language "xx-YY"'),
+    })
+    const conflict = analyzeWorkflowGraph({
+      ...graph,
+      calledBrowserSettings: [
+        { name: "Login", browser: { locale: "fr-FR" } },
+        { name: "Checkout", browser: { locale: "en-US" } },
+      ],
+    }).diagnostics
+    expect(conflict.find((item) => item.code === "browser_settings_conflict")).toMatchObject({
+      severity: "error",
+      message: expect.stringContaining('"Login" (fr-FR) and "Checkout" (en-US)'),
+    })
+    const overridden = analyzeWorkflowGraph({
+      ...graph,
+      browser: { locale: "fr-FR" },
+      calledBrowserSettings: [{ name: "Login", browser: { locale: "en-US" } }],
+    }).diagnostics
+    expect(overridden.find((item) => item.code === "browser_settings_overridden")).toMatchObject({
+      severity: "warning",
+      message: '"Login" was recorded in en-US, but runs called from here use fr-FR; its text checks may fail.',
+    })
+  })
+
   it("allows a called workflow and a browser step on the pass and fail sides of one assertion", () => {
     const workflow = browserWorkflow(
       [

@@ -98,6 +98,10 @@ const unsettledPage = (ms: number): string => `<!doctype html><title>Before</tit
 
 const arrivedPage = (): string => `<!doctype html><title>Arrived</title><h1>Arrived</h1><p>The page settled here.</p>`
 
+const localePage = (): string => `<!doctype html><title>Locale</title><h1 id="l"></h1><script>
+document.getElementById('l').textContent = navigator.language + '|' + Intl.DateTimeFormat().resolvedOptions().timeZone + '|' + new Date(Date.UTC(2026,11,20,23,30)).toLocaleDateString()
+</script>`
+
 /**
  * Widgets that misbehave the way real pages do: a select whose change handler
  * puts the old value back, a combobox popover that closes when focus leaves,
@@ -175,6 +179,8 @@ beforeAll(async () => {
       response.writeHead(200, { "content-type": "text/html" }).end(unsettledPage(ms))
     } else if (path === "/arrived") {
       response.writeHead(200, { "content-type": "text/html" }).end(arrivedPage())
+    } else if (path === "/locale") {
+      response.writeHead(200, { "content-type": "text/html" }).end(localePage())
     } else if (path === "/slow") {
       // Slower than any click: Playwright reports a new tab only once its first response arrives.
       setTimeout(() => response.writeHead(200, { "content-type": "text/html" }).end("<!doctype html><title>Help</title>"), 1_500)
@@ -375,6 +381,49 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
   }
 
   const result = (stored: Run, nodeId: string) => stored.results.find((candidate) => candidate.nodeId === nodeId)
+
+  it("gives owned, inspect and replay sessions the workflow's language and time zone", async () => {
+    const localized = { locale: "fr-FR", timezoneId: "Europe/Paris" }
+    const workflowId = workflows.create({
+      workspaceId,
+      name: "localized",
+      ...chain(
+        step("open", { action: "navigate", url: `${base}/locale` }),
+        step("check", { action: "expect-text", locator: role("heading"), text: "fr-FR|Europe/Paris|21/12/2026", match: "contains" }),
+      ),
+      browser: localized,
+    }).workflowId
+
+    const owned = await run(workflowId)
+    expect(owned.status, JSON.stringify(owned.results.map((result) => [result.nodeId, result.error]))).toBe("completed")
+
+    let snapshot: string | undefined
+    const inspectId = scheduler.enqueue({
+      workspaceId,
+      workflowId,
+      inspect: { beforeNodeId: "check", screenshot: false, done: (page) => { snapshot = page?.ariaSnapshot } },
+    })
+    await scheduler.whenFinished(inspectId)
+    expect(snapshot).toContain("fr-FR|Europe/Paris|21/12/2026")
+
+    const outcome = await replayToNode(
+      scheduler,
+      { channel: channel!, headless: true },
+      { workspaceId, workflowId, environmentId: null, stop: { beforeNodeId: "check" } },
+      new AbortController().signal,
+    )
+    expect(outcome.kind).toBe("page")
+    if (outcome.kind !== "page") return
+    try {
+      expect(outcome.browser).toEqual(localized)
+      expect(await outcome.page.evaluate(() => [navigator.language, Intl.DateTimeFormat().resolvedOptions().timeZone])).toEqual([
+        "fr-FR",
+        "Europe/Paris",
+      ])
+    } finally {
+      await outcome.close()
+    }
+  })
 
   it("replays up to a step in a browser the caller keeps, and leaves its page open", async () => {
     const workflowId = create([

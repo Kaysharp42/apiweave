@@ -15,6 +15,7 @@ import {
   WorkflowRevisionSchema,
   WorkflowRevisionSummarySchema,
   WorkflowNodeTypeSchema,
+  WorkflowBrowserSettingsSchema,
 } from "@shared/zod-schemas"
 import type { WorkflowSummaryFilters } from "../../repositories/WorkflowRepository"
 import {
@@ -38,6 +39,13 @@ import type { HandlerDeps } from "./common"
 import { listResult, writeSource } from "./common"
 
 const ws = z.string().min(1)
+
+const BROWSER_SETTINGS_DESCRIPTION =
+  'Language and time zone browser steps present to pages, e.g. {"locale":"fr-FR","timezoneId":"Europe/Paris"}. Replaces the stored settings; {} clears them. Set by a recording; change it only with the checks it was recorded with.'
+
+const browserSettingsInput = WorkflowBrowserSettingsSchema.pick({ locale: true, timezoneId: true })
+  .strict()
+  .describe(BROWSER_SETTINGS_DESCRIPTION)
 
 // The repo canonicalises legacy KV shapes (string/Record) to KeyValuePair[],
 // but only AFTER router.dispatch validates against the strict schema — so a
@@ -91,6 +99,7 @@ const mutableFields = {
     .nullable()
     .optional()
     .describe('Environment supplying "{{env.NAME}}" values for runs of this workflow, or null for none.'),
+  browser: browserSettingsInput.optional(),
   nodeTemplates: z.array(JsonValueSchema).optional(),
 }
 
@@ -122,6 +131,7 @@ const patchInput = z
     name: z.string().min(1).optional(),
     description: z.string().nullable().optional(),
     tags: z.array(z.string()).optional().describe("Replaces the stored tag list."),
+    browser: browserSettingsInput.optional(),
     upsertNodes: patchNodes
       .optional()
       .describe("Nodes to add or patch, matched by nodeId. Existing nodes merge recursively: omitted config fields and position stay as stored. A merge cannot remove keys — to replace an existing node's config (e.g. a browser step's locator kind or action), name its nodeId in removeNodeIds and upsert the complete node in the same call; its edges are kept. A new node must include its type and complete schema-valid config."),

@@ -18,6 +18,9 @@ import { AssertionSourceSchema } from "../zod-schemas/AssertionSourceSchema"
 import { DYNAMIC_FUNCTION_NAMES } from "../constants/dynamicFunctions"
 import { isQueryPath, isXPath, isValidJsonPath, isValidXPath } from "../extractors/extractorPath"
 import { placeholderReferences, scriptReferences, variableWrites } from "./variable_references"
+import { browserLocale, browserTimeZone } from "../browser/browser_locale"
+import { resolveWorkflowBrowser } from "../browser/resolve_workflow_browser"
+import type { BrowserSettingsSource } from "../types/BrowserSettingsSource"
 
 const SECRET_REF_RE = /\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
 const FUNCTION_CALL_RE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(/g
@@ -387,6 +390,9 @@ export const WORKFLOW_DIAGNOSTIC_CODES = [
   "browser_chain_without_check",
   "browser_fill_file_path",
   "browser_needs_review",
+  "browser_settings_unsupported",
+  "browser_settings_conflict",
+  "browser_settings_overridden",
   // Run-correlated
   "run_result_unknown_node",
   "http_request_failed",
@@ -1125,6 +1131,8 @@ function addBrowserDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workfl
     return typeof targetId === "string" && browserStepWorkflowIds.has(targetId)
   }
 
+  if (workflow.nodes.some(drivesBrowser)) addBrowserSettingsDiagnostics(workflow, diagnostics)
+
   const parallel = browserParallelNodeIds(workflow.nodes, workflow.edges, drivesBrowser)
   if (parallel.length > 0) {
     diagnostics.push(diagnostic(
@@ -1147,6 +1155,45 @@ function addBrowserDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workfl
   addBrowserStepDiagnostics(steps, diagnostics, browserFillFilePathDiagnostic)
   addBrowserStepDiagnostics(steps, diagnostics, browserNeedsReviewDiagnostic)
   addUncheckedChainEndDiagnostics(steps, downstream, nodesById, drivesBrowser, diagnostics)
+}
+
+/** Browser settings the run cannot use, or a called workflow recorded in other settings than runs from here use. */
+function addBrowserSettingsDiagnostics(workflow: WorkflowGraphInput, diagnostics: WorkflowDiagnostic[]): void {
+  const root: BrowserSettingsSource = {
+    name: workflow.name ?? "this workflow",
+    ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
+  }
+  const called = workflow.calledBrowserSettings ?? []
+  const resolution = resolveWorkflowBrowser(root, called)
+  if (resolution.kind === "refused") {
+    diagnostics.push(diagnostic(resolution.code, "error", "execution", [], resolution.message))
+    return
+  }
+  for (const calledWorkflow of called) addBrowserOverrideDiagnostics(calledWorkflow, root, diagnostics)
+}
+
+function addBrowserOverrideDiagnostics(
+  calledWorkflow: BrowserSettingsSource,
+  root: BrowserSettingsSource,
+  diagnostics: WorkflowDiagnostic[],
+): void {
+  const browser = calledWorkflow.browser
+  if (browser === undefined) return
+  const fields = [
+    { recorded: browser.locale, rootValue: root.browser?.locale, canonical: browserLocale },
+    { recorded: browser.timezoneId, rootValue: root.browser?.timezoneId, canonical: browserTimeZone },
+  ]
+  for (const { recorded, rootValue, canonical } of fields) {
+    if (recorded === undefined || rootValue === undefined) continue
+    if ((canonical(recorded) ?? recorded) === (canonical(rootValue) ?? rootValue)) continue
+    diagnostics.push(diagnostic(
+      "browser_settings_overridden",
+      "warning",
+      "execution",
+      [],
+      `"${calledWorkflow.name}" was recorded in ${recorded}, but runs called from here use ${rootValue}; its text checks may fail.`,
+    ))
+  }
 }
 
 /** First browser steps that do not open a page, unless a Call Workflow before them may have. */

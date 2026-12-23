@@ -323,6 +323,7 @@ describe("BrowserConfigPanel", () => {
           nodes,
           edges: [],
           variables: {},
+          browser: {},
           resetKey: 0,
           enabled: true,
           apply: (entry) => setNodes(entry.nodes),

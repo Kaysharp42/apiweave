@@ -22,7 +22,7 @@ const workflow: Workflow = {
 
 function dropAndSave(item: Parameters<typeof importedItemConfig>[0]): Workflow {
   const node = createCanvasNode({ type: "http-request", label: "Imported", config: importedItemConfig(item) }, { x: 0, y: 0 });
-  return canvasToWorkflow({ nodes: [node], edges: [], variables: {}, selectedEnvironmentId: null }, workflow);
+  return canvasToWorkflow({ nodes: [node], edges: [], variables: {}, browser: {}, selectedEnvironmentId: null }, workflow);
 }
 
 describe("an imported request dropped on the canvas", () => {

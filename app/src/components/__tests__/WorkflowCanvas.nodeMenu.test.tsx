@@ -18,6 +18,8 @@ vi.mock("../../hooks/useScopeContext", () => ({
 vi.mock("../../contexts/WorkflowContext", () => ({
   useWorkflow: () => ({
     variables: {},
+    browser: {},
+    setBrowser: vi.fn(),
     registerExtractors: vi.fn(),
     updateVariable: vi.fn(),
     updateVariables: vi.fn(),

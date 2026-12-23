@@ -281,6 +281,7 @@ describe("useStepReplay", () => {
         nodes,
         edges,
         variables: {},
+        browser: {},
         resetKey: 0,
         enabled: true,
         apply: (entry) => {

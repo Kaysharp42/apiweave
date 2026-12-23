@@ -3,6 +3,7 @@ import type { BrowserRecordingStatus } from "@shared/types/BrowserRecordingStatu
 import type { SequencedRecordedStep } from "@shared/types/SequencedRecordedStep"
 import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import { BrowserRerecordScopeSchema } from "@shared/zod-schemas/BrowserRerecordScopeSchema"
+import { WorkflowBrowserSettingsSchema } from "@shared/zod-schemas/WorkflowBrowserSettingsSchema"
 import type { KVStore } from "../db"
 import { deleteSetting, getSetting, setSetting } from "./helpers"
 
@@ -26,6 +27,7 @@ const statusBase = {
   recordingId: z.string().min(1),
   workspaceId: z.string().min(1),
   workflowId: z.string().min(1),
+  browser: WorkflowBrowserSettingsSchema.optional(),
 }
 
 const BrowserRecordingStatusSchema = z.discriminatedUnion("operation", [

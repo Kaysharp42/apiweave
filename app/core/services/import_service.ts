@@ -1,10 +1,12 @@
 import { z } from "zod"
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import type { SwaggerRefreshStats } from "@shared/types/SwaggerRefreshStats"
 import { JsonValueSchema } from "@shared/zod-schemas/JsonValueSchema"
+import { WorkflowBrowserSettingsSchema } from "@shared/zod-schemas/WorkflowBrowserSettingsSchema"
 import { WorkflowEdgeSchema } from "@shared/zod-schemas/WorkflowEdgeSchema"
 import { WorkflowNodeSchema } from "@shared/zod-schemas/WorkflowNodeSchema"
 import type {
@@ -81,6 +83,7 @@ export interface WorkflowBundle {
     readonly tags?: readonly string[] | undefined
     readonly environmentId?: string | null | undefined
     readonly selectedEnvironmentId?: string | null | undefined
+    readonly browser?: WorkflowBrowserSettings | undefined
   }
   readonly environments?: readonly ExportedEnvironment[] | undefined
   readonly secretReferences?: readonly (SecretReference | string)[] | undefined
@@ -105,6 +108,7 @@ export const WorkflowBundleSchema: z.ZodType<WorkflowBundle> = z
       tags: z.array(z.string()).optional(),
       environmentId: z.string().nullable().optional(),
       selectedEnvironmentId: z.string().nullable().optional(),
+      browser: WorkflowBrowserSettingsSchema.optional(),
     }).passthrough(),
     environments: z.array(z.object({
       environmentId: z.string(),
@@ -240,6 +244,7 @@ export class ImportService {
         variables: sanitizedVars,
         tags: workflow.tags,
         selectedEnvironmentId: envId,
+        ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
       },
       environments: envList,
       secretReferences: secretRefs,
@@ -319,6 +324,7 @@ export class ImportService {
       variables: wfVars as Record<string, JsonValue>,
       tags: [...(bundle.workflow.tags ?? [])],
       selectedEnvironmentId: null,
+      ...(bundle.workflow.browser !== undefined ? { browser: bundle.workflow.browser } : {}),
       ...(collectionId !== undefined ? { collectionId } : {}),
     }
 
@@ -807,6 +813,9 @@ function validateWorkflowBundle(bundle: WorkflowBundle): void {
   }
   if (bundle.workflow.nodes === undefined) {
     throw new ValidationError("Invalid bundle: missing 'workflow.nodes' key")
+  }
+  if (bundle.workflow.browser !== undefined && !WorkflowBrowserSettingsSchema.safeParse(bundle.workflow.browser).success) {
+    throw new ValidationError("Invalid workflow: browser settings are not valid")
   }
   assertNoSecretValues(toJsonValue(bundle))
 }

@@ -65,6 +65,7 @@ import { toast } from "sonner";
 import { CanvasToolbar } from "./organisms/CanvasToolbar";
 import { LoadRunDialog } from "./organisms/LoadRunDialog";
 import { MoveToProjectDialog } from "./organisms/MoveToProjectDialog";
+import { WorkflowBrowserDialog } from "./organisms/WorkflowBrowserDialog";
 import { CanvasNodeContextMenu } from "./organisms/CanvasNodeContextMenu";
 import useTabStore from "../stores/TabStore";
 import useSidebarStore from "../stores/SidebarStore";
@@ -83,6 +84,7 @@ import { useTurnIntoExtract } from "../hooks/useTurnIntoExtract";
 import { useMakeStepVariable } from "../hooks/useMakeStepVariable";
 import { MakeStepVariableDialog } from "./organisms/MakeStepVariableDialog";
 import type { CanvasHistoryEntry } from "../types/CanvasHistoryEntry";
+import type { BrowserAdoption } from "../types/BrowserAdoption";
 import useCanvasDrop, { createCanvasNode } from "../hooks/useCanvasDrop";
 import { useAcyclicConnections } from "../hooks/useAcyclicConnections";
 import useWorkflowPolling from "../hooks/useWorkflowPolling";
@@ -154,6 +156,7 @@ import { grpcCallType, reconcileGrpcStreamEdges } from "../utils/grpcStreamEdges
 import { Circle, CirclePlus, Crosshair, Download, Globe, Variable, Wand2 } from "lucide-react";
 import { useScopeContext } from "../hooks/useScopeContext";
 import type { Workflow } from "@shared/types/Workflow";
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type { CanvasWorkflowState } from "../types/CanvasWorkflowState";
 import type { WorkflowCanvasNodeData } from "../types/WorkflowCanvasNodeData";
 import type { CanvasNode } from "../types/CanvasNode";
@@ -310,6 +313,8 @@ function WorkflowCanvas({
   const {
     variables: workflowVariables,
     availableVariables,
+    browser: workflowBrowser,
+    setBrowser: updateBrowser,
     registerExtractors,
     updateVariable,
     updateVariables,
@@ -348,9 +353,33 @@ function WorkflowCanvas({
   }, [onEdgesChange]);
 
   const workflowVariablesRef = useRef(workflowVariables);
+  const browserRef = useRef(workflowBrowser);
   useEffect(() => {
     workflowVariablesRef.current = workflowVariables;
-  }, [workflowVariables]);
+    browserRef.current = workflowBrowser;
+  }, [workflowVariables, workflowBrowser]);
+  const setBrowser = useCallback(
+    (next: WorkflowBrowserSettings) => {
+      browserRef.current = next;
+      updateBrowser(next);
+    },
+    [updateBrowser],
+  );
+  const adoptBrowser = useCallback(
+    (recorded: WorkflowBrowserSettings): BrowserAdoption => {
+      const current = browserRef.current;
+      const merged: WorkflowBrowserSettings = { ...recorded, ...current };
+      const added =
+        merged.locale !== current.locale ||
+        merged.timezoneId !== current.timezoneId;
+      if (added) {
+        browserRef.current = merged;
+        updateBrowser(merged);
+      }
+      return { stored: merged, added };
+    },
+    [updateBrowser],
+  );
 
   const reactFlowInstanceRef = useRef<ReactFlowInstance<
     CanvasNode,
@@ -459,6 +488,7 @@ function WorkflowCanvas({
   } = useNodeEditorWalk(nodes, edges);
   const [showLoadDialog, setShowLoadDialog] = useState(false);
   const [showMoveToProject, setShowMoveToProject] = useState(false);
+  const [showBrowserDialog, setShowBrowserDialog] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
   const [showImportToNodes, setShowImportToNodes] = useState(false);
   const [showJsonEditor, setShowJsonEditor] = useState(false);
@@ -609,6 +639,8 @@ function WorkflowCanvas({
   } = useWorkflowPolling({
     workspaceId: scope.workspaceId,
     workflowId,
+    workflowName: workflow?.name,
+    browser: workflowBrowser,
     nodes,
     edges,
     setNodes,
@@ -710,6 +742,7 @@ function WorkflowCanvas({
       );
       setEdges(canvasState.edges);
       updateVariables(canvasState.variables);
+      setBrowser(canvasState.browser);
       if (workflowId) {
         useTabStore.getState().updateTabWorkflow(workflowId, source);
         // The canvas now shows exactly what the server has, so any lingering
@@ -724,7 +757,7 @@ function WorkflowCanvas({
         edgeCount: canvasState.edges.length,
       });
     },
-    [workflowId, setNodes, setEdges, updateVariables, setHydratedBaseline],
+    [workflowId, setNodes, setEdges, updateVariables, setBrowser, setHydratedBaseline],
   );
 
   const reloadWorkflowFromServer = useCallback(
@@ -842,6 +875,7 @@ function WorkflowCanvas({
     nodes,
     edges,
     variables: workflowVariables,
+    browser: workflowBrowser,
     onWorkflow: (incoming) => {
       noteSavedWorkflow(incoming);
       showWorkflow(workflowToCanvas(incoming), incoming);
@@ -1459,6 +1493,7 @@ function WorkflowCanvas({
             nodes: nodesRef.current,
             edges: edgesRef.current,
             variables: workflowVariablesRef.current,
+            browser: browserRef.current,
             selectedEnvironmentId: selectedEnvironment,
           },
           workflow,
@@ -1467,6 +1502,7 @@ function WorkflowCanvas({
           nodes: canonicalWorkflow.nodes,
           edges: canonicalWorkflow.edges,
           variables: canonicalWorkflow.variables,
+          browser: canonicalWorkflow.browser ?? {},
           selectedEnvironmentId:
             canonicalWorkflow.selectedEnvironmentId ?? null,
         };
@@ -1582,6 +1618,7 @@ function WorkflowCanvas({
           nodes: nodesRef.current,
           edges: edgesRef.current,
           variables: workflowVariablesRef.current,
+          browser: browserRef.current,
           selectedEnvironmentId: selectedEnvironmentRef.current,
         });
         return true;
@@ -1685,14 +1722,16 @@ function WorkflowCanvas({
       );
       setEdges(entry.edges.slice());
       updateVariables(entry.variables);
+      setBrowser(entry.browser);
     },
-    [setNodes, setEdges, updateVariables],
+    [setNodes, setEdges, updateVariables, setBrowser],
   );
 
   const { undo, redo, canUndo, canRedo } = useCanvasHistory({
     nodes,
     edges,
     variables: workflowVariables,
+    browser: workflowBrowser,
     resetKey: hydrationVersionRef.current,
     enabled: isHydrated,
     apply: applyHistoryEntry,
@@ -1708,6 +1747,8 @@ function WorkflowCanvas({
     edgesRef,
     setNodes,
     setEdges,
+    adoptBrowser,
+    saveWorkflowRef,
     resetKey: hydrationVersionRef.current + hydrationVersion,
   });
 
@@ -1850,6 +1891,7 @@ function WorkflowCanvas({
 
   const workflowJsonMemo = useMemo(
     (): WorkflowJsonData => ({
+      browser: workflowBrowser,
       nodes: nodes.map((node) => ({
         nodeId: node.id,
         type: node.type ?? "",
@@ -1870,7 +1912,7 @@ function WorkflowCanvas({
       })),
       variables: workflowVariables,
     }),
-    [nodes, edges, workflowVariables],
+    [nodes, edges, workflowVariables, workflowBrowser],
   );
 
   const handleJsonApply = useCallback(
@@ -1882,12 +1924,14 @@ function WorkflowCanvas({
           nodes: parsed.nodes,
           edges: parsed.edges,
           variables: parsed.variables ?? workflowVariables,
+          browser: parsed.browser ?? workflowBrowser,
         });
         const savedWorkflow = WorkflowSchema.parse(
           await apiweave.workflows.update(scope.workspaceId, workflowId, {
             nodes: editedWorkflow.nodes,
             edges: editedWorkflow.edges,
             variables: editedWorkflow.variables,
+            browser: editedWorkflow.browser ?? {},
             expectedRevision: workflow.rev,
           }),
         );
@@ -1922,6 +1966,7 @@ function WorkflowCanvas({
       scope.workspaceId,
       workflow,
       workflowVariables,
+      workflowBrowser,
       noteSavedWorkflow,
     ],
   );
@@ -1935,6 +1980,7 @@ function WorkflowCanvas({
     nodes,
     edges,
     workflowVariables,
+    workflowBrowser,
     selectedEnvironment,
     // Every graph the server puts on the canvas is a new baseline, not an
     // edit: `showWorkflow`'s live snapshots and useHydration's re-hydrations
@@ -1954,6 +2000,7 @@ function WorkflowCanvas({
       nodes: nodesRef.current,
       edges: edgesRef.current,
       variables: workflowVariablesRef.current,
+      browser: browserRef.current,
     }),
   });
 
@@ -2290,6 +2337,7 @@ function WorkflowCanvas({
         canUngroup={canvasTipContext.canUngroup}
         onRuns={openRunsPanel}
         onMoveToProject={() => setShowMoveToProject(true)}
+        onBrowserSettings={() => setShowBrowserDialog(true)}
         onVersionHistory={() => setShowVersionHistory(true)}
         onJsonEditor={() => {
           if (!isHydrated) {
@@ -2522,6 +2570,13 @@ function WorkflowCanvas({
           </BrowserStepRepairContext.Provider>
         </Suspense>
       )}
+
+      <WorkflowBrowserDialog
+        open={showBrowserDialog}
+        settings={workflowBrowser}
+        onClose={() => setShowBrowserDialog(false)}
+        onApply={(settings) => setBrowser(settings)}
+      />
 
       <MoveToProjectDialog
         open={showMoveToProject}

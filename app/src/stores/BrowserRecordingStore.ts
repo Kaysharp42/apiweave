@@ -9,6 +9,7 @@ import type { BrowserRecordingResume } from "@shared/types/BrowserRecordingResum
 import type { BrowserRecordingStatus } from "@shared/types/BrowserRecordingStatus";
 import type { BrowserReplayRequest } from "@shared/types/BrowserReplayRequest";
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep";
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type { SequencedRecordedStep } from "@shared/types/SequencedRecordedStep";
 import type { PickedBrowserElement } from "../types/PickedBrowserElement";
 import type { RecordingPhase } from "../types/RecordingPhase";
@@ -77,6 +78,8 @@ interface BrowserRecordingState {
   readonly resyncPending: boolean;
   /** Latest sequence number for each step, so a re-hydration drops only unacked placements. */
   readonly stepSeqById: Readonly<Record<string, number>>;
+  /** The language and time zone the recording's page really had, from the status. */
+  readonly browser: WorkflowBrowserSettings;
   start(request: BrowserRecordingRequest, frameLabel: string): Promise<void>;
   /** Replay up to a step, then record from there; the steps replace that step and the ones after it. */
   rerecord(request: BrowserReplayRequest, frameLabel: string): Promise<void>;
@@ -185,6 +188,7 @@ function fresh(
     acknowledgedStepIds: [],
     resyncPending: false,
     stepSeqById: {},
+    browser: {},
   };
 }
 
@@ -239,10 +243,10 @@ function matchesStatusIdentity(status: BrowserRecordingStatus, expected: { works
  * so a canvas that was not open when they arrived still gets them. A re-pick's
  * element is held the same way, and only the canvas of its workflow applies it.
  */
-export const useBrowserRecordingStore = create<BrowserRecordingState>()((set, get) => ({
-  phase: "idle",
+const IDLE_STATE = {
+  phase: "idle" as const,
   stopping: false,
-  operation: "record",
+  operation: "record" as const,
   workspaceId: null,
   workflowId: null,
   nodeId: null,
@@ -261,6 +265,11 @@ export const useBrowserRecordingStore = create<BrowserRecordingState>()((set, ge
   acknowledgedStepIds: [],
   resyncPending: false,
   stepSeqById: {},
+  browser: {},
+};
+
+export const useBrowserRecordingStore = create<BrowserRecordingState>()((set, get) => ({
+  ...IDLE_STATE,
 
   start: async (request, frameLabel) => {
     const anchorId = request.anchorId;
@@ -580,6 +589,10 @@ function clearFailedLaunch(generation: number): void {
   useBrowserRecordingStore.setState(clearedIdle());
 }
 
+function statusBrowser(status: BrowserRecordingStatus): WorkflowBrowserSettings {
+  return status.browser ?? {};
+}
+
 function startedRecordPatch(
   status: BrowserRecordingStatus,
   state: BrowserRecordingState,
@@ -596,6 +609,7 @@ function startedRecordPatch(
     anchorId: state.anchorId ?? status.anchorId ?? null,
     frameId: null,
     rerecordScope: null,
+    browser: statusBrowser(status),
   };
 }
 
@@ -617,6 +631,7 @@ function replayAttachedPatch(
     anchorId: state.anchorId,
     frameId: state.frameId,
     rerecordScope: initialScope(status, state.rerecordScope),
+    browser: statusBrowser(status),
   };
 }
 
@@ -664,29 +679,7 @@ function hasUnsettled(state: Pick<BrowserRecordingState, "lastSeq" | "appliedSeq
 
 /** The idle slot left after an explicit discard: no steps, no sequence numbers, no workflow. */
 function clearedIdle(): Partial<BrowserRecordingState> {
-  return {
-    phase: "idle",
-    stopping: false,
-    operation: "record",
-    workspaceId: null,
-    workflowId: null,
-    nodeId: null,
-    recordingId: null,
-    anchorId: null,
-    frameId: null,
-    frameLabel: "Recording",
-    rerecordScope: null,
-    steps: [],
-    placedSteps: [],
-    picked: null,
-    lastSeq: 0,
-    appliedSeq: 0,
-    placedSeq: 0,
-    ackedSeq: 0,
-    acknowledgedStepIds: [],
-    resyncPending: false,
-    stepSeqById: {},
-  };
+  return { ...IDLE_STATE };
 }
 
 function matchesDiscardScope(state: BrowserRecordingState, workspaceId: string, workflowId: string): boolean {
@@ -752,6 +745,7 @@ const STALE_FIELDS = [
   "placedSteps",
   "acknowledgedStepIds",
   "rerecordScope",
+  "browser",
 ] as const;
 
 /** Whether a snapshot still describes the same unsettled slot that started the check. */
@@ -1009,6 +1003,7 @@ function startedMetadata(
     nodeId: status.nodeId ?? local?.nodeId ?? null,
     recordingId: status.recordingId,
     ...startedPlacement(status, local),
+    browser: statusBrowser(status),
   };
 }
 
@@ -1237,6 +1232,7 @@ function resumePlacementFields(
     frameId: local ? state.frameId : null,
     frameLabel: local ? state.frameLabel : "Recording",
     rerecordScope: initialScope(status, local ? state.rerecordScope : null),
+    browser: statusBrowser(status),
   };
 }
 

@@ -2,6 +2,8 @@ import type { Browser, BrowserContextOptions, Page } from "playwright-core"
 import { AUTO_CHANNELS } from "@shared/browser/auto_channels"
 import { PLAYWRIGHT_VERSION } from "@shared/browser/playwright_version"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
+import type { WorkflowBrowserSettings } from "@shared/types"
+import { browserLocaleHonoured } from "@shared/browser/browser_locale"
 import { invalidateInstalledBrowsers } from "./detect"
 import { installErrorPage, registerErrorPageCheck } from "./error_page"
 import { launchChannel } from "./launch_channel"
@@ -13,15 +15,19 @@ export interface BrowserLaunchSettings {
   /** Absent: the first of Chrome, Edge and Playwright's Chromium that starts. */
   readonly channel?: BrowserChannel
   /** False shows the browser window while the run drives it. */
+  // fallow-ignore-next-line code-duplication -- Playwright option mirror; shares field shapes with the TLS settings by coincidence, not a common type.
   readonly headless: boolean
   /** The proxy the run's requests use, so its pages go the same way (`browserProxy`). */
   readonly proxy?: BrowserProxy
   /** Trusted CAs for verifying an `https://` proxy itself; never given to the browser. */
   readonly proxyCa?: readonly string[]
   /** Accept any TLS certificate, as `apiweave run --insecure` does for requests. */
+  // fallow-ignore-next-line code-duplication -- Playwright option mirror; shares field shapes with the TLS settings by coincidence, not a common type.
   readonly ignoreHttpsErrors?: boolean
   /** The client certificates a page presents, per exact origin (`browserClientCertificates`). */
   readonly clientCertificates?: readonly BrowserClientCertificate[]
+  /** The language and time zone the workflow's pages see, when it sets them. */
+  readonly page?: WorkflowBrowserSettings
 }
 
 /**
@@ -102,6 +108,14 @@ export class BrowserSessionError extends Error {
   }
 }
 
+/** The browser cannot format dates and numbers in the requested language. */
+export class BrowserLocaleUnsupportedError extends BrowserSessionError {
+  public constructor(public readonly locale: string) {
+    super(`the language "${locale}" is not supported by this browser. Choose another under "Browser for this workflow", or use another browser.`)
+    this.name = "BrowserLocaleUnsupportedError"
+  }
+}
+
 /** Playwright's message when a channel's executable is missing, as opposed to failing to start. */
 function isMissingBrowser(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error)
@@ -156,7 +170,17 @@ export class BrowserSession {
   private proxyStateCheck: () => { readonly refused: number; readonly unreachable: number } = () => ({ refused: 0, unreachable: 0 })
   private proxyStateBefore = { refused: 0, unreachable: 0 }
 
-  public constructor(private readonly settings: BrowserLaunchSettings) {}
+  public constructor(private settings: BrowserLaunchSettings) {}
+
+  /** Lay the workflow's settings over the ones the session was created with. Only before the first step launches the browser. */
+  public usePageSettings(page: WorkflowBrowserSettings): void {
+    this.settings = { ...this.settings, page: { ...(this.settings.page ?? {}), ...page } }
+  }
+
+  /** The language and zone this session's page has. */
+  public pageSettings(): WorkflowBrowserSettings {
+    return { ...(this.settings.page ?? {}) }
+  }
 
   /** The proxy's explanation for this already-failed navigation, matching only its network codes and what it raised. */
   public proxyFailure(error: unknown): string | undefined {
@@ -221,7 +245,9 @@ export class BrowserSession {
     try {
       const context = await browser.newContext(contextOptions(this.settings))
       await installErrorPage(context)
-      return new PageTracker(await context.newPage())
+      const page = await context.newPage()
+      await assertPageLocale(page, this.settings.page?.locale)
+      return new PageTracker(page)
     } catch (error) {
       await browser.close().catch(() => undefined)
       throw error
@@ -229,13 +255,37 @@ export class BrowserSession {
   }
 }
 
+/**
+ * Refuse a page whose browser cannot really format in the language asked for,
+ * before its first navigation. Playwright Firefox silently formats a language
+ * it lacks as en-GB while `navigator.language` still reports the requested tag;
+ * Chrome-family browsers return the requested locale name while formatting in
+ * a neutral English-like form. All three checks are needed: Firefox claims
+ * support for `eu`, Chromium's resolved name hides its missing data, and it
+ * lists a few languages, such as `kk`, whose months it can only write as "M12".
+ */
+export async function assertPageLocale(page: Page, requested: string | undefined): Promise<void> {
+  if (requested === undefined) return
+  const { resolved, supported, month } = await page.evaluate((locale) => ({
+    resolved: Intl.DateTimeFormat().resolvedOptions().locale,
+    supported: Intl.DateTimeFormat.supportedLocalesOf(locale).length > 0,
+    month: new Intl.DateTimeFormat(locale, { month: "long", calendar: "gregory" }).format(0),
+  }), requested)
+  if (supported && !/^M\d/.test(month) && browserLocaleHonoured(requested, resolved)) return
+  throw new BrowserLocaleUnsupportedError(requested)
+}
+
 /** Every page a run or a recording opens has this size, so a recording sees the layout its run will. */
 export const PAGE_VIEWPORT = { width: 1280, height: 720 } as const
 
 /** A run's or a recording's one context: the shared viewport, certificate errors accepted when asked, and the client certificates. */
 export function contextOptions(settings: BrowserLaunchSettings): BrowserContextOptions {
+  const locale = settings.page?.locale
+  const zone = settings.page?.timezoneId
   return {
     viewport: PAGE_VIEWPORT,
+    ...(locale !== undefined ? { locale } : {}),
+    ...(zone !== undefined ? { timezoneId: zone } : {}),
     ...(settings.ignoreHttpsErrors === true ? { ignoreHTTPSErrors: true } : {}),
     ...(settings.clientCertificates === undefined
       ? {}

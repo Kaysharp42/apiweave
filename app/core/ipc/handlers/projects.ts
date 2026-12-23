@@ -5,6 +5,7 @@ import {
   PostmanImportPreviewSchema,
   PostmanImportResultSchema,
   ProjectRunSchema,
+  WorkflowBrowserSettingsSchema,
   WorkflowSchema,
   WorkflowOrderItemSchema,
 } from "@shared/zod-schemas"
@@ -58,6 +59,7 @@ const ExportedWorkflowSchema = z
     variables: z.record(z.string(), JsonValueSchema),
     tags: z.array(z.string()),
     selectedEnvironmentId: z.string().nullable(),
+    browser: WorkflowBrowserSettingsSchema.optional(),
     nodeTemplates: z.array(JsonValueSchema).optional(),
   })
   .strict()

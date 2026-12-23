@@ -5,6 +5,7 @@ import { expect, vi } from "vitest"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema"
 import { runCli } from "../../../../cli/cli"
@@ -24,6 +25,7 @@ export async function recordFixture(
   channel: BrowserChannel,
   server: FixtureServer,
   fixture: Fixture,
+  pageSettings?: WorkflowBrowserSettings,
 ): Promise<BrowserNodeData[]> {
   server.reset()
   server.serve(fixture.path, fixture.html)
@@ -47,7 +49,11 @@ export async function recordFixture(
     throttleMs: 20,
   }
   const headed = process.env["APIWEAVE_TEST_HEADED"] === "1"
-  const recording = await BrowserRecording.start({ launch: { headless: !headed, channel }, startUrl: url, ...options })
+  const recording = await BrowserRecording.start({
+    launch: { headless: !headed, channel, ...(pageSettings !== undefined ? { page: pageSettings } : {}) },
+    startUrl: url,
+    ...options,
+  })
   const opened = recording.page
   if (opened === null) throw new Error("BrowserRecording started without a page")
   const page = opened
@@ -73,7 +79,7 @@ export async function recordFixture(
   return configs
 }
 
-export function serialize(steps: readonly BrowserNodeData[]): SerializedWorkflow {
+export function serialize(steps: readonly BrowserNodeData[], browser?: WorkflowBrowserSettings): SerializedWorkflow {
   const configs = steps.map((config) => {
     const parsed = BrowserNodeDataSchema.parse(JSON.parse(JSON.stringify(config)) as unknown)
     expect(parsed).toEqual(config)
@@ -101,6 +107,7 @@ export function serialize(steps: readonly BrowserNodeData[]): SerializedWorkflow
     variables: {},
     tags: [],
     selectedEnvironmentId: null,
+    ...(browser !== undefined ? { browser } : {}),
     rev: 0,
     createdAt: now,
     updatedAt: now,

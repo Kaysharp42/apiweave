@@ -16,4 +16,5 @@ export interface CanvasToolbarOverflowMenuProps {
   readonly onJsonEditor: () => void;
   readonly onImport: () => void;
   readonly onMoveToProject: () => void;
+  readonly onBrowserSettings: () => void;
 }
