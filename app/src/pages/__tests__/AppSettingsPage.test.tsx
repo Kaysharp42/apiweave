@@ -19,6 +19,9 @@ vi.mock("../../components/organisms/BackgroundSettingsPanel", () => ({
 vi.mock("../../components/organisms/CanvasSettingsPanel", () => ({
   CanvasSettingsPanel: () => <div>canvas panel</div>,
 }));
+vi.mock("../../components/organisms/SetupChecklist", () => ({
+  SetupChecklist: () => <div>setup checklist</div>,
+}));
 vi.mock("../../components/organisms/GitAccountsSettingsPanel", () => ({
   GitAccountsSettingsPanel: () => <div>git accounts panel</div>,
 }));
@@ -56,6 +59,7 @@ describe("AppSettingsPage", () => {
     ["appearance", "Appearance", "appearance panel"],
     ["background", "Background", "background panel"],
     ["canvas", "Canvas", "canvas panel"],
+    ["getting-started", "Getting started", "setup checklist"],
     ["git-accounts", "Git accounts", "git accounts panel"],
     ["mcp-server", "MCP server", "mcp panel"],
     ["network", "Network", "network panel"],

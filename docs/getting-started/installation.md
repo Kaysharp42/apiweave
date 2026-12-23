@@ -160,6 +160,8 @@ When there is something to act on, a dot appears on the **Settings** row in the 
 
 **Settings → Updates** is the full panel. Its **This version** card reads **Installed**, and adds **Latest** and **Last checked** when it knows them; the actions are **Check for updates**, **Download vX** where the build can install it, **Restart & install** once downloaded, **Open release page** and **Show update log**. The **Update behaviour** card holds the policy switch. See [Releases and the Update Channel](../reference/release-and-updates.md).
 
+After an update is installed, Home shows one quiet notice, and **Settings → Updates → What's new** lists what changed, offline. The first update to the version that adds this page cannot know which version you had, so it shows only that version's changes, with **All releases** for older ones; later updates include every version you skipped. A new setting you put off with **Later** waits under **Saved for later** on the same Updates page.
+
 If an update does not behave, **Settings → Updates → Show update log** opens the file manager with today's log file (`apiweave-main-YYYY-MM-DD.log`) selected — every check, download and error the updater recorded. Attach it to a bug report.
 
 ## Build from Source (Contributors)
@@ -192,7 +194,7 @@ The installers land in `app/release/`: NSIS and MSI on Windows, DMG and ZIP on m
 
 A quick checklist after first launch:
 
-1. The window opens on the workspace's **Home** page. No login screen.
+1. The window opens on the workspace's **Home** page. No login screen. On a new install it welcomes you and lists the [optional setup](../features/app-tour.md#first-launch-setup); **New workflow** works straight away, without any of it.
 2. The data directory was created and contains `apiweave.db` and `keyfile.json`.
 3. The sidebar footer shows the version you installed, and **Settings › Updates** shows it as **Installed**.
 4. (Optional) Turn on **Enable local MCP server** in **Settings → MCP server** and confirm the **Server** card shows a `127.0.0.1` address and a token row.

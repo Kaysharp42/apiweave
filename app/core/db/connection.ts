@@ -145,7 +145,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function resolveDatabasePath(options: InitDatabaseOptions | string): string {
+export function resolveDatabasePath(options: InitDatabaseOptions | string): string {
   if (typeof options === "string") {
     return path.join(options, "apiweave.db")
   }

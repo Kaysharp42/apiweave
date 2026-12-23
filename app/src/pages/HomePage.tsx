@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router";
 import {
   ArrowUpDown,
@@ -23,6 +23,8 @@ import { EmptyState } from "../components/molecules/EmptyState";
 import { SearchInput } from "../components/molecules/SearchInput";
 import { Segmented } from "../components/molecules/Segmented";
 import { ShortcutHints } from "../components/molecules/ShortcutHints";
+import { ReleaseInstalledNotice } from "../components/molecules/ReleaseInstalledNotice";
+import { HomeWelcome } from "../components/organisms/HomeWelcome";
 import { RunOperationsTable } from "../components/organisms/RunOperationsTable";
 import { RunOverviewTable } from "../components/organisms/RunOverviewTable";
 import { PageColumn } from "../components/layout/PageColumn";
@@ -35,6 +37,7 @@ import { useRunOverview } from "../hooks/useRunOverview";
 import { useScopeContext } from "../hooks/useScopeContext";
 import useKeyboardShortcuts from "../hooks/useKeyboardShortcuts";
 import useEnvironmentStore from "../stores/EnvironmentStore";
+import useOnboardingStore from "../stores/OnboardingStore";
 import useRunOverviewPrefsStore from "../stores/RunOverviewPrefsStore";
 import useTutorialStore from "../stores/TutorialStore";
 import useWorkspaceDialogsStore from "../stores/WorkspaceDialogsStore";
@@ -114,14 +117,24 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
   const [workflowQuery, setWorkflowQuery] = useState("");
   const [operationsQuery, setOperationsQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  // The tabs, or the empty card's actions: whichever sits under the upgrade notice.
+  const belowNoticeRef = useRef<HTMLDivElement>(null);
   const activeQuery = tab === "workflows" ? workflowQuery : operationsQuery;
   const setActiveQuery = (value: string) => {
     if (tab === "workflows") setWorkflowQuery(value);
     else setOperationsQuery(value);
   };
   // The search box exists only once there are workflows; until then `/` is not Home's to consume.
-  const hasSearch = overview?.groups.some((group) => group.workflows.length > 0) ?? false;
-  useKeyboardShortcuts(hasSearch ? { onFocusSearch: () => searchRef.current?.focus() } : {});
+  const hasWorkflows = overview?.groups.some((group) => group.workflows.length > 0) ?? false;
+  useKeyboardShortcuts(hasWorkflows ? { onFocusSearch: () => searchRef.current?.focus() } : {});
+  const setupPending = useOnboardingStore((state) => state.onboarding?.setupPending ?? false);
+  const finishSetup = useOnboardingStore((state) => state.finishSetup);
+  const [setupSkipped, setSetupSkipped] = useState(false);
+  // A first workflow ends the setup offer: from here on Home is the runs table.
+  const outgrewSetup = setupPending && hasWorkflows && !isLoading && error === null;
+  useEffect(() => {
+    if (outgrewSetup) void finishSetup();
+  }, [outgrewSetup, finishSetup]);
   const operationsState = useRunOperations(workspaceId, overview?.environmentId ?? null, tab === "operations" && overview !== null);
   const openWorkflowRun = useOpenWorkflowRun(workspaceId);
   const showNewWorkflowPrompt = useWorkspaceDialogsStore(
@@ -189,8 +202,8 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
     </div>
   );
 
-  const newWorkflowButton = (variant: "primary" | "secondary") => (
-    <Button variant={variant} icon={<Plus className="h-4 w-4" />} onClick={showNewWorkflowPrompt}>
+  const newWorkflowButton = (variant: "primary" | "secondary", autoFocus = false) => (
+    <Button variant={variant} autoFocus={autoFocus} icon={<Plus className="h-4 w-4" />} onClick={showNewWorkflowPrompt}>
       New workflow
     </Button>
   );
@@ -377,6 +390,44 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
     );
   })();
 
+  const staleNotice = error !== null && (
+    <div className="mb-3">
+      <Notice
+        tone="error"
+        title="Runs may be out of date"
+        action={
+          <Button variant="secondary" size="sm" icon={<RotateCcw className="h-4 w-4" />} onClick={() => void reload()}>
+            Try again
+          </Button>
+        }
+      >
+        {error}
+      </Notice>
+    </div>
+  );
+
+  // Skipping hides the welcome at once, whether or not it could be saved.
+  if (noWorkflows && setupPending && !setupSkipped) {
+    return (
+      <PageColumn head={head} size="narrow">
+        {staleNotice}
+        <HomeWelcome
+          onSkip={() => {
+            setSetupSkipped(true);
+            void finishSetup();
+          }}
+          actions={
+            <>
+              <Button variant="secondary" onClick={showOpenFromGit}>Open from git…</Button>
+              <Button variant="secondary" onClick={openTutorials}>{tutorialsLabel}</Button>
+              <Button variant="primary" onClick={showNewWorkflowPrompt}>New workflow</Button>
+            </>
+          }
+        />
+      </PageColumn>
+    );
+  }
+
   return (
     <PageColumn head={head}>
       <div className="@container">
@@ -388,25 +439,18 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
         />
       </div>
 
-      {error !== null && (
-        <div className="mb-3">
-          <Notice
-            tone="error"
-            title="Runs may be out of date"
-            action={
-              <Button variant="secondary" size="sm" icon={<RotateCcw className="h-4 w-4" />} onClick={() => void reload()}>
-                Try again
-              </Button>
-            }
-          >
-            {error}
-          </Notice>
-        </div>
-      )}
+      {staleNotice}
+
+      <ReleaseInstalledNotice
+        onDismiss={() => {
+          const below = belowNoticeRef.current;
+          (below?.querySelector<HTMLElement>('[aria-selected="true"]') ?? below?.querySelector("button"))?.focus();
+        }}
+      />
 
       {!noWorkflows && (
         // The view switch on the left; what narrows and orders the view, on the right.
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div ref={belowNoticeRef} className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <PanelTabs
             tabs={TABS}
             activeTab={tab}
@@ -470,8 +514,9 @@ function HomeContent({ workspaceId }: { workspaceId: string }) {
             title="No workflows yet"
             description="Create a workflow and run it; its runs line up here, newest first."
             action={
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {newWorkflowButton("primary")}
+              <div ref={belowNoticeRef} className="flex flex-wrap items-center justify-center gap-2">
+                {/* Skipping setup removes the button that was pressed; focus lands here. */}
+                {newWorkflowButton("primary", setupSkipped)}
                 {otherWaysIn("secondary")}
               </div>
             }

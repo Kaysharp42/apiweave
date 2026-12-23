@@ -4,6 +4,7 @@ import {
   Globe,
   HardDrive,
   Info,
+  ListChecks,
   MousePointer2,
   Network,
   Palette,
@@ -26,6 +27,11 @@ import type { AppSettingsSectionMeta } from "../types/AppSettingsSectionMeta";
 export const APP_SETTINGS_SECTIONS: Readonly<
   Record<string, AppSettingsSectionMeta>
 > = {
+  "getting-started": {
+    icon: ListChecks,
+    title: "Getting started",
+    subtitle: "Optional setup, in any order",
+  },
   agents: {
     icon: Bot,
     title: "Agents",

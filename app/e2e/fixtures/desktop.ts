@@ -83,6 +83,8 @@ interface DesktopIpcOptions {
   readonly workflowRevisions?: readonly unknown[];
   /** What `workflows.getRevision` answers, by revision id. Unlisted ids fail with not_found. */
   readonly workflowRevision?: Readonly<Record<string, unknown>>;
+  /** What `onboarding.state` answers. Defaults to nothing left to offer. */
+  readonly onboarding?: unknown;
 }
 
 /** The Home page's overview for one workflow that has never run, outside any project. */
@@ -118,7 +120,7 @@ export async function installDesktopIpc(
 ): Promise<void> {
   const workflow = (options.workflow ?? DESKTOP_WORKFLOW) as { readonly workflowId: string; readonly name: string };
   await page.addInitScript(
-    ({ workflow, workspace, storage, runOverview, runOperations, environments, runWorkflowDetails, runs, workflowRevisions, workflowRevision }) => {
+    ({ workflow, workspace, storage, runOverview, runOperations, environments, runWorkflowDetails, runs, workflowRevisions, workflowRevision, onboarding }) => {
       // App settings are read from localStorage on first render, so a test that
       // needs autosave off has to write it before the bundle runs.
       for (const [key, value] of Object.entries(storage)) {
@@ -224,6 +226,10 @@ export async function installDesktopIpc(
             data = { items: [], nextCursor: null };
             handled = true;
           }
+          if (domain === "onboarding" && action === "state") {
+            data = onboarding;
+            handled = true;
+          }
           if (domain === "secrets" && action === "list") {
             data = [];
             handled = true;
@@ -258,6 +264,7 @@ export async function installDesktopIpc(
       runs: options.runs ?? {},
       workflowRevisions: options.workflowRevisions ?? [],
       workflowRevision: options.workflowRevision ?? {},
+      onboarding: options.onboarding ?? { setupPending: false, release: null, savedSettings: [] },
     },
   );
 }
