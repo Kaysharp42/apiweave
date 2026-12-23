@@ -1157,12 +1157,15 @@ describe.each(ENGINES)("%s recording readiness", (engine) => {
         attaching = BrowserRecording.attach(fixture.page, recordingOptions(engine, {}, buffers))
         attaching.catch(() => undefined)
         await expect.poll(() => gate.pending(fixture.page), { timeout: WAIT_MS }).toBeGreaterThan(0)
+        const disconnected = new Promise<void>((resolve) => fixture.browser.once("disconnected", () => resolve()))
         if (engine === "chromium") {
           const cdp = await fixture.browser.newBrowserCDPSession()
           void cdp.send("Browser.crash").catch(() => undefined)
         } else {
           fixture.firefoxServer?.process().kill("SIGKILL")
         }
+        // Browser.crash takes time to kill the browser; settle only after the disconnect, not while it dies.
+        await disconnected
         const settled = await Promise.race([
           attaching.then(
             (opened) => {

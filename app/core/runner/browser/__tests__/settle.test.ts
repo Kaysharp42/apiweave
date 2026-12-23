@@ -29,6 +29,7 @@ function stubPage(snapshot: (read: number) => string, dead = false, closed = dea
   const reject = (): Promise<never> => Promise.reject(new Error("Target page, context or browser has been closed"))
   const page = {
     isClosed: () => closed,
+    url: () => "http://example.test/",
     waitForTimeout: (ms: number) => {
       waits.push(ms)
       return dead ? reject() : new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -122,6 +123,7 @@ describe("settle", () => {
   it("calls a slow snapshot that used the settle budget unreadable, not still changing", async () => {
     const page = {
       isClosed: () => false,
+      url: () => "http://example.test/",
       waitForTimeout: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
       waitForLoadState: () => Promise.resolve(),
       locator: () => ({
@@ -137,6 +139,7 @@ describe("settle", () => {
   it("calls a page whose snapshot throws unreadable, never still changing", async () => {
     const page = {
       isClosed: () => false,
+      url: () => "http://example.test/",
       waitForTimeout: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
       waitForLoadState: () => Promise.resolve(),
       locator: () => ({ ariaSnapshot: () => Promise.reject(new Error("page is gone")) }),

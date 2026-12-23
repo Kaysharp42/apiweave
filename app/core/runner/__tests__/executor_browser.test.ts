@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { chromium, type Browser, type Page } from "playwright-core"
 import { initDatabase, type InitializedDatabase } from "../../db"
-import { RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
+import { EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import { RunScheduler } from "../scheduler"
 import { WorkflowExecutor, type ExecutorDeps, type RunArtifactInput, type WorkflowGraph, type WorkflowNode as RunnerNode } from "../executor"
 import { DynamicFunctions } from "../dynamic_functions"
@@ -12,7 +12,10 @@ import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { BrowserSession } from "../browser/session"
 import { runBrowserStep, type BrowserStepContext } from "../browser/step"
 import { replayToNode } from "../../services/browser_replay"
+import { buildNodeEvidencePage } from "../../services/run_evidence"
+import { sanitizeAgentReadValue } from "../../services/secret_utils"
 import { pickElement, type PickOutcome } from "../browser/pick"
+import { buildConsoleReport, buildHtmlReport, buildJUnitReport } from "../reporters"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "./browser_test_channel"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { Run } from "@shared/types/Run"
@@ -215,13 +218,112 @@ function executorDeps(extra: Partial<ExecutorDeps> = {}): ExecutorDeps {
   return { clock, rng, http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), browser: { channel: channel!, headless: true }, ...extra }
 }
 
+/** Force the scheduler's Chromium launch to the full browser, whose error page quotes the address. */
+async function withFullChromium<T>(work: () => Promise<T>): Promise<T> {
+  const target = chromium as unknown as Record<string, unknown>
+  const hadOwn = Object.prototype.hasOwnProperty.call(chromium, "launch")
+  const ownDescriptor = Object.getOwnPropertyDescriptor(chromium, "launch")
+  const original = chromium.launch.bind(chromium) as unknown as (options?: Record<string, unknown>) => Promise<Browser>
+  const patched = async function (this: unknown, options?: Record<string, unknown>): Promise<Browser> {
+    return original({ ...(options ?? {}), channel: channel! })
+  }
+  Object.defineProperty(chromium, "launch", { value: patched, writable: true, configurable: true, enumerable: false })
+  try {
+    return await work()
+  } finally {
+    if (hadOwn && ownDescriptor !== undefined) Object.defineProperty(chromium, "launch", ownDescriptor)
+    else delete target["launch"]
+  }
+}
+
+/** Serve fixed routes for one test, then close the server. */
+async function withLocalServer<T>(
+  routes: Readonly<Record<string, { readonly status?: number; readonly type: string; readonly body: string }>>,
+  work: (base: string) => Promise<T>,
+): Promise<T> {
+  const local = createServer((request, response) => {
+    const path = (request.url ?? "/").split("?")[0] ?? "/"
+    const route = routes[path]
+    // An unknown route drops the connection, so every engine shows its error page. An
+    // empty 404 is an ordinary blank page in Firefox.
+    if (route === undefined) request.socket.destroy()
+    else response.writeHead(route.status ?? 200, { "content-type": route.type }).end(route.body)
+  })
+  await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve))
+  try {
+    return await work(`http://127.0.0.1:${(local.address() as AddressInfo).port}`)
+  } finally {
+    local.closeAllConnections()
+    await new Promise<void>((resolve) => local.close(() => resolve()))
+  }
+}
+
+function storedNode(stored: Run, nodeId: string): Run["results"][number] {
+  const found = stored.results.find((candidate) => candidate.nodeId === nodeId)
+  if (found === undefined) throw new Error(`missing stored result for ${nodeId}`)
+  return found
+}
+
+function storedBrowser(stored: Run, nodeId: string): NonNullable<Run["results"][number]["browser"]> {
+  const browser = storedNode(stored, nodeId).browser
+  if (browser === undefined) throw new Error(`missing stored browser for ${nodeId}`)
+  return browser
+}
+
+function expectErrorPageLanding(stored: Run): void {
+  const landing = storedNode(stored, "land")
+  expect(landing.status, landing.error).toBe("passed")
+  const browser = storedBrowser(stored, "land")
+  expect(browser).toMatchObject({
+    url: "chrome-error://chromewebdata/",
+    ariaSnapshot: "- text: The browser could not open this page.",
+  })
+  expect(browser.title).toBeUndefined()
+  expect(browser.screenshotArtifactId).toBeDefined()
+}
+
+function expectErrorPageReadsFailed(stored: Run): void {
+  expect(storedNode(stored, "expectText").status).toBe("failed")
+  expect(storedNode(stored, "expectText").error).toBe("Browser step: locator('body') was not found within 0.5s")
+  expect(storedNode(stored, "extractText").error).toContain("extract on locator('body') timed out after 0.5s")
+  expect(storedNode(stored, "expectHidden").error).toBe(
+    "Browser step: locator('#nope') could not be checked within 0.3s: the browser could not open the page or frame it belongs to",
+  )
+  expect(storedNode(stored, "missingClick").error).toBe(
+    "Browser step: click on locator('#nope') timed out after 0.3s: it was not found (if an earlier step saw it, it may have closed or moved since)",
+  )
+  expect(storedNode(stored, "ambiguous").error).toBe(
+    "Browser step: click on locator('strong') timed out after 0.3s: it was not found (if an earlier step saw it, it may have closed or moved since)",
+  )
+  const hiddenBrowser = storedBrowser(stored, "expectHidden")
+  expect(hiddenBrowser.ariaSnapshot).toBe("- text: The browser could not open this page.")
+  expect(hiddenBrowser.screenshotArtifactId).toBeDefined()
+  const textBrowser = storedBrowser(stored, "expectText")
+  expect(textBrowser.detail).toBeUndefined()
+  expect(textBrowser.actual).toBeUndefined()
+  expect(textBrowser.expected).toBe("No webpage was found")
+}
+
+function expectErrorPageNoMarkers(stored: Run, events: readonly string[], workflow: ReturnType<WorkflowRepository["getById"]>, markerList: readonly string[]): void {
+  expect(stored.variables).not.toHaveProperty("leaked")
+  const nodeIds = ["open", "land", "expectText", "extractText", "expectHidden", "missingClick", "ambiguous"]
+  const agentRead = sanitizeAgentReadValue(buildNodeEvidencePage(stored, { nodeIds }, () => true) as never)
+  const input = { kind: "run", run: stored, workflow } as never
+  const reports = [buildJUnitReport(input), buildHtmlReport(input), buildConsoleReport(input, false)]
+  for (const text of [JSON.stringify(stored), JSON.stringify(events), JSON.stringify(agentRead), ...reports]) {
+    for (const marker of markerList) expect(text).not.toContain(marker)
+  }
+}
+
 describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
   let db: InitializedDatabase
   let workflows: WorkflowRepository
   let runs: RunRepository
+  let environments: EnvironmentRepository
   let scheduler: RunScheduler
   let workspaceId: string
   let artifacts: RunArtifactInput[]
+  let events: string[]
 
   beforeEach((context) => {
     if (channel === undefined) context.skip()
@@ -231,12 +333,17 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     db = initDatabase({ databasePath: ":memory:" })
     workflows = new WorkflowRepository(db.kvStore)
     runs = new RunRepository(db.kvStore)
+    environments = new EnvironmentRepository(db.kvStore)
     workspaceId = new WorkspaceRepository(db.kvStore).create({ name: "Local", slug: "local" }).workspaceId
     artifacts = []
+    events = []
     const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
     const rng = new SeededRandomProvider("0xDEADBEEF")
     scheduler = new RunScheduler({
-      runs, workflows, http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
+      runs, workflows, environments, http: new SafeHttp(), functions: new DynamicFunctions(clock, rng), clock, rng,
+      emitProgress: (_runId, event) => {
+        events.push(JSON.stringify(event))
+      },
       resolveSecret: async (name) =>
         name === "TEST_PASSWORD" ? { plaintext: SECRET_PASSWORD, scopeType: "workspace" } : { plaintext: null, scopeType: null },
       browser: () => ({ channel: channel!, headless: true }),
@@ -514,6 +621,150 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
       expect(artifacts).toEqual([])
     } finally {
       settleHold.wait = undefined
+    }
+  })
+
+  it("a failed navigation leaves no credential in the stored run, its events or an agent's read", async () => {
+    const envUser = "m25-fake-env-user-4Xa"
+    const envPass = "m25-fake-env-pass-9Yb"
+    const envQuery = "m25-fake-env-query-2Zc"
+    const earlier = "m25-fake-earlier-7Wd"
+    const literal = "m25-fake-literal-5Ve"
+    const probe = createServer()
+    await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve))
+    const port = (probe.address() as AddressInfo).port
+    await new Promise<void>((resolve) => probe.close(() => resolve()))
+    const env = environments.create({
+      workspaceId,
+      name: "M25 env",
+      variables: { M25_USER: envUser, M25_PASS: envPass, M25_QUERY: envQuery },
+    })
+    const workflowId = create([
+      step("open", { action: "navigate", url: `${base}/login` }),
+      step("earlier", { action: "fill", locator: { kind: "css", value: "#email" }, value: earlier }),
+      step("navigate", {
+        action: "navigate",
+        url: `http://{{env.M25_USER}}:{{env.M25_PASS}}@127.0.0.1:${port}/{{earlier.browser.actual}}?token={{env.M25_QUERY}}#${literal}`,
+        timeoutMs: 5_000,
+      }),
+    ])
+    const runId = scheduler.enqueue({ workspaceId, workflowId, selectedEnvironmentId: env.environmentId })
+    expect(await scheduler.whenFinished(runId)).toBe("failed")
+
+    const stored = runs.getById(runId)!
+    const failed = result(stored, "navigate")!
+    const allMarkers = [envUser, envPass, earlier, envQuery, literal]
+    expect(failed.status).toBe("failed")
+    const failedJson = JSON.stringify({ error: failed.error, browser: failed.browser })
+    for (const marker of allMarkers) expect(failedJson).not.toContain(marker)
+    expect(failed.error).toBe("Browser step: the page could not be loaded: net::ERR_CONNECTION_REFUSED")
+    expect(failed.browser?.detail).toBeUndefined()
+    expect(failed.browser?.title).toBeUndefined()
+    const storedJson = JSON.stringify(stored)
+    for (const marker of [envUser, envPass, envQuery, literal]) expect(storedJson).not.toContain(marker)
+    const eventsJson = JSON.stringify(events)
+    for (const marker of allMarkers) expect(eventsJson).not.toContain(marker)
+    const agentRead = sanitizeAgentReadValue(buildNodeEvidencePage(stored, { nodeIds: ["navigate"] }, () => true))
+    const agentJson = JSON.stringify(agentRead)
+    for (const marker of allMarkers) expect(agentJson).not.toContain(marker)
+  })
+
+  it("keeps the sentence and no address of an error page in the run, events, agent read and reports", async () => {
+    const markers = {
+      user: "m25-fake-errorpage-user-4Qa",
+      pass: "m25-fake-errorpage-pass-7Rb",
+      path: "m25-fake-errorpage-path-2Sc",
+      query: "m25-fake-errorpage-query-9Td",
+      frag: "m25-fake-errorpage-frag-5Ue",
+    }
+    const markerList = Object.values(markers)
+    const errorLink = `<!doctype html><title>Error link</title><a id="go" href="#" onclick="event.preventDefault(); location.href='/${markers.path}/missing?token=${markers.query}#${markers.frag}'">Go</a>`
+    const stored = await withLocalServer({ "/error-link": { type: "text/html", body: errorLink } }, async (localBase) => {
+      const workflowId = create([
+        step("open", { action: "navigate", url: `http://${markers.user}:${markers.pass}@${new URL(localBase).host}/error-link` }),
+        step("land", { action: "click", locator: { kind: "css", value: "#go" } }),
+        step("expectText", {
+          action: "expect-text",
+          locator: { kind: "css", value: "body" },
+          text: "No webpage was found",
+          match: "contains",
+          timeoutMs: 500,
+          continueOnFail: true,
+        }),
+        step("extractText", {
+          action: "extract",
+          from: "text",
+          locator: { kind: "css", value: "body" },
+          variable: "leaked",
+          timeoutMs: 500,
+          continueOnFail: true,
+        }),
+        step("expectHidden", {
+          action: "expect-visible",
+          locator: { kind: "css", value: "#nope" },
+          visible: false,
+          timeoutMs: 300,
+          continueOnFail: true,
+        }),
+        step("missingClick", {
+          action: "click",
+          locator: { kind: "css", value: "#nope" },
+          timeoutMs: 300,
+          continueOnFail: true,
+        }),
+        step("ambiguous", {
+          action: "click",
+          locator: { kind: "css", value: "strong" },
+          timeoutMs: 300,
+          continueOnFail: true,
+        }),
+      ])
+      return await withFullChromium(async () => run(workflowId))
+    })
+
+    expect(stored.status).toBe("failed")
+    expectErrorPageLanding(stored)
+    expectErrorPageReadsFailed(stored)
+    expectErrorPageNoMarkers(stored, events, workflows.getById(stored.workflowId)!, markerList)
+  })
+
+  it("cancels a Chromium run that is navigating without evidence or a leftover browser", async () => {
+    let release: () => void = () => undefined
+    const arrived = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const held = createServer(() => {
+      release()
+    })
+    await new Promise<void>((resolve) => held.listen(0, "127.0.0.1", resolve))
+    const host = `127.0.0.1:${(held.address() as AddressInfo).port}`
+    try {
+      const workflowId = create([
+        step("open", { action: "navigate", url: `http://${host}/held`, timeoutMs: 10_000 }),
+      ])
+      const runId = scheduler.enqueue({ workspaceId, workflowId })
+      const finished = scheduler.whenFinished(runId)
+      await Promise.race([
+        arrived,
+        finished.then((status) => {
+          throw new Error(`run finished before the navigation started: ${status}`)
+        }),
+      ])
+      // A small delay after the request reaches the server makes the cancel
+      // land while Chromium is closing a pending navigation.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(scheduler.cancel(runId)).toBe(true)
+      expect(await finished).toBe("cancelled")
+
+      const opened = result(runs.getById(runId)!, "open")
+      expect(opened?.status).toBe("skipped")
+      expect(opened?.error).toMatch(/^Browser step:/)
+      expect(opened?.browser?.ariaSnapshot).toBeUndefined()
+      expect(opened?.browser?.evidenceNote).toBeUndefined()
+      expect(artifacts).toEqual([])
+    } finally {
+      held.closeAllConnections()
+      await new Promise<void>((resolve) => held.close(() => resolve()))
     }
   })
 

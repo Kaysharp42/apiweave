@@ -1,6 +1,7 @@
 import type { Browser, BrowserContextOptions, Page } from "playwright-core"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { invalidateInstalledBrowsers } from "./detect"
+import { installErrorPage, registerErrorPageCheck } from "./error_page"
 import { startProxyRelay, type ProxyRelay } from "./proxy_relay"
 
 /** How a run's browser is started. */
@@ -171,6 +172,7 @@ export class BrowserSession {
     this.browser = browser
     try {
       const context = await browser.newContext(contextOptions(this.settings))
+      await installErrorPage(context)
       return await context.newPage()
     } catch (error) {
       await browser.close().catch(() => undefined)
@@ -226,6 +228,7 @@ export async function launchBrowser(
 ): Promise<{ readonly browser: Browser; readonly proxyRefused: () => boolean; readonly proxyUnreachable: () => boolean }> {
   // Loaded on the first browser step, so a run (or a CLI start) without one never pays for it.
   const { chromium } = await import("playwright-core")
+  await registerErrorPageCheck()
   const channels = settings.channel !== undefined ? [settings.channel] : AUTO_CHANNELS
   for (const channel of channels) {
     let relay: ProxyRelay | undefined

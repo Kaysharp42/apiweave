@@ -25,7 +25,8 @@ import {
   type BrowserLaunchSettings,
 } from "./session"
 import { settle } from "./settle"
-import { disarmDialog } from "./step"
+import { installErrorPage } from "./error_page"
+import { disarmDialog, navigationFailure } from "./step"
 import { getLogger } from "../../logging/logger"
 
 /**
@@ -197,23 +198,6 @@ function recordingCancelled(): BrowserSessionError {
 
 function throwIfCancelled(signal: AbortSignal | undefined): void {
   if (signal?.aborted === true) throw recordingCancelled()
-}
-
-/**
- * The value-free reason a start page could not be opened. Playwright quotes
- * the resolved address in its first line, so only a known network code or a
- * fixed explanation is returned — never any other part of its message.
- */
-export function startPageFailure(error: unknown): string {
-  if (!(error instanceof Error)) return "the browser could not load it"
-  const networkCode = /^page\.goto: (net::ERR_[A-Z0-9_]+)(?= at |\n|$)/.exec(error.message)
-  if (networkCode !== null) return networkCode[1] ?? "the browser could not load it"
-  if (error.name === "TimeoutError") return `it did not finish loading within ${START_TIMEOUT_MS / 1000}s`
-  if (error.message.startsWith("page.goto: Download is starting")) {
-    return "the address starts a download instead of opening a page"
-  }
-  if (error.message.includes("has been closed")) return "the browser was closed"
-  return "the browser could not load it"
 }
 
 /** One browser's startup cleanup: an abort closes it once, and startup steps race the same signal. */
@@ -445,6 +429,7 @@ export class BrowserRecording {
     const browser = launched.browser
     return BrowserRecording.acquire(browser, signal, async (acquisition, adopt) => {
       const context = await acquisition.run(() => browser.newContext(contextOptions(options.launch)))
+      await acquisition.run(() => installErrorPage(context))
       const started = adopt(new BrowserRecording(browser, context, options, false))
       await acquisition.run(() => installPageKeyObserver(context))
       await acquisition.run(() => installPasswordObserver(context))
@@ -464,7 +449,7 @@ export class BrowserRecording {
         if (acquisition.cancelled()) throw recordingCancelled()
         const explanation = proxyFailureExplanation(error, (options.launch.clientCertificates?.length ?? 0) > 0, launched.proxyRefused(), launched.proxyUnreachable())
         if (explanation !== undefined) throw new BrowserSessionError(explanation)
-        throw new BrowserSessionError(`the start page could not be opened: ${startPageFailure(error)}`)
+        throw new BrowserSessionError(`the start page could not be opened: ${navigationFailure(error, START_TIMEOUT_MS)}`)
       }
       await acquisition.run(() => started.awaitRecorderReady(page))
       return started

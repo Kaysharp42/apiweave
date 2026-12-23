@@ -17,6 +17,7 @@ const harness = vi.hoisted(() => ({
 }))
 
 vi.mock("playwright-core", () => ({
+  selectors: { register: async (): Promise<void> => undefined },
   chromium: {
     launch: async (options: { channel?: string; timeout?: number; headless?: boolean }): Promise<{ close(): Promise<void> }> => {
       const channel = options.channel ?? "chromium"

@@ -1,6 +1,6 @@
 import type { Page } from "playwright-core"
 import { redactUrlForRunHistory } from "../../services/secret_utils"
-import { capturePage, within } from "./capture"
+import { capturePage, readTitle } from "./capture"
 import { settle } from "./settle"
 
 /** How long inspect waits for the page a run left open to settle. */
@@ -31,7 +31,7 @@ export async function inspectPage(
   },
 ): Promise<InspectedPage> {
   const settled = await settle(page, SETTLE_MAX_MS)
-  const title = await within(page.title(), 2_000, "")
+  const title = await readTitle(page)
   // The snapshot settle ended on is the page as settled; keep it rather than read the page again.
   const capture = await capturePage(page, options.sensitiveValues, {
     screenshot: options.screenshot,

@@ -1,5 +1,6 @@
 import type { Frame, Locator, Page } from "playwright-core"
 import { MIN_MASKED_SECRET_LENGTH, createSecretMasker } from "../secret_masker"
+import { ERROR_PAGE_TEXT, isErrorPageUrl } from "./error_page"
 
 /** The ARIA snapshot kept on every executed browser step's result. */
 export const ARIA_SNAPSHOT_MAX_CHARS = 64 * 1024
@@ -16,6 +17,29 @@ export function within<T>(promise: Promise<T>, ms: number, fallback: T): Promise
     timer = setTimeout(() => resolve(fallback), ms)
   })
   return Promise.race([promise.catch(() => fallback), timeout]).finally(() => clearTimeout(timer))
+}
+
+/** What `page.title()` answers while a navigation is pending: not a title, but the address the page is going to. */
+const PENDING_TITLE_RE = /^Loading [a-z][a-z0-9+.-]*:\S+$/i
+
+/**
+ * The page's title, or "" when it has none or cannot be read. Playwright stands
+ * in `Loading <address>` while a navigation is pending, and that address can
+ * carry a login or a token, so it is never returned.
+ */
+export async function readTitle(page: Page): Promise<string> {
+  const title = await within(page.title(), 2_000, "")
+  return PENDING_TITLE_RE.test(title) ? "" : title
+}
+
+/**
+ * The page's ARIA snapshot, or "" when it cannot be read. A page the browser
+ * could not open has nothing to read (see `installErrorPage`), so the snapshot
+ * says that instead.
+ */
+export async function readAriaSnapshot(page: Page, timeoutMs: number, maxMs: number): Promise<string> {
+  if (isErrorPageUrl(page.url())) return `- text: ${ERROR_PAGE_TEXT}`
+  return within(page.locator("body").ariaSnapshot({ timeout: timeoutMs }), maxMs, "")
 }
 
 /** What the page looks like: its ARIA snapshot and a JPEG of the viewport, or a note saying what could not be taken. */
@@ -51,7 +75,7 @@ export async function capturePage(
 ): Promise<PageCapture> {
   const notes: string[] = []
   let snapshot = options.ariaSnapshot ?? ""
-  if (snapshot === "") snapshot = await within(page.locator("body").ariaSnapshot({ timeout: 2_000 }), 3_000, "")
+  if (snapshot === "") snapshot = await readAriaSnapshot(page, 2_000, 3_000)
   snapshot = (options.mask ?? createSecretMasker(sensitiveValues))(snapshot)
   if (snapshot === "") notes.push("The ARIA snapshot could not be taken.")
   const screenshot = options.screenshot ? await within(maskedScreenshot(page, sensitiveValues), 8_000, null) : undefined

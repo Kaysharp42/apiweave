@@ -1,7 +1,8 @@
+import { EventEmitter } from "node:events"
 import { describe, expect, it } from "vitest"
 import type { Page } from "playwright-core"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
-import { diagnose, perform, runBrowserStep, timeoutReason, unresolvedPlaceholderFailure, type BrowserStepContext } from "../step"
+import { diagnose, pageFacts, perform, runBrowserStep, timeoutReason, unresolvedPlaceholderFailure, type BrowserStepContext } from "../step"
 
 describe("unresolvedPlaceholderFailure", () => {
   it("passes a value with no placeholder left in it", () => {
@@ -140,12 +141,161 @@ describe("diagnose", () => {
   })
 })
 
+/** A page whose one locator fails with `error`, and whose browser context cannot be reached. */
+function failingPage(error: Error, title = "Title"): Page {
+  const locator = { click: () => Promise.reject(error), locator: () => locator }
+  return {
+    url: () => "http://example.test/",
+    title: () => Promise.resolve(title),
+    isClosed: () => false,
+    on: () => undefined,
+    once: () => undefined,
+    off: () => undefined,
+    listenerCount: () => 0,
+    locator: () => locator,
+    context: () => {
+      throw new Error("no browser context")
+    },
+  } as unknown as Page
+}
+
+function pageWithTitle(title: string): Page {
+  return {
+    url: () => "http://example.test/",
+    title: () => Promise.resolve(title),
+  } as unknown as Page
+}
+
+/** A stub Page with real close listeners and a tab check that never answers. */
+function eventedPage(): {
+  readonly page: Page
+  readonly close: () => void
+  readonly closeListeners: () => number
+} {
+  const events = new EventEmitter()
+  let closed = false
+  const locator: { click: () => Promise<void>; locator: () => unknown } = {
+    click: () => Promise.resolve(),
+    locator: () => locator,
+  }
+  const page = {
+    on: events.on.bind(events),
+    once: events.once.bind(events),
+    off: events.off.bind(events),
+    listenerCount: (event: string) => events.listenerCount(event),
+    isClosed: () => closed,
+    url: () => "http://example.test/",
+    title: () => Promise.resolve("Title"),
+    locator: () => locator,
+    context: () => ({ newCDPSession: () => new Promise(() => undefined) }),
+  }
+  return {
+    page: page as unknown as Page,
+    close: () => {
+      closed = true
+      events.emit("close")
+    },
+    closeListeners: () => events.listenerCount("close"),
+  }
+}
+
+const stepContext: BrowserStepContext = {
+  resolve: (text) => text,
+  assertHostAllowed: () => undefined,
+  maskValue: () => undefined,
+  mask: (text) => text,
+  regexTest: async () => true,
+  setVariable: () => undefined,
+}
+
+describe("step detail and title controls", () => {
+  it("keeps page titles that merely begin with Loading", async () => {
+    await expect(pageFacts(pageWithTitle("Loading orders"))).resolves.toMatchObject({ title: "Loading orders" })
+    await expect(pageFacts(pageWithTitle("Loading https://x for you"))).resolves.toMatchObject({
+      title: "Loading https://x for you",
+    })
+  })
+
+  it("does not blank a locator line that is not a quoted navigation address", async () => {
+    const error = new PlaywrightTimeout(
+      ["locator.click: Timeout 10000ms exceeded.", "Call log:", '  - waiting for getByText("http://x")'].join("\n"),
+    )
+    const outcome = await runBrowserStep(
+      failingPage(error),
+      { action: "click", locator: { kind: "css", value: "#x" } },
+      stepContext,
+    )
+    expect(outcome.result.detail).toContain('waiting for getByText("http://x")')
+    expect(outcome.result.detail).not.toContain("<address>")
+  })
+
+  it("fails a step promptly when its page closes while the tab check is pending", async () => {
+    const stub = eventedPage()
+    const before = stub.closeListeners()
+    const started = Date.now()
+    const running = runBrowserStep(
+      stub.page,
+      { action: "click", locator: { kind: "css", value: "#x" }, timeoutMs: 5_000 },
+      stepContext,
+    )
+    setTimeout(stub.close, 10)
+    const outcome = await running
+    expect(outcome.passed).toBe(false)
+    expect(outcome.error).toBe("Browser step: the browser was closed")
+    expect(Date.now() - started).toBeLessThan(1_000)
+    expect(stub.closeListeners()).toBe(before)
+  }, 5_000)
+
+  it("fails a step at its timeout when the tab check never answers", async () => {
+    const stub = eventedPage()
+    const before = stub.closeListeners()
+    const started = Date.now()
+    const outcome = await runBrowserStep(
+      stub.page,
+      { action: "click", locator: { kind: "css", value: "#x" }, timeoutMs: 300 },
+      stepContext,
+    )
+    const elapsed = Date.now() - started
+    expect(outcome.passed).toBe(false)
+    expect(outcome.error).toBe("Browser step: APIWeave could not check for a new tab or window within 0.3s")
+    // The failed step rechecks once with its 2 s bound; the original timeout stays reported.
+    expect(elapsed).toBeGreaterThanOrEqual(2_200)
+    expect(elapsed).toBeLessThan(15_000)
+    expect(stub.closeListeners()).toBe(before)
+  })
+
+  it("rewrites navigated-to and repeated call-log lines too", async () => {
+    const marker = "m25-fake-logged-address-6Zc"
+    const logged = `http://m25-fake-user:m25-fake-pass@example.test/${marker}`
+    const error = new PlaywrightTimeout(
+      [
+        "locator.click: Timeout 10000ms exceeded.",
+        "Call log:",
+        "  - waiting for locator('#x')",
+        `    2 × waiting for "${logged}" navigation to finish...`,
+        `    - navigated to "${logged}"`,
+      ].join("\n"),
+    )
+    const outcome = await runBrowserStep(
+      failingPage(error),
+      { action: "click", locator: { kind: "css", value: "#x" } },
+      stepContext,
+    )
+    expect(outcome.result.detail).toContain("2 × waiting for <address> navigation to finish...")
+    expect(outcome.result.detail).toContain("- navigated to <address>")
+    expect(outcome.result.detail).not.toContain(marker)
+  })
+
+
+})
+
 describe("perform needs-review backstop", () => {
   const config: BrowserNodeData = { action: "needs-review", reason: "upload" }
   const ctx: BrowserStepContext = {
     resolve: (text) => text,
     assertHostAllowed: () => undefined,
     maskValue: () => undefined,
+    mask: (text) => text,
     regexTest: async () => true,
     setVariable: () => undefined,
   }
@@ -160,6 +310,11 @@ describe("perform needs-review backstop", () => {
     const page = {
       url: () => "about:blank",
       title: async () => "",
+      isClosed: () => true,
+      on: () => undefined,
+      once: () => undefined,
+      off: () => undefined,
+      listenerCount: () => 0,
       context: () => {
         throw new Error("no browser context")
       },

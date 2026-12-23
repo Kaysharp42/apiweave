@@ -362,7 +362,7 @@ own stored evidence (above) instead of inspecting again; \`beforeNodeId\` stops
 
 **Repair.** A browser step's evidence is in \`workflows_debugContext\`, or in
 \`runs_getNodeResult\` with \`sections: ["browser"]\`: \`expected\` vs \`actual\`,
-Playwright's \`detail\`, the page URL and title, and the scoped masked ARIA
+Playwright's \`detail\` (absent for a failed \`navigate\`; read \`error\`), the page URL and title, and the scoped masked ARIA
 snapshot at the step. Add \`screenshot: true\` with one id in \`nodeIds\` when the
 tree is not enough; the image arrives as image content. Patch only that node
 with \`workflows_patch\`, then rerun with \`runs_create\` \`resume: { nodeId }\` — a
