@@ -14,6 +14,7 @@ The MCP bridge serves the IPC router to local agents. Anything an agent must nev
 | `__APIWEAVE_AGENTS__` | Agent roster, folders, launching, session I/O |
 | `__APIWEAVE_OAUTH__` | OAuth sign-in for HTTP nodes |
 | `__APIWEAVE_NETWORK__` | Proxy and certificate settings |
+| `__APIWEAVE_STORAGE__` | How long history, backups and logs are kept, and purging them |
 | `__APIWEAVE_BROWSER__` | Browser settings and recording, which opens windows and sees typing |
 | `__APIWEAVE_GIT__` | Version history, remotes, branches, account sign-in, repository creation |
 

@@ -168,6 +168,64 @@ async function closeOpenedTabs(page: Page): Promise<boolean> {
   return opened.length > 0
 }
 
+/** The input types whose value the browser rewrites when it cannot hold it, and how each is written. */
+const WRITTEN_AS: Readonly<Record<string, string>> = {
+  date: "a date is written 2026-12-31",
+  time: "a time is written 09:00",
+  month: "a month is written 2026-12",
+  week: "a week is written 2026-W52",
+  "datetime-local": "a date and time are written 2026-12-31T09:00",
+  color: "a colour is written #ff0000",
+  range: "a slider takes a number within its min, max and step",
+}
+
+/**
+ * In the page: null when the field `fill` would type into keeps `value` as
+ * written, else how its type is written. A clone is asked, so the page's own
+ * field is not touched. The field is found as `fill` finds it: the
+ * "follow-label" case of `retarget` in playwright-core 1.66.0's injected script
+ * (`lib/coreBundle.js`).
+ */
+function howToWriteUnheld(element: Element, arg: { readonly value: string; readonly hints: Readonly<Record<string, string>> }): string | null {
+  let control = element
+  if (!control.matches("input, textarea, select") && !(control as HTMLElement).isContentEditable) {
+    control = control.closest("button, [role=button], [role=checkbox], [role=radio]") ?? control
+  }
+  if (!control.matches("a, input, textarea, button, select, option, optgroup, [role=link], [role=button], [role=checkbox], [role=radio]") && !(control as HTMLElement).isContentEditable) {
+    control = control.closest("label")?.control ?? control
+  }
+  if (!(control instanceof HTMLInputElement)) return null
+  const hint = arg.hints[control.type]
+  if (hint === undefined) return null
+  const written = control.type === "color" ? arg.value.trim().toLowerCase() : arg.value.trim()
+  const probe = control.cloneNode() as HTMLInputElement
+  probe.value = written
+  return probe.value === written ? null : hint
+}
+
+/**
+ * Fails a fill whose field cannot hold `value`. A page may still be setting up a
+ * field it has disabled (raising a slider's max, say), so a first refusal waits
+ * for the field to be editable and asks again. The message never quotes the value.
+ */
+async function refuseUnheldValue(element: Locator, value: string, described: string, deadline: number): Promise<void> {
+  const ask = () => element.evaluate(howToWriteUnheld, { value, hints: WRITTEN_AS }, { timeout: Math.max(1, deadline - Date.now()) })
+  if ((await ask()) === null) return
+  const handle = await element.elementHandle({ timeout: Math.max(1, deadline - Date.now()) })
+  try {
+    // "enabled" first, so a disabled field times out as disabled, as `fill` says it.
+    await handle.waitForElementState("enabled", { timeout: Math.max(1, deadline - Date.now()) })
+    await handle.waitForElementState("editable", { timeout: Math.max(1, deadline - Date.now()) })
+  } catch (error) {
+    // A replaced element is left to the second question, through the locator.
+    if (!(error instanceof Error && error.message.includes("Element is not attached"))) throw error
+  } finally {
+    await handle.dispose()
+  }
+  const written = await ask()
+  if (written !== null) throw new StepFailure(`${described}: the field cannot hold this value (${written})`)
+}
+
 function hostOf(url: string): string {
   try {
     return new URL(url).host
@@ -466,7 +524,11 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       // field are remembered for it.
       if (value !== "" && (secret || password)) rememberSecretField(page, element)
       if (password && value !== "") ctx.maskValue(value)
-      await element.fill(value, { timeout })
+      // The browser empties or clamps a value such a field cannot hold, and
+      // `fill` then reports success.
+      const deadline = Date.now() + timeout
+      await refuseUnheldValue(element, value, describeLocator(config.locator), deadline)
+      await element.fill(value, { timeout: Math.max(1, deadline - Date.now()) })
       // What was typed, so a value that resolved to "" shows. A secret or a
       // password is never written here, even one too short for the masker.
       return { actual: secret || password ? SECRET_PLACEHOLDER : value }
@@ -592,6 +654,7 @@ async function extractValue(
  * own account rides on the result's `detail`.
  */
 export function timeoutReason(message: string): string {
+  if (message.includes("element is inert")) return "it is behind something that blocks the page, such as an open dialog"
   if (message.includes("intercepts pointer events")) {
     return "another element covers it (if this is a visually hidden input, click its label or press Space)"
   }
