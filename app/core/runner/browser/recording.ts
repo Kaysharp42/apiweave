@@ -13,7 +13,7 @@ import {
 import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
-import { installPasswordObserver, isSensitiveField, isShownPassword } from "./password_observer"
+import { installPasswordObserver, isSensitiveField, isKnownPassword } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
 import {
@@ -484,7 +484,7 @@ export class BrowserRecording {
 
   /** The run's earlier answer, unless the field has since become a password; a field that is gone changes nothing. */
   private async stillTyping(page: Page, selector: string, started: Promise<boolean>): Promise<boolean> {
-    const [password, masked] = await Promise.all([started, isShownPassword(page, selector)])
+    const [password, masked] = await Promise.all([started, isKnownPassword(page, selector)])
     return password || masked
   }
 
