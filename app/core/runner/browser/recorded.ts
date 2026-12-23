@@ -352,6 +352,7 @@ export class RecordingConverter {
   }
 
   /** Apply one recorder event. */
+  // fallow-ignore-next-line complexity -- one linear pass over a recorder event's facts, in the order they must land; CRAP is a coverage estimate.
   public apply(event: RecorderEvent): ConverterOutput {
     const warnings: string[] = []
     this.rememberUpload(event.action, event.isFile === true)
