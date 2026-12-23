@@ -1,5 +1,6 @@
 import type { z } from "zod"
 import { extractorMisses } from "@shared/extractors/extractorWarnings"
+import { subWorkflowWarning } from "@shared/text/subWorkflowWarning"
 import { RunSchema, RunSnapshotSourceSchema } from "@shared/zod-schemas"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { Run } from "@shared/types/Run"
@@ -75,6 +76,7 @@ function projectRunSummary(run: Run, options: RunToolReadOptions): Record<string
       .filter((result) => result.status === "failed")
       .map((result) => projectFailedNode(result, run)),
     ...projectExtractorWarnings(run.results),
+    ...projectSubWorkflowWarnings(run.results),
     ...(options.variables === true ? { variables: projectRunVariables(run.variables, RUN_VARIABLES_BUDGET_BYTES) } : {}),
   }
 }
@@ -86,6 +88,15 @@ function projectExtractorWarnings(results: Run["results"]): Record<string, JsonV
     return variableNames.length > 0 ? [{ nodeId: result.nodeId, variableNames }] : []
   })
   return extractorWarnings.length > 0 ? { extractorWarnings } : {}
+}
+
+/** The passed calls whose called workflow had steps that passed with a warning; absent when there are none. */
+function projectSubWorkflowWarnings(results: Run["results"]): Record<string, JsonValue> {
+  const subWorkflowWarnings = results.flatMap((result) => {
+    const warning = result.status === "passed" ? subWorkflowWarning(result.subWorkflow ?? {}) : undefined
+    return warning === undefined ? [] : [{ nodeId: result.nodeId, warning }]
+  })
+  return subWorkflowWarnings.length > 0 ? { subWorkflowWarnings } : {}
 }
 
 /**

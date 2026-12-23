@@ -368,19 +368,21 @@ describe("HTTPRequestNode extractor warning", () => {
     observedType: null,
   });
 
-  it("chips the variables a passed step found no value for, and not a failed step's", () => {
-    const one = renderNode({ executionStatus: "success", executionResult: { extractorOutcomes: [miss("token")] } });
-    expect(screen.getByText("No value: token")).toBeTruthy();
-    one.unmount();
-
-    const many = renderNode({
+  it("puts a short chip first that names the variables, and none on a failed step", () => {
+    const { container, unmount } = renderNode({
       executionStatus: "success",
-      executionResult: { extractorOutcomes: [miss("a"), miss("b"), miss("c")] },
+      executionResult: {
+        attempts: [{ statusCode: 500, duration: 1 }, { statusCode: 200, duration: 1 }],
+        extractorOutcomes: [miss("accessToken"), miss("userId")],
+      },
     });
-    expect(screen.getByText("No value: 3 variables")).toBeTruthy();
-    many.unmount();
+    const first = container.querySelector("[data-node-chips] > *")!;
+    expect(first.textContent).toBe("No value for accessToken, userId");
+    expect(first.getAttribute("title")).toBe("No value for accessToken, userId");
+    expect(screen.getByText("No value")).toBeTruthy();
+    unmount();
 
     renderNode({ executionStatus: "error", executionResult: { extractorOutcomes: [miss("token")] } });
-    expect(screen.queryByText("No value: token")).toBeNull();
+    expect(screen.queryByText("No value")).toBeNull();
   });
 });

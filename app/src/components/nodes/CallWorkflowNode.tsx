@@ -1,4 +1,5 @@
 import { memo, useMemo } from "react";
+import { subWorkflowWarning } from "@shared/text/subWorkflowWarning";
 import {
   Workflow,
   CheckCircle,
@@ -200,11 +201,17 @@ const SubWorkflowSummary = ({
   // On a failure the expanded body only adds the reason; repeating the counts
   // here said the same thing twice.
   const showCounts = result.error === undefined;
+  // A failed call speaks through its error.
+  const warning =
+    subWorkflow.status === "passed" && subWorkflowWarning(subWorkflow);
   const Summary = subWorkflow.forEach ? ForEachSummary : SingleCallSummary;
 
   return (
     <div className="rounded-node-ctl bg-well p-2 text-xs shadow-inset">
       <SubWorkflowHeader subWorkflow={subWorkflow} result={result} />
+      {warning && (
+        <p className="mt-1 wrap-break-word text-status-warning">{warning}</p>
+      )}
       <Summary
         subWorkflow={subWorkflow}
         workspaceId={workspaceId}

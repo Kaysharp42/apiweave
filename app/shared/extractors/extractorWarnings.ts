@@ -12,7 +12,7 @@ export function extractorWarnings(outcomes: readonly ExtractorOutcome[] | undefi
   return extractorMisses(outcomes).map(({ variableName, path, keptEarlierValue }) => {
     const line = `No value for ${variableName} at ${path}.`
     if (keptEarlierValue === undefined) return line
-    return `${line} ${keptEarlierValue ? "The variable keeps its earlier value." : "The variable is not set."}`
+    return `${line} ${keptEarlierValue ? "It had an earlier value." : "It had no earlier value."}`
   })
 }
 

@@ -21,7 +21,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
-- **A missing extractor value is no longer silent.** A step whose extractor finds no value still passes, now with a warning on the node, in the step result, in console, JUnit and HTML reports and in `runs_get`. Workflows with stale extractors will start showing it. Set **When a value is missing** to **Fail the step** to fail instead.
+- **A missing extractor value is no longer silent.** A step whose extractor finds no value still passes, now with a warning on the node, in the step result, in console, JUnit and HTML reports and in `runs_get`. A Call workflow step says how many steps inside it passed with such a warning or a contract warning. Workflows with stale extractors will start showing it. Set **When a value is missing** to **Fail the step** to fail instead.
 - **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.
 
 ### Changed

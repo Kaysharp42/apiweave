@@ -19,7 +19,7 @@ export function ExtractorWarningNotice({
     <div className="mb-3">
       <Notice tone="warning" title="Missing values">
         {warnings.map((warning) => (
-          <p key={warning}>{warning}</p>
+          <p key={warning} className="wrap-break-word">{warning}</p>
         ))}
       </Notice>
     </div>

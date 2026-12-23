@@ -78,7 +78,7 @@ Each iteration gets the current item and, if set, its index, on top of the input
 
 ## Results and Failure
 
-Each call is its own run of the target, listed in the target's **Runs** tab. The calling node's result carries a summary: the target, its status, the child run, how many nodes it had, how many failed, and which output variables were mapped back. Open the node to see it, and **Open this run in the target workflow** lands on that run.
+Each call is its own run of the target, listed in the target's **Runs** tab. The calling node's result carries a summary: the target, its status, the child run, how many nodes it had, how many failed, and which output variables were mapped back. When steps inside the target passed with a warning (a [missing extractor value](../variables-and-extractors.md#when-a-value-is-missing) or a contract violation), the calling step says how many, in the app, in run reports and in `runs_get`; nested calls add up. Open the node to see it, and **Open this run in the target workflow** lands on that run.
 
 A failed sub-workflow fails the calling node, which then follows its own **Continue on failure** setting like any other failure. The failure names the first failed step inside the target and its cause, for example `Sub-workflow Authenticate failed at "POST /login": Status 401`.
 

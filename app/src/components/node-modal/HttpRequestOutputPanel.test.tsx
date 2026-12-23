@@ -19,7 +19,7 @@ describe("HttpRequestOutputPanel extractor warning", () => {
       />
     );
     const view = render(panel("success"));
-    expect(screen.getByText("No value for token at response.body.t. The variable is not set.")).toBeInTheDocument();
+    expect(screen.getByText("No value for token at response.body.t. It had no earlier value.")).toBeInTheDocument();
     view.rerender(panel("error"));
     expect(screen.queryByText(/No value for token/)).toBeNull();
   });

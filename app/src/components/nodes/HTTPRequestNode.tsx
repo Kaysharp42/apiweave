@@ -497,13 +497,16 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
     data.executionStatus === "success"
       ? extractorMisses(data.executionResult?.extractorOutcomes)
       : [];
-  const missedLabel =
-    missed.length === 0
-      ? undefined
-      : `No value: ${missed.length === 1 ? missed[0]!.variableName : `${missed.length} variables`}`;
+  // Short, so it fits: a chip that does not fit the header line is hidden.
+  const missedNames = missed.map((miss) => miss.variableName).join(", ");
   const typeChip = useMemo(
     () => (
       <>
+        {missedNames && (
+          <NodeChip tone="warning" title={`No value for ${missedNames}`}>
+            No value<span className="sr-only"> for {missedNames}</span>
+          </NodeChip>
+        )}
         {data.schemaRefreshWarning && (
           <SchemaWarningBadge warning={data.schemaRefreshWarning} />
         )}
@@ -523,10 +526,9 @@ const HTTPRequestNode = ({ id, data, selected }: HTTPRequestNodeProps) => {
             {attemptCount}
           </NodeChip>
         )}
-        {missedLabel && <NodeChip tone="warning">{missedLabel}</NodeChip>}
       </>
     ),
-    [branchCount, data.schemaRefreshWarning, attemptCount, missedLabel],
+    [branchCount, data.schemaRefreshWarning, attemptCount, missedNames],
   );
 
   const status = data.executionStatus ?? "idle";

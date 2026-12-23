@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest"
+import type { Run } from "@shared/types/Run"
 import { WorkflowExecutor, type WorkflowGraph } from "../executor"
 import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
+import { buildConsoleReport, buildHtmlReport, buildJUnitReport, type ReportInput } from "../reporters"
+import { projectRunToolResult } from "../../mcp/run-projection"
 
 /** What a step does when an extractor finds no value: warn by default, fail when `extractorMiss` says so. */
 
@@ -10,9 +13,11 @@ async function run(
   config: Record<string, unknown>,
   responses: readonly { readonly status?: number; readonly body: unknown }[],
   variables: Record<string, unknown> = {},
+  controller?: AbortController,
 ) {
   let sent = 0
   const fetchImpl = async (): Promise<Response> => {
+    controller?.abort()
     const next = responses[Math.min(sent++, responses.length - 1)]!
     return new Response(JSON.stringify(next.body), { status: next.status ?? 200, headers: { "content-type": "application/json" } })
   }
@@ -32,7 +37,7 @@ async function run(
     ],
     variables,
   }
-  const outcome = await executor.executeWorkflow(graph)
+  const outcome = await executor.executeWorkflow(graph, controller ? { cancelSignal: controller.signal } : {})
   return { outcome, step: outcome.results.find((result) => result.nodeId === "http_1")! }
 }
 
@@ -86,5 +91,70 @@ describe("WorkflowExecutor — an extractor that finds no value", () => {
     const broken = await run({ ...token, extractorMiss: "fail" }, [{ status: 500, body: {} }])
     expect(broken.step.status).toBe("failed")
     expect(broken.step.error ?? "").not.toMatch(/Extractor/)
+  })
+})
+
+describe("WorkflowExecutor — a miss with extractorMiss fail on other outcomes", () => {
+  it("fails on a redirect answer that was not followed", async () => {
+    const { outcome, step } = await run(
+      { ...token, extractorMiss: "fail", followRedirects: false },
+      [{ status: 302, body: {} }],
+    )
+    expect(outcome.status).toBe("failed")
+    expect(step.status).toBe("failed")
+    expect(step.error).toMatch(/^Extractor found no value: token/)
+  })
+
+  it("leaves a run cancelled during the request cancelled, not failed", async () => {
+    const controller = new AbortController()
+    const { outcome, step } = await run({ ...token, extractorMiss: "fail" }, [{ body: {} }], {}, controller)
+    expect(outcome.status).toBe("cancelled")
+    expect(step.status).toBe("skipped")
+  })
+})
+
+describe("warnings inside a called workflow", () => {
+  it("show as one line on the calling step, add up over nested calls and never fail the run", async () => {
+    const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
+    const rng = new SeededRandomProvider("0xDEADBEEF")
+    const fetchImpl = async (): Promise<Response> => new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+    const chain = (...nodes: WorkflowGraph["nodes"]): WorkflowGraph => ({
+      nodes: [{ nodeId: "start", type: "start" }, ...nodes],
+      edges: nodes.map((node, index) => ({ edgeId: `e${index}`, source: index === 0 ? "start" : nodes[index - 1]!.nodeId, target: node.nodeId })),
+    })
+    const get = (nodeId: string, config: Record<string, unknown>) => ({ nodeId, type: "http-request" as const, config: { url: "http://localhost/item", ...config } })
+    const call = (nodeId: string, targetWorkflowId: string, config: Record<string, unknown> = {}) => ({ nodeId, type: "workflow" as const, config: { targetWorkflowId, ...config } })
+    const workflows: Record<string, WorkflowGraph & { readonly name: string }> = {
+      // One extractor miss and one contract warning.
+      leaf: {
+        name: "Log in",
+        ...chain(get("miss", token), get("contract", { contract: "warn", responseSchemas: { "200": { type: "array" } } })),
+      },
+      middle: { name: "Session", ...chain(get("own", token), call("inner", "leaf")) },
+    }
+    const executor = new WorkflowExecutor({
+      clock,
+      rng,
+      http: new SafeHttp({ fetchImpl: fetchImpl as never }),
+      functions: new DynamicFunctions(clock, rng),
+      resolveWorkflow: (id) => workflows[id] ?? null,
+    })
+    const outcome = await executor.executeWorkflow(chain(call("outer", "middle", { forEach: { items: "[1,2]", itemVariable: "item" } })))
+
+    expect(outcome.status).toBe("passed")
+    const step = outcome.results.find((result) => result.nodeId === "outer")!
+    expect(step.subWorkflow).toMatchObject({ warningCount: 6, workflowName: "Session" })
+    const line = "Sub-workflow Session: 6 steps passed with warnings."
+    const run: Run = {
+      runId: "run_1", workspaceId: "ws_1", workflowId: "wf_1", status: "completed", trigger: "manual",
+      variables: {}, nodeStatuses: {}, results: outcome.results, rev: 1,
+      createdAt: "2026-07-06T10:00:00.000Z", updatedAt: "2026-07-06T10:00:00.000Z",
+    }
+    const input: ReportInput = { kind: "run", run, workflow: null }
+    expect(buildConsoleReport(input, false)).toContain(line)
+    expect(buildHtmlReport(input)).toContain(line)
+    expect(buildJUnitReport(input)).toContain(line)
+    expect(buildJUnitReport(input)).toContain('failures="0"')
+    expect(projectRunToolResult(run)).toMatchObject({ subWorkflowWarnings: [{ nodeId: "outer", warning: line }] })
   })
 })

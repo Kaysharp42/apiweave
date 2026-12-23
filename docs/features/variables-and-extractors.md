@@ -131,7 +131,7 @@ An extractor finds no value when the field, header or element is not there, when
 
 The variable is left as it was, so later steps either use the value it had before or, if it was never set, send the text `{{variables.name}}`.
 
-By default the step passes with a warning that names the variable and the path, and says which of the two happened. The warning shows on the node, above the response, in `apiweave run` output and in JUnit and HTML reports; the run still passes and the CLI still exits `0`. Agents see it in `runs_get`.
+By default the step passes with a warning that names the variable and the path, and says which of the two happened. The warning shows on the node, above the response, in `apiweave run` output and in JUnit and HTML reports; the run still passes and the CLI still exits `0`. Agents see it in `runs_get`. Inside a [called workflow](nodes/call-workflow.md), the calling step says how many steps passed with a warning.
 
 If later steps depend on the value, set **Settings -> Store response as variables -> When a value is missing** to **Fail the step** (`extractorMiss: "fail"`). It applies to all of the step's extractors, once, after any retries and the post-response script; it does not cause a retry (use **Until** for that). gRPC, SSE and WebSocket steps warn in reports and `runs_get` and have no fail option.
 

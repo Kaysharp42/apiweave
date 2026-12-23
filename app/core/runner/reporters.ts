@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import { assertionTypeMismatch } from "@shared/analysis/assertion_failure"
 import { extractorWarnings } from "@shared/extractors/extractorWarnings"
+import { subWorkflowWarning } from "@shared/text/subWorkflowWarning"
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation"
 import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { ReportFormat } from "@shared/types/ReportFormat"
@@ -114,7 +115,7 @@ interface ReportCase {
   readonly attempts: number | null
   /** What the node's scripts printed with console.log, in order. */
   readonly logs: readonly string[]
-  /** What a node that still passed should be looked at for: contract violations (contract mode `warn`) and extractors that found no value. */
+  /** What a node that still passed should be looked at for: contract violations (contract mode `warn`), extractors that found no value, and warnings inside a called workflow. */
   readonly warnings: readonly string[]
   /** Browser steps' evidence files, when they were written. */
   readonly evidence?: readonly ReportEvidence[]
@@ -385,7 +386,8 @@ function nodeCase(name: string, type: string, result: RunResult | undefined, ent
 
 function passedWarnings(result: RunResult | undefined): string[] {
   const contract = (result?.assertions ?? []).filter((rule) => rule.outcome === "fail").flatMap(describeRule)
-  return [...contract.map((line) => `Contract warning: ${line}`), ...extractorWarnings(result?.extractorOutcomes)]
+  const called = subWorkflowWarning(result?.subWorkflow ?? {})
+  return [...contract.map((line) => `Contract warning: ${line}`), ...extractorWarnings(result?.extractorOutcomes), ...(called === undefined ? [] : [called])]
 }
 
 /** Evidence files belong to their step, whether it passed or failed. */

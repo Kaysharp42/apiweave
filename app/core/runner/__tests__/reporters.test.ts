@@ -820,7 +820,7 @@ describe("extractor warnings in reports", () => {
       ],
     })
     const input: ReportInput = { kind: "run", run, workflow: WORKFLOW }
-    const line = "No value for token at response.body.access_token. The variable keeps its earlier value."
+    const line = "No value for token at response.body.access_token. It had an earlier value."
 
     expect(buildConsoleReport(input, false)).toContain(line)
     expect(buildHtmlReport(input)).toContain(line)
