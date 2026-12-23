@@ -29,6 +29,7 @@ function renderToolbar(props: Partial<CanvasToolbarProps> = {}) {
       canUngroup={false}
       onRuns={vi.fn()}
       onMoveToProject={vi.fn()}
+      onBrowserSettings={vi.fn()}
       onVersionHistory={vi.fn()}
       onJsonEditor={vi.fn()}
       onImport={vi.fn()}
@@ -165,7 +166,7 @@ describe("CanvasToolbar", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers only Move to project… from the overflow menu at the labelled density", async () => {
+  it("offers Move to project… and Browser for this workflow… from the overflow menu at the labelled density", async () => {
     const user = userEvent.setup();
     const onMoveToProject = vi.fn();
     renderToolbar({ onMoveToProject });
@@ -173,9 +174,10 @@ describe("CanvasToolbar", () => {
     await user.click(screen.getByRole("button", { name: "More actions" }));
 
     const items = screen.getAllByRole("menuitem");
-    expect(items).toHaveLength(1);
+    expect(items).toHaveLength(2);
     expect(items[0]).toHaveTextContent("Move to project…");
-    // A sole entry has nothing to be divided from.
+    expect(items[1]).toHaveTextContent("Browser for this workflow…");
+    // The overflow items are one group: no rule divides them.
     expect(screen.queryByRole("separator")).not.toBeInTheDocument();
 
     await user.click(items[0]!);

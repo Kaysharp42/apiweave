@@ -24,6 +24,7 @@ import {
 } from "@shared/iteration-data/iterationData";
 import { analyzeWorkflowGraph } from "@shared/analysis/workflow_graph_analyzer";
 import type { WorkflowGraphInput } from "@shared/types/WorkflowGraphInput";
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type { WorkflowDiagnostic } from "@shared/types/WorkflowDiagnostic";
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge";
 import type { WorkflowNode } from "@shared/types/WorkflowNode";
@@ -210,6 +211,8 @@ function buildAnalyzerGraphInput(
     sourceHandle?: string | null;
     targetHandle?: string | null;
   }[],
+  browser: WorkflowBrowserSettings,
+  workflowName?: string,
 ): WorkflowGraphInput {
   const nodes = canvasNodes.map((node) => {
     const data = (node.data ?? {}) as Record<string, unknown>;
@@ -236,7 +239,13 @@ function buildAnalyzerGraphInput(
     return built;
   });
 
-  return { workflowId, nodes, edges };
+  return {
+    workflowId,
+    ...(workflowName !== undefined ? { name: workflowName } : {}),
+    browser,
+    nodes,
+    edges,
+  };
 }
 
 /**
@@ -292,6 +301,8 @@ interface RunOptions {
 interface UseWorkflowPollingParams {
   workspaceId: string | null;
   workflowId: string | undefined;
+  workflowName?: string | undefined;
+  browser: WorkflowBrowserSettings;
   nodes: Node[];
   // Topology only, for the playback: which node's traversal has to land before
   // the next one is allowed to light up. Read for the run gate too (the shared
@@ -373,7 +384,9 @@ export default function useWorkflowPolling({
   reactFlowInstanceRef,
   saveWorkflowRef,
   camera,
+  ...settings
 }: UseWorkflowPollingParams): UseWorkflowPollingResult {
+  const { workflowName, browser } = settings;
   const [isRunning, setIsRunning] = useState(false);
   const [currentRunId, setCurrentRunId] = useState<string | null>(null);
   const [currentIteration, setCurrentIteration] = useState<RunIteration | null>(null);
@@ -746,13 +759,14 @@ export default function useWorkflowPolling({
       // state as a dangling edge, most commonly hit mid-drag while wiring a new
       // connection. Excluded so that state doesn't block a Run either.
       const diagnosis = analyzeWorkflowGraph(
-        buildAnalyzerGraphInput(workflowId, nodes, edges),
+        buildAnalyzerGraphInput(workflowId, nodes, edges, browser, workflowName),
       );
       const blocking = diagnosis.diagnostics.filter(
         (d) =>
           d.severity === "error" &&
           (BRANCH_HANDLE_CODES.has(d.code) ||
             d.code === "browser_needs_review" ||
+            d.code === "browser_settings_unsupported" ||
             (d.category === "assertion" &&
               d.code !== "assertion_source_missing" &&
               d.code !== "assertion_source_ambiguous")),
@@ -802,10 +816,10 @@ export default function useWorkflowPolling({
         }
 
         const details = blocking
-          .map(
-            (d, index) =>
-              `${blockerNodeIds[index] ?? "?"}: ${d.message}`,
-          )
+          .map((d, index) => {
+            const nodeId = blockerNodeIds[index];
+            return nodeId === undefined ? d.message : `${nodeId}: ${d.message}`;
+          })
           .join(" | ");
 
         toast.error(`Run blocked: invalid workflow — ${details}`, {
@@ -905,6 +919,8 @@ export default function useWorkflowPolling({
     [
       workspaceId,
       workflowId,
+      workflowName,
+      browser,
       setNodes,
       selectedEnvironment,
       nodes,

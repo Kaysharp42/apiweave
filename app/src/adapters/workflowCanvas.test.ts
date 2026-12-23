@@ -185,6 +185,18 @@ describe("workflow canvas adapters", () => {
     expect(result).toEqual(workflow);
   });
 
+  it("round-trips the workflow's browser settings", () => {
+    const localized: Workflow = {
+      ...workflow,
+      browser: { locale: "fr-FR", timezoneId: "Europe/Paris" },
+    };
+
+    expect(canvasToWorkflow(workflowToCanvas(localized), localized).browser).toEqual({
+      locale: "fr-FR",
+      timezoneId: "Europe/Paris",
+    });
+  });
+
   it("writes the tab's metadata, never a stale copy, back on a save", () => {
     // A rename rewrites the row without touching its graph. The save payload is
     // built from the canvas plus the workflow the tab holds, so a save right

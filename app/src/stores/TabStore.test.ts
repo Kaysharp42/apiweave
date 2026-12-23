@@ -429,3 +429,37 @@ test("tab cycling stays inside the current workspace", () => {
   useTabStore.getState().activateNextTab("ws-2");
   assert.equal(useTabStore.getState().activeTabIdByWorkspace["ws-2"], "wf-2");
 });
+
+const browserWorkflow = (rev: number, timezoneId: string, name = "Flow"): Workflow =>
+  ({
+    workflowId: "wf-b",
+    workspaceId: "ws-1",
+    name,
+    nodes: [],
+    edges: [],
+    variables: {},
+    browser: { timezoneId },
+    rev,
+  }) as unknown as Workflow;
+
+test("a server change to only the browser settings keeps a dirty tab's older base", () => {
+  resetStore();
+  useTabStore.getState().openTab(browserWorkflow(1, "Europe/Paris"));
+  useTabStore.getState().markDirty("wf-b");
+
+  useTabStore.getState().updateTabWorkflow("wf-b", browserWorkflow(2, "Asia/Tokyo"));
+
+  assert.equal(useTabStore.getState().tabs[0]!.workflow!.rev, 1);
+});
+
+test("a kept draft keeps its own browser settings on a newer copy", () => {
+  resetStore();
+  useTabStore.getState().openTab(browserWorkflow(1, "Europe/Paris"));
+  useTabStore.getState().stashDraft("wf-b", browserWorkflow(1, "Asia/Tokyo"));
+
+  useTabStore.getState().updateTabWorkflow("wf-b", browserWorkflow(2, "Europe/Paris", "Renamed"));
+
+  const tab = useTabStore.getState().tabs[0]!;
+  assert.equal(tab.draft!.rev, 2);
+  assert.deepEqual(tab.draft!.browser, { timezoneId: "Asia/Tokyo" });
+});

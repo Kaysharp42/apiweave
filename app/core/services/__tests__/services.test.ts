@@ -448,6 +448,7 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
       ],
       edges: [{ edgeId: "start-end", source: "start", target: "end" }],
       nodeTemplates: [{ name: "Reusable request", type: "http-request" }],
+      browser: { locale: "fr-FR", timezoneId: "Europe/Paris" },
     })
     collections.update(collection.collectionId, {
       workflowOrder: [{ workflowId: workflow.workflowId, order: 0, enabled: false, continueOnFail: false }],
@@ -465,6 +466,7 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
     expect(bundle.workflows[0]?.nodes).toHaveLength(2)
     expect(bundle.workflows[0]?.edges).toHaveLength(1)
     expect(bundle.workflows[0]?.nodeTemplates).toEqual([{ name: "Reusable request", type: "http-request" }])
+    expect(bundle.workflows[0]?.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
     expect(bundle.workflows[0]?.variables).toEqual({ token: "<SECRET>", url: "{{secrets.MY_KEY}}" })
     expect(bundle.environments[0]?.variables).toEqual({ apiKey: "<SECRET>", base: "http://api" })
     expect(bundle.secretReferences.map((r) => r.name).sort()).toEqual(["MY_KEY", "apiKey"])
@@ -491,14 +493,35 @@ describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-awepro
     expect(importedWorkflow.nodes).toHaveLength(2)
     expect(importedWorkflow.edges).toHaveLength(1)
     expect(importedWorkflow.nodeTemplates).toEqual([{ name: "Reusable request", type: "http-request" }])
+    expect(importedWorkflow.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
     const bundle2 = await exportService().exportProject(wsB, project2.collectionId)
 
+    expect(bundle2.workflows[0]?.browser).toEqual({ locale: "fr-FR", timezoneId: "Europe/Paris" })
     expect(bundle2.workflows[0]?.variables).toEqual(bundle.workflows[0]?.variables)
     expect(bundle2.workflows[0]?.name).toBe(bundle.workflows[0]?.name)
     expect(bundle2.workflows[0]?.tags).toEqual(bundle.workflows[0]?.tags)
     expect(bundle2.secretReferences.map((r) => r.name).sort()).toEqual(
       bundle.secretReferences.map((r) => r.name).sort(),
     )
+  })
+
+  it("omits browser settings a workflow does not store and refuses invalid ones on import", async () => {
+    const wsA = seedWorkspace("a")
+    const collection = collections.create({ workspaceId: wsA, name: "Col" })
+    workflows.create({ workspaceId: wsA, name: "Plain", collectionId: collection.collectionId })
+    const bundle = await exportService().exportProject(wsA, collection.collectionId)
+    expect(bundle.workflows[0]).not.toHaveProperty("browser")
+
+    const invalid = {
+      ...bundle,
+      workflows: [{ ...bundle.workflows[0]!, browser: { locale: "fr_FR" } }],
+    }
+    await expect(exportService().importProject(seedWorkspace("b"), invalid as never)).rejects.toThrow(
+      "Workflow at index 0 has invalid browser settings",
+    )
+    const dryRun = await exportService().dryRunImport(wsA, invalid as never)
+    expect(dryRun.valid).toBe(false)
+    expect(dryRun.errors).toContain("Workflow at index 0 has invalid browser settings")
   })
 
   it("preserves indirection references in node config, templates and environment variables across a project round-trip", async () => {

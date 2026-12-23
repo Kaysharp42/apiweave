@@ -250,6 +250,10 @@ apiweave run api.aweproject --env Staging --browser firefox
 
 It is Playwright's build of Firefox, not an ordinary Firefox installation. A machine without it fails with a message naming `npx playwright@1.66.0 install firefox`.
 
+### Language and time zone
+
+A workflow's stored language and time zone (`browser.locale` and `browser.timezoneId`, set by a recording or in **More actions → Browser for this workflow…**) apply in `apiweave run` too, on any machine and in every browser. There is no CLI flag or environment variable for them: they describe how the checks were recorded. A stored value this machine does not know is refused before the first step with exit `1`; a language this machine knows but the chosen browser cannot format in is refused when the browser starts, before its first page, after any earlier HTTP steps, also with exit `1`. Language support differs by browser: some languages work in one browser and not in another. A malformed value in a file exits `2` on import. A workflow that calls other workflows uses the root's value when set, else the one value the called workflows agree on — a called workflow's settings count only when it, or a workflow it calls at any depth, has a browser step — and refuses a conflict before the first step. See [Language and Time Zone](../features/browser-steps.md#language-and-time-zone).
+
 ### Credentials
 
 Keep the test account out of the workflow file. The email comes from an environment variable and the password from a secret:

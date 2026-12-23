@@ -10,6 +10,8 @@ import type { BrowserRecordingStatus } from "@shared/types/BrowserRecordingStatu
 import type { BrowserReplayRequest } from "@shared/types/BrowserReplayRequest"
 import type { BrowserRerecordScope } from "@shared/types/BrowserRerecordScope"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
+import { resolveWorkflowBrowser } from "@shared/browser/resolve_workflow_browser"
 import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
 import { BrowserRecordingAckSchema } from "@shared/zod-schemas/BrowserRecordingAckSchema"
 import { BrowserRecordingDiscardSchema } from "@shared/zod-schemas/BrowserRecordingDiscardSchema"
@@ -19,9 +21,11 @@ import { ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
 import { getLogger } from "../logging/logger"
 import type { RecordingOutboxRepository } from "../repositories"
 import { pickElement, type PickOutcome } from "../runner/browser/pick"
+import { calledBrowserSources } from "@shared/browser/workflow_browser_sources"
+import { reachableWorkflows, type ReachableWorkflow, type WorkflowReader } from "../runner/reachable_workflows"
 import { BrowserRecording, type NewRecordingOptions, type RecordingListener, type RecordingOptions } from "../runner/browser/recording"
 import type { RecordingValues } from "../runner/browser/recording_values"
-import { BROWSER_STEP_PREFIX, type BrowserLaunchSettings } from "../runner/browser/session"
+import { BROWSER_STEP_PREFIX, BrowserLocaleUnsupportedError, BrowserSession, type BrowserLaunchSettings } from "../runner/browser/session"
 import type { ReplayOutcome, ReplayRequest } from "./browser_replay"
 import { RecordingOutbox } from "./recording_outbox"
 import { extractSecretRefsFromString } from "./secret_utils"
@@ -40,7 +44,7 @@ interface RunningRecording {
 export interface BrowserRecordingDeps {
   /** Where an unsettled outbox is kept for the next launch when the app quits. */
   readonly outbox?: RecordingOutboxRepository
-  readonly workflows: { getByIdInWorkspace(workflowId: string, workspaceId: string): { readonly nodes: unknown } | undefined }
+  readonly workflows: WorkflowReader
   readonly environments: {
     getById(environmentId: string): { readonly workspaceId: string } | undefined
     resolveEffectiveVariables(environmentId: string): Record<string, unknown>
@@ -48,6 +52,8 @@ export interface BrowserRecordingDeps {
   readonly secrets: RecordingSecrets
   /** Settings > Browser's channel. A recording is always headed: the user is the one clicking. */
   readonly launch: () => Omit<BrowserLaunchSettings, "headless">
+  /** The desktop's own language and time zone, the defaults a first recording adopts. */
+  readonly machine: () => WorkflowBrowserSettings
   readonly publish: (event: BrowserRecordingEvent) => void
   /** Milliseconds since the epoch, for ids in the canvas's own `<type>-<stamp>` form. */
   readonly now: () => number
@@ -83,7 +89,7 @@ type RunPhase = "preparing" | "replaying" | "picking" | "acquiring" | "recording
 
 /** The one operation in progress, and how to end it at whatever stage it has reached. */
 interface Active {
-  readonly status: BrowserRecordingStatus
+  status: BrowserRecordingStatus
   discarded: boolean
   cancelled: boolean
   stopRequested: boolean
@@ -96,6 +102,10 @@ interface Active {
   closedReplay: boolean
   stoppedRecording: boolean
   failed: boolean
+  /** The desktop's language when the workflow stores none; the only language a browser refusal may fall back from. */
+  desktopLocale: string | null
+  /** A warning to publish once the recording has started (for a desktop-language fallback). */
+  pendingWarning: string | null
   stop: () => Promise<void>
 }
 
@@ -519,6 +529,8 @@ export class BrowserRecordingService {
       closedReplay: false,
       stoppedRecording: false,
       failed: false,
+      desktopLocale: null,
+      pendingWarning: null,
       stop: () => Promise.resolve(),
     }
     active.stop = () => this.requestOperationStop(active, "stop")
@@ -716,7 +728,9 @@ export class BrowserRecordingService {
     const workflow = this.deps.workflows.getByIdInWorkspace(request.workflowId, request.workspaceId)
     if (workflow === undefined) throw new NotFoundError("workflow not found")
     this.checkEnvironment(request)
-    const active = this.createOperation(this.newStatus(request, "record"))
+    const browser = this.recordPageSettings(request.workflowId, workflow, request.workspaceId)
+    const active = this.createOperation(withBrowser(this.newStatus(request, "record"), browser.page))
+    active.desktopLocale = browser.desktopLocale ?? null
     this.opening = active
     const prepared = await this.prepareStart(active, request)
     if (prepared === null) {
@@ -729,6 +743,30 @@ export class BrowserRecordingService {
   /** A user's Stop, not Discard or shutdown, cancelled the start before acquisition began. */
   private userStoppedStart(active: Active): boolean {
     return active.stopRequested && !active.discarded && !this.quitting && !this.sealed
+  }
+
+  /** The desktop's values with the workflow's stored ones laid over them; refuses an unusable stored setting. */
+  private recordPageSettings(
+    workflowId: string,
+    workflow: ReachableWorkflow,
+    workspaceId: string,
+  ): { readonly page: WorkflowBrowserSettings; readonly desktopLocale: string | undefined } {
+    const reachable = reachableWorkflows(this.deps.workflows, workflowId, workflow, workspaceId)
+    const resolution = resolveWorkflowBrowser(
+      { name: workflow.name, ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}) },
+      calledBrowserSources(reachable.workflows, workflowId),
+    )
+    if (resolution.kind === "refused") throw new ValidationError(resolution.message)
+    const machine = this.deps.machine()
+    const desktopLocale = resolution.settings.locale === undefined ? machine.locale : undefined
+    return { page: { ...machine, ...resolution.settings }, desktopLocale }
+  }
+
+  /** The desktop language for a replay when no workflow sets one. */
+  private desktopLocaleFor(request: { readonly workflowId: string; readonly workspaceId: string }): string | undefined {
+    const workflow = this.deps.workflows.getByIdInWorkspace(request.workflowId, request.workspaceId)
+    if (workflow === undefined) return undefined
+    return this.recordPageSettings(request.workflowId, workflow, request.workspaceId).desktopLocale
   }
 
   /** Read the start's values and URL while its opening discard stays matchable; null when cancelled. */
@@ -750,6 +788,32 @@ export class BrowserRecordingService {
     }
   }
 
+  private startRecording(
+    options: RecordingOptions,
+    startUrl: string,
+    page: WorkflowBrowserSettings | undefined,
+  ): Promise<RunningRecording> {
+    const recordOptions: NewRecordingOptions = {
+      ...options,
+      launch: {
+        ...this.deps.launch(),
+        headless: false,
+        ...(page !== undefined && Object.keys(page).length > 0 ? { page } : {}),
+      },
+      startUrl,
+    }
+    return this.deps.record !== undefined ? this.deps.record(recordOptions) : BrowserRecording.start(recordOptions)
+  }
+
+  /** The en-US page to retry with when only the desktop language was refused; null when the refusal must stand. */
+  private desktopLocaleFallback(active: Active, error: unknown): WorkflowBrowserSettings | null {
+    if (!(error instanceof BrowserLocaleUnsupportedError)) return null
+    const desktopLocale = active.desktopLocale
+    if (desktopLocale === null || desktopLocale === "en-US") return null
+    active.pendingWarning = desktopLocaleFallbackWarning(desktopLocale)
+    return { ...(active.status.browser ?? {}), locale: "en-US" }
+  }
+
   private async acquireStart(
     active: Active,
     prepared: { readonly values: RecordingValues; readonly startUrl: string },
@@ -761,14 +825,16 @@ export class BrowserRecordingService {
     const { publisher, options } = this.beginAcquisition(active, prepared.values)
     let recording: RunningRecording
     try {
-      const recordOptions: NewRecordingOptions = {
-        ...options,
-        launch: { ...this.deps.launch(), headless: false },
-        startUrl: prepared.startUrl,
-      }
-      recording = this.deps.record !== undefined ? await this.deps.record(recordOptions) : await BrowserRecording.start(recordOptions)
+      recording = await this.startRecording(options, prepared.startUrl, active.status.browser)
     } catch (error) {
-      this.failStart(active, publisher, error)
+      const fallback = this.desktopLocaleFallback(active, error)
+      if (fallback === null) this.failStart(active, publisher, error)
+      active.status = withBrowser(active.status, fallback)
+      try {
+        recording = await this.startRecording(options, prepared.startUrl, fallback)
+      } catch (retryError) {
+        this.failStart(active, publisher, retryError)
+      }
     }
     if (active.discarded || this.sealed) return this.stopLateStart(active, publisher, recording)
     return this.activateRecording(active, recording, true)
@@ -798,6 +864,11 @@ export class BrowserRecordingService {
     this.active = active
     const { recordingId, workflowId } = active.status
     this.safePublish({ kind: "started", recordingId, workflowId, status: active.status })
+    if (active.pendingWarning !== null) {
+      const warning = active.pendingWarning
+      active.pendingWarning = null
+      this.safePublish({ kind: "warning", recordingId, workflowId, message: warning })
+    }
     active.publisher?.release()
     if (active.stopRequested) {
       const stopping = this.stopRecordingOnce(active)
@@ -965,14 +1036,69 @@ export class BrowserRecordingService {
     return this.acceptReplayPage(active, outcome)
   }
 
+  private replayOutcome(
+    active: Active,
+    request: BrowserReplayRequest,
+    signal: AbortSignal,
+    page: WorkflowBrowserSettings,
+  ): Promise<ReplayOutcome> {
+    const stop = active.status.operation === "record-after" ? { afterNodeId: request.nodeId } : { beforeNodeId: request.nodeId }
+    return this.deps.replay(
+      {
+        workspaceId: request.workspaceId,
+        workflowId: request.workflowId,
+        environmentId: request.environmentId,
+        stop,
+        ...(Object.keys(page).length > 0 ? { page } : {}),
+      },
+      signal,
+    )
+  }
+
+  /** Check the chosen browser really formats in the desktop language; null when stopped or discarded while checking. */
+  private async desktopLocaleSupported(desktopLocale: string, signal: AbortSignal): Promise<boolean | null> {
+    if (signal.aborted) return null
+    const session = new BrowserSession({ ...this.deps.launch(), headless: true, page: { locale: desktopLocale } })
+    try {
+      await session.run(async () => undefined)
+      return signal.aborted ? null : true
+    } catch (error) {
+      if (signal.aborted) return null
+      if (error instanceof BrowserLocaleUnsupportedError) return false
+      throw error
+    } finally {
+      // Closed only here: Firefox closed while its page is still opening can stay behind for half a minute.
+      await session.close()
+    }
+  }
+
+  /** Settle a desktop-only language before queueing the replay, so a fallback never replays earlier steps twice. */
+  private async replayPageSettings(
+    active: Active,
+    request: BrowserReplayRequest,
+    machine: WorkflowBrowserSettings,
+    signal: AbortSignal,
+  ): Promise<WorkflowBrowserSettings | null> {
+    if (active.status.operation === "repick") return machine
+    const desktopLocale = this.desktopLocaleFor(request)
+    if (desktopLocale === undefined || desktopLocale === "en-US") return machine
+    const supported = await this.desktopLocaleSupported(desktopLocale, signal)
+    if (supported === null || signal.aborted || this.isStopped(active)) return null
+    if (supported) return machine
+    active.pendingWarning = desktopLocaleFallbackWarning(desktopLocale)
+    return { ...machine, locale: "en-US" }
+  }
+
   private async runReplay(active: Active, request: BrowserReplayRequest, signal: AbortSignal): Promise<ReplayOutcome | null> {
     const through = active.status.operation === "record-after"
-    const stop = through ? { afterNodeId: request.nodeId } : { beforeNodeId: request.nodeId }
+    const machine = active.status.operation === "repick" ? {} : this.deps.machine()
     try {
-      return await this.deps.replay(
-        { workspaceId: request.workspaceId, workflowId: request.workflowId, environmentId: request.environmentId, stop },
-        signal,
-      )
+      const page = await this.replayPageSettings(active, request, machine, signal)
+      if (page === null) {
+        this.end(active)
+        return null
+      }
+      return await this.replayOutcome(active, request, signal, page)
     } catch (error) {
       this.end(active)
       if (this.isStopped(active)) return null
@@ -984,6 +1110,7 @@ export class BrowserRecordingService {
     active: Active,
     outcome: Extract<ReplayOutcome, { kind: "page" }>,
   ): { page: Page; close: () => Promise<void>; active: Active } | null {
+    active.status = withBrowser(active.status, outcome.browser)
     active.replayClose = outcome.close
     if (!this.isStopped(active)) return { page: outcome.page, close: outcome.close, active }
     void this.closeReplayPage(active).catch(() => undefined)
@@ -1189,11 +1316,15 @@ function replayLabel(through: boolean): string {
   return through ? "The steps up to and including this one" : "The steps before this one"
 }
 
+function desktopLocaleFallbackWarning(desktopLocale: string): string {
+  return `The desktop language is "${desktopLocale}", which this browser does not support, so the recording uses en-US instead. Change the language under More actions → Browser for this workflow… if you need another.`
+}
+
 function replayFailureMessage(
   through: boolean,
   outcome: Exclude<ReplayOutcome, { kind: "page" }>,
 ): string {
-  if (outcome.kind !== "no-page") return `${replayLabel(through)} did not pass, so there is no page to continue from. The run is in the run history: fix the step that failed first.`
+  if (outcome.kind !== "no-page") return `${replayLabel(through)} did not pass, so there is no page to continue from. The run is in the run history: fix the step that failed first. If the earlier steps were recorded in a different language or time zone, set the language and time zone in Browser for this workflow and try again.`
   return through
     ? "No browser step up to this one opens a page, so there is no page to record on: use Record instead."
     : "No browser step before this one opens a page. Re-pick and re-record start from the page the steps before leave open: use Record instead."
@@ -1246,6 +1377,11 @@ function pickedLocator(outcome: PickOutcome): BrowserLocator | null {
     case "undescribable":
       throw new ValidationError("The element you picked could not be described as a locator. Pick another one, or edit the step's element by hand.")
   }
+}
+
+/** A status carrying the browser settings its page really had, omitted when there are none. */
+function withBrowser(status: BrowserRecordingStatus, browser: WorkflowBrowserSettings | undefined): BrowserRecordingStatus {
+  return browser === undefined || Object.keys(browser).length === 0 ? status : { ...status, browser }
 }
 
 /** A failure's first line, without the browser-step prefix a toast does not need. */

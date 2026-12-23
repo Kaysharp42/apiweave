@@ -10,6 +10,7 @@ import {
 import { usePalette } from "./PaletteContext";
 import { isWorkflowBoundaryNode } from "@shared/graph/boundaries";
 import type { JsonValue } from "@shared/types/JsonValue";
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings";
 import type {
   WorkflowAction,
   WorkflowContextValue,
@@ -87,6 +88,8 @@ function workflowReducer(
       return shallowEqual(current.extractorVariables, action.value)
         ? current
         : { ...current, extractorVariables: action.value };
+    case "set-browser":
+      return { ...current, browser: action.value };
     default:
       return current;
   }
@@ -100,6 +103,7 @@ export const WorkflowProvider = ({
   const wf = initialWorkflow as
     | {
         variables?: WorkflowVariables;
+        browser?: WorkflowBrowserSettings;
         nodeTemplates?: {
           type?: string;
           label?: string;
@@ -125,6 +129,7 @@ export const WorkflowProvider = ({
 
   const [state, dispatch] = useReducer(workflowReducer, {
     variables: wf?.variables ?? {},
+    browser: wf?.browser ?? {},
     extractorVariables: {},
   });
 
@@ -207,6 +212,10 @@ export const WorkflowProvider = ({
     [],
   );
 
+  const setBrowser = useCallback((value: WorkflowBrowserSettings) => {
+    dispatch({ type: "set-browser", value });
+  }, []);
+
   // Memoized so a provider re-render that changes nothing here does not
   // re-render every consumer — the canvas and each HTTP node among them.
   const availableVariables = useMemo<WorkflowVariables>(
@@ -218,6 +227,8 @@ export const WorkflowProvider = ({
     () => ({
       workflowId,
       variables: state.variables,
+      browser: state.browser,
+      setBrowser,
       availableVariables,
       setVariables,
       updateVariable,
@@ -230,6 +241,8 @@ export const WorkflowProvider = ({
     [
       workflowId,
       state.variables,
+      state.browser,
+      setBrowser,
       availableVariables,
       setVariables,
       updateVariable,

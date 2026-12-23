@@ -106,8 +106,12 @@ function createCanvas(nodes: CanvasNode[], edges: CanvasEdge[] = []): {
     graph.edges = next;
     edgesRef.current = next;
   });
+  const saveWorkflowRef: MutableRefObject<((silent: boolean) => Promise<boolean>) | null> = {
+    current: vi.fn(async () => true),
+  };
+  const adoptBrowser = vi.fn(() => ({ stored: {}, added: false }));
   return {
-    params: { workflowId: "wf", workspaceId: "ws", environmentId: null, isHydrated: true, isRunning: false, nodesRef, edgesRef, setNodes, setEdges },
+    params: { workflowId: "wf", workspaceId: "ws", environmentId: null, isHydrated: true, isRunning: false, nodesRef, edgesRef, setNodes, setEdges, adoptBrowser, saveWorkflowRef },
     nodes: () => graph.nodes,
     edges: () => graph.edges,
     setNodes,
@@ -151,6 +155,7 @@ describe("useBrowserRecording placement", () => {
       acknowledgedStepIds: [],
       resyncPending: false,
       stepSeqById: {},
+      browser: {},
     });
   });
 
@@ -189,6 +194,91 @@ describe("useBrowserRecording placement", () => {
     mountRecording(canvas);
     await Promise.resolve();
     expect(canvas.setNodes).toHaveBeenCalledTimes(1);
+  });
+
+  it("adopts the recording's browser settings with the first placement, and never again", async () => {
+    toastMocks.info.mockClear();
+    const first = step("browser-recording-1-1", "https://dev.test/");
+    const second = step("browser-recording-1-2", "https://dev.test/login");
+    useBrowserRecordingStore.setState({
+      steps: [first],
+      browser: { locale: "fr-FR", timezoneId: "Europe/Paris" },
+    });
+    const adoptBrowser = vi.fn(() => ({ stored: { locale: "fr-FR", timezoneId: "Europe/Paris" }, added: true }));
+    const canvas = createCanvas([startNode]);
+    renderHook(() => useBrowserRecording({ ...canvas.params, adoptBrowser }));
+
+    await vi.waitFor(() => expect(canvas.setNodes).toHaveBeenCalledTimes(1));
+    expect(adoptBrowser).toHaveBeenCalledTimes(1);
+    expect(adoptBrowser).toHaveBeenCalledWith({ locale: "fr-FR", timezoneId: "Europe/Paris" });
+    expect(toastMocks.info).toHaveBeenCalledWith(
+      "This workflow's browser now uses fr-FR and Europe/Paris, as recorded.",
+    );
+
+    // A cleared value stays cleared: later placements never adopt again.
+    adoptBrowser.mockClear();
+    act(() => useBrowserRecordingStore.setState({ steps: [first, second] }));
+    await vi.waitFor(() => expect(canvas.setNodes).toHaveBeenCalledTimes(2));
+    expect(adoptBrowser).not.toHaveBeenCalled();
+    expect(toastMocks.info).toHaveBeenCalledTimes(1);
+  });
+
+  it("says nothing when the workflow already has the browser settings", async () => {
+    toastMocks.info.mockClear();
+    const recorded = step("browser-recording-1-1", "https://dev.test/");
+    useBrowserRecordingStore.setState({
+      steps: [recorded],
+      browser: { locale: "fr-FR", timezoneId: "Europe/Paris" },
+    });
+    const adoptBrowser = vi.fn(() => ({ stored: { locale: "fr-FR", timezoneId: "Europe/Paris" }, added: false }));
+    const canvas = createCanvas([startNode]);
+    renderHook(() => useBrowserRecording({ ...canvas.params, adoptBrowser }));
+
+    await vi.waitFor(() => expect(canvas.setNodes).toHaveBeenCalledTimes(1));
+    expect(adoptBrowser).toHaveBeenCalledTimes(1);
+    expect(toastMocks.info).not.toHaveBeenCalled();
+  });
+
+  it("says older browser steps now run in the adopted language and time zone too", async () => {
+    toastMocks.info.mockClear();
+    const recorded = step("browser-recording-1-1", "https://dev.test/");
+    const older: CanvasNode = {
+      id: "older",
+      type: "browser",
+      position: { x: 100, y: 0 },
+      data: { label: "Older", config: { action: "navigate", url: "https://dev.test/" } },
+    };
+    useBrowserRecordingStore.setState({
+      steps: [recorded],
+      browser: { locale: "fr-FR", timezoneId: "Europe/Paris" },
+    });
+    const adoptBrowser = vi.fn(() => ({ stored: { locale: "fr-FR", timezoneId: "Europe/Paris" }, added: true }));
+    const canvas = createCanvas([startNode, older]);
+    renderHook(() => useBrowserRecording({ ...canvas.params, adoptBrowser }));
+
+    await vi.waitFor(() => expect(canvas.setNodes).toHaveBeenCalledTimes(1));
+    expect(toastMocks.info).toHaveBeenCalledWith(
+      "This workflow's browser now uses fr-FR and Europe/Paris, as recorded. Its older browser steps now run in that language and time zone too; change it under More actions → Browser for this workflow…",
+    );
+  });
+
+  it("warns when the stored values differ from what the recording used, naming both", async () => {
+    toastMocks.info.mockClear();
+    toastMocks.warning.mockClear();
+    const recorded = step("browser-recording-1-1", "https://dev.test/");
+    useBrowserRecordingStore.setState({
+      steps: [recorded],
+      browser: { locale: "fr-FR", timezoneId: "Europe/Paris" },
+    });
+    const adoptBrowser = vi.fn(() => ({ stored: { locale: "en-US", timezoneId: "UTC" }, added: false }));
+    const canvas = createCanvas([startNode]);
+    renderHook(() => useBrowserRecording({ ...canvas.params, adoptBrowser }));
+
+    await vi.waitFor(() => expect(canvas.setNodes).toHaveBeenCalledTimes(1));
+    expect(toastMocks.info).not.toHaveBeenCalled();
+    expect(toastMocks.warning).toHaveBeenCalledWith(
+      "The recording used fr-FR and Europe/Paris, but this workflow stores en-US and UTC. Record again, or change the setting under More actions → Browser for this workflow…",
+    );
   });
 
   it("applies a step's latest config while mounted, then leaves it alone on the next mount", async () => {
@@ -1778,7 +1868,9 @@ describe("useBrowserRecording placement correction D8-D13", () => {
     const startSpy = vi.spyOn(modules.useBrowserRecordingStore.getState(), "start").mockResolvedValue(undefined);
     const { result } = renderHook(() => modules.useBrowserRecording(canvas.params));
 
-    act(() => result.current.dialog.onStart("https://dev.test/start"));
+    await act(async () => {
+      result.current.dialog.onStart("https://dev.test/start");
+    });
 
     expect(startSpy).toHaveBeenCalledTimes(1);
     const call = startSpy.mock.calls[0];
@@ -1791,6 +1883,23 @@ describe("useBrowserRecording placement correction D8-D13", () => {
       anchorId: "sel-1",
     });
     expect(call?.[1]).toMatch(/^Recording /);
+  });
+
+  it("D10: saves before starting and does not start when the save fails", async () => {
+    const modules = await loadSliceD();
+    quietBrowser(modules);
+    const canvas = createCanvas([startNode]);
+    const save = vi.fn(async () => false);
+    canvas.params.saveWorkflowRef.current = save;
+    const startSpy = vi.spyOn(modules.useBrowserRecordingStore.getState(), "start").mockResolvedValue(undefined);
+    const { result } = renderHook(() => modules.useBrowserRecording(canvas.params));
+
+    await act(async () => {
+      result.current.dialog.onStart("https://dev.test/start");
+    });
+
+    expect(save).toHaveBeenCalledWith(false);
+    expect(startSpy).not.toHaveBeenCalled();
   });
 
   it("D10: falls back to the actual Start for empty, frame-only and multiple selections, and refuses when Start is missing", async () => {
@@ -1821,23 +1930,31 @@ describe("useBrowserRecording placement correction D8-D13", () => {
     const startSpy = vi.spyOn(modules.useBrowserRecordingStore.getState(), "start").mockResolvedValue(undefined);
     const { result } = renderHook(() => modules.useBrowserRecording(canvas.params));
 
-    act(() => result.current.dialog.onStart("https://dev.test/empty"));
+    await act(async () => {
+      result.current.dialog.onStart("https://dev.test/empty");
+    });
     canvas.setGraph([
       startNode,
       { ...first, selected: false },
       { ...second, selected: false },
       frame,
     ]);
-    act(() => result.current.dialog.onStart("https://dev.test/frame-only"));
+    await act(async () => {
+      result.current.dialog.onStart("https://dev.test/frame-only");
+    });
     canvas.setGraph([startNode, first, second]);
-    act(() => result.current.dialog.onStart("https://dev.test/multiple"));
+    await act(async () => {
+      result.current.dialog.onStart("https://dev.test/multiple");
+    });
 
     expect(startSpy).toHaveBeenCalledTimes(3);
     expect(startSpy.mock.calls.map((call) => call[0]?.anchorId)).toEqual(["start-1", "start-1", "start-1"]);
 
     startSpy.mockClear();
     canvas.setGraph([frame, { ...second, id: "lonely", selected: false, type: "http-request" }]);
-    act(() => result.current.dialog.onStart("https://dev.test/missing"));
+    await act(async () => {
+      result.current.dialog.onStart("https://dev.test/missing");
+    });
     expect(startSpy).not.toHaveBeenCalled();
     expect(modules.toast.warning).toHaveBeenCalledTimes(1);
     expect(modules.toast.warning).toHaveBeenCalledWith(ANCHOR_MISSING_WARNING);

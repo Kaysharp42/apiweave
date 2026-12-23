@@ -1,4 +1,5 @@
 import type { BrowserRerecordScope } from "./BrowserRerecordScope"
+import type { WorkflowBrowserSettings } from "./WorkflowBrowserSettings"
 
 /** The recording in progress. There is at most one, app-wide. */
 export interface BrowserRecordingStatus {
@@ -17,4 +18,6 @@ export interface BrowserRecordingStatus {
   readonly anchorId?: string
   /** For a re-record, the exact replaced chain current when it started. */
   readonly rerecordScope?: BrowserRerecordScope
+  /** The language and time zone the recorded page really had. */
+  readonly browser?: WorkflowBrowserSettings | undefined
 }

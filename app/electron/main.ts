@@ -66,6 +66,7 @@ import {
   StorageService,
 } from "../core/services"
 import { replayToNode } from "../core/services/browser_replay"
+import { machineBrowserSettings } from "../core/services/machine_browser_settings"
 import { RunScheduler, RunEventBroker, SafeHttp, DynamicFunctions, ProjectRunner } from "../core/runner"
 import { detectInstalledBrowsers } from "../core/runner/browser/detect"
 import { WallClockProvider, CryptoRandomProvider } from "../core/runner/harness/providers"
@@ -1208,6 +1209,11 @@ if (!hasSingleInstanceLock) {
         resolvePlaintext: (name, chain) => secretService.resolvePlaintext(name, chain),
       },
       launch: browserLaunch,
+      machine: () => machineBrowserSettings(
+        app.getPreferredSystemLanguages(),
+        app.getLocale(),
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
+      ),
       publish: (event) => {
         if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.webContents.send(BROWSER_RECORDING_CHANNEL, event)
       },

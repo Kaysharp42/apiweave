@@ -124,9 +124,12 @@ Return **only** a JSON object with this top-level shape:
 {
   "nodes": [ ... ],
   "edges": [ ... ],
-  "variables": { "key": "value", ... }
+  "variables": { "key": "value", ... },
+  "browser": { "locale": "fr-FR", "timezoneId": "Europe/Paris" }
 }
 \`\`\`
+
+\`browser\` is optional: the language and time zone browser steps present to pages, e.g. \`{"locale":"fr-FR","timezoneId":"Europe/Paris"}\`. Replaces the stored settings; \`{}\` clears them. Set by a recording; change it only with the checks it was recorded with.
 
 ---
 
@@ -289,6 +292,7 @@ branches, and the first one is usually a \`navigate\`. \`action\` picks the step
 A \`locator\` names the element (\`{ "kind": "role", "role": "button", "name": "Save" }\`;
 other kinds are \`label\`, \`placeholder\`, \`text\`, \`testId\`, \`alt\`, \`title\`, \`css\`).
 Only \`fill\` accepts \`{{secrets.*}}\`, and a password must be \`{{secrets.NAME}}\`.
+The workflow's \`browser\` settings set the language and time zone the page sees in every run, so a check recorded in one locale passes on another machine.
 
 \`\`\`json
 {

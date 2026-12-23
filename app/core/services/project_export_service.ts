@@ -1,7 +1,9 @@
 import type { Environment } from "@shared/types/Environment"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { Workflow } from "@shared/types/Workflow"
+import type { WorkflowBrowserSettings } from "@shared/types/WorkflowBrowserSettings"
 import type { WorkflowOrderItem } from "@shared/types/WorkflowOrderItem"
+import { WorkflowBrowserSettingsSchema } from "@shared/zod-schemas/WorkflowBrowserSettingsSchema"
 import { WorkflowEdgeSchema } from "@shared/zod-schemas/WorkflowEdgeSchema"
 import { WorkflowNodeSchema } from "@shared/zod-schemas/WorkflowNodeSchema"
 import { WorkflowOrderItemSchema } from "@shared/zod-schemas/WorkflowOrderItemSchema"
@@ -40,6 +42,7 @@ export interface ExportedWorkflow {
   readonly variables: Record<string, JsonValue>
   readonly tags: readonly string[]
   readonly selectedEnvironmentId: string | null
+  readonly browser?: WorkflowBrowserSettings | undefined
   readonly nodeTemplates?: readonly JsonValue[]
 }
 
@@ -239,6 +242,7 @@ export class ProjectExportService {
       }
     }
 
+    // fallow-ignore-next-line complexity -- the steps of one import transaction, each optional field one branch; CRAP is a coverage estimate.
     const imported = this.collections.transaction(() => {
       const project = existingProject ?? this.collections.create({
         workspaceId: targetWorkspaceId,
@@ -277,6 +281,7 @@ export class ProjectExportService {
           tags: [...(workflow.tags ?? [])],
           collectionId: project.collectionId,
           selectedEnvironmentId: mappedEnvId ?? null,
+          ...(workflow.browser !== undefined ? { browser: workflow.browser } : {}),
           nodeTemplates: [...(workflow.nodeTemplates ?? [])],
         }
         const created = this.workflows.create(create)
@@ -410,6 +415,7 @@ function validateBundle(bundle: ProjectBundle): string[] {
   if (!Array.isArray(bundle.workflows)) {
     errors.push("Invalid bundle: missing 'workflows' array")
   } else {
+    // fallow-ignore-next-line complexity -- one independent check per bundle field; CRAP is a coverage estimate.
     bundle.workflows.forEach((workflow, workflowIndex) => {
       if (!isJsonRecord(workflow)) {
         errors.push(`Workflow at index ${workflowIndex} must be an object`)
@@ -440,6 +446,9 @@ function validateBundle(bundle: ProjectBundle): string[] {
       }
       if (workflow["nodeTemplates"] !== undefined && !Array.isArray(workflow["nodeTemplates"])) {
         errors.push(`Workflow at index ${workflowIndex} has an invalid 'nodeTemplates' array`)
+      }
+      if (workflow["browser"] !== undefined && !WorkflowBrowserSettingsSchema.safeParse(workflow["browser"]).success) {
+        errors.push(`Workflow at index ${workflowIndex} has invalid browser settings`)
       }
       if (!Array.isArray(workflow["nodes"])) {
         errors.push(`Workflow at index ${workflowIndex} missing 'nodes' array`)

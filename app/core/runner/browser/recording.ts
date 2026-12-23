@@ -20,6 +20,7 @@ import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
 import {
   BrowserSessionError,
+  assertPageLocale,
   contextOptions,
   proxyFailureExplanation,
   launchBrowser,
@@ -487,6 +488,7 @@ export class BrowserRecording {
       // waits for the mode observed there.
       await acquisition.run(() => installInputObserver(context, started.inputBindingName, started.onInputSignal))
       const page = await acquisition.run(() => context.newPage())
+      await acquisition.run(() => assertPageLocale(page, options.launch.page?.locale))
       started.watch(page)
       const proxyStateBefore = launched.proxyState()
       try {

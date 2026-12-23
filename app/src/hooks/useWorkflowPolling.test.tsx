@@ -98,6 +98,7 @@ function setup(
     useWorkflowPolling({
       workspaceId: "ws1",
       workflowId: "wf1",
+      browser: {},
       nodes: options.nodes ?? NODES,
       edges: options.edges ?? [],
       setNodes: options.setNodes ?? vi.fn(),
@@ -494,6 +495,7 @@ describe("useWorkflowPolling — the run gate refuses a run that reads unset val
       useWorkflowPolling({
         workspaceId: "ws1",
         workflowId: "wf1",
+        browser: {},
         nodes: NODES,
         edges: [],
         setNodes: vi.fn(),
