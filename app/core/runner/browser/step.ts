@@ -208,7 +208,20 @@ function howToWriteUnheld(element: Element, arg: { readonly value: string; reado
  * for the field to be editable and asks again. The message never quotes the value.
  */
 async function refuseUnheldValue(element: Locator, value: string, described: string, deadline: number): Promise<void> {
-  const ask = () => element.evaluate(howToWriteUnheld, { value, hints: WRITTEN_AS }, { timeout: Math.max(1, deadline - Date.now()) })
+  // Playwright's own timeout covers finding the element, not the page's answer.
+  // The timer runs a little later, so an element that is not there is still reported as such.
+  const ask = async (): Promise<string | null> => {
+    const left = Math.max(1, deadline - Date.now())
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const silent = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new StepFailure(`${described}: the page did not answer`)), left + 250)
+    })
+    try {
+      return await Promise.race([element.evaluate(howToWriteUnheld, { value, hints: WRITTEN_AS }, { timeout: left }), silent])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
   if ((await ask()) === null) return
   const handle = await element.elementHandle({ timeout: Math.max(1, deadline - Date.now()) })
   try {
