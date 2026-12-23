@@ -1,6 +1,10 @@
 import type { Strip, StripItem } from "./strip"
 
 export const ROW_GAP = 84
+/** Between one part of the workflow, or one long branch, and the next. */
+const STRIP_GAP = 144
+/** How much larger a layout has to show for each line too many its row breaks cut, or step left alone on a last row. */
+const BAD_BREAK = 0.2
 
 /** A row is never narrower than this, so a short chain stays on one line. */
 const MIN_ROW_WIDTH = 2200
@@ -12,11 +16,15 @@ const VIEW = { width: 1248, height: 702 }
 const READABLE_ZOOM = 0.25
 /** How close a run is followed when the whole workflow cannot be read (`COMFORT_ZOOM`). */
 const FOLLOW_ZOOM = 11 / 32
+/** The longest row of a workflow too big to read at once. */
+export const ROW_LIMIT = VIEW.width / FOLLOW_ZOOM
 
 interface Wrapped {
   readonly positions: Map<string, { x: number; y: number }>
   readonly width: number
   readonly height: number
+  /** Lines beyond one that row breaks cut, and last rows of a single step. */
+  readonly badBreaks: number
 }
 
 /**
@@ -30,13 +38,13 @@ function rowCost({ ranks, crossing }: Strip, start: number, end: number, width: 
   if (length > width + 0.5 && start < end - 1) return undefined
   const last = end === ranks.length
   const slack = last ? 0 : ((width - length) / width) ** 2
-  const cut = last ? 0 : 0.5 * (crossing[end - 1]! - 1)
+  const cut = last ? 0 : 0.5 * Math.max(0, crossing[end - 1]! - 1)
   return before + slack + cut + 0.02
 }
 
 /**
  * Break a strip the way a text editor breaks a paragraph: even rows, cut where
- * one edge crosses. Returns each row as its first and last rank.
+ * one step is led to. Returns each row as its first and last rank.
  */
 function breakLines(strip: Strip, width: number): [number, number][] {
   const count = strip.ranks.length
@@ -64,10 +72,14 @@ function setRows(strips: readonly Strip[], width: number): Wrapped {
   const positions = new Map<string, { x: number; y: number }>()
   let top = 0
   let widest = 0
+  let badBreaks = 0
   for (const strip of strips) {
     const byRank: StripItem[][] = strip.ranks.map(() => [])
     for (const item of strip.items) byRank[item.rank]!.push(item)
-    for (const [first, last] of breakLines(strip, width)) {
+    const lines = breakLines(strip, width)
+    if (lines.length > 1 && byRank.slice(lines.at(-1)![0]).flat().length === 1) badBreaks++
+    for (const [, last] of lines.slice(0, -1)) badBreaks += Math.max(0, strip.crossing[last]! - 1)
+    for (const [first, last] of lines) {
       const own = byRank.slice(first, last + 1).flat()
       const ceiling = Math.min(...own.map((i) => i.y))
       const left = strip.ranks[first]!.from
@@ -79,19 +91,21 @@ function setRows(strips: readonly Strip[], width: number): Wrapped {
       }
       top += height + ROW_GAP
     }
+    top += STRIP_GAP - ROW_GAP
   }
-  return { positions, width: widest, height: top - ROW_GAP }
+  return { positions, width: widest, height: top - STRIP_GAP, badBreaks }
 }
 
 /** The wrap that shows the whole result largest in {@link VIEW}, with no row longer than `longest`. */
 function bestWrap(strips: readonly Strip[], longest: number): Wrapped & { readonly zoom: number } {
   const floor = Math.min(MIN_ROW_WIDTH, longest)
-  let best = { ...setRows(strips, floor), zoom: 0 }
+  let best = { ...setRows(strips, floor), zoom: 0, score: 0 }
   for (let k = 0; k <= WIDTHS_TRIED; k++) {
     const made = setRows(strips, floor * (longest / floor) ** (k / WIDTHS_TRIED))
     const zoom = Math.min(VIEW.width / made.width, VIEW.height / made.height)
+    const score = zoom / (1 + BAD_BREAK * made.badBreaks)
     // A wider row has to earn it: a hair's gain keeps the narrower one.
-    if (zoom > best.zoom * 1.001) best = { ...made, zoom }
+    if (score > best.score * 1.001) best = { ...made, zoom, score }
   }
   return best
 }
@@ -106,5 +120,5 @@ export function wrapRows(strips: readonly Strip[]): Map<string, { x: number; y: 
   const total = Math.max(0, ...strips.map((s) => s.ranks.at(-1)!.to - s.ranks[0]!.from))
   const whole = bestWrap(strips, total)
   if (whole.zoom >= READABLE_ZOOM) return whole.positions
-  return bestWrap(strips, Math.min(total, VIEW.width / FOLLOW_ZOOM)).positions
+  return bestWrap(strips, Math.min(total, ROW_LIMIT)).positions
 }

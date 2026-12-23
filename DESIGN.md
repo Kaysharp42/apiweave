@@ -582,7 +582,11 @@ Governed by §7. Component-level form:
 
 ### Connections (ReactFlow)
 
-- **Path:** bezier; edges leaving one node fan out from one source point.
+- **Path:** bezier while it is clear; edges leaving one node fan out from one
+  source point. An edge the curve would draw behind a step or card, steeply
+  across rows, backwards, or in or out of an open frame runs in right angles
+  with 16px corners, only in the space between rows and columns. Edges from one
+  step, or into one, share a line there; others keep 10px apart.
 - **State is what the path carried:** idle stroke in `--aw-edge-idle`, which
   clears 3:1 against the canvas ground in every theme; active 1.5px amber with
   one travelling dot; traversed green at 55%; failed red; skipped dashed. An

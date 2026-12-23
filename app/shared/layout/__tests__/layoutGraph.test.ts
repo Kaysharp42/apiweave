@@ -119,4 +119,46 @@ describe("layoutGraph", () => {
 
     expect(placed.get("note")).toEqual({ x: 0, y: -84 - H })
   })
+
+  it("sets many parallel steps in a few columns", () => {
+    const nodes = Array.from({ length: 42 }, (_, i) => step(`n${i}`))
+    const edges = nodes.slice(1, -1).flatMap((n) => [
+      { source: "n0", target: n.id },
+      { source: n.id, target: "n41" },
+    ])
+    const list = rects(nodes, layoutGraph(nodes, edges, "rows"))
+    const width = Math.max(...list.map((r) => r.x + r.width))
+    const height = Math.max(...list.map((r) => r.y + r.height))
+
+    expect(overlapping(list)).toEqual([])
+    expect(Math.min(1248 / width, 702 / height)).toBeGreaterThanOrEqual(0.25)
+  })
+
+  it("gives branches too long for one row rows of their own", () => {
+    const branches = ["a", "b"].map((name) => Array.from({ length: 20 }, (_, i) => step(`${name}${i}`)))
+    const nodes = [step("fork"), ...branches.flat(), step("join")]
+    const edges = branches.flatMap((branch) => {
+      const path = ["fork", ...branch.map((n) => n.id), "join"]
+      return path.slice(1).map((target, i) => ({ source: path[i]!, target }))
+    })
+    const placed = layoutGraph(nodes, edges, "rows")
+    const [a, b] = branches.map((branch) => new Set(branch.map((n) => placed.get(n.id)!.y)))
+
+    expect([...a!].filter((y) => b!.has(y))).toEqual([])
+    expect(overlapping(rects(nodes, placed))).toEqual([])
+  })
+
+  it("keeps a comb of checks into one End level", () => {
+    const teeth = Array.from({ length: 80 }, (_, i) => i)
+    const nodes = [...teeth.flatMap((i) => [step(`r${i}`), step(`a${i}`, "assertion")]), step("end", "end")]
+    const edges = teeth.flatMap((i) => [
+      { source: `r${i}`, target: `a${i}` },
+      { source: `a${i}`, target: "end" },
+      ...(i < 79 ? [{ source: `r${i}`, target: `r${i + 1}` }] : []),
+    ])
+    const list = rects(nodes, layoutGraph(nodes, edges, "line"))
+
+    expect(Math.max(...list.map((r) => r.y + r.height))).toBeLessThan(4 * H)
+    expect(overlapping(list)).toEqual([])
+  })
 })

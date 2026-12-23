@@ -8,8 +8,9 @@ import {
   NOTE_NODE_TYPE,
   isFrameNode,
 } from "../graph/frames"
-import { dagreStrip, looseStrip, type Strip, type StripBox, type StripEdge } from "./strip"
-import { ROW_GAP, wrapRows } from "./wrapRows"
+import { lanesOf } from "./lanes"
+import { columnsOf, dagreStrip, joinStrips, looseStrip, RANK_GAP, type Strip, type StripBox, type StripEdge } from "./strip"
+import { ROW_GAP, ROW_LIMIT, wrapRows } from "./wrapRows"
 
 /** What a node is assumed to measure before it has a real (renderer-measured)
  * size — used for every node when there is no DOM to measure, which is always
@@ -76,6 +77,24 @@ export function components(boxes: readonly Box[], edges: readonly StripEdge[]): 
   return [...parts.values()]
 }
 
+/**
+ * One connected part as the strips its rows are made from. Branches that fit a
+ * row stay side by side; ones too long for that each get rows of their own.
+ */
+function stripsOf(part: readonly Box[], edges: readonly StripEdge[]): Strip[] {
+  const byId = new Map(part.map((b) => [b.id, b]))
+  const isLong = (branch: readonly string[]): boolean => {
+    const columns = columnsOf(branch.map((id) => byId.get(id)!), edges)
+    return columns.reduce((sum, column) => sum + Math.max(...column.map((b) => b.width)) + RANK_GAP, 0) > ROW_LIMIT
+  }
+  const ids = [...part].sort((a, b) => Number(b.type === "start") - Number(a.type === "start")).map((b) => b.id)
+  return lanesOf(ids, edges, isLong).map((lane) =>
+    joinStrips(
+      lane.blocks.map((block) => dagreStrip(block.map((id) => byId.get(id)!), edges)),
+    ),
+  )
+}
+
 /** Positions for one flat graph, its top-left corner at the origin. */
 function arrange(
   boxes: readonly Box[],
@@ -95,7 +114,7 @@ function arrange(
   const strips: Strip[] = parts
     .filter((part) => part.length > 1)
     .sort((a, b) => hasStart(b) - hasStart(a) || b.length - a.length)
-    .map((part) => dagreStrip(part, edges))
+    .flatMap((part) => stripsOf(part, edges))
   // Lone nodes share rows instead of taking one each.
   const loose = parts.filter((part) => part.length === 1).flat()
   if (loose.length > 0) strips.push(looseStrip(loose))
