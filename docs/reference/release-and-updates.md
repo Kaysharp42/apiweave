@@ -46,7 +46,7 @@ Push a SemVer tag. `.github/workflows/desktop-release.yml` does the rest:
 - **Each of the others must fail** at one named step for a named reason (`check-cli-cases.mjs`): a value a field cannot hold, a missing, ambiguous or wrongly visible element, wrong page text, value or address, an unreachable page, a bad HTTP status or timeout, wrong data, a failing script. A secret that is not set must exit 2.
 - **No secret** may be readable in the console output, JUnit, HTML or page snapshots of any run.
 
-It runs on every pull request (Linux in `quality.yml`; Windows and macOS in `desktop-smoke.yml`, which only runs for changes under `app/` and is not a required check) and on every tag, on all three systems.
+It runs on every pull request (Linux in `quality.yml`; all three systems in `desktop-smoke.yml`) and on every tag, on all three systems.
 
 **What it does not check:** anything no case covers, screenshots for secrets, browsers other than Chrome, and the desktop app's own runner. A browser "open page" step that gets a 404 or 500, and an HTTP extractor that finds nothing, both pass today and have no case.
 
