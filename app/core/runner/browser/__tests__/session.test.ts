@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { chromium, firefox, type Browser } from "playwright-core"
 import { AUTO_CHANNELS } from "@shared/browser/auto_channels"
+import { PLAYWRIGHT_VERSION } from "@shared/browser/playwright_version"
 import { browserProxy } from "../proxy"
 
 const relay = vi.hoisted(() => ({
@@ -87,7 +88,7 @@ describe("launchBrowser", () => {
       .mockRejectedValue(new Error("browserType.launch: Executable doesn't exist at /tmp/firefox-1555/firefox/firefox"))
 
     await expect(launchBrowser({ channel: "firefox", headless: true })).rejects.toThrow(
-      'Browser step: Playwright Firefox was not found on this machine. Install it with "npx playwright@1.64.1 install firefox", or choose another browser in Settings → Browser, or pass --browser to apiweave run.',
+      `Browser step: Playwright Firefox was not found on this machine. Install it with "npx playwright@${PLAYWRIGHT_VERSION} install firefox", or choose another browser in Settings → Browser, or pass --browser to apiweave run.`,
     )
     expect(firefoxLaunch).toHaveBeenCalledWith({ headless: true })
     expect(chromiumLaunch).not.toHaveBeenCalled()
@@ -152,7 +153,7 @@ describe("launchBrowser", () => {
         .spyOn(channel === "firefox" ? firefox : chromium, "launch")
         .mockRejectedValue(new Error("╔══════════════╗\n║ Host system is missing dependencies to run browsers.\n║ /usr/bin/chrome: error while loading shared libraries: libnss3.so: cannot open shared object file\n╚══════════════╝"))
       await expect(launchBrowser({ channel, headless: true })).rejects.toThrow(
-        `Browser step: ${name} could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@1.64.1 install-deps ${install}".`,
+        `Browser step: ${name} could not be started: this machine is missing system libraries it needs. Install them with "npx playwright@${PLAYWRIGHT_VERSION} install-deps ${install}".`,
       )
       launch.mockRestore()
     }
