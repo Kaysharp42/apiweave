@@ -352,10 +352,55 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" dist/apiweave-cli-*.tgz dist/apiweave-cli.tgz --repo "$GITHUB_REPOSITORY" --clobber
+      # `overwrite`: a re-run of the whole workflow uploads this name again.
+      - name: Hand the same package to the checks
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apiweave-cli
+          path: app/dist/apiweave-cli.tgz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+  # Real workflows on each system with the very tarball on the draft release,
+  # including ones that must fail: a CLI that passes those is not published.
+  cli-checks:
+    name: Check CLI (${{ matrix.os }})
+    needs: cli
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: app/scripts
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Run real workflows with the package that ships
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name apiweave-cli --dir cli
+          prefix="$RUNNER_TEMP/apiweave-cli"
+          npm install -g --prefix "$prefix" ./cli/apiweave-cli.tgz
+          command="$prefix/bin/apiweave"
+          if [[ "$RUNNER_OS" == Windows ]]; then command="$prefix/apiweave.cmd"; fi
+          "$command" run --help
+          node app/scripts/check-cli.mjs "$(npm root -g --prefix "$prefix")/@apiweave/cli/dist/cli/apiweave.cjs"
 
   publish:
     name: Finalize GitHub release
-    needs: [build, cli]
+    needs: [build, cli, cli-checks]
     # The draft is complete before this job runs. Put a required reviewer on
     # the `release` environment so the candidate can be installed, upgraded and
     # rolled back from the draft before it is made public. Without protection
@@ -618,7 +663,7 @@ jobs:
 
   cleanup:
     name: Discard incomplete draft
-    needs: [quality, validate, build, cli, publish]
+    needs: [quality, validate, build, cli, cli-checks, publish]
     # Runs when anything upstream failed, and on cancellation — a build killed
     # halfway through still leaves the draft the validate job created.
     if: ${{ needs.validate.result != 'skipped' && (failure() || cancelled()) }}
