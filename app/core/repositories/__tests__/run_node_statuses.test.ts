@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { initDatabase, RUN_HISTORY_RETENTION_PER_WORKFLOW, type InitializedDatabase } from "../../db"
+import { initDatabase, type InitializedDatabase } from "../../db"
+import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import { RunRepository, WorkflowRepository, WorkspaceRepository } from "../index"
 import type { JsonValue } from "@shared/types/JsonValue"
 
@@ -140,7 +143,7 @@ describe("RunRepository node statuses", () => {
     const live = runs.create({ workspaceId, workflowId })
     runs.appendNodeStatus(live.runId, "n1", "live")
     const ids: string[] = []
-    for (let index = 0; index < RUN_HISTORY_RETENTION_PER_WORKFLOW + 1; index += 1) {
+    for (let index = 0; index < DEFAULT_STORAGE_SETTINGS.runsPerWorkflow + 1; index += 1) {
       const run = runs.create({ workspaceId, workflowId })
       ids.push(run.runId)
       runs.appendNodeStatus(run.runId, "n1", "done")
@@ -191,5 +194,22 @@ describe("RunRepository node statuses", () => {
     for (const nodeId of ["n1", "n2", "n3"]) {
       expect(statuses[nodeId]).toEqual({ status: "passed", step: 49, variables: big })
     }
+  })
+
+  it("migration 036 strips stored variables without touching the run", () => {
+    const { runId } = seedRun()
+    runs.appendNodeStatus(runId, "n1", { status: "passed", variables: { token: "x" }, statusCode: 200 })
+    runs.appendNodeStatus(runId, "n2", "passed")
+    runs.appendNodeStatus(runId, "n3", ["variables"])
+    runs.appendNodeStatus(runId, "n4", null)
+    const before = runs.getById(runId)!
+
+    db.database.exec(readFileSync(path.join(__dirname, "../../db/migrations/036_strip_node_status_variables.sql"), "utf8"))
+
+    const after = runs.getById(runId)!
+    expect(after.nodeStatuses).toEqual({ n1: { status: "passed", statusCode: 200 }, n2: "passed", n3: ["variables"], n4: null })
+    expect([after.rev, after.updatedAt]).toEqual([before.rev, before.updatedAt])
+    runs.appendNodeStatus(runId, "n1", { status: "failed" })
+    expect(runs.getById(runId)?.rev).toBe(before.rev + 1)
   })
 })

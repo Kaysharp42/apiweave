@@ -1,6 +1,6 @@
 import type { Response } from "undici"
 import type { CookieJar } from "tough-cookie"
-import { SIDE_TABLE_THRESHOLD_BYTES } from "../../db/constants"
+import { MAX_RESPONSE_BODY_BYTES } from "../../db/constants"
 import { withoutCutSecret } from "../secret_masker"
 import { toHeaderRecord, type SafeHttp } from "../safe_http"
 import { STREAM_MAX_CAPTURE_BYTES, StreamHandshakeError, type StreamAdapter, type StreamCollection, type StreamHandshake, type StreamMessage } from "../stream_listener"
@@ -43,7 +43,7 @@ export class SseAdapter implements StreamAdapter {
     this.statusCode = response.status
     this.responseHeaders = toHeaderRecord(response.headers)
     if (this.statusCode < 200 || this.statusCode >= 300) {
-      const { text: read, truncated } = await http.readTextCapped(response, SIDE_TABLE_THRESHOLD_BYTES)
+      const { text: read, truncated } = await http.readTextCapped(response, MAX_RESPONSE_BODY_BYTES)
       const text = truncated ? withoutCutSecret(read, this.options.maskedValues) : read
       throw new StreamHandshakeError(`SSE endpoint returned HTTP ${this.statusCode}`, {
         statusCode: this.statusCode,
