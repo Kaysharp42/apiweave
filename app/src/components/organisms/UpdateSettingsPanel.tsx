@@ -1,11 +1,15 @@
 import { Download, ExternalLink, RefreshCw } from "lucide-react";
+import { useNavigate, useParams } from "react-router";
 import { Button } from "../atoms/Button";
 import { Card } from "../molecules/Card";
 import { KeyValueList } from "../molecules/KeyValueList";
 import { Notice } from "../molecules/Notice";
 import { Segmented } from "../molecules/Segmented";
 import { SettingRow } from "../molecules/SettingRow";
+import { SavedSettingsCard } from "./SavedSettingsCard";
+import { WHATS_NEW_BUTTON_ID } from "../../constants/whatsNewButtonId";
 import { useUpdateStatus } from "../../contexts/UpdateStatusContext";
+import { useReturnFocus } from "../../hooks/useReturnFocus";
 import type { KeyValueItem } from "../../types";
 import type {
   UpdatePolicy,
@@ -107,6 +111,7 @@ interface ActionRowProps {
   readonly onDownload: () => void;
   readonly onCheck: () => void;
   readonly onOpenRelease: () => void;
+  readonly onWhatsNew: () => void;
 }
 
 function ActionRow({
@@ -119,6 +124,7 @@ function ActionRow({
   onDownload,
   onCheck,
   onOpenRelease,
+  onWhatsNew,
 }: ActionRowProps) {
   const icon = <RefreshCw className="h-3.5 w-3.5" />;
   return (
@@ -138,6 +144,10 @@ function ActionRow({
           Download v{latestVersion}
         </Button>
       )}
+
+      <Button id={WHATS_NEW_BUTTON_ID} variant="secondary" onClick={onWhatsNew}>
+        What&apos;s new
+      </Button>
 
       {canCheckManually(state) && (
         <Button
@@ -251,6 +261,8 @@ function VersionCard({ view }: { view: UpdateView }) {
     isAvailable,
   } = useUpdateStatus();
   const { state, latestVersion, supportsAutoInstall } = view;
+  const navigate = useNavigate();
+  const { orgSlug = "personal", workspaceSlug = "personal" } = useParams();
 
   return (
     <Card
@@ -269,6 +281,11 @@ function VersionCard({ view }: { view: UpdateView }) {
             onDownload={() => void download()}
             onCheck={() => void checkNow()}
             onOpenRelease={() => void openReleasePage()}
+            onWhatsNew={() =>
+              navigate(
+                `/${orgSlug}/${workspaceSlug}/settings/updates/whats-new`,
+              )
+            }
           />
           {isAvailable && (
             <Button
@@ -336,6 +353,7 @@ function BehaviourCard({ view }: { view: UpdateView }) {
 export function UpdateSettingsPanel() {
   const { status, isAvailable } = useUpdateStatus();
   const view = describeUpdate(status);
+  useReturnFocus();
 
   return (
     <div className="space-y-4">
@@ -345,6 +363,7 @@ export function UpdateSettingsPanel() {
         </Notice>
       )}
       <VersionCard view={view} />
+      <SavedSettingsCard />
       <BehaviourCard view={view} />
     </div>
   );

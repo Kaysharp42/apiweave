@@ -26,6 +26,16 @@ https://github.com/Kaysharp42/apiweave/releases/latest/download/<asset>
 
 Nothing reads `api.github.com` (60 requests/hour per IP, unauthenticated — a corporate NAT exhausts it) and nothing parses `releases.atom` or an HTML page. `build.publish` in `app/package.json` lists electron-builder's **generic** provider first for exactly this reason; see the header comment in `app/electron/updater.ts` for the full rationale.
 
+## Before you tag
+
+The app ships [`CHANGELOG.md`](../../CHANGELOG.md) and shows it under **Settings › Updates › What's new**. In the release commit:
+
+1. Rename **Unreleased** to `## [x.y.z] — YYYY-MM-DD`, with the version in `app/package.json`, and start an empty **Unreleased** above it. Only headings of that exact shape are shown.
+2. For each new setting worth offering as **Configure now** or **Later**, add an entry to `app/src/constants/releaseSettings.ts` with the version being released and the settings section it opens. Never reuse or rename an id: saved reminders refer to it.
+3. Read **What's new** against the changelog. Information needed before installing also belongs in the GitHub release notes.
+
+`app/src/constants/releaseSettings.test.ts` fails when the package version, or a setting up to that version, has no changelog section, when two settings share an id, or when a section does not exist.
+
 ## Cutting a release
 
 Push a SemVer tag. `.github/workflows/desktop-release.yml` does the rest:

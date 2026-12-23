@@ -667,3 +667,6 @@ export type { EdgeFillProps } from "./EdgeFillProps";
 export type { ReleaseSetting } from "./ReleaseSetting";
 export type { SettingsReturn } from "./SettingsReturn";
 export type { OnboardingStoreState } from "./OnboardingStoreState";
+export type { SetupStatus } from "./SetupStatus";
+export type { ReleaseNotes } from "./ReleaseNotes";
+export type { ReleaseNotesCategory } from "./ReleaseNotesCategory";

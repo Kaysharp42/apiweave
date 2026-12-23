@@ -21,6 +21,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Setup for a new install, and What's new after an update.** A new profile gets an optional setup checklist on an empty Home, which **Settings › Getting started** reopens. After an update Home shows one quiet notice, and **Settings › Updates › What's new** lists every change since your previous version, offline. **Later** on a new setting saves a reminder under **Saved for later** in Updates.
 - **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.
 
 ### Changed
@@ -37,6 +38,25 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **`scripts/setup.sh` works from any folder.**
 - **Unsaved edits no longer overwrite a workflow that changed elsewhere.** When an agent, a Git sync or another device saves a newer version while a tab has unsaved edits, the next save asks whether to **Load latest** or **Overwrite** instead of silently replacing the newer version.
 - **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations. Development builds now keep their database and MCP launcher in `APIWeave-dev` so they cannot upgrade the installed app's database by default ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
+
+## [1.6.2] — 2026-12-22
+
+### Changed
+
+- **The first start upgrades the database.** Each step's run status is now stored on its own, so a run records its progress with less disk work. 1.6.1 and earlier cannot open the upgraded database.
+- **Home, the sidebar and the canvas respond faster.** Home reads recent runs in one pass and no longer preloads the code editor, the sidebar lists workflows without loading their graphs, and an unchanged workflow is no longer redrawn when the canvas reloads it.
+- **Long and parallel runs cost less.** The live run view refreshes at most four times a second, the canvas stops following a run while another page covers it, and a load run trims old history when it starts and ends instead of after every iteration.
+- **Less memory stays in use when idle.** Script workers beyond one are stopped after a quiet period, and run progress events are no longer kept for replay.
+- **The installed app is smaller.** Each build ships only its own platform's native modules, and no source maps.
+- **Settings › Browser checks for installed browsers less often.** The result is kept for a minute, and **Check again** shows progress while it looks.
+
+### Fixed
+
+- **A long description no longer stops a workspace's git sync.** Descriptions over 2,000 characters were refused.
+- **Errors name workflows and environments instead of internal ids**, including a Call Workflow node whose target is gone, a broken base environment, and sync and import errors.
+- **The Runs tab no longer jumps between a load run's parallel iterations.** Each one is labelled **Load run** instead of **Iteration i/n**, and finishing the load run no longer shows the data-run message.
+- **The agent terminal fits its panel once its font has loaded.**
+- **Switching workspace while the sidebar is loading no longer lists the previous workspace's workflows or projects.**
 
 ## [1.6.1] — 2026-12-18
 

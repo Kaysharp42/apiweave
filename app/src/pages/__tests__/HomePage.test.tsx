@@ -42,7 +42,11 @@ vi.mock("../../utils/apiweaveClient", () => ({
   IpcError: class IpcError extends Error {},
   // No agent bridge outside Electron: Hand to an agent is not offered.
   agents: { isAvailable: () => false },
+  // The setup checklist reads these; its own test covers what they say.
+  git: { isAvailable: () => false, listAccounts: async () => ({ accounts: [], clis: [] }) },
+  mcp: { isAvailable: () => false },
 }));
+vi.mock("../../components/molecules/ReleaseInstalledNotice", () => ({ ReleaseInstalledNotice: () => <div>release notice</div> }));
 vi.mock("../../hooks/useAgentWriteRefresh", () => ({ default: () => {}, useAgentWriteRefresh: () => {} }));
 vi.mock("../../contexts/WorkspaceContext", () => ({ useWorkspace: () => workspaceFixture }));
 vi.mock("../../hooks/useScopeContext", () => ({ useScopeContext: () => ({ workspaceSlug: "shop" }) }));
@@ -52,6 +56,7 @@ import useCanvasStore from "../../stores/CanvasStore";
 import useMissingRunInputsStore from "../../stores/MissingRunInputsStore";
 import useCanvasSurfaceStore from "../../stores/CanvasSurfaceStore";
 import useEnvironmentStore from "../../stores/EnvironmentStore";
+import useOnboardingStore from "../../stores/OnboardingStore";
 import useRunOverviewPrefsStore from "../../stores/RunOverviewPrefsStore";
 import useTabStore from "../../stores/TabStore";
 import useTutorialStore from "../../stores/TutorialStore";
@@ -213,6 +218,7 @@ beforeEach(() => {
   apiMock.workflows.get.mockImplementation(async (_workspaceId: string, workflowId: string) => ({ workflowId, workspaceId: "ws-1", name: "Create order" }));
   useEnvironmentStore.setState({ environments: [environment("env-dev", "dev"), environment("env-staging", "staging")], loadedWorkspaceId: "ws-1" });
   useCanvasStore.setState({ pendingRun: null });
+  useOnboardingStore.setState({ onboarding: null });
   useRunOverviewPrefsStore.setState({ byWorkspace: {} });
   useTabStore.setState({ tabs: [], activeTabIdByWorkspace: {} });
   useCanvasSurfaceStore.setState({ isCovered: true });
@@ -610,6 +616,38 @@ describe("HomePage", () => {
     expect(screen.getByRole("button", { name: "Start tutorial" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Open from git/ })).toBeInTheDocument();
     expect(screen.getByText("Shortcuts")).toBeInTheDocument();
+  });
+
+  it("welcomes a new profile with no workflows until setup is skipped", async () => {
+    const user = userEvent.setup();
+    apiMock.runs.overview.mockResolvedValue({ ...overview(), groups: [] });
+    const finishSetup = vi.fn(async () => {
+      useOnboardingStore.setState({ onboarding: { setupPending: false, release: null, savedSettings: [] } });
+    });
+    useOnboardingStore.setState({ onboarding: { setupPending: true, release: null, savedSettings: [] }, finishSetup });
+    renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Welcome to APIWeave" })).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    expect(finishSetup).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Skip setup" }));
+    expect(await screen.findByRole("heading", { name: "No workflows yet" })).toBeInTheDocument();
+    expect(screen.queryByText("Optional setup")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New workflow" })).toHaveFocus();
+  });
+
+  it("keeps the runs table once there are workflows, retiring setup, with the upgrade notice above the tabs", async () => {
+    const finishSetup = vi.fn(async () => undefined);
+    useOnboardingStore.setState({ onboarding: { setupPending: true, release: null, savedSettings: [] }, finishSetup });
+    renderPage();
+
+    const heading = await screen.findByRole("heading", { name: "1 workflow is failing on staging" });
+    expect(screen.queryByText("Optional setup")).not.toBeInTheDocument();
+    await waitFor(() => expect(finishSetup).toHaveBeenCalledTimes(1));
+    const notice = screen.getByText("release notice");
+    expect(heading.compareDocumentPosition(notice)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(notice.compareDocumentPosition(screen.getByRole("tablist", { name: "Group runs" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it("keeps the actions and shortcut hints when the overview cannot be read", async () => {

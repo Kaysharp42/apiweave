@@ -192,7 +192,7 @@ The installers land in `app/release/`: NSIS and MSI on Windows, DMG and ZIP on m
 
 A quick checklist after first launch:
 
-1. The window opens on the workspace's **Home** page. No login screen.
+1. The window opens on the workspace's **Home** page. No login screen. On a new install it welcomes you and lists the [optional setup](../features/app-tour.md#first-launch-setup); **New workflow** works straight away, without any of it.
 2. The data directory was created and contains `apiweave.db` and `keyfile.json`.
 3. The sidebar footer shows the version you installed, and **Settings › Updates** shows it as **Installed**.
 4. (Optional) Turn on **Enable local MCP server** in **Settings → MCP server** and confirm the **Server** card shows a `127.0.0.1` address and a token row.
