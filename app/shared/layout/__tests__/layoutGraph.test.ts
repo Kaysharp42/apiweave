@@ -1,0 +1,100 @@
+import { describe, expect, it } from "vitest"
+import { layoutGraph } from "../layoutGraph"
+
+const W = 280
+const H = 96
+
+interface Node {
+  id: string
+  type: string
+  parentId?: string
+  position: { x: number; y: number }
+  width: number
+  height: number
+}
+
+function step(id: string, type = "http-request"): Node {
+  return { id, type, position: { x: 0, y: 0 }, width: W, height: H }
+}
+
+/** A spine with branches that skip ahead and rejoin. */
+function branching(count: number, prefix = "n") {
+  const nodes = Array.from({ length: count }, (_, i) => step(`${prefix}${i}`))
+  const edges = nodes.slice(1).map((n, i) => ({ source: nodes[i]!.id, target: n.id }))
+  for (let i = 0; i + 3 < count; i += 4) edges.push({ source: nodes[i]!.id, target: nodes[i + 3]!.id })
+  return { nodes, edges }
+}
+
+/** The root boxes where the layout put them. */
+function rects(nodes: readonly Node[], placed: ReturnType<typeof layoutGraph>) {
+  return nodes
+    .filter((n) => n.parentId === undefined)
+    .map((n) => ({ width: n.width, height: n.height, ...n.position, ...placed.get(n.id), id: n.id }))
+}
+
+function overlapping(list: ReturnType<typeof rects>): string[] {
+  return list.flatMap((a, i) =>
+    list
+      .slice(i + 1)
+      .filter((b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y)
+      .map((b) => `${a.id}/${b.id}`),
+  )
+}
+
+describe("layoutGraph", () => {
+  it("wraps 94 branching steps so they are readable on one screen", () => {
+    const { nodes, edges } = branching(94)
+    const list = rects(nodes, layoutGraph(nodes, edges, "rows"))
+    const width = Math.max(...list.map((r) => r.x + r.width))
+    const height = Math.max(...list.map((r) => r.y + r.height))
+
+    expect(Math.min(1600 / width, 848 / height)).toBeGreaterThanOrEqual(0.3)
+    expect(overlapping(list)).toEqual([])
+    expect(overlapping(rects(nodes, layoutGraph(nodes, edges, "line")))).toEqual([])
+  })
+
+  it("keeps a chain of six steps on one row", () => {
+    const nodes = Array.from({ length: 6 }, (_, i) => step(`n${i}`))
+    const edges = nodes.slice(1).map((n, i) => ({ source: nodes[i]!.id, target: n.id }))
+    const placed = layoutGraph(nodes, edges, "rows")
+
+    expect(new Set([...placed.values()].map((p) => p.y))).toEqual(new Set([0]))
+  })
+
+  it("refits a frame around its members, laid out inside it", () => {
+    const { nodes, edges } = branching(20)
+    for (const node of nodes.slice(2, 16)) node.parentId = "frame"
+    const frame = { ...step("frame", "group"), width: 300, height: 200 }
+    const placed = layoutGraph([frame, ...nodes], edges, "rows")
+    const size = placed.get("frame")!
+    const members = nodes.slice(2, 16).map((n) => ({ ...n, ...placed.get(n.id)! }))
+
+    for (const m of members) {
+      expect(m.x).toBeGreaterThan(0)
+      expect(m.y).toBeGreaterThan(0)
+      expect(m.x + W).toBeLessThan(size.width!)
+      expect(m.y + H).toBeLessThan(size.height!)
+    }
+    expect(overlapping(members.map((m) => ({ ...m, id: m.id })))).toEqual([])
+    // Fourteen steps are longer than a row, so the frame wraps them too.
+    expect(size.width!).toBeLessThan(14 * W)
+  })
+
+  it("starts a second, unconnected chain below the first", () => {
+    const main = branching(4)
+    main.nodes[0]!.type = "start"
+    const other = branching(5, "x")
+    const placed = layoutGraph([...other.nodes, ...main.nodes], [...other.edges, ...main.edges], "rows")
+    const bottom = Math.max(...main.nodes.map((n) => placed.get(n.id)!.y + H))
+
+    expect(Math.min(...other.nodes.map((n) => placed.get(n.id)!.y))).toBeGreaterThan(bottom)
+  })
+
+  it("moves a covered note above the workflow", () => {
+    const { nodes, edges } = branching(3)
+    const note = { ...step("note", "note"), position: { x: 50, y: 10 } }
+    const placed = layoutGraph([...nodes, note], edges, "rows")
+
+    expect(placed.get("note")).toEqual({ x: 0, y: -84 - H })
+  })
+})

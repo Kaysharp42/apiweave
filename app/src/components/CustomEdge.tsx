@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -22,6 +23,8 @@ import type { EdgePresentation } from "../types/EdgePresentation";
 import type { EdgePhase } from "../types/EdgePhase";
 import type { EdgeFillProps } from "../types/EdgeFillProps";
 import type { EdgeDeleteKeyProps } from "../types/EdgeDeleteKeyProps";
+import { RowRoutesContext } from "../contexts/RowRoutesContext";
+import { rowEdgePath } from "../utils/rowEdgePath";
 
 interface CustomEdgeData {
   animated?: boolean;
@@ -403,17 +406,25 @@ function CustomEdge({
 
   const sourceStatus = useSourceStatus(source);
 
+  // Set when the edge wraps to a lower row, where a curve would cross the steps.
+  const route = useContext(RowRoutesContext).get(id);
   const [edgePath, labelX, labelY] = useMemo(
     () =>
-      getBezierPath({
-        sourceX,
-        sourceY,
-        sourcePosition,
-        targetX,
-        targetY,
-        targetPosition,
-      }),
-    [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition],
+      route
+        ? rowEdgePath(
+            { x: sourceX, y: sourceY },
+            { x: targetX, y: targetY },
+            route,
+          )
+        : getBezierPath({
+            sourceX,
+            sourceY,
+            sourcePosition,
+            targetX,
+            targetY,
+            targetPosition,
+          }),
+    [route, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition],
   );
 
   const presentation = presentationFor(

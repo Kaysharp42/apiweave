@@ -1,5 +1,8 @@
+import { createElement } from "react";
+import { render } from "@testing-library/react";
+import { Position, ReactFlowProvider, getBezierPath } from "@xyflow/react";
 import { describe, it, expect } from "vitest";
-import {
+import CustomEdge, {
   baseEdgeStroke,
   effectiveEdgeStatus,
   presentationFor,
@@ -139,5 +142,37 @@ describe("edge presentation by source status", () => {
     for (const status of terminal) {
       expect(presentationFor(status).phase).not.toBe("resting");
     }
+  });
+});
+
+describe("edge path", () => {
+  it("is the bezier when nothing provides a row route", () => {
+    const ends = {
+      sourceX: 900,
+      sourceY: 40,
+      sourcePosition: Position.Right,
+      targetX: 0,
+      targetY: 220,
+      targetPosition: Position.Left,
+    };
+    const { container } = render(
+      createElement(
+        ReactFlowProvider,
+        null,
+        createElement(
+          "svg",
+          null,
+          createElement(CustomEdge, {
+            id: "e",
+            source: "a",
+            target: "b",
+            ...ends,
+          }),
+        ),
+      ),
+    );
+    expect(
+      container.querySelector(".react-flow__edge-path")?.getAttribute("d"),
+    ).toBe(getBezierPath(ends)[0]);
   });
 });

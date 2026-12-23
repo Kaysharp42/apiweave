@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { Position, getBezierPath } from "@xyflow/react";
 import type { Edge, Node } from "@xyflow/react";
-import { autoLayout, autoLayoutRootNodes } from "./autoLayout";
+import { autoLayoutRootNodes } from "./autoLayout";
 
 /**
  * Bezier edges through a dagre layout.
@@ -12,8 +12,9 @@ import { autoLayout, autoLayoutRootNodes } from "./autoLayout";
  * node, so it reads as an edge that vanishes and reappears.
  *
  * This samples every edge's curve and asserts no sample lands inside a node it
- * does not connect. If this fails the fix is a `ranksep` bump in `autoLayout`,
- * not a return to step paths.
+ * does not connect. If this fails the fix is a `ranksep` bump in the layout,
+ * not a return to step paths. Row layouts draw their own path between rows, so
+ * these checks run on the one-line layout.
  */
 
 const NODE_W = 280;
@@ -123,7 +124,7 @@ function nodeUnderCurve(
 
 function edgesCuttingUnderNodes(count: number): string[] {
   const { nodes, edges } = buildGraph(count);
-  const laidOut = autoLayout(nodes, edges);
+  const laidOut = autoLayoutRootNodes(nodes, edges, "line");
 
   const byId = new Map(laidOut.map((n) => [n.id, n]));
   const offenders: string[] = [];
@@ -150,13 +151,17 @@ function edgesCuttingUnderNodes(count: number): string[] {
   return offenders;
 }
 
-describe("autoLayout with bezier edges", () => {
+describe("autoLayoutRootNodes with bezier edges", () => {
   it("keeps every edge clear of unrelated nodes at 8 nodes", () => {
     expect(edgesCuttingUnderNodes(8)).toEqual([]);
   });
 
   it("keeps every edge clear of unrelated nodes at 30 nodes", () => {
     expect(edgesCuttingUnderNodes(30)).toEqual([]);
+  });
+
+  it("keeps every edge clear of unrelated nodes at 94 nodes", () => {
+    expect(edgesCuttingUnderNodes(94)).toEqual([]);
   });
 
   it("detects a node sitting on a curve, so the checks above can fail", () => {
@@ -188,7 +193,7 @@ describe("autoLayout with bezier edges", () => {
 
   it("lays out left to right with nodes in rank order", () => {
     const { nodes, edges } = buildGraph(8);
-    const laidOut = autoLayout(nodes, edges);
+    const laidOut = autoLayoutRootNodes(nodes, edges);
     const first = laidOut.find((n) => n.id === "n0");
     const last = laidOut.find((n) => n.id === "n7");
     expect(first?.position.x).toBeLessThan(last?.position.x ?? 0);
@@ -205,8 +210,8 @@ describe("autoLayout with bezier edges", () => {
       measured: { width, height },
     })) as Node[];
 
-    expect(autoLayout(measured, edges).map((n) => n.position)).toEqual(
-      autoLayout(nodes, edges).map((n) => n.position),
+    expect(autoLayoutRootNodes(measured, edges).map((n) => n.position)).toEqual(
+      autoLayoutRootNodes(nodes, edges).map((n) => n.position),
     );
   });
   // #4: dagre lays out a flat graph, and a framed node's position is relative

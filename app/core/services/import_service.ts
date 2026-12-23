@@ -38,6 +38,9 @@ const MAX_DISCOVERY_FETCHES = 16
 const MAX_SPEC_DEFINITIONS = 50
 const DEFINITION_FETCH_CONCURRENCY = 6
 import { canonicalizeWorkflowGraph } from "../repositories/helpers"
+import { NODE_FALLBACK_HEIGHT } from "@shared/layout/layoutGraph"
+import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
+import { ROW_GAP } from "@shared/layout/wrapRows"
 import {
   parseCurlCommands,
   parseHarData,
@@ -717,13 +720,7 @@ export class ImportService {
       if (newNodes.length === 0) return existing
 
       const lastExisting = existing.nodes[existing.nodes.length - 1]
-      const baseX = lastExisting ? lastExisting.position.x + X_SPACING : START_X
-      const baseY = lastExisting ? lastExisting.position.y : START_Y
-
-      const repositioned = newNodes.map((n, i) => ({
-        ...n,
-        position: { x: baseX + (i % NODES_PER_ROW) * X_SPACING, y: baseY + Math.floor(i / NODES_PER_ROW) * Y_SPACING },
-      }))
+      const repositioned = arrangeBelow(existing.nodes, newNodes)
 
       const mergedNodes: WorkflowNode[] = [...existing.nodes, ...repositioned]
       const lastHttpId = repositioned[repositioned.length - 1]?.nodeId ?? lastExisting?.nodeId
@@ -792,11 +789,22 @@ export class ImportService {
   }
 }
 
-const NODES_PER_ROW = 8
-const X_SPACING = 400
-const Y_SPACING = 200
-const START_X = 600
-const START_Y = 100
+/**
+ * Lay the new requests out by themselves, under what the workflow already holds
+ * and left-aligned with it. Nothing that was there moves.
+ */
+function arrangeBelow(existing: readonly WorkflowNode[], added: readonly HttpRequestNode[]): HttpRequestNode[] {
+  // They chain in array order, so no edges are needed to order them (see `chainRequests`).
+  const arranged = layoutWorkflowNodes(added, [])
+  // A framed node's position is relative to its frame, which covers it anyway.
+  const roots = existing.filter((n) => n.parentId === undefined)
+  if (roots.length === 0) return arranged
+  const left = Math.min(...roots.map((n) => n.position.x))
+  const bottom = Math.max(
+    ...roots.map((n) => n.position.y + ((n.type === "group" ? n.config?.height : undefined) ?? NODE_FALLBACK_HEIGHT)),
+  )
+  return arranged.map((n) => ({ ...n, position: { x: left + n.position.x, y: bottom + ROW_GAP + n.position.y } }))
+}
 
 function validateWorkflowBundle(bundle: WorkflowBundle): void {
   if (typeof bundle !== "object" || bundle === null) {

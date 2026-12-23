@@ -38,4 +38,18 @@ describe("layoutWorkflowNodes", () => {
     const laidOut = layoutWorkflowNodes(nodes, [])
     expect(laidOut[0]).toMatchObject({ nodeId: "a", type: "http-request", config: { method: "GET", url: "https://x" } })
   })
+
+  it("gives a framed step a position inside its frame", () => {
+    const nodes = [
+      node("start", "start"),
+      { ...node("frame", "group"), config: { width: 100, height: 100 } } as WorkflowNode,
+      { ...node("a"), parentId: "frame" },
+    ]
+    const [, frame, a] = layoutWorkflowNodes(nodes, [{ source: "start", target: "a" }])
+    const size = frame!.config as { width: number; height: number }
+
+    expect(a!.position).toEqual({ x: 28, y: 28 })
+    expect(size).toEqual({ width: 336, height: 176 })
+    expect(frame!.position.x).toBeGreaterThan(0)
+  })
 })

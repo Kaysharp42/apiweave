@@ -219,8 +219,6 @@ const searchNodesInput = z.object({
   }
 })
 
-const layoutDirection = z.enum(["LR", "TB"]).optional().describe('"LR" (default) for left-to-right request chains, "TB" for top-to-bottom.')
-
 // MCP-only meta field (stripped before it reaches the repository): the service
 // reads it to decide whether to re-lay-out the merged graph it is about to
 // persist. Auto-layout runs only on topology changes (new/removed nodes,
@@ -390,11 +388,11 @@ export function registerWorkflowHandlers(router: IpcRouter, deps: HandlerDeps): 
   })
 
   router.register("workflows", "layout", {
-    input: idInput.extend({ direction: layoutDirection }).strict(),
+    input: idInput,
     output: WorkflowSchema,
-    handle: async ({ workspaceId, workflowId, direction }, context) => {
+    handle: async ({ workspaceId, workflowId }, context) => {
       const existing = await workflows.get(workspaceId, workflowId)
-      const nodes = layoutWorkflowNodes(existing.nodes, existing.edges, direction ?? "LR")
+      const nodes = layoutWorkflowNodes(existing.nodes, existing.edges)
       return workflows.update(workspaceId, workflowId, { nodes }, { source: writeSource(context) })
     },
   })

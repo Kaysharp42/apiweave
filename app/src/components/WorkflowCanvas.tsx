@@ -88,6 +88,8 @@ import useWorkflowLiveUpdates, {
 } from "../hooks/useWorkflowLiveUpdates";
 import useCanvasPendingEdits from "../hooks/useCanvasPendingEdits";
 import useRunCamera from "../hooks/useRunCamera";
+import useRowRoutes from "../hooks/useRowRoutes";
+import { RowRoutesContext } from "../contexts/RowRoutesContext";
 import { useClipboardActions } from "../hooks/useClipboardActions";
 import { useCanvasKeyboardShortcuts } from "../hooks/useCanvasKeyboardShortcuts";
 import { shortcutLabel } from "../constants/keyboardShortcuts";
@@ -317,6 +319,8 @@ function WorkflowCanvas({
   const [nodes, setNodes, onNodesChange] =
     useNodesState<CanvasNode>(initialGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
+
+  const rowRoutes = useRowRoutes(nodes, edges);
 
   const nodesRef = useRef(nodes);
   // The same graph as `nodesRef`, with frames dropped and every position made
@@ -2087,145 +2091,147 @@ function WorkflowCanvas({
           pinned to the viewport rather than the canvas, so it did not move
           when the canvas did — the exact opposite of what a backdrop is for.
           The dot grid below is the surface; it pans and zooms with the graph. */}
-      <ReactFlow
-        className="relative z-10 bg-transparent"
-        style={reactFlowStyle}
-        // Bottom-left and inset past the Controls column. The default
-        // bottom-right corner is where the minimap and the "+" action stack
-        // live, and the credit was reading as a grey plate under their edge.
-        attributionPosition="bottom-left"
-        nodes={nodes}
-        edges={edges}
-        onNodesChange={handleNodesChange}
-        onEdgesChange={handleEdgesChange}
-        onConnect={onConnect}
-        onConnectEnd={onConnectEnd}
-        isValidConnection={isValidConnection}
-        onNodeClick={onNodeClick}
-        onPaneClick={onPaneClick}
-        onPaneContextMenu={onPaneContextMenu}
-        onNodeDragStart={onNodeDragStart}
-        onNodeDragStop={onNodeDragStop}
-        onNodeDoubleClick={onNodeDoubleClick}
-        {...interaction}
-        // The pane double-click is ours now — see `onPaneDoubleClick`.
-        zoomOnDoubleClick={false}
-        onDoubleClick={onPaneDoubleClick}
-        // Partial: a box only has to touch a node to take it, which is what
-        // makes a drag-select over a dense graph usable.
-        selectionMode={SelectionMode.Partial}
-        // ReactFlow passes the d3 source event through, and its own transitions
-        // have none — so this fires with an event only when a hand is actually
-        // on the canvas, including one that grabs it mid-glide.
-        onMoveStart={handleMoveStart}
-        onMove={handleMove}
-        onMoveEnd={handleMoveEnd}
-        onBeforeDelete={handleBeforeDelete}
-        onInit={handleInit}
-        onDrop={onDrop}
-        onDragOver={onDragOver}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        defaultEdgeOptions={defaultEdgeOptions}
-        connectionLineType={ConnectionLineType.Bezier}
-        connectionLineStyle={connectionLineStyle}
-        fitViewOptions={fitViewOptions}
-        minZoom={0.02}
-        maxZoom={2.5}
-        deleteKeyCode={deleteKeyCode}
-        multiSelectionKeyCode={multiSelectionKeyCode}
-        // While the run camera moves, only the slice of the graph it frames is
-        // mounted — a 130-node workflow keeps about a dozen nodes in the DOM
-        // instead of all of them, and that is the per-frame cost `setViewport`
-        // pays on every write. Off-screen nodes keep their measured dimensions,
-        // so the minimap and the camera keep their positions without them.
-        //
-        // Never while idle: a shell resize plus `fitView` can run before the
-        // container settles, and React Flow then prunes edges whose handle
-        // bounds are momentarily missing (issue #106). The camera only needs
-        // the pruning while it is actually moving.
-        onlyRenderVisibleElements={isFollowingRun || isCameraMoving}
-      >
-        {/* Reports when every node has been measured; the opening view waits
-            for it. Renders nothing. */}
-        <NodesInitializedProbe onChange={setNodesInitialized} />
-
-        {/* The grid should be felt, not read.
-            Validation step 2: Background dots repaint every pan frame (SVG pattern).
-            Keep enabled for now — next toggle to test is commenting this out.
-            Gap 24 (~30% fewer dots than 20) is the sweet spot if kept. */}
-        <Background
-          variant={BackgroundVariant.Dots}
-          gap={24}
-          // Bigger, and quieter than it looks: 22% of `--aw-text-muted` used
-          // to be 22% of a solid grey, and that token is now itself an alpha
-          // of the tint — so the same number lands at about 0.13 rather than
-          // 0.22. A 1px dot at that strength disappears the moment anyone
-          // zooms out, and the canvas stops reading as a surface at all;
-          // 2.5px survives the zoom without getting louder up close.
-          size={2.5}
-          color="color-mix(in srgb, var(--aw-text-muted) 22%, transparent)"
-        />
-
-        <Controls
-          position="bottom-left"
-          style={controlsStyle}
+      <RowRoutesContext.Provider value={rowRoutes}>
+        <ReactFlow
+          className="relative z-10 bg-transparent"
+          style={reactFlowStyle}
+          // Bottom-left and inset past the Controls column. The default
+          // bottom-right corner is where the minimap and the "+" action stack
+          // live, and the credit was reading as a grey plate under their edge.
+          attributionPosition="bottom-left"
+          nodes={nodes}
+          edges={edges}
+          onNodesChange={handleNodesChange}
+          onEdgesChange={handleEdgesChange}
+          onConnect={onConnect}
+          onConnectEnd={onConnectEnd}
+          isValidConnection={isValidConnection}
+          onNodeClick={onNodeClick}
+          onPaneClick={onPaneClick}
+          onPaneContextMenu={onPaneContextMenu}
+          onNodeDragStart={onNodeDragStart}
+          onNodeDragStop={onNodeDragStop}
+          onNodeDoubleClick={onNodeDoubleClick}
+          {...interaction}
+          // The pane double-click is ours now — see `onPaneDoubleClick`.
+          zoomOnDoubleClick={false}
+          onDoubleClick={onPaneDoubleClick}
+          // Partial: a box only has to touch a node to take it, which is what
+          // makes a drag-select over a dense graph usable.
+          selectionMode={SelectionMode.Partial}
+          // ReactFlow passes the d3 source event through, and its own transitions
+          // have none — so this fires with an event only when a hand is actually
+          // on the canvas, including one that grabs it mid-glide.
+          onMoveStart={handleMoveStart}
+          onMove={handleMove}
+          onMoveEnd={handleMoveEnd}
+          onBeforeDelete={handleBeforeDelete}
+          onInit={handleInit}
+          onDrop={onDrop}
+          onDragOver={onDragOver}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          defaultEdgeOptions={defaultEdgeOptions}
+          connectionLineType={ConnectionLineType.Bezier}
+          connectionLineStyle={connectionLineStyle}
           fitViewOptions={fitViewOptions}
-          showInteractive={false}
-          // These move the camera through ReactFlow's own transitions, which
-          // carry no source event — so `onMoveStart` cannot tell them apart from
-          // the run camera's moves. They are the most deliberate camera acts
-          // there are, so they are reported here instead.
-          onZoomIn={suspendFollow}
-          onZoomOut={suspendFollow}
-          onFitView={suspendFollow}
+          minZoom={0.02}
+          maxZoom={2.5}
+          deleteKeyCode={deleteKeyCode}
+          multiSelectionKeyCode={multiSelectionKeyCode}
+          // While the run camera moves, only the slice of the graph it frames is
+          // mounted — a 130-node workflow keeps about a dozen nodes in the DOM
+          // instead of all of them, and that is the per-frame cost `setViewport`
+          // pays on every write. Off-screen nodes keep their measured dimensions,
+          // so the minimap and the camera keep their positions without them.
+          //
+          // Never while idle: a shell resize plus `fitView` can run before the
+          // container settles, and React Flow then prunes edges whose handle
+          // bounds are momentarily missing (issue #106). The camera only needs
+          // the pruning while it is actually moving.
+          onlyRenderVisibleElements={isFollowingRun || isCameraMoving}
         >
-          <ControlButton
-            onClick={handleAutoLayout}
-            title="Auto-layout"
-            aria-label="Auto-layout"
-          >
-            <Wand2 aria-hidden="true" />
-          </ControlButton>
-        </Controls>
+          {/* Reports when every node has been measured; the opening view waits
+              for it. Renders nothing. */}
+          <NodesInitializedProbe onChange={setNodesInitialized} />
 
-        {/* Only while a run is still going and the user has taken the camera:
-            the way back has to be one click, or looking at something mid-run
-            costs you the rest of the run.
-
-            Lifted above the floating status bar by the same shared clearance
-            the bar's own geometry defines: the two are centred on the same
-            line, so one number keeps the pill off it at every width. */}
-        {isFollowingRun && isFollowSuspended && (
-          <FlowPanel
-            position="bottom-center"
-            style={{ marginBottom: StatusBarClearance }}
-          >
-            <RunFollowPill onResume={resumeFollow} />
-          </FlowPanel>
-        )}
-
-        {/* The action stack in AddNodesPanel sits directly above this, keyed off
-            the same shared geometry — see constants/CanvasChrome. Frozen while
-            the run camera is mid-motion, so following a run costs the minimap
-            no repaints. Off by default: the canvas is the product, and the map
-            is available from App Settings → Canvas when it is wanted. */}
-        {canvasPrefs.minimapVisible && (
-          <RunMiniMap
-            nodes={nodes}
-            frozen={isCameraMoving || isUserPanning}
-            position="bottom-right"
-            paint={{
-              nodeColor: minimapNodeColor,
-              nodeStrokeColor: minimapNodeStroke,
-              nodeStrokeWidth: 1,
-            }}
-            style={miniMapStyle}
-            zoomable
-            pannable
+          {/* The grid should be felt, not read.
+              Validation step 2: Background dots repaint every pan frame (SVG pattern).
+              Keep enabled for now — next toggle to test is commenting this out.
+              Gap 24 (~30% fewer dots than 20) is the sweet spot if kept. */}
+          <Background
+            variant={BackgroundVariant.Dots}
+            gap={24}
+            // Bigger, and quieter than it looks: 22% of `--aw-text-muted` used
+            // to be 22% of a solid grey, and that token is now itself an alpha
+            // of the tint — so the same number lands at about 0.13 rather than
+            // 0.22. A 1px dot at that strength disappears the moment anyone
+            // zooms out, and the canvas stops reading as a surface at all;
+            // 2.5px survives the zoom without getting louder up close.
+            size={2.5}
+            color="color-mix(in srgb, var(--aw-text-muted) 22%, transparent)"
           />
-        )}
-      </ReactFlow>
+
+          <Controls
+            position="bottom-left"
+            style={controlsStyle}
+            fitViewOptions={fitViewOptions}
+            showInteractive={false}
+            // These move the camera through ReactFlow's own transitions, which
+            // carry no source event — so `onMoveStart` cannot tell them apart from
+            // the run camera's moves. They are the most deliberate camera acts
+            // there are, so they are reported here instead.
+            onZoomIn={suspendFollow}
+            onZoomOut={suspendFollow}
+            onFitView={suspendFollow}
+          >
+            <ControlButton
+              onClick={handleAutoLayout}
+              title="Auto-layout"
+              aria-label="Auto-layout"
+            >
+              <Wand2 aria-hidden="true" />
+            </ControlButton>
+          </Controls>
+
+          {/* Only while a run is still going and the user has taken the camera:
+              the way back has to be one click, or looking at something mid-run
+              costs you the rest of the run.
+
+              Lifted above the floating status bar by the same shared clearance
+              the bar's own geometry defines: the two are centred on the same
+              line, so one number keeps the pill off it at every width. */}
+          {isFollowingRun && isFollowSuspended && (
+            <FlowPanel
+              position="bottom-center"
+              style={{ marginBottom: StatusBarClearance }}
+            >
+              <RunFollowPill onResume={resumeFollow} />
+            </FlowPanel>
+          )}
+
+          {/* The action stack in AddNodesPanel sits directly above this, keyed off
+              the same shared geometry — see constants/CanvasChrome. Frozen while
+              the run camera is mid-motion, so following a run costs the minimap
+              no repaints. Off by default: the canvas is the product, and the map
+              is available from App Settings → Canvas when it is wanted. */}
+          {canvasPrefs.minimapVisible && (
+            <RunMiniMap
+              nodes={nodes}
+              frozen={isCameraMoving || isUserPanning}
+              position="bottom-right"
+              paint={{
+                nodeColor: minimapNodeColor,
+                nodeStrokeColor: minimapNodeStroke,
+                nodeStrokeWidth: 1,
+              }}
+              style={miniMapStyle}
+              zoomable
+              pannable
+            />
+          )}
+        </ReactFlow>
+      </RowRoutesContext.Provider>
 
       {isCanvasEmpty && <EmptyCanvasHint />}
 

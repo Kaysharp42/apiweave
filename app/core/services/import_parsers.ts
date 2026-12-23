@@ -4,6 +4,7 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import type { OpenApiNodeMeta } from "@shared/types/OpenApiNodeMeta"
 import { detectSecretsInValue, isCredentialFreeReference, isReferenceOnlyValue, redactBodyLeaves } from "./secret_utils"
 import { openApiResponseSchemas } from "./openapi_response_schemas"
+import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
 
 type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS"
 
@@ -155,17 +156,8 @@ export function resetIdCounter(): void {
   idCounter = 0
 }
 
-const NODES_PER_ROW = 8
-const X_SPACING = 400
-const Y_SPACING = 200
-const START_X = 600
-const START_Y = 100
-
-export function positionForIndex(idx: number): { x: number; y: number } {
-  const row = Math.floor(idx / NODES_PER_ROW)
-  const col = idx % NODES_PER_ROW
-  return { x: START_X + col * X_SPACING, y: START_Y + row * Y_SPACING }
-}
+/** Where a node sits until `chainRequests` arranges the finished graph. */
+export const UNPLACED = { x: 0, y: 0 }
 
 function kvToString(kv: Record<string, string>): string {
   return Object.entries(kv)
@@ -189,36 +181,17 @@ function normalizeMethod(method: string | undefined): HttpMethod {
   return "GET"
 }
 
-export function makeStartNode(): StartNode {
-  return {
-    nodeId: newId(),
-    type: "start",
-    label: "Start",
-    position: { x: 100, y: 100 },
-    config: {},
-  }
-}
-
-export function makeEndNode(httpCount: number): EndNode {
-  const totalRows = Math.ceil((httpCount + 1) / NODES_PER_ROW)
-  return {
-    nodeId: newId(),
-    type: "end",
-    label: "End",
-    position: { x: START_X + (NODES_PER_ROW / 2) * X_SPACING, y: START_Y + totalRows * Y_SPACING + Y_SPACING },
-    config: {},
-  }
-}
-
-export function chainEdges(startId: string, httpIds: readonly string[], endId: string): ImportedEdge[] {
-  const edges: ImportedEdge[] = []
-  let prev = startId
-  for (const id of httpIds) {
-    edges.push({ edgeId: newId(), source: prev, target: id, label: null })
-    prev = id
-  }
-  edges.push({ edgeId: newId(), source: prev, target: endId, label: null })
-  return edges
+/** Start → the requests in order → End, arranged. */
+export function chainRequests<N extends { readonly nodeId: string; readonly type: string; readonly position: { readonly x: number; readonly y: number } }>(
+  requests: readonly N[],
+): { nodes: (StartNode | N | EndNode)[]; edges: ImportedEdge[] } {
+  const start: StartNode = { nodeId: newId(), type: "start", label: "Start", position: UNPLACED, config: {} }
+  const end: EndNode = { nodeId: newId(), type: "end", label: "End", position: UNPLACED, config: {} }
+  const nodes = [start, ...requests, end]
+  const edges = nodes.slice(1).map((node, i): ImportedEdge => ({ edgeId: newId(), source: nodes[i]!.nodeId, target: node.nodeId, label: null }))
+  // Laid out without the edges: they only repeat the array order, which rows
+  // keep, and dagre overflows the stack on a chain of a couple of thousand.
+  return { nodes: layoutWorkflowNodes(nodes, []), edges }
 }
 
 // ── cURL ──────────────────────────────────────────────────────────────────────
@@ -228,23 +201,18 @@ export function parseCurlCommands(input: string, opts: CurlParseOptions = {}): P
   const commands = splitCurlCommands(input)
   if (commands.length === 0) throw new Error("No valid curl commands found")
 
-  const start = makeStartNode()
   const httpNodes: HttpRequestNode[] = []
   for (let i = 0; i < commands.length; i++) {
-    const node = parseOneCurl(commands[i]!, sanitize, httpNodes.length)
+    const node = parseOneCurl(commands[i]!, sanitize)
     if (node) httpNodes.push(node)
   }
-  const end = makeEndNode(httpNodes.length)
-
-  const allNodes: ImportedNode[] = [start, ...httpNodes, end]
-  const httpIds = httpNodes.map((n) => n.nodeId)
-  const edges = chainEdges(start.nodeId, httpIds, end.nodeId)
+  const { nodes, edges } = chainRequests(httpNodes)
 
   const now = new Date().toISOString().replace("T", " ").slice(0, 16)
   return {
     name: `Imported from curl - ${now}`,
     description: `Imported ${httpNodes.length} HTTP requests from curl commands`,
-    nodes: allNodes,
+    nodes,
     edges,
     variables: {},
     tags: ["curl-import"],
@@ -320,7 +288,7 @@ function sanitizeImportedBody(body: string): string {
   return redactBodyLeaves(body, "[FILTERED]")
 }
 
-function parseOneCurl(raw: string, sanitize: boolean, idx: number): HttpRequestNode | null {
+function parseOneCurl(raw: string, sanitize: boolean): HttpRequestNode | null {
   try {
     let cmd = raw
     if (cmd.startsWith("curl ")) cmd = cmd.slice(5).trim()
@@ -385,8 +353,6 @@ function parseOneCurl(raw: string, sanitize: boolean, idx: number): HttpRequestN
     parsed.searchParams.forEach((v, k) => { queryParams[k] = v })
 
     const label = `[${method}] ${host}${truncate(path, 40)}`
-    const pos = positionForIndex(idx)
-
     const config: HttpRequestNode["config"] = {
       method,
       url,
@@ -403,7 +369,7 @@ function parseOneCurl(raw: string, sanitize: boolean, idx: number): HttpRequestN
       nodeId: newId(),
       type: "http-request",
       label,
-      position: pos,
+      position: UNPLACED,
       config,
     }
   } catch {
@@ -482,7 +448,7 @@ function harEntryQueryParams(
   return queryParams
 }
 
-function harEntryToHttpNode(entry: Record<string, unknown>, idx: number, sanitize: boolean): HttpRequestNode {
+function harEntryToHttpNode(entry: Record<string, unknown>, sanitize: boolean): HttpRequestNode {
   const request = (entry["request"] ?? {}) as Record<string, unknown>
   const method = normalizeMethod(request["method"] as string | undefined)
   const url = (request["url"] as string) ?? ""
@@ -508,7 +474,7 @@ function harEntryToHttpNode(entry: Record<string, unknown>, idx: number, sanitiz
     nodeId: newId(),
     type: "http-request",
     label: `[${method}] ${host}${truncate(path, 40)}`,
-    position: positionForIndex(idx),
+    position: UNPLACED,
     config,
   }
 }
@@ -519,19 +485,15 @@ export function parseHarData(data: Record<string, unknown>, opts: HarParseOption
   const entries = ((log?.["entries"]) as Record<string, unknown>[] | undefined) ?? []
   if (entries.length === 0) throw new Error("HAR file contains no entries")
 
-  const start = makeStartNode()
-  const httpNodes = entries.map((entry, idx) => harEntryToHttpNode(entry, idx, sanitize))
+  const httpNodes = entries.map((entry) => harEntryToHttpNode(entry, sanitize))
 
-  const end = makeEndNode(httpNodes.length)
-  const allNodes: ImportedNode[] = [start, ...httpNodes, end]
-  const httpIds = httpNodes.map((n) => n.nodeId)
-  const edges = chainEdges(start.nodeId, httpIds, end.nodeId)
+  const { nodes, edges } = chainRequests(httpNodes)
 
   const now = new Date().toISOString().replace("T", " ").slice(0, 16)
   return {
     name: `Imported from HAR - ${now}`,
     description: `Imported ${entries.length} HTTP requests from HAR file`,
-    nodes: allNodes,
+    nodes,
     edges,
     variables: {},
     tags: ["har-import"],
@@ -599,7 +561,6 @@ export function parseOpenApiSpec(
 
   const tagFilter = opts.tagFilter && opts.tagFilter.length > 0 ? new Set(opts.tagFilter) : null
 
-  const start = makeStartNode()
   const httpNodes: HttpRequestNode[] = []
 
   const methods = ["get", "post", "put", "patch", "delete", "head", "options"] as const
@@ -642,7 +603,6 @@ export function parseOpenApiSpec(
       const summary = (operation["summary"] as string) ?? ""
       const labelText = operationId || summary || path
       const label = `[${method.toUpperCase()}] ${truncate(labelText, 40)}`
-      const pos = positionForIndex(httpNodes.length)
 
       const normalizedPath = normalizeOpenApiPath(path)
       const src = opts.source ?? {}
@@ -677,16 +637,13 @@ export function parseOpenApiSpec(
         nodeId: newId(),
         type: "http-request",
         label,
-        position: pos,
+        position: UNPLACED,
         config,
       })
     }
   }
 
-  const end = makeEndNode(httpNodes.length)
-  const allNodes: ImportedNode[] = [start, ...httpNodes, end]
-  const httpIds = httpNodes.map((n) => n.nodeId)
-  const edges = chainEdges(start.nodeId, httpIds, end.nodeId)
+  const { nodes, edges } = chainRequests(httpNodes)
 
   const info = (spec["info"] ?? {}) as Record<string, unknown>
   const apiTitle = (info["title"] as string) ?? "API"
@@ -694,7 +651,7 @@ export function parseOpenApiSpec(
   return {
     name: `Imported from OpenAPI - ${apiTitle} - ${now}`,
     description: `Imported ${httpNodes.length} endpoints from OpenAPI specification`,
-    nodes: allNodes,
+    nodes,
     edges,
     variables: {},
     tags: ["openapi-import"],
@@ -966,21 +923,18 @@ export function mergeParsedWorkflows(
   parts: readonly { readonly name: string; readonly workflow: ParsedWorkflow }[],
 ): ParsedWorkflow {
   if (parts.length === 1) return parts[0]!.workflow
-  const start = makeStartNode()
   const httpNodes: HttpRequestNode[] = []
   for (const part of parts) {
     for (const node of part.workflow.nodes) {
       if (node.type !== "http-request") continue
-      httpNodes.push({ ...node, label: `[${part.name}] ${node.label}`, position: positionForIndex(httpNodes.length) })
+      httpNodes.push({ ...node, label: `[${part.name}] ${node.label}`, position: UNPLACED })
     }
   }
-  const end = makeEndNode(httpNodes.length)
   const now = new Date().toISOString().replace("T", " ").slice(0, 16)
   return {
     name: `Imported from OpenAPI - Multiple APIs - ${now}`,
     description: `Imported ${httpNodes.length} endpoints from ${parts.length} OpenAPI definitions`,
-    nodes: [start, ...httpNodes, end],
-    edges: chainEdges(start.nodeId, httpNodes.map((n) => n.nodeId), end.nodeId),
+    ...chainRequests(httpNodes),
     variables: {},
     tags: ["openapi-import"],
   }

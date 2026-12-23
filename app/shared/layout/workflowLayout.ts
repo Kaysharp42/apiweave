@@ -1,25 +1,45 @@
-import type { WorkflowNode } from "../types/WorkflowNode"
-import type { WorkflowEdge } from "../types/WorkflowEdge"
-import { dagreLayoutPositions } from "./dagreLayout"
+import type { CanvasLayout } from "../types/CanvasLayout"
+import { isFrameNode } from "../graph/frames"
+import { layoutGraph } from "./layoutGraph"
+
+interface LayoutableNode {
+  readonly nodeId: string
+  readonly type: string
+  readonly parentId?: string | undefined
+  readonly position: { readonly x: number; readonly y: number }
+  readonly config?: object | undefined
+}
+
+/** A frame's saved size lives in its config; no other node has one without a DOM. */
+function frameSize(node: LayoutableNode): { width?: number; height?: number } {
+  if (!isFrameNode(node)) return {}
+  return (node.config as { width?: number; height?: number } | undefined) ?? {}
+}
 
 /**
- * Re-lay-out a workflow graph with dagre. Every node gets a fallback size
- * (there is no DOM to measure from on this side), so this always produces a
- * full re-layout — same behavior as the renderer's "Tidy" action, just
+ * Arrange stored workflow nodes. Every node gets a fallback size (there is no
+ * DOM to measure from on this side), so this is the canvas's auto-layout, just
  * reachable without a canvas.
  */
-export function layoutWorkflowNodes(
-  nodes: readonly WorkflowNode[],
-  edges: readonly WorkflowEdge[],
-  direction: "LR" | "TB" = "LR",
-): WorkflowNode[] {
-  const positions = dagreLayoutPositions(
-    nodes.map((n) => ({ id: n.nodeId })),
-    edges.map((e) => ({ source: e.source, target: e.target })),
-    direction,
+export function layoutWorkflowNodes<N extends LayoutableNode>(
+  nodes: readonly N[],
+  edges: readonly { readonly source: string; readonly target: string }[],
+  layout: CanvasLayout = "rows",
+): N[] {
+  const placements = layoutGraph(
+    nodes.map((n) => {
+      const { width, height } = frameSize(n)
+      return { id: n.nodeId, type: n.type, parentId: n.parentId, position: n.position, width, height }
+    }),
+    edges,
+    layout,
   )
   return nodes.map((n) => {
-    const position = positions.get(n.nodeId)
-    return position === undefined ? n : { ...n, position }
+    const placement = placements.get(n.nodeId)
+    if (placement === undefined) return n
+    const { x, y, width, height } = placement
+    return width === undefined
+      ? { ...n, position: { x, y } }
+      : { ...n, position: { x, y }, config: { ...n.config, width, height } }
   })
 }

@@ -237,6 +237,14 @@ describe("ImportService — cURL", () => {
     expect(wf.edges.length).toBe(2)
   })
 
+  it("adds requests below an existing workflow without moving what is there", async () => {
+    const wf = await service.importCurlAsWorkflow(wsId, 'curl "https://a.com"')
+    const grown = await service.importCurlAsWorkflow(wsId, 'curl "https://b.com"', { workflowId: wf.workflowId })
+
+    expect(grown.nodes.slice(0, 3).map((n) => n.position)).toEqual(wf.nodes.map((n) => n.position))
+    expect(grown.nodes[3]!.position).toEqual({ x: 0, y: Math.max(...wf.nodes.map((n) => n.position.y)) + 204 })
+  })
+
   it("dryRun returns stats without creating", () => {
     const result = service.dryRunCurl('curl "https://a.com"\ncurl "https://b.com"')
     expect(result.stats.totalRequests).toBe(2)
