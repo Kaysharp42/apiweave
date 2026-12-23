@@ -43,7 +43,6 @@ export class RegexSandbox {
     }
     const runtime = this.quickjs.newRuntime()
     runtime.setMaxStackSize(MAX_STACK_BYTES)
-    runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + REGEX_TIMEOUT_MS))
     const context = runtime.newContext()
     // Every handle is freed before the runtime: QuickJS aborts on a leaked one.
     const handles: QuickJSHandle[] = []
@@ -56,6 +55,8 @@ export class RegexSandbox {
       handles.push(fn.value)
       const args = [pattern, flags, input].map((value) => context.newString(value))
       handles.push(...args)
+      // The limit covers the match only: setup can be slow on a busy machine.
+      runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + REGEX_TIMEOUT_MS))
       const result = context.callFunction(fn.value, context.undefined, ...args)
       if (result.error) {
         handles.push(result.error)
