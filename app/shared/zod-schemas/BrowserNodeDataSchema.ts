@@ -38,6 +38,15 @@ const dialog = z
     'How to answer a JavaScript dialog (alert, confirm or prompt) this step opens: "accept" clicks OK, "dismiss" cancels. Playwright dismisses dialogs by default, which cancels a confirm() flow, so set "accept" when the page asks for confirmation.',
   )
 
+const scrollTo = z
+  .number()
+  .min(0)
+  .max(1)
+  .optional()
+  .describe(
+    "Scroll the element to this place in the window before acting, 0 top to 1 bottom, and let the page react. The recorder sets it where the user scrolled. By hand use 0.5, on the step that opens a dropdown whose list closes on scroll, never on the option.",
+  )
+
 const match = z
   .enum(["equals", "contains", "matches"])
   .optional()
@@ -119,6 +128,7 @@ export const BrowserNodeDataSchema = z
           .describe('Keys held down while clicking, e.g. ["Control"] for ctrl+click. "ControlOrMeta" is Control on Windows and Linux and Meta on macOS.'),
         position,
         dialog,
+        scrollTo,
         ...stepBase,
       })
       .strict(),
@@ -126,6 +136,7 @@ export const BrowserNodeDataSchema = z
       .object({
         action: z.literal("fill"),
         locator,
+        scrollTo,
         value: z
           .string()
           .describe("Text to type into the field, replacing what is there (`locator.fill(value)`). May be empty to clear the field. Supports `{{env.*}}`, `{{secrets.*}}`, `{{variables.*}}` and `{{prev.*}}` placeholders; this is the only browser field that accepts `{{secrets.*}}`. A password must always be `{{secrets.NAME}}`, never a literal, so the value never reaches the workflow, a stored result or a sync."),
@@ -142,6 +153,7 @@ export const BrowserNodeDataSchema = z
           .max(64)
           .describe('Key or chord to press, using Playwright key names: "Enter", "Tab", "Escape", "ArrowDown", or "Control+A" for a chord. With a locator the element is focused first (`locator.press(key)`); without one the page keyboard is used (`page.keyboard.press(key)`).'),
         dialog,
+        scrollTo,
         ...stepBase,
       })
       .strict(),
@@ -149,6 +161,7 @@ export const BrowserNodeDataSchema = z
       .object({
         action: z.literal("check"),
         locator,
+        scrollTo,
         ...stepBase,
       })
       .strict(),
@@ -156,6 +169,7 @@ export const BrowserNodeDataSchema = z
       .object({
         action: z.literal("uncheck"),
         locator,
+        scrollTo,
         ...stepBase,
       })
       .strict(),
@@ -163,6 +177,7 @@ export const BrowserNodeDataSchema = z
       .object({
         action: z.literal("select"),
         locator,
+        scrollTo,
         values: z
           .array(z.string())
           .min(1)
@@ -175,6 +190,7 @@ export const BrowserNodeDataSchema = z
       .object({
         action: z.literal("hover"),
         locator,
+        scrollTo,
         ...stepBase,
       })
       .strict(),

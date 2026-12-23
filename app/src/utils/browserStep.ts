@@ -91,6 +91,7 @@ export function emptyDraft(action: BrowserAction = "click"): BrowserStepDraft {
     position: undefined,
     modifiers: [],
     pressOnElement: false,
+    scrollTo: null,
     needsReviewReason: null,
     needsReviewHasLocator: false,
     timeoutMs: null,
@@ -192,6 +193,11 @@ function readComparisonFields(
   };
 }
 
+function readScrollTo(stored: Readonly<Record<string, unknown>>): number | null {
+  const value = stored["scrollTo"];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
 function readInteractionFields(
   stored: Readonly<Record<string, unknown>>,
   base: BrowserStepDraft,
@@ -233,6 +239,7 @@ export function draftFromConfig(config: Readonly<Record<string, unknown>> | unde
     attribute: text(stored, "attribute", base.attribute),
     variable: text(stored, "variable", base.variable),
     ...readInteractionFields(stored, base),
+    scrollTo: readScrollTo(stored),
     ...readPositionFields(action, stored["position"]),
     ...readSettingsFields(stored, base),
   };
@@ -251,6 +258,7 @@ export function configFromDraft(draft: BrowserStepDraft): Record<string, unknown
     ...(draft.continueOnFail ? { continueOnFail: true } : {}),
   };
   const dialog = draft.dialog === "" ? {} : { dialog: draft.dialog };
+  const scrollTo = draft.scrollTo === null ? {} : { scrollTo: draft.scrollTo };
   switch (draft.action) {
     case "navigate":
       return { action: "navigate", url: draft.url, ...common };
@@ -264,19 +272,26 @@ export function configFromDraft(draft: BrowserStepDraft): Record<string, unknown
         ...(draft.modifiers.length > 0 ? { modifiers: draft.modifiers } : {}),
         ...(storedPosition !== undefined ? { position: storedPosition } : {}),
         ...dialog,
+        ...scrollTo,
         ...common,
       };
     }
     case "fill":
-      return { action: "fill", locator: draft.locator, value: draft.value, ...common };
+      return { action: "fill", locator: draft.locator, value: draft.value, ...scrollTo, ...common };
     case "press":
-      return { action: "press", ...(draft.pressOnElement ? { locator: draft.locator } : {}), key: draft.key, ...dialog, ...common };
+      return {
+        action: "press",
+        ...(draft.pressOnElement ? { locator: draft.locator, ...scrollTo } : {}),
+        key: draft.key,
+        ...dialog,
+        ...common,
+      };
     case "check":
     case "uncheck":
     case "hover":
-      return { action: draft.action, locator: draft.locator, ...common };
+      return { action: draft.action, locator: draft.locator, ...scrollTo, ...common };
     case "select":
-      return { action: "select", locator: draft.locator, values: draft.values, ...common };
+      return { action: "select", locator: draft.locator, values: draft.values, ...scrollTo, ...common };
     case "expect-visible":
       return { action: "expect-visible", locator: draft.locator, ...(draft.visible ? {} : { visible: false }), ...common };
     case "expect-text":

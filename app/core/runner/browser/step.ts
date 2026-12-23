@@ -1,15 +1,16 @@
-import type { Dialog, Locator, Page } from "playwright-core"
+import type { Dialog, ElementHandle, Locator, Page } from "playwright-core"
 import { describeLocator } from "@shared/browser/describe_locator"
 import type { BrowserLocator } from "@shared/types/BrowserLocator"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
 import { SECRET_PLACEHOLDER, redactUrlForRunHistory } from "../../services/secret_utils"
-import { pageAddress, readTitle, rememberSecretField } from "./capture"
+import { pageAddress, readTitle, rememberSecretField, within } from "./capture"
 import { measureCanvas } from "./canvas_position"
 import { inOpenedPage, isErrorPageRefusal, isErrorPageUrl, registerErrorPageCheck, unlessErrorPage, withoutErrorPageCheck } from "./error_page"
 import { buildLocator } from "./locator"
 import { PageCrashedError, WindowStillOpenError, type PageTracker } from "./page_tracker"
 import { pollUntil } from "./poll"
+import { ScrollChangedError, locatorCounts, scrollFirst } from "./scroll_first"
 import { BROWSER_STEP_PREFIX } from "./session"
 
 export const DEFAULT_STEP_TIMEOUT_MS = 10_000
@@ -423,11 +424,46 @@ async function clickAtPosition(
   }
 }
 
-// fallow-ignore-next-line complexity -- one case per browser action: the switch is the action table
+/** The host of the frame a held element is in; fails when that is not known, so no secret is typed blindly. */
+async function heldHost(held: ElementHandle, locator: BrowserLocator, timeout: number): Promise<string> {
+  const frame = await within(held.ownerFrame(), timeout, null)
+  if (frame === null) throw new StepFailure(`${describeLocator(locator)}: after scrolling to it, it was gone or the page did not answer`)
+  return hostOf(frame.url())
+}
+
 export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserStepContext, timeout: number): Promise<Compared> {
   const resolve = (text: string): string => resolveValue(ctx, text, false)
   const locate = (locator: BrowserLocator): Locator => buildLocator(inOpenedPage(page), locator, resolve, inOpenedPage)
   await registerErrorPageCheck()
+  let held: ElementHandle | null = null
+  let remaining = timeout
+  if ("scrollTo" in config && config.scrollTo !== undefined && config.locator !== undefined) {
+    const deadline = Date.now() + timeout
+    try {
+      held = await scrollFirst(locate(config.locator), config.scrollTo, locatorCounts(config.locator), deadline)
+    } catch (error) {
+      if (error instanceof ScrollChangedError) throw new StepFailure(`${describeLocator(config.locator)}: ${error.message}`)
+      throw error
+    }
+    remaining = Math.max(1, deadline - Date.now())
+  }
+  try {
+    return await performAction(page, config, ctx, resolve, locate, remaining, held)
+  } finally {
+    if (held !== null) await within(held.dispose(), 250, undefined)
+  }
+}
+
+// fallow-ignore-next-line complexity -- one case per browser action: the switch is the action table
+async function performAction(
+  page: Page,
+  config: BrowserNodeData,
+  ctx: BrowserStepContext,
+  resolve: (text: string) => string,
+  locate: (locator: BrowserLocator) => Locator,
+  timeout: number,
+  held: ElementHandle | null,
+): Promise<Compared> {
   switch (config.action) {
     case "navigate": {
       const url = resolveValue(ctx, config.url, false)
@@ -466,7 +502,7 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       const secret = SECRET_RE.test(config.value)
       if (secret) {
         requireHost(ctx, hostOf(page.url()), "typing a secret into")
-        requireHost(ctx, await ownerHost(element, timeout), "typing a secret into")
+        requireHost(ctx, held === null ? await ownerHost(element, timeout) : await heldHost(held, config.locator, timeout), "typing a secret into")
       }
       const type = await element.getAttribute("type", { timeout })
       const password = type?.toLowerCase() === "password"
@@ -477,7 +513,7 @@ export async function perform(page: Page, config: BrowserNodeData, ctx: BrowserS
       if (value !== "" && (secret || password)) rememberSecretField(page, element)
       if (password && value !== "") ctx.maskValue(value)
       try {
-        await element.fill(value, { timeout })
+        await (secret && held !== null ? held : element).fill(value, { timeout })
       } catch (error) {
         // Playwright's call log quotes what it was asked to type, colouring each line of it.
         if ((secret || password) && error instanceof Error) {

@@ -234,6 +234,8 @@ interface StepState {
   acceptsDialog?: true
   /** The action could not be processed: it converts to a processing-error gap. */
   failed?: boolean
+  /** Where the user scrolled to before acting, 0 top to 1 bottom; kept across updates. */
+  scrollTo?: number | undefined
   /** The config last sent, so an update that changes nothing sends nothing. */
   sent?: string
 }
@@ -254,6 +256,11 @@ function applyClickPosition(state: StepState, event: RecorderEvent): void {
   if (parsed.success) state.position = parsed.data
 }
 
+/** The recorded scroll place, rounded to two decimals, for a config that has a locator. */
+function scrollToField(state: StepState): { readonly scrollTo?: number } {
+  return state.scrollTo === undefined ? {} : { scrollTo: Math.round(state.scrollTo * 100) / 100 }
+}
+
 /** Build a click step's config from its measured point, modifiers and button. */
 function clickConfig(state: StepState, locator: BrowserLocator): BrowserNodeData {
   const { action } = state
@@ -268,6 +275,7 @@ function clickConfig(state: StepState, locator: BrowserLocator): BrowserNodeData
     ...(clickCount > 1 ? { clickCount } : {}),
     ...(modifiers.length > 0 ? { modifiers } : {}),
     ...dialogField(state),
+    ...scrollToField(state),
   }
 }
 
@@ -350,6 +358,7 @@ export class RecordingConverter {
     if (state === null) return { steps: [], warnings, disposition: "noise" }
     applyClickPosition(state, event)
     state.action = event.action
+    state.scrollTo = event.action.scrollTo ?? state.scrollTo
     state.isPassword ||= event.isPassword === true
     state.isImageMap ||= event.isImageMap === true
     if (event.action.name === "press" && event.pageLevel !== undefined) state.pageLevel = event.pageLevel
@@ -503,7 +512,10 @@ export class RecordingConverter {
       if (locator === null) continue
       state.withheld = false
       const unsetSecret = state.unsetSecret ?? this.nextUnsetSecret("UNSET_SECRET")
-      const converted = this.checked({ action: "fill", locator, value: `{{secrets.${unsetSecret}}}` }, state.action)
+      const converted = this.checked(
+        { action: "fill", locator, value: `{{secrets.${unsetSecret}}}`, ...scrollToField(state) },
+        state.action,
+      )
       if (converted.kind === "skip") {
         if (converted.warning !== undefined) this.warn(converted.warning, warnings)
         continue
@@ -724,7 +736,12 @@ export class RecordingConverter {
     }
     const locator = action.selector === undefined ? undefined : parseRecordedSelector(action.selector)
     if (locator === null) return this.convertNeedsReview("processing-error", action)
-    const config: BrowserNodeData = { action: "press", key, ...(locator === undefined ? {} : { locator }), ...dialogField(state) }
+    const config: BrowserNodeData = {
+      action: "press",
+      key,
+      ...(locator === undefined ? {} : { locator, ...scrollToField(state) }),
+      ...dialogField(state),
+    }
     return this.checked(config, action)
   }
 
@@ -766,11 +783,11 @@ export class RecordingConverter {
       case "check":
       case "uncheck":
       case "hover":
-        return this.checked({ action: action.name, locator }, action)
+        return this.checked({ action: action.name, locator, ...scrollToField(state) }, action)
       case "select":
         return action.options === undefined || action.options.length === 0
           ? this.convertNeedsReview("unsupported-action", action)
-          : this.checked({ action: "select", locator, values: [...action.options] }, action)
+          : this.checked({ action: "select", locator, values: [...action.options], ...scrollToField(state) }, action)
       default:
         return this.convertNeedsReview("unsupported-action", action)
     }
@@ -781,7 +798,7 @@ export class RecordingConverter {
     if (templated.kind === "withheld") return templated
     if (templated.kind === "unset") state.unsetSecret ??= this.nextUnsetSecret("UNSET_PASSWORD")
     const value = templated.kind === "unset" ? `{{secrets.${state.unsetSecret}}}` : templated.value
-    return this.checked({ action: "fill", locator, value }, state.action)
+    return this.checked({ action: "fill", locator, value, ...scrollToField(state) }, state.action)
   }
 
   /**

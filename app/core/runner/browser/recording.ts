@@ -15,6 +15,7 @@ import { installCanvasObserver, recordedCanvasPosition } from "./canvas_position
 import { installPageKeyObserver, isPageKey } from "./page_key"
 import { installInputObserver, waitForRecorder, type InputSignal } from "./input_observer"
 import { installPasswordObserver, isSensitiveField, type SensitiveFieldFlags } from "./password_observer"
+import { installScrollObserver } from "./scroll_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
 import {
@@ -446,6 +447,7 @@ export class BrowserRecording {
       const started = adopt(new BrowserRecording(browser, context, options, false))
       await acquisition.run(() => installPageKeyObserver(context))
       await acquisition.run(() => installPasswordObserver(context))
+      await acquisition.run(() => installScrollObserver(context))
       await acquisition.run(() => installCanvasObserver(context, started.canvasObserverKey))
       await acquisition.run(() => started.listen())
       // Playwright 1.64.1 installs its recorder click listener before ours
@@ -496,6 +498,7 @@ export class BrowserRecording {
       const started = adopt(new BrowserRecording(browser, context, options, true))
       await acquisition.run(() => installPageKeyObserver(context, page))
       await acquisition.run(() => installPasswordObserver(context, page))
+      await acquisition.run(() => installScrollObserver(context, page))
       await acquisition.run(() => installCanvasObserver(context, started.canvasObserverKey, page))
       started.watch(page)
       // Before the recorder is enabled, so the observer traps the private

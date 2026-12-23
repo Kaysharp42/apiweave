@@ -17,6 +17,7 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **A dropdown reached by scrolling stays open when the recording runs.** The recorder notes where you scrolled to, and the run scrolls there before it acts. For an older recording, turn on **Scroll to it first** on the step that opens the list, or record it again.
 - **Correct "matches" checks no longer fail just because the computer is busy.** The regular expression check started its 100 ms time limit before preparing the check itself, so a slow setup could report that the regular expression engine failed to start. The limit now starts just before the match runs. HTTP scripts' time limit likewise now starts when the script runs, not during setup.
 - **Cancelling a browser run no longer leaves it stuck.** Cancelling while a browser step was opening a page or finishing could leave the run stuck in Chrome, Edge or Chromium. It now stops straight away.
 - **A browser run stops for windows that close themselves or stay open.** A step that opens a window now fails even when that window closes itself, and a window that opens while the last step's page settles fails the run. While a window cannot be closed, later steps do not run until it is gone.

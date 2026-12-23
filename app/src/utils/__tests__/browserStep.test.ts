@@ -99,6 +99,22 @@ describe("browser step draft", () => {
     expect(configFromDraft(draftFromConfig(invalid))).toEqual(invalid);
   });
 
+  it("keeps a recorded scroll place and writes or removes it only on an element step", () => {
+    const recorded = draftFromConfig({ action: "click", locator: role, scrollTo: 0.37 });
+    expect(recorded.scrollTo).toBe(0.37);
+    expect(configFromDraft({ ...recorded, scrollTo: 0.5 })).toEqual({ action: "click", locator: role, scrollTo: 0.5 });
+    expect(configFromDraft({ ...recorded, scrollTo: null })).toEqual({ action: "click", locator: role });
+    const pagePress = draftFromConfig({ action: "press", key: "Enter" });
+    expect(configFromDraft({ ...pagePress, scrollTo: 0.5 })).toEqual({ action: "press", key: "Enter" });
+    const elementPress = draftFromConfig({ action: "press", locator: { kind: "testId", value: "search" }, key: "Enter" });
+    expect(configFromDraft({ ...elementPress, scrollTo: 0.5 })).toEqual({
+      action: "press",
+      locator: { kind: "testId", value: "search" },
+      key: "Enter",
+      scrollTo: 0.5,
+    });
+  });
+
   it("stores position only on click, leaving other actions unaffected", () => {
     const draft = { ...draftFromConfig({ action: "click", locator: role, position: { status: "measured", x: 20, y: 50, width: 300, height: 150 } }), action: "fill" as const, value: "hello" };
     expect(configFromDraft(draft)).toEqual({ action: "fill", locator: role, value: "hello" });

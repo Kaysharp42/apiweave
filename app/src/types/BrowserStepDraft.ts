@@ -33,6 +33,8 @@ export interface BrowserStepDraft {
   modifiers: ("Alt" | "Control" | "ControlOrMeta" | "Meta" | "Shift")[];
   /** A key press aimed at an element (focused first) rather than the page. */
   pressOnElement: boolean;
+  /** Scroll the element to this place in the window before acting, 0 top to 1 bottom; null when off. */
+  scrollTo: number | null;
   /** Why a recorded step needs review; null on every other action. */
   needsReviewReason: BrowserNeedsReviewReason | null;
   /** Whether a needs-review config carried a locator, so a round-trip can leave it out. */
