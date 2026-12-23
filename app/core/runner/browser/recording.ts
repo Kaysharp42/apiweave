@@ -13,7 +13,7 @@ import {
 import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
-import { installPasswordObserver, isSensitiveField, type SensitiveFieldFlags } from "./password_observer"
+import { installPasswordObserver, isSensitiveField, isShownPassword, type SensitiveFieldFlags } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
 import {
@@ -169,6 +169,8 @@ export class BrowserRecording {
   private stopping: Promise<void> | null = null
   /** When the last recorder action arrived, to tell a dialog it opened from one the page raised later. */
   private lastActionAt: number | null = null
+  /** Selectors that matched a password field at any time in this recording. */
+  private readonly passwordSelectors = new Set<string>()
   /** The field being typed into, and whether it is a password field. */
   private typing: { readonly selector: string; readonly field: Promise<SensitiveFieldFlags> } | null = null
   /** The last selector made sturdier, by {@link selectorImprovementKey}, and its answer: only the run of events that repeat it reuses it. */
@@ -466,14 +468,29 @@ export class BrowserRecording {
 
   /**
    * Asked at the first key of a run of typing: at the last one the page may
-   * have removed the field, so each key of the run reuses the answer asked
-   * when the run began.
+   * have removed the field. A selector that was a password field stays one,
+   * because a Show button can swap in another input.
    */
-  private isPasswordField(kind: "added" | "updated", page: Page, selector: string, ref: string | undefined): Promise<SensitiveFieldFlags> {
-    if (kind === "updated" && this.typing?.selector === selector) return this.typing.field
-    const field = isSensitiveField(page, selector, ref)
+  private isPasswordField(
+    kind: "added" | "updated",
+    page: Page,
+    selector: string,
+    ref: string | undefined,
+  ): Promise<SensitiveFieldFlags> {
+    const started = kind === "updated" && this.typing?.selector === selector ? this.typing.field : null
+    const answer = started === null ? isSensitiveField(page, selector, ref) : this.stillTyping(page, selector, started)
+    const field = answer.then((flags) => {
+      if (flags.isPassword) this.passwordSelectors.add(selector)
+      return this.passwordSelectors.has(selector) ? { ...flags, isPassword: true } : flags
+    })
     this.typing = { selector, field }
     return field
+  }
+
+  /** The run's earlier answer, unless the field has since become a password; a field that is gone changes nothing. */
+  private async stillTyping(page: Page, selector: string, started: Promise<SensitiveFieldFlags>): Promise<SensitiveFieldFlags> {
+    const [flags, masked] = await Promise.all([started, isShownPassword(page, selector)])
+    return masked ? { ...flags, isPassword: true } : flags
   }
 
   /**
