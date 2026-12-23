@@ -1107,7 +1107,7 @@ export class AgentService {
   private assertScopeInWorkspace(workspaceId: string, scope: AgentScope): void {
     if (scope.kind === "workflow") {
       if (this.workflows.getByIdInWorkspace(scope.id, workspaceId) === undefined) {
-        throw new NotFoundError(`workflow ${scope.id} not found`)
+        throw new NotFoundError("workflow not found")
       }
       return
     }

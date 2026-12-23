@@ -316,6 +316,27 @@ function checkImageMapTarget(page: Page, selector: string, ref: string | undefin
   }
 }
 
+/** In the page: the label and identifying attributes of a field, to tell a swapped password field from a new one. */
+function fieldIdentityInPage(element: Element): string {
+  try {
+    const input = element as HTMLInputElement
+    const labels = input.labels == null ? "" : Array.from(input.labels).map((label) => (label.textContent ?? "").trim()).join(" ")
+    return `${labels}|${input.getAttribute("aria-label") ?? ""}|${input.getAttribute("placeholder") ?? ""}|${input.getAttribute("name") ?? ""}`
+  } catch {
+    return ""
+  }
+}
+
+/** The identity of the element behind `selector`, or null when it cannot be read. */
+function fieldIdentity(page: Page, selector: string): Promise<string | null> {
+  try {
+    const answer = page.locator(selector).evaluate(fieldIdentityInPage, undefined, { timeout: OBSERVE_TIMEOUT_MS })
+    return within(answer, OBSERVE_MAX_MS, null)
+  } catch {
+    return Promise.resolve(null)
+  }
+}
+
 /**
  * One recording: a browser the user clicks through, with Playwright's in-page
  * recorder toolbar, turned into browser steps as they happen.
@@ -379,6 +400,10 @@ export class BrowserRecording {
   /** When the last action other than a navigation, popup or noise arrived. */
   private lastUserActionAt: number | null = null
   private droppedNavigationWarned = false
+  /** Password fields seen in this recording: selector → the page address and field identity where it was a password. */
+  private readonly passwordSelectors = new Map<string, string>()
+  /** The field being typed into, and whether it is a password field. */
+  private typing: { readonly selector: string; readonly field: Promise<SensitiveFieldFlags> } | null = null
   /** Receipt order of recorder actions and risky main-page inputs. */
   private eventSeq = 0
   private lastActionSeq = 0
@@ -1010,7 +1035,7 @@ export class BrowserRecording {
       if ((await Promise.all([...this.waitingOutcomes])).some((changes) => changes)) return
       const before: PageState = { path: this.pathAt(actedAt), landmarks: [] }
       const after: PageState = { path: pathOf(address), landmarks: [] }
-      const check = outcomeCheck(before, after, this.converter.avoidedTexts(), this.options.values)
+      const check = outcomeCheck(before, after, this.converter.avoidedTexts(), this.converter.checkValues())
       if (check !== null) this.report(this.converter.addCheck(check.config))
     } catch {
       // An automatic check never creates a gap or fails a step.
@@ -1058,7 +1083,7 @@ export class BrowserRecording {
     // outcome check holds the queue for a moment, and by then the field may
     // be gone — a password field read too late would count as one not found,
     // and a click's element is still the one the user used.
-    const { field, imageMap } = this.receiptQueries(page, action, onMainPage, ref)
+    const { field, imageMap } = this.receiptQueries(kind, page, action, onMainPage, ref)
     // Asked at receipt: a page-level key handler may already have replaced the
     // page text and moved focus by the time the queue reaches this event.
     const pageLevel = this.pageLevelKey(page, action, onMainPage, ref)
@@ -1178,15 +1203,50 @@ export class BrowserRecording {
 
   /** Ask the page at receipt about the action's field or click target. */
   private receiptQueries(
+    kind: "added" | "updated",
     page: Page,
     action: RecorderAction,
     onMainPage: boolean,
     ref: string | undefined,
   ): { field?: Promise<SensitiveFieldFlags>; imageMap?: Promise<boolean> } {
     if (!onMainPage || action.selector === undefined) return {}
-    if (readsField(action)) return { field: isSensitiveField(page, action.selector, ref) }
+    if (readsField(action)) return { field: this.isPasswordField(kind, page, action.selector, ref) }
     if (action.name === "click") return { imageMap: checkImageMapTarget(page, action.selector, ref) }
     return {}
+  }
+
+  /**
+   * Asked at the first key of a run of typing: at the last one the page may
+   * have removed the field, so each key of the run reuses the answer asked
+   * when the run began.
+   */
+  private isPasswordField(
+    kind: "added" | "updated",
+    page: Page,
+    selector: string,
+    ref: string | undefined,
+  ): Promise<SensitiveFieldFlags> {
+    if (kind === "updated" && this.typing?.selector === selector) return this.typing.field
+    const field = (async (): Promise<SensitiveFieldFlags> => {
+      const flags = await isSensitiveField(page, selector, ref)
+      const identity = await fieldIdentity(page, selector)
+      const key = identity === null ? null : `${page.url()}\n${identity}`
+      if (flags.isPassword) {
+        if (key !== null) this.passwordSelectors.set(selector, key)
+        return flags
+      }
+      const known = this.passwordSelectors.get(selector)
+      if (known === undefined) return flags
+      // A swapped password field keeps its label and page; a new field that
+      // merely reuses its test id or selector has another identity.
+      if (key !== null && key !== known) {
+        this.passwordSelectors.delete(selector)
+        return flags
+      }
+      return { ...flags, isPassword: true }
+    })()
+    this.typing = { selector, field }
+    return field
   }
 
   /** Whether a main-page press is a page-level key, asked at receipt. */
@@ -1388,7 +1448,7 @@ export class BrowserRecording {
     // action did, or nothing of what this one will, so no check here rather
     // than one pinned on the wrong step.
     if ((await Promise.all([...this.waitingOutcomes])).some((changes) => changes)) return
-    const check = outcomeCheck(before, after, this.converter.avoidedTexts(), this.options.values)
+    const check = outcomeCheck(before, after, this.converter.avoidedTexts(), this.converter.checkValues())
     if (check === null) return
     if (check.probe !== null) {
       const count = await within(buildLocator(page, check.probe, (text) => text).count(), OBSERVE_MAX_MS, 0)

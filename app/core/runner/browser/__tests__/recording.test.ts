@@ -10,6 +10,7 @@ import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
 import { BrowserRecording, selectorImprovementKey } from "../recording"
 import type { RecordingValues } from "../recording_values"
 import { BrowserSession } from "../session"
+import { createSecretMasker } from "../../secret_masker"
 import { settle } from "../settle"
 import { runBrowserStep, type BrowserStepContext } from "../step"
 
@@ -136,6 +137,8 @@ const REDIRECT_PAGES: Readonly<Record<string, string>> = {
   "/redirect-meta": `<!doctype html><title>Redirect</title><meta http-equiv="refresh" content="0;url=/other">`,
   "/redirect-form": `<!doctype html><title>Redirect</title><form method="post" action="/other"></form><script>document.forms[0].submit()</script>`,
 }
+/** A second page with one bare password field, for the selector cache case. */
+const TWO_PAGE_PASSWORD = `<!doctype html><title>Password</title><h1>Password</h1><input type="password"><button>Go</button>`
 
 let channel: BrowserChannel | undefined
 let server: Server
@@ -238,7 +241,7 @@ function replayContext(env: Readonly<Record<string, string>>, secrets: Readonly<
       ),
     assertHostAllowed: () => undefined,
     maskValue: () => undefined,
-    mask: (text) => text,
+    mask: (text) => createSecretMasker(Object.values(secrets))(text),
     regexTest: async (pattern, text) => new RegExp(pattern).test(text),
     setVariable: () => undefined,
   }
@@ -348,6 +351,134 @@ describe("BrowserRecording", () => {
       })
       // Any four characters of it would be a leak; shorter fragments occur in any JSON.
       for (const end of [4, 8, PASSWORD.length]) expect(JSON.stringify(sent)).not.toContain(PASSWORD.slice(0, end))
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "records no click whose name holds a password typed into a field or its label",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const common = "Password1!"
+      const cases = [
+        [`<!doctype html><title>Cell</title><table><tr><td id="cell" style="padding:30px">Password <input type="password" id="pw"></td></tr></table>`, async (page: Page) => {
+          await page.locator("#cell").click({ position: { x: 5, y: 5 } })
+        }],
+        [`<!doctype html><title>Label</title><label id="label">Password <input type="password" id="pw"></label><button id="go" aria-labelledby="label">go</button>`, async (page: Page) => {
+          await page.locator("#go").click()
+        }],
+      ] as const
+      for (const [html, click] of cases) {
+        const { steps, warnings } = await recordPage("/orders", async (page) => {
+          await page.setContent(html)
+          await page.locator("#pw").click()
+          await page.keyboard.type(common, { delay: 15 })
+          await click(page)
+        })
+        expect(steps.map((step) => step.action)).toEqual(["navigate", "fill"])
+        expect(steps[1]).toMatchObject({ action: "fill", value: "{{secrets.UNSET_PASSWORD_1}}" })
+        expect(warnings).toEqual(["A step was not recorded because it contained a secret value."])
+        expect(JSON.stringify({ steps, warnings })).not.toContain(common)
+      }
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "records no typed password or start from a table of unlabelled password fields",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps, warnings } = await recordPage("/orders", async (page) => {
+        await page.setContent(`<!doctype html><title>Table</title>
+          <table><tr><td>Current</td><td><input type="password" class="a"></td></tr>
+          <tr><td>New</td><td><input type="password" class="b"></td></tr>
+          <tr><td>Confirm</td><td><input type="password" class="c"></td></tr></table>
+          <button>Save</button>`)
+        await page.locator(".b").click()
+        await page.keyboard.type("hunter22", { delay: 15 })
+        await page.getByRole("button", { name: "Save" }).click()
+      })
+      expect(JSON.stringify({ steps, warnings })).not.toMatch(/hunt/i)
+      expect(warnings).toContain("A step was not recorded because it contained a secret value.")
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "records a password field on a later page after an ordinary field with the same selector",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps, warnings } = await recordPage("/orders", async (page) => {
+        await page.route("**/password-page*", (route) => route.fulfill({ status: 200, contentType: "text/html", body: TWO_PAGE_PASSWORD }))
+        await page.setContent(`<!doctype html><title>Email</title>
+          <h1>Email</h1><form action="${base}/password-page"><input><button>Next</button></form>`)
+        await page.locator("input").click()
+        await page.keyboard.type("ada@acme.test", { delay: 15 })
+        await page.getByRole("button", { name: "Next" }).click()
+        await page.waitForURL(/\/password-page/)
+        await page.locator("input").click()
+        await page.keyboard.type("hunter22", { delay: 15 })
+      })
+      expect(JSON.stringify({ steps, warnings })).not.toContain("hunter22")
+      expect(steps.at(-1)).toMatchObject({ action: "fill", value: "{{secrets.UNSET_PASSWORD_1}}" })
+      expect(warnings).toEqual([])
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps treating a password field as one after a show-password button before typing",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps, warnings } = await recordPage("/orders", async (page) => {
+        await page.setContent(`<!doctype html><title>Show</title>
+          <h1>Sign in</h1><label for="p">Password</label><input type="password" id="p">
+          <button type="button" onclick="document.getElementById('p').type = 'text'">Show</button>`)
+        await page.getByRole("button", { name: "Show" }).click()
+        await page.locator("#p").click()
+        await page.keyboard.type("hunter22", { delay: 15 })
+      })
+      expect(JSON.stringify({ steps, warnings })).not.toContain("hunter22")
+      expect(steps.at(-1)).toMatchObject({ action: "fill", value: "{{secrets.UNSET_PASSWORD_1}}" })
+      expect(warnings).toEqual([])
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps a password field one when its Show button swaps the input",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/orders", async (page) => {
+        await page.setContent(`<!doctype html><title>Show</title>
+          <label for="p">Password</label><input type="password" id="p">
+          <button type="button" onclick="const o = document.getElementById('p'), n = o.cloneNode(); n.type = 'text'; n.value = o.value; o.replaceWith(n)">Show</button>`)
+        await page.locator("#p").click()
+        await page.keyboard.type("hunter22", { delay: 15 })
+        await page.getByRole("button", { name: "Show" }).click()
+        await page.locator("#p").click()
+        await page.keyboard.press("End")
+        await page.keyboard.press("Backspace")
+        await page.keyboard.type("3")
+      })
+      expect(JSON.stringify(steps)).not.toContain("hunter2")
+      expect(steps.filter((step) => step.action === "fill").at(-1)).toMatchObject({ value: "{{secrets.UNSET_PASSWORD_2}}" })
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps the text of a field the page removes on its last key",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/orders", async (page) => {
+        await page.setContent(`<!doctype html><title>Code</title><div id="w"><label>Code <input id="c"></label></div>
+          <script>c.addEventListener("input", () => { if (c.value.length === 6) w.innerHTML = "<h1>Welcome</h1>" })</script>`)
+        await page.locator("#c").click()
+        await page.keyboard.type("123456", { delay: 60 })
+        await page.getByRole("heading", { name: "Welcome" }).waitFor()
+      })
+      expect(steps.filter((step) => step.action === "fill")).toMatchObject([{ value: "123456" }])
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
