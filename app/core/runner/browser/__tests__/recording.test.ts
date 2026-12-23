@@ -479,6 +479,7 @@ describe("BrowserRecording", () => {
         await page.getByRole("heading", { name: "Welcome" }).waitFor()
       })
       expect(steps.filter((step) => step.action === "fill")).toMatchObject([{ value: "123456" }])
+      expect(steps.filter((step) => step.action === "needs-review")).toEqual([])
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
