@@ -241,7 +241,7 @@ describe("the sync cycle", () => {
 
       const failed = await b.sync.syncNow(opened, { message: "Add B local" })
 
-      expect(failed).toMatchObject({ state: "error", lastError: { message: expect.stringMatching(/already belong outside workspace/) } })
+      expect(failed).toMatchObject({ state: "error", lastError: { message: expect.stringMatching(/already belong outside this workspace/) } })
       const bHead = headOf(b, opened)
       expect(bHead).not.toBe(aHead)
       expect((await subjectsOf(b, opened))[0]).toMatch(/^Add B local$/)
@@ -253,7 +253,7 @@ describe("the sync cycle", () => {
       expect(b.imports).toEqual([])
 
       // The same cycle fails the same way: without the rollback it would push our tree over the remote's.
-      expect(await b.sync.syncNow(opened)).toMatchObject({ state: "error", lastError: { message: expect.stringMatching(/already belong outside workspace/) } })
+      expect(await b.sync.syncNow(opened)).toMatchObject({ state: "error", lastError: { message: expect.stringMatching(/already belong outside this workspace/) } })
       expect(headOf(b, opened)).toBe(bHead)
       expect(remoteHead(sandbox, remote.dir)).toBe(aHead)
 

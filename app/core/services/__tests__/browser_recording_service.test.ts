@@ -182,7 +182,7 @@ describe("BrowserRecordingService", () => {
     [{ ...request, startUrl: "{{env.MISSING}}/x" }, /env\.MISSING/],
     [{ ...request, startUrl: "dev.example.com" }, /not a valid URL/],
     [{ ...request, startUrl: "file:///etc/hosts" }, /http:\/\/ or https:\/\//],
-    [{ ...request, workflowId: "other" }, /workflow other not found/],
+    [{ ...request, workflowId: "other" }, /workflow not found/],
     [{ ...request, environmentId: "env-elsewhere" }, /environment env-elsewhere not found/],
     [{ ...request, extra: true }, /not valid/],
   ])("refuses %j", async (input, message) => {

@@ -19,7 +19,13 @@ import { installPageKeyObserver, isPageKey } from "./page_key"
 import { installPasswordObserver, isSensitiveField, type SensitiveFieldFlags } from "./password_observer"
 import { roleSelectorWithName } from "./selector_parse"
 import type { RecordingValues } from "./recording_values"
-import { BrowserSessionError, contextOptions, launchBrowser, type BrowserLaunchSettings } from "./session"
+import {
+  BrowserSessionError,
+  contextOptions,
+  launchBrowser,
+  proxyFailureExplanation,
+  type BrowserLaunchSettings,
+} from "./session"
 import { settle } from "./settle"
 import { disarmDialog } from "./step"
 
@@ -166,6 +172,8 @@ export class BrowserRecording {
   private stopping: Promise<void> | null = null
   /** When the last recorder action arrived, to tell a dialog it opened from one the page raised later. */
   private lastActionAt: number | null = null
+  /** The field being typed into, and whether it is a password field. */
+  private typing: { readonly selector: string; readonly field: Promise<SensitiveFieldFlags> } | null = null
   /** The last selector made sturdier, by {@link selectorImprovementKey}, and its answer: only the run of events that repeat it reuses it. */
   private lastImproved: { readonly key: string; readonly answer: Promise<string> } | null = null
   private readonly sentStepIds = new Set<string>()
@@ -187,7 +195,8 @@ export class BrowserRecording {
 
   /** Launch the browser, start recording and open the start page. Throws, with nothing left open, when any of it fails. */
   public static async start(options: NewRecordingOptions): Promise<BrowserRecording> {
-    const browser = await launchBrowser(options.launch)
+    const launched = await launchBrowser(options.launch)
+    const browser = launched.browser
     let recording: BrowserRecording | null = null
     try {
       const context = await browser.newContext(contextOptions(options.launch))
@@ -201,6 +210,8 @@ export class BrowserRecording {
       try {
         await page.goto(options.startUrl, { waitUntil: "load", timeout: START_TIMEOUT_MS })
       } catch (error) {
+        const explanation = proxyFailureExplanation(error, (options.launch.clientCertificates?.length ?? 0) > 0, launched.proxyRefused(), launched.proxyUnreachable())
+        if (explanation !== undefined) throw new BrowserSessionError(explanation)
         const reason = error instanceof Error ? (error.message.split("\n")[0] ?? "") : String(error)
         throw new BrowserSessionError(`the start page could not be opened: ${reason.slice(0, 200)}`)
       }
@@ -332,7 +343,7 @@ export class BrowserRecording {
     // Asked of the page now, not when the queue reaches the event: a click's
     // outcome check holds the queue for a moment, and by then the field may
     // be gone — a password field read too late would count as one not found.
-    const field = this.fieldFlags(page, action, onMainPage, ref)
+    const field = this.fieldFlags(kind, page, action, onMainPage, ref)
     // Asked at receipt: a page-level key handler may already have replaced the
     // page text and moved focus by the time the queue reaches this event.
     const pageLevel = this.pageLevelKey(page, action, onMainPage, ref)
@@ -355,13 +366,14 @@ export class BrowserRecording {
 
   /** The page's answer on whether the action's field is sensitive, asked at receipt. */
   private fieldFlags(
+    kind: "added" | "updated",
     page: Page,
     action: RecorderAction,
     onMainPage: boolean,
     ref: string | undefined,
   ): Promise<SensitiveFieldFlags> | undefined {
     if (!readsField(action) || !onMainPage || action.selector === undefined) return undefined
-    return isSensitiveField(page, action.selector, ref)
+    return this.isPasswordField(kind, page, action.selector, ref)
   }
 
   /** Whether a main-page press is a page-level key, asked at receipt. */
@@ -508,7 +520,7 @@ export class BrowserRecording {
     // action did, or nothing of what this one will, so no check here rather
     // than one pinned on the wrong step.
     if ((await Promise.all([...this.waitingOutcomes])).some((changes) => changes)) return
-    const check = outcomeCheck(before, after, this.converter.avoidedTexts(), this.options.values)
+    const check = outcomeCheck(before, after, this.converter.avoidedTexts(), this.converter.checkValues())
     if (check === null) return
     if (check.probe !== null) {
       const count = await within(buildLocator(page, check.probe, (text) => text).count(), OBSERVE_MAX_MS, 0)
@@ -533,6 +545,18 @@ export class BrowserRecording {
   private report(output: ConverterOutput): void {
     for (const warning of output.warnings) this.listener.warning(warning)
     for (const step of output.steps) this.send(step)
+  }
+
+  /**
+   * Asked at the first key of a run of typing: at the last one the page may
+   * have removed the field, so each key of the run reuses the answer asked
+   * when the run began.
+   */
+  private isPasswordField(kind: "added" | "updated", page: Page, selector: string, ref: string | undefined): Promise<SensitiveFieldFlags> {
+    if (kind === "updated" && this.typing?.selector === selector) return this.typing.field
+    const field = isSensitiveField(page, selector, ref)
+    this.typing = { selector, field }
+    return field
   }
 
   /**
