@@ -10,6 +10,7 @@ import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { BrowserSession } from "../browser/session"
+import { launchChannel } from "../browser/launch_channel"
 import { PageTracker } from "../browser/page_tracker"
 import { runBrowserStep, type BrowserStepContext } from "../browser/step"
 import { replayToNode } from "../../services/browser_replay"
@@ -1173,7 +1174,7 @@ describe("a fill step on a field that takes only some values", { timeout: BROWSE
   }
 
   beforeAll(async () => {
-    if (channel !== undefined) browser = await chromium.launch({ headless: true, ...(channel === "chromium" ? {} : { channel }) })
+    if (channel !== undefined) browser = await launchChannel(channel, { headless: true })
   }, BROWSER_SEARCH_TIMEOUT_MS)
 
   afterAll(async () => {
