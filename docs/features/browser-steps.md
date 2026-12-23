@@ -457,8 +457,7 @@ The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chr
 - **A re-pick, re-record or record-after needs the steps it replays to pass.** Fix or re-pick the failing step first, from the first failure.
 - **Record after this step inserts; it never branches.** On a step with more than one way out it is not offered, because a run interleaves parallel branches' browser steps on its one page. The named step stays the starting point across reloads and quits before the steps save; if it is gone or the graph changed so the insert cannot be placed cleanly, the new steps stay pending with a warning.
 - **Re-pick changes only the element.** To change what the step does, edit it, or use **Re-record from here**.
-- **Only password fields are treated as passwords.** Text typed into a field that is not an `<input type="password">` is stored as typed, unless it matches an environment variable or a secret. Save a value as a secret before recording and it is recorded as `{{secrets.NAME}}`.
-- **Only `type="password"` fields are treated as passwords.** A secret typed into an ordinary text field is recorded as text, unless it is saved as a secret first, in which case it becomes `{{secrets.NAME}}`.
+- **Only `<input type="password">` fields are treated as passwords.** Text typed into any other field is stored as typed, unless it matches an environment variable or a secret. Save a value as a secret before recording and it is recorded as `{{secrets.NAME}}`.
 
 The [Known Limitations](../reference/known-limitations.md#browser-steps) page keeps the same list with the rest of the product's boundaries.
 
