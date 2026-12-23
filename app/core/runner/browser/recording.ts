@@ -8,7 +8,6 @@ import {
   type ConverterOutput,
 } from "./recorded"
 import { classifyRecorderAction, classifyRecorderSignal, type RawActionClass, type RecorderAction } from "./recorder_adapter"
-import { ariaRoleAndName, betterSelector } from "./better_selector"
 import { buildLocator } from "./locator"
 import { outcomeCheck, pathOf, readActionLandmarks, readLandmarks, type PageState } from "./outcome_check"
 import { installCanvasObserver, recordedCanvasPosition } from "./canvas_position"
@@ -16,7 +15,7 @@ import { installPageKeyObserver, isPageKey } from "./page_key"
 import { installInputObserver, waitForRecorder, type InputSignal } from "./input_observer"
 import { installPasswordObserver, isSensitiveField, isKnownPassword, type SensitiveFieldFlags } from "./password_observer"
 import { installScrollObserver } from "./scroll_observer"
-import { roleSelectorWithName } from "./selector_parse"
+import { installTargetIdentity } from "./target_identity"
 import type { RecordingValues } from "./recording_values"
 import {
   BrowserSessionError,
@@ -86,7 +85,6 @@ interface ActionReceipt {
   readonly imageMap: Promise<boolean> | undefined
   readonly pageLevel: Promise<boolean> | undefined
   readonly position: ReturnType<typeof recordedCanvasPosition> | undefined
-  readonly improved: Promise<string> | undefined
   readonly before: PageState | null
   readonly unhandled: Promise<boolean> | null
   readonly popupId: string | undefined
@@ -169,8 +167,6 @@ export function pageCloseUnflushed(state: {
  * previous action, and leaves room for a slow page.
  */
 const DIALOG_WINDOW_MS = 5_000
-/** The longest a step waits for its selector to be made sturdier before keeping the recorder's. */
-const IMPROVE_TIMEOUT_MS = 1_500
 /**
  * How long a click or key press waits for the page to stop changing before
  * its outcome is read. Playwright already held a left click for 500 ms, so a
@@ -201,17 +197,6 @@ function changesPage(kind: "added" | "updated", action: RecorderAction): boolean
  */
 function affectsOutcome(action: RecorderAction): boolean {
   return action.name !== "closePage" && !(action.name === "click" && action.clickCount === 0)
-}
-
-/**
- * What one improved selector is remembered by: the path the page was on when
- * the user acted, whether the action was a click, and the selector Playwright
- * wrote. A fragile selector such as `button >> nth=1` repeats across pages and
- * for both clicks and fills, so anything less would hand a step an element the
- * user never touched.
- */
-export function selectorImprovementKey(actedPath: string | null, selector: string, isClick: boolean): string {
-  return `${actedPath ?? ""}\u0000${isClick ? "click" : "other"}\u0000${selector}`
 }
 
 /** What an abandoned recording tells its owner: nothing at all. */
@@ -399,8 +384,6 @@ export class BrowserRecording {
   private deliveredWarnings = 0
   /** One navigation outcome check may still run while ending, so a Stop after a link or form click keeps its URL check. */
   private endedCheckUsed = false
-  /** The last selector made sturdier, by {@link selectorImprovementKey}, and its answer: only the run of events that repeat it reuses it. */
-  private lastImproved: { readonly key: string; readonly answer: Promise<string> } | null = null
   private readonly sentStepIds = new Set<string>()
   private readonly pending = new Map<string, RecordedBrowserStep>()
   private readonly canvasObserverKey = randomUUID()
@@ -479,6 +462,7 @@ export class BrowserRecording {
       await acquisition.run(() => installPageKeyObserver(context))
       await acquisition.run(() => installPasswordObserver(context))
       await acquisition.run(() => installScrollObserver(context))
+      await acquisition.run(() => installTargetIdentity(context))
       await acquisition.run(() => installCanvasObserver(context, started.canvasObserverKey))
       await acquisition.run(() => started.listen())
       // Playwright 1.64.1 installs its recorder click listener before ours
@@ -531,6 +515,7 @@ export class BrowserRecording {
       await acquisition.run(() => installPageKeyObserver(context, page))
       await acquisition.run(() => installPasswordObserver(context, page))
       await acquisition.run(() => installScrollObserver(context, page))
+      await acquisition.run(() => installTargetIdentity(context, page))
       await acquisition.run(() => installCanvasObserver(context, started.canvasObserverKey, page))
       started.watch(page)
       // Before the recorder is enabled, so the observer traps the private
@@ -1069,13 +1054,12 @@ export class BrowserRecording {
     // page text and moved focus by the time the queue reaches this event.
     const pageLevel = this.pageLevelKey(page, action, onMainPage, ref)
     const navigateProof = this.navigateProof(page, action, onMainPage)
-    // The path the page was on when the user acted, read before the selector is
-    // improved: a navigation the action itself caused has moved the page by now.
+    // The path the page was on when the user acted: a navigation the action
+    // itself caused has moved the page by now.
     const actedPath = this.pathAsActed()
     // A positioned click keeps the recorder's raw selector and has its target
     // measured now, while the action is still the one the user made.
     const position = this.clickPosition(page, action, onMainPage, ref)
-    const improved = this.improvedSelectorAtReceipt(page, action, onMainPage, actedPath, position !== undefined)
     const before = this.pageBeforeAction(kind, action, onMainPage, actedPath, raw)
     const unhandled = this.outcomeTracker(page, action, onMainPage)
     return {
@@ -1083,7 +1067,6 @@ export class BrowserRecording {
       imageMap,
       pageLevel,
       position,
-      improved,
       before,
       unhandled,
       popupId: onMainPage ? undefined : this.popupIdFor(page),
@@ -1245,18 +1228,6 @@ export class BrowserRecording {
     return recordedCanvasPosition(page, action.selector, action.position, this.canvasObserverKey, ref).catch(() => null)
   }
 
-  /** Ask for a sturdier selector unless the raw selector stays, the page is elsewhere, or a click keeps its point. */
-  private improvedSelectorAtReceipt(
-    page: Page,
-    action: RecorderAction,
-    onMainPage: boolean,
-    actedPath: string | null,
-    hasPosition: boolean,
-  ): Promise<string> | undefined {
-    if (action.selector === undefined || !onMainPage || hasPosition) return undefined
-    return this.improvedSelector(page, action.selector, action.name === "click", actedPath)
-  }
-
   /** The page as the user acted, for an action that can change it. */
   private pageBeforeAction(
     kind: "added" | "updated",
@@ -1347,13 +1318,12 @@ export class BrowserRecording {
       return
     }
     const flags = await receipt.field
-    const selector = receipt.improved === undefined ? action.selector : await receipt.improved
     const resolvedPosition = await receipt.position
     const resolvedPageLevel = await receipt.pageLevel
     const resolvedImageMap = await receipt.imageMap
     const output = this.converter.apply({
       kind,
-      action: selector === undefined || selector === action.selector ? action : { ...action, selector },
+      action,
       onMainPage,
       ...(flags === undefined ? {} : { isPassword: flags.isPassword, isFile: flags.isFile }),
       ...(resolvedPosition === undefined ? {} : { position: resolvedPosition }),
@@ -1483,48 +1453,6 @@ export class BrowserRecording {
     } catch {
       return Promise.resolve(false)
     }
-  }
-
-  /**
-   * The selector made sturdier, asked once per run of events for the same
-   * selector, page and action kind — the updates typing sends — and never
-   * blocking a step for long: a page that cannot answer leaves the
-   * selector as the recorder wrote it. A bare role gets its accessible name; a
-   * fragile selector — kept whole, or CSS leaning on a position or a text
-   * filter — is swapped for a role, label or exact text that finds the same one
-   * element (see {@link betterSelector}).
-   *
-   * The answer belongs to the page the user acted on: once the page has left
-   * that path, a candidate found there names another page's element, so the
-   * recorded selector is kept. Only the last answer is remembered: a
-   * single-page wizard keeps its path from one step to the next, so the same
-   * fragile selector coming back after another action may name another
-   * element, and is asked again.
-   */
-  private async improvedSelector(page: Page, selector: string, isClick: boolean, actedPath: string | null): Promise<string> {
-    if (this.leftPath(page, actedPath)) return selector
-    const key = selectorImprovementKey(actedPath, selector, isClick)
-    if (this.lastImproved?.key === key) return this.lastImproved.answer
-    const answered = selector.startsWith("internal:role=")
-      ? within(this.accessibleName(page, selector), IMPROVE_TIMEOUT_MS, "").then((name) => roleSelectorWithName(selector, name) ?? selector)
-      : within(betterSelector(page, selector, isClick), IMPROVE_TIMEOUT_MS, selector)
-    // The page may navigate while the answer is being found, and what it named
-    // was on the page the user acted on.
-    const improved = answered.then((chosen) => (this.leftPath(page, actedPath) ? selector : chosen)).catch(() => selector)
-    this.lastImproved = { key, answer: improved }
-    return improved
-  }
-
-  /** Whether the page has left the path it was on when the user acted, so an element found now is not the one the user used. */
-  private leftPath(page: Page, actedPath: string | null): boolean {
-    if (actedPath === null) return false
-    return pathOf(page.url()) !== actedPath
-  }
-
-  /** The accessible name in the element's ARIA snapshot. */
-  private async accessibleName(page: Page, selector: string): Promise<string> {
-    const snapshot = await page.locator(selector).first().ariaSnapshot({ timeout: 1_000 })
-    return ariaRoleAndName(snapshot)?.name ?? ""
   }
 
   private send(step: RecordedBrowserStep): void {

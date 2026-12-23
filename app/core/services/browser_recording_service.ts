@@ -1374,8 +1374,8 @@ function pickedLocator(outcome: PickOutcome): BrowserLocator | null {
       return null
     case "secret":
       throw new ValidationError("The element you picked shows a secret value, so its locator was not saved. Pick an element near it instead.")
-    case "undescribable":
-      throw new ValidationError("The element you picked could not be described as a locator. Pick another one, or edit the step's element by hand.")
+    case "ambiguous":
+      throw new ValidationError("Nothing on the page tells this element apart from others like it. Pick another one, or edit the step's element by hand.")
   }
 }
 

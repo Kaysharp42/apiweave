@@ -74,7 +74,7 @@ beforeAll(async () => {
   process.env["LC_ALL"] = "en_US.UTF-8"
   server = await startFixtureServer()
   channel = await findTestBrowser()
-  if (channel !== undefined) steps = await recordFixture(channel, server, localeFixture, FRENCH)
+  if (channel !== undefined) steps = [...(await recordFixture(channel, server, localeFixture, FRENCH)).configs]
 }, BROWSER_SEARCH_TIMEOUT_MS + BROWSER_TEST_TIMEOUT_MS)
 
 afterAll(async () => {

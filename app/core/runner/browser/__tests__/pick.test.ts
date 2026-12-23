@@ -12,7 +12,18 @@ import { launchBrowser } from "../session"
 const PAGE = `<!doctype html><title>Orders</title><h1>Orders</h1>
 <button onclick="document.getElementById('msg').textContent = 'deleted'">Delete order</button>
 <button>Key tok-123456</button>
+<p><b>hunte</b><button>r22</button></p>
 <p id="msg">idle</p>`
+
+const FRAME_PAGE = `<!doctype html><title>Frame</title>
+<iframe title="Orders" src="/frame-inner" style="width:500px;height:200px"></iframe>`
+
+const FRAME_INNER = `<!doctype html><title>Inner</title>
+<table><thead><tr><th>Order</th><th>Action</th></tr></thead><tbody>
+  <tr><td>A01</td><td><button type="button" onclick="window.clicks = (window.clicks ?? 0) + 1">Edit</button></td></tr>
+  <tr><td>A02</td><td><button type="button" onclick="window.clicks = (window.clicks ?? 0) + 1">Edit</button></td></tr>
+  <tr><td>A03</td><td><button type="button" onclick="window.clicks = (window.clicks ?? 0) + 1">Edit</button></td></tr>
+</tbody></table>`
 
 const NO_VALUES: RecordingValues = { env: {}, secrets: {} }
 
@@ -21,7 +32,11 @@ let server: Server
 let base: string
 
 beforeAll(async () => {
-  server = createServer((_request, response) => response.writeHead(200, { "content-type": "text/html" }).end(PAGE))
+  server = createServer((request, response) => {
+    const path = (request.url ?? "/").split("?")[0] ?? "/"
+    const html = path === "/frame" ? FRAME_PAGE : path === "/frame-inner" ? FRAME_INNER : PAGE
+    response.writeHead(200, { "content-type": "text/html" }).end(html)
+  })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   channel = await findTestBrowser()
@@ -65,8 +80,17 @@ describe("pickElement", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
   it("picks the element the user clicks, without clicking it", async () => {
     const picking = pickElement(page, NO_VALUES)
     await clickButton(page, "Delete order")
-    await expect(picking).resolves.toEqual({ kind: "locator", locator: { kind: "role", role: "button", name: "Delete order" } })
+    await expect(picking).resolves.toEqual({
+      kind: "locator",
+      locator: { kind: "role", role: "button", name: "Delete order", exact: true },
+    })
     await expect(page.locator("#msg").textContent()).resolves.toBe("idle")
+  })
+
+  it("refuses an element that is one end of a secret the page shows in pieces", async () => {
+    const picking = pickElement(page, { env: {}, secrets: { TOKEN: "hunter22" } })
+    await clickButton(page, "r22")
+    await expect(picking).resolves.toEqual({ kind: "secret" })
   })
 
   it("refuses an element whose locator would show a secret", async () => {
@@ -88,5 +112,36 @@ describe("pickElement", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     await waitForPickMode(page)
     await page.close()
     await expect(picking).resolves.toEqual({ kind: "cancelled" })
+  })
+
+  it("picks a row button inside an iframe with its row and frame, and clicks nothing", async () => {
+    await page.goto(`${base}/frame`)
+    const frame = page.frameLocator("iframe")
+    const picking = pickElement(page, NO_VALUES)
+    await page.waitForTimeout(300)
+    const box = await frame
+      .getByRole("row")
+      .filter({ has: page.getByText("A02", { exact: true }) })
+      .getByRole("button")
+      .boundingBox()
+    if (box === null) throw new Error("no row button")
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    const outcome = await picking
+    expect(outcome).toMatchObject({
+      kind: "locator",
+      locator: {
+        kind: "role",
+        role: "button",
+        name: "Edit",
+        exact: true,
+        within: { kind: "role", role: "row", has: [{ text: "A02", column: "Order" }] },
+      },
+    })
+    if (outcome.kind !== "locator") throw new Error("expected a locator")
+    expect(outcome.locator.frame).toBeTruthy()
+    const inner = page.frame({ url: /\/frame-inner/ })
+    if (inner === null) throw new Error("no inner frame")
+    await expect(inner.evaluate(() => (globalThis as unknown as { clicks?: number }).clicks ?? 0)).resolves.toBe(0)
   })
 })

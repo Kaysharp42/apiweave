@@ -1,8 +1,9 @@
 import type { Locator, Page } from "playwright-core"
-import { locatorFromSelector, type PickedLocator } from "./recorded"
+import { locatorFromPick, type PickedLocator } from "./recorded"
 import type { RecordingValues } from "./recording_values"
 import { BrowserSessionError } from "./session"
 import { disarmDialog } from "./step"
+import { identifyPicked } from "./target_identity"
 
 /** What picking an element ended with. */
 export type PickOutcome = PickedLocator | { readonly kind: "cancelled" }
@@ -23,7 +24,8 @@ export async function pickElement(page: Page, values: RecordingValues): Promise<
   } catch {
     return { kind: "cancelled" }
   }
-  return locatorFromSelector(selectorOf(picked), values)
+  const { target, around } = await identifyPicked(picked)
+  return locatorFromPick(selectorOf(picked), target, values, around)
 }
 
 /**

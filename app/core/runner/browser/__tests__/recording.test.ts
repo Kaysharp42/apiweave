@@ -7,7 +7,7 @@ import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import type { BrowserNodeData } from "@shared/types/BrowserNodeData"
 import { BROWSER_SEARCH_TIMEOUT_MS, BROWSER_TEST_TIMEOUT_MS, findTestBrowser } from "../../__tests__/browser_test_channel"
 import type { RecordedBrowserStep } from "@shared/types/RecordedBrowserStep"
-import { BrowserRecording, selectorImprovementKey } from "../recording"
+import { BrowserRecording } from "../recording"
 import type { RecordingValues } from "../recording_values"
 import { BrowserSession } from "../session"
 import { createSecretMasker } from "../../secret_masker"
@@ -326,9 +326,9 @@ describe("BrowserRecording", () => {
       })
       expect(steps).toEqual([
         { action: "navigate", url: "{{env.BASE_URL}}/login" },
-        { action: "fill", locator: { kind: "role", role: "textbox", name: "Email address" }, value: "{{env.TEST_EMAIL}}" },
-        { action: "fill", locator: { kind: "role", role: "textbox", name: "Password" }, value: "{{secrets.TEST_PASSWORD}}" },
-        { action: "click", locator: { kind: "role", role: "button", name: "Sign in" } },
+        { action: "fill", locator: { kind: "role", role: "textbox", name: "Email address", exact: true }, value: "{{env.TEST_EMAIL}}" },
+        { action: "fill", locator: { kind: "role", role: "textbox", name: "Password", exact: true }, value: "{{secrets.TEST_PASSWORD}}" },
+        { action: "click", locator: { kind: "role", role: "button", name: "Sign in", exact: true } },
         // The sign-in moved to another page: the recording proves it.
         { action: "expect-url", url: "/dashboard", match: "contains" },
       ])
@@ -346,7 +346,7 @@ describe("BrowserRecording", () => {
       const { sent, steps } = await recordLogin({ env: {}, secrets: {} })
       expect(steps[2]).toEqual({
         action: "fill",
-        locator: { kind: "role", role: "textbox", name: "Password" },
+        locator: { kind: "role", role: "textbox", name: "Password", exact: true },
         value: "{{secrets.UNSET_PASSWORD_1}}",
       })
       // Any four characters of it would be a leak; shorter fragments occur in any JSON.
@@ -399,7 +399,98 @@ describe("BrowserRecording", () => {
         await page.getByRole("button", { name: "Save" }).click()
       })
       expect(JSON.stringify({ steps, warnings })).not.toMatch(/hunt/i)
+      // Nothing tells these fields apart, so the gap stays visible; it holds nothing of the selector, which does hold the typed text.
+      expect(steps).toContainEqual({ action: "needs-review", reason: "ambiguous-target", locator: { kind: "role", role: "textbox" } })
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "stores no typed password from the name of an unlabelled field that repeats it",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/orders", async (page) => {
+        await page.setContent(`<!doctype html><title>Echo</title>
+          <div><input type="password" class="a" oninput="this.setAttribute('aria-label', this.value)"><input type="password"></div>`)
+        await page.locator(".a").click()
+        await page.keyboard.type("hunter22", { delay: 40 })
+      })
+      expect(steps.length).toBeGreaterThan(1)
+      expect(JSON.stringify(steps)).not.toContain("hunt")
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "stores no piece of a typed password that the page shows with its digits in a span",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const shown = "<p><b>hunter</b><i>22</i></p>"
+      const { steps, warnings } = await recordPage("/orders", async (page) => {
+        await page.setContent(`<!doctype html><title>Shown</title><label>Password <input type="password"></label>
+          <div><div class="card"><h3>Shop</h3>${shown}<button>Copy</button></div><div class="card"><h3>Bank</h3><p>none</p><button>Copy</button></div></div>
+          <ul><li><span>Mail</span>${shown.replace(/p>/g, "div>")}<button>Show</button></li><li><span>Chat</span><div>none</div><button>Show</button></li></ul>`)
+        await page.getByLabel("Password").click()
+        await page.keyboard.type("hunter22", { delay: 15 })
+        await page.getByRole("button", { name: "Copy" }).first().click()
+        await page.getByRole("button", { name: "Show" }).first().click()
+        await page.locator(".card i").click()
+      })
+      expect(JSON.stringify(steps)).not.toMatch(/hunter|"22"/)
       expect(warnings).toContain("A step was not recorded because it contained a secret value.")
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "stores no piece of a typed password beside a button clicked five times",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/orders", async (page) => {
+        await page.setContent(`<!doctype html><title>Quick</title><label>Password <input type="password"></label>
+          <ul><li><span>Ann</span><p><b>hunter</b><i>22</i></p><button>Show</button></li><li><span>Bob</span><p>none</p><button>Show</button></li></ul>`)
+        await page.getByLabel("Password").click()
+        await page.keyboard.type("hunter22", { delay: 15 })
+        await page.getByRole("button", { name: "Show" }).first().click({ clickCount: 5 })
+      })
+      expect(JSON.stringify(steps)).not.toMatch(/hunter|"22"/)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps clicks on page numbers that a number password happens to hold",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/orders", async (page) => {
+        const buttons = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button>${n}</button>`).join("")
+        await page.setContent(`<!doctype html><title>Pages</title><label>Password <input type="password"></label><nav>${buttons}</nav>`)
+        await page.getByLabel("Password").click()
+        await page.keyboard.type("12345678", { delay: 15 })
+        for (const name of ["1", "2", "3"]) await page.getByRole("button", { name, exact: true }).click()
+      })
+      for (const name of ["1", "2", "3"]) expect(JSON.stringify(steps)).toContain(`"name":"${name}"`)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "stores no piece of a typed password that is clicked itself, or is the heading over a button",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const deep = "<main><div><div><button>Go</button></div></div></main>"
+      for (const [shown, target] of [
+        [`<p><b>hunte</b><u id="piece">r22</u></p>`, "#piece"],
+        [`<div><div><span>hun</span><h2>ter22</h2></div></div>${deep}<h2>Other</h2>${deep}`, "button >> nth=0"],
+      ] as const) {
+        const { steps } = await recordPage("/orders", async (page) => {
+          await page.setContent(`<!doctype html><title>Piece</title><nav><div><div><label>Password <input type="password"></label></div></div></nav>${shown}`)
+          await page.getByLabel("Password").click()
+          await page.keyboard.type("hunter22", { delay: 15 })
+          await page.locator(target).click()
+        })
+        expect(JSON.stringify(steps), target).not.toMatch(/r22"|ter22/)
+      }
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
@@ -566,9 +657,9 @@ describe("BrowserRecording", () => {
       })
       expect(steps).toEqual([
         { action: "navigate", url: "{{env.BASE_URL}}/names" },
-        { action: "click", locator: { kind: "role", role: "heading", name: 'Say "hi" \\ now' } },
-        { action: "click", locator: { kind: "role", role: "button", name: "Continue" } },
-        { action: "click", locator: { kind: "css", value: "#box" } },
+        { action: "click", locator: { kind: "role", role: "heading", name: 'Say "hi" \\ now', exact: true } },
+        { action: "click", locator: { kind: "role", role: "button", name: "Continue", exact: true } },
+        { action: "click", locator: { kind: "css", value: '[id="box"]' } },
       ])
       expect(await replay(steps, replayContext(env, {}))).toBeUndefined()
     },
@@ -597,14 +688,14 @@ describe("BrowserRecording", () => {
       })
       expect(steps).toEqual([
         { action: "navigate", url: "{{env.BASE_URL}}/wizard" },
-        { action: "fill", locator: { kind: "role", role: "textbox", name: "Client" }, value: "Jean Dupont" },
-        { action: "click", locator: { kind: "role", role: "button", name: "Aide" } },
-        { action: "click", locator: { kind: "role", role: "button", name: "Continuer" } },
+        { action: "fill", locator: { kind: "role", role: "textbox", name: "Client", exact: true }, value: "Jean Dupont" },
+        { action: "click", locator: { kind: "role", role: "button", name: "Aide", exact: true } },
+        { action: "click", locator: { kind: "role", role: "button", name: "Continuer", exact: true } },
         { action: "expect-visible", locator: { kind: "role", role: "heading", name: "Step 2", exact: true } },
-        { action: "click", locator: { kind: "role", role: "button", name: "Envoyer au Client" } },
+        { action: "click", locator: { kind: "role", role: "button", name: "Envoyer au Client", exact: true } },
         // The status names the typed client, so the heading beside it is checked.
         { action: "expect-visible", locator: { kind: "role", role: "heading", name: "Offre envoyée", exact: true } },
-        { action: "click", locator: { kind: "role", role: "link", name: "Terminer" } },
+        { action: "click", locator: { kind: "role", role: "link", name: "Terminer", exact: true } },
         { action: "expect-url", url: "/sent", match: "contains" },
       ])
       // The checks are what make the replay wait for each step of the wizard.
@@ -689,12 +780,12 @@ describe("BrowserRecording", () => {
       })
       expect(steps).toEqual([
         { action: "navigate", url: "{{env.BASE_URL}}/contact" },
-        { action: "fill", locator: { kind: "role", role: "textbox", name: "Email" }, value: "ada@acme.test" },
-        { action: "fill", locator: { kind: "role", role: "textbox", name: "Password" }, value: "{{secrets.UNSET_PASSWORD_1}}" },
-        { action: "fill", locator: { kind: "role", role: "textbox", name: "Notes" }, value: "Please hurry" },
-        { action: "click", locator: { kind: "role", role: "button", name: "Continuer" } },
+        { action: "fill", locator: { kind: "role", role: "textbox", name: "Email", exact: true }, value: "ada@acme.test" },
+        { action: "fill", locator: { kind: "role", role: "textbox", name: "Password", exact: true }, value: "{{secrets.UNSET_PASSWORD_1}}" },
+        { action: "fill", locator: { kind: "role", role: "textbox", name: "Notes", exact: true }, value: "Please hurry" },
+        { action: "click", locator: { kind: "role", role: "button", name: "Continuer", exact: true } },
         { action: "expect-visible", locator: { kind: "role", role: "heading", name: "Payment", exact: true } },
-        { action: "click", locator: { kind: "role", role: "button", name: "Pay" } },
+        { action: "click", locator: { kind: "role", role: "button", name: "Pay", exact: true } },
       ])
       expect(await replay(steps, replayContext(env, { UNSET_PASSWORD_1: "fixture-pass-2468" }))).toBeUndefined()
     },
@@ -722,12 +813,17 @@ describe("BrowserRecording", () => {
     "adds no check for a click inside an iframe, whose before-snapshot is another document",
     async (context) => {
       if (channel === undefined) context.skip()
-      const { steps, env } = await recordPage("/frame", async (page) => {
+      const { steps, env } = await recordPage("/frame", async (page, liveSteps) => {
         await page.frameLocator("iframe").getByRole("button", { name: "Ping" }).click()
+        // The iframe action reaches the recorder asynchronously; stop only after it arrived, or Stop can win the race.
+        await vi.waitFor(
+          () => expect(liveSteps.some((step) => step.config.action === "click")).toBe(true),
+          { timeout: 5_000 },
+        )
       })
       expect(steps).toEqual([
         { action: "navigate", url: "{{env.BASE_URL}}/frame" },
-        { action: "click", locator: { kind: "role", role: "button", name: "Ping", frame: 'iframe[title="Inner"]' } },
+        { action: "click", locator: { kind: "role", role: "button", name: "Ping", exact: true, frame: 'iframe[title="Inner"]' } },
       ])
       expect(await replay(steps, replayContext(env, {}))).toBeUndefined()
     },
@@ -925,7 +1021,7 @@ describe("BrowserRecording", () => {
       })
       expect(steps).toEqual([
         { action: "navigate", url: "{{env.BASE_URL}}/unicode" },
-        { action: "click", locator: { kind: "role", role: "heading", name: "Café — Übersicht" } },
+        { action: "click", locator: { kind: "role", role: "heading", name: "Café — Übersicht", exact: true } },
       ])
       expect(await replay(steps, replayContext(env, {}))).toBeUndefined()
     },
@@ -933,17 +1029,20 @@ describe("BrowserRecording", () => {
   )
 
   it(
-    "leaves a role with no accessible name bare",
+    "saves a heading with no accessible name as an ambiguous-target gap",
     async (context) => {
       if (channel === undefined) context.skip()
-      const { steps, env } = await recordPage("/nameless", async (page) => {
+      const { steps } = await recordPage("/nameless", async (page) => {
         await page.locator("h2").click()
       })
       expect(steps).toEqual([
         { action: "navigate", url: "{{env.BASE_URL}}/nameless" },
-        { action: "click", locator: { kind: "role", role: "heading" } },
+        {
+          action: "needs-review",
+          reason: "ambiguous-target",
+          locator: { kind: "role", role: "heading" },
+        },
       ])
-      expect(await replay(steps, replayContext(env, {}))).toBeUndefined()
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
@@ -990,16 +1089,26 @@ describe("BrowserRecording", () => {
         "expect-value",
       ])
       expect(steps[0]).toEqual({ action: "navigate", url: "{{env.BASE_URL}}/orders" })
-      expect(steps[1]).toEqual({ action: "click", locator: { kind: "role", role: "button", name: "Delete" }, dialog: "accept" })
-      expect(steps[2]).toMatchObject({ locator: { kind: "role", role: "heading", name: "Orders" } })
+      expect(steps[1]).toEqual({
+        action: "click",
+        locator: {
+          kind: "role",
+          role: "button",
+          name: "Delete",
+          exact: true,
+          within: { kind: "role", role: "listitem", has: [{ text: "Order 42" }] },
+        },
+        dialog: "accept",
+      })
+      expect(steps[2]).toMatchObject({ locator: { kind: "role", role: "heading", name: "Orders", exact: true } })
       expect(steps[3]).toEqual({
         action: "expect-text",
-        locator: { kind: "role", role: "heading", name: "Orders" },
+        locator: { kind: "role", role: "heading", name: "Orders", exact: true },
         text: "Orders",
         match: "contains",
       })
-      expect(steps[4]).toEqual({ action: "expect-text", locator: { kind: "css", value: "#msg" }, text: "Order 42 deleted", match: "contains" })
-      expect(steps[5]).toMatchObject({ locator: { kind: "role", role: "textbox", name: "Reference" }, value: "ACME-7" })
+      expect(steps[4]).toEqual({ action: "expect-text", locator: { kind: "css", value: '[id="msg"]' }, text: "Order 42 deleted", match: "contains" })
+      expect(steps[5]).toMatchObject({ locator: { kind: "role", role: "textbox", name: "Reference", exact: true }, value: "ACME-7" })
       expect(warnings).toEqual([expect.stringContaining("The page showed a dialog")])
 
       expect(await replay(steps, replayContext(env, {}))).toBeUndefined()
@@ -1008,7 +1117,9 @@ describe("BrowserRecording", () => {
         if (step.action === "click") return { ...step, dialog: "dismiss" }
         return step.action === "expect-text" ? { ...step, timeoutMs: 1_000 } : step
       })
-      expect(await replay(cancelled, replayContext(env, {}))).toMatch(/locator\('#msg'\) did not contain the expected text/)
+      expect(await replay(cancelled, replayContext(env, {}))).toMatch(
+        /locator\('\[id="msg"\]'\) did not contain the expected text/,
+      )
     },
     2 * BROWSER_TEST_TIMEOUT_MS,
   )
@@ -1066,7 +1177,7 @@ describe("BrowserRecording", () => {
       // The replayed steps: the second arms a Cancel for a dialog it never opens.
       const replayed: BrowserNodeData[] = [
         { action: "navigate", url: `${base}/orders` },
-        { action: "click", locator: { kind: "role", role: "heading", name: "Orders" }, dialog: "dismiss" },
+        { action: "click", locator: { kind: "role", role: "heading", name: "Orders", exact: true }, dialog: "dismiss" },
       ]
       for (const step of replayed) expect((await session.run((pages) => runBrowserStep(pages, step, ctx))).error).toBeUndefined()
       const page = await session.currentPage()
@@ -1089,7 +1200,13 @@ describe("BrowserRecording", () => {
 
       expect(sent.map((step) => step.config).at(-1)).toEqual({
         action: "click",
-        locator: { kind: "role", role: "button", name: "Delete" },
+        locator: {
+          kind: "role",
+          role: "button",
+          name: "Delete",
+          exact: true,
+          within: { kind: "role", role: "listitem", has: [{ text: "Order 42" }] },
+        },
         dialog: "accept",
       })
       expect(new Set(sent.map((step) => step.stepId))).toEqual(new Set(["browser-test-1"]))
@@ -1102,17 +1219,4 @@ describe("BrowserRecording", () => {
     },
     BROWSER_TEST_TIMEOUT_MS,
   )
-})
-
-describe("selectorImprovementKey", () => {
-  it("improves the same raw selector independently on another page and for another action kind", () => {
-    // A fragile selector such as this one repeats across pages, and the same
-    // selector also comes back for a fill after the click that focused the
-    // field: an answer computed for one must never be handed to another.
-    const selector = "button >> nth=1"
-    const onNewOfferAsClick = selectorImprovementKey("/offers/new", selector, true)
-    expect(selectorImprovementKey("/offers/new", selector, true)).toBe(onNewOfferAsClick)
-    expect(selectorImprovementKey("/offers/sent", selector, true)).not.toBe(onNewOfferAsClick)
-    expect(selectorImprovementKey("/offers/new", selector, false)).not.toBe(onNewOfferAsClick)
-  })
 })

@@ -73,6 +73,16 @@ const PAGES: Readonly<Record<string, string>> = {
   "/frame-password-inner": `<!doctype html><meta charset="utf-8"><title>Inner password</title><label for="field">Password</label><input id="field" data-testid="${TEST_ID}" type="password"><label for="note">Note</label><input id="note" data-testid="${FRAME_TEXT_ID}" type="text">`,
   "/upload": `<!doctype html><meta charset="utf-8"><title>Upload</title><label for="file">Choose File</label><input id="file" type="file"><label for="note">Note</label><input id="note" type="text">`,
   "/fields": `<!doctype html><meta charset="utf-8"><title>Fields</title><label for="file">Choose File</label><input id="file" type="file"><label for="note">Note</label><input id="note" type="text"><label for="pw">Password</label><input id="pw" type="password">`,
+  "/nested-frame": `<!doctype html><meta charset="utf-8"><title>Nested frame</title><iframe name="outer" src="/nested-frame-outer" style="width:400px;height:200px"></iframe>`,
+  "/nested-frame-outer": `<!doctype html><meta charset="utf-8"><title>Outer</title><iframe name="inner" src="/nested-frame-inner" style="width:300px;height:100px"></iframe>`,
+  "/nested-frame-inner": `<!doctype html><meta charset="utf-8"><title>Inner</title><button type="button" onclick="window.hit=1">Go</button>`,
+  "/private-locators": `<!doctype html><meta charset="utf-8"><title>Private locators</title>
+<table><thead><tr><th>Order</th><th>Action</th></tr></thead><tbody>
+  <tr><td>A01</td><td><a href="javascript:void(edit('tok9f8e7d6c5b4a'))">Delete</a></td></tr>
+  <tr><td>A02</td><td><a href="/items;jsessionid=ABC123DEF456" onclick="return false"><img src="/img/open.gif" width="16" height="16"></a></td></tr>
+  <tr><td>A03</td><td><div contenteditable="true" data-testid="notes">RICH-TEXT-PRIVATE</div></td></tr>
+</tbody></table>
+<script>function edit() {}</script>`,
 }
 
 const SCENARIOS = [
@@ -361,6 +371,45 @@ describe("BrowserRecording leaks", () => {
       })
       expect(finalFillValues(steps)).toEqual([UPLOAD_NOTE])
       expectNoUploadLeak(steps, warnings)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "stores no javascript token, session id or rich-text content as an identity",
+    async () => {
+      const { steps, warnings } = await capture("/private-locators", async (page) => {
+        await page.getByRole("link", { name: "Delete" }).click()
+        await page
+          .getByRole("row")
+          .filter({ has: page.getByText("A02", { exact: true }) })
+          .locator("a")
+          .click()
+        await page.getByTestId("notes").click()
+      })
+      const transcript = JSON.stringify({ steps, warnings })
+      for (const forbidden of ["javascript", "tok9f8e7d6c5b4a", "jsessionid", "ABC123DEF456", "RICH-TEXT-PRIVATE"]) {
+        expect(transcript).not.toContain(forbidden)
+      }
+      expect(steps.filter((step) => step.config.action === "click").length).toBeGreaterThanOrEqual(3)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "saves a gap for a click in a nested frame",
+    async () => {
+      const { steps, warnings } = await capture("/nested-frame", async (page) => {
+        const inner = page.frame({ name: "inner" })
+        if (inner === null) throw new Error("no inner frame")
+        await inner.getByRole("button", { name: "Go" }).click()
+      })
+      const action = steps.find((step) => step.config.action !== "navigate" && !step.config.action.startsWith("expect"))
+      expect(action?.config).toMatchObject({ action: "needs-review", reason: "ambiguous-target" })
+      expect(warnings).toEqual([
+        "APIWeave could not tell an element apart from others on the page, so that action was saved as a Needs review step. Re-pick the element before running.",
+      ])
+      expect(steps.some((step) => step.config.action === "click")).toBe(false)
     },
     BROWSER_TEST_TIMEOUT_MS,
   )

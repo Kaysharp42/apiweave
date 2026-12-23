@@ -842,7 +842,7 @@ export function diagnose(error: unknown, config: BrowserNodeData, timeout: numbe
     const count = /resolved to (\d+) elements/.exec(message)?.[1]
     const candidates = ambiguousCandidates(message)
     const listed = candidates.length > 0 ? ` (${candidates.join("; ")})` : ""
-    return `${target} matches ${count ?? "several"} elements${listed}; add hasText, nth or within to pick one`
+    return `${target} matches ${count ?? "several"} elements${listed}; narrow it with within or hasText`
   }
   if (error instanceof Error && error.name === "TimeoutError") {
     return `${config.action} on ${target} timed out after ${seconds(timeout)}: ${timeoutReason(message)}`

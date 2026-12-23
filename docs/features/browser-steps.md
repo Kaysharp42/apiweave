@@ -145,7 +145,44 @@ If a dialog follows a step that cannot answer one — a page load, typing, a che
 - **Text that ends in the beginning of a stored secret is held back** once it matches four characters or more, until it either completes the secret or stops matching. A recording that ends while text is still held back gives the step a placeholder secret, `{{secrets.UNSET_SECRET_n}}`.
 - **A page address that contains a secret is not recorded, and neither is a step whose element locator would show one, or the start of one.** Playwright shortens an element's name to a unique prefix when it builds a locator, so a locator that shows a secret or ends in the first four or more characters of one is not recorded. A toast says so.
 
-The element the recorder picked becomes the same structured locator the node editor edits: role and name, label, placeholder, text, alt, title, test id, CSS, with **inside** parents, `nth` and iframe. When it has no structured equivalent it is kept as a raw `selector` locator (see [Finding an Element](#finding-an-element)).
+The element the recorder picked becomes the same structured locator the node editor edits: role and name, label, placeholder, text, alt, title, test id, CSS, with **inside** parents, `hasText`, `has`, `under`, `nth` and iframe. When nothing identifies it alone, or it is in an iframe inside another iframe, it becomes a **Needs review** step instead (see [Finding an Element](#finding-an-element)).
+
+**How a recording chooses an element.** The recorder decides how to find the element while the click or typing is still happening, before the page can change. It accepts a way of finding the element only when it finds that exact element and no other. What the page gives no reason to trust makes the step stricter, never looser.
+
+For a control inside a row, list item or card, the recorder reads what that record shows and stores its lasting details, at most four, each in its place:
+
+- The record's **own number** is enough by itself. A number is the record's own when its column header says so (`Order`, `Invoice no.`, `ID`, `Ref`) or a card's text starts with it (`Order A02`), and no other record shows it. If the record also shows a date (`3 Dec`, `24.12.`), the date is stored too, so that two payments of one order differ. Short numbers that look like a date, such as `3/12` or `12.10`, count as one. A date in a status-like column, such as `State` or `Updated`, is not stored.
+- Without its own number, dates and amounts are stored too, beside names and numbers. A customer number, a name and a city can all belong to that customer's next order.
+- With only one lasting text, a status is stored as well. One lasting text beside nothing but a passing time such as "5 min ago" becomes a **Needs review** step with reason `ambiguous-target`.
+- A name that every record shows is stored last, if there is room: it can say which list this is. Other text that every record shows is left out. A number that is only the record's place in the list, counted down, up or on from an earlier page, is left out whatever its header. A prefix with a number (`P1`) is stored beside the title, so when it moves the step fails.
+- In a card or dialog, a count (`12`, `3 items`) is never stored. When it is the only one on the page, its dates, amounts and statuses are not stored either.
+- A record that shows only changing texts (dates, prices, statuses, counts, ranks) becomes a **Needs review** step with reason `ambiguous-target`.
+
+**What counts as a record.** A table row always counts. A list item, card or dialog counts when it is one of a list or says what it is, even when there is only one today:
+
+- its element says so: `li`, `article`, `details`, `tr`, dialog, or the matching role;
+- a sibling of the same kind is only hidden;
+- its class ends in a word like `card`, `item` or `row`, or its parent's ends in `list`, `results` or `queue`;
+- it shows its own number.
+
+Otherwise it is a plain part of the page. A button there is found by its own name. The heading above it (`Under heading`) is stored only when the page has several such buttons, because a heading can hold a month, a count or a greeting that changes.
+
+**Tabs and grids.** Tabs whose parts are the same kind of box are told apart by their texts, even while the others are hidden. A control in a tab panel always gets the panel. In a grid of divs, a list item or card can be found by which part it is, by number from 1, when all records have the same number of parts and no heading.
+
+**Text that looks like a secret is not stored** in a name, text, hint or link address. The recorder leaves out:
+
+- keys with a known prefix, and long random-looking words;
+- serials, licence codes and keys written in groups (`k7f2-99ab`, `4F7K-92QX`). A UUID and a short commit hash of 7 to 12 hex characters are kept;
+- whatever stands in a column headed password, token, PIN or the like, and six digits under `Code`;
+- in a row or card, a single word of five or more characters right after a text ending in such a word (`Password`, `Client secret:`), even when it is really a name (`Reset password`, `ann.lee`); an email address is kept;
+- a text that says "password", "code" or "PIN" together with a value that has digits;
+- an address with a password in it, and a link address with a random-looking part, or under `/reset`, `/invite`, `/verify`, `/share` and the like with a code.
+
+The words are known in English, French, German and Spanish. Any other secret is stored like ordinary text. If too little is left to tell the record apart, the step becomes **Needs review**.
+
+If none of these finds exactly one element, the action becomes a **Needs review** step with reason `ambiguous-target`. It never uses a position, a shortened name, a generated id or class, a hidden field, a typed value or rich-text content.
+
+When a record has its own number, a changed price, status or count does not matter, but a changed date, or a number that looks like one, makes the step fail. Without its own number, the prices, dates and other numbers beside its names are stored too, and with only one name also the status. If one of those changes, the step fails instead of guessing. If a record's lasting details change (for example a name is edited) or the record is gone, the step fails with "found nothing". It can act on another record only when that one shows all the same stored details. A click on day "15" in a calendar is recorded as "15" and clicks the 15th of whichever month is shown; it is not tied to that month.
 
 ![A recorded password step marked needs secret, with its Save as secret action](https://apiweave.app/media/screens/browser-needs-secret.webp)
 
@@ -215,6 +252,7 @@ A Needs review node keeps a **Needs review** badge on the canvas. The toolbar su
 | `click-unmeasured` | A canvas click whose position could not be measured |
 | `processing-error` | A recorded action could not be processed. Re-record from here, or replace it with a step |
 | `unsupported-action` | APIWeave cannot replay this action, such as clearing all choices in a multi-select or a single click action with a `clickCount` above three. Use **Replace with step**, or **Delete** if the action is unnecessary |
+| `ambiguous-target` | Nothing lasting tells this element apart from others like it, or a record shows only dates, prices, statuses or counts, or only a name beside a passing time. Re-pick the element, edit the step to name a lasting detail such as an ID, name or heading, or delete it if it was a stray click |
 | `delivery-unproven` | The recording ended before it could confirm every action was captured, such as after a quick close, a crash, a disconnect or a finishing deadline. One step without a target is added last |
 | `input-before-recorder` | Trusted pointer or key input reached the top-level page before the recorder was listening. One step without a target per affected page load; it stores no keys, text or target, and its place can be approximate or conservative around a navigation |
 
@@ -303,27 +341,31 @@ A role without a name is usually ambiguous — most pages have several `button` 
 
 `exact` is off by default, so `name` and the text kinds match case-insensitively as a substring. Set `exact: true` to require the whole string.
 
-Four modifiers narrow a locator further:
+Six modifiers narrow a locator further:
 
 | Modifier | What it does |
 | --- | --- |
 | `hasText` | Keeps only elements whose text contains this. Placeholders work in it |
+| `has` | **Record shows**: keeps only a row, list item or card that shows every one of these texts. A table row's text can name its column by header or number from 1; a list item or card's text can name which part it is by number from 1 (`[{ "text": "A02", "column": "Order" }]`) |
+| `under` | **Under heading**: keeps only elements whose nearest heading above is this text |
 | `nth` | Picks one match by zero-based index. `-1` is the last one |
 | `within` | Searches inside a parent locator: the button in one specific table row |
 | `frame` | The CSS selector of an iframe; the rest of the locator is searched inside its content |
 
-They apply outside-in: `frame`, then `within`, then the kind, then `hasText`, then `nth`. A delete button in a named row:
+They apply outside-in: `frame`, then `within`, then the kind, then `hasText`, then `has`, then `under`, then `nth`. A delete button in a named row:
 
 ```json
 {
   "kind": "role",
   "role": "button",
   "name": "Delete",
-  "within": { "kind": "role", "role": "row", "hasText": "{{variables.orderId}}" }
+  "within": { "kind": "role", "role": "row", "has": [{ "text": "{{variables.orderId}}", "column": "Order" }] }
 }
 ```
 
-When more than one element matches and the step cannot tell them apart, it fails with a message that says how to fix it: `matches 3 elements; add hasText, nth or within to pick one`. The node editor and the canvas display a locator as the Playwright code it becomes, such as `getByRole('button', { name: 'Save' })`.
+In the step panel, **Record shows** lists the texts a row, item or card must all show, with an optional column (for a table row, its header name or its number from 1 when the table has no header; for a list item or card, which part it is by number from 1). **Under heading** finds a control by the nearest heading above it. Both are kept when you change how the element is found.
+
+When more than one element matches and the step cannot tell them apart, it fails with a message that says how to fix it: `matches 3 elements; narrow it with within or hasText`. The node editor and the canvas display a locator as the Playwright code it becomes, such as `getByRole('button', { name: 'Save' })`.
 
 ## Placeholders and Secrets
 
@@ -476,6 +518,7 @@ The machine needs Google Chrome or Microsoft Edge installed, or Playwright's Chr
 - **No saved login state.** Every run starts signed out, so sign in with steps, ideally once, in a sub-workflow called through **Call workflow**.
 - **The proxy and client certificates reach the browser; trusted CAs do not.** `Settings > Network`'s proxy and client certificates are used by browser steps, recording, re-pick and re-record. A certificate is presented only to the exact host it names: without a port it covers port 443, and a wildcard host entry is skipped, so narrow one to its host. Trusted CAs are not passed to the browser, which uses its own trust store, so a dev server with a private CA needs that CA installed there, or `--insecure` on the CLI. A client certificate does not make the browser trust that CA either. A configured proxy login is sent only to the proxy (Basic only, like HTTP nodes), and a wrong login fails with `Browser step: the proxy refused its login. Check Settings → Network, or --proxy.`
 - **Recording covers one page.** Actions in a popup or a new tab are not supported; they and other interactions the recorder cannot capture safely become Needs review steps and warn once per recording. In Firefox a recorded navigation to a page that did not open, or did not answer in time, becomes a `processing-error` Needs review step with no address. See [Needs review](#needs-review).
+- **Stable locators depend on the page's lasting details.** If a record's name or identifier is edited between runs, the step fails with "found nothing". A record with only changing texts (dates, prices, statuses, counts) or true copies of another becomes `ambiguous-target`. A single name in a plain box with no list, card, heading or number is not seen as a record. A calendar click on day "15" finds the 15th in another month. Closed shadow roots become a gap, a page with its own `window.playwright` gives a gap on every click, and very large pages stay slow to record. See [Known Limitations](../reference/known-limitations.md#browser-steps).
 - **Early input is best effort.** A trusted click or key press before the Recording bar appears saves one step without a target per affected page load on the top-level page; input in frames or popups may be missed. A site that calls or replaces Playwright's private recorder functions can hide an `input-before-recorder` gap, and forged recorder signals can force a Needs review step.
 - **Stopping and closing are best effort.** Automatic checks may be omitted while stopping; add an explicit expect step for the final outcome. An uncertain end — a fast close, a recording failure, a page crash or browser disconnect, or running out of time — leaves a last `delivery-unproven` step without a target. Closing soon after a click or navigation, including pressing Enter to submit, can add one conservatively. See [Needs review](#needs-review).
 - **Recovery is local.** Reloads, **Load latest** and a normal quit restore unsaved recording steps after their original starting point — the selected node or Start for an ordinary recording, or the named step for **Record after this step** — and continue from recorded steps already saved without overwriting edits to them. A re-record replacement is applied only if its original chain, the steps connected at either end and the actions of the replaced steps are unchanged; otherwise the pending steps stay pending with a warning, and nothing is guessed, removed or appended. Restore the intended graph and retry, or explicitly discard that workflow's pending recording. A reload during a start picks up a successful recording, with **Stop** available again though the workflow may need reopening; a failed start leaves no partial steps on the canvas. A forced app kill can lose steps; **Discard** drops that workflow's recovery copy. The recovery copy is not in exports or Git; once restored and saved, the steps are ordinary workflow steps. See [Recording Steps](#recording-steps).
@@ -510,7 +553,7 @@ The [Known Limitations](../reference/known-limitations.md#browser-steps) page ke
 - **If a step fails with `no supported browser was found on this machine`**, install Google Chrome or Microsoft Edge, or run `npx playwright@1.66.0 install chromium` (the version must match the app's), then pick it in **Settings > Browser**.
 - **If a step fails with `Playwright Firefox was not found on this machine`**, choose **Install** in **Settings > Browser** or run the command in the message (`npx playwright@1.66.0 install firefox`), then choose **Check again** in **Settings > Browser**.
 - **If a step fails with `… was not found on this machine`**, the chosen browser is not installed. Choose another one, **Automatic**, or pass `--browser` on the CLI.
-- **If a step fails with `matches N elements; add hasText, nth or within to pick one`**, the locator is not specific enough. Add the visible text with `hasText`, pick one with `nth`, or scope it to a parent with `within`.
+- **If a step fails with `matches N elements; narrow it with within or hasText`**, the locator is not specific enough. Scope it to a parent with `within`, or add the visible text with `hasText`.
 - **If a step fails with `{{…}} is not set`**, a workflow variable or a direct node reference could not be resolved: the value was not set earlier in the run, the node it names has not run yet, or the function is unknown. Check the spelling and the namespace it reads from. An unset `{{env.*}}` or `{{secrets.*}}` stops the run before its first step instead.
 - **If a step fails with `{{secrets.*}} is only allowed in a fill step's value`**, the secret is in a URL, a locator or a check. Move the value into a fill, or read the page's value with an `extract` step instead.
 - **If a click times out because another element covers it**, a banner, a cookie notice or a modal is on top. Add the step that dismisses it before the click.

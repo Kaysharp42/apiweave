@@ -45,11 +45,14 @@ describe("fixture loop", () => {
 
   describe.each(FIXTURES)("$name", (fixture: Fixture) => {
     let configs: BrowserNodeData[] = []
+    let warnings: readonly string[] = []
     let workflow: SerializedWorkflow | undefined
 
     beforeAll(async () => {
       if (channel === undefined) return
-      configs = await recordFixture(channel, server, fixture)
+      const recorded = await recordFixture(channel, server, fixture)
+      configs = [...recorded.configs]
+      warnings = recorded.warnings
       expectServerState(server, fixture)
       workflow = serialize(configs)
     }, BROWSER_TEST_TIMEOUT_MS)
@@ -64,25 +67,35 @@ describe("fixture loop", () => {
         if (workflow === undefined) throw new Error("fixture workflow was not serialized")
         const reasons = configs.flatMap((config) => (config.action === "needs-review" ? [config.reason] : []))
         expect(reasons).toEqual(fixture.expectedNeedsReview ?? [])
+        if (fixture.expectedWarnings !== undefined) expect(warnings).toEqual(fixture.expectedWarnings)
       },
       BROWSER_TEST_TIMEOUT_MS,
     )
 
     const expectedGaps = fixture.expectedNeedsReview ?? []
-    it(
-      `${fixture.name} replays to the expected server state`,
-      async () => {
+    const replays = fixture.replays ?? [
+      {
+        name: "replay",
+        order: REPLAY_ORDER,
+        expected: fixture.expected,
+        ...(fixture.expectedExitCode === undefined ? {} : { expectedExitCode: fixture.expectedExitCode }),
+      },
+    ]
+    it.each(replays)(
+      `${fixture.name} replays to the expected server state: $name`,
+      async (replay) => {
         if (workflow === undefined) throw new Error("fixture workflow was not serialized")
+        server.setOrder(replay.order)
         const started = Date.now()
         const result = await replayCli(workflow.file, channel!)
-        expect(result.code).toBe(fixture.expectedExitCode ?? EXIT_PASSED)
+        expect(result.code).toBe(replay.expectedExitCode ?? EXIT_PASSED)
         if (expectedGaps.length > 0) {
           // The preflight refuses the gap before a browser launches or the page gets a write.
           expect(Date.now() - started).toBeLessThan(8_000)
           expect(server.writes()).toEqual([])
           return
         }
-        expect(judge(server, fixture)).toEqual({ ok: true, reason: "" })
+        expect(judge(server, { ...fixture, expected: replay.expected })).toEqual({ ok: true, reason: "" })
       },
       BROWSER_TEST_TIMEOUT_MS,
     )
@@ -111,6 +124,7 @@ describe("fixture loop", () => {
           expectMissingWrite(server, fixture)
           return
         }
+        server.setOrder(replays[0]?.order ?? REPLAY_ORDER)
         server.ignore(true)
         try {
           const result = await replayCli(workflow.file, channel!)

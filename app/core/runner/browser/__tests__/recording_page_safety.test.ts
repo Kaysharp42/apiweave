@@ -320,7 +320,7 @@ describe("recording page safety", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     }
   })
 
-  it("keeps the selector from the page acted on when pageAddress cannot answer", async (context) => {
+  it("keeps the first click and saves a gap for the nameless second click when pageAddress cannot answer", async (context) => {
     if (channel === undefined) context.skip()
     const outcome = await recordFrom("/start-busy", async (page) => {
       // Simulate a page whose in-page address question never answers (a busy main thread).
@@ -334,8 +334,13 @@ describe("recording page safety", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
       await sleep(2_500)
     })
     const clicks = outcome.steps.filter((step) => step.action === "click")
-    expect(clicks).toHaveLength(2)
-    expect(clicks[1]?.locator).toEqual({ kind: "css", value: "i", nth: 1 })
+    expect(clicks).toHaveLength(1)
+    const gaps = outcome.steps.filter((step) => step.action === "needs-review" && step.reason === "ambiguous-target")
+    expect(gaps).toHaveLength(1)
+    expect(gaps[0]).toMatchObject({ action: "needs-review", reason: "ambiguous-target" })
+    const hints = gaps.flatMap((step) => (step.action === "needs-review" && step.locator !== undefined ? [JSON.stringify(step.locator)] : []))
+    expect(JSON.stringify(outcome.steps)).not.toContain("Delete account")
+    for (const hint of hints) expect(hint).not.toContain("Delete account")
     expect(outcome.transcript).not.toContain("Delete account")
   })
 })

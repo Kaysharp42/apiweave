@@ -280,12 +280,15 @@ recorder could not capture (\`upload\`, \`image-map\`, \`popup\`,
 \`unsupported-check\`, a click whose position could not be measured,
 \`processing-error\` for a recorded action that could not be processed,
 \`unsupported-action\` for a recorded action with no matching step,
-\`delivery-unproven\` when the recording ended before delivery could be
-confirmed, or \`input-before-recorder\` when page input happened before the
-recorder was listening), and it may keep the \`locator\` it saw. A run refuses
-while any such step exists. Repair it by replacing it with a supported action,
-keeping the locator if it is suitable, or delete it if the flow does not need
-it. For \`processing-error\`, \`delivery-unproven\` and
+\`ambiguous-target\` when nothing on the page tells the element apart from
+others like it, \`delivery-unproven\` when the recording ended before delivery
+could be confirmed, or \`input-before-recorder\` when page input happened
+before the recorder was listening), and it may keep the \`locator\` it saw. A
+run refuses while any such step exists. Repair it by replacing it with a
+supported action, keeping the locator if it is suitable, or delete it if the
+flow does not need it. For \`ambiguous-target\`, call \`browser_inspect\` and
+choose the element, or narrow its locator by the row or section it is in; never
+guess. For \`processing-error\`, \`delivery-unproven\` and
 \`input-before-recorder\`, the user can re-record from here in the desktop app;
 re-recording is not an agent capability. Never invent the missing value, file
 name, URL or check; if the gap needs information only the user has, ask them.
@@ -311,10 +314,16 @@ refused.
 then \`testId\`, then \`placeholder\`/\`text\`/\`alt\`/\`title\`; \`css\` last, and
 never \`kind: "selector"\` (recorder output); either, or \`css\` picked by \`nth\`,
 raises an analyzer notice.
-Narrow with \`hasText\`, \`nth\`, \`within\` and \`frame\`. A role \`name\` matches
-as a substring: in stacked overlays use \`exact: true\` plus \`nth: -1\`, or a
-\`css\` locator on the element's \`name\`/\`id\`, since \`nth\` order shifts when
-elements hide. A popover can close between steps (blur, outside click), so act
+Narrow with \`hasText\`, \`has\`, \`under\`, \`nth\`, \`within\` and
+\`frame\`. \`has\` names the row, item or card by the texts it shows, such as
+\`has: [{ text: "A02", column: "Order" }]\`; \`column\` is the column by its
+header, or by its number from 1 when the table has no header, and for a list
+item or card which of its parts it is, by number from 1. \`under\` names the
+heading above the element, such as \`under: "Orders"\`. A button in one row is
+\`{"kind":"role","role":"button","name":"Edit","exact":true,"within":{"kind":"role","role":"row","has":[{"text":"A02","column":"Order"}]}}\`.
+A role \`name\` matches as a substring: in stacked overlays use \`exact: true\`
+plus \`nth: -1\`, or a \`css\` locator on the element's \`name\`/\`id\`, since
+\`nth\` order shifts when elements hide. A popover can close between steps (blur, outside click), so act
 on it right after opening it. \`scrollTo\`: Scroll the element to this place in the window before acting, 0 top
 to 1 bottom, and let the page react. The recorder sets it where the user
 scrolled. By hand use 0.5, on the step that opens a dropdown whose list closes
@@ -855,7 +864,7 @@ Clear every \`error\` before running.
 | --- | --- |
 | \`browser_parallel_branches\` | browser steps share one page, so page-driving nodes (a \`browser\` step, or a \`workflow\` call into a workflow with browser steps) on branches neither of which reaches the other would act on it in the same run — an error; wire them into one chain |
 | \`browser_chain_starts_without_navigate\` | the first step of the chain is not a \`navigate\`, so it runs on an empty page (warning) |
-| \`browser_selector_fallback\` | the locator is a raw recorder \`selector\` or \`css\` picked by \`nth\`, which works but breaks easily (notice) — prefer a role, label or test id. Never raised for a click with \`position\` or for a \`needs-review\` step: leave their locator alone |
+| \`browser_selector_fallback\` | the locator is a raw recorder \`selector\` or picks its element by position (\`nth\` of 0 or more), so a change to the page can make it act on another element (notice) — name the element, or the row or section it is in. Never raised for a click with \`position\` or for a \`needs-review\` step: leave their locator alone |
 | \`browser_chain_without_check\` | the last browser step is an action, not an \`expect-*\` or \`extract\`, and no assertion follows it, so the run passes as long as that action does not error (notice) — add an expect step that proves the outcome, such as the confirmation message or the next page's address |
 | \`browser_fill_file_path\` | the fill's value is the browser's file-input placeholder path, captured by the recorder for a file upload; browser steps cannot upload files — delete the step (warning) |
 | \`browser_needs_review\` | a recorded step the recorder could not capture is stored as \`needs-review\`; a run refuses while one exists — replace it with a supported action or delete it (error) |

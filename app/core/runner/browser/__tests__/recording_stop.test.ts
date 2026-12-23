@@ -258,8 +258,8 @@ function isExpectedNavigate(config: BrowserNodeData): boolean {
 
 function expectedClickConfig(clickCount: 1 | 2): BrowserNodeData {
   return clickCount === 2
-    ? { action: "click", locator: { kind: "role", role: "button", name: "Action" }, clickCount: 2 }
-    : { action: "click", locator: { kind: "role", role: "button", name: "Action" } }
+    ? { action: "click", locator: { kind: "role", role: "button", name: "Action", exact: true }, clickCount: 2 }
+    : { action: "click", locator: { kind: "role", role: "button", name: "Action", exact: true } }
 }
 
 function isExactActionClick(config: BrowserNodeData, clickCount: 1 | 2): boolean {
@@ -1651,7 +1651,7 @@ describe("click outcome oracle negative controls", () => {
   function oracleClickStep(stepId: string, clickCount: 1 | 2, name = "Action"): RecordedBrowserStep {
     return oracleStep(stepId, {
       action: "click",
-      locator: { kind: "role", role: "button", name },
+      locator: { kind: "role", role: "button", name, exact: true },
       ...(clickCount === 2 ? { clickCount: 2 } : {}),
     })
   }
@@ -1664,14 +1664,14 @@ describe("click outcome oracle negative controls", () => {
     return oracleStep(stepId, {
       action: "needs-review",
       reason,
-      ...(withLocator ? { locator: { kind: "role", role: "button", name: "Action" } } : {}),
+      ...(withLocator ? { locator: { kind: "role", role: "button", name: "Action", exact: true } } : {}),
     })
   }
 
   function oracleFillStep(stepId: string): RecordedBrowserStep {
     return oracleStep(stepId, {
       action: "fill",
-      locator: { kind: "role", role: "textbox", name: "Note" },
+      locator: { kind: "role", role: "textbox", name: "Note", exact: true },
       value: "x",
     })
   }

@@ -1,4 +1,5 @@
 import type { BrowserContext, Locator } from "playwright-core"
+import { RECORD_ENGINE, recordMatcher } from "./record_match"
 import type { LocatorRoot } from "./locator"
 
 /** What a page or frame the browser could not open shows instead of the browser's own error page. */
@@ -83,7 +84,7 @@ export function registerErrorPageCheck(): Promise<void> {
         },
       }),
       { contentScript: true },
-    ),
+    ).then(() => selectors.register(RECORD_ENGINE, recordMatcher, { contentScript: true })),
   )
   return registered
 }

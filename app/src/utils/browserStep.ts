@@ -22,6 +22,7 @@ const NEEDS_REVIEW_REASON_TEXT: Readonly<Record<BrowserNeedsReviewReason, string
   "click-unmeasured": "This click's position could not be measured, so it cannot be replayed reliably.",
   "processing-error": "This recorded action could not be processed. Re-record from here or replace it with a step.",
   "unsupported-action": "This recorded action has no matching step in APIWeave. Replace with step or Delete.",
+  "ambiguous-target": "Nothing on the page tells this element apart from others like it, so a run could act on the wrong one. Re-pick it or replace this step, and describe the element by what is around it. If this was a stray click, delete the step.",
   "delivery-unproven": "The recording may have missed actions before it ended. Compare the steps with what you did, then delete this step or re-record from it.",
   "input-before-recorder": "The page received input before the recorder was listening, so the action was not captured. Compare the steps with what you did, then delete this step or re-record from it.",
 };
@@ -35,6 +36,7 @@ const NEEDS_REVIEW_SUMMARY: Readonly<Record<BrowserNeedsReviewReason, string>> =
   "click-unmeasured": "click position",
   "processing-error": "processing error",
   "unsupported-action": "unsupported action",
+  "ambiguous-target": "element not unique",
   "delivery-unproven": "recording may be incomplete",
   "input-before-recorder": "input before recording",
 };
@@ -109,22 +111,43 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
   return allowed.find((candidate) => candidate === value) ?? fallback;
 }
 
+/** The fields that narrow a half-typed locator, each kept when it is valid: losing one would make the step match more. */
+function readNarrowing(
+  loose: Readonly<Record<string, unknown>>,
+): Pick<BrowserLocator, "hasText" | "has" | "under" | "nth" | "within" | "frame"> & { readonly exact?: boolean } {
+  const kept: Record<string, unknown> = {};
+  for (const key of ["exact", "hasText", "has", "under", "nth", "frame"]) {
+    const valid = BrowserLocatorSchema.safeParse({ kind: "text", value: "x", [key]: loose[key] }).success;
+    if (loose[key] !== undefined && valid) kept[key] = loose[key];
+  }
+  const within = readLocator(loose["within"]);
+  return { ...kept, ...(within === undefined ? {} : { within }) };
+}
+
+/** `raw` without the record texts the user added and left blank. */
+function withoutBlankFacts(raw: object): Readonly<Record<string, unknown>> {
+  const { has, ...rest } = raw as Readonly<Record<string, unknown>>;
+  if (!Array.isArray(has)) return { ...raw };
+  const filled = has.filter((fact: { readonly text?: unknown } | null) => fact?.text !== "");
+  return filled.length === 0 ? rest : { ...rest, has: filled };
+}
+
 /**
  * A locator as stored, read leniently: a half-typed one (an empty name the
  * schema would refuse) is kept as the user left it, rather than reset.
  */
 function readLocator(raw: unknown): BrowserLocator | undefined {
-  const strict = BrowserLocatorSchema.safeParse(raw);
-  if (strict.success) return strict.data;
   if (typeof raw !== "object" || raw === null) return undefined;
-  const loose = raw as Readonly<Record<string, unknown>>;
+  const loose = withoutBlankFacts(raw);
+  const strict = BrowserLocatorSchema.safeParse(loose);
+  if (strict.success) return strict.data;
   if (loose["kind"] === "role" && typeof loose["role"] === "string") {
     const role = BrowserLocatorSchema.safeParse({ kind: "role", role: loose["role"] });
-    if (role.success && role.data.kind === "role") return { ...role.data, name: typeof loose["name"] === "string" ? loose["name"] : "" };
+    if (role.success && role.data.kind === "role") return { ...role.data, ...readNarrowing(loose), name: typeof loose["name"] === "string" ? loose["name"] : "" };
   }
   if (typeof loose["kind"] === "string") {
     const filled = BrowserLocatorSchema.safeParse({ kind: loose["kind"], value: "x" });
-    if (filled.success && filled.data.kind !== "role") return { ...filled.data, value: typeof loose["value"] === "string" ? loose["value"] : "" };
+    if (filled.success && filled.data.kind !== "role") return { ...filled.data, ...readNarrowing(loose), value: typeof loose["value"] === "string" ? loose["value"] : "" };
   }
   return undefined;
 }
