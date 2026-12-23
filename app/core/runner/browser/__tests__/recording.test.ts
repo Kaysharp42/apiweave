@@ -107,6 +107,36 @@ const FRAME_PAGE = `<!doctype html><title>Frame</title>
 <h1>Frame demo</h1>
 <iframe title="Inner" src="/frame-inner" style="width:320px;height:80px"></iframe>`
 const FRAME_INNER = `<!doctype html><title>Inner</title><button>Ping</button>`
+const CHOICE_PAGE = `<!doctype html><title>Choice</title>
+<label for="country">Country</label><select id="country"><option>AA</option><option>BB</option></select>`
+const OTHER_PAGE = `<!doctype html><title>Other</title><h1>Other</h1>`
+const slowPostLink = (onclick: string) => `<!doctype html><title>Slow post</title>
+<h1>Slow post</h1>
+<form id="f" method="post" action="/slow-target"><input type="hidden" name="c" value="BB"></form>
+<a id="t" href="#" onclick="${onclick}">Use BB</a>`
+const SLOW_POST_FIRST_PAGE = slowPostLink(
+  "event.preventDefault(); document.getElementById('f').submit(); setTimeout(() => { location.hash = '#changed' }, 150)",
+)
+const SLOW_POST_HASH_PAGE = slowPostLink("setTimeout(() => { document.getElementById('f').submit() }, 150)")
+const SLOW_TARGET_PAGE = `<!doctype html><title>Slow target</title><h1>Slow target</h1>`
+const STALE_START_PAGE = `<!doctype html><title>Stale start</title>
+<form method="post" action="/stale"><button>Go</button></form>`
+const STALE_PAGE = `<!doctype html><title>Stale</title>
+<label for="s">Choice</label><select id="s"><option>AA</option><option>BB</option></select>
+<script>s.onchange=()=>setTimeout(()=>history.pushState(null,"","/stale/after"),1200)</script>`
+const WARN_PAGE = `<!doctype html><meta name="referrer" content="no-referrer"><title>Warn</title>
+<form method="get" action="/warn"><label for="country">Country</label><select id="country" name="c" onchange="this.form.submit()"><option>AA</option><option>BB</option></select></form>`
+const DOWNLOAD_PAGE = `<!doctype html><title>Download</title>
+<h1>Download</h1><a id="download" href="/download">Export</a>`
+const DOWNLOAD_ATTACHMENT = "a,b"
+const SLOW_LOAD_LINK_PAGE = `<!doctype html><title>Slow link</title><h1>Slow link</h1><a id="slow" href="/slow-load">Slow</a>`
+const SLOW_LOAD_PAGE = `<!doctype html><title>Slow load</title><h1>Slow load</h1>`
+const CHOICE_LINK_PAGE = `<!doctype html><title>Choice link</title><h1>Choice link</h1><a id="choice" href="/choice">Choice</a>`
+const REDIRECT_PAGES: Readonly<Record<string, string>> = {
+  "/redirect-js": `<!doctype html><title>Redirect</title><script>location.replace("/other")</script>`,
+  "/redirect-meta": `<!doctype html><title>Redirect</title><meta http-equiv="refresh" content="0;url=/other">`,
+  "/redirect-form": `<!doctype html><title>Redirect</title><form method="post" action="/other"></form><script>document.forms[0].submit()</script>`,
+}
 /** A second page with one bare password field, for the selector cache case. */
 const TWO_PAGE_PASSWORD = `<!doctype html><title>Password</title><h1>Password</h1><input type="password"><button>Go</button>`
 
@@ -115,7 +145,9 @@ let server: Server
 let base: string
 
 beforeAll(async () => {
+  // fallow-ignore-next-line complexity -- one test server route table; its branches are fixture URLs, not shared logic.
   server = createServer((request, response) => {
+    if (request.method === "POST") request.resume()
     const path = (request.url ?? "/").split("?")[0]
     if (path === "/") response.writeHead(302, { location: "/login" }).end()
     else if (path === "/login") response.writeHead(200, { "content-type": "text/html" }).end(LOGIN_PAGE)
@@ -132,6 +164,35 @@ beforeAll(async () => {
     else if (path === "/search") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(SEARCH_PAGE)
     else if (path === "/frame") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(FRAME_PAGE)
     else if (path === "/frame-inner") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(FRAME_INNER)
+    else if (path === "/choice-link") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(CHOICE_LINK_PAGE)
+    else if (path === "/choice") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(CHOICE_PAGE)
+    else if (path === "/other") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(OTHER_PAGE)
+    else if (path === "/slow-post-first") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(SLOW_POST_FIRST_PAGE)
+    else if (path === "/slow-post-hash") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(SLOW_POST_HASH_PAGE)
+    else if (path === "/slow-target") {
+      setTimeout(() => {
+        if (!response.writableEnded) {
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(SLOW_TARGET_PAGE)
+        }
+      }, 6_500)
+    } else if (path === "/stale-start") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(STALE_START_PAGE)
+    else if (path === "/stale") {
+      setTimeout(() => {
+        if (!response.writableEnded) {
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(STALE_PAGE)
+        }
+      }, 50)
+    } else if (path === "/warn") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(WARN_PAGE)
+    else if (path === "/download-page") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(DOWNLOAD_PAGE)
+    else if (path === "/download") response.writeHead(200, { "content-type": "text/csv", "content-disposition": "attachment; filename=a.csv" }).end(DOWNLOAD_ATTACHMENT)
+    else if (path === "/slow-load-link") response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(SLOW_LOAD_LINK_PAGE)
+    else if (path === "/slow-load") {
+      setTimeout(() => {
+        if (!response.writableEnded) {
+          response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(SLOW_LOAD_PAGE)
+        }
+      }, 1_000)
+    } else if (REDIRECT_PAGES[path] !== undefined) response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(REDIRECT_PAGES[path])
     else response.writeHead(404).end()
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
@@ -208,7 +269,7 @@ async function replay(steps: readonly BrowserNodeData[], ctx: BrowserStepContext
 async function recordPage(
   path: string,
   drive: (page: Page, liveSteps: readonly RecordedBrowserStep[]) => Promise<void>,
-): Promise<{ steps: BrowserNodeData[]; warnings: string[]; env: { BASE_URL: string } }> {
+): Promise<{ steps: BrowserNodeData[]; env: { BASE_URL: string }; warnings: string[] }> {
   const sent: RecordedBrowserStep[] = []
   const warnings: string[] = []
   const env = { BASE_URL: base }
@@ -231,7 +292,7 @@ async function recordPage(
   }
   const byId = new Map<string, BrowserNodeData>()
   for (const step of sent) byId.set(step.stepId, step.config)
-  return { steps: [...byId.values()], warnings, env }
+  return { steps: [...byId.values()], env, warnings }
 }
 
 type RecorderWindow = Window & { __pw_recorderSetMode(mode: string): void }
@@ -669,6 +730,188 @@ describe("BrowserRecording", () => {
         { action: "click", locator: { kind: "role", role: "button", name: "Ping", frame: 'iframe[title="Inner"]' } },
       ])
       expect(await replay(steps, replayContext(env, {}))).toBeUndefined()
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it.each(["js", "meta", "form"])(
+    "keeps an address the person opened when its page redirects by %s",
+    async (kind, context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/choice", async (page, liveSteps) => {
+        await page.getByLabel("Country").selectOption("BB")
+        await page.waitForTimeout(1_500)
+        await page.goto(`${base}/redirect-${kind}`)
+        await vi.waitFor(
+          () =>
+            expect(
+              liveSteps.some((step) => step.config.action === "navigate" && step.config.url.endsWith("/other")),
+            ).toBe(true),
+          { timeout: 3_000 },
+        )
+      })
+      expect(steps).toContainEqual({ action: "navigate", url: "{{env.BASE_URL}}/other" })
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "drops the slow postback a link click started when a hash changes before or after the request",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      for (const path of ["/slow-post-first#start", "/slow-post-hash#start"]) {
+        const { steps } = await recordPage(path, async (page) => {
+          const link = await page.locator("#t").boundingBox()
+          const heading = await page.getByRole("heading", { name: "Slow post" }).boundingBox()
+          if (link === null || heading === null) throw new Error("slow post page has no boxes")
+          await page.mouse.click(link.x + 5, link.y + 5)
+          await page.waitForTimeout(1_000)
+          await page.mouse.click(heading.x + 5, heading.y + 5)
+          await page.getByRole("heading", { name: "Slow target" }).waitFor({ timeout: 12_000 })
+          await page.waitForTimeout(500)
+        })
+        expect(steps).not.toContainEqual(
+          expect.objectContaining({ action: "navigate", url: expect.stringContaining("/slow-target") }),
+        )
+      }
+    },
+    2 * BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps an address change after a download link",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/download-page", async (page, liveSteps) => {
+        const box = await page.locator("#download").boundingBox()
+        if (box === null) throw new Error("download link has no box")
+        await page.mouse.click(box.x + 5, box.y + 5)
+        await page.waitForTimeout(7_000)
+        await page.evaluate(() => {
+          location.hash = "#/b"
+        })
+        await vi.waitFor(
+          () =>
+            expect(
+              liveSteps.some((step) => step.config.action === "navigate" && step.config.url.includes("#/b")),
+            ).toBe(true),
+          { timeout: 3_000 },
+        )
+      })
+      expect(steps.some((step) => step.action === "navigate" && step.url.includes("#/b"))).toBe(true)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps an address changed in place more than a second after a slow page load",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/slow-load-link", async (page, liveSteps) => {
+        await page.locator("#slow").click()
+        await page.getByRole("heading", { name: "Slow load" }).waitFor({ timeout: 10_000 })
+        await page.waitForTimeout(5_500)
+        await page.evaluate(() => {
+          location.hash = "#/b"
+        })
+        await vi.waitFor(
+          () =>
+            expect(
+              liveSteps.some((step) => step.config.action === "navigate" && step.config.url.includes("#/b")),
+            ).toBe(true),
+          { timeout: 5_000 },
+        )
+      })
+      expect(steps).toContainEqual({ action: "navigate", url: "{{env.BASE_URL}}/slow-load#/b" })
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "records a browser reload more than a second after a choice",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const reloaded = (steps: readonly BrowserNodeData[]): boolean => steps.some((step) => step.action === "navigate" && step.url === "{{env.BASE_URL}}/choice")
+      const { steps } = await recordPage("/choice-link", async (page, liveSteps) => {
+        await page.locator("#choice").click()
+        await page.getByLabel("Country").waitFor({ timeout: 10_000 })
+        await page.getByLabel("Country").selectOption("BB")
+        await page.waitForTimeout(6_000)
+        await page.reload()
+        await vi.waitFor(
+          () => {
+            const configs = liveSteps.map((step) => step.config)
+            const selectAt = configs.findIndex((config) => config.action === "select")
+            expect(selectAt).toBeGreaterThanOrEqual(0)
+            expect(reloaded(configs.slice(selectAt + 1))).toBe(true)
+          },
+          { timeout: 5_000 },
+        )
+      })
+      const selectAt = steps.findIndex((step) => step.action === "select")
+      expect(selectAt).toBeGreaterThanOrEqual(0)
+      expect(reloaded(steps.slice(selectAt + 1))).toBe(true)
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "does not let an old navigation mark a later route change as the page's own",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/stale-start", async (page, liveSteps) => {
+        await page.getByRole("button", { name: "Go" }).click()
+        await page.getByLabel("Choice").waitFor({ timeout: 10_000 })
+        await page.getByLabel("Choice").selectOption("BB")
+        await vi.waitFor(
+          () =>
+            expect(
+              liveSteps.some((step) => step.config.action === "navigate" && step.config.url.endsWith("/stale/after")),
+            ).toBe(true),
+          { timeout: 5_000 },
+        )
+      })
+      expect(steps).toContainEqual({ action: "navigate", url: "{{env.BASE_URL}}/stale/after" })
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "warns once when address changes are dropped on timing alone",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { warnings } = await recordPage("/warn", async (page) => {
+        await page.getByLabel("Country").selectOption("BB")
+        await page.waitForTimeout(600)
+        await page.getByLabel("Country").selectOption("AA")
+        await page.waitForTimeout(800)
+      })
+      const warning = "An address opened right after another action was not recorded. If you opened it yourself, add an Open a page step."
+      expect(warnings).toEqual([warning])
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "keeps an address the person opens more than a second after a choice as a step",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const { steps } = await recordPage("/choice", async (page, liveSteps) => {
+        await page.getByLabel("Country").selectOption("BB")
+        await page.waitForTimeout(1_500)
+        await page.goto(`${base}/other`)
+        await vi.waitFor(
+          () =>
+            expect(
+              liveSteps.some((step) => step.config.action === "navigate" && step.config.url.endsWith("/other")),
+            ).toBe(true),
+          { timeout: 3_000 },
+        )
+      })
+      expect(steps).toContainEqual({
+        action: "navigate",
+        url: "{{env.BASE_URL}}/other",
+      })
     },
     BROWSER_TEST_TIMEOUT_MS,
   )

@@ -16,10 +16,11 @@ export interface FixtureServer {
   setOrder(ids: readonly string[]): void
   ignore(on: boolean): void
   serve(path: string, html: (order: readonly string[]) => string): void
+  servePost(path: string, html: (body: URLSearchParams) => string): void
   close(): Promise<void>
 }
 
-const SELECTIVE_POST_PATHS: ReadonlySet<string> = new Set(["/zone", "/close", "/selected"])
+const SELECTIVE_POST_PATHS: ReadonlySet<string> = new Set(["/zone", "/close", "/selected", "/save"])
 
 function readBody(request: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -49,40 +50,42 @@ export async function startFixtureServer(): Promise<FixtureServer> {
   const recordedWrites: Write[] = []
   let ignoredCount = 0
   const pages = new Map<string, (order: readonly string[]) => string>()
+  const postPages = new Map<string, (body: URLSearchParams) => string>()
   let order: readonly string[] = []
   let ignoring = false
 
-  const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
-    const url = new URL(request.url ?? "/", "http://127.0.0.1")
-    if (request.method === "GET") {
-      const render = pages.get(url.pathname)
-      if (render === undefined) {
-        response.writeHead(404).end()
-        return
-      }
-      response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(render(order))
-      return
-    }
-    if (request.method !== "POST") {
-      response.writeHead(405).end()
-      return
-    }
+  // fallow-ignore-next-line complexity -- small test-server route handler; CRAP is a coverage estimate.
+  const handlePost = async (request: IncomingMessage, response: ServerResponse, path: string): Promise<void> => {
     const raw = await readBody(request)
-    const path = url.pathname
     const rowMatch = /^\/rows\/([^/]+)$/.exec(path)
     const mapMatch = /^\/map\/([^/]+)$/.exec(path)
-    if (rowMatch === null && mapMatch === null && !SELECTIVE_POST_PATHS.has(path)) {
+    const renderPost = postPages.get(path)
+    if (rowMatch === null && mapMatch === null && !SELECTIVE_POST_PATHS.has(path) && renderPost === undefined) {
       response.writeHead(404).end()
       return
     }
-    const row = rowMatch === null ? null : decodeURIComponent(rowMatch[1] ?? "")
-    const body = parseBody(raw)
-    if (ignoring) {
-      ignoredCount += 1
-    } else {
-      recordedWrites.push({ path, row, body })
+    if (rowMatch !== null || mapMatch !== null || SELECTIVE_POST_PATHS.has(path)) {
+      const row = rowMatch === null ? null : decodeURIComponent(rowMatch[1] ?? "")
+      if (ignoring) ignoredCount += 1
+      else recordedWrites.push({ path, row, body: parseBody(raw) })
     }
-    response.writeHead(204).end()
+    if (renderPost === undefined) response.writeHead(204).end()
+    else response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(renderPost(new URLSearchParams(raw)))
+  }
+
+  const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1")
+    if (request.method === "POST") {
+      await handlePost(request, response, url.pathname)
+      return
+    }
+    if (request.method !== "GET") {
+      response.writeHead(405).end()
+      return
+    }
+    const render = pages.get(url.pathname)
+    if (render === undefined) response.writeHead(404).end()
+    else response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(render(order))
   }
 
   const server = createServer((request, response) => {
@@ -112,6 +115,9 @@ export async function startFixtureServer(): Promise<FixtureServer> {
     },
     serve: (path, html) => {
       pages.set(path, html)
+    },
+    servePost: (path, html) => {
+      postPages.set(path, html)
     },
     close: async () => {
       server.closeAllConnections()

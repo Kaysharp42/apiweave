@@ -27,6 +27,9 @@ export async function recordFixture(
 ): Promise<BrowserNodeData[]> {
   server.reset()
   server.serve(fixture.path, fixture.html)
+  if (fixture.post !== undefined) {
+    for (const [postPath, render] of Object.entries(fixture.post)) server.servePost(postPath, render)
+  }
   const url = `${server.base}${fixture.path}`
   const received = new Map<string, RecordedBrowserStep>()
   let next = 0

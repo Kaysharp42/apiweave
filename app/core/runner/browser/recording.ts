@@ -100,6 +100,7 @@ const RECORDER_READY_TIMEOUT_MS = 5_000
 /** Shown once when the recorder's toolbar did not appear within the readiness budget. */
 export const RECORDER_SLOW_WARNING =
   "The recorder took a long time to start; actions made before the Recording bar appeared may not be recorded."
+// fallow-ignore-next-line code-duplication -- timing constants align token-wise with another module's UI column constants; no shared behaviour.
 const DEFAULT_THROTTLE_MS = 150
 /** Just past Playwright's `kActionBufferTimeout` (500 ms in its `RecorderSignalProcessor`). */
 const RECORDER_BUFFER_MS = 600
@@ -117,6 +118,10 @@ const RISK_WINDOW_MS = 1_000
  * `browser-disconnected` (always unproven) and not as a clean page close.
  */
 const PAGE_CLOSE_GRACE_MS = 100
+/** How long after any action a navigation can still be the page's own. */
+const ACTION_WINDOW_MS = 1_000
+const DROPPED_NAVIGATION_WARNING =
+  "An address opened right after another action was not recorded. If you opened it yourself, add an Open a page step."
 /** A page event dispatched just before Stop (an iframe click, say) can reach the recorder a moment after the click resolves. */
 const STOP_FLUSH_GRACE_MS = 50
 const log = getLogger("browser-recording")
@@ -126,6 +131,12 @@ const log = getLogger("browser-recording")
 function withoutFragment(url: string): string {
   const hash = url.indexOf("#")
   return hash === -1 ? url : url.slice(0, hash)
+}
+
+/** Whether `request` is a redirect that follows `root`. */
+function followsRedirect(request: Request, root: Request): boolean {
+  for (let from = request.redirectedFrom(); from !== null; from = from.redirectedFrom()) if (from === root) return true
+  return false
 }
 
 /** The first reason a recording ended. */
@@ -353,6 +364,21 @@ export class BrowserRecording {
   private deliveryFailed = false
   /** When the last recorder action arrived, to tell a dialog it opened from one the page raised later. */
   private lastActionAt: number | null = null
+  /** The newest main-document request since the last recorded action, to tell a navigation the page started. */
+  private mainNavigation: {
+    readonly method: string
+    readonly referer: boolean
+    readonly chained: boolean
+    readonly at: number
+    readonly request: Request
+    url: string
+    responded: boolean
+    committed: boolean
+    committedAt: number
+  } | null = null
+  /** When the last action other than a navigation, popup or noise arrived. */
+  private lastUserActionAt: number | null = null
+  private droppedNavigationWarned = false
   /** Selectors that matched a password field at any time in this recording. */
   private readonly passwordSelectors = new Set<string>()
   /** The field being typed into, and whether it is a password field. */
@@ -543,10 +569,30 @@ export class BrowserRecording {
     // Same-document navigations (a single-page app's pushState) count too.
     page.on("framenavigated", (frame) => {
       if (frame !== page.mainFrame()) return
+      const navigation = this.mainNavigation
+      if (navigation?.committed === true && Date.now() - navigation.committedAt > ACTION_WINDOW_MS) {
+        this.mainNavigation = null
+      } else if (navigation?.responded === true && !navigation.committed) {
+        navigation.committed = true
+        navigation.committedAt = Date.now()
+      }
       this.markRisk()
       this.recordPath(Date.now(), pathOf(frame.url()))
     })
     if (this.firefox) this.watchMainFrameRequests(page)
+    page.on("request", (request) => this.rememberMainNavigation(page, request))
+    page.on("response", (response) => {
+      const navigation = this.mainNavigation
+      if (navigation !== null && navigation.request === response.request()) navigation.responded = true
+    })
+    page.on("requestfailed", (request) => {
+      const navigation = this.mainNavigation
+      if (navigation !== null && navigation.request === request && !navigation.committed) this.mainNavigation = null
+    })
+    page.on("download", (download) => {
+      const navigation = this.mainNavigation
+      if (navigation !== null && !navigation.committed && download.url() === navigation.url) this.mainNavigation = null
+    })
     page.on("close", () => {
       this.pageCloseUnflushed = pageCloseUnflushed({
         lastRiskSeq: this.lastRiskSeq,
@@ -603,6 +649,82 @@ export class BrowserRecording {
       const oldest = this.navigationRequests.keys().next().value
       if (oldest !== undefined) this.navigationRequests.delete(oldest)
     }
+  }
+
+  /** Remember the newest main-document request; its headers are read only to tell whether a Referer is present. */
+  private rememberMainNavigation(page: Page, request: Request): void {
+    if (!request.isNavigationRequest() || request.frame() !== page.mainFrame()) return
+    if (request.redirectedFrom() !== null) {
+      this.noteNavigationRedirect(request)
+      return
+    }
+    const open = this.mainNavigation
+    if (open !== null && !this.isPageMade(open) && !this.withinActionWindow(open.at)) return
+    const at = Date.now()
+    this.mainNavigation = {
+      method: request.method(),
+      referer: request.headers()["referer"] !== undefined,
+      chained: this.chainsFrom(open, at),
+      at,
+      request,
+      url: request.url(),
+      responded: false,
+      committed: false,
+      committedAt: 0,
+    }
+  }
+
+  /** Record the newest URL of a redirect chain that follows the tracked request. */
+  private noteNavigationRedirect(request: Request): void {
+    const open = this.mainNavigation
+    if (open !== null && !open.committed && followsRedirect(request, open.request)) open.url = request.url()
+  }
+
+  /** Whether a request at `at` directly follows a recent page-made navigation. */
+  private chainsFrom(open: BrowserRecording["mainNavigation"], at: number): boolean {
+    return open !== null && this.isPageMade(open) && (!open.committed || at - open.committedAt <= ACTION_WINDOW_MS)
+  }
+
+  /** Whether the request is the page's own, judged with the last action as known when the navigation is recorded. */
+  private isPageMade(navigation: {
+    readonly method: string
+    readonly referer: boolean
+    readonly chained: boolean
+    readonly at: number
+  }): boolean {
+    return (
+      navigation.method !== "GET" ||
+      (navigation.referer && (navigation.chained || this.withinActionWindow(navigation.at)))
+    )
+  }
+
+  /** Whether a request that began at `at` is within one second of the last action, either side. */
+  private withinActionWindow(at: number): boolean {
+    return this.lastUserActionAt !== null && Math.abs(at - this.lastUserActionAt) <= ACTION_WINDOW_MS
+  }
+
+  /** A recorded action other than a navigation or popup starts a new page-started window. */
+  private noteUserAction(): void {
+    if (this.mainNavigation?.committed === true) this.mainNavigation = null
+    this.lastUserActionAt = Date.now()
+  }
+
+  /** The last action's time when this navigation was started by the page, and whether timing alone decided it. */
+  private pageStartedNavigationAt(): { readonly actedAt: number; readonly timingOnly: boolean } | null {
+    const navigation = this.mainNavigation
+    const actedAt = this.lastUserActionAt
+    this.mainNavigation = null
+    if (actedAt === null) return null
+    const byPage = navigation !== null && this.isPageMade(navigation)
+    if (!byPage && !this.withinActionWindow(navigation?.at ?? Date.now())) return null
+    return { actedAt, timingOnly: navigation !== null && !byPage }
+  }
+
+  /** Warn once per recording when a dropped navigate had no Referer and no POST and was dropped by timing alone. */
+  private warnDroppedNavigation(): void {
+    if (this.droppedNavigationWarned) return
+    this.droppedNavigationWarned = true
+    this.emitWarning(DROPPED_NAVIGATION_WARNING)
   }
 
   private recordPath(at: number, path: string | null): void {
@@ -815,6 +937,7 @@ export class BrowserRecording {
     this.deliver("ended", () => this.listener.ended())
   }
 
+  // fallow-ignore-next-line complexity -- one guard around the existing receipt branches; CRAP is a coverage estimate.
   private receive(kind: "added" | "updated", page: Page, raw: unknown): void {
     if (!this.accepting) {
       this.markDroppedLate()
@@ -836,6 +959,7 @@ export class BrowserRecording {
     }
     if (classified.kind === "unsupported") {
       this.lastActionAt = Date.now()
+      if (onMainPage) this.noteUserAction()
       const popupId = onMainPage ? undefined : this.popupIdFor(page)
       this.enqueue(
         () => this.report(this.converter.unsupported(classified, popupId)),
@@ -845,7 +969,56 @@ export class BrowserRecording {
       )
       return
     }
+    if (onMainPage && this.handleMainPageAction(kind, page, classified.action)) return
     this.receiveAction(kind, page, raw, classified.action, classified.ref, onMainPage)
+  }
+
+  /**
+   * Apply the page-started navigation rule to a main-page action. True when
+   * the action was a navigation the page started, whose replacement check was
+   * queued so the caller drops the navigate step.
+   */
+  private handleMainPageAction(kind: "added" | "updated", page: Page, action: RecorderAction): boolean {
+    if (action.name === "navigate") {
+      const dropped = this.pageStartedNavigationAt()
+      // A page that did not open stays a recorded step, whoever started it.
+      if (dropped === null || (action.url !== undefined && isErrorPageUrl(action.url))) return false
+      this.lastActionAt = Date.now()
+      const proof = this.navigateProof(page, action, true)
+      this.enqueue(async () => {
+        if (proof !== undefined && !(await proof)) {
+          this.report(this.converter.processingError(kind, { name: action.name }))
+          return
+        }
+        if (dropped.timingOnly) this.warnDroppedNavigation()
+        await this.checkPageNavigation(page, dropped.actedAt)
+      }, kind)
+      return true
+    }
+    if (action.name !== "openPage") this.noteUserAction()
+    return false
+  }
+
+  /** The address check a navigation the page started earns: no landmarks, only the path at the last action and now. */
+  private async checkPageNavigation(page: Page, actedAt: number): Promise<void> {
+    // Once Stop is asked for, one address check is kept, as after a click; the rest would hold later steps past the drain limit.
+    if (this.ending) {
+      if (this.endedCheckUsed || pathOf(page.url()) === this.pathAt(actedAt)) return
+      this.endedCheckUsed = true
+    }
+    try {
+      await settle(page, OUTCOME_SETTLE_MS, OUTCOME_SETTLE_INTERVAL_MS)
+      // Firefox keeps the address of a page it could not open: ask the page.
+      const address = await pageAddress(page)
+      if (address === null || isErrorPageUrl(address)) return
+      if ((await Promise.all([...this.waitingOutcomes])).some((changes) => changes)) return
+      const before: PageState = { path: this.pathAt(actedAt), landmarks: [] }
+      const after: PageState = { path: pathOf(address), landmarks: [] }
+      const check = outcomeCheck(before, after, this.converter.avoidedTexts(), this.converter.checkValues())
+      if (check !== null) this.report(this.converter.addCheck(check.config))
+    } catch {
+      // An automatic check never creates a gap or fails a step.
+    }
   }
 
   /** Validate a raw action; a classifier that throws is treated like a malformed payload so it cannot escape the listener. */
@@ -1114,8 +1287,12 @@ export class BrowserRecording {
 
   /** The path the main page was on when the user acted, or null when it is not known yet. */
   private pathAsActed(): string | null {
-    const actedBy = Date.now() - RECORDER_BUFFER_MS
-    return [...this.paths].reverse().find((entry) => entry.at <= actedBy)?.path ?? null
+    return this.pathAt(Date.now() - RECORDER_BUFFER_MS)
+  }
+
+  /** The main page's path at `at`, or null when no path that early is known. */
+  private pathAt(at: number): string | null {
+    return [...this.paths].reverse().find((entry) => entry.at <= at)?.path ?? null
   }
 
   /**

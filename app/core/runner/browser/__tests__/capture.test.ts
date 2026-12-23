@@ -290,6 +290,7 @@ describe("capturePage", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     let attempts = 0
     const raced = {
       context: () => ({ browser: () => ({ browserType: () => ({ name: () => "firefox" }) }) }),
+      isClosed: () => false,
       url: () => failed,
       evaluate: () => {
         attempts += 1
@@ -304,6 +305,7 @@ describe("capturePage", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     try {
       const silent = {
         context: () => ({ browser: () => ({ browserType: () => ({ name: () => "firefox" }) }) }),
+        isClosed: () => false,
         url: () => good,
         evaluate: () => new Promise(() => undefined),
       } as unknown as Page

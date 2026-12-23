@@ -8,6 +8,7 @@ import { pageAddress, readTitle, rememberSecretField, within } from "./capture"
 import { measureCanvas } from "./canvas_position"
 import { inOpenedPage, isErrorPageRefusal, isErrorPageUrl, registerErrorPageCheck, unlessErrorPage, withoutErrorPageCheck } from "./error_page"
 import { buildLocator } from "./locator"
+import { runAndWait } from "./page_requests"
 import { PageCrashedError, WindowStillOpenError, type PageTracker } from "./page_tracker"
 import { pollUntil } from "./poll"
 import { ScrollChangedError, locatorCounts, scrollFirst } from "./scroll_first"
@@ -19,6 +20,20 @@ export const DEFAULT_NAVIGATE_TIMEOUT_MS = 30_000
 const DETAIL_MAX_CHARS = 2_000
 /** The longest a single read inside a polling `expect-*` waits before the next try. */
 const POLL_READ_MAX_MS = 1_000
+
+/** How long a step waits after its action ends for requests begun during or after it, at most its own timeout. */
+export const OWN_REQUESTS_MS = 5_000
+/** The evidence note a step carries when its action's requests were still open when the wait ended. */
+export const STILL_WAITING_NOTE = "The page was still waiting for the server when this step ended."
+/** The actions whose own requests a step waits for after they finish. */
+const WAITED_ACTIONS: ReadonlySet<BrowserNodeData["action"]> = new Set([
+  "click",
+  "press",
+  "select",
+  "check",
+  "uncheck",
+  "fill",
+])
 
 /** How long closing a tab or window may take before the step gives up on it. */
 const CLOSE_WINDOWS_MS = 3_000
@@ -904,6 +919,19 @@ async function failureAfterCleanup(pages: Pick<PageTracker, "page" | "closeOpene
   )
 }
 
+/** Runs one action, waiting for requests it started when that action is one of {@link WAITED_ACTIONS}. */
+async function performAndWait(
+  page: Page,
+  config: BrowserNodeData,
+  action: () => Promise<Compared>,
+  timeout: number,
+): Promise<{ readonly compared: Compared; readonly stillOpen: boolean }> {
+  if (!WAITED_ACTIONS.has(config.action)) return { compared: await action(), stillOpen: false }
+  const waited = await runAndWait(page, action, Math.min(OWN_REQUESTS_MS, timeout))
+  if (page.isClosed()) throw new StepFailure("the browser was closed")
+  return { compared: waited.value, stillOpen: waited.stillOpen }
+}
+
 /**
  * Run one browser step on the page in `pages`. Never throws for a failure of
  * the step itself: the outcome says whether it passed, with a value-free error
@@ -917,9 +945,13 @@ export async function runBrowserStep(
   const { page } = pages
   disarmDialog(page)
   const timeout = config.timeoutMs ?? (config.action === "navigate" ? DEFAULT_NAVIGATE_TIMEOUT_MS : DEFAULT_STEP_TIMEOUT_MS)
+  let stillOpen = false
   try {
     await refuseWindows(pages, OPENED_BEFORE_FAILURES)
-    const compared = await perform(page, config, ctx, timeout)
+    // Requests a scroll to the element started count too: the next step may need what they load.
+    const waited = await performAndWait(page, config, () => perform(page, config, ctx, timeout), timeout)
+    stillOpen = waited.stillOpen
+    const compared = waited.compared
     // Read the page facts before checking for a window: the round trip gives
     // a window that is still opening time to be listed.
     const facts = await pageFacts(page)
@@ -927,7 +959,15 @@ export async function runBrowserStep(
     // steps acting on the wrong one, so the new page is closed and the step fails.
     await refuseWindows(pages, OPENED_FAILURES)
     if (page.isClosed()) throw new StepFailure("the browser was closed")
-    return { passed: true, result: { action: config.action, ...compared, ...facts } }
+    return {
+      passed: true,
+      result: {
+        action: config.action,
+        ...compared,
+        ...(stillOpen ? { evidenceNote: STILL_WAITING_NOTE } : {}),
+        ...facts,
+      },
+    }
   } catch (error) {
     const failure = await failureAfterCleanup(pages, error)
     const detail = detailOf(failure, ctx.mask)
@@ -939,6 +979,7 @@ export async function runBrowserStep(
         ...(failure instanceof StepFailure ? failure.compared : {}),
         ...(detail !== undefined ? { detail } : {}),
         ...(isClosed(failure) || failure instanceof PageCrashedError ? {} : await pageFacts(page)),
+        ...(stillOpen ? { evidenceNote: STILL_WAITING_NOTE } : {}),
       },
     }
   }

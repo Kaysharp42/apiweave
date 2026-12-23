@@ -692,6 +692,38 @@ describe("a failed browser step", () => {
   })
 })
 
+describe("a passed browser step", () => {
+  it("shows its evidence note with no other browser line in every format", () => {
+    const note = "The page was still waiting for the server when this step ended."
+    const workflow: ReportWorkflow = {
+      workflowId: "wf_1",
+      name: "Web login",
+      nodes: [{ nodeId: "b1", type: "browser", label: "Click Send", position: { x: 0, y: 0 } }],
+    }
+    const run = makeRun({
+      status: "completed",
+      nodeStatuses: { b1: { status: "passed" } },
+      results: [
+        result("b1", {
+          status: "passed",
+          browser: { action: "click", url: "https://app.example.test/secret-page", evidenceNote: note },
+        }),
+      ],
+    })
+    const input: ReportInput = { kind: "run", run, workflow }
+    const consoleReport = buildConsoleReport(input, false)
+    expect(consoleReport).toContain(`      ${note}\n`)
+    expect(consoleReport).not.toContain("https://app.example.test/secret-page")
+    const junit = buildJUnitReport(input)
+    const testCase = all(all(parseXml(junit), "testsuite")[0]!, "testcase")[0]!
+    expect(all(testCase, "system-out")[0]?.text).toContain(note)
+    expect(junit).not.toContain("https://app.example.test/secret-page")
+    const html = buildHtmlReport(input)
+    expect(html).toContain(`<div class="detail">${note}</div>`)
+    expect(html).not.toContain("https://app.example.test/secret-page")
+  })
+})
+
 describe("evidence of a called workflow", () => {
   const workflow: ReportWorkflow = {
     workflowId: "wf_1",
