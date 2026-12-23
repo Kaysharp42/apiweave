@@ -36,7 +36,14 @@ const SECOND_PAGE = `<!doctype html><meta charset="utf-8"><title>Second</title><
 const NAVIGATE_PAGE = `<!doctype html><meta charset="utf-8"><title>Navigate</title>
 <button id="go" type="button" onclick="location.href='/second'">Go</button>`
 
+/** Posts itself on every choice, and its clock keeps it from ever settling. */
+const TICKING_PAGE = `<!doctype html><meta charset="utf-8"><title>Ticking</title><b id="clock"></b>
+<form method="post"><select name="size" aria-label="Size" onchange="this.form.submit()"><option></option><option>L</option></select></form>
+<label for="note">Note</label><input id="note" type="text"><button type="button">Done</button>
+<script>setInterval(() => { clock.textContent = Date.now() }, 60)</script>`
+
 const PAGES: Readonly<Record<string, string>> = {
+  "/ticking": TICKING_PAGE,
   "/form": FORM_PAGE,
   "/second": SECOND_PAGE,
   "/navigate": NAVIGATE_PAGE,
@@ -902,6 +909,34 @@ describe("recording stop and crash", () => {
         expect(deliveryGaps(clicked)).toHaveLength(0)
       } finally {
         await clicked.cleanup()
+      }
+    },
+    BROWSER_TEST_TIMEOUT_MS,
+  )
+
+  it(
+    "Stop keeps the last steps after quick choices that each reload a page that never settles",
+    async (context) => {
+      if (channel === undefined) context.skip()
+      const capture = await openRecording("/ticking")
+      try {
+        for (let choice = 0; choice < 7; choice += 1) {
+          await waitForRecordingMode(capture.page, WAIT_MS)
+          const reloaded = capture.page.waitForEvent("domcontentloaded")
+          await capture.page.getByLabel("Size").selectOption("L")
+          await reloaded
+          await wait(600)
+        }
+        await capture.page.getByLabel("Note").fill("kept")
+        await capture.page.getByRole("button", { name: "Done" }).click()
+        await capture.recording.stop()
+        expect(configs(capture).map((config) => config.action).filter((action) => action !== "navigate")).toEqual([
+          ...Array.from({ length: 7 }, () => "select"),
+          "fill",
+          "click",
+        ])
+      } finally {
+        await capture.cleanup()
       }
     },
     BROWSER_TEST_TIMEOUT_MS,

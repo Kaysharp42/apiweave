@@ -997,6 +997,11 @@ export class BrowserRecording {
 
   /** The address check a navigation the page started earns: no landmarks, only the path at the last action and now. */
   private async checkPageNavigation(page: Page, actedAt: number): Promise<void> {
+    // Once Stop is asked for, one address check is kept, as after a click; the rest would hold later steps past the drain limit.
+    if (this.ending) {
+      if (this.endedCheckUsed || pathOf(page.url()) === this.pathAt(actedAt)) return
+      this.endedCheckUsed = true
+    }
     try {
       await settle(page, OUTCOME_SETTLE_MS, OUTCOME_SETTLE_INTERVAL_MS)
       // Firefox keeps the address of a page it could not open: ask the page.

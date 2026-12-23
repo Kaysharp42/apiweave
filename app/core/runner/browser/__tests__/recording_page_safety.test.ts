@@ -256,6 +256,7 @@ describe("recording page safety", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     // The choice goes there itself, so the address is checked and not opened again.
     expect(good.steps.some((step) => step.action === "expect-url" && step.url.endsWith("/final"))).toBe(true)
     expect(good.steps.filter((step) => step.action === "navigate")).toHaveLength(1)
+    expect(good.steps.some((step) => step.action === "select")).toBe(true)
     expect(good.steps.some((step) => step.action === "needs-review")).toBe(false)
 
     const failed = await recordFrom("/chooser", async (page) => {
@@ -281,6 +282,7 @@ describe("recording page safety", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
     // The choice goes there itself, so the address is checked and not opened again.
     expect(good.steps.some((step) => step.action === "expect-url" && step.url.endsWith("/final"))).toBe(true)
     expect(good.steps.filter((step) => step.action === "navigate")).toHaveLength(1)
+    expect(good.steps.some((step) => step.action === "select")).toBe(true)
     expect(good.steps.some((step) => step.action === "needs-review")).toBe(false)
 
     const failed = await recordFrom("/chooser", async (page) => {
