@@ -224,11 +224,11 @@ test.describe("canvas move to project", () => {
     await openWorkflow(page);
 
     await page.getByRole("button", { name: "More actions" }).click();
-    // Q1: at the labelled density the menu exists for this one item.
-    await expect(page.getByRole("menuitem")).toHaveCount(1);
-    await expect(
-      page.getByRole("menuitem", { name: "Move to project…" }),
-    ).toBeVisible();
+    // Q1: at the labelled density the menu holds only what never sits inline.
+    await expect(page.getByRole("menuitem")).toHaveText([
+      "Move to project…",
+      "Browser for this workflow…",
+    ]);
     await page.getByRole("menuitem", { name: "Move to project…" }).click();
 
     const select = page.getByRole("combobox", { name: "Target project" });
