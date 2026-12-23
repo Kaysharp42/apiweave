@@ -78,6 +78,80 @@ test("openTab refreshes workflow payload for an existing tab", () => {
   assert.deepEqual(tab.workflow!.variables, fullWorkflow.variables);
 });
 
+test("openTab keeps an unsaved tab on the workflow its edits are based on", () => {
+  resetStore();
+
+  const base = {
+    workflowId: "wf-draft",
+    workspaceId: "ws-1",
+    name: "Orders",
+    nodes: [{ nodeId: "start-1", type: "start" }],
+    edges: [],
+    variables: {},
+    rev: 1,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  } as unknown as Workflow;
+  const draft = {
+    ...base,
+    variables: { mine: "1" },
+    rev: 1,
+  } as unknown as Workflow;
+  const newer = {
+    ...base,
+    name: "Orders renamed",
+    nodes: [
+      { nodeId: "start-1", type: "start" },
+      { nodeId: "agent-1", type: "http-request" },
+    ],
+    variables: { fromAgent: "1" },
+    rev: 2,
+  } as unknown as Workflow;
+
+  useTabStore.getState().openTab(base);
+  useTabStore.getState().markDirty("wf-draft");
+  useTabStore.getState().openTab(newer);
+  let tab = useTabStore.getState().tabs[0]!;
+  assert.equal(tab.workflow!.rev, 1);
+  assert.equal(tab.isDirty, true);
+
+  useTabStore.getState().stashDraft("wf-draft", draft);
+  // A copy with different content leaves the base and draft alone.
+  useTabStore.getState().updateTabWorkflow("wf-draft", { ...newer, rev: 3 });
+  tab = useTabStore.getState().tabs[0]!;
+  assert.equal(tab.workflow!.rev, 1);
+  assert.equal(tab.draft, draft);
+});
+
+test("openTab lets a clean tab take the newer workflow revision", () => {
+  resetStore();
+
+  const make = (rev: number, nodeCount: number) =>
+    ({
+      workflowId: "wf-clean",
+      workspaceId: "ws-1",
+      name: "Orders",
+      nodes: Array.from({ length: nodeCount }, (_, index) => ({
+        nodeId: `n-${index}`,
+        type: "http-request",
+      })),
+      edges: [],
+      variables: {},
+      rev,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    }) as unknown as Workflow;
+
+  useTabStore.getState().openTab(make(1, 1));
+  useTabStore.getState().openTab(make(2, 2));
+
+  const tab = useTabStore.getState().tabs[0]!;
+  assert.equal(tab.workflow!.rev, 2);
+  assert.equal(tab.workflow!.nodes.length, 2);
+  assert.equal(tab.draft, undefined);
+  assert.equal(tab.isDirty, false);
+});
+
 test("updateTabWorkflow replaces stored workflow snapshot", () => {
   resetStore();
 
@@ -354,4 +428,38 @@ test("tab cycling stays inside the current workspace", () => {
   // ws-1's tabs.
   useTabStore.getState().activateNextTab("ws-2");
   assert.equal(useTabStore.getState().activeTabIdByWorkspace["ws-2"], "wf-2");
+});
+
+const browserWorkflow = (rev: number, timezoneId: string, name = "Flow"): Workflow =>
+  ({
+    workflowId: "wf-b",
+    workspaceId: "ws-1",
+    name,
+    nodes: [],
+    edges: [],
+    variables: {},
+    browser: { timezoneId },
+    rev,
+  }) as unknown as Workflow;
+
+test("a server change to only the browser settings keeps a dirty tab's older base", () => {
+  resetStore();
+  useTabStore.getState().openTab(browserWorkflow(1, "Europe/Paris"));
+  useTabStore.getState().markDirty("wf-b");
+
+  useTabStore.getState().updateTabWorkflow("wf-b", browserWorkflow(2, "Asia/Tokyo"));
+
+  assert.equal(useTabStore.getState().tabs[0]!.workflow!.rev, 1);
+});
+
+test("a kept draft keeps its own browser settings on a newer copy", () => {
+  resetStore();
+  useTabStore.getState().openTab(browserWorkflow(1, "Europe/Paris"));
+  useTabStore.getState().stashDraft("wf-b", browserWorkflow(1, "Asia/Tokyo"));
+
+  useTabStore.getState().updateTabWorkflow("wf-b", browserWorkflow(2, "Europe/Paris", "Renamed"));
+
+  const tab = useTabStore.getState().tabs[0]!;
+  assert.equal(tab.draft!.rev, 2);
+  assert.deepEqual(tab.draft!.browser, { timezoneId: "Asia/Tokyo" });
 });

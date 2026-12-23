@@ -172,6 +172,156 @@ describe("useCanvasPendingEdits", () => {
     reopened.unmount();
   });
 
+  it("keeps the new name and the edits when a rename follows the draft's base", async () => {
+    mountEditedCanvas(makeWorkflow(), true).unmount();
+    useTabStore.getState().updateTabWorkflow(
+      "wf1",
+      makeWorkflow({ name: "Orders renamed", rev: 2 }),
+    );
+    expect(tab()!.workflow!.rev).toBe(2);
+    expect(tab()!.workflow!.name).toBe("Orders renamed");
+    expect(tab()!.draft!.rev).toBe(2);
+    expect(tab()!.draft!.name).toBe("Orders renamed");
+    expect(tab()!.draft!.nodes[0]!.label).toBe("Edited label");
+
+    updateMock.mockImplementation(async (_workspaceId, _workflowId, body) => {
+      expect(body.expectedRevision).toBe(2);
+      return {
+        ...makeWorkflow({ name: "Orders renamed", rev: 3 }),
+        nodes: body.nodes!,
+        edges: body.edges!,
+        variables: body.variables!,
+      };
+    });
+
+    const closing = confirmCloseTabs(["wf1"]);
+    await vi.waitFor(() =>
+      expect(usePendingEditsStore.getState().promptFor).toBe("Orders renamed"),
+    );
+    usePendingEditsStore.getState().answer("save");
+
+    expect(await closing).toBe(true);
+    const [, , body] = updateMock.mock.calls[0]!;
+    expect(body.nodes![0]!.label).toBe("Edited label");
+    expect(tab()!.workflow!.name).toBe("Orders renamed");
+    expect(tab()!.workflow!.variables).toEqual({ token: "abc" });
+    expect(tab()!.isDirty).toBe(false);
+    expect(vi.mocked(toast.error)).not.toHaveBeenCalled();
+  });
+
+  it("keeps the old base when a rename returns somebody else's newer content", async () => {
+    mountEditedCanvas(makeWorkflow(), true).unmount();
+    // An agent saved rev2 with a changed variable; the rename lands on top.
+    useTabStore.getState().updateTabWorkflow(
+      "wf1",
+      makeWorkflow({
+        name: "Orders renamed",
+        rev: 3,
+        variables: { fromAgent: "1" },
+      }),
+    );
+    expect(tab()!.workflow!.rev).toBe(1);
+    expect(tab()!.workflow!.name).toBe("Orders");
+    expect(tab()!.draft!.rev).toBe(1);
+    expect(tab()!.draft!.name).toBe("Orders");
+    expect(tab()!.draft!.nodes[0]!.label).toBe("Edited label");
+
+    updateMock.mockRejectedValue(
+      new IpcError("conflict", "workflow revision is stale"),
+    );
+
+    const closing = confirmCloseTabs(["wf1"]);
+    await vi.waitFor(() =>
+      expect(usePendingEditsStore.getState().promptFor).toBe("Orders renamed"),
+    );
+    usePendingEditsStore.getState().answer("save");
+
+    expect(await closing).toBe(false);
+    const [, , body] = updateMock.mock.calls[0]!;
+    expect(body.expectedRevision).toBe(1);
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
+      expect.stringContaining("changed elsewhere"),
+      expect.anything(),
+    );
+    expect(tab()!.draft!.nodes[0]!.label).toBe("Edited label");
+  });
+
+  it("still reports a conflict when a rename to the same name returns an agent's newer version", async () => {
+    mountEditedCanvas(makeWorkflow(), true).unmount();
+    // Pressing Enter on the prefilled name writes nothing; the server answers
+    // with the agent's newer rev2 and its changed variable.
+    useTabStore.getState().updateTabWorkflow(
+      "wf1",
+      makeWorkflow({ rev: 2, variables: { fromAgent: "1" } }),
+    );
+
+    updateMock.mockImplementation(async (_workspaceId, _workflowId, body) => {
+      if (body.expectedRevision !== 2) {
+        throw new IpcError("conflict", "workflow revision is stale");
+      }
+      return {
+        ...makeWorkflow({ rev: 3 }),
+        nodes: body.nodes!,
+        edges: body.edges!,
+        variables: body.variables!,
+      };
+    });
+
+    const closing = confirmCloseTabs(["wf1"]);
+    await vi.waitFor(() =>
+      expect(usePendingEditsStore.getState().promptFor).toBe("Orders"),
+    );
+    usePendingEditsStore.getState().answer("save");
+
+    expect(await closing).toBe(false);
+    const [, , body] = updateMock.mock.calls[0]!;
+    expect(body.expectedRevision).toBe(1);
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith(
+      expect.stringContaining("changed elsewhere"),
+      expect.anything(),
+    );
+    expect(tab()!.draft!.nodes[0]!.label).toBe("Edited label");
+  });
+
+  it("takes a moved workspace's copy as the base and saves the draft without a conflict", async () => {
+    mountEditedCanvas(makeWorkflow(), true).unmount();
+    const moved = makeWorkflow({ workspaceId: "ws2", rev: 3 });
+    useTabStore.getState().openTab(moved);
+    expect(tab()!.workspaceId).toBe("ws2");
+    expect(tab()!.workflow!.rev).toBe(3);
+    expect(tab()!.draft!.rev).toBe(3);
+    expect(tab()!.draft!.workspaceId).toBe("ws2");
+    expect(tab()!.draft!.nodes[0]!.label).toBe("Edited label");
+
+    updateMock.mockImplementation(async (workspaceId, _workflowId, body) => {
+      if (workspaceId !== "ws2" || body.expectedRevision !== 3) {
+        throw new IpcError("conflict", "workflow revision is stale");
+      }
+      return {
+        ...moved,
+        rev: 4,
+        nodes: body.nodes!,
+        edges: body.edges!,
+        variables: body.variables!,
+      };
+    });
+
+    const closing = confirmCloseTabs(["wf1"]);
+    await vi.waitFor(() =>
+      expect(usePendingEditsStore.getState().promptFor).toBe("Orders"),
+    );
+    usePendingEditsStore.getState().answer("save");
+
+    expect(await closing).toBe(true);
+    const [, , body] = updateMock.mock.calls[0]!;
+    expect(body.nodes![0]!.label).toBe("Edited label");
+    expect(tab()!.workflow!.rev).toBe(4);
+    expect(tab()!.workflow!.workspaceId).toBe("ws2");
+    expect(tab()!.workflow!.variables).toEqual({ token: "abc" });
+    expect(tab()!.isDirty).toBe(false);
+    expect(vi.mocked(toast.error)).not.toHaveBeenCalled();
+  });
+
   it("keeps the draft when the workflow changed elsewhere since it was cut", async () => {
     mountEditedCanvas(makeWorkflow(), true).unmount();
     updateMock.mockRejectedValue(

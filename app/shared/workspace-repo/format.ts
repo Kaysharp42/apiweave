@@ -85,7 +85,6 @@ export const RECORD_FOLDER = { project: "projects", workflow: "workflows", envir
 /** The longest slug a record file's name (and a workspace's slug) may carry. */
 export const MAX_SLUG_LENGTH = 60
 const MAX_NAME_LENGTH = 200
-const MAX_DESCRIPTION_LENGTH = 2000
 
 /** Far above the 26 characters of an id generated here (a ULID, `core/id.ts`). */
 export const MAX_RECORD_ID_LENGTH = 128
@@ -130,9 +129,7 @@ const NameSchema = z
   .string()
   .min(1)
   .max(MAX_NAME_LENGTH, { message: `a name may be at most ${MAX_NAME_LENGTH} characters` })
-const DescriptionSchema = z
-  .string()
-  .max(MAX_DESCRIPTION_LENGTH, { message: `a description may be at most ${MAX_DESCRIPTION_LENGTH} characters` })
+const DescriptionSchema = z.string()
 /**
  * Variables, by name. `z.record` cannot hold a variable named `__proto__`: it
  * builds its output by assigning each key onto a fresh object, where that key

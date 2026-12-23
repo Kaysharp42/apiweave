@@ -127,7 +127,7 @@ async function saveDraft(id: string): Promise<void> {
         expectedRevision: draft.rev,
       }),
     );
-    useTabStore.getState().updateTabWorkflow(id, saved);
+    useTabStore.getState().replaceTabWorkflow(id, saved);
     markCleanIfDraftSaved(id, draft);
   } catch (error) {
     toast.error(`Failed to save "${tab.name}" — ${saveFailureCause(error)}`, {

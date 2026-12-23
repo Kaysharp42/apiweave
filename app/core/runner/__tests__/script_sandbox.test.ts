@@ -14,6 +14,7 @@ function run(source: string, overrides: Partial<ScriptRun> = {}, signal?: AbortS
     data: {},
     secrets: {},
     uuid: () => "00000000-0000-4000-8000-000000000000",
+    maskedValues: [],
     ...overrides,
   }, signal)
 }
@@ -265,4 +266,69 @@ describe("scriptSecretNames", () => {
     expect(scriptSecretNames(source)).toEqual(["API_KEY", "OTHER"])
     expect(scriptSecretNames(JSON.stringify({ scripts: { preRequest: source } }))).toEqual(["API_KEY", "OTHER"])
   })
+})
+
+it("masks a console line, a test failure and an error before cutting them", async () => {
+  const secret = "FAKE-secret-0123456789"
+  const { outcome } = await run(
+    `const long = "x".repeat(1990) + aw.secrets.get("K")
+     console.log(long)
+     aw.test("t", () => { throw new Error(long) })
+     throw new Error(long)`,
+    { secrets: { K: secret }, maskedValues: [secret] },
+  )
+  expect(outcome.logs).toHaveLength(1)
+  expect(JSON.stringify(outcome)).not.toContain("FAKE")
+})
+
+it("masks a secret across the 2,000-character cut and across the first cut of a long line", async () => {
+  const secret = "FAKE-secret-0123456789"
+  const acrossCut = `${"x".repeat(1990)}${secret}${"y".repeat(100)}`
+  const across2000 = await run("console.log(aw.response.body)", {
+    secrets: { K: secret },
+    maskedValues: [secret],
+    response: { status: 200, headers: {}, body: acrossCut },
+  })
+  expect(across2000.outcome.logs).toHaveLength(1)
+  expect(across2000.outcome.logs[0]).toContain("<SECRET>")
+  expect(across2000.outcome.logs[0]).not.toContain("FAKE")
+
+  const firstCut = `${"x".repeat(4 * 1024 - 10)}${secret}${"y".repeat(100)}`
+  const acrossFirst = await run("console.log(aw.response.body)", {
+    secrets: { K: secret },
+    maskedValues: [secret],
+    response: { status: 200, headers: {}, body: firstCut },
+  })
+  expect(acrossFirst.outcome.logs).toEqual([`${"x".repeat(2000)}…`])
+})
+
+it("drops a secret longer than the first cut at its start, raw and JSON-escaped", async () => {
+  const secret = `FAKE-"\\\n${"abcdefghij".repeat(1_800)}`.slice(0, 17_000)
+  const bodies = [`${"x".repeat(1990)}${secret}`, `${"x".repeat(1990)}${JSON.stringify(secret).slice(1, -1)}`]
+  for (const body of bodies) {
+    const { outcome } = await run("console.log(aw.response.body)", {
+      secrets: { K: secret },
+      maskedValues: [secret],
+      response: { status: 200, headers: {}, body },
+    })
+    expect(outcome.error).toBeUndefined()
+    expect(outcome.logs).toEqual([`${"x".repeat(1990)}…`])
+  }
+})
+
+it("logs a large body twice and still finishes within the timeout", async () => {
+  const body = "line ".repeat(200_000)
+  const { outcome } = await run(
+    `const b = String(aw.response.body)
+     console.log(b)
+     console.log("again " + b)
+     let n = 0
+     for (let i = 0; i < 100000; i++) n += i
+     aw.test("sum", () => { if (n < 1) throw new Error("no") })`,
+    { response: { status: 200, headers: {}, body } },
+  )
+  expect(outcome.error).toBeUndefined()
+  expect(outcome.logs).toHaveLength(2)
+  expect(outcome.logs[0]!.length).toBe(2001)
+  expect(outcome.tests).toEqual([{ name: "sum", passed: true }])
 })

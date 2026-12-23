@@ -287,7 +287,7 @@ export class ProjectExportService {
         createdWorkflows.push(created)
         workflowMapping.set(workflow.workflowId, created.workflowId)
         if (oldEnvId && !mappedEnvId) {
-          warnings.push(`Environment reference '${oldEnvId}' in workflow '${create.name}' could not be mapped`)
+          warnings.push(`Selected environment in workflow '${create.name}' could not be mapped`)
         }
       }
 
@@ -300,7 +300,7 @@ export class ProjectExportService {
           const mapped = workflowMapping.get(targetWorkflowId)
           if (mapped !== undefined) return mapped
           if (this.workflows.getByIdInWorkspace(targetWorkflowId, targetWorkspaceId)) return targetWorkflowId
-          warnings.push(callTargetClearedWarning(node.label ?? node.nodeId, created.name, targetWorkflowId))
+          warnings.push(callTargetClearedWarning(node, created.name))
           return null
         })
         const changed = nodes.some((node, index) => node !== created.nodes[index])
@@ -422,7 +422,8 @@ function validateBundle(bundle: ProjectBundle): string[] {
       if (typeof workflow["workflowId"] !== "string" || workflow["workflowId"].length === 0) {
         errors.push(`Workflow at index ${workflowIndex} missing 'workflowId'`)
       } else if (workflowIds.has(workflow["workflowId"])) {
-        errors.push(`Duplicate workflow ID: ${workflow["workflowId"]}`)
+        const name = typeof workflow["name"] === "string" && workflow["name"].length > 0 ? ` '${workflow["name"]}'` : ""
+        errors.push(`Workflow${name} at index ${workflowIndex} repeats an earlier workflow's id`)
       } else {
         workflowIds.add(workflow["workflowId"])
       }
@@ -497,7 +498,7 @@ function validateBundle(bundle: ProjectBundle): string[] {
         if (!parsed.success) {
           errors.push(`Project workflow order ${index}: ${formatValidationIssue(parsed.error.issues[0])}`)
         } else if (!workflowIds.has(parsed.data.workflowId)) {
-          errors.push(`Project workflow order references missing workflow '${parsed.data.workflowId}'`)
+          errors.push(`Project workflow order item ${index} references a missing workflow`)
         }
       })
     }

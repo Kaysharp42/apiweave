@@ -1,0 +1,37 @@
+# Main process, preload and packaging
+
+## Privileged operations stay off the router
+
+The MCP bridge serves the IPC router to local agents. Anything an agent must never invoke is registered with a direct `ipcMain.handle` behind `requireTrustedSender` and exposed through its own preload world. With no route from the bridge, safety does not depend on someone remembering to leave a tool off the whitelist.
+
+`__APIWEAVE_IPC__` is the router channel. Every other world in `preload.ts` is privileged:
+
+| World | Covers |
+| --- | --- |
+| `__APIWEAVE_DESKTOP__` | Window theme, close/quit handshake, tray, open at login |
+| `__APIWEAVE_MCP__` | The bridge's own enable, disable and token; agent-run approvals; agent connections |
+| `__APIWEAVE_UPDATES__` | Check, download, install |
+| `__APIWEAVE_AGENTS__` | Agent roster, folders, launching, session I/O |
+| `__APIWEAVE_OAUTH__` | OAuth sign-in for HTTP nodes |
+| `__APIWEAVE_NETWORK__` | Proxy and certificate settings |
+| `__APIWEAVE_BROWSER__` | Browser settings and recording, which opens windows and sees typing |
+| `__APIWEAVE_GIT__` | Version history, remotes, branches, account sign-in, repository creation |
+
+Any other new operation goes through the handler registry, not a new `ipcMain.handle`.
+
+## PTY host
+
+- `pty_host.ts` is a `utilityProcess` that owns every embedded agent's PTY and nothing else. `agent_process_manager.ts` forks it lazily. A native crash takes down only that process, and sessions survive a renderer reload.
+- Terminal output reaches the renderer over a `MessagePort`, not through main, so throughput never depends on main's event loop. The port cannot cross `contextBridge`, so preload re-posts it with `window.postMessage`.
+- A port goes to exactly one holder. Render one terminal per session, never two.
+- Session status, resuming and briefings: [../core/agents/AGENTS.md](../core/agents/AGENTS.md).
+
+## Native dependencies
+
+- Native addons must be N-API, and nothing rebuilds them for Electron: `build.npmRebuild` stays `false`. A V8-ABI addon would make electron-builder rebuild every native dependency, and node-pty answers a rebuild by deleting its own prebuilds and demanding a C++ toolchain.
+- better-sqlite3 ships N-API prebuilds. node-pty 1.1.0 ships them for Windows and macOS only, so on Linux `npm install` compiles it once with node-gyp, which needs `make`, `python3` and a C++ compiler. That is still N-API and is not an Electron rebuild.
+- Anything with a native binary, or a worker resolved from `__dirname`, belongs in `build.asarUnpack`. Left inside `app.asar`, an addon fails at runtime, and node-pty's Windows conout worker hangs forever instead of throwing.
+
+## Window chrome
+
+`NATIVE_CONTROLS_HEIGHT` in `window_chrome.ts` must equal `--aw-top-row` in the renderer.
