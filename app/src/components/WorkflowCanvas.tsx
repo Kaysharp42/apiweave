@@ -159,6 +159,8 @@ import type { Workflow } from "@shared/types/Workflow";
 import type { CanvasWorkflowState } from "../types/CanvasWorkflowState";
 import type { WorkflowCanvasNodeData } from "../types/WorkflowCanvasNodeData";
 import type { CanvasNode } from "../types/CanvasNode";
+import type { DetailLevel } from "../types/DetailLevel";
+import { detailLevel, farNameSize } from "../utils/farNames";
 import type { CanvasEdge } from "../types/CanvasEdge";
 import type { WorkflowCanvasEdgeData } from "../types/WorkflowCanvasEdgeData";
 import type { WorkflowCanvasProps } from "../types/WorkflowCanvasProps";
@@ -1304,12 +1306,14 @@ function WorkflowCanvas({
   );
 
   /**
-   * Keep frame labels readable when the graph is zoomed out to fit.
+   * Keep frame labels and step names readable when the graph is zoomed out.
    *
-   * One CSS variable on the canvas root, written per move frame — the pills
-   * counter-scale in CSS. A React subscription to the zoom would re-render
-   * every frame node instead, which is the mistake `index.css` already
-   * documents this canvas paying for once.
+   * CSS variables and one attribute on the canvas root, written per move frame —
+   * the pills counter-scale and the steps change detail in CSS. A React
+   * subscription to the zoom would re-render every node instead, which is the
+   * mistake `index.css` already documents this canvas paying for once.
+   * `onMove` also fires for `setViewport` and `fitView`, the opening view
+   * included.
    */
   const handleMove = useCallback(() => {
     const element = canvasRef.current;
@@ -1317,6 +1321,12 @@ function WorkflowCanvas({
     if (!element || zoom === undefined || zoom <= 0) return;
     const boost = zoom < 1 ? Math.min(1 / zoom, 4) : 1;
     element.style.setProperty("--aw-group-label-boost", boost.toFixed(2));
+    element.style.setProperty("--aw-far-name", `${farNameSize(zoom).toFixed(1)}px`);
+    const detail = detailLevel(
+      zoom,
+      element.dataset.detail as DetailLevel | undefined,
+    );
+    if (element.dataset.detail !== detail) element.dataset.detail = detail;
   }, [reactFlowInstanceRef]);
 
   const handleModalSave = useCallback(

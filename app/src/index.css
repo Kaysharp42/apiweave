@@ -497,6 +497,106 @@
   z-index: 1001 !important;
 }
 
+/* Far names. `handleMove` writes `data-detail` and `--aw-far-name` on the
+   canvas root, so zooming re-renders nothing. In `name` and `block` a step's
+   far layer replaces its content, unless the step is selected, expanded or has
+   focus. `visibility`, never `display`: the box is what edges and the layout
+   are measured from. */
+.aw-node-far {
+  display: none;
+  position: absolute;
+  inset: 0;
+  container-type: size;
+}
+
+:is([data-detail="name"], [data-detail="block"])
+  .react-flow__node:not(.selected, :focus-within)
+  :not([data-node-expanded])
+  > .aw-node-slab
+  > .aw-node-far {
+  display: block;
+  background: color-mix(
+    in srgb,
+    var(--aw-far-tint, transparent) var(--aw-far-mix, 16%),
+    transparent
+  );
+}
+
+:is([data-detail="name"], [data-detail="block"])
+  .react-flow__node:not(.selected, :focus-within)
+  :not([data-node-expanded])
+  > .aw-node-slab
+  > :not(.aw-node-far) {
+  visibility: hidden;
+}
+
+/* The assertion's sockets sit inside its body and must not go with it. */
+.aw-node-slab .react-flow__handle {
+  visibility: visible;
+}
+
+/* Too far for words: the status colour is all that is left to say. */
+[data-detail="block"] .aw-node-far {
+  --aw-far-mix: 70%;
+  /* A step with no status still has to show against the canvas. */
+  --aw-far-tint: color-mix(in srgb, var(--aw-text-muted) 40%, transparent);
+}
+
+[data-detail="block"] .aw-node-far__row {
+  visibility: hidden;
+}
+
+.aw-node-far[data-status="running"] {
+  --aw-far-tint: var(--aw-status-running);
+}
+.aw-node-far[data-status="success"] {
+  --aw-far-tint: var(--aw-status-success);
+}
+.aw-node-far[data-status="error"] {
+  --aw-far-tint: var(--aw-status-error);
+}
+.aw-node-far[data-status="warning"] {
+  --aw-far-tint: var(--aw-status-warning);
+}
+
+.aw-node-far__row {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25em;
+  padding-inline: 0.25em;
+  /* Capped by the box, so two lines still fit a Start or an End. */
+  font-size: min(var(--aw-far-name, 13px), 40cqh);
+}
+
+.aw-node-far__glyph {
+  display: flex;
+  flex-shrink: 0;
+  width: 0.8em;
+  height: 0.8em;
+}
+
+.aw-node-far__glyph > svg {
+  width: 100%;
+  height: 100%;
+}
+
+.aw-node-far__name {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  line-height: 1.1;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.aw-node-far__name::before {
+  content: attr(data-name);
+}
+
 /* React Flow's stylesheet is imported by WorkflowCanvas after index.css, so a
    bare `.react-flow__x` selector here ties on specificity and loses. The
    overrides that would tie are scoped under `.react-flow` (or

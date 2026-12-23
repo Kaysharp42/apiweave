@@ -314,7 +314,7 @@ export function BaseNode({
 
         <div
           className={[
-            "relative flex flex-col rounded-node border min-w-[180px] max-w-node overflow-hidden text-xs shadow-node-raised",
+            "aw-node-slab relative flex flex-col rounded-node border min-w-[180px] max-w-node overflow-hidden text-xs shadow-node-raised",
             config.surface,
             "transition-colors duration-aw-fast ease-aw-standard motion-reduce:transition-none",
             config.border,
@@ -324,6 +324,34 @@ export function BaseNode({
             .join(" ")}
           aria-label={`Node status: ${config.ariaLabel}`}
         >
+          {/* What the step shows when the canvas is zoomed out; index.css swaps
+              it for the content below, which keeps its box so no node changes
+              size. First in the slab, so a socket inside the body stays on top.
+              The name is generated content: the title below already carries
+              the text, and it must stay the only copy in the document. */}
+          {title && (
+            <div
+              aria-hidden="true"
+              className="aw-node-far"
+              data-status={status}
+              title={title}
+            >
+              <div className="aw-node-far__row">
+                {icon && <span className="aw-node-far__glyph text-text-secondary">{icon}</span>}
+                <span
+                  className={[
+                    "aw-node-far__name",
+                    status === "skipped" ? "text-text-secondary" : "text-text-primary",
+                  ].join(" ")}
+                  data-name={title}
+                />
+                {config.affordance && (
+                  <span className="aw-node-far__glyph">{config.affordance}</span>
+                )}
+              </div>
+            </div>
+          )}
+
           {title && (
             <div
               className={[

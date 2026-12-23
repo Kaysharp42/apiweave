@@ -71,6 +71,14 @@ describe("BaseNode state matrix", () => {
     expect(container.querySelector("[data-node-glow]")).not.toBeNull();
   });
 
+  it("carries the name on a far layer that assistive tech skips", () => {
+    const { container } = renderNode(<BaseNode title="Login">body</BaseNode>);
+    const layer = container.querySelector(".aw-node-far");
+    expect(layer).toHaveAttribute("aria-hidden", "true");
+    expect(layer).toHaveAttribute("title", "Login");
+    expect(layer?.querySelector("[data-name]")).toHaveAttribute("data-name", "Login");
+  });
+
   it("renders no glow layer at all when idle", () => {
     const { container } = renderNode(<BaseNode title="Login">body</BaseNode>);
     expect(container.querySelector("[data-node-glow]")).toBeNull();

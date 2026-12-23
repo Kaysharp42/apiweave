@@ -199,6 +199,7 @@ export type { CanvasTipProps } from "./CanvasTipProps";
 export type { ToolbarButtonProps } from "./ToolbarButtonProps";
 export type { ToolbarMenuItemProps } from "./ToolbarMenuItemProps";
 export type { ToolbarDensity } from "./ToolbarDensity";
+export type { DetailLevel } from "./DetailLevel";
 export type { KeyboardShortcutsHelpProps } from "./KeyboardShortcutsHelpProps";
 export type { ContextMenuState } from "./ContextMenuState";
 export type { ContextMenuItem } from "./ContextMenuItem";
