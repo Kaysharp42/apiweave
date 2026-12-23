@@ -1,5 +1,5 @@
 import type { KVStore } from "../db"
-import { deleteSetting, getSetting, setSetting } from "./helpers"
+import { deleteSetting, getSetting, setSetting } from "./settings_table"
 
 /**
  * The `app_settings` key/value table, as a repository.
