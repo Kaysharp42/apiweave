@@ -30,7 +30,10 @@ export class WindowStillOpenError extends Error {
   }
 }
 
-/** The page itself crashed; a crash in one of its frames does not raise this. */
+/**
+ * The page no longer answers after a crash: its own, or in Chromium that of a
+ * cross-site iframe, after which Playwright runs nothing more in the page.
+ */
 export class PageCrashedError extends Error {
   public constructor() {
     super("the page crashed")

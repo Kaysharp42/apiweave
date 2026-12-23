@@ -10,6 +10,8 @@ import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { BrowserSession } from "../browser/session"
+import { launchChannel } from "../browser/launch_channel"
+import { PageTracker } from "../browser/page_tracker"
 import { runBrowserStep, type BrowserStepContext } from "../browser/step"
 import { replayToNode } from "../../services/browser_replay"
 import { buildNodeEvidencePage } from "../../services/run_evidence"
@@ -253,7 +255,9 @@ async function withLocalServer<T>(
   const local = createServer((request, response) => {
     const path = (request.url ?? "/").split("?")[0] ?? "/"
     const route = routes[path]
-    if (route === undefined) response.writeHead(404).end()
+    // An unknown route drops the connection, so every engine shows its error page. An
+    // empty 404 is an ordinary blank page in Firefox.
+    if (route === undefined) request.socket.destroy()
     else response.writeHead(route.status ?? 200, { "content-type": route.type }).end(route.body)
   })
   await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve))
@@ -314,7 +318,7 @@ function expectErrorPageReadsFailed(stored: Run): void {
 function expectErrorPageNoMarkers(stored: Run, events: readonly string[], workflow: ReturnType<WorkflowRepository["getById"]>, markerList: readonly string[]): void {
   expect(stored.variables).not.toHaveProperty("leaked")
   const nodeIds = ["open", "land", "expectText", "extractText", "expectHidden", "missingClick", "ambiguous"]
-  const agentRead = sanitizeAgentReadValue(buildNodeEvidencePage(stored, { nodeIds }) as never)
+  const agentRead = sanitizeAgentReadValue(buildNodeEvidencePage(stored, { nodeIds }, () => true) as never)
   const input = { kind: "run", run: stored, workflow } as never
   const reports = [buildJUnitReport(input), buildHtmlReport(input), buildConsoleReport(input, false)]
   for (const text of [JSON.stringify(stored), JSON.stringify(events), JSON.stringify(agentRead), ...reports]) {
@@ -641,7 +645,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     expect(JSON.stringify(stored)).not.toContain(SECRET_KEY_MARKER)
     const workflow = workflows.getById(stored.workflowId)!
     const agentRead = sanitizeAgentReadValue(
-      buildNodeEvidencePage(stored, { nodeIds: ["open", "key", "secretFail", "paddedFail"] }) as never,
+      buildNodeEvidencePage(stored, { nodeIds: ["open", "key", "secretFail", "paddedFail"] }, () => true) as never,
     )
     expect(JSON.stringify(agentRead)).not.toContain(SECRET_KEY_MARKER)
     const input = { kind: "run", run: stored, workflow } as never
@@ -766,7 +770,7 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     for (const marker of [envUser, envPass, envQuery, literal]) expect(storedJson).not.toContain(marker)
     const eventsJson = JSON.stringify(events)
     for (const marker of allMarkers) expect(eventsJson).not.toContain(marker)
-    const agentRead = sanitizeAgentReadValue(buildNodeEvidencePage(stored, { nodeIds: ["navigate"] }))
+    const agentRead = sanitizeAgentReadValue(buildNodeEvidencePage(stored, { nodeIds: ["navigate"] }, () => true))
     const agentJson = JSON.stringify(agentRead)
     for (const marker of allMarkers) expect(agentJson).not.toContain(marker)
   })
@@ -1219,7 +1223,7 @@ describe("a fill step on a field that takes only some values", { timeout: BROWSE
   }
 
   beforeAll(async () => {
-    if (channel !== undefined) browser = await chromium.launch({ headless: true, ...(channel === "chromium" ? {} : { channel }) })
+    if (channel !== undefined) browser = await launchChannel(channel, { headless: true })
   }, BROWSER_SEARCH_TIMEOUT_MS)
 
   afterAll(async () => {
@@ -1246,7 +1250,7 @@ describe("a fill step on a field that takes only some values", { timeout: BROWSE
     const page = await browser.newPage()
     try {
       await page.setContent(`<label for="f"><span>When</span></label><input id="f" ${field}>`)
-      const outcome = await runBrowserStep(page, { action: "fill", locator: { kind: "css", value: at }, value, timeoutMs: 5_000 }, ctx)
+      const outcome = await runBrowserStep(new PageTracker(page), { action: "fill", locator: { kind: "css", value: at }, value, timeoutMs: 5_000 }, ctx)
 
       await expect(page.locator("#f").inputValue()).resolves.toBe(holds)
       expect(outcome.passed).toBe(passes)
@@ -1260,7 +1264,7 @@ describe("a fill step on a field that takes only some values", { timeout: BROWSE
   const fill = async (html: string, value: string, timeoutMs = 5_000) => {
     const page = await browser!.newPage()
     await page.setContent(html)
-    const outcome = await runBrowserStep(page, { action: "fill", locator: { kind: "css", value: "#f" }, value, timeoutMs }, ctx)
+    const outcome = await runBrowserStep(new PageTracker(page), { action: "fill", locator: { kind: "css", value: "#f" }, value, timeoutMs }, ctx)
     return { page, outcome }
   }
 
