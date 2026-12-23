@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { initDatabase, RUN_HISTORY_RETENTION_PER_WORKFLOW } from "../../db"
+import { initDatabase } from "../../db"
+import { DEFAULT_STORAGE_SETTINGS } from "@shared/constants/storageLimits"
 import type { InitializedDatabase } from "../../db"
 import { AgentRunApprovalRepository, EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import { AGENT_RUN_DENIED_ERROR, RunScheduler, requestDestinations, safeErrorClass, type AgentRunApprovalRequest, type SchedulerDeps } from "../scheduler"
@@ -1113,17 +1114,17 @@ describe("RunScheduler", () => {
     it("S1: prunes on group entry and exit, keeping the newest 100 groups", async () => {
       const ws = seedWorkspace()
       const wf = seedWorkflow(ws)
-      const singles = seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const singles = seedSingles(ws, wf, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       const spy = vi.spyOn(runs, "pruneHistory")
       const scheduler = makeScheduler()
       const handle = startLoad(scheduler, ws, wf, 20, 4)
 
-      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(groupCount(wf)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       expect(runs.getById(singles[0]!)).toBeUndefined()
 
       await handle.done
       expect(spy).toHaveBeenCalledTimes(2)
-      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(groupCount(wf)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       const loadRows = runs.listByWorkflow(wf, ws).items.filter((run) => run.iteration?.groupId === handle.groupId)
       expect(loadRows).toHaveLength(20)
       for (const row of loadRows) {
@@ -1142,7 +1143,7 @@ describe("RunScheduler", () => {
       const second = startLoad(scheduler, ws, wf, 10, 3)
       await Promise.all([first.done, second.done])
 
-      expect(groupCount(wf)).toBeLessThanOrEqual(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(groupCount(wf)).toBeLessThanOrEqual(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       const rows = runs.listByWorkflow(wf, ws).items
       expect(rows.filter((run) => run.iteration?.groupId === first.groupId)).toHaveLength(10)
       expect(rows.filter((run) => run.iteration?.groupId === second.groupId)).toHaveLength(10)
@@ -1151,7 +1152,7 @@ describe("RunScheduler", () => {
     it("S3: a crash after the last finish leaves the group intact", () => {
       const ws = seedWorkspace()
       const wf = seedWorkflow(ws)
-      seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      seedSingles(ws, wf, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       const ids = Array.from({ length: 5 }, (_, i) => {
         const runId = runs.create({ workspaceId: ws, workflowId: wf, iteration: { groupId: "g", index: i + 1, count: 5, load: true } }).runId
         return runId
@@ -1163,7 +1164,7 @@ describe("RunScheduler", () => {
       }
 
       expect(makeScheduler().reconcileOnStartup()).toBe(0)
-      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(groupCount(wf)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       for (const runId of ids) expect(runs.getById(runId)).toBeDefined()
     })
 
@@ -1186,11 +1187,11 @@ describe("RunScheduler", () => {
         expect(runs.getById(runId)?.status).toBe("interrupted")
         expect(runs.getById(runId)).toBeDefined()
       }
-      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(groupCount(wf)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
 
       const next = runs.create({ workspaceId: ws, workflowId: wf }).runId
       runs.updateStatus(next, "completed")
-      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(groupCount(wf)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       expect(runs.getById(singles[0]!)).toBeUndefined()
     })
 
@@ -1209,13 +1210,13 @@ describe("RunScheduler", () => {
     it("S6: a data-driven control run still prunes per iteration", async () => {
       const ws = seedWorkspace()
       const wf = seedWorkflow(ws)
-      const singles = seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const singles = seedSingles(ws, wf, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       const scheduler = makeScheduler()
       const handle = startIterations(scheduler, { workspaceId: ws, workflowId: wf }, [{}, {}, {}])
       const result = await handle.done
 
       expect(runs.getById(singles[0]!)).toBeUndefined()
-      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(groupCount(wf)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       for (const runId of result.runIds) {
         const iteration = runs.getById(runId)?.iteration
         expect(iteration?.load).toBeUndefined()
@@ -1226,7 +1227,7 @@ describe("RunScheduler", () => {
     it("S7: cancelling the group's running rows ends the load as cancelled and prunes twice", async () => {
       const ws = seedWorkspace()
       const wf = seedWorkflow(ws, 2000)
-      seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      seedSingles(ws, wf, DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       const scheduler = makeScheduler()
       const spy = vi.spyOn(runs, "pruneHistory")
       const handle = startLoad(scheduler, ws, wf, 8, 2)
@@ -1237,7 +1238,7 @@ describe("RunScheduler", () => {
       }
       const result = await handle.done
       expect(result.status).toBe("cancelled")
-      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(groupCount(wf)).toBe(DEFAULT_STORAGE_SETTINGS.runsPerWorkflow)
       expect(spy).toHaveBeenCalledTimes(2)
       const loadRows = runs.listByWorkflow(wf, ws).items.filter((run) => run.iteration?.load === true)
       for (const run of loadRows) expect(["completed", "failed", "cancelled", "interrupted"]).toContain(run.status)
@@ -1357,7 +1358,7 @@ describe("RunScheduler", () => {
       expect(finished[0]?.status).toBe(runs.getById(runId)?.status)
     })
 
-    it("redacts secret-looking extracted variables from node.status events and persisted nodeStatuses", async () => {
+    it("keeps variables off node statuses and redacts secret-looking extracted variables on the run", async () => {
       const ws = seedWorkspace()
       const { createServer } = await import("node:http")
       const server = createServer((_req, res) => {
@@ -1395,16 +1396,16 @@ describe("RunScheduler", () => {
       await new Promise((resolve) => setTimeout(resolve, 300))
       server.close()
 
-      // "running" fires before extraction; the terminal "passed"/"failed" event carries the extracted variable.
       const httpEvents = events.filter((e) => e.kind === "node.status" && e.nodeId === "http_1")
       const httpEvent = httpEvents[httpEvents.length - 1]
-      expect(httpEvent && "variables" in httpEvent ? httpEvent.variables : undefined).toMatchObject({ api_key: "<SECRET>" })
+      expect(httpEvent).not.toHaveProperty("variables")
       expect(JSON.stringify(httpEvents)).not.toContain("super-secret-value-xyz")
 
       // The raw HTTP response body legitimately stays in `results[].response` (that's
-      // the point of an API tester); only the *extracted variable* snapshot is redacted.
+      // the point of an API tester); node statuses carry no variables at all.
       const persisted = runs.getById(runId)?.nodeStatuses?.["http_1"] as Record<string, unknown> | undefined
-      expect(persisted?.["variables"]).toMatchObject({ api_key: "<SECRET>" })
+      expect(persisted).toMatchObject({ status: "passed" })
+      expect(persisted).not.toHaveProperty("variables")
       expect(JSON.stringify(persisted)).not.toContain("super-secret-value-xyz")
 
       const completedRun = runs.getById(runId)

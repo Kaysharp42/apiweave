@@ -10,6 +10,7 @@ import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
 import { BrowserSession } from "../browser/session"
+import { runBrowserStep, type BrowserStepContext } from "../browser/step"
 import { replayToNode } from "../../services/browser_replay"
 import { buildNodeEvidencePage } from "../../services/run_evidence"
 import { sanitizeAgentReadValue } from "../../services/secret_utils"
@@ -1093,6 +1094,93 @@ describe("browser steps in a real browser", { timeout: BROWSER_TEST_TIMEOUT_MS }
     } finally {
       await session.close()
     }
+  })
+})
+
+describe("a fill step on a field that takes only some values", { timeout: BROWSER_TEST_TIMEOUT_MS }, () => {
+  let browser: Browser | undefined
+  const ctx: BrowserStepContext = {
+    resolve: (text) => text,
+    assertHostAllowed: () => undefined,
+    maskValue: () => undefined,
+    mask: (text) => text,
+    regexTest: async () => true,
+    setVariable: () => undefined,
+  }
+
+  beforeAll(async () => {
+    if (channel !== undefined) browser = await chromium.launch({ headless: true, ...(channel === "chromium" ? {} : { channel }) })
+  }, BROWSER_SEARCH_TIMEOUT_MS)
+
+  afterAll(async () => {
+    await browser?.close()
+  })
+
+  it.each([
+    // field, locator, value, what the field then holds, passes
+    ['type="date"', "#f", "31/12/2026", "", false],
+    ['type="date"', "label", "31/12/2026", "", false],
+    ['type="date"', "label span", "31/12/2026", "", false],
+    ['type="date"', "label span", "2026-12-31", "2026-12-31", true],
+    ['type="time"', "#f", "7:5", "", false],
+    ['type="time"', "#f", "09:00", "09:00", true],
+    ['type="datetime-local"', "#f", "2027-01-05", "", false],
+    ['type="color"', "#f", "red", "#000000", false],
+    ['type="color"', "#f", "#FFAA00", "#ffaa00", true],
+    ['type="range" max="100"', "#f", "150", "50", false],
+    ['type="range" max="100"', "#f", "", "50", false],
+    ['type="range" max="100"', "#f", "40", "40", true],
+    ['type="text"', "#f", "31/12/2026", "31/12/2026", true],
+  ])("fills %s through %s with '%s' only if the field can hold it", async (field, at, value, holds, passes) => {
+    if (browser === undefined) return
+    const page = await browser.newPage()
+    try {
+      await page.setContent(`<label for="f"><span>When</span></label><input id="f" ${field}>`)
+      const outcome = await runBrowserStep(page, { action: "fill", locator: { kind: "css", value: at }, value, timeoutMs: 5_000 }, ctx)
+
+      await expect(page.locator("#f").inputValue()).resolves.toBe(holds)
+      expect(outcome.passed).toBe(passes)
+      if (!passes) expect(outcome.error).toContain("the field cannot hold this value")
+      if (!passes && value !== "") expect(JSON.stringify(outcome)).not.toContain(value)
+    } finally {
+      await page.close()
+    }
+  })
+
+  const fill = async (html: string, value: string, timeoutMs = 5_000) => {
+    const page = await browser!.newPage()
+    await page.setContent(html)
+    const outcome = await runBrowserStep(page, { action: "fill", locator: { kind: "css", value: "#f" }, value, timeoutMs }, ctx)
+    return { page, outcome }
+  }
+
+  it("waits for a disabled slider before it refuses a value", async () => {
+    if (browser === undefined) return
+    const { page, outcome } = await fill(
+      `<input id="f" type="range" max="100" disabled><script>setTimeout(() => { const f = document.querySelector("#f"); f.max = "200"; f.disabled = false }, 300)</script>`,
+      "150",
+    )
+
+    expect(outcome.passed).toBe(true)
+    await expect(page.locator("#f").inputValue()).resolves.toBe("150")
+    await page.close()
+  })
+
+  it("says a slider that stays disabled is disabled", async () => {
+    if (browser === undefined) return
+    const { page, outcome } = await fill(`<input id="f" type="range" max="100" disabled>`, "150", 1_000)
+
+    expect(outcome.error).toContain("it is disabled")
+    await page.close()
+  })
+
+  it("fills an editable element inside a date field's label", async () => {
+    if (browser === undefined) return
+    const { page, outcome } = await fill(`<label for="d"><span id="f" contenteditable="true">x</span></label><input id="d" type="date">`, "31/12/2026")
+
+    expect(outcome.passed).toBe(true)
+    await expect(page.locator("#f").innerText()).resolves.toBe("31/12/2026")
+    await page.close()
   })
 })
 

@@ -69,7 +69,10 @@ export function BrowserScreenshot({ workspaceId, artifactId, expandable = false,
         if (!cancelled) setSource(`data:${artifact.mime};base64,${artifact.base64}`);
       })
       .catch((cause: unknown) => {
-        if (!cancelled) setError(cause instanceof IpcError ? cause.message : "The screenshot could not be loaded.");
+        if (cancelled) return;
+        // Main removes screenshots the storage limits no longer keep; the step keeps the id.
+        if (cause instanceof IpcError && cause.code === "not_found") setError("Screenshot no longer kept");
+        else setError(cause instanceof IpcError ? cause.message : "The screenshot could not be loaded.");
       });
     return () => {
       cancelled = true;
