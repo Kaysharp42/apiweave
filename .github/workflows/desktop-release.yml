@@ -23,6 +23,10 @@ jobs:
   validate:
     name: Validate release tag
     if: ${{ !github.event.deleted }}
+    # Holds a copy of the update signing key for the check below. It admits only
+    # `v*` tags, so no branch can read the key, and has no reviewer, so the
+    # build starts without waiting for an approval.
+    environment: release-check
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:
