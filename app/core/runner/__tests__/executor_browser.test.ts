@@ -244,7 +244,9 @@ async function withLocalServer<T>(
   const local = createServer((request, response) => {
     const path = (request.url ?? "/").split("?")[0] ?? "/"
     const route = routes[path]
-    if (route === undefined) response.writeHead(404).end()
+    // An unknown route drops the connection, so every engine shows its error page. An
+    // empty 404 is an ordinary blank page in Firefox.
+    if (route === undefined) request.socket.destroy()
     else response.writeHead(route.status ?? 200, { "content-type": route.type }).end(route.body)
   })
   await new Promise<void>((resolve) => local.listen(0, "127.0.0.1", resolve))
