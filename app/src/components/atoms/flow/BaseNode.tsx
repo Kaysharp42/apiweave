@@ -1,19 +1,11 @@
 import React, { useCallback, useId, useRef } from "react";
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Loader2,
-  Minus,
-  MoreHorizontal,
-  RotateCw,
-  X,
-} from "lucide-react";
+import { ChevronDown, ChevronUp, MoreHorizontal } from "lucide-react";
 import { IconButton } from "../IconButton";
 import { NodeHandle } from "./NodeHandle";
 import { NodeRunStrip } from "./NodeRunStrip";
 import { NodeRunLineText } from "./NodeRunLineText";
 import useCanvasStore from "../../../stores/CanvasStore";
+import { NODE_STATUS_STYLES } from "../../../constants/NodeStatusStyles";
 import type { NodeStatus } from "../../../types/NodeStatus";
 import type { BaseNodeProps } from "../../../types/BaseNodeProps";
 
@@ -33,125 +25,6 @@ import type { BaseNodeProps } from "../../../types/BaseNodeProps";
  * the glyph and the words (DESIGN.md §7). An idle canvas therefore carries no
  * outcome colour except the assertion sockets.
  */
-
-interface StatusPresentation {
-  /** Border colour. color-mix against the status token so both themes are right. */
-  border: string;
-  /** Glow shadow token for the glow layer, or null for a flat state. */
-  glow: string | null;
-  /** Animation applied to the glow layer. */
-  glowMotion: string;
-  /** Base opacity of the glow layer, before any animation. */
-  glowRest: string;
-  /** The 16px status glyph, or null at idle (the absence *is* the idle state). */
-  affordance: React.ReactNode;
-  ariaLabel: string;
-  /** Socket colour for the outgoing edge, so handle and edge agree. Null keeps the resting socket. */
-  handleColor: string | null;
-  /**
-   * Slab background. Light cannot express state as luminance, so running,
-   * error and warning take a body wash of `--aw-node-wash` (6% in light, 0% in
-   * dark, so one class string serves both themes). Success settles to neutral
-   * in both themes.
-   */
-  surface: string;
-}
-
-const AFFORDANCE_CLASS = "w-4 h-4 shrink-0";
-
-const statusConfig: Record<NodeStatus, StatusPresentation> = {
-  idle: {
-    border: "border-transparent",
-    glow: null,
-    glowMotion: "",
-    glowRest: "",
-    affordance: null,
-    ariaLabel: "Idle",
-    surface: "bg-surface-raised",
-    handleColor: null,
-  },
-  running: {
-    border: "border-[color-mix(in_srgb,var(--aw-status-running)_70%,transparent)]",
-    glow: "shadow-glow-running",
-    // Opacity on a dedicated layer — never box-shadow on the node itself.
-    glowMotion: "animate-node-breathe motion-reduce:animate-none",
-    glowRest: "opacity-100",
-    affordance: (
-      <Loader2
-        className={`${AFFORDANCE_CLASS} animate-spin motion-reduce:animate-none text-status-running`}
-        aria-hidden="true"
-      />
-    ),
-    ariaLabel: "Running",
-    surface:
-      "bg-[color-mix(in_srgb,var(--aw-status-running)_var(--aw-node-wash),var(--aw-surface-raised))]",
-    handleColor: "var(--aw-status-running)",
-  },
-  success: {
-    border: "border-[color-mix(in_srgb,var(--aw-status-success)_40%,transparent)]",
-    glow: "shadow-glow-success",
-    // Success settles: the layer starts hidden and the animation drives 1 → 0
-    // over 600ms. Under reduced motion the animation is off and the resting
-    // opacity-0 leaves a calm, unlit node — which is the correct end state.
-    glowMotion: "animate-node-settle motion-reduce:animate-none",
-    glowRest: "opacity-0",
-    affordance: (
-      <Check
-        className={`${AFFORDANCE_CLASS} text-status-success`}
-        aria-hidden="true"
-      />
-    ),
-    ariaLabel: "Success",
-    surface: "bg-surface-raised",
-    handleColor: "var(--aw-status-success)",
-  },
-  error: {
-    border: "border-[color-mix(in_srgb,var(--aw-status-error)_70%,transparent)]",
-    // Failure persists. On a finished canvas the only lit thing is what broke.
-    glow: "shadow-glow-error",
-    glowMotion: "",
-    glowRest: "opacity-100",
-    affordance: (
-      <X className={`${AFFORDANCE_CLASS} text-status-error`} aria-hidden="true" />
-    ),
-    ariaLabel: "Error",
-    surface:
-      "bg-[color-mix(in_srgb,var(--aw-status-error)_var(--aw-node-wash),var(--aw-surface-raised))]",
-    handleColor: "var(--aw-status-error)",
-  },
-  warning: {
-    border: "border-[color-mix(in_srgb,var(--aw-status-warning)_70%,transparent)]",
-    glow: "shadow-glow-warning",
-    glowMotion: "",
-    glowRest: "opacity-100",
-    affordance: (
-      <RotateCw
-        className={`${AFFORDANCE_CLASS} text-status-warning`}
-        aria-hidden="true"
-      />
-    ),
-    ariaLabel: "Warning",
-    surface:
-      "bg-[color-mix(in_srgb,var(--aw-status-warning)_var(--aw-node-wash),var(--aw-surface-raised))]",
-    handleColor: "var(--aw-status-warning)",
-  },
-  skipped: {
-    border: "border-transparent",
-    glow: null,
-    glowMotion: "",
-    glowRest: "",
-    // Never a check. A skipped node did not succeed.
-    affordance: (
-      <Minus
-        className={`${AFFORDANCE_CLASS} text-(--aw-node-text-muted)`}
-        aria-hidden="true"
-      />
-    ),
-    ariaLabel: "Skipped",
-    surface: "bg-surface-raised",
-    handleColor: null,
-  },
-};
 
 /** True once the node has something to report — the run strip's precondition. */
 function hasRun(status: NodeStatus): boolean {
@@ -210,7 +83,7 @@ export function BaseNode({
     useCanvasStore.getState().openNodeMenu({ nodeId, x, y, collapsible });
   };
 
-  const stateConfig = statusConfig[status] ?? statusConfig.idle;
+  const stateConfig = NODE_STATUS_STYLES[status] ?? NODE_STATUS_STYLES.idle;
   // Precedence: a run state wins over `invalid`. Only an idle or skipped node
   // borrows the error border to report a run-blocking problem — no glow, no
   // wash, no glyph change.
@@ -219,6 +92,9 @@ export function BaseNode({
       ? { ...stateConfig, border: "border-status-error" }
       : stateConfig;
   const running = hasRun(status);
+  const affordance = config.icon && (
+    <config.icon className={`w-4 h-4 shrink-0 ${config.iconClass}`} aria-hidden="true" />
+  );
   const separated = running || isExpanded;
 
   const menuVisibility =
@@ -345,8 +221,8 @@ export function BaseNode({
                   ].join(" ")}
                   data-name={title}
                 />
-                {config.affordance && (
-                  <span className="aw-node-far__glyph">{config.affordance}</span>
+                {affordance && (
+                  <span className="aw-node-far__glyph">{affordance}</span>
                 )}
               </div>
             </div>
@@ -406,12 +282,12 @@ export function BaseNode({
               </div>
 
               <span className="flex shrink-0 items-center gap-2">
-                {config.affordance && (
+                {affordance && (
                   <span
                     data-node-affordance={status}
                     className="flex shrink-0 items-center"
                   >
-                    {config.affordance}
+                    {affordance}
                   </span>
                 )}
 

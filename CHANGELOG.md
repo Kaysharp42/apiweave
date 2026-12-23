@@ -22,7 +22,8 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.
-- **Choose a layout from the wand.** Point at the wand to open a menu and try **Rows** or **Line**. A click applies your default layout, which you set in **Settings › Canvas**. Imports use it too, and so do agents that do not choose one. The command palette has both layouts.
+- **Choose a layout from the wand.** Point at the wand to open a menu and try **Rows**, **Map** or **Line**. A click applies your default layout, which you set in **Settings › Canvas**. Imports use it too, and so do agents that do not choose one. The command palette has all three.
+- **Map: a long workflow as a few chapters.** Map groups the steps into chapters and draws each one as a card with its name, number of steps and run progress. Open a card to see and edit its steps. A failed card names the step that failed and takes you to it. APIWeave names the chapters from the requests in them; rename one to keep it. Leaving Map removes the chapters you did not name, and asks first.
 - **Step names stay readable when you zoom out.** Below about 60% zoom a step shows its name in larger text, with its status colour. Further out it shows only the colour.
 
 ### Changed

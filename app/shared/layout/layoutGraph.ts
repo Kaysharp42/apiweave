@@ -52,7 +52,7 @@ function box(node: LayoutNode): Box {
 }
 
 /** The connected parts of the graph, each in input order. */
-function components(boxes: readonly Box[], edges: readonly StripEdge[]): Box[][] {
+export function components(boxes: readonly Box[], edges: readonly StripEdge[]): Box[][] {
   const root = new Map(boxes.map((b) => [b.id, b.id]))
   // Iterative, with path halving: an imported chain can be thousands long.
   const find = (id: string): string => {

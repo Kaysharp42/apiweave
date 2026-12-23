@@ -43,7 +43,7 @@ describe("LayoutMenu", () => {
     expect(onApply).not.toHaveBeenCalled();
 
     await user.keyboard("{ArrowDown}{Enter}");
-    expect(onApply).toHaveBeenLastCalledWith("line");
+    expect(onApply).toHaveBeenLastCalledWith("map");
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();

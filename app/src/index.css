@@ -992,6 +992,33 @@ div.sash::before {
   pointer-events: auto;
 }
 
+/* A folded chapter (`ChapterCard`) is a surface to click, unlike an open frame.
+   Cards are read zoomed out, so the name follows `--aw-far-name`, and past
+   full detail it takes the step names' line. */
+.aw-chapter-card {
+  pointer-events: auto;
+}
+
+.aw-chapter-card__name {
+  font-size: max(var(--text-heading), var(--aw-far-name, 0px));
+  line-height: 1.15;
+}
+
+:is([data-detail="name"], [data-detail="block"]) .aw-chapter-card__steps {
+  display: none;
+}
+
+/* A failed card keeps one line, to leave room for the step that failed. */
+:is([data-detail="name"], [data-detail="block"])
+  .aw-chapter-card:not([data-status="error"])
+  .aw-chapter-card__name
+  > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
 .aw-group {
   position: absolute;
   inset: 0;

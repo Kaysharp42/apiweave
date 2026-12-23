@@ -33,6 +33,8 @@ The diagram shows the components that make up APIWeave and the paths a request c
 
 **Renderer** is a React single-page app built on the React Flow canvas library (`@xyflow/react`). It hosts the visual workflow editor, the right panel's **Variables**, **Functions** and **Runs** tabs, the settings pages, the project and workspace lists, and the tutorial library. The renderer never talks to the database directly; everything flows through the main process over a typed IPC channel exposed by the preload script.
 
+**Canvas layout** code is in `app/shared/layout/` and is shared by the renderer and the main process, so the wand, imports and agents arrange a graph the same way. A workflow stores its choice as `canvasLayout` (`rows`, `map` or `line`). **Map** is only a view: the saved workflow holds ordinary frames and positions, and the renderer draws folded chapters from them without writing what it draws.
+
 **Right panel** is renderer-side, a resizable column beside the canvas. Its three tabs are the workflow's **Variables** and the values its steps make available; **Functions**, where the dynamic-function helper lists each function with its syntax and an example; and **Runs**, the workflow's run history with the run view. Environments and secrets are not canvas panels: they are pages under Settings (**Settings › Environments** and **Settings › Secrets**), alongside the rest of the workspace and app settings.
 
 **Main process** is the Electron main process: a single Node.js process that owns the BrowserWindow, the IPC handler registry, the services, the repositories, the runner, the encrypted secret store, and the local MCP bridge. The main process is the only component that touches the database.

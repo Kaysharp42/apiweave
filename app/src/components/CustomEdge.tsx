@@ -17,6 +17,7 @@ import {
   type Edge,
   type EdgeProps,
 } from "@xyflow/react";
+import { isMapEdgeId } from "../utils/mapView";
 import { X } from "lucide-react";
 import type { NodeStatus } from "../types/NodeStatus";
 import type { EdgePresentation } from "../types/EdgePresentation";
@@ -286,6 +287,8 @@ function EdgeDeleteKey({
   showDelete,
   onDelete,
 }: EdgeDeleteKeyProps) {
+  // A map's merged line stands for no one connection to delete.
+  if (isMapEdgeId(id)) return null;
   return (
     <EdgeLabelRenderer>
       <div

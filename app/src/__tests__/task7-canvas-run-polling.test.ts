@@ -120,7 +120,6 @@ describe("Task 20: run progress streams over IPC events", () => {
         edges,
         setNodes,
         selectedEnvironment: null,
-        reactFlowInstanceRef: null,
       }),
     );
   }
@@ -175,7 +174,6 @@ describe("Task 20: run progress streams over IPC events", () => {
         edges: [],
         setNodes,
         selectedEnvironment: null,
-        reactFlowInstanceRef: null,
         saveWorkflowRef,
       }),
     );

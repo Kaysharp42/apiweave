@@ -12,6 +12,9 @@ export interface CanvasCommandActions {
   run: () => void;
   autoLayout: () => void;
   arrange: (layout: CanvasLayout) => void;
+  /** The canvas is showing the Map, whose chapters can be closed. */
+  isMap: boolean;
+  closeAllChapters: () => void;
   openJsonEditor: () => void;
   openImport: () => void;
   openRuns: () => void;

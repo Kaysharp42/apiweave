@@ -3,15 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ReactFlowProvider } from "@xyflow/react";
 import GroupNode from "./GroupNode";
+import { FrameActionsContext } from "../../contexts/FrameActionsContext";
 
-const patchConfig = vi.fn();
-vi.mock("../../hooks/useNodeConfigPatch", () => ({
-  useNodeConfigPatch: () => patchConfig,
-}));
+const edit = vi.fn();
 
 function renderFrame(color?: string) {
   return render(
     <ReactFlowProvider>
+      <FrameActionsContext.Provider value={{ toggle: vi.fn(), revealStep: vi.fn(), edit, ungroup: vi.fn() }}>
       <GroupNode
         id="frame-1"
         type="group"
@@ -26,6 +25,7 @@ function renderFrame(color?: string) {
         positionAbsoluteY={0}
         data={{ label: "Checkout", config: color === undefined ? {} : { color } }}
       />
+      </FrameActionsContext.Provider>
     </ReactFlowProvider>,
   );
 }
@@ -40,7 +40,7 @@ describe("GroupNode tints", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "rose" }));
-    expect(patchConfig).toHaveBeenCalledWith("color", "rose");
+    expect(edit).toHaveBeenCalledWith("frame-1", { color: "rose" });
   });
 
   // An unknown stored name would leave `--aw-group-tint` undefined, which

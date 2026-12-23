@@ -107,6 +107,14 @@ export function createCanvasCommandRegistry(
       }),
     ),
     {
+      id: "canvas.close-chapters",
+      title: "Close all chapters",
+      group: "Canvas",
+      keywords: ["map", "chapters", "fold", "collapse"],
+      when: () => actions.isHydrated && actions.isMap,
+      run: actions.closeAllChapters,
+    },
+    {
       id: "canvas.json-editor",
       title: "Open JSON editor",
       group: "Canvas",

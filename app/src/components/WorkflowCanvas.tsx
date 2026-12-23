@@ -88,6 +88,15 @@ import useWorkflowLiveUpdates, {
 import useCanvasPendingEdits from "../hooks/useCanvasPendingEdits";
 import useRunCamera from "../hooks/useRunCamera";
 import useRowRoutes from "../hooks/useRowRoutes";
+import { useMapView } from "../hooks/useMapView";
+import { FrameActionsContext } from "../contexts/FrameActionsContext";
+import { RealEdgesContext } from "../contexts/RealEdgesContext";
+import { asChapterNodes, regroupCanvas } from "../utils/canvasChapters";
+import { visibleMapNodes } from "../utils/mapView";
+import { nodeBounds } from "../utils/nodeBounds";
+import { autoChapterCount } from "@shared/layout/chapters";
+import { ConfirmDialog } from "./molecules/ConfirmDialog";
+import { CANVAS_LAYOUTS } from "../constants/CanvasLayouts";
 import { RowRoutesContext } from "../contexts/RowRoutesContext";
 import { useClipboardActions } from "../hooks/useClipboardActions";
 import { useCanvasKeyboardShortcuts } from "../hooks/useCanvasKeyboardShortcuts";
@@ -113,13 +122,10 @@ import { canvasToWorkflow, graphToCanvas, workflowToCanvas } from "../adapters/w
 import { initialWorkflowGraph } from "@shared/graph/initial_workflow_graph";
 import {
   groupSelection,
-  adoptIntoFrame,
-  frameContainingNode,
   isFrameNode,
   selectedFrameIds,
   selectedIds,
   ungroupFrames,
-  withAbsolutePositions,
 } from "../utils/canvasGroups";
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema";
 import { useSwaggerRefresh } from "../hooks/useSwaggerRefresh";
@@ -239,11 +245,12 @@ const connectionLineStyle = {
 };
 
 // Never closer than 1:1: a few steps filling the screen is no overview.
-const fitViewOptionsFor = (minimapVisible: boolean) => ({
+// A map's hidden steps sit at places that are never drawn, so they do not count.
+const fitViewOptionsFor = (minimapVisible: boolean, isMap: boolean) => ({
   padding: wholeViewPadding(minimapVisible),
   minZoom: 0.02,
   maxZoom: 1,
-  includeHiddenNodes: true,
+  includeHiddenNodes: !isMap,
 });
 
 // MiniMap is itself a ReactFlow panel, so it takes the corner inset directly.
@@ -304,6 +311,21 @@ function NodesInitializedProbe({
 
 const NOOP = () => {};
 
+/** What leaving the Map for `layout` would remove, in words. */
+function leavingMapText(nodes: readonly CanvasNode[], layout: CanvasLayout | null) {
+  const chapterNodes = asChapterNodes(nodes);
+  const removed = autoChapterCount(chapterNodes);
+  const named = nodes.filter(isFrameNode).length - removed;
+  const name = layout ? CANVAS_LAYOUTS[layout].name : "";
+  const kept =
+    named === 0 ? "" : `, and so do the ${named === 1 ? "chapter" : `${named} chapters`} you named`;
+  return {
+    title: `Remove ${removed === 1 ? "1 chapter" : `${removed} chapters`}?`,
+    message: `${name} does not use the chapters APIWeave made for the map, so they will disappear. Your steps stay${kept}.`,
+    confirmLabel: layout === "line" ? "Switch to one line" : "Switch to rows",
+  };
+}
+
 function WorkflowCanvas({
   workflowId,
   workflow,
@@ -336,17 +358,14 @@ function WorkflowCanvas({
     useNodesState<CanvasNode>(initialGraph.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
 
-  const rowRoutes = useRowRoutes(nodes, edges);
-
   const nodesRef = useRef(nodes);
-  // The same graph as `nodesRef`, with frames dropped and every position made
-  // absolute. Anything that measures canvas distance reads this one: a framed
-  // node's `position` is relative to its frame, and neither the run camera nor
-  // the directional focus has any business knowing that.
+  // What measures canvas distance reads these two: a framed node's `position`
+  // is relative to its frame, and a map draws somewhere else entirely. Both are
+  // filled in below, once the drawing is known.
   const flatNodesRef = useRef(nodes);
+  const focusNodesRef = useRef(nodes);
   useEffect(() => {
     nodesRef.current = nodes;
-    flatNodesRef.current = withAbsolutePositions(nodes);
   }, [nodes]);
 
   const edgesRef = useRef(edges);
@@ -398,9 +417,10 @@ function WorkflowCanvas({
   // and the double-click handler.
   const lockedRef = useRef(canvasPrefs.locked);
   lockedRef.current = canvasPrefs.locked;
+  const isMap = canvasLayout === "map";
   const fitViewOptions = useMemo(
-    () => fitViewOptionsFor(canvasPrefs.minimapVisible),
-    [canvasPrefs.minimapVisible],
+    () => fitViewOptionsFor(canvasPrefs.minimapVisible, isMap),
+    [canvasPrefs.minimapVisible, isMap],
   );
 
   // ── Run camera ──────────────────────────────────────────────────────
@@ -614,6 +634,9 @@ function WorkflowCanvas({
     },
   );
 
+  // Set below, where selecting and framing a step lives.
+  const showStepRef = useRef<(nodeId: string) => void>(NOOP);
+
   const {
     isRunning,
     currentRunId,
@@ -636,7 +659,7 @@ function WorkflowCanvas({
     edges,
     setNodes,
     selectedEnvironment,
-    reactFlowInstanceRef,
+    showStepRef,
     saveWorkflowRef,
     camera: runCamera,
   });
@@ -992,9 +1015,48 @@ function WorkflowCanvas({
     [],
   );
 
+  const startGlide = useLayoutGlide(canvasRef);
+  const mapView = useMapView({
+    workflowId: workflowId ?? "",
+    isMap,
+    nodes,
+    edges,
+    nodesRef,
+    onNodesChange: handleNodesChange,
+    onEdgesChange: handleEdgesChange,
+    setNodes,
+    setEdges,
+    instanceRef: reactFlowInstanceRef,
+    rootRef: canvasRef,
+    selectedNodeRef,
+    glide: startGlide,
+  });
+  const { reveal, toggle, closeAll, placeNode, dropNode } = mapView;
+  flatNodesRef.current = mapView.cameraNodes;
+  focusNodesRef.current = mapView.focusNodes;
+  const rowRoutes = useRowRoutes(mapView.onScreen, mapView.edges);
+
+  const editFrame = useCallback(
+    (frameId: string, patch: { readonly label?: string; readonly color?: string }) => {
+      setNodes((current) =>
+        current.map((node) => {
+          if (node.id !== frameId) return node;
+          // Renamed or retinted, a found chapter is the user's own.
+          const config = { ...node.data.config };
+          delete config.auto;
+          if (patch.color !== undefined) config.color = patch.color;
+          const label = patch.label ?? node.data.label;
+          return { ...node, data: { ...node.data, label: label ?? null, config } };
+        }),
+      );
+    },
+    [setNodes],
+  );
+
   const onNodeClick = useCallback(
     (_event: React.MouseEvent, node: Node<WorkflowCanvasNodeData>) => {
-      selectedNodeRef.current = node;
+      // The real node: the one clicked may be drawn somewhere else.
+      selectedNodeRef.current = nodesRef.current.find((item) => item.id === node.id) ?? null;
       // Choosing a node to look at mid-run is a choice about where to look, so
       // the camera stops moving until it is asked back.
       suspendFollow();
@@ -1050,11 +1112,9 @@ function WorkflowCanvas({
 
   const onNodeDragStop = useCallback(
     (_: MouseEvent | TouchEvent, node: CanvasNode) => {
-      setNodes((current) =>
-        adoptIntoFrame(current, node.id, frameContainingNode(current, node.id)),
-      );
+      setNodes((current) => dropNode(current, node));
     },
-    [setNodes],
+    [dropNode, setNodes],
   );
 
   const onNodeDoubleClick = useCallback(
@@ -1069,7 +1129,9 @@ function WorkflowCanvas({
       }
       // Frames and notes are canvas objects: a double-click renames them in
       // place (see `GroupNode`/`NoteNode`), it does not open a step editor.
-      if (isEditableNode(node)) openNodeEditor(node);
+      // The editor writes its node back whole, so it must be given the real one.
+      const real = nodesRef.current.find((item) => item.id === node.id);
+      if (real && isEditableNode(real)) openNodeEditor(real);
     },
     [openNodeEditor],
   );
@@ -1101,6 +1163,9 @@ function WorkflowCanvas({
    */
   const selectAndFrame = useCallback(
     (targetId: string) => {
+      // First, so the step is not deselected again as a folded one. When the
+      // chapter had to open, the view moves once the step is drawn.
+      const opening = reveal(targetId);
       selectedNodeRef.current =
         nodesRef.current.find((n) => n.id === targetId) ?? null;
       setNodes((nds) =>
@@ -1113,18 +1178,30 @@ function WorkflowCanvas({
       // The camera has to come along: `onlyRenderVisibleElements` means the
       // node focus just moved to is very likely not even mounted.
       suspendFollow();
+      if (opening) return;
       reactFlowInstanceRef.current?.fitView({
         ...focusViewOptions,
         nodes: [{ id: targetId }],
       });
     },
-    [setNodes, suspendFollow],
+    [reveal, setNodes, suspendFollow],
+  );
+  showStepRef.current = selectAndFrame;
+
+  const frameActions = useMemo(
+    () => ({
+      toggle,
+      revealStep: selectAndFrame,
+      edit: editFrame,
+      ungroup: (frameId: string) => setNodes((current) => ungroupFrames(current, new Set([frameId]))),
+    }),
+    [toggle, selectAndFrame, editFrame, setNodes],
   );
 
   const focusDirection = useCallback(
     (direction: FocusDirection) => {
       const targetId = nearestInDirection(
-        flatNodesRef.current,
+        focusNodesRef.current,
         selectedNodeRef.current?.id ?? null,
         direction,
       );
@@ -1189,7 +1266,10 @@ function WorkflowCanvas({
       .tabs.find((tab) => tab.id === workflowId)?.viewport;
 
     if (!view) {
-      const bounds = getNodesBounds(graphNodes);
+      const bounds =
+        canvasLayoutRef.current === "map"
+          ? nodeBounds(visibleMapNodes(graphNodes))
+          : getNodesBounds(graphNodes);
       // Zero bounds on a real graph are not a graph to frame — wait for
       // measurement. On an empty one they give the identity viewport.
       if (!isEmpty && (bounds.width <= 0 || bounds.height <= 0)) return;
@@ -1389,6 +1469,7 @@ function WorkflowCanvas({
   const { onDrop, onDragOver } = useCanvasDrop({
     reactFlowInstanceRef,
     setNodes,
+    placeNode,
   });
 
   // ── Connect handler ─────────────────────────────────────────────────
@@ -1983,7 +2064,6 @@ function WorkflowCanvas({
     [],
   );
 
-  const startGlide = useLayoutGlide(canvasRef);
   // Position changes flow through onNodesChange, so the 700ms autosave persists them.
   const applyLayout = useCallback((layout: CanvasLayout) => {
     // Re-laying out the graph and then fitting it is a camera act of its own; a
@@ -1991,15 +2071,35 @@ function WorkflowCanvas({
     suspendFollow();
     // Before the positions change, so the steps are already marked when they move.
     const duration = startGlide();
-    setNodes((nds) => autoLayoutRootNodes(nds, edgesRef.current, layout));
+    // A map frames its chapters first; any other layout drops the found ones.
+    setNodes((nds) =>
+      autoLayoutRootNodes(regroupCanvas(layout, nds, edgesRef.current), edgesRef.current, layout),
+    );
     // In the same render as the positions: one undo step and one save.
     setCanvasLayout(layout);
-    requestAnimationFrame(() => rfInstanceRef.current?.fitView({ ...fitViewOptions, duration }));
-  }, [setNodes, setCanvasLayout, suspendFollow, fitViewOptions, startGlide]);
+    const options = fitViewOptionsFor(canvasPrefs.minimapVisible, layout === "map");
+    requestAnimationFrame(() => rfInstanceRef.current?.fitView({ ...options, duration }));
+  }, [setNodes, setCanvasLayout, suspendFollow, canvasPrefs.minimapVisible, startGlide]);
+  /** A layout that would remove the map's own chapters, until the user answers. */
+  const [leavingTo, setLeavingTo] = useState<CanvasLayout | null>(null);
+  const requestLayout = useCallback(
+    (layout: CanvasLayout) => {
+      if (
+        canvasLayoutRef.current === "map" &&
+        layout !== "map" &&
+        autoChapterCount(asChapterNodes(nodesRef.current)) > 0
+      ) {
+        setLeavingTo(layout);
+        return;
+      }
+      applyLayout(layout);
+    },
+    [applyLayout],
+  );
   const defaultLayout = useCanvasSettingsStore((s) => s.defaultLayout);
   const handleAutoLayout = useCallback(
-    () => applyLayout(defaultLayout),
-    [applyLayout, defaultLayout],
+    () => requestLayout(defaultLayout),
+    [requestLayout, defaultLayout],
   );
   const openLayoutSettings = useCallback(
     () => navigate(`/personal/${scope.workspaceSlug ?? "personal"}/settings/canvas`),
@@ -2016,34 +2116,20 @@ function WorkflowCanvas({
         x: canvasBounds.left + canvasBounds.width / 2,
         y: canvasBounds.top + canvasBounds.height / 2,
       });
-      setNodes((currentNodes) => {
-        const node = createCanvasNode(template, position);
-        const next = [...currentNodes, node];
-        return adoptIntoFrame(
-          next,
-          node.id,
-          frameContainingNode(next, node.id),
-        );
-      });
+      setNodes((currentNodes) => placeNode(currentNodes, createCanvasNode(template, position)));
     },
-    [setNodes],
+    [placeNode, setNodes],
   );
 
   const addContextMenuNode = useCallback(
     (template: CanvasNodeTemplate) => {
       if (!nodeContextMenu) return;
-      setNodes((currentNodes) => {
-        const node = createCanvasNode(template, nodeContextMenu.position);
-        const next = [...currentNodes, node];
-        return adoptIntoFrame(
-          next,
-          node.id,
-          frameContainingNode(next, node.id),
-        );
-      });
+      setNodes((currentNodes) =>
+        placeNode(currentNodes, createCanvasNode(template, nodeContextMenu.position)),
+      );
       setNodeContextMenu(null);
     },
-    [nodeContextMenu, setNodes],
+    [nodeContextMenu, placeNode, setNodes],
   );
 
   // The toolbar and the command palette open the Runs tab and put focus in it;
@@ -2067,7 +2153,9 @@ function WorkflowCanvas({
         },
         run: runWorkflow,
         autoLayout: handleAutoLayout,
-        arrange: applyLayout,
+        arrange: requestLayout,
+        isMap,
+        closeAllChapters: closeAll,
         openJsonEditor: () => setShowJsonEditor(true),
         openImport: () => setShowImportToNodes(true),
         openRuns: openRunsPanel,
@@ -2094,7 +2182,9 @@ function WorkflowCanvas({
       }),
     [
       addCommandNode,
-      applyLayout,
+      requestLayout,
+      isMap,
+      closeAll,
       canRedo,
       canUndo,
       canvasPrefs.locked,
@@ -2156,6 +2246,8 @@ function WorkflowCanvas({
           when the canvas did — the exact opposite of what a backdrop is for.
           The dot grid below is the surface; it pans and zooms with the graph. */}
       <RowRoutesContext.Provider value={rowRoutes}>
+      <FrameActionsContext.Provider value={frameActions}>
+      <RealEdgesContext.Provider value={isMap ? edges : null}>
         <ReactFlow
           className="relative z-10 bg-transparent"
           style={reactFlowStyle}
@@ -2163,10 +2255,10 @@ function WorkflowCanvas({
           // bottom-right corner is where the minimap and the "+" action stack
           // live, and the credit was reading as a grey plate under their edge.
           attributionPosition="bottom-left"
-          nodes={nodes}
-          edges={edges}
-          onNodesChange={handleNodesChange}
-          onEdgesChange={handleEdgesChange}
+          nodes={mapView.nodes}
+          edges={mapView.edges}
+          onNodesChange={mapView.onNodesChange}
+          onEdgesChange={mapView.onEdgesChange}
           onConnect={onConnect}
           onConnectEnd={onConnectEnd}
           isValidConnection={isValidConnection}
@@ -2252,7 +2344,7 @@ function WorkflowCanvas({
             <LayoutMenu
               current={canvasLayout}
               defaultLayout={defaultLayout}
-              onApply={applyLayout}
+              onApply={requestLayout}
               onChangeDefault={openLayoutSettings}
             />
           </Controls>
@@ -2280,7 +2372,7 @@ function WorkflowCanvas({
               is available from App Settings → Canvas when it is wanted. */}
           {canvasPrefs.minimapVisible && (
             <RunMiniMap
-              nodes={nodes}
+              nodes={mapView.minimapNodes}
               frozen={isCameraMoving || isUserPanning}
               position="bottom-right"
               paint={{
@@ -2294,9 +2386,20 @@ function WorkflowCanvas({
             />
           )}
         </ReactFlow>
+      </RealEdgesContext.Provider>
+      </FrameActionsContext.Provider>
       </RowRoutesContext.Provider>
 
       {isCanvasEmpty && <EmptyCanvasHint />}
+
+      <ConfirmDialog
+        open={leavingTo !== null}
+        onClose={() => setLeavingTo(null)}
+        onConfirm={() => leavingTo && applyLayout(leavingTo)}
+        intent="warning"
+        {...leavingMapText(nodes, leavingTo)}
+        cancelLabel="Keep the map"
+      />
 
       <CanvasToolbar
         onSave={() => saveWorkflow(false)}
@@ -2380,6 +2483,14 @@ function WorkflowCanvas({
           workspaceId={scope.workspaceId ?? ""}
           onSelect={addContextMenuNode}
           onClose={() => setNodeContextMenu(null)}
+          {...(isMap
+            ? {
+                onCloseChapters: () => {
+                  closeAll();
+                  setNodeContextMenu(null);
+                },
+              }
+            : {})}
         />
       )}
 

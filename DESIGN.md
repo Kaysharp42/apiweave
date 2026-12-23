@@ -563,6 +563,18 @@ Governed by §7. Component-level form:
 - **One fact, one rendering:** one 16px status affordance plus the border and
   glow that state implies.
 
+### Canvas layouts and detail
+
+- **Layout menu:** the wand in the bottom-left controls applies the default
+  layout; pointing at it, right-click or a long press opens a menu of **Rows**,
+  **Map** and **Line**, in that order, that stays open after a choice.
+- **Chapter card (Map):** a 300×132 slab for one folded frame: tint dot, name,
+  step count and open arrow, one line of step names, then the run's progress bar
+  and `done of total`. It takes a step's state border, wash, glow and glyph
+  (`NODE_STATUS_STYLES`), and a failed card names the step that failed.
+- **Detail levels:** from 62% zoom a step shows everything; from 20% its icon,
+  name and status; below that a status block. A step never changes size.
+
 ### Connections (ReactFlow)
 
 - **Path:** bezier; edges leaving one node fan out from one source point.

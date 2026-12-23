@@ -205,7 +205,7 @@ Closing the last tab, deleting or moving the open workflow, or opening a workflo
 | Group | Commands |
 | --- | --- |
 | **Workflow** | **Save workflow**, **Run workflow**, **Show runs** |
-| **Canvas** | **Auto-layout canvas**, **Arrange in rows**, **Arrange in one line**, **Open JSON editor**, **Import nodes**, **Undo**, **Redo**, **Group selected nodes**, **Ungroup selected nodes**, **Lock camera** or **Unlock camera**, **Enable snap to grid** or **Disable snap to grid**, **Edit selected node** |
+| **Canvas** | **Auto-layout canvas**, **Arrange in rows**, **Arrange as a map**, **Arrange in one line**, **Open JSON editor**, **Import nodes**, **Undo**, **Redo**, **Group selected nodes**, **Ungroup selected nodes**, **Close all chapters** (on a map), **Lock camera** or **Unlock camera**, **Enable snap to grid** or **Disable snap to grid**, **Edit selected node** |
 | **Help** | **Open tutorials** |
 | **Add node** | **Add GET request node**, **Add POST request node**, **Add PUT request node**, **Add DELETE request node**, **Add PATCH request node**, **Add SSE stream node**, **Add WebSocket node**, **Add gRPC call node**, **Add Browser step node**, **Add Assertion node**, **Add Delay node**, **Add Merge node**, **Add Call workflow node**, **Add End node** |
 | **Application** | **About APIWeave**, **Keyboard shortcuts** |
@@ -287,7 +287,7 @@ Workspace rows act on the current workspace. App rows are per-machine: they appl
 
 | Row | What it does |
 | --- | --- |
-| **Default layout** | **Rows** (the default) or **Line**. Used by the wand, by imports, and by agents that do not choose one. See [Arranging a Workflow](canvas.md#arranging-a-workflow) |
+| **Default layout** | **Rows** (the default), **Map** or **Line**. Used by the wand, by imports, and by agents that do not choose one. See [Arranging a Workflow](canvas.md#arranging-a-workflow) |
 | **Left-drag on empty canvas** | **Pan** (the default) or **Box-select**. Holding Space always pans whichever is chosen, and middle-drag pans either way |
 | **Wheel zooms** | On, the scroll wheel zooms. Off, it pans and `Ctrl`+wheel zooms, which is what a trackpad wants |
 | **Snap to grid** | Dragged nodes land on the canvas grid. Off by default; shows **Grid size** when on |

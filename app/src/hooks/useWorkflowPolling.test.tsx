@@ -102,7 +102,6 @@ function setup(
       edges: options.edges ?? [],
       setNodes: options.setNodes ?? vi.fn(),
       selectedEnvironment: null,
-      reactFlowInstanceRef: { current: null },
       camera,
     }),
   );
@@ -498,7 +497,6 @@ describe("useWorkflowPolling — the run gate refuses a run that reads unset val
         edges: [],
         setNodes: vi.fn(),
         selectedEnvironment: "env-1",
-        reactFlowInstanceRef: { current: null },
       }),
     );
 
