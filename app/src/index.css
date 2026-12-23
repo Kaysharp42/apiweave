@@ -539,7 +539,7 @@
 [data-detail="block"] .aw-node-far {
   --aw-far-mix: 70%;
   /* A step with no status still has to show against the canvas. */
-  --aw-far-tint: color-mix(in srgb, var(--aw-text-muted) 40%, transparent);
+  --aw-far-tint: var(--aw-text-muted);
 }
 
 [data-detail="block"] .aw-node-far__row {

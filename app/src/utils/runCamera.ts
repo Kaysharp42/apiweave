@@ -4,6 +4,9 @@ import type { CameraFocus } from "../types/CameraFocus";
 import type { CameraFraming } from "../types/CameraFraming";
 import type { CameraMotion } from "../types/CameraMotion";
 import type { CameraViewport } from "../types/CameraViewport";
+import type { RunFraming } from "../types/RunFraming";
+import { nameOnScreen, READABLE_NAME_PX } from "./farNames";
+import { WHOLE_VIEW_MARGIN_PX } from "../constants/CanvasChrome";
 
 /**
  * The camera that follows a run: a physical model, integrated per frame.
@@ -50,16 +53,12 @@ import type { CameraViewport } from "../types/CameraViewport";
  */
 
 /**
- * Below this a node stops being readable, and it is the floor the camera will
- * not zoom past while following a run.
+ * The floor the camera will not zoom past while following a run.
  *
- * A node's title is 15px (`text-heading` on `BaseNode`), the label that names it,
- * and ReactFlow scales it by the zoom, so at 0.7 it is 10.5px. Ten pixels is the
- * smallest a semibold label still resolves as a word, which puts the floor at two
- * thirds; 0.7 is also where the camera already considers itself comfortable — a
- * camera with no reason to sit further out than that has no reason to offer it
- * either. Fit-view on a long workflow lands near 0.08, which is the view this
- * feature exists to escape.
+ * A step's name grows on the canvas as the view pulls back (`farNames`), up to
+ * 32px, so it is still 11px on screen at 11/32 and shrinks below that. The floor
+ * sits there: from that far back a run needs far fewer and calmer moves than it
+ * did at the zoom where a full step card could be read.
  *
  * This is one constant doing two jobs on purpose: it is both the lowest zoom the
  * camera will choose for itself and the test for "the zoom you are already at is
@@ -68,16 +67,17 @@ import type { CameraViewport } from "../types/CameraViewport";
  * rejected as unreadable the next time it looked.
  */
 // fallow-ignore-next-line code-duplication -- the "clone" here is one run of documented tuning constants matching another: `export const NAME = <number>;` under a paragraph explaining the number. There is no behaviour in common to extract, and collapsing them into a table would cost each constant the explanation that is the reason it can be trusted.
-export const MIN_READABLE_ZOOM = 0.7;
+export const MIN_READABLE_ZOOM = 11 / 32;
 
-/** Where the camera zooms to when it has to choose for itself, because the view
- * it inherited was too far out to read. Not a ceiling: a viewport the user set
- * closer than this is kept as it is. Equal to the floor on purpose — a view
- * further out than this is the one thing the camera will not watch a run in. */
-export const COMFORT_ZOOM = 0.7;
+/** Where the camera zooms to when a followed run starts, and when the view it is
+ * handed back is too far out to read. Not a ceiling: a viewport the user sets
+ * closer than this mid-run is kept when they resume. Equal to the floor on
+ * purpose — a view further out than this is the one thing the camera will not
+ * follow a run in. */
+export const COMFORT_ZOOM = MIN_READABLE_ZOOM;
 
 /** Breathing room around the focus, in screen pixels so it looks the same at
- * every zoom. Roughly a third of a node — enough that the edges entering and
+ * every zoom. About a node wide at the floor — enough that the edges entering and
  * leaving are visible, which is most of why you are watching. */
 export const FOLLOW_PADDING_PX = 96;
 
@@ -479,18 +479,119 @@ export function framingFor(
 }
 
 /**
+ * The view of the whole workflow, centred in the free area and never closer than
+ * 1:1, and whether names still read from it. A workflow that does is watched
+ * from there without moving; a larger one is followed.
+ */
+export function planRunFraming(
+  bounds: Rect,
+  viewport: CameraViewport,
+): RunFraming {
+  const usable = usableSize(viewport);
+  const zoom = Math.min(
+    1,
+    Math.max(1, usable.width - WHOLE_VIEW_MARGIN_PX * 2) /
+      Math.max(1, bounds.width),
+    Math.max(1, usable.height - WHOLE_VIEW_MARGIN_PX * 2) /
+      Math.max(1, bounds.height),
+  );
+  const focus = {
+    x: bounds.x + bounds.width / 2,
+    y: bounds.y + bounds.height / 2,
+    width: bounds.width,
+    height: bounds.height,
+  };
+
+  return {
+    framing: framingFor(focus, viewport, zoom),
+    // Nothing measurable is not a workflow that fits.
+    still: bounds.width > 0 && nameOnScreen(zoom) >= READABLE_NAME_PX,
+  };
+}
+
+/** Whether the whole workflow is already in the free area of this view, with
+ * names that read: then there is nothing for the camera to add. */
+export function isWholeViewReadable(
+  bounds: Rect,
+  view: Viewport,
+  viewport: CameraViewport,
+): boolean {
+  if (bounds.width <= 0 || nameOnScreen(view.zoom) < READABLE_NAME_PX) {
+    return false;
+  }
+
+  const left = bounds.x * view.zoom + view.x;
+  const top = bounds.y * view.zoom + view.y;
+  return (
+    left >= 0 &&
+    top >= viewport.insetTop &&
+    left + bounds.width * view.zoom <= viewport.width &&
+    top + bounds.height * view.zoom <= viewport.height - viewport.insetBottom
+  );
+}
+
+/** One axis of `keepOnGraph`, in flow units. */
+function onGraphAxis(
+  centre: number,
+  start: number,
+  size: number,
+  view: number,
+  margin: number,
+): number {
+  if (size + margin * 2 <= view) return start + size / 2;
+  return Math.min(
+    start + size + margin - view / 2,
+    Math.max(start - margin + view / 2, centre),
+  );
+}
+
+/**
+ * The nearest framing that shows no empty canvas past the graph's edges, beyond
+ * the whole view's margin. An axis the graph does not fill is centred on it.
+ *
+ * For targets only, never for the camera itself: the springs then stay
+ * continuous however the target or the graph's box changes.
+ */
+export function keepOnGraph(
+  framing: CameraFraming,
+  bounds: Rect,
+  viewport: CameraViewport,
+): CameraFraming {
+  const scale = Math.max(framing.zoom, 1e-6);
+  const usable = usableSize(viewport);
+  const margin = WHOLE_VIEW_MARGIN_PX / scale;
+  const shift = centreShiftPx(viewport) / scale;
+
+  return {
+    zoom: framing.zoom,
+    x: onGraphAxis(
+      framing.x,
+      bounds.x,
+      bounds.width,
+      usable.width / scale,
+      margin,
+    ),
+    y:
+      onGraphAxis(
+        framing.y + shift,
+        bounds.y,
+        bounds.height,
+        usable.height / scale,
+        margin,
+      ) - shift,
+  };
+}
+
+/**
  * How a run's last frame is composed, once nothing is working any more.
  *
  * While following, the aim leads: it puts the subject left of centre so the
  * canvas the run is heading into is in view. At the end there is nothing ahead —
  * the graph continues behind — and the same lead leaves the right of the frame
  * empty past the last node, which is the one thing a viewer has just finished
- * waiting to see. So the closing shot is composed as a still:
+ * waiting to see. So the closing shot is composed as a still (only a followed
+ * run has one: a workflow that fits the frame is watched without moving):
  *
- * - a graph that fits the free area at this zoom is centred, because there is
- *   nothing to scroll to and no reason to sit off-centre. Fitting means fitting
- *   *without* the follow padding: a graph 1 px narrower than the canvas is still
- *   a graph to centre, and its padding is whatever is left, split evenly;
  * - a result with nothing after it is right-aligned inside the free area, less
  *   the same padding a following pan keeps, so the nodes leading up to it fill
  *   the frame;
@@ -503,28 +604,11 @@ export function framingFor(
 export function restingFraming(
   newest: CameraFocus,
   continues: boolean,
-  graph: Rect,
   viewport: CameraViewport,
   zoom: number,
 ): CameraFraming {
   const scale = Math.max(zoom, 1e-6);
   const usable = usableSize(viewport);
-  const fits =
-    graph.width * scale <= usable.width &&
-    graph.height * scale <= usable.height;
-
-  if (fits) {
-    return framingFor(
-      {
-        x: graph.x + graph.width / 2,
-        y: graph.y + graph.height / 2,
-        width: graph.width,
-        height: graph.height,
-      },
-      viewport,
-      scale,
-    );
-  }
 
   if (continues) return framingFor(newest, viewport, scale);
 
@@ -709,10 +793,11 @@ export function snapTransform(transform: Viewport, dpr: number): Viewport {
 /**
  * The camera's opening state, adopted from the viewport it inherited.
  *
- * A zoom that can be read is kept, whoever chose it and wherever it sits — that
- * single decision is what makes a re-run cost no zoom at all. Only a view too far
- * out to read is overridden, and then it goes to one comfortable value rather
- * than to whatever the first node happens to imply.
+ * A zoom that can be read is kept, whoever chose it and wherever it sits, which is
+ * what a user resuming the follow gets. Only a view too far out to read is
+ * overridden, and then it goes to one comfortable value rather than to whatever
+ * the first node happens to imply. A run that is starting steps back to that
+ * value whatever it inherited: that is `useRunCamera`'s call, not this one.
  */
 export function adoptCamera(
   transform: Viewport,
@@ -814,6 +899,17 @@ function deadzoneHalfPx(usablePx: number, contentPx: number): number {
   );
 }
 
+/** Where the camera ends up to watch `focus`: framed, and kept on the graph. */
+function markFor(
+  focus: CameraFocus,
+  viewport: CameraViewport,
+  zoom: number,
+  bounds: Rect | undefined,
+): CameraFraming {
+  const framing = framingFor(focus, viewport, zoom);
+  return bounds ? keepOnGraph(framing, bounds, viewport) : framing;
+}
+
 /**
  * Set up a handoff to a subject somewhere else entirely.
  *
@@ -832,10 +928,11 @@ export function planCrossing(
   motion: CameraMotion,
   focus: CameraFocus | null,
   viewport: CameraViewport,
+  bounds?: Rect,
 ): CameraMotion {
   if (!focus) return motion;
 
-  const target = framingFor(focus, viewport, motion.workZoom);
+  const target = markFor(focus, viewport, motion.workZoom, bounds);
   const travel = Math.hypot(target.x - motion.x, target.y - motion.y);
   const screen = screenDiagonalPx(viewport);
 
@@ -955,6 +1052,38 @@ function axisLatch(
 }
 
 /**
+ * One axis's latch when the graph's edge, not the action, set its mark. The
+ * action then never gets near the one the latch waits for, so it lets go on
+ * arrival instead; an axis the graph does not fill goes to its centre wherever
+ * the action is.
+ */
+function heldOnGraph(
+  latch: { engaged: boolean; bias: number },
+  mark: { moved: boolean; fits: boolean; engaged: boolean; awayPx: number },
+): { engaged: boolean; bias: number } {
+  if (!mark.moved) return latch;
+  const owed = mark.fits || mark.engaged || latch.engaged;
+  return { engaged: owed && mark.awayPx > 1, bias: latch.bias };
+}
+
+/** An axis that is correcting aims at the mark, the other at where it is. */
+function aimOf(
+  motion: CameraMotion,
+  x: { engaged: boolean; bias: number },
+  y: { engaged: boolean; bias: number },
+  mark: { x: number; y: number },
+): CameraAim {
+  return {
+    engagedX: x.engaged,
+    engagedY: y.engaged,
+    aimBiasX: x.bias,
+    aimBiasY: y.bias,
+    aimX: x.engaged ? mark.x : motion.x,
+    aimY: y.engaged ? mark.y : motion.y,
+  };
+}
+
+/**
  * Following: latched per axis, so a correction runs to completion rather than
  * stopping the instant it has done enough, and so following the run sideways does
  * not also drive the picture up and down. An axis that is not correcting aims at
@@ -966,6 +1095,7 @@ function followAim(
   focus: CameraFocus,
   viewport: CameraViewport,
   zoomTarget: number,
+  bounds: Rect | undefined,
 ): CameraAim {
   const usable = usableSize(viewport);
   const centred = framingFor(focus, viewport, zoomTarget);
@@ -985,14 +1115,33 @@ function followAim(
     deadzoneHalfPx(usable.height, focus.height * motion.zoom),
   );
 
-  return {
-    engagedX: x.engaged,
-    engagedY: y.engaged,
-    aimBiasX: x.bias,
-    aimBiasY: y.bias,
-    aimX: x.engaged ? centred.x - x.bias / zoomTarget : motion.x,
-    aimY: y.engaged ? centred.y - y.bias / zoomTarget : motion.y,
+  const wanted = {
+    x: centred.x - x.bias / zoomTarget,
+    y: centred.y - y.bias / zoomTarget,
+    zoom: zoomTarget,
   };
+  if (!bounds) {
+    return aimOf(motion, x, y, wanted);
+  }
+
+  const kept = keepOnGraph(wanted, bounds, viewport);
+  const margins = WHOLE_VIEW_MARGIN_PX * 2;
+  return aimOf(
+    motion,
+    heldOnGraph(x, {
+      moved: kept.x !== wanted.x,
+      fits: bounds.width * zoomTarget + margins <= usable.width,
+      engaged: motion.engagedX,
+      awayPx: Math.abs(kept.x - motion.x) * motion.zoom,
+    }),
+    heldOnGraph(y, {
+      moved: kept.y !== wanted.y,
+      fits: bounds.height * zoomTarget + margins <= usable.height,
+      engaged: motion.engagedY,
+      awayPx: Math.abs(kept.y - motion.y) * motion.zoom,
+    }),
+    kept,
+  );
 }
 
 /** Crossing: one move, one mark, both axes — the deadzone is about staying still
@@ -1112,10 +1261,11 @@ function landImmediately(
   aim: CameraAim,
   workZoom: number,
   crampedMs: number,
+  bounds: Rect | undefined,
 ): CameraMotion {
   const landed =
     focus && (aim.engagedX || aim.engagedY)
-      ? framingFor(focus, viewport, workZoom)
+      ? markFor(focus, viewport, workZoom, bounds)
       : { x: motion.x, y: motion.y };
 
   return {
@@ -1143,6 +1293,7 @@ export function stepCamera(
   viewport: CameraViewport,
   dtMs: number,
   reducedMotion: boolean,
+  bounds?: Rect,
 ): CameraMotion {
   const stepMs = Math.min(MAX_FRAME_MS, Math.max(0, dtMs));
   const dt = stepMs / 1000;
@@ -1154,17 +1305,27 @@ export function stepCamera(
   // then had to correct away from once the zoom came back. This way the crossing
   // converges on the exact position the run will be watched from, and the push-in
   // has nothing to do but zoom.
-  const mark = focus ? framingFor(focus, viewport, workZoom) : null;
+  const mark = focus ? markFor(focus, viewport, workZoom, bounds) : null;
   const crossing = liveCrossing(motion, mark);
   const zoomTarget = crossing ? crossing.zoom : workZoom;
 
   let aim: CameraAim;
   if (mark && crossing) aim = crossingAim(mark);
-  else if (focus) aim = followAim(motion, focus, viewport, zoomTarget);
+  else if (focus) {
+    aim = followAim(motion, focus, viewport, zoomTarget, bounds);
+  }
   else aim = idleAim(motion);
 
   if (reducedMotion) {
-    return landImmediately(motion, focus, viewport, aim, workZoom, crampedMs);
+    return landImmediately(
+      motion,
+      focus,
+      viewport,
+      aim,
+      workZoom,
+      crampedMs,
+      bounds,
+    );
   }
 
   const pan = integratePan(motion, aim, viewport, crossing, dt);
@@ -1184,6 +1345,56 @@ export function stepCamera(
     crampedMs,
     aimBiasX: aim.aimBiasX,
     aimBiasY: aim.aimBiasY,
+  };
+}
+
+/**
+ * One frame of the single move to a fixed view: the follow springs and their
+ * speed limits, with no deadzone because the mark does not move. It lands exactly
+ * on the mark, so there is an end after which no frame is owed.
+ */
+export function easeCamera(
+  motion: CameraMotion,
+  mark: CameraFraming,
+  viewport: CameraViewport,
+  dtMs: number,
+  reducedMotion: boolean,
+): CameraMotion {
+  const dt = Math.min(MAX_FRAME_MS, Math.max(0, dtMs)) / 1000;
+  const pan = integratePan(motion, crossingAim(mark), viewport, null, dt);
+  const zoom = integrateZoom(motion, mark.zoom, dt);
+  const next: CameraMotion = {
+    ...motion,
+    ...pan,
+    ...zoom,
+    engagedX: true,
+    engagedY: true,
+    workZoom: mark.zoom,
+    crossing: null,
+    crampedMs: 0,
+    aimBiasX: 0,
+    aimBiasY: 0,
+  };
+
+  const arrived =
+    Math.hypot(mark.x - next.x, mark.y - next.y) * next.zoom < 1 &&
+    isAtRest({ ...next, engagedX: false, engagedY: false });
+  if (!arrived && !reducedMotion) return next;
+
+  return { ...holdCamera(next), ...mark, workZoom: mark.zoom };
+}
+
+/** The camera stopped dead where it is, owing nothing. */
+export function holdCamera(motion: CameraMotion): CameraMotion {
+  return {
+    ...motion,
+    vx: 0,
+    vy: 0,
+    vZoom: 0,
+    engagedX: false,
+    engagedY: false,
+    workZoom: motion.zoom,
+    crossing: null,
   };
 }
 

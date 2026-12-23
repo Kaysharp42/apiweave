@@ -127,6 +127,7 @@ import {
   CanvasCornerGutter,
   MiniMapSize,
   StatusBarClearance,
+  wholeViewPadding,
 } from "../constants/CanvasChrome";
 import {
   describeThrownSaveError,
@@ -237,11 +238,13 @@ const connectionLineStyle = {
   strokeDasharray: "4 4",
 };
 
-const fitViewOptions = {
-  padding: 0.25,
+// Never closer than 1:1: a few steps filling the screen is no overview.
+const fitViewOptionsFor = (minimapVisible: boolean) => ({
+  padding: wholeViewPadding(minimapVisible),
   minZoom: 0.02,
+  maxZoom: 1,
   includeHiddenNodes: true,
-};
+});
 
 // MiniMap is itself a ReactFlow panel, so it takes the corner inset directly.
 // Wrapping it in one nested the two and stacked their 15px default margins,
@@ -265,8 +268,14 @@ const multiSelectionKeyCode = ["Shift", "Meta", "Control"];
 // The Mac delete key sends Backspace; see the "delete" keyboard shortcut.
 const deleteKeyCode = ["Delete", "Backspace"];
 
-// Framing one node through the full-graph options would zoom to 2.5x on it.
-const focusViewOptions = { ...fitViewOptions, maxZoom: 1 };
+// One step keeps a wider margin than the whole graph does, so what it connects to
+// stays in view.
+const focusViewOptions = {
+  padding: 0.25,
+  minZoom: 0.02,
+  maxZoom: 1,
+  includeHiddenNodes: true,
+};
 
 // WeakMap IDs track node-config identity by ref, so the provenance signature only changes on
 // real config edits (add/remove extractor, new {{variables.X}} ref) — not drag.
@@ -389,6 +398,10 @@ function WorkflowCanvas({
   // and the double-click handler.
   const lockedRef = useRef(canvasPrefs.locked);
   lockedRef.current = canvasPrefs.locked;
+  const fitViewOptions = useMemo(
+    () => fitViewOptionsFor(canvasPrefs.minimapVisible),
+    [canvasPrefs.minimapVisible],
+  );
 
   // ── Run camera ──────────────────────────────────────────────────────
   //
@@ -1078,7 +1091,7 @@ function WorkflowCanvas({
       suspendFollow();
       reactFlowInstanceRef.current?.fitView(fitViewOptions);
     },
-    [suspendFollow],
+    [fitViewOptions, suspendFollow],
   );
 
   /**
@@ -1184,6 +1197,8 @@ function WorkflowCanvas({
         bounds,
         container: canvasSize,
         padding: OPENING_VIEW_PADDING,
+        canvasLayout: canvasLayoutRef.current,
+        minimapVisible: canvasPrefs.minimapVisible,
       });
     }
 
@@ -1192,7 +1207,7 @@ function WorkflowCanvas({
     // directly), so the reveal below renders with the view already in place.
     void instance.setViewport(snapTransform(view, window.devicePixelRatio));
     setIsOpeningViewApplied(true);
-  }, [canvasSize, hasFlowInstance, isHydrated, nodesInitialized, workflowId]);
+  }, [canvasPrefs.minimapVisible, canvasSize, hasFlowInstance, isHydrated, nodesInitialized, workflowId]);
 
   // Recorded on the way out, not on every move: a drag fires `onMove` per
   // frame, and the tab row is shared by every view that reads it.
@@ -1980,7 +1995,7 @@ function WorkflowCanvas({
     // In the same render as the positions: one undo step and one save.
     setCanvasLayout(layout);
     requestAnimationFrame(() => rfInstanceRef.current?.fitView({ ...fitViewOptions, duration }));
-  }, [setNodes, setCanvasLayout, suspendFollow, startGlide]);
+  }, [setNodes, setCanvasLayout, suspendFollow, fitViewOptions, startGlide]);
   const defaultLayout = useCanvasSettingsStore((s) => s.defaultLayout);
   const handleAutoLayout = useCallback(
     () => applyLayout(defaultLayout),

@@ -9,6 +9,23 @@ const container = { width: 1000, height: 800 };
 const padding = OPENING_VIEW_PADDING;
 
 describe("openingViewport", () => {
+  it("opens an arranged workflow whole only while its names read", () => {
+    const open = (width: number, canvasLayout: "rows" | null) =>
+      openingViewport({
+        bounds: { x: 0, y: 0, width, height: 400 },
+        container,
+        padding,
+        canvasLayout,
+      });
+
+    const whole = open(2000, "rows");
+    expect(whole.x).toBeGreaterThanOrEqual(32);
+    expect(whole.x + 2000 * whole.zoom).toBeLessThanOrEqual(1000 - 32 + 1e-6);
+    // Never arranged, or too large to read whole: its start, as before.
+    expect(open(2000, null).zoom).toBe(OPENING_MIN_ZOOM);
+    expect(open(8000, "rows").zoom).toBe(OPENING_MIN_ZOOM);
+  });
+
   it("centres a small graph at no more than 1x", () => {
     const view = openingViewport({
       bounds: { x: 0, y: 0, width: 200, height: 100 },

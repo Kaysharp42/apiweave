@@ -14,6 +14,7 @@ import {
   CanvasCornerGutter,
   CanvasToolbarBand,
   MiniMapSize,
+  WHOLE_VIEW_MARGIN_PX,
 } from "../constants/CanvasChrome";
 import type { CameraViewport } from "../types/CameraViewport";
 import useCanvasSurfaceStore from "../stores/CanvasSurfaceStore";
@@ -70,6 +71,10 @@ const third = makeNode("mid", PITCH * 2);
 const faraway = makeNode("far", PITCH * 30);
 const allNodes = [start, neighbour, third, faraway];
 
+/** An unlinked node far along: it makes a graph too large to be watched from one
+ * place, so what a test puts beside it is followed. */
+const beyond = makeNode("beyond", PITCH * 30);
+
 function link(source: string, target: string): Edge {
   return { id: `${source}-${target}`, source, target };
 }
@@ -123,6 +128,17 @@ function frames(ms: number) {
   act(() => {
     vi.advanceTimersByTime(ms);
   });
+}
+
+/** A run the user is watching closer than the camera would choose: they took the
+ * canvas and resumed at the zoom it was at. */
+function startClose(
+  result: { current: ReturnType<typeof useRunCamera> },
+  entry: string,
+) {
+  act(() => result.current.camera.onRunStart([entry]));
+  act(() => result.current.suspend());
+  act(() => result.current.resume());
 }
 
 /** Long enough for any move plus its ease-out to be over. */
@@ -223,19 +239,31 @@ describe("useRunCamera", () => {
 
     settle();
     expect(instance.current.zoom).toBeCloseTo(COMFORT_ZOOM, 2);
-    // Framed, near the middle — not pixel-centred, because the camera lets go as
-    // soon as it is close enough rather than chasing the last hundred pixels.
-    expect(Math.abs(offsetPx(instance, centreX(start)))).toBeLessThan(200);
+    // The entry point is where the graph begins, so it is framed one margin in
+    // from the left rather than in the middle with empty canvas before it.
+    expect(CANVAS.width / 2 + offsetPx(instance, start.position.x)).toBeCloseTo(
+      WHOLE_VIEW_MARGIN_PX,
+      -1,
+    );
   });
 
-  it("keeps a viewport that already reads well, for the whole run", () => {
-    // The failure this replaced: a re-run from a working zoom rescaled to the
-    // camera's own preference and back again, over and over.
+  it("steps back when a run starts, however close the canvas was", () => {
     const { result, instance } = setup(allNodes, WORKING_ZOOM);
 
     act(() => {
       result.current.camera.onRunStart(["start"]);
     });
+    settle();
+
+    expect(instance.current.zoom).toBeCloseTo(MIN_READABLE_ZOOM, 2);
+  });
+
+  it("keeps the closer zoom a user resumes with, for the whole run", () => {
+    // The failure this replaced: rescaling to the camera's own preference and
+    // back again, over and over.
+    const { result, instance } = setup(allNodes, WORKING_ZOOM);
+
+    startClose(result, "start");
     settle();
 
     for (const node of [neighbour, third]) {
@@ -260,15 +288,13 @@ describe("useRunCamera", () => {
       makeNode("b", PITCH * 3),
       makeNode("c", PITCH * 6),
     ];
-    const { result, instance } = setup([...wide, neighbour], WORKING_ZOOM, [
-      link("a", "b"),
-      link("b", "c"),
-      link("c", "near"),
-    ]);
+    const { result, instance } = setup(
+      [...wide, neighbour, beyond],
+      WORKING_ZOOM,
+      [link("a", "b"), link("b", "c"), link("c", "near")],
+    );
 
-    act(() => {
-      result.current.camera.onRunStart(["a"]);
-    });
+    startClose(result, "a");
     settle();
 
     for (let take = 0; take < 6; take += 1) {
@@ -357,7 +383,7 @@ describe("useRunCamera", () => {
     // crane move lands centred instead, and picks the lead up on its next
     // correction; that case is covered under "crossing" below.
     const out = makeNode("out", PITCH * 4);
-    const { result, instance } = setup([start, out], WORKING_ZOOM, [
+    const { result, instance } = setup([start, out, beyond], WORKING_ZOOM, [
       link("start", "out"),
     ]);
 
@@ -414,8 +440,8 @@ describe("useRunCamera", () => {
     // No single frame moves more than a camera move plausibly could.
     expect(biggestStepPx).toBeLessThan(CANVAS.width / 4);
     // And it pulled back to get there, then came back to the working zoom.
-    expect(Math.min(...zoomsSeen(instance))).toBeLessThan(WORKING_ZOOM / 2);
-    expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+    expect(Math.min(...zoomsSeen(instance))).toBeLessThan(MIN_READABLE_ZOOM);
+    expect(instance.current.zoom).toBeCloseTo(MIN_READABLE_ZOOM, 2);
   });
 
   describe("the user always wins", () => {
@@ -512,7 +538,6 @@ describe("useRunCamera", () => {
       // Nudged by less than the camera would ever have followed on its own.
       const taken = instance.current;
       instance.setViewport({ ...taken, x: taken.x - 300 });
-      const displaced = Math.abs(offsetPx(instance, centreX(start)));
       instance.setViewport.mockClear();
 
       act(() => {
@@ -520,12 +545,10 @@ describe("useRunCamera", () => {
       });
       settle();
 
-      // Pressing the pill is a request to be taken there, so it recentres rather
+      // Pressing the pill is a request to be taken there, so it moves back rather
       // than deciding the nudge was close enough.
       expect(instance.setViewport).toHaveBeenCalled();
-      expect(Math.abs(offsetPx(instance, centreX(start)))).toBeLessThan(
-        displaced / 2,
-      );
+      expect(Math.abs(instance.current.x - taken.x)).toBeLessThan(30);
     });
   });
 
@@ -551,15 +574,15 @@ describe("useRunCamera", () => {
       // No pulling back out to the whole graph: the run is still being watched at
       // the zoom it started at — to within the tolerance the camera calls "stopped",
       // because getting there involved a crane move out and back.
-      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
-      // The last node is put one padding inside the frame's right edge, so the
+      expect(instance.current.zoom).toBeCloseTo(MIN_READABLE_ZOOM, 2);
+      // The last node is put one margin inside the frame's right edge, so the
       // canvas past the end of the run is not left empty, and the camera is on the
       // composition rather than on wherever the deadzone let it stop.
       expect(rightGapPx(instance, faraway)).toBeGreaterThanOrEqual(
-        FOLLOW_PADDING_PX - 2,
+        WHOLE_VIEW_MARGIN_PX - 3,
       );
       expect(rightGapPx(instance, faraway)).toBeLessThanOrEqual(
-        FOLLOW_PADDING_PX + 2,
+        WHOLE_VIEW_MARGIN_PX + 2,
       );
       expect(result.current.isFollowing).toBe(false);
     });
@@ -627,7 +650,7 @@ describe("useRunCamera", () => {
       expect(Math.abs(offsetPx(instance, centreX(start)))).toBeLessThan(
         CANVAS.width / 2,
       );
-      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+      expect(instance.current.zoom).toBeCloseTo(MIN_READABLE_ZOOM, 2);
     });
   });
 
@@ -641,7 +664,7 @@ describe("useRunCamera", () => {
    * fit it. Nothing on the canvas is readable for the rest of the run.
    */
   describe("a run that finishes in a blink", () => {
-    const COUNT = 11;
+    const COUNT = 30;
     const nodes = Array.from({ length: COUNT }, (_, index) =>
       makeNode(`n${index}`, index * PITCH),
     );
@@ -655,7 +678,7 @@ describe("useRunCamera", () => {
       act(() => {
         result.current.camera.onRunStart(["n0"]);
       });
-      // Eleven nodes, start and finish, inside 100 ms of the run.
+      // Thirty nodes, start and finish, inside a quarter of a second of the run.
       for (let index = 1; index < COUNT; index += 1) {
         act(() => {
           result.current.camera.onNodeShown(`n${index}`, "running");
@@ -676,19 +699,21 @@ describe("useRunCamera", () => {
       // The bug was reaching fit-view over the row. The camera may not go
       // further out than the zoom a node can be read at, at any point.
       expect(Math.min(...zoomsSeen(instance))).toBeGreaterThanOrEqual(
-        MIN_READABLE_ZOOM,
+        MIN_READABLE_ZOOM - 0.001,
       );
-      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+      expect(instance.current.zoom).toBeCloseTo(MIN_READABLE_ZOOM, 2);
 
       // Where the run finished, not where it started: the last node is put one
-      // padding inside the right edge of the free area, so the frame is filled
+      // margin inside the right edge of the free area, so the frame is filled
       // with the nodes leading up to it and no wide empty band is left past the
       // end of the run.
       const last = nodes[COUNT - 1]!;
       const first = nodes[0]!;
       const gap = rightGapPx(instance, last);
-      expect(gap).toBeGreaterThanOrEqual(FOLLOW_PADDING_PX - 2);
-      expect(gap).toBeLessThanOrEqual(FOLLOW_PADDING_PX + 2);
+      // A pixel more slack than the snap: the last frames' zoom changes are too
+      // small to be written, which this far along the row is a couple of pixels.
+      expect(gap).toBeGreaterThanOrEqual(WHOLE_VIEW_MARGIN_PX - 3);
+      expect(gap).toBeLessThanOrEqual(WHOLE_VIEW_MARGIN_PX + 2);
       // Within one node width of the free area's right edge, and the start of the
       // row is off screen — the whole difference from the overview.
       expect(gap).toBeLessThan(NODE.width);
@@ -711,7 +736,7 @@ describe("useRunCamera", () => {
     const ROW_PITCH = 460;
     const top = makeNode("top", PITCH, 0);
     const bottom = makeNode("bottom", PITCH, ROW_PITCH);
-    const branchNodes = [start, top, bottom];
+    const branchNodes = [start, top, bottom, beyond];
     const branchEdges = [link("start", "top"), link("start", "bottom")];
 
     it("keeps the branch it is not following in view above the floor", () => {
@@ -752,52 +777,12 @@ describe("useRunCamera", () => {
    * closing composition right-aligns it instead (unless the whole graph fits).
    */
   describe("the closing shot", () => {
-    it("centres a graph that fits at the zoom the run ended at", () => {
-      const graphNodes = [start, neighbour, third];
-      const graphEdges = [link("start", "near"), link("near", "mid")];
-      const { result, instance } = setup(
-        graphNodes,
-        WORKING_ZOOM,
-        graphEdges,
-      );
-
-      act(() => {
-        result.current.camera.onRunStart(["start"]);
-      });
-      settle();
-      act(() => {
-        result.current.camera.onNodeShown("near", "running");
-      });
-      frames(200);
-      act(() => {
-        result.current.camera.onNodeShown("near", "success");
-        result.current.camera.onNodeShown("mid", "running");
-      });
-      frames(200);
-      act(() => {
-        result.current.camera.onNodeShown("mid", "success");
-        result.current.camera.onRunSettled();
-      });
-      settle();
-
-      // The graph spans x 0..1120 and y 0..120, so at 0.8 it fits with room to
-      // spare; there is nothing to scroll to and the shot is its centre. The
-      // free area's centre is 34 px above the container's, because the minimap
-      // band is taller than the toolbar's.
-      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
-      expect(looking(instance).x).toBeCloseTo(560, -1);
-      expect(verticalOffsetPx(instance, 60)).toBeCloseTo(
-        (cameraBox.insetTop - cameraBox.insetBottom) / 2,
-        -1,
-      );
-    });
-
     it("centres a result that still has steps after it", () => {
       // The run stops on `mid`, which has a successor: the steps that did not run
       // stay visible on its right, so the shot is centred on it rather than pushed
       // to the edge of the frame.
-      const mid = makeNode("mid", PITCH);
-      const next = makeNode("next", PITCH * 2);
+      const mid = makeNode("mid", PITCH * 10);
+      const next = makeNode("next", PITCH * 11);
       const faraway = makeNode("after", PITCH * 30);
       const graphNodes = [start, mid, next, faraway];
       const graphEdges = [
@@ -825,7 +810,7 @@ describe("useRunCamera", () => {
       });
       frames(1600);
 
-      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+      expect(instance.current.zoom).toBeCloseTo(MIN_READABLE_ZOOM, 2);
       // On the mark, and the step that never ran is on screen to its right.
       expect(Math.abs(offsetPx(instance, centreX(mid)))).toBeLessThan(2);
       expect(offsetPx(instance, centreX(next))).toBeGreaterThan(0);
@@ -834,46 +819,11 @@ describe("useRunCamera", () => {
       );
     });
 
-    it("centres a graph that fills the frame without the follow padding", () => {
-      // Two branch sinks. On screen the graph is 1900 * 0.8 = 1520 px, inside the
-      // 1600 px free area but not inside it less 96 px either side. Fitting means
-      // fitting the frame, so this is centred, with the padding split evenly.
-      const restock = makeNode("restock", PITCH * 2 + 60);
-      const end = makeNode("end", PITCH * 3 + 360);
-      const graphNodes = [start, restock, end];
-      const graphEdges = [link("start", "restock"), link("start", "end")];
-      const { result, instance } = setup(
-        graphNodes,
-        WORKING_ZOOM,
-        graphEdges,
-      );
-
-      act(() => {
-        result.current.camera.onRunStart(["start"]);
-      });
-      settle();
-      act(() => {
-        result.current.camera.onNodeShown("restock", "running");
-        result.current.camera.onNodeShown("restock", "success");
-        result.current.camera.onNodeShown("end", "running");
-        result.current.camera.onNodeShown("end", "success");
-        result.current.camera.onRunSettled();
-      });
-      frames(1600);
-
-      expect(looking(instance).x).toBeCloseTo(950, -1);
-      for (const sink of [restock, end]) {
-        expect(Math.abs(offsetPx(instance, centreX(sink)))).toBeLessThan(
-          CANVAS.width / 2,
-        );
-      }
-    });
-
     it("anchors on the right-most of the sinks that finish together", () => {
       // `end` is to the right of `restock` but reports first, so anchoring on the
       // newest result would push the workflow's End off the right of the frame.
-      const restock = makeNode("restock", PITCH);
-      const end = { ...makeNode("end", PITCH * 2), type: "end" };
+      const restock = makeNode("restock", PITCH * 10);
+      const end = { ...makeNode("end", PITCH * 11), type: "end" };
       const faraway = makeNode("after", PITCH * 30);
       const graphNodes = [start, restock, end, faraway];
       const graphEdges = [link("start", "restock"), link("start", "end")];
@@ -907,8 +857,8 @@ describe("useRunCamera", () => {
     });
 
     it("prefers the workflow's End when the last sinks cannot share the frame", () => {
-      const end = { ...makeNode("end", PITCH), type: "end" };
-      const restock = makeNode("restock", PITCH * 6);
+      const end = { ...makeNode("end", PITCH * 10), type: "end" };
+      const restock = makeNode("restock", PITCH * 24);
       const faraway = makeNode("after", PITCH * 30);
       const graphNodes = [start, end, restock, faraway];
       const graphEdges = [link("start", "end"), link("start", "restock")];
@@ -951,13 +901,14 @@ describe("useRunCamera", () => {
    * the floor and the row being watched stops being readable.
    */
   describe("the aim's history", () => {
-    const entry = makeNode("entry", 0, 0);
-    const join = makeNode("join", PITCH, 0);
-    const afterOne = makeNode("afterOne", PITCH * 2, 0);
-    const afterTwo = makeNode("afterTwo", PITCH * 3, 0);
+    const entry = makeNode("entry", PITCH * 10, 0);
+    const join = makeNode("join", PITCH * 11, 0);
+    const afterOne = makeNode("afterOne", PITCH * 12, 0);
+    const afterTwo = makeNode("afterTwo", PITCH * 13, 0);
     /** The branch that ran on another row and joined the watched one. */
-    const otherRow = makeNode("otherRow", 0, 2000);
-    const graphNodes = [entry, join, afterOne, afterTwo, otherRow];
+    const otherRow = makeNode("otherRow", PITCH * 10, 2000);
+    const before = makeNode("before", 0, -2000);
+    const graphNodes = [entry, join, afterOne, afterTwo, otherRow, before, beyond];
     const graphEdges = [
       link("entry", "join"),
       link("entry", "otherRow"),
@@ -973,9 +924,7 @@ describe("useRunCamera", () => {
         graphEdges,
       );
 
-      act(() => {
-        result.current.camera.onRunStart(["entry"]);
-      });
+      startClose(result, "entry");
       settle();
       act(() => {
         result.current.camera.onNodeShown("otherRow", "running");
@@ -1014,7 +963,7 @@ describe("useRunCamera", () => {
   });
 
   it("ignores a node that is not on this canvas", () => {
-    const { result, instance } = setup([start], WORKING_ZOOM);
+    const { result, instance } = setup([start, beyond], WORKING_ZOOM);
 
     act(() => {
       result.current.camera.onRunStart(["start"]);
@@ -1052,6 +1001,107 @@ describe("useRunCamera", () => {
 
     expect(instance.setViewport).not.toHaveBeenCalled();
     expect(result.current.isFollowing).toBe(true);
+  });
+});
+
+describe("a workflow that reads whole", () => {
+  const ids = ["start", "near", "mid", "last"];
+  const chain = () => ids.map((id, index) => makeNode(id, index * PITCH));
+  const edges = ids.slice(1).map((id, index) => link(ids[index]!, id));
+
+  /** Every step runs and finishes, the last one as a failure. */
+  function playRun(camera: ReturnType<typeof useRunCamera>["camera"]) {
+    for (const id of ids.slice(1)) {
+      act(() => camera.onNodeShown(id, "running"));
+      frames(200);
+      act(() => camera.onNodeShown(id, id === "last" ? "error" : "success"));
+    }
+    act(() => camera.onRunSettled());
+  }
+
+  it("eases to the whole view once, and holds it to the end of the run", () => {
+    const { result, instance } = setup(chain(), OVERVIEW_ZOOM, edges);
+
+    act(() => result.current.camera.onRunStart(["start"]));
+    // Steps report while the opening move is still under way.
+    act(() => result.current.camera.onNodeShown("near", "running"));
+    frames(300);
+    act(() => result.current.camera.onNodeShown("near", "success"));
+    settle();
+
+    const whole = instance.current;
+    expect(whole.zoom).toBeGreaterThan(MIN_READABLE_ZOOM);
+    expect(result.current.isCameraMoving).toBe(false);
+    instance.setViewport.mockClear();
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+
+    playRun(result.current.camera);
+    settle();
+
+    expect(instance.setViewport).not.toHaveBeenCalled();
+    expect(raf).not.toHaveBeenCalled();
+    expect(instance.current).toEqual(whole);
+    expect(result.current.isFollowing).toBe(false);
+  });
+
+  it("does not move at all when every step is already in view", () => {
+    const { result, instance } = setup(chain(), 0.4, edges);
+    instance.setViewport({ x: 100, y: 400, zoom: 0.4 });
+    instance.setViewport.mockClear();
+
+    act(() => result.current.camera.onRunStart(["start"]));
+    frames(100);
+    playRun(result.current.camera);
+    settle();
+
+    expect(instance.setViewport).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the whole view on resume, and never moves a locked canvas", () => {
+    const instance = makeInstance();
+    const lockedRef = { current: true };
+    const container = {
+      getBoundingClientRect: () => CANVAS as DOMRect,
+    } as HTMLElement;
+    const { result } = renderHook(() =>
+      useRunCamera({
+        instanceRef: { current: instance },
+        nodesRef: { current: chain() },
+        edgesRef: { current: edges },
+        containerRef: { current: container },
+        lockedRef,
+      }),
+    );
+
+    act(() => result.current.camera.onRunStart(["start"]));
+    settle();
+    expect(instance.setViewport).not.toHaveBeenCalled();
+
+    act(() => result.current.resume());
+    settle();
+
+    expect(instance.current.zoom).toBeGreaterThan(MIN_READABLE_ZOOM);
+    expect(result.current.isCameraMoving).toBe(false);
+  });
+
+  it("follows once the graph outgrows the view, after it stops changing", () => {
+    const nodes = chain();
+    const { result, instance, rerender } = setup(nodes, OVERVIEW_ZOOM, edges);
+    act(() => result.current.camera.onRunStart(["start"]));
+    settle();
+    const whole = instance.current;
+    instance.setViewport.mockClear();
+
+    nodes.push(beyond);
+    rerender();
+    frames(100);
+    expect(instance.setViewport).not.toHaveBeenCalled();
+    frames(200);
+    act(() => result.current.camera.onNodeShown("beyond", "running"));
+    settle();
+
+    expect(instance.current.x).not.toBeCloseTo(whole.x, 0);
+    expect(instance.current.zoom).toBeCloseTo(MIN_READABLE_ZOOM, 2);
   });
 });
 
@@ -1176,7 +1226,7 @@ describe("while another page covers the canvas", () => {
     const top = makeNode("top", PITCH);
     const bottom = makeNode("bottom", PITCH, 460);
     const { result } = setup(
-      [start, top, bottom],
+      [start, top, bottom, beyond],
       WORKING_ZOOM,
       [link("start", "top"), link("start", "bottom")],
     );
@@ -1370,7 +1420,7 @@ describe("while another page covers the canvas", () => {
  * to say the camera never panned at all — it cut 2.8 times a second for a minute.
  */
 describe("three concurrent branches, tens of columns apart", () => {
-  const PER_ROW = 43;
+  const PER_ROW = 60;
   const ROW_PITCH = 460;
   const DWELL_MS = 200;
   const FRAME_MS = 16;
@@ -1483,7 +1533,9 @@ describe("three concurrent branches, tens of columns apart", () => {
     // A noise floor, so the last sub-pixel of an ease-out is not counted as the
     // camera changing its mind.
     const way = Math.sign(at.y - previous.y);
-    if (Math.abs(at.y - previous.y) <= 1 || way === 0) return;
+    // In screen pixels: snapping the transform to the pixel grid wobbles the
+    // centre by more flow units the further out the camera is.
+    if (Math.abs(at.y - previous.y) * at.zoom <= 1 || way === 0) return;
 
     if (meter.heading !== 0 && way !== meter.heading) {
       meter.verticalReversals += 1;
@@ -1634,7 +1686,11 @@ describe("three concurrent branches, tens of columns apart", () => {
 
   it("keeps the run readable, and pulls back only to travel", () => {
     const measured = run();
-    const readable = measured.zooms.filter((zoom) => zoom >= MIN_READABLE_ZOOM);
+    // The opening step back is not travel, and ends a hair either side of the
+    // floor, so "readable" allows for that.
+    const readable = measured.zooms.filter(
+      (zoom) => zoom >= MIN_READABLE_ZOOM * 0.99,
+    );
 
     // The working zoom is never allowed below `MIN_READABLE_ZOOM` and never rises
     // within a run, so time spent under that floor is exactly the crane moves and
@@ -1650,7 +1706,7 @@ describe("three concurrent branches, tens of columns apart", () => {
       if (!travelling && zoom < MIN_READABLE_ZOOM * 0.98) {
         travelling = true;
         craneMoves += 1;
-      } else if (travelling && zoom >= MIN_READABLE_ZOOM) {
+      } else if (travelling && zoom >= MIN_READABLE_ZOOM * 0.99) {
         travelling = false;
       }
     }

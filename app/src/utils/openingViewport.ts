@@ -1,4 +1,10 @@
-import type { Viewport } from "@xyflow/react";
+import { getViewportForBounds, type Viewport } from "@xyflow/react";
+import {
+  CanvasToolbarBand,
+  canvasActionsBottom,
+  wholeViewPadding,
+} from "../constants/CanvasChrome";
+import { planRunFraming } from "./runCamera";
 import type { OpeningViewportInput } from "../types";
 
 /**
@@ -19,6 +25,10 @@ export const OPENING_VIEW_PADDING = 48;
 
 /**
  * The viewport a workflow opens at.
+ *
+ * An arranged workflow whose names read with all of it in view opens that way,
+ * framed as the fit button frames it, so nothing shifts when a run starts. Any
+ * other opens on its start:
  *
  * `fitView` alone answers "how do I see everything", which on a long graph is
  * "from very far away". This answers the question the canvas actually has on
@@ -41,10 +51,29 @@ export function openingViewport({
   bounds,
   container,
   padding,
+  canvasLayout,
+  minimapVisible = false,
 }: OpeningViewportInput): Viewport {
   const { width, height } = container;
   if (width <= 0 || height <= 0) return { x: 0, y: 0, zoom: 1 };
   if (bounds.width <= 0 || bounds.height <= 0) return { x: 0, y: 0, zoom: 1 };
+
+  const chrome = {
+    width,
+    height,
+    insetTop: CanvasToolbarBand,
+    insetBottom: canvasActionsBottom(minimapVisible),
+  };
+  if (canvasLayout && planRunFraming(bounds, chrome).still) {
+    return getViewportForBounds(
+      bounds,
+      width,
+      height,
+      0.02,
+      1,
+      wholeViewPadding(minimapVisible),
+    );
+  }
 
   const fitZoom = Math.min(
     width / (bounds.width + padding * 2),

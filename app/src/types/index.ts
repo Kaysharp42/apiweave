@@ -151,6 +151,7 @@ export type { ChoreographyState } from "./ChoreographyState";
 export type { DrainResult } from "./DrainResult";
 export type { CameraViewport } from "./CameraViewport";
 export type { CameraFraming } from "./CameraFraming";
+export type { RunFraming } from "./RunFraming";
 export type { CameraFocus } from "./CameraFocus";
 export type { CameraMotion } from "./CameraMotion";
 export type { CameraCrossing } from "./CameraCrossing";

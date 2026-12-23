@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { getViewportForBounds } from "@xyflow/react";
+import { wholeViewPadding } from "../../constants/CanvasChrome";
 import {
   adoptCamera,
   attentionFocus,
@@ -9,6 +11,8 @@ import {
   fitZoomFor,
   framingFor,
   isAtRest,
+  keepOnGraph,
+  planRunFraming,
   lookingAt,
   planCrossing,
   restingFraming,
@@ -340,7 +344,7 @@ describe("stepZoomTarget", () => {
     // The floor lowers a step; it must never invert one. A working zoom at the
     // floor has nowhere left to go, and the wrong side of the clamp would zoom
     // the run *in*.
-    expect(stepZoomTarget(0.5, 0.01)).toBe(0.5);
+    expect(stepZoomTarget(0.3, 0.01)).toBe(0.3);
   });
 
   it("only ever goes outward", () => {
@@ -350,6 +354,40 @@ describe("stepZoomTarget", () => {
       expect(next).toBeLessThanOrEqual(zoom);
       zoom = next;
     }
+  });
+});
+
+describe("planRunFraming", () => {
+  const canvas = { width: 1600, height: 848, insetTop: 56, insetBottom: 124 };
+  const plan = (width: number, height: number) =>
+    planRunFraming({ x: 0, y: 0, width, height }, canvas);
+
+  it("watches a workflow from one place only while its names still read", () => {
+    expect(plan(4350, 1708).still).toBe(true);
+    expect(plan(8050, 4552).still).toBe(false);
+  });
+
+  it("frames the whole workflow as the canvas's fit view does", () => {
+    const bounds = { x: 0, y: 0, width: 4350, height: 1708 };
+    const fit = getViewportForBounds(
+      bounds,
+      canvas.width,
+      canvas.height,
+      0.02,
+      1,
+      wholeViewPadding(true),
+    );
+    expect(plan(4350, 1708).framing.zoom).toBeCloseTo(fit.zoom, 6);
+  });
+
+  it("holds the whole workflow inside the free area, never closer than 1:1", () => {
+    const view = transformOf(plan(4350, 1708).framing, canvas);
+    const { zoom } = view;
+    expect(view.x).toBeGreaterThanOrEqual(0);
+    expect(view.x + 4350 * zoom).toBeLessThanOrEqual(canvas.width);
+    expect(view.y).toBeGreaterThanOrEqual(canvas.insetTop);
+    expect(view.y + 1708 * zoom).toBeLessThanOrEqual(848 - canvas.insetBottom);
+    expect(plan(280, 120).framing.zoom).toBe(1);
   });
 });
 
@@ -393,20 +431,8 @@ describe("lookingAt", () => {
 });
 
 describe("restingFraming", () => {
-  it("centres a graph that fits the frame without the follow padding", () => {
-    // 1900 * 0.8 = 1520 px: it fits the 1600 px free area, but not with 96 px of
-    // padding either side. It is still a graph to centre — the padding is
-    // whatever is left, split evenly.
-    const graph = { x: 0, y: 0, width: 1900, height: 120 };
-
-    expect(restingFraming(focusOf(1800, 60), false, graph, box, 0.8)).toEqual(
-      framingFor({ x: 950, y: 60, width: 1900, height: 120 }, box, 0.8),
-    );
-  });
-
-  it("right-aligns the newest result when the graph is wider than the frame", () => {
-    const graph = { x: 0, y: 0, width: 4480, height: 120 };
-    const framing = restingFraming(focusOf(4340, 60), false, graph, box, 0.8);
+  it("right-aligns the newest result", () => {
+    const framing = restingFraming(focusOf(4340, 60), false, box, 0.8);
     const view = transformOf(framing, box);
 
     // The node's right edge (4340 + half of 280) lands one padding inside the
@@ -420,17 +446,15 @@ describe("restingFraming", () => {
   it("centres a result that still has steps after it", () => {
     // A run that stopped mid-graph: the steps that did not run stay visible on
     // its right, so the result is not pushed to the edge.
-    const graph = { x: 0, y: 0, width: 12_880, height: 120 };
-    expect(restingFraming(focusOf(560, 60), true, graph, box, 0.8)).toEqual(
+    expect(restingFraming(focusOf(560, 60), true, box, 0.8)).toEqual(
       framingFor(focusOf(560, 60), box, 0.8),
     );
   });
 
   it("leaves the zoom exactly as it found it", () => {
-    const graph = { x: 0, y: 0, width: 4480, height: 120 };
-    expect(
-      restingFraming(focusOf(4340, 60), false, graph, box, 0.65).zoom,
-    ).toBe(0.65);
+    expect(restingFraming(focusOf(4340, 60), false, box, 0.65).zoom).toBe(
+      0.65,
+    );
   });
 });
 
@@ -654,7 +678,7 @@ describe("stepCamera", () => {
       for (let beat = 0; beat < 40; beat += 1) {
         const focus =
           beat % 2 === 0
-            ? focusOf(beat * 300, 0, 3600, 120)
+            ? focusOf(beat * 300, 0, 8000, 120)
             : focusOf(beat * 300);
         for (let elapsed = 0; elapsed < 800; elapsed += FRAME) {
           const before = motion.workZoom;
@@ -693,6 +717,33 @@ describe("stepCamera", () => {
     expect(next.y).toBe(motion.y);
     expect(next.engagedX).toBe(false);
     expect(next.engagedY).toBe(false);
+  });
+});
+
+describe("a followed run at the graph's edges", () => {
+  it("stops at the end of a row, and never moves a graph shorter than the view", () => {
+    const zoom = MIN_READABLE_ZOOM;
+    const row = { x: 0, y: 0, width: 9000, height: 600 };
+    const opening = keepOnGraph(
+      framingFor(focusOf(140, 60), box, zoom),
+      row,
+      box,
+    );
+    let motion: CameraMotion = { ...settled(focusOf(0, 0), zoom), ...opening };
+    const heights = new Set<number>();
+
+    // The action walks to the last step, then the camera is left to finish.
+    for (let step = 0; step < 900; step += 1) {
+      const focus = focusOf(Math.min(8860, 140 + step * 20), step % 2 ? 60 : 540);
+      motion = stepCamera(motion, focus, box, FRAME, false, row);
+      heights.add(motion.y);
+      const rightEdge = motion.x + box.width / 2 / motion.zoom;
+      expect(rightEdge).toBeLessThanOrEqual(row.width + 32 / motion.zoom + 1);
+    }
+
+    expect(motion.x).toBeGreaterThan(opening.x);
+    expect(isAtRest(motion)).toBe(true);
+    expect(heights).toEqual(new Set([opening.y]));
   });
 });
 

@@ -20,15 +20,21 @@ import {
   attentionFocus,
   attentionRadius,
   closingMotion,
+  easeCamera,
+  holdCamera,
   isAtRest,
+  isWholeViewReadable,
+  keepOnGraph,
   lookingAt,
   planCrossing,
+  planRunFraming,
   restingFraming,
   snapTransform,
   stepCamera,
   transformOf,
   ATTENTION_POINTS_MAX,
   ATTENTION_WINDOW_MS,
+  COMFORT_ZOOM,
 } from "../utils/runCamera";
 import {
   chooseSubject,
@@ -116,6 +122,49 @@ const MIN_WAKE_MS = 16;
  * that is not a cover) is looked at again. A timer, not frames: nothing is
  * visible, so nothing is owed a frame. */
 const COLLAPSED_RECHECK_MS = 500;
+
+/** How long the canvas and the graph have to stop changing before a run's way of
+ * being watched is chosen again: a resize is many frames, and one decision. */
+const REPLAN_SETTLE_MS = 250;
+
+/** A run watched from one place. A null mark is a view that needed no move. */
+interface StillShot {
+  readonly mark: CameraFraming | null;
+}
+
+/** What the choice between watching and following depends on. */
+function layoutKey(box: CameraViewport, nodes: readonly Node[]): string {
+  const { x, y, width, height } = nodeBounds(nodes);
+  return [box.width, box.height, box.insetBottom, x, y, width, height]
+    .map(Math.round)
+    .join(" ");
+}
+
+/** Why the next frame is choosing how to watch the run. */
+type ChoiceReason = "start" | "resume" | "replan";
+
+/**
+ * Watch from one place, or follow. `recentre` is the user asking to be taken
+ * back, which earns the whole view even if everything is on screen already — as
+ * does a camera still moving, which would otherwise stop dead where it happens
+ * to be.
+ */
+function chooseStill(
+  nodes: readonly Node[],
+  box: CameraViewport,
+  live: Viewport,
+  motion: CameraMotion,
+  recentre: boolean,
+): StillShot | null {
+  const bounds = nodeBounds(nodes);
+  const moving = motion.vx !== 0 || motion.vy !== 0 || motion.vZoom !== 0;
+  if (!recentre && !moving && isWholeViewReadable(bounds, live, box)) {
+    return { mark: null };
+  }
+
+  const plan = planRunFraming(bounds, box);
+  return plan.still ? { mark: plan.framing } : null;
+}
 
 /** Cameras are motion, and motion is the thing a reduced-motion preference is
  * about — but refusing to move at all would hide the run rather than calm it.
@@ -292,7 +341,6 @@ function closingShot(
   focus: CameraFocus | null,
   fronts: RunFrontsState,
   nodes: readonly Node[],
-  bounds: Rect,
   box: CameraViewport,
   zoom: number,
   ending: boolean,
@@ -307,7 +355,7 @@ function closingShot(
     ? focus
     : closingAnchor(lastSinks(fronts, nodes, only.since), focus, box, zoom);
 
-  return restingFraming(anchor, continues, bounds, box, zoom);
+  return restingFraming(anchor, continues, box, zoom);
 }
 
 /**
@@ -444,8 +492,8 @@ function integrateFrame(
   subjectRef: MutableRefObject<number | null>,
   settle: {
     readonly ending: boolean;
-    readonly bounds: Rect;
     readonly nodes: readonly Node[];
+    readonly bounds: Rect;
     readonly closing: MutableRefObject<ClosingMove | null>;
   },
 ): CameraMotion {
@@ -464,23 +512,30 @@ function integrateFrame(
   let aimed = motion;
   if (subject !== subjectRef.current) {
     subjectRef.current = subject;
-    aimed = planCrossing(motion, focus, box);
+    aimed = planCrossing(motion, focus, box, settle.bounds);
   }
 
-  const target = closingShot(
+  const shot = closingShot(
     shown,
     focus,
     fronts,
     settle.nodes,
-    settle.bounds,
     box,
     aimed.workZoom,
     settle.ending,
   );
-  if (!target) {
+  if (!shot) {
     settle.closing.current = null;
-    return stepCamera(aimed, focus, box, elapsed, prefersReducedMotion());
+    return stepCamera(
+      aimed,
+      focus,
+      box,
+      elapsed,
+      prefersReducedMotion(),
+      settle.bounds,
+    );
   }
+  const target = keepOnGraph(shot, settle.bounds, box);
 
   // The run is over and the shot is composed: from here the camera is a timed
   // move to a mark, not a spring following anything. The timeline starts on the
@@ -590,9 +645,12 @@ function scheduleHandoff(
  * the camera there, and what is here is the frame loop, the event bookkeeping, and
  * the rule that the user always wins:
  *
- * - a run starting engages following and glides in from wherever the user was,
- *   though only as far as it has to: a viewport that already reads well is
- *   panned within rather than rescaled;
+ * - a workflow that can be read whole is not followed at all: the camera eases
+ *   to the whole view, or stays put if it is all on screen already, and then
+ *   holds still to the end. The choice is made again only when the canvas or the
+ *   graph's box settles at something new;
+ * - a larger one is followed from the far zoom, stepping back to it as part of
+ *   the opening move however close the canvas was, so the run costs few moves;
  * - a hand on the canvas suspends it, and nothing re-engages it but the user;
  * - the end of the playback lets the camera coast to a stop where the run
  *   finished, because pulling back out to frame the whole graph would undo the
@@ -643,15 +701,22 @@ export default function useRunCamera({
   /** The subject as of the last frame, so a change of branch can be recognised —
    * that, and only that, is what plans a crane move. */
   const subjectRef = useRef<number | null>(null);
-  /**
-   * The graph's box, snapshotted when the run starts.
-   *
-   * Only the closing composition reads it: a graph that fits is centred, and one
-   * that does not is framed with its last node at the right edge. The graph cannot
-   * change under a run, so this is one pass over the nodes per run rather than
-   * every frame.
-   */
+  /** Set while the run is watched from one place rather than followed. */
+  const stillRef = useRef<StillShot | null>(null);
+  /** The still camera has arrived: no frame is owed until something changes. */
+  const heldRef = useRef(false);
+  /** The layout the current choice was made for; null asks the next frame to
+   * choose. */
+  const chosenKeyRef = useRef<string | null>(null);
+  /** The layout last noticed, so only a change restarts the settling. */
+  const seenKeyRef = useRef<string | null>(null);
+  const settleRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const observerRef = useRef<ResizeObserver | null>(null);
+  const reasonRef = useRef<ChoiceReason>("replan");
+  /** The graph's box as of the last choice: a followed run never aims past it. */
   const boundsRef = useRef<Rect>({ x: 0, y: 0, width: 0, height: 0 });
+  const minimapRef = useRef(minimapVisible);
+  minimapRef.current = minimapVisible;
   /** The closing move in flight: where it started, when, and its mark. */
   const closingRef = useRef<ClosingMove | null>(null);
 
@@ -707,8 +772,21 @@ export default function useRunCamera({
     [nodesRef],
   );
 
+  /** Forget everything about how the run is being watched. */
+  const forgetChoice = useCallback(() => {
+    if (settleRef.current !== null) clearTimeout(settleRef.current);
+    settleRef.current = null;
+    stillRef.current = null;
+    heldRef.current = false;
+    chosenKeyRef.current = null;
+    seenKeyRef.current = null;
+  }, []);
+
   const release = useCallback(() => {
     cancelFrame();
+    forgetChoice();
+    observerRef.current?.disconnect();
+    observerRef.current = null;
     followingRef.current = false;
     suspendedRef.current = false;
     endingRef.current = false;
@@ -718,13 +796,12 @@ export default function useRunCamera({
     writtenRef.current = [];
     frontsRef.current = null;
     subjectRef.current = null;
-    boundsRef.current = { x: 0, y: 0, width: 0, height: 0 };
     closingRef.current = null;
     movingRef.current = false;
     setIsFollowing(false);
     setIsSuspended(false);
     setIsCameraMoving(false);
-  }, [cancelFrame]);
+  }, [cancelFrame, forgetChoice]);
 
   const suspend = useCallback(() => {
     if (!followingRef.current || suspendedRef.current) return;
@@ -742,7 +819,7 @@ export default function useRunCamera({
    * loop and the things that restart it are not defined in terms of each other. */
   const schedule = useCallback(() => {
     if (!followingRef.current || suspendedRef.current) return;
-    if (coveredRef.current) return;
+    if (coveredRef.current || heldRef.current) return;
     if (frameRef.current !== null) return;
     if (wakeRef.current !== null) {
       clearTimeout(wakeRef.current);
@@ -752,6 +829,97 @@ export default function useRunCamera({
     lastFrameAtRef.current = 0;
     frameRef.current = requestAnimationFrame(() => stepRef.current());
   }, []);
+
+  /** The canvas was resized or the graph's box moved: choose again, once it has
+   * stopped changing. */
+  const noticeLayout = useCallback(() => {
+    if (!followingRef.current || endingRef.current) return;
+    // Not chosen yet: the first choice will see this layout anyway.
+    if (chosenKeyRef.current === null) return;
+
+    const box = readViewportBox(containerRef.current, minimapRef.current);
+    if (!box) return;
+    const key = layoutKey(box, nodesRef.current);
+    if (key === seenKeyRef.current) return;
+    seenKeyRef.current = key;
+
+    if (settleRef.current !== null) clearTimeout(settleRef.current);
+    settleRef.current = setTimeout(() => {
+      settleRef.current = null;
+      if (endingRef.current || key === chosenKeyRef.current) return;
+      chosenKeyRef.current = null;
+      heldRef.current = false;
+      schedule();
+    }, REPLAN_SETTLE_MS);
+  }, [containerRef, nodesRef, schedule]);
+
+  // After every render, because that is when added or moved nodes and a toggled
+  // minimap show; a resize that renders nothing comes from the observer.
+  useEffect(noticeLayout);
+
+  /** Choose how to watch, on the first frame and after the layout changed. */
+  const chooseMode = useCallback(
+    (
+      box: CameraViewport,
+      live: Viewport,
+      carried: CameraMotion,
+    ): CameraMotion => {
+      const wasStill = stillRef.current !== null;
+      const still = chooseStill(
+        nodesRef.current,
+        box,
+        live,
+        carried,
+        reasonRef.current === "resume",
+      );
+      const starting = reasonRef.current === "start";
+      stillRef.current = still;
+      reasonRef.current = "replan";
+      boundsRef.current = nodeBounds(nodesRef.current);
+      chosenKeyRef.current = layoutKey(box, nodesRef.current);
+      seenKeyRef.current = chosenKeyRef.current;
+
+      // A follow that is beginning — the run's start, or a run that has outgrown
+      // its still view — steps back to the far zoom. One the user is resuming
+      // keeps the zoom they chose.
+      if (still || !(starting || wasStill)) return carried;
+      subjectRef.current = null;
+      return { ...adoptCamera(live, box, true), workZoom: COMFORT_ZOOM };
+    },
+    [nodesRef],
+  );
+
+  /** One frame of a run watched from one place: the move there, then nothing. */
+  const stepStill = useCallback(
+    (
+      instance: RunCameraInstance,
+      box: CameraViewport,
+      carried: CameraMotion,
+      mark: CameraFraming | null,
+      elapsed: number,
+    ) => {
+      const motion = mark
+        ? easeCamera(carried, mark, box, elapsed, prefersReducedMotion())
+        : holdCamera(carried);
+      motionRef.current = motion;
+      noteMoving(motion, movingRef, setIsCameraMoving);
+      if (mark) {
+        writtenRef.current = writeViewport(
+          instance,
+          transformOf(motion, box),
+          writtenRef.current,
+        );
+      }
+
+      if (!isAtRest(motion)) {
+        frameRef.current = requestAnimationFrame(() => stepRef.current());
+        return;
+      }
+      if (endingRef.current) release();
+      else heldRef.current = true;
+    },
+    [release],
+  );
 
   /** Mid-mount, a canvas with no size yet, or no run to follow: wait rather
    * than giving up on the run; otherwise hand the frame its inputs. */
@@ -794,15 +962,22 @@ export default function useRunCamera({
     const elapsed = elapsedSince(lastFrameAtRef.current, now);
     lastFrameAtRef.current = now;
 
-    const carried = frameMotion(
-      instance.getViewport(),
+    const live = instance.getViewport();
+    const adopted = frameMotion(
+      live,
       box,
       motionRef,
       writtenRef,
       engageRef,
     );
-    if (!carried) {
+    if (!adopted) {
       suspend();
+      return;
+    }
+    const carried =
+      chosenKeyRef.current === null ? chooseMode(box, live, adopted) : adopted;
+    if (stillRef.current) {
+      stepStill(instance, box, carried, stillRef.current.mark, elapsed);
       return;
     }
 
@@ -816,8 +991,8 @@ export default function useRunCamera({
       subjectRef,
       {
         ending: endingRef.current,
-        bounds: boundsRef.current,
         nodes: nodesRef.current,
+        bounds: boundsRef.current,
         closing: closingRef,
       },
     );
@@ -842,7 +1017,7 @@ export default function useRunCamera({
     }
 
     frameRef.current = requestAnimationFrame(step);
-  }, [collectPoints, containerRef, instanceRef, minimapVisible, release, schedule, suspend, waitForViewport]);
+  }, [chooseMode, collectPoints, containerRef, instanceRef, minimapVisible, release, schedule, stepStill, suspend, waitForViewport]);
 
   useEffect(() => {
     stepRef.current = step;
@@ -880,8 +1055,10 @@ export default function useRunCamera({
     writtenRef.current = [];
     subjectRef.current = null;
     engageRef.current = true;
+    forgetChoice();
+    reasonRef.current = "resume";
     schedule();
-  }, [schedule]);
+  }, [forgetChoice, schedule]);
 
   const onViewportInteraction = useCallback(
     (event: MouseEvent | TouchEvent | null) => {
@@ -908,8 +1085,14 @@ export default function useRunCamera({
         const fronts = createFronts(edgesRef.current, nodesRef.current);
         frontsRef.current = fronts;
         subjectRef.current = null;
-        boundsRef.current = nodeBounds(nodesRef.current);
         closingRef.current = null;
+        forgetChoice();
+        reasonRef.current = "start";
+        observerRef.current?.disconnect();
+        if (typeof ResizeObserver !== "undefined" && containerRef.current) {
+          observerRef.current = new ResizeObserver(noticeLayout);
+          observerRef.current.observe(containerRef.current);
+        }
 
         // Entry points are the opening target but are never shown working: they
         // are released as `success`, so they are something to look at rather than
@@ -956,16 +1139,23 @@ export default function useRunCamera({
         // (nothing is on screen to finish), there is nothing to finish —
         // release at once.
         endingRef.current = true;
-        if (suspendedRef.current || coveredRef.current) {
+        if (suspendedRef.current || coveredRef.current || heldRef.current) {
           release();
           return;
         }
         schedule();
       },
     };
-  }, [edgesRef, lockedRef, release, schedule]);
+  }, [containerRef, edgesRef, forgetChoice, lockedRef, noticeLayout, release, schedule]);
 
-  useEffect(() => cancelFrame, [cancelFrame]);
+  useEffect(
+    () => () => {
+      cancelFrame();
+      forgetChoice();
+      observerRef.current?.disconnect();
+    },
+    [cancelFrame, forgetChoice],
+  );
 
   return {
     camera,

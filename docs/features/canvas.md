@@ -109,6 +109,8 @@ The command palette has **Auto-layout canvas** (your default), **Arrange in rows
 
 To change the default, choose **Change default…** in the menu, or open **Settings › Canvas › Default layout**. Imports that build a new workflow from requests use it too; an imported APIWeave file keeps its own layout. So do agents, when they create a workflow and do not choose a layout. A workflow keeps its own layout after it is arranged.
 
+When you zoom out, each step shows only its name, in larger text, with its status colour. Further out only the colour is left. A step you select keeps its details. An arranged workflow that fits on screen with readable names opens showing all of it.
+
 ## The Add Nodes Panel
 
 The plus button at the bottom-right of the canvas opens the **Add nodes** panel. Its title reads **Add nodes — click or drag**, and the **Filter nodes…** box narrows the list as you type.
