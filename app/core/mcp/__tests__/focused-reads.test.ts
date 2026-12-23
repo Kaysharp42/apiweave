@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
 import { initDatabase, type InitializedDatabase } from "../../db"
@@ -1588,6 +1588,11 @@ describe("Phase 2 — evidence path and empty-read edge cases", () => {
 })
 
 describe("Phase 2 — browser step evidence", () => {
+  // These results name screenshots that are not stored; say they are.
+  beforeEach(() => {
+    vi.spyOn(RunRepository.prototype, "hasArtifact").mockReturnValue(true)
+  })
+
   interface BrowserItem {
     nodeId: string
     request?: Record<string, unknown>

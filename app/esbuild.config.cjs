@@ -95,11 +95,25 @@ const noElectron = {
   },
 }
 
+// The database worker runs from app.asar.unpacked, where better-sqlite3 is the
+// only package it can reach. Any other import would stop the packaged app from
+// starting, and work everywhere else, so the plugin fails the build on one.
+const onlyBetterSqlite = {
+  name: "only-better-sqlite3",
+  setup(build) {
+    const others = Object.keys(dependencies).filter((name) => name !== "better-sqlite3")
+    build.onResolve({ filter: new RegExp(`^(${others.join("|")})(/|$)`) }, (args) => ({
+      errors: [{ text: `the database worker cannot load ${args.path} once packaged (imported by ${args.importer})` }],
+    }))
+  },
+}
+
 const buildDesktop = () => Promise.all([
   esbuild.build({
     ...common,
     entryPoints: ["core/db/startup_worker.ts"],
     outfile: "dist/desktop/database-worker.cjs",
+    plugins: [onlyBetterSqlite],
   }),
   esbuild.build({
     ...common,

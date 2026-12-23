@@ -17,7 +17,6 @@ export { RunArtifactRepository } from "./RunArtifactRepository"
 export type {
   RunCreate,
   RunUpdate,
-  BodyStorage,
   RunHistoryCursor,
   RunHistoryFilters,
   RunSummaryPage,
@@ -46,3 +45,5 @@ export { SecretRepository } from "./SecretRepository"
 export { SnapshotRepository } from "./SnapshotRepository"
 export { WorkspaceGitRepository } from "./WorkspaceGitRepository"
 export type { WorkspaceGitBinding, WorkspaceMerge } from "./WorkspaceGitRepository"
+export { RunRetentionRepository } from "./RunRetentionRepository"
+export { StorageSettingsRepository } from "./StorageSettingsRepository"
