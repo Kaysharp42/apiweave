@@ -1,7 +1,15 @@
 import fs from "node:fs"
 import path from "node:path"
 import { runMigrations } from "./migrations"
-import { assertIntact, backupDatabase, backupsDirectory, timed } from "./maintenance"
+import {
+  assertIntact,
+  backupDatabase,
+  backupsDirectory,
+  cleanUpDatabase,
+  deleteExpiredBackups,
+  enableIncrementalVacuum,
+  timed,
+} from "./maintenance"
 import { SyncStore } from "./kvstore"
 import type { Database, BetterSqlite3Factory } from "./sqlite-types"
 
@@ -29,7 +37,14 @@ export function openDatabase(options: InitDatabaseOptions | string): Database {
   const sqliteFactory: BetterSqlite3Factory = require("better-sqlite3")
   const database = new sqliteFactory(databasePath)
   try {
+    // Takes effect only while the file is empty, so it comes before anything,
+    // the switch to WAL included, writes to it.
+    if (database.pragma<number>("page_count", { simple: true }) === 0) {
+      database.pragma("auto_vacuum = INCREMENTAL")
+    }
     database.pragma("journal_mode = WAL")
+    // Shrinks the write log after a large write instead of leaving it at its peak.
+    database.pragma("journal_size_limit = 67108864")
     database.pragma("foreign_keys = ON")
     return database
   } catch (error) {
@@ -77,6 +92,12 @@ export function initDatabase(options: InitDatabaseOptions | string): Initialized
     } catch (error) {
       if (backupPath === undefined) throw error
       throw new Error(`${errorMessage(error)}. The database was backed up before the upgrade to ${backupPath}.`)
+    }
+    if (onDisk) {
+      // Old backups go first: they free disk space the vacuum may need.
+      deleteExpiredBackups(databasePath, backupPath, log)
+      enableIncrementalVacuum(opened, databasePath, log)
+      timed(log, "cleanup", () => cleanUpDatabase(opened, log))
     }
     return attachStore(opened, databasePath, schemaVersion)
   } catch (error) {

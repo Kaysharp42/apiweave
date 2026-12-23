@@ -6,7 +6,8 @@ import { initDatabase, readMigrations, ThreadStore } from "../index"
 import { CONTENT_TABLES, STATE_ONLY_TABLES } from "../migrations"
 import { RunRepository } from "../../repositories"
 import type { InitializedDatabase } from "../index"
-import type { BetterSqlite3Factory, SqliteRow } from "../sqlite-types"
+import { cleanUpDatabase } from "../maintenance"
+import type { BetterSqlite3Factory, Database, SqliteRow } from "../sqlite-types"
 
 const tempRoots: string[] = []
 const CURRENT_SCHEMA_VERSION = readMigrations().at(-1)?.version ?? 0
@@ -644,7 +645,7 @@ describe("database migrations", () => {
     }
   })
 
-  it("backs up the database before migrating it and keeps the newest five copies", () => {
+  it("backs up the database before migrating it and keeps one copy", () => {
     const tempRoot = makeTempRoot()
     const oldMigrationsPath = copyMigrations(tempRoot, 1)
     const databasePath = path.join(tempRoot, "apiweave.db")
@@ -674,8 +675,8 @@ describe("database migrations", () => {
     ])
 
     const kept = fs.readdirSync(backups).sort()
-    expect(kept).toHaveLength(5)
-    const fresh = kept.at(-1)!
+    expect(kept).toHaveLength(1)
+    const fresh = kept[0]!
     expect(fresh).toMatch(/^apiweave-\d{4}-.+-v1\.db$/)
     const copy = initDatabase({ databasePath: path.join(backups, fresh), migrationsPath: oldMigrationsPath })
     try {
@@ -728,21 +729,49 @@ describe("database migrations", () => {
     expect(message).not.toMatch(/damaged|backups/)
   })
 
-  it("leaves free pages for reuse instead of rebuilding a fragmented file at startup", () => {
-    const db = openTempDatabase()
-    db.database.exec("CREATE TABLE filler (b BLOB)")
-    db.database.exec(
-      "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12) INSERT INTO filler SELECT randomblob(1024 * 1024) FROM n",
-    )
-    db.database.exec("DELETE FROM filler")
-    expect(db.database.pragma("freelist_count", { simple: true })).toBeGreaterThan(0)
-    db.close()
+  it("deletes a backup older than 14 days at startup and keeps a recent one", () => {
+    const tempRoot = makeTempRoot()
+    const backups = path.join(tempRoot, "backups")
+    fs.mkdirSync(backups)
+    const daysAgo = (days: number): string =>
+      `apiweave-${new Date(Date.now() - days * 86_400_000).toISOString().replace(/[:.]/g, "-")}-v1.db`
+    const recent = daysAgo(13)
+    for (const name of [recent, daysAgo(15)]) fs.writeFileSync(path.join(backups, name), "")
 
-    const reopened = initDatabase({ databasePath: db.databasePath })
+    initDatabase({ databasePath: path.join(tempRoot, "apiweave.db") }).close()
+    expect(fs.readdirSync(backups)).toEqual([recent])
+  })
+
+  it("switches a file without auto_vacuum to incremental at startup, shrinking it", () => {
+    const databasePath = path.join(makeTempRoot(), "apiweave.db")
+    const sqliteFactory: BetterSqlite3Factory = require("better-sqlite3")
+    const old = new sqliteFactory(databasePath)
+    old.pragma("journal_mode = WAL")
+    fillAndDelete(old)
+    old.close()
+    const before = fs.statSync(databasePath).size
+
+    const upgraded = initDatabase({ databasePath })
     try {
-      expect(reopened.database.pragma("freelist_count", { simple: true })).toBeGreaterThan(0)
+      expect(upgraded.database.pragma("auto_vacuum", { simple: true })).toBe(2)
+      expect(fs.statSync(databasePath).size).toBeLessThan(before - 8 * 1024 * 1024)
     } finally {
-      reopened.close()
+      upgraded.close()
+    }
+  })
+
+  it("returns deleted rows' space to the disk and empties the write log on cleanup", () => {
+    const db = openTempDatabase()
+    try {
+      fillAndDelete(db.database)
+      db.database.pragma("wal_checkpoint(PASSIVE)")
+      const before = fs.statSync(db.databasePath).size
+
+      cleanUpDatabase(db.database)
+      expect(fs.statSync(db.databasePath).size).toBeLessThan(before - 8 * 1024 * 1024)
+      expect(fs.statSync(`${db.databasePath}-wal`).size).toBe(0)
+    } finally {
+      db.close()
     }
   })
 
@@ -844,6 +873,15 @@ describe("database migrations", () => {
     expect(readMigrations(migrationsPath).map((migration) => migration.fileName)).toEqual(["001_drop.sql"])
   })
 })
+
+/** Leaves about 12 MB of free pages. */
+function fillAndDelete(database: Database): void {
+  database.exec("CREATE TABLE filler (b BLOB)")
+  database.exec(
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12) INSERT INTO filler SELECT randomblob(1024 * 1024) FROM n",
+  )
+  database.exec("DELETE FROM filler")
+}
 
 function writeMigration(sql: string): string {
   const migrationsPath = path.join(makeTempRoot(), "migrations")

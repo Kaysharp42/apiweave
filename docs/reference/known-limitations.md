@@ -352,7 +352,7 @@ browser, and a wildcard host entry is skipped there.
   the tracked git repositories and the settings. Copying that folder is the
   supported way to move or restore a data directory; there is no in-app export
   or import for the whole store. The automatic copies under `backups/` are taken
-  before a schema upgrade, keep the newest five, and contain the database only.
+  before a schema upgrade, keep only the newest one for up to 14 days, and contain the database only.
   A copied keyfile still only opens for the same user on the same machine, so
   moving to a new machine means re-entering the secrets.
 - **Exports carry references, never values.** `.aweproject` bundles and

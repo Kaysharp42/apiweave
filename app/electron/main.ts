@@ -11,6 +11,7 @@ import { registerAllHandlers, type HandlerDeps } from "../core/ipc/handlers"
 import { canonicalizeExistingWorkflows } from "../core/db/canonicalize_existing_workflows"
 import type { InitializedDatabase } from "../core/db"
 import { startDatabase } from "./database_startup"
+import { cleanUpDatabase } from "../core/db/maintenance"
 import {
   AgentRepository,
   AgentRunApprovalRepository,
@@ -1492,13 +1493,19 @@ app.on("before-quit", (event) => {
   if (shutdowns.length > 0) {
     event.preventDefault()
     void Promise.allSettled(shutdowns).finally(() => {
-      database?.close()
-      database = null
+      closeDatabaseOnQuit()
       app.quit()
     })
     return
   }
 
-  database?.close()
-  database = null
+  closeDatabaseOnQuit()
 })
+
+function closeDatabaseOnQuit(): void {
+  if (database === null) return
+  // An installer waiting on this process should not wait for the vacuum too.
+  cleanUpDatabase(database.database, (message) => bootstrapLog.warn(message), { vacuum: !installingUpdate })
+  database.close()
+  database = null
+}
