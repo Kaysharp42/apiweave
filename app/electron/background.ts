@@ -13,9 +13,10 @@ import { app, Menu, nativeImage, Tray } from "electron"
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { HIDDEN_ARG } from "../core/mcp/launcher/contract"
 
-/** The argument a login launch carries, so the window stays in the tray. */
-export const HIDDEN_ARG = "--hidden"
+/** The argument a login launch — or the MCP launcher — carries, so the window stays in the tray. */
+export { HIDDEN_ARG }
 
 function autostartFile(): string {
   const config = process.env["XDG_CONFIG_HOME"] || path.join(os.homedir(), ".config")
@@ -68,9 +69,10 @@ export function launchedHidden(): boolean {
  * through `second-instance` — so hiding never strands the user.
  */
 export function createTray(iconPath: string, actions: { open: () => void; quit: () => void }): Tray {
-  // macOS draws menu-bar icons at 16pt; Windows and Linux scale the PNG themselves.
+  // `iconPath` is the 16px optical small mark; its `@2x` sibling (32px) is the
+  // retina representation, which nativeImage picks up from the file name alone.
   const image = nativeImage.createFromPath(iconPath)
-  const tray = new Tray(process.platform === "darwin" ? image.resize({ width: 16, height: 16 }) : image)
+  const tray = new Tray(image)
   tray.setToolTip("APIWeave")
   // Linux AppIndicator trays deliver no clicks, only this menu, so Open must be in it.
   tray.setContextMenu(

@@ -4,6 +4,7 @@ import {
   cliProblemLine,
   gitAccountInitials,
   gitAccountRef,
+  gitAvatarUrl,
   groupGitAccountsByHost,
   sameGitAccount,
 } from "./gitAccounts";
@@ -26,6 +27,31 @@ describe("gitAccountInitials", () => {
     ["x", "X"],
   ])("reads %s as %s", (login, initials) => {
     expect(gitAccountInitials(login)).toBe(initials);
+  });
+});
+
+describe("gitAvatarUrl", () => {
+  it("points GitHub accounts at the host's login.png, sized with `size`", () => {
+    expect(gitAvatarUrl({ provider: "github", host: "github.com", login: "Kaysharp42" })).toBe(
+      "https://github.com/Kaysharp42.png?size=128",
+    );
+  });
+
+  it("uses an Enterprise host's own address", () => {
+    expect(gitAvatarUrl({ provider: "github", host: "ghe.example.com:8443", login: "corp" })).toBe(
+      "https://ghe.example.com:8443/corp.png?size=128",
+    );
+  });
+
+  it("has no address for GitLab accounts, whose login.png redirects to sign-in", () => {
+    expect(gitAvatarUrl({ provider: "gitlab", host: "gitlab.com", login: "tanuki" })).toBeNull();
+  });
+
+  it("encodes the login and refuses a host that is not one", () => {
+    expect(gitAvatarUrl({ provider: "github", host: "github.com", login: "a/b?c" })).toBe(
+      "https://github.com/a%2Fb%3Fc.png?size=128",
+    );
+    expect(gitAvatarUrl({ provider: "github", host: "bad host", login: "octo" })).toBeNull();
   });
 });
 

@@ -25,8 +25,7 @@ export function SidebarRowDialogs({
   const movingProjectId =
     targets.moveProjectToWorkspace === null
       ? null
-      : (targets.moveProjectToWorkspace.projectId ??
-        targets.moveProjectToWorkspace.collectionId);
+      : targets.moveProjectToWorkspace.collectionId;
 
   return (
     <>
@@ -34,9 +33,9 @@ export function SidebarRowDialogs({
         open={!!targets.renameProject}
         onClose={close.renameProject}
         onSubmit={submit.renameProject}
-        title="Rename Project"
+        title="Rename project"
         message="Enter a new name for this project."
-        placeholder="My Project"
+        placeholder="My project"
         defaultValue={targets.renameProject?.name ?? ""}
         submitLabel="Rename"
       />
@@ -45,9 +44,9 @@ export function SidebarRowDialogs({
         open={!!targets.renameWorkflow}
         onClose={close.renameWorkflow}
         onSubmit={submit.renameWorkflow}
-        title="Rename Workflow"
+        title="Rename workflow"
         message="Enter a new name for this workflow."
-        placeholder="My Workflow"
+        placeholder="My workflow"
         defaultValue={targets.renameWorkflow?.name ?? ""}
         submitLabel="Rename"
       />

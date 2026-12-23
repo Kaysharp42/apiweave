@@ -1,38 +1,25 @@
-import { useState, useEffect, type ChangeEvent, type DragEvent } from "react";
+import { useState, useEffect } from "react";
 import {
   Upload,
   FileText,
-  AlertCircle,
   CheckCircle,
   Copy,
   Trash2,
 } from "lucide-react";
 import useCanvasStore from "../stores/CanvasStore";
 import { Button } from "./atoms/Button";
+import { Select } from "./atoms/Select";
 import { TextArea } from "./atoms/TextArea";
+import { CheckboxOption } from "./molecules/CheckboxOption";
+import { FileDropZone } from "./molecules/FileDropZone";
 import { Modal } from "./molecules/Modal";
+import { Notice } from "./molecules/Notice";
 import { apiweave } from "../utils/apiweaveClient";
 import { useScopeContext } from "../hooks/useScopeContext";
 import { getLogger } from "../utils/logger";
+import type { CurlImportPreview, Workflow } from "../types";
 
 const curlImportLog = getLogger("CurlImport");
-
-interface Workflow {
-  workflowId: string;
-  name: string;
-  nodes?: unknown[];
-}
-
-interface DryRunResult {
-  stats: {
-    totalRequests: number;
-  };
-  workflow: {
-    name: string;
-    nodeCount: number;
-    edgeCount: number;
-  };
-}
 
 interface CurlImportProps {
   onClose: () => void;
@@ -48,10 +35,11 @@ export function CurlImport({
   const { workspaceId } = useScopeContext();
   const [curlInput, setCurlInput] = useState<string>("");
   const [sanitize, setSanitize] = useState<boolean>(true);
-  const [dryRunResult, setDryRunResult] = useState<DryRunResult | null>(null);
+  const [dryRunResult, setDryRunResult] = useState<CurlImportPreview | null>(
+    null,
+  );
   const [importing, setImporting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>(
@@ -72,67 +60,28 @@ export function CurlImport({
     })();
   }, []);
 
-  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = () => {
-    setIsDragging(false);
-  };
-
-  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-
-    const file = e.dataTransfer.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        try {
-          const content = event.target?.result;
-          if (typeof content === "string") {
-            setCurlInput(content);
-          }
-          setError(null);
-          setDryRunResult(null);
-        } catch (err) {
-          if (err instanceof Error) {
-            setError("Failed to read file: " + err.message);
-          }
+  const handleFileSelect = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const content = event.target?.result;
+        if (typeof content === "string") {
+          setCurlInput(content);
         }
-      };
-      reader.readAsText(file);
-    }
-  };
-
-  const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        try {
-          const content = event.target?.result;
-          if (typeof content === "string") {
-            setCurlInput(content);
-          }
-          setError(null);
-          setDryRunResult(null);
-        } catch (err) {
-          if (err instanceof Error) {
-            setError("Failed to read file: " + err.message);
-          }
+        setError(null);
+        setDryRunResult(null);
+      } catch (err) {
+        if (err instanceof Error) {
+          setError("Failed to read file: " + err.message);
         }
-      };
-      reader.readAsText(file);
-    }
+      }
+    };
+    reader.readAsText(file);
   };
 
   const handlePreview = async () => {
     if (!curlInput.trim()) {
-      setError("Please enter a curl command");
+      setError("Please enter a cURL command");
       return;
     }
 
@@ -140,13 +89,14 @@ export function CurlImport({
     setDryRunResult(null);
     setIsLoading(true);
 
+    // fallow-ignore-next-line code-duplication -- the preview handlers of the three import dialogs share their setState preamble and try/finally by design; each calls its own IPC import with its own payload, so there is no shared behaviour to extract.
     try {
       const result = (await apiweave.workflows.importCurl({
         workspaceId: workspaceId || "",
         curlCommand: curlInput,
         sanitize,
         dryRun: true,
-      })) as DryRunResult;
+      })) as CurlImportPreview;
       setDryRunResult(result);
     } catch (err) {
       curlImportLog.error("Preview error:", err);
@@ -160,7 +110,7 @@ export function CurlImport({
 
   const handleImport = async () => {
     if (!curlInput.trim()) {
-      setError("Please enter a curl command");
+      setError("Please enter a cURL command");
       return;
     }
 
@@ -212,30 +162,29 @@ export function CurlImport({
     <Modal
       isOpen
       onClose={onClose}
-      title="Import curl Commands"
+      title="Import cURL commands"
       size="lg"
       footer={
         <>
           <Button
             onClick={handlePreview}
             disabled={!curlInput || isLoading}
-            variant="outline"
+            variant="secondary"
             loading={isLoading}
             icon={!isLoading ? <FileText className="w-4 h-4" /> : undefined}
           >
-            {isLoading ? "Previewing..." : "Preview"}
+            Preview
           </Button>
           <Button
             onClick={handleImport}
             disabled={importing || !curlInput}
             variant="primary"
-            intent="info"
             loading={importing}
             icon={!importing ? <Upload className="w-4 h-4" /> : undefined}
           >
-            {importing ? "Importing..." : "Import as Workflow"}
+            Import as workflow
           </Button>
-          <Button onClick={onClose} variant="outline">
+          <Button onClick={onClose} variant="ghost">
             Close
           </Button>
         </>
@@ -245,50 +194,29 @@ export function CurlImport({
       <div className="p-4 space-y-4">
         {/* Info */}
         <div>
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
-            Import curl commands to automatically create API test workflows.
+          <p className="text-body text-text-secondary">
+            Import cURL commands to automatically create API test workflows.
             Supports single or multiple commands (one per line or separated by
             &&).
           </p>
         </div>
 
         {/* File Upload Area */}
-        <div
-          onDragOver={handleDragOver}
-          onDragLeave={handleDragLeave}
-          onDrop={handleDrop}
-          className={`border border-dashed rounded-sm p-8 text-center transition-colors ${
-            isDragging
-              ? "border-primary/20 dark:border-primary/30 bg-primary/5 dark:bg-primary/10"
-              : "border-border dark:border-border-dark"
-          }`}
-        >
-          <Upload className="w-12 h-12 mx-auto mb-4 text-text-muted dark:text-text-muted-dark" />
-          <p className="text-sm text-text-secondary dark:text-text-secondary-dark mb-2">
-            Drag & drop a text file with curl commands here, or click to browse
-          </p>
-          <input
-            type="file"
-            accept=".txt,.sh,.curl"
-            onChange={handleFileSelect}
-            className="hidden"
-            id="curl-file-input"
-          />
-          <label
-            htmlFor="curl-file-input"
-            className="inline-block px-4 py-2 bg-primary text-white rounded-sm hover:bg-primary-hover cursor-pointer focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)"
-          >
-            Choose File
-          </label>
-        </div>
+        <FileDropZone
+          title="Drag & drop a text file with cURL commands, or click to browse"
+          hint="Supports: .txt, .sh, .curl"
+          accept=".txt,.sh,.curl"
+          inputAriaLabel="cURL command file upload"
+          onFileSelect={handleFileSelect}
+        />
 
         {/* Text Input Area */}
         <div>
           <label
             htmlFor="curl-paste-area"
-            className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2"
+            className="block text-body font-medium text-text-primary mb-2"
           >
-            Or paste curl commands here:
+            Or paste cURL commands here:
           </label>
           <TextArea
             id="curl-paste-area"
@@ -301,13 +229,13 @@ export function CurlImport({
 curl -X POST "https://api.example.com/users" \\
   -H "Content-Type: application/json" \\
   -d '{"name":"John","email":"john@example.com"}'`}
-            className="w-full h-40 font-mono text-sm"
+            className="w-full h-40 font-mono text-body"
           />
           <div className="mt-2 flex gap-2">
             <Button
               onClick={handleClear}
               disabled={!curlInput}
-              variant="outline"
+              variant="secondary"
               size="sm"
               icon={<Trash2 className="w-4 h-4" />}
             >
@@ -315,49 +243,47 @@ curl -X POST "https://api.example.com/users" \\
             </Button>
             <Button
               onClick={handlePasteSample}
-              variant="outline"
-              intent="info"
+              variant="secondary"
               size="sm"
               icon={<Copy className="w-4 h-4" />}
             >
-              Paste Sample
+              Paste sample
             </Button>
           </div>
         </div>
 
         {/* Options */}
         {curlInput && (
-          <div className="space-y-3 p-3 bg-surface dark:bg-surface-dark rounded-sm border border-border dark:border-border-dark">
+          <div className="space-y-3 rounded-(--aw-radius-lg) bg-surface-raised p-3 shadow-lit">
             {/* Workflow Selection */}
             <div>
               <label
                 htmlFor="curl-destination-workflow"
-                className="block text-sm font-medium text-text-primary dark:text-text-primary-dark mb-2"
+                className="block text-body font-medium text-text-primary mb-2"
               >
-                Destination Workflow
+                Destination workflow
               </label>
-              <select
+              <Select
                 id="curl-destination-workflow"
                 value={selectedWorkflowId}
                 onChange={(e) => setSelectedWorkflowId(e.target.value)}
                 disabled={loadingWorkflows}
-                className="w-full px-3 py-2 border border-border dark:border-border-dark rounded-sm bg-surface-raised dark:bg-surface-dark-raised text-text-primary dark:text-text-primary-dark focus:outline-hidden focus:ring-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <option value="">
                   {loadingWorkflows
-                    ? "Loading workflows..."
-                    : "+ Create New Workflow"}
+                    ? "Loading workflows…"
+                    : "+ Create new workflow"}
                 </option>
                 {workflows.map((wf) => (
                   <option key={wf.workflowId} value={wf.workflowId}>
                     {wf.name} ({wf.nodes?.length || 0} nodes)
                   </option>
                 ))}
-              </select>
-              <p className="text-xs text-text-secondary dark:text-text-secondary-dark mt-1 flex items-center gap-1">
+              </Select>
+              <p className="text-xs text-text-secondary mt-1 flex items-center gap-1">
                 {selectedWorkflowId ? (
                   <>
-                    <CheckCircle className="w-4 h-4 text-status-success dark:text-status-success-dark" />
+                    <CheckCircle className="w-4 h-4 text-status-success" />
                     <span>Will append to selected workflow</span>
                   </>
                 ) : (
@@ -369,55 +295,35 @@ curl -X POST "https://api.example.com/users" \\
             </div>
 
             {/* Sanitize Option */}
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={sanitize}
-                onChange={(e) => setSanitize(e.target.checked)}
-                className="w-4 h-4 text-(--aw-primary) border-border dark:border-border-dark rounded-sm focus:ring-(--aw-primary)"
-              />
-              <span className="text-sm text-text-primary dark:text-text-primary-dark">
-                Sanitize sensitive headers (API keys, tokens, etc.)
-              </span>
-            </label>
+            <CheckboxOption
+              label="Sanitize sensitive headers (API keys, tokens, etc.)"
+              checked={sanitize}
+              onChange={setSanitize}
+            />
           </div>
         )}
 
         {/* Error */}
-        {error && (
-          <div className="bg-(--aw-status-error)/5 dark:bg-(--aw-status-error)/10 border border-(--aw-status-error)/20 dark:border-(--aw-status-error)/30 rounded-sm p-4">
-            <div className="flex items-start">
-              <AlertCircle className="w-5 h-5 text-status-error dark:text-status-error-dark mr-2 shrink-0 mt-0.5" />
-              <p className="text-sm text-status-error dark:text-status-error-dark">
-                {error}
-              </p>
-            </div>
-          </div>
-        )}
+        {error && <Notice tone="error">{error}</Notice>}
 
         {/* Dry Run Result */}
         {dryRunResult && (
-          <div className="bg-(--aw-status-info)/5 dark:bg-(--aw-status-info)/10 border border-(--aw-status-info)/20 dark:border-(--aw-status-info)/30 rounded-sm p-4">
-            <div className="flex items-start">
-              <CheckCircle className="w-5 h-5 text-(--aw-status-info) dark:text-(--aw-status-info) mr-2 shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <h3 className="font-medium text-text-primary dark:text-text-primary-dark mb-2">
-                  Preview: {dryRunResult.stats.totalRequests} request(s)
-                </h3>
-                <div className="text-sm text-(--aw-status-info) dark:text-(--aw-status-info) space-y-1">
-                  <p>
-                    <strong>Workflow:</strong> {dryRunResult.workflow.name}
-                  </p>
-                  <p>
-                    <strong>Nodes:</strong> {dryRunResult.workflow.nodeCount}
-                  </p>
-                  <p>
-                    <strong>Edges:</strong> {dryRunResult.workflow.edgeCount}
-                  </p>
-                </div>
-              </div>
+          <Notice
+            tone="info"
+            title={`Preview: ${dryRunResult.stats.totalRequests} request(s)`}
+          >
+            <div className="space-y-1 text-body text-text-primary">
+              <p>
+                <strong>Workflow:</strong> {dryRunResult.workflow.name}
+              </p>
+              <p>
+                <strong>Nodes:</strong> {dryRunResult.workflow.nodeCount}
+              </p>
+              <p>
+                <strong>Edges:</strong> {dryRunResult.workflow.edgeCount}
+              </p>
             </div>
-          </div>
+          </Notice>
         )}
       </div>
     </Modal>

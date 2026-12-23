@@ -7,7 +7,7 @@ const errorText = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /**
- * What the header control and the settings panel do to one workspace's
+ * What the sidebar sync control and the settings panel do to one workspace's
  * history. A call's resolved status goes to `apply`, so the shown status is
  * right even before the announcement that carries the same one arrives; a
  * call that rejects is `error`, which is not the same as a cycle that ran and

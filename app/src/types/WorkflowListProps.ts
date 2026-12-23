@@ -1,19 +1,18 @@
-import type { Workflow } from "./Workflow";
-import type { Project } from "./Project";
+import type { WorkflowListItem } from "./WorkflowListItem";
 import type { ScopedEnvironment } from "./ScopedEnvironment";
 
 export interface WorkflowListProps {
-  workflows: Workflow[];
-  collections: Project[];
+  workflows: WorkflowListItem[];
   environments: ScopedEnvironment[];
   selectedWorkflowId: string | null;
   isRefreshing: boolean;
   searchQuery: string;
-  onWorkflowClick: (workflow: Workflow) => void;
-  onExportWorkflow: (workflow: Workflow) => void;
+  onWorkflowClick: (workflow: WorkflowListItem) => void;
+  onExportWorkflow: (workflow: WorkflowListItem) => void;
   onDeleteWorkflow: (workflowId: string, name: string) => void;
-  onRenameWorkflow: (workflow: Workflow) => void;
-  onMoveWorkflowToProject: (workflow: Workflow) => void;
-  onMoveWorkflowToWorkspace: (workflow: Workflow) => void;
+  onRenameWorkflow: (workflow: WorkflowListItem) => void;
+  onDuplicateWorkflow: (workflow: WorkflowListItem) => void;
+  onMoveWorkflowToProject: (workflow: WorkflowListItem) => void;
+  onMoveWorkflowToWorkspace: (workflow: WorkflowListItem) => void;
   onCreateWorkflow: () => void;
 }

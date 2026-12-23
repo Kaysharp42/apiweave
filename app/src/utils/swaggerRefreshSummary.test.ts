@@ -2,11 +2,23 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import { buildSwaggerRefreshSummary } from "./swaggerRefreshSummary.ts";
 
-test("buildSwaggerRefreshSummary formats success message with definition count", () => {
-  const summary = buildSwaggerRefreshSummary(
-    { definitionCount: 3, failedDefinitionCount: 0 },
-    124,
-  );
+test("buildSwaggerRefreshSummary keeps the bare count for a single definition", () => {
+  const summary = buildSwaggerRefreshSummary({
+    totalEndpoints: 1,
+    definitionCount: 1,
+    failedDefinitionCount: 0,
+  });
+
+  assert.equal(summary.successMessage, "Swagger refreshed: 1 endpoint.");
+  assert.equal(summary.warningMessage, null);
+});
+
+test("buildSwaggerRefreshSummary names the source count for several definitions", () => {
+  const summary = buildSwaggerRefreshSummary({
+    totalEndpoints: 124,
+    definitionCount: 3,
+    failedDefinitionCount: 0,
+  });
 
   assert.equal(
     summary.successMessage,
@@ -16,10 +28,11 @@ test("buildSwaggerRefreshSummary formats success message with definition count",
 });
 
 test("buildSwaggerRefreshSummary includes warning for partial failures", () => {
-  const summary = buildSwaggerRefreshSummary(
-    { definitionCount: 4, failedDefinitionCount: 1 },
-    88,
-  );
+  const summary = buildSwaggerRefreshSummary({
+    totalEndpoints: 88,
+    definitionCount: 4,
+    failedDefinitionCount: 1,
+  });
 
   assert.equal(
     summary.successMessage,
@@ -31,9 +44,15 @@ test("buildSwaggerRefreshSummary includes warning for partial failures", () => {
   );
 });
 
-test("buildSwaggerRefreshSummary handles missing stats safely", () => {
-  const summary = buildSwaggerRefreshSummary({}, 1);
+test("buildSwaggerRefreshSummary pluralizes the failed definition count", () => {
+  const summary = buildSwaggerRefreshSummary({
+    totalEndpoints: 2,
+    definitionCount: 1,
+    failedDefinitionCount: 2,
+  });
 
-  assert.equal(summary.successMessage, "Swagger refreshed: 1 endpoint.");
-  assert.equal(summary.warningMessage, null);
+  assert.equal(
+    summary.warningMessage,
+    "Swagger refresh partial: 2 definitions failed to import.",
+  );
 });

@@ -1,5 +1,6 @@
 import { Badge } from "../atoms/Badge";
-import { GIT_PROVIDERS, gitAccountInitials } from "../../utils/gitAccounts";
+import { GIT_PROVIDERS } from "../../utils/gitAccounts";
+import { GitAvatar } from "./GitAvatar";
 import type { GitAccountRowProps } from "../../types";
 
 /**
@@ -7,6 +8,9 @@ import type { GitAccountRowProps } from "../../types";
  * repositories, and anything wrong with its sign-in. An account a workspace
  * uses that no tool lists any more reads as not signed in rather than
  * vanishing, so the binding is never silently lost from view.
+ *
+ * The settings page places it in a `ListRow`-compatible list item; the
+ * sidebar's accounts menu places it in a plain one.
  */
 export function GitAccountRow({ account, current = false, detail }: GitAccountRowProps) {
   const listed = "problem" in account ? account : null;
@@ -20,25 +24,20 @@ export function GitAccountRow({ account, current = false, detail }: GitAccountRo
   const problem = listed === null ? `${tool} is not signed in as ${account.login} any more` : listed.problem;
 
   return (
-    <div className="flex items-start gap-3">
-      <span
-        aria-hidden="true"
-        className="flex h-8 w-8 shrink-0 select-none items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary dark:bg-primary-light/10 dark:text-primary-light"
-      >
-        {gitAccountInitials(account.login)}
-      </span>
+    <div className="flex min-w-0 flex-1 items-start gap-3">
+      <GitAvatar account={account} />
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="truncate text-sm font-medium text-text-primary dark:text-text-primary-dark">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="min-w-0 max-w-full truncate text-body font-medium text-text-primary">
             {account.login}
           </span>
           {current && (
-            <Badge variant="primary" size="xs">
+            <Badge variant="secondary" size="xs">
               This workspace
             </Badge>
           )}
         </div>
-        <p className="text-xs text-text-secondary dark:text-text-secondary-dark">{facts.join(" · ")}</p>
+        <p className="text-xs text-text-secondary">{facts.join(" · ")}</p>
         {problem !== null && <p className="text-xs text-status-warning">{problem}</p>}
         {detail}
       </div>

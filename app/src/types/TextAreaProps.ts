@@ -6,6 +6,8 @@ export interface TextAreaProps
   error?: string;
   helperText?: string;
   size?: "xs" | "sm" | "md" | "lg";
+  /** `field` is the well; `bare` shows the well only on hover or focus. */
+  variant?: "field" | "bare";
   autoResize?: boolean;
   id?: string;
   value?: string;

@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { GitBranch } from "lucide-react";
 import type { GitAccount } from "@shared/types/GitAccount";
 import type { GitAccountRef } from "@shared/types/GitAccountRef";
 import type { GitCreatedRepository } from "@shared/types/GitCreatedRepository";
@@ -8,15 +7,18 @@ import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommit
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import { Button } from "../atoms/Button";
 import { Spinner } from "../atoms/Spinner";
+import { Card } from "../molecules/Card";
 import { ConfirmDialog } from "../molecules/ConfirmDialog";
-import { DetailField } from "../molecules/DetailField";
 import { GitAccountPicker } from "../molecules/GitAccountPicker";
 import { GitAuthorForm } from "./GitAuthorForm";
-import { Panel } from "../molecules/Panel";
-import { ToggleSetting } from "../molecules/ToggleSetting";
+import { KeyValueList } from "../molecules/KeyValueList";
+import { Notice } from "../molecules/Notice";
+import { SwitchRow } from "../molecules/SwitchRow";
 import { CreateRepositoryDialog } from "./CreateRepositoryDialog";
+import { GitBranchDialog } from "./GitBranchDialog";
 import { MergeView } from "./MergeView";
 import { GitRemotePicker } from "./GitRemotePicker";
+import { RemoteBranchChooser } from "./RemoteBranchChooser";
 import { GitSignInButtons } from "./GitSignInButtons";
 import { GitSyncDialogs } from "./GitSyncDialogs";
 import { GitSyncStatusCard } from "./GitSyncStatusCard";
@@ -35,9 +37,12 @@ import type {
   GitRemoteSelection,
   GitRepositoryCreation,
   GitRepositoryDraft,
+  KeyValueItem,
   PanelMessage,
   RemoteAccountProps,
   RemoteSectionProps,
+  VersionHistoryDialogsProps,
+  VersionHistoryPanelBodyProps,
 } from "../../types";
 
 interface UntrackedProps {
@@ -47,16 +52,20 @@ interface UntrackedProps {
 
 function Untracked({ busy, onTrack }: UntrackedProps) {
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+    <Card
+      title="Track this workspace"
+      footer={
+        <Button variant="primary" loading={busy} onClick={onTrack}>
+          Track this workspace
+        </Button>
+      }
+    >
+      <p className="text-body text-text-secondary">
         Keep every change to this workspace as a commit in a local git
         repository, browsable with any git tool. Secret values never leave this
         device.
       </p>
-      <Button variant="primary" loading={busy} onClick={onTrack}>
-        Track this workspace
-      </Button>
-    </div>
+    </Card>
   );
 }
 
@@ -97,9 +106,9 @@ function RemoteAccount({
         />
       )}
       {problems.map((problem) => (
-        <p key={problem} className="text-xs text-status-warning">
+        <Notice key={problem} tone="warning">
           {problem}
-        </p>
+        </Notice>
       ))}
       <GitSignInButtons
         clis={clis}
@@ -111,6 +120,100 @@ function RemoteAccount({
   );
 }
 
+type ConnectRemoteFormProps = Pick<
+  RemoteSectionProps,
+  "busy" | "prefill" | "accounts" | "onConnect" | "onCreateRepository"
+>;
+
+/** The connect form of a workspace with no remote: pick a repository, then a branch. */
+function ConnectRemoteForm({
+  busy,
+  prefill,
+  accounts,
+  onConnect,
+  onCreateRepository,
+}: ConnectRemoteFormProps) {
+  const [selection, setSelection] = useState<GitRemoteSelection | null>(
+    prefill,
+  );
+  const [connectBranch, setConnectBranch] = useState("");
+
+  const chooseRemote = (next: GitRemoteSelection | null): void => {
+    setSelection(next);
+    setConnectBranch("");
+  };
+
+  return (
+    <form
+      className="space-y-3 border-t border-border px-4 py-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (selection !== null)
+          onConnect(
+            selection.url,
+            selection.account,
+            connectBranch === "" ? undefined : connectBranch,
+          );
+      }}
+    >
+      <GitRemotePicker
+        mode="connect"
+        initial={prefill}
+        accounts={accounts}
+        onChange={chooseRemote}
+        onCreateRepository={onCreateRepository}
+        disabled={busy}
+      />
+      {selection !== null && (
+        <RemoteBranchChooser
+          selection={selection}
+          branch={connectBranch}
+          hint="The branch this workspace tracks; leave it on the default unless the workspace lives on another one."
+          disabled={busy}
+          onBranchChange={setConnectBranch}
+        />
+      )}
+      <Button
+        type="submit"
+        variant="primary"
+        loading={busy}
+        disabled={selection === null}
+      >
+        Connect to remote
+      </Button>
+    </form>
+  );
+}
+
+type RemoteFooterProps = Pick<
+  RemoteSectionProps,
+  "busy" | "onSwitchBranch" | "onDisconnect"
+>;
+
+function RemoteFooter({
+  busy,
+  onSwitchBranch,
+  onDisconnect,
+}: RemoteFooterProps) {
+  return (
+    <>
+      {onSwitchBranch !== undefined && (
+        <Button variant="ghost" disabled={busy} onClick={onSwitchBranch}>
+          Switch branch…
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        intent="error"
+        disabled={busy}
+        onClick={onDisconnect}
+      >
+        Disconnect
+      </Button>
+    </>
+  );
+}
+
 /**
  * The remote and its branch; for a workspace with none, the connect form —
  * Account, then Repository (its `apiweave-workspace` repositories, Create
@@ -118,59 +221,54 @@ function RemoteAccount({
  * account and Disconnect.
  */
 function RemoteSection(props: RemoteSectionProps) {
-  const { remoteUrl, branch, account, busy, prefill } = props;
-  const [selection, setSelection] = useState<GitRemoteSelection | null>(
-    prefill,
-  );
+  const { remoteUrl, branch, account, busy } = props;
+
+  const items: KeyValueItem[] = [
+    ...(remoteUrl === null
+      ? []
+      : [{ label: "Remote", value: remoteUrl, mono: true, breakAll: true }]),
+    { label: "Branch", value: branch, mono: true },
+  ];
+  const accountFor =
+    remoteUrl !== null && HTTPS_REMOTE.test(remoteUrl) ? remoteUrl : null;
+
   return (
-    <div className="space-y-2 border-t border-border pt-4 dark:border-border-dark">
-      <DetailField label="Remote" mono={remoteUrl !== null} breakAll>
-        {remoteUrl ?? "Not connected"}
-      </DetailField>
-      <DetailField label="Branch" mono>
-        {branch}
-      </DetailField>
-      {remoteUrl === null ? (
-        <form
-          className="space-y-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (selection !== null)
-              props.onConnect(selection.url, selection.account);
-          }}
-        >
-          <GitRemotePicker
-            mode="connect"
-            initial={prefill}
-            accounts={props.accounts}
-            onChange={setSelection}
-            onCreateRepository={props.onCreateRepository}
-            disabled={busy}
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            loading={busy}
-            disabled={selection === null}
-          >
-            Connect to remote
-          </Button>
-        </form>
-      ) : (
-        <>
-          <RemoteAccount
-            remoteUrl={remoteUrl}
-            value={account}
-            onChange={props.onChangeAccount}
+    <Card
+      title="Remote"
+      flush
+      footer={
+        remoteUrl === null ? undefined : (
+          <RemoteFooter
             busy={busy}
-            accounts={props.accounts}
+            onSwitchBranch={props.onSwitchBranch}
+            onDisconnect={props.onDisconnect}
           />
-          <Button variant="ghost" disabled={busy} onClick={props.onDisconnect}>
-            Disconnect
-          </Button>
-        </>
+        )
+      }
+    >
+      <KeyValueList items={items} />
+      {remoteUrl === null ? (
+        <ConnectRemoteForm
+          busy={busy}
+          prefill={props.prefill}
+          accounts={props.accounts}
+          onConnect={props.onConnect}
+          onCreateRepository={props.onCreateRepository}
+        />
+      ) : (
+        accountFor !== null && (
+          <div className="space-y-3 border-t border-border px-4 py-3">
+            <RemoteAccount
+              remoteUrl={accountFor}
+              value={account}
+              onChange={props.onChangeAccount}
+              busy={busy}
+              accounts={props.accounts}
+            />
+          </div>
+        )
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -198,35 +296,171 @@ function Tracked({
   const needsAuthor = status.lastError?.code === "identity_missing";
   return (
     <div className="space-y-4">
-      <ToggleSetting
-        title="Commit automatically"
-        description="Commit about 30 seconds after your last edit. Off: commit only when you choose."
-        checked={status.mode === "auto"}
-        onToggle={onToggleMode}
-        disabled={busy}
-      />
-      {needsAuthor ? (
-        <GitAuthorForm busy={busy} onCommit={onAuthor} />
-      ) : (
-        <GitSyncStatusCard
-          status={status}
-          actions={actions}
-          alwaysOfferDiscard
-        />
-      )}
+      <Card title="Sync" flush>
+        <div className="divide-y divide-border">
+          <SwitchRow
+            title="Commit automatically"
+            description="Commit about 30 seconds after your last edit. Off: commit only when you choose."
+            checked={status.mode === "auto"}
+            onChange={onToggleMode}
+            disabled={busy}
+          />
+          <div className="px-4 py-3">
+            {needsAuthor ? (
+              <GitAuthorForm busy={busy} onCommit={onAuthor} />
+            ) : (
+              <GitSyncStatusCard
+                status={status}
+                actions={actions}
+                alwaysOfferDiscard
+              />
+            )}
+          </div>
+        </div>
+      </Card>
       {remote}
-      <div className="border-t border-border pt-4 dark:border-border-dark">
-        <Button
-          variant="ghost"
-          intent="error"
-          disabled={busy}
-          onClick={onUntrack}
-        >
-          Stop tracking
-        </Button>
-      </div>
+      <Card
+        title="Stop tracking"
+        // No body: flush keeps the empty body from padding a gap above the footer.
+        flush
+        description="Deletes this workspace's local git repository and every commit in it."
+        footer={
+          <Button
+            variant="ghost"
+            intent="error"
+            disabled={busy}
+            onClick={onUntrack}
+          >
+            Stop tracking…
+          </Button>
+        }
+      />
       <GitSyncDialogs status={status} actions={actions} />
     </div>
+  );
+}
+
+/** The mode the auto-commit toggle switches to. */
+function nextMode(mode: WorkspaceGitStatus["mode"]): "auto" | "manual" {
+  return mode === "auto" ? "manual" : "auto";
+}
+
+/** The tracked section: its sync card, actions, remote and branch, bound to the panel's `run`. */
+function TrackedView(
+  props: VersionHistoryPanelBodyProps & { readonly status: WorkspaceGitStatus },
+) {
+  const status = props.status;
+  return (
+    <Tracked
+      key={status.workspaceId}
+      status={status}
+      busy={props.busy}
+      apply={props.apply}
+      onToggleMode={() =>
+        void props.run(() =>
+          git.setMode(props.workspaceId, nextMode(status.mode)),
+        )
+      }
+      onAuthor={async (request) =>
+        (await props.run(() => git.syncNow(props.workspaceId, request)))
+          ?.lastError === null
+      }
+      remote={
+        <RemoteSection
+          // A repository created but not connected to starts the form over, filled in with it.
+          key={props.prefill === null ? "" : props.prefill.url}
+          remoteUrl={status.remoteUrl}
+          branch={status.branch}
+          account={status.account}
+          busy={props.busy}
+          prefill={props.prefill}
+          onConnect={props.connectTo}
+          onCreateRepository={props.onCreateRepository}
+          onChangeAccount={(account) =>
+            void props.run(() => git.setAccount(props.workspaceId, account))
+          }
+          onDisconnect={props.onDisconnect}
+          onSwitchBranch={props.onSwitchBranch}
+          accounts={props.accounts}
+        />
+      }
+      onUntrack={props.onUntrack}
+    />
+  );
+}
+
+/**
+ * What the panel shows under its title: version history unavailable, the status
+ * still loading, a workspace not yet tracked, or the tracked section with its
+ * remote.
+ */
+function PanelBody(props: VersionHistoryPanelBodyProps) {
+  if (!props.available) {
+    return (
+      <Card title="Version history">
+        <Notice tone="warning">
+          Version history is only available in the desktop app.
+        </Notice>
+      </Card>
+    );
+  }
+  if (props.status === null) {
+    if (props.shownError !== null) return null;
+    return (
+      <div aria-busy="true">
+        <Card title="Version history">
+          <div className="flex items-center gap-2">
+            <Spinner size="sm" />
+            <p className="text-body text-text-secondary">
+              Reading this workspace&rsquo;s git status…
+            </p>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+  if (props.status.tracked) {
+    return <TrackedView {...props} status={props.status} />;
+  }
+  return (
+    <Untracked
+      busy={props.busy}
+      onTrack={() => void props.run(() => git.track(props.workspaceId))}
+    />
+  );
+}
+
+/** The dialogs the panel raises over itself: create a repository, resolve a merge, switch branch. */
+function VersionHistoryDialogs(props: VersionHistoryDialogsProps) {
+  const creation = props.creation;
+  return (
+    <>
+      {creation.step === "dialog" && (
+        <CreateRepositoryDialog
+          onClose={props.onCloseCreation}
+          defaultName={props.workspaceSlug}
+          defaultAccount={creation.account}
+          accounts={props.accounts}
+          {...(props.handedOn === null ? {} : { initialDraft: props.handedOn })}
+          onCreated={props.onCreated}
+        />
+      )}
+      {props.merge !== null && (
+        <MergeView
+          status={props.merge}
+          onClose={props.onCloseMerge}
+          onStatus={props.onSwitched}
+        />
+      )}
+      {props.switchingBranch && props.currentBranch !== null && (
+        <GitBranchDialog
+          workspaceId={props.workspaceId}
+          currentBranch={props.currentBranch}
+          onClose={props.onCloseBranch}
+          onSwitched={props.onSwitched}
+        />
+      )}
+    </>
   );
 }
 
@@ -265,6 +499,7 @@ export function VersionHistoryPanel({
   const [confirming, setConfirming] = useState<"untrack" | "disconnect" | null>(
     null,
   );
+  const [switchingBranch, setSwitchingBranch] = useState(false);
   // A merge a connect started, shown over the panel: the repository holds this
   // same workspace with no commit in common, so the copies merge two ways.
   const [merge, setMerge] = useState<WorkspaceGitStatus | null>(null);
@@ -301,8 +536,11 @@ export function VersionHistoryPanel({
   const connectTo = async (
     url: string,
     account: GitAccountRef | null,
+    branch?: string,
   ): Promise<void> => {
-    const next = await run(() => git.connectRemote(workspaceId, url, account));
+    const next = await run(() =>
+      git.connectRemote(workspaceId, url, account, branch),
+    );
     if (next?.state === "merging") setMerge(next);
   };
 
@@ -330,105 +568,51 @@ export function VersionHistoryPanel({
   };
 
   const shownError = message?.tone === "error" ? message.text : loadError;
-
-  const body = (() => {
-    if (!available) {
-      return (
-        <p className="text-xs text-status-warning">
-          Version history is only available in the desktop app.
-        </p>
-      );
-    }
-    if (status === null)
-      return shownError === null ? <Spinner size="sm" /> : null;
-    if (!status.tracked) {
-      return (
-        <Untracked
-          busy={busy}
-          onTrack={() => void run(() => git.track(workspaceId))}
-        />
-      );
-    }
-    return (
-      <Tracked
-        key={status.workspaceId}
-        status={status}
-        busy={busy}
-        apply={apply}
-        onToggleMode={() =>
-          void run(() =>
-            git.setMode(
-              workspaceId,
-              status.mode === "auto" ? "manual" : "auto",
-            ),
-          )
-        }
-        onAuthor={async (request) =>
-          (await run(() => git.syncNow(workspaceId, request)))?.lastError ===
-          null
-        }
-        remote={
-          <RemoteSection
-            // A repository created but not connected to starts the form over, filled in with it.
-            key={prefill?.url ?? ""}
-            remoteUrl={status.remoteUrl}
-            branch={status.branch}
-            account={status.account}
-            busy={busy}
-            prefill={prefill}
-            onConnect={(url, account) => void connectTo(url, account)}
-            onCreateRepository={(account) =>
-              setCreation({ step: "dialog", account })
-            }
-            onChangeAccount={(account) =>
-              void run(() => git.setAccount(workspaceId, account))
-            }
-            onDisconnect={() => setConfirming("disconnect")}
-            accounts={accounts}
-          />
-        }
-        onUntrack={() => setConfirming("untrack")}
-      />
-    );
-  })();
+  const currentBranch = status === null ? null : status.branch;
 
   return (
-    <Panel title="Version history (git)" icon={GitBranch}>
-      <div className="space-y-4 p-4">
-        {body}
-        {shownError !== null && (
-          <p
-            role="alert"
-            className="text-xs text-status-error dark:text-(--aw-status-error)"
-          >
-            {shownError}
-          </p>
-        )}
+    <>
+      <div className="space-y-4">
+        {shownError !== null && <Notice tone="error">{shownError}</Notice>}
         {message?.tone === "notice" && (
-          <p role="status" className="text-xs text-status-warning">
+          <Notice tone="warning" live>
             {message.text}
-          </p>
+          </Notice>
         )}
-      </div>
-      {creation.step === "dialog" && (
-        <CreateRepositoryDialog
-          onClose={() => setCreation({ step: "idle" })}
-          defaultName={workspaceSlug}
-          defaultAccount={creation.account}
+        <PanelBody
+          available={available}
+          status={status}
+          shownError={shownError}
+          busy={busy}
+          workspaceId={workspaceId}
+          prefill={prefill}
           accounts={accounts}
-          {...(handedOn === null ? {} : { initialDraft: handedOn })}
-          onCreated={(created, account) =>
-            void connectCreated(created, account)
+          apply={apply}
+          run={run}
+          connectTo={connectTo}
+          onCreateRepository={(account) =>
+            setCreation({ step: "dialog", account })
           }
+          onDisconnect={() => setConfirming("disconnect")}
+          onSwitchBranch={() => setSwitchingBranch(true)}
+          onUntrack={() => setConfirming("untrack")}
         />
-      )}
-      {merge !== null && (
-        <MergeView
-          status={merge}
-          onClose={() => setMerge(null)}
-          onStatus={apply}
-        />
-      )}
+      </div>
+      <VersionHistoryDialogs
+        workspaceId={workspaceId}
+        workspaceSlug={workspaceSlug}
+        handedOn={handedOn}
+        accounts={accounts}
+        creation={creation}
+        onCloseCreation={() => setCreation({ step: "idle" })}
+        onCreated={(created, account) => void connectCreated(created, account)}
+        merge={merge}
+        onCloseMerge={() => setMerge(null)}
+        switchingBranch={switchingBranch}
+        currentBranch={currentBranch}
+        onCloseBranch={() => setSwitchingBranch(false)}
+        onSwitched={apply}
+      />
       <ConfirmDialog
         open={confirming === "disconnect"}
         onClose={() => setConfirming(null)}
@@ -452,6 +636,6 @@ export function VersionHistoryPanel({
         message="Its local git repository and every commit in it are deleted. The workspace itself is not changed."
         confirmLabel="Stop tracking"
       />
-    </Panel>
+    </>
   );
 }

@@ -14,6 +14,7 @@ import type {
 import type { SecretMetadataStore } from "../secrets/scoped_secret_resolver"
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import { callTargetClearedWarning, retargetCallWorkflows } from "./workspace_move"
+import { importedWorkflowId } from "./import_identity"
 import type { ScopeResolver } from "./scope_resolver"
 import { exportWorkflow } from "./workspace_repo_format"
 import {
@@ -21,7 +22,8 @@ import {
   sanitizeVariablesForExport,
   type SecretReference,
 } from "./secret_utils"
-import { asRecord, toPlain } from "./withheld_credentials"
+import { asRecord } from "./withheld_credentials"
+import { toPlain } from "@shared/workspace-repo/format"
 import { isSecretKey } from "@shared/credentials/credentials"
 import { assertNoSecretValues } from "@shared/workspace-repo/secret_storage"
 
@@ -52,10 +54,10 @@ export interface ExportedEnvironment {
   readonly swaggerDocUrl: string | null
 }
 
-/** A full v2 `.awecollection` bundle with additive project execution metadata. */
+/** A full v2 `.aweproject` bundle with additive project execution metadata. */
 export interface ProjectBundle {
   readonly schemaVersion: string
-  readonly type: "awecollection"
+  readonly type: "aweproject"
   readonly project: {
     readonly projectId: string
     readonly name: string
@@ -116,13 +118,13 @@ function exportEnvironment(environment: Environment, workspaceId: string): Expor
 }
 
 /**
- * Project (collection) export/import for the v2 `.awecollection` format. Ported
- * from Python `project_export_service`. Secret *references* only — ciphertext,
+ * Project (collection) export/import for the v2 `.aweproject` format. Secret
+ * *references* only — ciphertext,
  * private keys, and plaintext NEVER enter a bundle (`assertNoSecretValues` fails
  * closed if a forbidden storage key ever reaches the export layer).
  *
- * `nowIso` is injected so exports are deterministic under test (the harness seeds
- * a fixed clock); default reads the wall clock.
+ * `nowIso` is injected so exports are deterministic under test (tests seed a fixed
+ * clock); default reads the wall clock.
  */
 export class ProjectExportService {
   constructor(
@@ -179,9 +181,9 @@ export class ProjectExportService {
 
     const bundle: ProjectBundle = {
       schemaVersion: SCHEMA_VERSION,
-      type: "awecollection",
+      type: "aweproject",
       project: {
-        projectId: project.projectId ?? project.collectionId,
+        projectId: project.collectionId,
         name: project.name,
         description: project.description ?? "",
         color: project.color ?? "#3B82F6",
@@ -263,8 +265,10 @@ export class ProjectExportService {
       for (const workflow of bundle.workflows ?? []) {
         const oldEnvId = workflow.selectedEnvironmentId
         const mappedEnvId = oldEnvId ? envMapping.get(oldEnvId) : undefined
+        const importedId = importedWorkflowId(this.workflows, workflow.workflowId, workflow.name)
         const create: WorkflowCreate = {
           workspaceId: targetWorkspaceId,
+          ...(importedId !== undefined ? { workflowId: importedId } : {}),
           name: workflow.name,
           description: workflow.description ?? null,
           nodes: workflow.nodes.map((node) => WorkflowNodeSchema.parse(node)),
@@ -279,7 +283,7 @@ export class ProjectExportService {
         createdWorkflows.push(created)
         workflowMapping.set(workflow.workflowId, created.workflowId)
         if (oldEnvId && !mappedEnvId) {
-          warnings.push(`Environment reference '${oldEnvId}' in workflow '${create.name}' could not be mapped`)
+          warnings.push(`Selected environment in workflow '${create.name}' could not be mapped`)
         }
       }
 
@@ -292,7 +296,7 @@ export class ProjectExportService {
           const mapped = workflowMapping.get(targetWorkflowId)
           if (mapped !== undefined) return mapped
           if (this.workflows.getByIdInWorkspace(targetWorkflowId, targetWorkspaceId)) return targetWorkflowId
-          warnings.push(callTargetClearedWarning(node.label ?? node.nodeId, created.name, targetWorkflowId))
+          warnings.push(callTargetClearedWarning(node, created.name))
           return null
         })
         const changed = nodes.some((node, index) => node !== created.nodes[index])
@@ -386,8 +390,8 @@ function validateBundle(bundle: ProjectBundle): string[] {
   if (typeof bundle !== "object" || bundle === null) {
     return ["Bundle must be a JSON object"]
   }
-  if (bundle.type !== "awecollection") {
-    errors.push("Invalid bundle: type must be 'awecollection'")
+  if (bundle.type !== "aweproject") {
+    errors.push("Invalid bundle: type must be 'aweproject'")
   }
   if (typeof bundle.schemaVersion !== "string" || bundle.schemaVersion.length === 0) {
     errors.push("Invalid bundle: missing 'schemaVersion'")
@@ -414,7 +418,8 @@ function validateBundle(bundle: ProjectBundle): string[] {
       if (typeof workflow["workflowId"] !== "string" || workflow["workflowId"].length === 0) {
         errors.push(`Workflow at index ${workflowIndex} missing 'workflowId'`)
       } else if (workflowIds.has(workflow["workflowId"])) {
-        errors.push(`Duplicate workflow ID: ${workflow["workflowId"]}`)
+        const name = typeof workflow["name"] === "string" && workflow["name"].length > 0 ? ` '${workflow["name"]}'` : ""
+        errors.push(`Workflow${name} at index ${workflowIndex} repeats an earlier workflow's id`)
       } else {
         workflowIds.add(workflow["workflowId"])
       }
@@ -486,7 +491,7 @@ function validateBundle(bundle: ProjectBundle): string[] {
         if (!parsed.success) {
           errors.push(`Project workflow order ${index}: ${formatValidationIssue(parsed.error.issues[0])}`)
         } else if (!workflowIds.has(parsed.data.workflowId)) {
-          errors.push(`Project workflow order references missing workflow '${parsed.data.workflowId}'`)
+          errors.push(`Project workflow order item ${index} references a missing workflow`)
         }
       })
     }

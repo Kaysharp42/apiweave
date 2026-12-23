@@ -20,6 +20,7 @@ import type { HostCliService } from "../core/git/accounts/host_cli_service"
 import { GitIdentityMissingError } from "../core/git/git_errors"
 import { GitService } from "../core/git/git_service"
 import { GitSyncService, type GitSyncRepositories } from "../core/git/git_sync_service"
+import { listTaggedWorkspaces } from "../core/git/tagged_workspaces"
 import { GIT_CHANNELS } from "../core/ipc/channels"
 import { getLogger } from "../core/logging/logger"
 
@@ -31,7 +32,7 @@ type TrustedSenderGuard = <Args extends unknown[], R>(
 ) => (event: IpcMainInvokeEvent, ...args: Args) => R | Promise<never>
 
 /** What an import from the remote can rewrite: every domain the renderer refetches for an agent's write that the workspace's tree holds. */
-const IMPORTED_DOMAINS = ["workspaces", "projects", "workflows", "environments"] as const
+const IMPORTED_DOMAINS = ["workspaces", "projects", "workflows", "environments", "nodePresets"] as const
 
 /**
  * The sync service over the user's own git: clones under `userData/git`, and
@@ -64,6 +65,8 @@ export function createGitSync(
     onImported: (workspaceId) => {
       for (const domain of IMPORTED_DOMAINS) publishRefresh({ domain, action: "gitImport", workspaceId })
     },
+    // A new workspace exists, so the switcher's list must refetch; nothing else in the app held its records yet.
+    onOpened: (workspaceId) => publishRefresh({ domain: "workspaces", action: "gitImport", workspaceId }),
     credentials: (account) => hostCli.token(account),
   })
 }
@@ -86,6 +89,9 @@ function commitRequestOf(value: unknown): WorkspaceGitCommitRequest {
 }
 
 const RemoteUrlSchema = z.string().min(1, "a remote URL is required").max(2048, "a remote URL is at most 2048 characters")
+
+/** A branch name; git's own ref rules are checked by the service, and this bounds the string before it gets there. */
+const BranchSchema = z.string().min(1, "a branch name is required").max(255, "a branch name is at most 255 characters")
 
 /** The account a remote is reached as, or null (or nothing) for the user's own credentials. */
 const AccountSchema = GitAccountRefSchema.nullable()
@@ -219,8 +225,13 @@ export function registerGitHandlers(
   )
   ipcMain.handle(
     GIT_CHANNELS.connectRemote,
-    guard((workspaceId: unknown, url: unknown, account: unknown) =>
-      gitSync.connectRemote(workspaceIdOf(workspaceId), RemoteUrlSchema.parse(url), accountOf(account)),
+    guard((workspaceId: unknown, url: unknown, account: unknown, branch: unknown) =>
+      gitSync.connectRemote(
+        workspaceIdOf(workspaceId),
+        RemoteUrlSchema.parse(url),
+        accountOf(account),
+        branch === undefined || branch === null ? undefined : BranchSchema.parse(branch),
+      ),
     ),
   )
   ipcMain.handle(
@@ -229,7 +240,24 @@ export function registerGitHandlers(
   )
   ipcMain.handle(
     GIT_CHANNELS.openFromGit,
-    guard((url: unknown, account: unknown) => gitSync.openFromGit(RemoteUrlSchema.parse(url), accountOf(account))),
+    guard((url: unknown, account: unknown, branch: unknown) =>
+      gitSync.openFromGit(
+        RemoteUrlSchema.parse(url),
+        accountOf(account),
+        branch === undefined || branch === null ? undefined : BranchSchema.parse(branch),
+      ),
+    ),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.listRemoteBranches,
+    guard((url: unknown, account: unknown) =>
+      gitSync.listRemoteBranches(RemoteUrlSchema.parse(url), accountOf(account)),
+    ),
+  )
+  handleWorkspace(GIT_CHANNELS.listBranches, (workspaceId) => gitSync.listBranches(workspaceId))
+  ipcMain.handle(
+    GIT_CHANNELS.switchBranch,
+    guard((workspaceId: unknown, branch: unknown) => gitSync.switchBranch(workspaceIdOf(workspaceId), BranchSchema.parse(branch))),
   )
   ipcMain.handle(GIT_CHANNELS.listAccounts, guard(() => hostCli.listAccounts()))
   const signIns = new GitSignIns(hostCli, signInPorts)
@@ -255,6 +283,10 @@ export function registerGitHandlers(
   ipcMain.handle(
     GIT_CHANNELS.listRepositories,
     guard((account: unknown, request: unknown) => hostCli.listRepositories(requiredAccountOf(account), listRequestOf(request))),
+  )
+  ipcMain.handle(
+    GIT_CHANNELS.listTaggedWorkspaces,
+    guard((account: unknown) => listTaggedWorkspaces(requiredAccountOf(account), { hostCli, gitSync })),
   )
   return signIns
 }

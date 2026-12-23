@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { apiweave } from "../utils/apiweaveClient";
+import { moveWorkflowToProject as moveToProject } from "../utils/moveWorkflowToProject";
 import { getLogger } from "../utils/logger";
 import { noteLocalWorkflowRemoval } from "../utils/localWorkflowRemovals";
 import useTabStore from "../stores/TabStore";
+import { useShowWorkflow } from "./useShowWorkflow";
 import type { Project } from "../types/Project";
 import type { SidebarRowActions } from "../types/SidebarRowActions";
 import type { SidebarRowActionsParams } from "../types/SidebarRowActionsParams";
 import type { Workflow } from "../types/Workflow";
+import type { WorkflowListItem } from "../types/WorkflowListItem";
 
 /**
  * Follow a moved workflow's open tab into its new workspace.
@@ -33,7 +36,7 @@ function reportFailure(context: string, error: unknown, fallback: string): void 
 }
 
 /**
- * The rename and move actions behind a sidebar row's context menu.
+ * The rename, move and duplicate actions behind a sidebar row's context menu.
  *
  * Each action owns which row it is aimed at, so the sidebar itself only mounts
  * the dialogs (`SidebarRowDialogs`) and hands `open` to the rows. Keeping the
@@ -52,12 +55,14 @@ export function useSidebarRowActions(
     onWorkflowLeft,
     onProjectLeft,
   } = params;
+  const showWorkflow = useShowWorkflow();
   const [renameProject, setRenameProject] = useState<Project | null>(null);
-  const [renameWorkflow, setRenameWorkflow] = useState<Workflow | null>(null);
+  const [renameWorkflow, setRenameWorkflow] =
+    useState<WorkflowListItem | null>(null);
   const [moveWorkflowToProject, setMoveWorkflowToProject] =
-    useState<Workflow | null>(null);
+    useState<WorkflowListItem | null>(null);
   const [moveWorkflowToWorkspace, setMoveWorkflowToWorkspace] =
-    useState<Workflow | null>(null);
+    useState<WorkflowListItem | null>(null);
   const [moveProjectToWorkspace, setMoveProjectToWorkspace] =
     useState<Project | null>(null);
 
@@ -73,7 +78,7 @@ export function useSidebarRowActions(
   const submitRenameProject = async (name: string): Promise<void> => {
     const scope = scoped("Select a workspace before renaming projects.");
     if (!scope || !renameProject) return;
-    const projectId = renameProject.projectId ?? renameProject.collectionId;
+    const projectId = renameProject.collectionId;
     try {
       await apiweave.projects.update(scope, projectId, { name });
       toast.success(`Project renamed to "${name}"`);
@@ -105,6 +110,28 @@ export function useSidebarRowActions(
     }
   };
 
+  const duplicateWorkflow = async (workflow: WorkflowListItem): Promise<void> => {
+    const scope = scoped("Select a workspace before duplicating workflows.");
+    if (!scope) return;
+    try {
+      const copy = await apiweave.workflows.duplicate(
+        scope,
+        workflow.workflowId,
+      );
+      // Opened the way a newly created workflow is: the user asked for a copy
+      // to work on, not just a new row to find in the list.
+      void refreshAll(selectedNav);
+      showWorkflow(copy);
+      toast.success(`Duplicated as "${copy.name}"`);
+    } catch (error) {
+      reportFailure(
+        "Error duplicating workflow:",
+        error,
+        "Failed to duplicate workflow",
+      );
+    }
+  };
+
   const submitMoveWorkflowToProject = async (
     targetProjectId: string | null,
   ): Promise<void> => {
@@ -115,16 +142,7 @@ export function useSidebarRowActions(
     }
     const { workflowId } = moveWorkflowToProject;
     try {
-      await apiweave.workflows.attachToCollection(
-        scope,
-        workflowId,
-        targetProjectId,
-      );
-      toast.success(
-        targetProjectId
-          ? "Workflow moved to project"
-          : "Workflow removed from its project",
-      );
+      await moveToProject(scope, workflowId, targetProjectId);
       await refreshAll(selectedNav);
     } catch (error) {
       reportFailure(
@@ -182,8 +200,7 @@ export function useSidebarRowActions(
       setMoveProjectToWorkspace(null);
       return;
     }
-    const projectId =
-      moveProjectToWorkspace.projectId ?? moveProjectToWorkspace.collectionId;
+    const projectId = moveProjectToWorkspace.collectionId;
     const { name } = moveProjectToWorkspace;
     // Read the members BEFORE the move, while they still answer to this
     // workspace's list — afterwards they are gone from it.
@@ -196,8 +213,27 @@ export function useSidebarRowActions(
         projectId,
         targetWorkspaceId,
       );
-      for (const member of members) {
-        relocateOpenTab(member, targetWorkspaceId);
+      // A list row carries no graph and `openTab` replaces the tab's workflow with
+      // what it is given, so an open tab is re-read from where it now lives.
+      const openIds = new Set(
+        useTabStore.getState().tabs.map((tab) => tab.workflowId),
+      );
+      const moved = await Promise.allSettled(
+        members
+          .filter((member) => openIds.has(member.workflowId))
+          .map((member) =>
+            apiweave.workflows.get(targetWorkspaceId, member.workflowId),
+          ),
+      );
+      for (const result of moved) {
+        if (result.status === "fulfilled") {
+          relocateOpenTab(result.value, targetWorkspaceId);
+        } else {
+          getLogger("SidebarRowActions").error(
+            "Error re-reading moved workflow:",
+            result.reason,
+          );
+        }
       }
       onProjectLeft(projectId);
       toast.success(`"${name}" moved to the selected workspace`);
@@ -214,6 +250,7 @@ export function useSidebarRowActions(
   };
 
   return {
+    duplicateWorkflow,
     targets: {
       renameProject,
       renameWorkflow,

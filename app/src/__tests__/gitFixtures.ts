@@ -84,12 +84,16 @@ export function installGitBridge(
       name: "Opened",
       warnings: [],
     })),
+    listRemoteBranches: vi.fn(async () => ({ branches: ["main"], defaultBranch: "main" })),
+    listBranches: vi.fn(async () => ({ branches: ["main"], defaultBranch: null })),
+    switchBranch: vi.fn(async () => trackedStatus()),
     listAccounts: vi.fn(async () => ({ clis: [], accounts: [] })),
     signIn: vi.fn(async (provider, host) => ({ provider, host, login: "octo" })),
     cancelSignIn: vi.fn(async () => undefined),
     openSignInPage: vi.fn(async () => undefined),
     listOwners: vi.fn(async (account) => ({ owners: [{ path: account.login, kind: "user" as const }], problem: null })),
     listRepositories: vi.fn(async () => ({ repositories: [], problems: [] })),
+    listTaggedWorkspaces: vi.fn(async () => ({ repositories: [], problems: [] })),
     createRepository: vi.fn(async (_account, request) => ({
       repository: {
         owner: request.owner,

@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { AssertionItemSchema } from "@shared/zod-schemas";
+import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema";
 import { findTutorialLesson } from "./curriculum";
+
+/** The parsed JSON example of a lesson, asserting it is declared as JSON. */
+function jsonExample(lessonId: string): unknown {
+  const lesson = findTutorialLesson(lessonId);
+  expect(lesson).not.toBeNull();
+  expect(lesson?.example.language).toBe("json");
+  return JSON.parse(lesson?.example.code ?? "null") as unknown;
+}
+
+/** Every entry of a JSON array example, asserting the example is a non-empty array. */
+function jsonArrayExample(lessonId: string): unknown[] {
+  const parsed = jsonExample(lessonId);
+  expect(Array.isArray(parsed)).toBe(true);
+  const entries = parsed as unknown[];
+  expect(entries.length).toBeGreaterThan(0);
+  return entries;
+}
 
 /**
  * Validates the tutorial's *structured* examples against the schemas the app
@@ -25,6 +43,28 @@ describe("tutorial structured examples", () => {
     }
   });
 
+  it("snapshot lesson example is a valid assertion rule array with a snapshot rule", () => {
+    const rules = jsonArrayExample("snapshots-contracts");
+    for (const rule of rules) {
+      expect(AssertionItemSchema.safeParse(rule).success).toBe(true);
+    }
+    expect(rules).toContainEqual(
+      expect.objectContaining({ operator: "matchesSnapshot" }),
+    );
+  });
+
+  it("browser recording example is a chain of valid browser step configs", () => {
+    for (const step of jsonArrayExample("browser-record")) {
+      expect(BrowserNodeDataSchema.safeParse(step).success).toBe(true);
+    }
+  });
+
+  it("browser fix example is a valid extract step", () => {
+    const parsed = BrowserNodeDataSchema.safeParse(jsonExample("browser-fix"));
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.action).toBe("extract");
+  });
+
   it("import-export secret reference example names a scope for every entry", () => {
     const lesson = findTutorialLesson("import-export");
     expect(lesson).not.toBeNull();
@@ -35,7 +75,7 @@ describe("tutorial structured examples", () => {
       secretReferences?: unknown;
     };
 
-    expect(parsed.type).toBe("awecollection");
+    expect(parsed.type).toBe("aweproject");
     expect(typeof parsed.schemaVersion).toBe("string");
     expect(Array.isArray(parsed.secretReferences)).toBe(true);
 

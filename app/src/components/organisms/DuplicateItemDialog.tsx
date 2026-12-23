@@ -62,7 +62,7 @@ const KIND_CONFIG: {
     notice: {
       icon: (
         <Info
-          className="h-3.5 w-3.5 shrink-0 text-text-secondary dark:text-text-secondary-dark"
+          className="h-3.5 w-3.5 shrink-0 text-text-secondary"
           aria-hidden="true"
         />
       ),
@@ -91,7 +91,7 @@ const KIND_CONFIG: {
     notice: {
       icon: (
         <ShieldAlert
-          className="h-3.5 w-3.5 shrink-0 text-text-secondary dark:text-text-secondary-dark"
+          className="h-3.5 w-3.5 shrink-0 text-text-secondary"
           aria-hidden="true"
         />
       ),
@@ -210,7 +210,7 @@ export function DuplicateItemDialog({
           hint={`Defaults to the workspace this ${kind} is already in.`}
         >
           {isLoadingWorkspaces ? (
-            <div className="flex items-center gap-2 py-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+            <div className="flex items-center gap-2 py-2 text-xs text-text-secondary">
               <Spinner size="xs" /> Loading workspaces…
             </div>
           ) : (
@@ -225,14 +225,14 @@ export function DuplicateItemDialog({
           )}
         </FormField>
 
-        <div className="rounded-xs border border-border bg-surface-overlay p-3 dark:border-border-dark dark:bg-surface-dark-overlay">
+        <div className="rounded-(--aw-radius-md) border border-border bg-surface-overlay p-3">
           <div className="flex items-center gap-2">
             {notice.icon}
-            <span className="text-xs font-semibold text-text-primary dark:text-text-primary-dark">
+            <span className="text-xs font-semibold text-text-primary">
               {notice.title}
             </span>
           </div>
-          <ul className="mt-2 list-disc space-y-1 pl-8 text-xs text-text-secondary dark:text-text-secondary-dark">
+          <ul className="mt-2 list-disc space-y-1 pl-8 text-xs text-text-secondary">
             {notice.items.map((item, index) => (
               <li key={index}>{item}</li>
             ))}

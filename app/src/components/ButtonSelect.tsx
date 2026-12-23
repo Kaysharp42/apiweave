@@ -1,80 +1,149 @@
-import { useState, useRef, useEffect } from "react";
-import { ChevronDown } from "lucide-react";
+import {
+  Listbox,
+  ListboxButton,
+  ListboxOption,
+  ListboxOptions,
+} from "@headlessui/react";
+import { ChevronDown, Loader2 } from "lucide-react";
+import { Tooltip } from "./atoms/Tooltip";
 import type { SelectOption, ButtonSelectProps } from "../types";
 
 const EMPTY_OPTIONS: SelectOption[] = [];
 
+const FOCUS_RING_CLASS =
+  "focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset)";
+
+/** The trigger is a secondary button: a raised plate, the current label, a chevron. */
+const TRIGGER_CLASS = [
+  "group flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-(--aw-radius-md) bg-btn text-body font-medium text-text-primary shadow-btn",
+  "transition-[background,box-shadow,opacity] duration-chrome-fast ease-chrome hover:bg-btn-hover",
+  "data-disabled:cursor-not-allowed",
+].join(" ");
+
+/**
+ * The option list floats: opaque, 10px radius, the float shadow, 4px inset.
+ * Rows are 32px; the one under the arrow keys or the pointer steps up a
+ * surface, and the chosen one is semibold with an accent dot at its end.
+ */
+const OPTIONS_CLASS =
+  "absolute top-full z-50 mt-1 max-h-75 overflow-auto rounded-(--aw-radius-lg) bg-surface-float p-1 shadow-float focus:outline-hidden";
+
+const OPTION_CLASS = [
+  "flex h-8 w-full cursor-pointer items-center gap-2 rounded-(--aw-radius-md) px-2.5 text-left text-body text-text-primary",
+  "data-focus:bg-surface-hover data-selected:font-semibold",
+  "data-disabled:cursor-not-allowed data-disabled:opacity-40",
+].join(" ");
+
+/**
+ * A compact single-select on Headless UI's Listbox: arrow keys, Home/End and
+ * type-ahead move through the options, Enter or Space picks one, and Escape
+ * closes the list and returns focus to the trigger.
+ *
+ * The list is rendered in place (not portalled) so it stays inside the dialog
+ * that owns it.
+ */
+// fallow-ignore-next-line complexity -- the CRAP estimate is a coverage artifact; ButtonSelect.test.tsx covers selection, the icon-only trigger and the labelled trigger.
 export default function ButtonSelect({
   options = EMPTY_OPTIONS,
   value = "",
   onChange = () => {},
   placeholder = "Select",
+  label,
   buttonClass = "",
   containerClass = "",
+  icon,
+  iconOnly = false,
+  disabled = false,
+  loading = false,
 }: ButtonSelectProps) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const isDisabled = disabled || loading;
+  const selectedLabel =
+    options.find((o) => o.value === value)?.label ?? placeholder;
+  const accessibleName =
+    label !== undefined ? `${label}: ${selectedLabel}` : selectedLabel;
 
-  useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener("click", onDocClick);
-    return () => document.removeEventListener("click", onDocClick);
-  }, []);
-
-  const selected = options.find((o) => o.value === value);
-
-  return (
-    <div
-      ref={ref}
-      className={["relative min-w-0", containerClass]
+  const trigger = (
+    <ListboxButton
+      className={[
+        TRIGGER_CLASS,
+        iconOnly ? "w-8 justify-center" : "w-full px-2.5",
+        // While a choice is being applied the control stays at full contrast so
+        // its own spinner is readable; only an explicitly disabled trigger dims.
+        disabled ? "opacity-50" : "",
+        FOCUS_RING_CLASS,
+        buttonClass,
+      ]
         .filter(Boolean)
         .join(" ")}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") setOpen(false);
-      }}
+      aria-label={iconOnly || label !== undefined ? accessibleName : undefined}
+      aria-busy={loading || undefined}
     >
-      <button
-        type="button"
-        onClick={() => setOpen((s) => !s)}
-        className={["cursor-pointer", buttonClass].filter(Boolean).join(" ")}
-        aria-haspopup="listbox"
-        aria-expanded={open}
-      >
-        <span className="truncate">{selected?.label ?? placeholder}</span>
-        <ChevronDown className="w-4 h-4 ml-2 shrink-0" />
-      </button>
-
-      {open && (
-        <ul
-          className="absolute inset-x-0 top-full z-50 mt-1 max-h-56 w-full overflow-auto rounded-xs border border-border bg-surface-raised py-1 shadow-overlay dark:border-border-dark dark:bg-surface-dark-raised"
-          role="listbox"
-        >
-          {options.map((opt) => (
-            <li key={opt.value} role="presentation">
-              <button
-                type="button"
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-                className={`w-full cursor-pointer truncate px-3 py-2 text-left text-sm transition-colors ${
-                  opt.value === value
-                    ? "bg-primary/10 dark:bg-primary-light/10 text-primary dark:text-primary-light font-medium font-mono"
-                    : "text-text-primary dark:text-text-primary-dark hover:bg-surface-overlay dark:hover:bg-surface-dark-overlay"
-                }`}
-                role="option"
-                aria-selected={opt.value === value}
-              >
-                {opt.label}
-              </button>
-            </li>
-          ))}
-        </ul>
+      {icon !== undefined && (
+        <span className="shrink-0" aria-hidden="true">
+          {icon}
+        </span>
       )}
-    </div>
+      {!iconOnly && (
+        <span className="min-w-0 flex-1 truncate text-left">
+          {selectedLabel}
+        </span>
+      )}
+      {!iconOnly &&
+        (loading ? (
+          <Loader2
+            className="size-3.5 shrink-0 animate-spin text-text-secondary motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+        ) : (
+          <ChevronDown
+            className="size-3.5 shrink-0 text-text-secondary transition-transform duration-chrome-normal ease-chrome group-data-open:rotate-180 motion-reduce:transition-none"
+            aria-hidden="true"
+          />
+        ))}
+    </ListboxButton>
+  );
+
+  return (
+    <Listbox
+      as="div"
+      value={value}
+      onChange={onChange}
+      disabled={isDisabled}
+      className={["relative min-w-0", containerClass].filter(Boolean).join(" ")}
+    >
+      {iconOnly ? (
+        <Tooltip content={accessibleName}>{trigger}</Tooltip>
+      ) : (
+        trigger
+      )}
+
+      <ListboxOptions
+        aria-label={label}
+        className={[
+          OPTIONS_CLASS,
+          iconOnly ? "right-0 w-56" : "left-0 w-max max-w-80 min-w-full",
+        ].join(" ")}
+      >
+        {options.map((opt) => (
+          <ListboxOption key={opt.value} value={opt.value} className={OPTION_CLASS}>
+            {({ selected }) => (
+              <>
+                {/* A long project name truncates in the trigger; the browser's
+                    own tooltip keeps the full value reachable here. */}
+                <span className="min-w-0 flex-1 truncate" title={opt.label}>
+                  {opt.label}
+                </span>
+                {selected && (
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-(--aw-primary)"
+                    aria-hidden="true"
+                  />
+                )}
+              </>
+            )}
+          </ListboxOption>
+        ))}
+      </ListboxOptions>
+    </Listbox>
   );
 }

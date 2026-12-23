@@ -30,6 +30,17 @@ describe("SseConfigPanel", () => {
     expect(name).toHaveValue("payload");
   });
 
+  test("names its stream switches by their titles", () => {
+    render(<Harness activeTab="settings" />);
+
+    expect(
+      screen.getByRole("switch", { name: "Follow redirects" }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("switch", { name: "Continue if stream test fails" }),
+    ).not.toBeChecked();
+  });
+
   test("does not remount the finish-rule path input while it is edited", () => {
     render(<Harness activeTab="finish" />);
     const path = screen.getByPlaceholderText("data.status");

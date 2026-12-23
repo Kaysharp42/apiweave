@@ -9,7 +9,6 @@ const refreshWorkspacesMock = vi.hoisted(() => vi.fn());
 const fetchEnvironmentsMock = vi.hoisted(() => vi.fn());
 const fetchPresetsMock = vi.hoisted(() => vi.fn());
 const signalWorkflowsRefreshMock = vi.hoisted(() => vi.fn());
-const signalCollectionsRefreshMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../utils/apiweaveClient", () => ({ onAgentWrite: onAgentWriteMock }));
 vi.mock("react-router", () => ({ useNavigate: () => navigateMock }));
@@ -23,7 +22,6 @@ vi.mock("../stores/SidebarStore", () => ({
   default: {
     getState: () => ({
       signalWorkflowsRefresh: signalWorkflowsRefreshMock,
-      signalCollectionsRefresh: signalCollectionsRefreshMock,
     }),
   },
 }));
@@ -62,7 +60,6 @@ describe("useAgentDataUpdates", () => {
       fetchEnvironmentsMock,
       fetchPresetsMock,
       signalWorkflowsRefreshMock,
-      signalCollectionsRefreshMock,
     ]) {
       m.mockReset();
     }
@@ -86,7 +83,6 @@ describe("useAgentDataUpdates", () => {
     expect(fetchEnvironmentsMock).toHaveBeenCalledWith("ws1");
     expect(fetchPresetsMock).toHaveBeenCalledWith("ws1");
     expect(signalWorkflowsRefreshMock).toHaveBeenCalledTimes(1);
-    expect(signalCollectionsRefreshMock).toHaveBeenCalledTimes(1);
   });
 
   it("refetches every list a git sync's import rewrote, and stays in the workspace", () => {
@@ -105,7 +101,6 @@ describe("useAgentDataUpdates", () => {
 
     expect(refreshWorkspacesMock).toHaveBeenCalledTimes(1);
     expect(signalWorkflowsRefreshMock).toHaveBeenCalledTimes(1);
-    expect(signalCollectionsRefreshMock).toHaveBeenCalledTimes(1);
     expect(fetchEnvironmentsMock).toHaveBeenCalledWith("ws1");
     expect(navigateMock).not.toHaveBeenCalled();
   });

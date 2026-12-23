@@ -5,16 +5,25 @@ import type {
   ContractResult,
 } from "@shared/contract/errors";
 import type { RunProgressEvent } from "@shared/types/RunProgressEvent";
+import type { AppInfo } from "@shared/types/AppInfo";
 import type { RunHistoryPage } from "@shared/types/RunHistoryPage";
+import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
+import type { RunInputCheck } from "@shared/types/RunInputCheck";
+import type { RunInputsMissingEvent } from "@shared/types/RunInputsMissingEvent";
 import type { RunIteration } from "@shared/types/RunIteration";
 import type { RunResumeRequest } from "@shared/types/RunResumeRequest";
+import type { WorkflowListItem } from "@shared/types/WorkflowListItem";
 import type { WorkflowRevision } from "@shared/types/WorkflowRevision";
 import type { WorkflowRevisionSummary } from "@shared/types/WorkflowRevisionSummary";
 import type { WorkflowSearchPage } from "@shared/types/WorkflowSearchPage";
 import type { NodeSearchPage } from "@shared/types/NodeSearchPage";
+import type { LoadRun } from "@shared/types/LoadRun";
 import type { IterationRow } from "@shared/iteration-data/iterationData";
 import type { ProjectRun } from "@shared/types/ProjectRun";
+import type { RunOperations } from "@shared/types/RunOperations";
+import type { RunOverview } from "@shared/types/RunOverview";
+import type { RunWorkflowDetail } from "@shared/types/RunWorkflowDetail";
 import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview";
 import type { PostmanImportResult } from "@shared/types/PostmanImportResult";
 import type { ReportFormat } from "@shared/types/ReportFormat";
@@ -34,6 +43,7 @@ import type {
   AgentsBridge,
 } from "@shared/types/AgentsBridge";
 import type { McpStatus } from "@shared/types/McpStatus";
+import type { AgentMcpConnections } from "@shared/types";
 import type { AgentRunApproval } from "@shared/types/AgentRunApproval";
 import type { OAuthBridge } from "@shared/types/OAuthBridge";
 import type { OAuthTokenRequest } from "@shared/types/OAuthTokenRequest";
@@ -41,7 +51,15 @@ import type { OAuthTokenStatus } from "@shared/types/OAuthTokenStatus";
 import type { NetworkBridge } from "@shared/types/NetworkBridge";
 import type { NetworkSettingsState } from "@shared/types/NetworkSettingsState";
 import type { NetworkSettingsUpdate } from "@shared/types/NetworkSettingsUpdate";
+import type { BrowserBridge } from "@shared/types/BrowserBridge";
+import type { BrowserChannel } from "@shared/types/BrowserChannel";
+import type { BrowserSettings } from "@shared/types/BrowserSettings";
+import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent";
+import type { BrowserRecordingRequest } from "@shared/types/BrowserRecordingRequest";
+import type { BrowserRecordingStatus } from "@shared/types/BrowserRecordingStatus";
+import type { BrowserReplayRequest } from "@shared/types/BrowserReplayRequest";
 import type { GitAccountList } from "@shared/types/GitAccountList";
+import type { GitBranchList } from "@shared/types/GitBranchList";
 import type { GitAccountRef } from "@shared/types/GitAccountRef";
 import type { GitCreatedRepository } from "@shared/types/GitCreatedRepository";
 import type { GitCreateRepositoryRequest } from "@shared/types/GitCreateRepositoryRequest";
@@ -59,11 +77,8 @@ import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommit
 import type { WorkspaceGitMode } from "@shared/types/WorkspaceGitMode";
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus";
 import type { WorkspacePendingChange } from "@shared/types/WorkspacePendingChange";
-import type { MCPTool } from "@shared/types/MCPTool";
-import type { MCPPrompt } from "@shared/types/MCPPrompt";
-import type { MCPResource } from "@shared/types/MCPResource";
-import type { McpTestResult } from "@shared/types/McpTestResult";
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings";
+import type { WindowChromeRequest } from "@shared/types/WindowChromeState";
 import type {
   UpdatePolicy,
   UpdatesBridge,
@@ -74,6 +89,7 @@ import type { AssertionApplyResult } from "@shared/types/AssertionApplyResult";
 import type { AssertionItem } from "@shared/types/AssertionItem";
 import type { AssertionSuggestionResult } from "@shared/types/AssertionSuggestionResult";
 import type { AssertionValidationResult } from "@shared/types/AssertionValidationResult";
+import type { GrpcDiscoveryResult } from "@shared/types/GrpcDiscoveryResult";
 import type { NodePreset } from "../types/NodePreset";
 import type { NodePresetNodeType } from "../types/NodePresetNodeType";
 import type { Project } from "../types/Project";
@@ -81,7 +97,11 @@ import type { DryRunResult } from "../types/DryRunResult";
 import type { ProjectImportDryRunResult } from "../types/ProjectImportDryRunResult";
 import type { ImportResult } from "../types/ImportResult";
 import type { Run } from "../types/Run";
+import type { RunArtifact } from "@shared/types/RunArtifact";
 import type { ScopedEnvironment } from "../types/ScopedEnvironment";
+import type { SecretMetadata } from "../types/SecretMetadata";
+import type { SecretPublicKey } from "../types/SecretPublicKey";
+import type { SecretScopeType } from "../types/SecretScopeType";
 import type { Workflow } from "../types/Workflow";
 import type { Workspace } from "../types/Workspace";
 
@@ -114,6 +134,12 @@ type IpcBridge = {
   readonly onRunStarted?: (
     callback: (event: RunStartedEvent) => void,
   ) => () => void;
+  readonly onRunFinished?: (
+    callback: (event: RunFinishedEvent) => void,
+  ) => () => void;
+  readonly onRunInputsMissing?: (
+    callback: (event: RunInputsMissingEvent) => void,
+  ) => () => void;
   readonly onProjectRunChanged?: (
     callback: (projectRun: ProjectRun) => void,
   ) => () => void;
@@ -126,12 +152,8 @@ type IpcBridge = {
 };
 
 type DesktopBridge = {
-  readonly minimize: () => void;
-  readonly toggleMaximize: () => void;
-  readonly close: () => void;
-  readonly onMaximizeChange: (
-    callback: (isMaximized: boolean) => void,
-  ) => () => void;
+  readonly platform?: string;
+  readonly applyChrome?: (request: WindowChromeRequest) => Promise<void>;
   readonly onCloseRequested: (handler: () => Promise<boolean>) => () => void;
   readonly screenReader?: boolean;
   readonly getBackground?: () => Promise<BackgroundSettings>;
@@ -148,10 +170,9 @@ type McpBridge = {
   readonly listAgentApprovals: () => Promise<readonly AgentRunApproval[]>;
   readonly revokeAgentApproval: (approvalId: string) => Promise<boolean>;
   readonly setAutoApproveAgentRuns: (enabled: boolean) => Promise<McpStatus>;
-  readonly listTools: () => Promise<readonly MCPTool[]>;
-  readonly listPrompts: () => Promise<readonly MCPPrompt[]>;
-  readonly listResources: () => Promise<readonly MCPResource[]>;
-  readonly testConnection: () => Promise<McpTestResult>;
+  readonly listAgentConnections: () => Promise<AgentMcpConnections>;
+  readonly connectAgent: (clientId: string) => Promise<AgentMcpConnections>;
+  readonly disconnectAgent: (clientId: string) => Promise<AgentMcpConnections>;
 };
 
 declare global {
@@ -163,6 +184,7 @@ declare global {
     __APIWEAVE_AGENTS__?: AgentsBridge;
     __APIWEAVE_OAUTH__?: OAuthBridge;
     __APIWEAVE_NETWORK__?: NetworkBridge;
+    __APIWEAVE_BROWSER__?: BrowserBridge;
     __APIWEAVE_GIT__?: GitBridge;
     apiweave?: typeof apiweave;
   }
@@ -182,6 +204,7 @@ type GlobalWithApiweave = typeof globalThis & {
   __APIWEAVE_AGENTS__?: AgentsBridge;
   __APIWEAVE_OAUTH__?: OAuthBridge;
   __APIWEAVE_NETWORK__?: NetworkBridge;
+  __APIWEAVE_BROWSER__?: BrowserBridge;
   __APIWEAVE_GIT__?: GitBridge;
 };
 
@@ -218,17 +241,6 @@ type ProjectBundle = Record<
   string,
   JsonValue | readonly JsonValue[] | undefined
 >;
-type SecretScopeType = "environment" | "workspace";
-type SecretMetadata = {
-  readonly secretId: string;
-  readonly name: string;
-  readonly scopeType: SecretScopeType;
-  readonly scopeId: string;
-  readonly keyId: string;
-  readonly label?: string;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-};
 type ResolvedSecret = {
   readonly metadata: SecretMetadata;
   readonly resolvedScope: SecretScopeType;
@@ -238,11 +250,6 @@ type SecretScopeTarget = {
   readonly scopeType: SecretScopeType;
   readonly scopeId: string;
   readonly name?: string;
-};
-type SecretPublicKey = {
-  readonly keyId: string;
-  readonly publicKey: string;
-  readonly algorithm: "libsodium-sealed-box";
 };
 
 export class IpcError extends Error {
@@ -295,6 +302,11 @@ export async function invoke<T>(
 }
 
 export const apiweave = {
+  /** Facts About reports, and opening the folder they name. */
+  app: {
+    info: () => invoke<AppInfo>("app", "info", {}),
+    revealDataFolder: () => invoke<null>("app", "revealDataFolder", {}),
+  },
   workspaces: {
     list: () => invoke<readonly Workspace[]>("workspaces", "list", {}),
     create: (
@@ -321,6 +333,12 @@ export const apiweave = {
       invoke<Workflow>("workflows", "get", { workspaceId, workflowId }),
     list: (workspaceId: string, includeAttached?: boolean) =>
       invoke<ListResult<Workflow>>("workflows", "list", {
+        workspaceId,
+        includeAttached,
+      }),
+    /** The sidebar's rows — identity, project, revision, node count and move-warning references, no graph. Newest first. */
+    listItems: (workspaceId: string, includeAttached?: boolean) =>
+      invoke<ListResult<WorkflowListItem>>("workflows", "listItems", {
         workspaceId,
         includeAttached,
       }),
@@ -390,10 +408,13 @@ export const apiweave = {
         workflowId,
         environmentId,
       }),
+    /** Copy a workflow in place as "<name> (copy)"; the copy keeps the source's project. */
+    duplicate: (workspaceId: string, workflowId: string) =>
+      invoke<Workflow>("workflows", "duplicate", { workspaceId, workflowId }),
     /**
      * Move a workflow to another workspace. `targetCollectionId` names a project
      * in the TARGET workspace (or null for unassigned); the selected environment
-     * and any Call Workflow targets left behind are cleared server-side, so show
+     * and any Call workflow targets left behind are cleared server-side, so show
      * the user what they lose before calling this.
      */
     moveToWorkspace: (
@@ -463,6 +484,12 @@ export const apiweave = {
       readonly workflowId?: string;
       readonly collectionId?: string;
     }) => invoke<unknown>("workflows", "importCurl", input),
+    importWsdl: (input: {
+      readonly workspaceId: string;
+      readonly wsdlText: string;
+      readonly endpointUrl?: string;
+      readonly forceHttps?: boolean;
+    }) => invoke<unknown>("workflows", "importWsdl", input),
     saveTemplates: (
       workspaceId: string,
       workflowId: string,
@@ -473,6 +500,16 @@ export const apiweave = {
         workflowId,
         templates,
       }),
+  },
+  /** gRPC schema discovery for the gRPC node: reflection or inline .proto files in, services and methods out. */
+  grpc: {
+    discover: (input: {
+      readonly schemaSource: "reflection" | "proto";
+      readonly target?: string;
+      readonly tls?: boolean;
+      readonly sslVerify?: boolean;
+      readonly protoFiles?: Readonly<Record<string, string>>;
+    }) => invoke<GrpcDiscoveryResult>("grpc", "discover", input),
   },
   assertions: {
     suggest: (
@@ -539,6 +576,11 @@ export const apiweave = {
       }),
     delete: (workspaceId: string, environmentId: string) =>
       invoke<null>("environments", "delete", { workspaceId, environmentId }),
+    setDefault: (workspaceId: string, environmentId: string) =>
+      invoke<Environment>("environments", "setDefault", {
+        workspaceId,
+        environmentId,
+      }),
     duplicate: (
       workspaceId: string,
       environmentId: string,
@@ -611,6 +653,20 @@ export const apiweave = {
       invoke<null>("nodePresets", "delete", { workspaceId, presetId }),
   },
   runs: {
+    /** Records the response a run just produced as the baseline for a "matchesSnapshot" rule. */
+    acceptSnapshot: (input: {
+      readonly workspaceId: string;
+      readonly workflowId: string;
+      readonly nodeId: string;
+      readonly ruleIndex: number;
+      readonly value: JsonValue;
+    }) => invoke<{ accepted: boolean; updatedAt: string }>("runs", "acceptSnapshot", input),
+    /** What a run would read that is not set; omitting the environment uses the workflow's saved one. */
+    checkInputs: (input: {
+      readonly workspaceId: string;
+      readonly workflowId: string;
+      readonly selectedEnvironmentId?: string | null;
+    }) => invoke<RunInputCheck>("runs", "checkInputs", input),
     create: (
       input: {
         readonly workspaceId: string;
@@ -628,10 +684,33 @@ export const apiweave = {
       readonly selectedEnvironmentId?: string | null;
       readonly rows: readonly IterationRow[];
     }) => invoke<IpcRun>("runs", "createIterations", input),
+    /** A load run: the workflow in parallel. Returns iteration 1's run; its `iteration.groupId` names the load run. */
+    createLoad: (input: {
+      readonly workspaceId: string;
+      readonly workflowId: string;
+      readonly selectedEnvironmentId?: string | null;
+      readonly rows?: readonly IterationRow[];
+      readonly iterations: number;
+      readonly concurrency: number;
+      readonly durationMs?: number;
+      readonly rampUpMs?: number;
+      readonly thresholds?: readonly string[];
+    }) => invoke<IpcRun>("runs", "createLoad", input),
+    /** The finished load run of a group; null while it still runs. */
+    loadResult: (workspaceId: string, groupId: string) =>
+      invoke<LoadRun | null>("runs", "loadResult", { workspaceId, groupId }),
+    loadReport: (workspaceId: string, groupId: string, format: ReportFormat) =>
+      invoke<string>("runs", "loadReport", { workspaceId, groupId, format }),
     wait: (workspaceId: string, runId: string, waitMs?: number) =>
       invoke<IpcRun>("runs", "wait", waitMs === undefined ? { workspaceId, runId } : { workspaceId, runId, waitMs }),
     get: (workspaceId: string, runId: string) =>
       invoke<IpcRun>("runs", "get", { workspaceId, runId }),
+    /** A stored screenshot's bytes for the evidence tab, as base64. */
+    getArtifact: (workspaceId: string, artifactId: string) =>
+      invoke<RunArtifact>("runs", "getArtifact", {
+        workspaceId,
+        artifactId,
+      }),
     listByWorkflow: (workspaceId: string, workflowId: string) =>
       invoke<ListResult<IpcRun>>("runs", "listByWorkflow", {
         workspaceId,
@@ -639,21 +718,48 @@ export const apiweave = {
       }),
     listByWorkspace: (workspaceId: string) =>
       invoke<ListResult<IpcRun>>("runs", "listByWorkspace", { workspaceId }),
-    getLatest: (workspaceId: string, workflowId: string) =>
-      invoke<IpcRun | null>("runs", "getLatest", { workspaceId, workflowId }),
-    getLatestFailed: (workspaceId: string, workflowId: string) =>
-      invoke<IpcRun | null>("runs", "getLatestFailed", {
-        workspaceId,
-        workflowId,
-      }),
     cancel: (workspaceId: string, runId: string) =>
       invoke<IpcRun>("runs", "cancel", { workspaceId, runId }),
     history: (input: {
       readonly workspaceId: string;
       readonly workflowId?: string;
+      readonly status?: RunHistoryPage["items"][number]["status"];
       readonly limit?: number;
       readonly cursor?: string;
     }) => invoke<RunHistoryPage>("runs", "history", input),
+    /**
+     * Every project and workflow with its recent runs, latest run first: the
+     * Home page. `environmentId` omitted uses the workspace's busiest
+     * environment this week; null covers every environment. `workflowIds`
+     * reads only those workflows (and their projects' run marks): the
+     * refresh after a run, instead of the whole workspace.
+     */
+    overview: (input: {
+      readonly workspaceId: string;
+      readonly environmentId?: string | null;
+      readonly workflowIds?: readonly string[];
+    }) => invoke<RunOverview>("runs", "overview", input),
+    /**
+     * One workflow's on-demand detail for its expanded Home row: marks,
+     * per-step timings for the displayed runs and edit markers.
+     */
+    workflowDetail: (input: {
+      readonly workspaceId: string;
+      readonly workflowId: string;
+      readonly environmentId?: string | null;
+      readonly runsPerWorkflow?: number;
+    }) => invoke<RunWorkflowDetail>("runs", "workflowDetail", input),
+    /**
+     * Recent API operations by call activity: identity, callers, latency per
+     * 3-hour slot over 7 days, usual/slower pace and call/failure counts.
+     * `environmentId` omitted uses the workspace's busiest environment this
+     * week; null covers every environment.
+     */
+    operations: (input: {
+      readonly workspaceId: string;
+      readonly environmentId?: string | null;
+      readonly runsPerWorkflow?: number;
+    }) => invoke<RunOperations>("runs", "operations", input),
     delete: (workspaceId: string, runId: string) =>
       invoke<null>("runs", "delete", { workspaceId, runId }),
     clearHistory: (workspaceId: string, workflowId: string) =>
@@ -780,16 +886,6 @@ export const apiweave = {
         collectionId,
         workflowId,
       }),
-    removeWorkflow: (
-      workspaceId: string,
-      collectionId: string,
-      workflowId: string,
-    ) =>
-      invoke<Workflow>("projects", "removeWorkflow", {
-        workspaceId,
-        collectionId,
-        workflowId,
-      }),
     listWorkflows: (workspaceId: string, collectionId: string) =>
       invoke<readonly Workflow[]>("projects", "listWorkflows", {
         workspaceId,
@@ -859,6 +955,7 @@ export const apiweave = {
       readonly environment?: Record<string, unknown>;
       readonly mode?: "folder" | "request";
       readonly projectName?: string;
+      readonly targetProjectId?: string;
     }) => invoke<PostmanImportResult>("projects", "importPostman", input),
   },
 } as const;
@@ -883,6 +980,27 @@ export function onRunStarted(
   callback: (event: RunStartedEvent) => void,
 ): () => void {
   return getIpcBridge().onRunStarted?.(callback) ?? (() => undefined);
+}
+
+/**
+ * Subscribe to every run that reaches a terminal status, whoever started it and
+ * whether or not this renderer saw it start. Unkeyed by design; see
+ * `RUN_FINISHED_CHANNEL`.
+ */
+export function onRunFinished(
+  callback: (event: RunFinishedEvent) => void,
+): () => void {
+  return getIpcBridge().onRunFinished?.(callback) ?? (() => undefined);
+}
+
+/**
+ * Subscribe to every agent run refused for values that are not set. Unkeyed:
+ * no renderer call asked for those runs; see `RUN_INPUTS_MISSING_CHANNEL`.
+ */
+export function onRunInputsMissing(
+  callback: (event: RunInputsMissingEvent) => void,
+): () => void {
+  return getIpcBridge().onRunInputsMissing?.(callback) ?? (() => undefined);
 }
 
 /**
@@ -919,11 +1037,17 @@ function getDesktopBridge(): DesktopBridge | undefined {
 }
 
 export const desktop = {
-  minimize: () => getDesktopBridge()?.minimize(),
-  toggleMaximize: () => getDesktopBridge()?.toggleMaximize(),
-  close: () => getDesktopBridge()?.close(),
-  onMaximizeChange: (callback: (isMaximized: boolean) => void) =>
-    getDesktopBridge()?.onMaximizeChange(callback) ?? (() => undefined),
+  /** `process.platform` in the desktop shell; null in the browser build. */
+  platform: (): string | null => getDesktopBridge()?.platform ?? null,
+  /**
+   * Repaint the window background and native controls for a theme, dimmed
+   * while a dialog's backdrop dims the page, and hand main the preference it
+   * remembers for the next launch. Resolves immediately outside Electron,
+   * where there is no window to repaint.
+   */
+  applyChrome: (request: WindowChromeRequest): Promise<void> =>
+    getDesktopBridge()?.applyChrome?.(request).catch(unwrapRemoteError) ??
+    Promise.resolve(),
   /** Main's quit handshake: the handler resolves whether the window may close. */
   onCloseRequested: (handler: () => Promise<boolean>) =>
     getDesktopBridge()?.onCloseRequested(handler) ?? (() => undefined),
@@ -935,9 +1059,9 @@ export const desktop = {
   hasScreenReader: (): boolean => getDesktopBridge()?.screenReader === true,
   /** Undefined outside Electron: there is no tray or login item to manage. */
   getBackground: (): Promise<BackgroundSettings> | undefined =>
-    getDesktopBridge()?.getBackground?.(),
+    getDesktopBridge()?.getBackground?.().catch(unwrapRemoteError),
   setBackground: (settings: BackgroundSettings): Promise<BackgroundSettings> =>
-    getDesktopBridge()?.setBackground?.(settings) ??
+    getDesktopBridge()?.setBackground?.(settings).catch(unwrapRemoteError) ??
     Promise.reject(new Error("Background settings need the desktop app")),
 } as const;
 
@@ -948,7 +1072,14 @@ function getMcpBridge(): McpBridge | undefined {
 const MCP_UNAVAILABLE: McpStatus = {
   running: false,
   config: null,
+  launcherPath: null,
   autoApproveAgentRuns: false,
+};
+
+const NO_AGENT_CONNECTIONS: AgentMcpConnections = {
+  clients: [],
+  nodePath: null,
+  nodeProblem: null,
 };
 
 /** Controls for the opt-in loopback MCP server (Setup-MCP dialog). Returns null
@@ -956,29 +1087,35 @@ const MCP_UNAVAILABLE: McpStatus = {
 export const mcp = {
   isAvailable: (): boolean => getMcpBridge() !== undefined,
   getStatus: (): Promise<McpStatus> =>
-    getMcpBridge()?.getStatus() ?? Promise.resolve(MCP_UNAVAILABLE),
-  enable: (): Promise<McpStatus> =>
-    getMcpBridge()?.enable() ?? Promise.resolve(MCP_UNAVAILABLE),
-  disable: (): Promise<McpStatus> =>
-    getMcpBridge()?.disable() ?? Promise.resolve(MCP_UNAVAILABLE),
-  regenerateToken: (): Promise<McpStatus> =>
-    getMcpBridge()?.regenerateToken() ?? Promise.resolve(MCP_UNAVAILABLE),
-  listAgentApprovals: (): Promise<readonly AgentRunApproval[]> =>
-    getMcpBridge()?.listAgentApprovals() ?? Promise.resolve([]),
-  revokeAgentApproval: (approvalId: string): Promise<boolean> =>
-    getMcpBridge()?.revokeAgentApproval(approvalId) ?? Promise.resolve(false),
-  setAutoApproveAgentRuns: (enabled: boolean): Promise<McpStatus> =>
-    getMcpBridge()?.setAutoApproveAgentRuns(enabled) ??
+    getMcpBridge()?.getStatus().catch(unwrapRemoteError) ??
     Promise.resolve(MCP_UNAVAILABLE),
-  listTools: (): Promise<readonly MCPTool[]> =>
-    getMcpBridge()?.listTools() ?? Promise.resolve([]),
-  listPrompts: (): Promise<readonly MCPPrompt[]> =>
-    getMcpBridge()?.listPrompts() ?? Promise.resolve([]),
-  listResources: (): Promise<readonly MCPResource[]> =>
-    getMcpBridge()?.listResources() ?? Promise.resolve([]),
-  testConnection: (): Promise<McpTestResult> =>
-    getMcpBridge()?.testConnection() ??
-    Promise.resolve({ ok: false, status: null }),
+  enable: (): Promise<McpStatus> =>
+    getMcpBridge()?.enable().catch(unwrapRemoteError) ??
+    Promise.resolve(MCP_UNAVAILABLE),
+  disable: (): Promise<McpStatus> =>
+    getMcpBridge()?.disable().catch(unwrapRemoteError) ??
+    Promise.resolve(MCP_UNAVAILABLE),
+  regenerateToken: (): Promise<McpStatus> =>
+    getMcpBridge()?.regenerateToken().catch(unwrapRemoteError) ??
+    Promise.resolve(MCP_UNAVAILABLE),
+  listAgentApprovals: (): Promise<readonly AgentRunApproval[]> =>
+    getMcpBridge()?.listAgentApprovals().catch(unwrapRemoteError) ??
+    Promise.resolve([]),
+  revokeAgentApproval: (approvalId: string): Promise<boolean> =>
+    getMcpBridge()?.revokeAgentApproval(approvalId).catch(unwrapRemoteError) ??
+    Promise.resolve(false),
+  setAutoApproveAgentRuns: (enabled: boolean): Promise<McpStatus> =>
+    getMcpBridge()?.setAutoApproveAgentRuns(enabled).catch(unwrapRemoteError) ??
+    Promise.resolve(MCP_UNAVAILABLE),
+  listAgentConnections: (): Promise<AgentMcpConnections> =>
+    getMcpBridge()?.listAgentConnections().catch(unwrapRemoteError) ??
+    Promise.resolve(NO_AGENT_CONNECTIONS),
+  connectAgent: (clientId: string): Promise<AgentMcpConnections> =>
+    getMcpBridge()?.connectAgent(clientId).catch(unwrapRemoteError) ??
+    Promise.resolve(NO_AGENT_CONNECTIONS),
+  disconnectAgent: (clientId: string): Promise<AgentMcpConnections> =>
+    getMcpBridge()?.disconnectAgent(clientId).catch(unwrapRemoteError) ??
+    Promise.resolve(NO_AGENT_CONNECTIONS),
 } as const;
 
 function getUpdatesBridge(): UpdatesBridge | undefined {
@@ -1001,25 +1138,30 @@ const idleUpdateStatus: UpdateStatus = {
 };
 
 /** Controls for the Settings > Updates panel. Resolves to an idle status
- * when the bridge is absent (e.g. web preview outside Electron). The
- * per-method `?.` on the newer calls keeps a renderer paired with an older
- * preload from throwing rather than degrading. */
+ * when the bridge is absent. */
 export const updates = {
   isAvailable: (): boolean => getUpdatesBridge() !== undefined,
   getStatus: (): Promise<UpdateStatus> =>
-    getUpdatesBridge()?.getStatus() ?? Promise.resolve(idleUpdateStatus),
+    getUpdatesBridge()?.getStatus().catch(unwrapRemoteError) ??
+    Promise.resolve(idleUpdateStatus),
   check: (): Promise<UpdateStatus> =>
-    getUpdatesBridge()?.check() ?? Promise.resolve(idleUpdateStatus),
+    getUpdatesBridge()?.check().catch(unwrapRemoteError) ??
+    Promise.resolve(idleUpdateStatus),
   download: (): Promise<UpdateStatus> =>
-    getUpdatesBridge()?.download?.() ?? Promise.resolve(idleUpdateStatus),
+    getUpdatesBridge()?.download().catch(unwrapRemoteError) ??
+    Promise.resolve(idleUpdateStatus),
   setPolicy: (policy: UpdatePolicy): Promise<UpdateStatus> =>
-    getUpdatesBridge()?.setPolicy?.(policy) ?? Promise.resolve(idleUpdateStatus),
+    getUpdatesBridge()?.setPolicy(policy).catch(unwrapRemoteError) ??
+    Promise.resolve(idleUpdateStatus),
   restartAndInstall: (): Promise<void> =>
-    getUpdatesBridge()?.restartAndInstall() ?? Promise.resolve(),
+    getUpdatesBridge()?.restartAndInstall().catch(unwrapRemoteError) ??
+    Promise.resolve(),
   openReleasePage: (): Promise<void> =>
-    getUpdatesBridge()?.openReleasePage() ?? Promise.resolve(),
+    getUpdatesBridge()?.openReleasePage().catch(unwrapRemoteError) ??
+    Promise.resolve(),
   openLogFile: (): Promise<void> =>
-    getUpdatesBridge()?.openLogFile?.() ?? Promise.resolve(),
+    getUpdatesBridge()?.openLogFile().catch(unwrapRemoteError) ??
+    Promise.resolve(),
   onStatusChanged: (callback: (status: UpdateStatus) => void): (() => void) =>
     getUpdatesBridge()?.onStatusChanged(callback) ?? (() => undefined),
 } as const;
@@ -1029,6 +1171,9 @@ function getAgentsBridge(): AgentsBridge | undefined {
     globalThis.window?.__APIWEAVE_AGENTS__ ?? globalApiweave.__APIWEAVE_AGENTS__
   );
 }
+
+const agentsDesktopOnly = (): Promise<never> =>
+  Promise.reject(new Error("Agents are only available in the desktop app"));
 
 /**
  * Coding-agent roster, project paths and launching.
@@ -1044,47 +1189,61 @@ function getAgentsBridge(): AgentsBridge | undefined {
 export const agents = {
   isAvailable: (): boolean => getAgentsBridge() !== undefined,
   listRoster: (workspaceId: string): Promise<readonly AgentRosterEntry[]> =>
-    getAgentsBridge()?.listRoster(workspaceId) ?? Promise.resolve([]),
+    getAgentsBridge()?.listRoster(workspaceId).catch(unwrapRemoteError) ??
+    Promise.resolve([]),
   refreshAvailability: (
     workspaceId: string,
   ): Promise<readonly AgentRosterEntry[]> =>
-    getAgentsBridge()?.refreshAvailability(workspaceId) ?? Promise.resolve([]),
+    getAgentsBridge()
+      ?.refreshAvailability(workspaceId)
+      .catch(unwrapRemoteError) ?? Promise.resolve([]),
   saveCustomAgent: (
     workspaceId: string,
     definition: AgentDefinition,
   ): Promise<AgentRosterEntry> =>
-    getAgentsBridge()?.saveCustomAgent(workspaceId, definition) ??
-    Promise.reject(new Error("Agents are only available in the desktop app")),
+    getAgentsBridge()
+      ?.saveCustomAgent(workspaceId, definition)
+      .catch(unwrapRemoteError) ?? agentsDesktopOnly(),
   deleteCustomAgent: (workspaceId: string, agentKey: string): Promise<void> =>
-    getAgentsBridge()?.deleteCustomAgent(workspaceId, agentKey) ??
-    Promise.resolve(),
+    getAgentsBridge()
+      ?.deleteCustomAgent(workspaceId, agentKey)
+      .catch(unwrapRemoteError) ?? Promise.resolve(),
   getDefaultAgentKey: (workspaceId: string): Promise<string> =>
-    getAgentsBridge()?.getDefaultAgentKey(workspaceId) ?? Promise.resolve(""),
+    getAgentsBridge()
+      ?.getDefaultAgentKey(workspaceId)
+      .catch(unwrapRemoteError) ?? Promise.resolve(""),
   setDefaultAgentKey: (workspaceId: string, agentKey: string): Promise<void> =>
-    getAgentsBridge()?.setDefaultAgentKey(workspaceId, agentKey) ??
-    Promise.resolve(),
+    getAgentsBridge()
+      ?.setDefaultAgentKey(workspaceId, agentKey)
+      .catch(unwrapRemoteError) ?? Promise.resolve(),
   resolveLocalPath: (
     workspaceId: string,
     scope: AgentScope,
   ): Promise<AgentPathResolution> =>
-    getAgentsBridge()?.resolveLocalPath(workspaceId, scope) ??
+    getAgentsBridge()
+      ?.resolveLocalPath(workspaceId, scope)
+      .catch(unwrapRemoteError) ??
     Promise.resolve({ localPath: null, source: "none" as const }),
   chooseLocalPath: (
     workspaceId: string,
     scope: AgentScope,
   ): Promise<string | null> =>
-    getAgentsBridge()?.chooseLocalPath(workspaceId, scope) ??
-    Promise.resolve(null),
+    getAgentsBridge()
+      ?.chooseLocalPath(workspaceId, scope)
+      .catch(unwrapRemoteError) ?? Promise.resolve(null),
   clearLocalPath: (workspaceId: string, scope: AgentScope): Promise<void> =>
-    getAgentsBridge()?.clearLocalPath(workspaceId, scope) ?? Promise.resolve(),
+    getAgentsBridge()
+      ?.clearLocalPath(workspaceId, scope)
+      .catch(unwrapRemoteError) ?? Promise.resolve(),
   listSessions: (workspaceId: string): Promise<readonly AgentSession[]> =>
-    getAgentsBridge()?.listSessions(workspaceId) ?? Promise.resolve([]),
+    getAgentsBridge()?.listSessions(workspaceId).catch(unwrapRemoteError) ??
+    Promise.resolve([]),
   launchExternal: (request: AgentLaunchRequest): Promise<AgentSession> =>
-    getAgentsBridge()?.launchExternal(request) ??
-    Promise.reject(new Error("Agents are only available in the desktop app")),
+    getAgentsBridge()?.launchExternal(request).catch(unwrapRemoteError) ??
+    agentsDesktopOnly(),
   launchEmbedded: (request: AgentEmbeddedLaunchRequest): Promise<AgentSession> =>
-    getAgentsBridge()?.launchEmbedded(request) ??
-    Promise.reject(new Error("Agents are only available in the desktop app")),
+    getAgentsBridge()?.launchEmbedded(request).catch(unwrapRemoteError) ??
+    agentsDesktopOnly(),
   /**
    * Reopen a finished session's conversation. Rejects rather than resolving
    * without a bridge, as the launches do: there is a button behind this, and it
@@ -1095,24 +1254,29 @@ export const agents = {
     cols: number,
     rows: number,
   ): Promise<AgentSession> =>
-    getAgentsBridge()?.resumeSession(sessionId, cols, rows) ??
-    Promise.reject(new Error("Agents are only available in the desktop app")),
+    getAgentsBridge()
+      ?.resumeSession(sessionId, cols, rows)
+      .catch(unwrapRemoteError) ?? agentsDesktopOnly(),
   write: (sessionId: string, data: string): Promise<void> =>
-    getAgentsBridge()?.write(sessionId, data) ?? Promise.resolve(),
+    getAgentsBridge()?.write(sessionId, data).catch(unwrapRemoteError) ??
+    Promise.resolve(),
   resize: (sessionId: string, cols: number, rows: number): Promise<void> =>
-    getAgentsBridge()?.resize(sessionId, cols, rows) ?? Promise.resolve(),
+    getAgentsBridge()?.resize(sessionId, cols, rows).catch(unwrapRemoteError) ??
+    Promise.resolve(),
   setPaused: (sessionId: string, paused: boolean): Promise<void> =>
-    getAgentsBridge()?.setPaused(sessionId, paused) ?? Promise.resolve(),
+    getAgentsBridge()?.setPaused(sessionId, paused).catch(unwrapRemoteError) ??
+    Promise.resolve(),
   killSession: (sessionId: string): Promise<AgentSession> =>
-    getAgentsBridge()?.killSession(sessionId) ??
-    Promise.reject(new Error("Agents are only available in the desktop app")),
+    getAgentsBridge()?.killSession(sessionId).catch(unwrapRemoteError) ??
+    agentsDesktopOnly(),
   /**
    * Forget a finished session's record. Resolves rather than rejects without a
    * bridge, matching `deleteCustomAgent`: outside the desktop shell there is no
    * session table, so there is nothing left to remove and nothing to report.
    */
   deleteSession: (sessionId: string): Promise<void> =>
-    getAgentsBridge()?.deleteSession(sessionId) ?? Promise.resolve(),
+    getAgentsBridge()?.deleteSession(sessionId).catch(unwrapRemoteError) ??
+    Promise.resolve(),
   onSessionChanged: (
     callback: (event: AgentSessionEvent) => void,
   ): (() => void) =>
@@ -1160,7 +1324,9 @@ export const agents = {
     };
 
     try {
-      const attached = await bridge.attach(sessionId);
+      const attached = await bridge
+        .attach(sessionId)
+        .catch(unwrapRemoteError);
       if (!attached) {
         teardown();
         return null;
@@ -1188,11 +1354,14 @@ const oauthDesktopOnly = (): Promise<never> =>
  */
 export const oauth = {
   authorize: (request: OAuthTokenRequest): Promise<OAuthTokenStatus> =>
-    getOAuthBridge()?.authorize(request) ?? oauthDesktopOnly(),
+    getOAuthBridge()?.authorize(request).catch(unwrapRemoteError) ??
+    oauthDesktopOnly(),
   status: (request: OAuthTokenRequest): Promise<OAuthTokenStatus> =>
-    getOAuthBridge()?.status(request) ?? oauthDesktopOnly(),
+    getOAuthBridge()?.status(request).catch(unwrapRemoteError) ??
+    oauthDesktopOnly(),
   clear: (request: OAuthTokenRequest): Promise<OAuthTokenStatus> =>
-    getOAuthBridge()?.clear(request) ?? oauthDesktopOnly(),
+    getOAuthBridge()?.clear(request).catch(unwrapRemoteError) ??
+    oauthDesktopOnly(),
 } as const;
 
 function getNetworkBridge(): NetworkBridge | undefined {
@@ -1218,12 +1387,59 @@ function unwrapRemoteError(error: unknown): never {
 /** Settings > Network. A sibling of `oauth`, off the router facade: see `NetworkBridge`. */
 export const network = {
   get: (): Promise<NetworkSettingsState> =>
-    getNetworkBridge()?.get() ?? networkDesktopOnly(),
+    getNetworkBridge()?.get().catch(unwrapRemoteError) ?? networkDesktopOnly(),
   save: (update: NetworkSettingsUpdate): Promise<NetworkSettingsState> =>
     getNetworkBridge()?.save(update).catch(unwrapRemoteError) ??
     networkDesktopOnly(),
   chooseFile: (): Promise<string | null> =>
-    getNetworkBridge()?.chooseFile() ?? networkDesktopOnly(),
+    getNetworkBridge()?.chooseFile().catch(unwrapRemoteError) ??
+    networkDesktopOnly(),
+} as const;
+
+function getBrowserBridge(): BrowserBridge | undefined {
+  return (
+    globalThis.window?.__APIWEAVE_BROWSER__ ??
+    globalApiweave.__APIWEAVE_BROWSER__
+  );
+}
+
+const browserDesktopOnly = (): Promise<never> =>
+  Promise.reject(
+    new Error("Browsers are only available in the desktop app"),
+  );
+
+/** Settings > Browser and recording. A sibling of `network`, off the router facade: see `BrowserBridge`. */
+export const browser = {
+  getSettings: (): Promise<BrowserSettings> =>
+    getBrowserBridge()?.getSettings().catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  setSettings: (settings: BrowserSettings): Promise<BrowserSettings> =>
+    getBrowserBridge()?.setSettings(settings).catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  listInstalled: (force?: boolean): Promise<readonly BrowserChannel[]> =>
+    getBrowserBridge()?.listInstalled(force).catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  startRecording: (request: BrowserRecordingRequest): Promise<BrowserRecordingStatus> =>
+    getBrowserBridge()?.startRecording(request).catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  stopRecording: (): Promise<void> =>
+    getBrowserBridge()?.stopRecording().catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  recordingStatus: (): Promise<BrowserRecordingStatus | null> =>
+    getBrowserBridge()?.recordingStatus().catch(unwrapRemoteError) ??
+    Promise.resolve(null),
+  repickElement: (request: BrowserReplayRequest): Promise<void> =>
+    getBrowserBridge()?.repickElement(request).catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  rerecordFrom: (request: BrowserReplayRequest): Promise<BrowserRecordingStatus | null> =>
+    getBrowserBridge()?.rerecordFrom(request).catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  recordAfter: (request: BrowserReplayRequest): Promise<BrowserRecordingStatus | null> =>
+    getBrowserBridge()?.recordAfter(request).catch(unwrapRemoteError) ??
+    browserDesktopOnly(),
+  /** Recording events; a no-op outside the desktop app, where nothing can record. */
+  onRecording: (callback: (event: BrowserRecordingEvent) => void): (() => void) =>
+    getBrowserBridge()?.onRecording(callback) ?? (() => undefined),
 } as const;
 
 function getGitBridge(): GitBridge | undefined {
@@ -1302,9 +1518,15 @@ export const git = {
     workspaceId: string,
     url: string,
     account: GitAccountRef | null = null,
-  ): Promise<WorkspaceGitStatus> =>
-    getGitBridge()?.connectRemote(workspaceId, url, account).catch(unwrapRemoteError) ??
-    gitDesktopOnly(),
+    branch?: string,
+  ): Promise<WorkspaceGitStatus> => {
+    const bridge = getGitBridge();
+    if (bridge === undefined) return gitDesktopOnly();
+    return (branch === undefined
+      ? bridge.connectRemote(workspaceId, url, account)
+      : bridge.connectRemote(workspaceId, url, account, branch)
+    ).catch(unwrapRemoteError);
+  },
   setAccount: (
     workspaceId: string,
     account: GitAccountRef | null,
@@ -1320,8 +1542,29 @@ export const git = {
   openFromGit: (
     url: string,
     account: GitAccountRef | null = null,
-  ): Promise<OpenWorkspaceFromGitResult> =>
-    getGitBridge()?.openFromGit(url, account).catch(unwrapRemoteError) ??
+    branch?: string,
+  ): Promise<OpenWorkspaceFromGitResult> => {
+    const bridge = getGitBridge();
+    if (bridge === undefined) return gitDesktopOnly();
+    return (branch === undefined
+      ? bridge.openFromGit(url, account)
+      : bridge.openFromGit(url, account, branch)
+    ).catch(unwrapRemoteError);
+  },
+  listRemoteBranches: (
+    url: string,
+    account: GitAccountRef | null = null,
+  ): Promise<GitBranchList> =>
+    getGitBridge()?.listRemoteBranches(url, account).catch(unwrapRemoteError) ??
+    gitDesktopOnly(),
+  listBranches: (workspaceId: string): Promise<GitBranchList> =>
+    getGitBridge()?.listBranches(workspaceId).catch(unwrapRemoteError) ??
+    gitDesktopOnly(),
+  switchBranch: (
+    workspaceId: string,
+    branch: string,
+  ): Promise<WorkspaceGitStatus> =>
+    getGitBridge()?.switchBranch(workspaceId, branch).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
   listAccounts: (): Promise<GitAccountList> =>
     getGitBridge()?.listAccounts().catch(unwrapRemoteError) ??
@@ -1353,6 +1596,9 @@ export const git = {
     request: GitRepositoryListRequest,
   ): Promise<GitRepositoryList> =>
     getGitBridge()?.listRepositories(account, request).catch(unwrapRemoteError) ??
+    gitDesktopOnly(),
+  listTaggedWorkspaces: (account: GitAccountRef): Promise<GitRepositoryList> =>
+    getGitBridge()?.listTaggedWorkspaces(account).catch(unwrapRemoteError) ??
     gitDesktopOnly(),
   onStatusChanged: (
     callback: (status: WorkspaceGitStatus) => void,

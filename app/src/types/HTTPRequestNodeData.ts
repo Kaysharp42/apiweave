@@ -34,5 +34,4 @@ export interface HTTPRequestNodeData {
     fileUploads?: FileUpload[];
   };
   schemaRefreshWarning?: SchemaWarning;
-  branchCount?: number;
 }

@@ -28,12 +28,14 @@ export function SecretResolutionIndicator({
             <Lock className="w-3 h-3" aria-hidden="true" />
             <span className="font-mono">{name}</span>
             {resolved ? (
-              <span className="inline-flex items-center gap-0.5 opacity-80">
+              <span className="inline-flex items-center gap-0.5">
                 <Check className="w-3 h-3" />
-                <span className="lowercase">{info?.scopeType ?? "resolved"}</span>
+                <span className="lowercase">
+                  {info?.scopeType ?? "resolved"}
+                </span>
               </span>
             ) : (
-              <span className="inline-flex items-center gap-0.5 opacity-80">
+              <span className="inline-flex items-center gap-0.5">
                 <X className="w-3 h-3" />
                 <span className="lowercase">missing</span>
               </span>

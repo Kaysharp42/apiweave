@@ -19,11 +19,11 @@ export function OAuthButton({
 
   const iconClass = isGoogle
     ? "w-5 h-5 opacity-80 group-hover:opacity-100 transition-opacity grayscale group-hover:grayscale-0"
-    : "w-5 h-5 text-text-secondary dark:text-text-secondary-dark group-hover:text-text-primary dark:group-hover:text-text-primary-dark transition-colors";
+    : "w-5 h-5 text-text-secondary group-hover:text-text-primary transition-colors";
 
   return (
     <Button
-      variant="outline"
+      variant="secondary"
       fullWidth
       size="lg"
       data-provider={id}

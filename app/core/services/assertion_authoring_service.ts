@@ -8,8 +8,8 @@ import type { RunResult } from "@shared/types/RunResult"
 import type { Workflow } from "@shared/types/Workflow"
 import { AssertionItemSchema } from "@shared/zod-schemas/AssertionItemSchema"
 import { isValidRuntimePath } from "@shared/analysis/workflow_graph_analyzer"
-import { assertionExpectedProblem } from "@shared/analysis/assertion_expected"
-import { resolveExtractorPath } from "@shared/extractors/extractorPath"
+import { assertionExpectedProblem, operatorTakesNoExpectedValue } from "@shared/analysis/assertion_expected"
+import { isQueryPath, PATH_GRAMMAR_MESSAGE, resolveExtractorPath } from "@shared/extractors/extractorPath"
 import { NotFoundError, ValidationError } from "../ipc/errors"
 import { isSecretKey } from "@shared/credentials/credentials"
 import { isSecretReference, looksLikeSecretValue } from "./secret_utils"
@@ -20,9 +20,11 @@ type ValidationIssue = AssertionValidationResult["issues"][number]
 type Suggestion = AssertionSuggestionResult["suggestions"][number]
 
 /** Spelled out rather than "invalid path" — the accepted shapes are not
- *  guessable, and a bare field name (`id`) is the common first attempt. */
+ *  guessable, and a bare field name (`id`) is the common first attempt.
+ *  The grammar itself is `PATH_GRAMMAR_MESSAGE` in the shared extractor
+ *  module, quoted by the assertion schema's `path` description too. */
 export const PREV_PATH_MESSAGE =
-  'A prev path addresses the upstream response object: "response.body.<field>" (dots and [0] indexes, e.g. response.body.data[0].id), "response.headers.<name>", "response.statusCode" or "response.duration". A bare field name like "id" is not a path — write "response.body.id". Use the status, headers or variables source instead of prev when asserting on those directly.'
+  `A prev path addresses the upstream response object: ${PATH_GRAMMAR_MESSAGE} Use the status, headers or variables source instead of prev when asserting on those directly.`
 
 export class AssertionAuthoringService {
   public constructor(
@@ -244,7 +246,7 @@ function countSuggestion(path: string, count: number, kind: "array" | "object"):
 
 function requireResponseNode(workflow: Workflow, sourceNodeId: string): void {
   const node = workflow.nodes.find((candidate) => candidate.nodeId === sourceNodeId)
-  if (!node || (node.type !== "http-request" && node.type !== "sse")) {
+  if (!node || (node.type !== "http-request" && node.type !== "sse" && node.type !== "websocket" && node.type !== "grpc")) {
     throw new NotFoundError(`Response node ${sourceNodeId} not found`)
   }
 }
@@ -266,7 +268,7 @@ function resolveAssertionSource(workflow: Workflow, assertionNodeId: string): st
     if (current === undefined || visited.has(current)) continue
     visited.add(current)
     const node = nodes.get(current)
-    if (node?.type === "http-request" || node?.type === "sse") {
+    if (node?.type === "http-request" || node?.type === "sse" || node?.type === "websocket" || node?.type === "grpc") {
       sources.add(current)
       continue
     }
@@ -291,14 +293,18 @@ function canonicalDraft(value: unknown): unknown {
   // before reading, so both forms run identically — canonicalize the bare form
   // (`body.id`, `statusCode`) rather than rejecting it, which is the shape an
   // agent naturally writes after reading a captured response.
-  if (source === "prev" && path.length > 0 && !path.startsWith("response.")) {
+  if (source === "prev" && path.length > 0 && !path.startsWith("response.") && !isQueryPath(path)) {
     path = `response.${path}`
   }
   return {
     source,
     path,
     operator,
-    ...(!["exists", "notExists"].includes(String(operator)) && "expectedValue" in draft
+    // A `matchesSnapshot` rule's ignore list is part of the rule, not evidence:
+    // rebuilding the draft field by field silently dropped it, so a rule applied
+    // through `assertion_apply` compared more than the caller asked for.
+    ...("ignorePaths" in draft ? { ignorePaths: draft["ignorePaths"] } : {}),
+    ...(!operatorTakesNoExpectedValue(String(operator)) && "expectedValue" in draft
       ? { expectedValue: draft["expectedValue"] }
       : {}),
   }
@@ -315,7 +321,7 @@ const NAMED_PATH_EXAMPLES: Readonly<Record<string, string>> = {
 /** Each check answers "what is wrong with this rule", or undefined when nothing is. */
 const RULE_CHECKS: readonly ((rule: AssertionItem) => Omit<ValidationIssue, "ruleIndex"> | undefined)[] = [
   (rule) =>
-    rule.operator !== "exists" && rule.operator !== "notExists" && rule.expectedValue === undefined
+    !operatorTakesNoExpectedValue(rule.operator) && rule.expectedValue === undefined
       ? { code: "expected_required", severity: "error", message: "This operator requires an expected value." }
       : undefined,
   // Same predicate `workflow_diagnose` uses, so a rule this accepts never trips
@@ -392,12 +398,17 @@ function validateEvidencePath(rule: AssertionItem, ruleIndex: number, result: Ru
     return { ruleIndex, code: "response_truncated", severity: "warning", message: "Body-path compatibility is unavailable because the response was truncated." }
   }
   // Shared evidence-path semantics: the authoritative extractor grammar
-  // (`response.body.items[0].id`), resolved against the stored response object.
+  // (`response.body.items[0].id`, or `$.response.body.items[0].id` as RFC 9535
+  // JSONPath), resolved against the stored response object.
   // `resolveExtractorPath` distinguishes a path that addresses nothing
-  // (path-missing) from one that traverses a non-object (type-mismatch); both
-  // are errors here, with distinct codes.
+  // (path-missing) from one that traverses a non-object (type-mismatch) from
+  // one the parser rejects (invalid-path); all are errors here, with distinct
+  // codes.
   const resolution = resolveExtractorPath({ response }, rule.path)
   if (resolution.failureReason === null) return undefined
+  if (resolution.failureReason === "invalid-path") {
+    return { ruleIndex, code: "invalid_path", severity: "error", message: "The target path is not a valid expression." }
+  }
   if (resolution.failureReason === "type-mismatch") {
     return { ruleIndex, code: "path_type_mismatch", severity: "error", message: "The target path traverses a non-object value in the selected run evidence." }
   }
@@ -410,8 +421,16 @@ function missingPath(ruleIndex: number): ValidationIssue {
 
 function previewRule(rule: AssertionItem): string {
   const target = rule.source === "status" ? "HTTP status" : `${rule.source} ${rule.path}`
-  if (rule.operator === "exists" || rule.operator === "notExists") return `${target} ${rule.operator}`
-  return `${target} ${rule.operator} ${JSON.stringify(rule.expectedValue)}`
+  const ignores = ignoreSuffix(rule)
+  if (operatorTakesNoExpectedValue(rule.operator)) return `${target} ${rule.operator}${ignores}`
+  return `${target} ${rule.operator} ${JSON.stringify(rule.expectedValue)}${ignores}`
+}
+
+/** The rule's ignore list as the preview words it — only `matchesSnapshot` reads one. */
+function ignoreSuffix(rule: AssertionItem): string {
+  if (rule.operator !== "matchesSnapshot") return ""
+  const paths = rule.ignorePaths ?? []
+  return paths.length > 0 ? ` (ignoring ${paths.join(", ")})` : ""
 }
 
 function asUnknownRecord(value: unknown): Record<string, unknown> | undefined {

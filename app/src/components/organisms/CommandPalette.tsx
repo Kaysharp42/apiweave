@@ -2,11 +2,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Combobox, Dialog, DialogPanel } from "@headlessui/react";
 import { Command, Search, Waypoints, Workflow as WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
+import { Backdrop } from "../atoms/Backdrop";
 import { Input } from "../atoms/Input";
 import { HighlightedText } from "../atoms/HighlightedText";
+import { Kbd } from "../atoms/Kbd";
 import { apiweave } from "../../utils/apiweaveClient";
 import useCanvasStore from "../../stores/CanvasStore";
 import useTabStore from "../../stores/TabStore";
+import { openAbout } from "../../stores/AboutStore";
+import { openShortcutsHelp } from "../../stores/ShortcutsHelpStore";
+import { shortcutLabel } from "../../constants/keyboardShortcuts";
 import type {
   CanvasCommand,
   CommandPaletteItem,
@@ -18,6 +23,30 @@ const SEARCH_MIN_LENGTH = 2;
 const SEARCH_DEBOUNCE_MS = 200;
 const WORKFLOW_RESULT_LIMIT = 5;
 const NODE_RESULT_LIMIT = 10;
+
+/**
+ * The one app-wide command. The rest describe what the active canvas can do;
+ * About belongs to the app rather than to a workflow, so it lives here instead
+ * of in the canvas command registry.
+ */
+const ABOUT_COMMAND: CanvasCommand = {
+  id: "app.about",
+  title: "About APIWeave",
+  group: "Application",
+  keywords: ["about", "version", "licence", "license", "credits"],
+  when: () => true,
+  run: openAbout,
+};
+
+const SHORTCUTS_COMMAND: CanvasCommand = {
+  id: "app.keyboard-shortcuts",
+  title: "Keyboard shortcuts",
+  group: "Application",
+  keywords: ["shortcuts", "keys", "chords", "help"],
+  shortcut: shortcutLabel("showShortcutsHelp"),
+  when: () => true,
+  run: openShortcutsHelp,
+};
 
 function matchesQuery(command: CanvasCommand, query: string): boolean {
   const haystack = [command.title, command.group, ...command.keywords]
@@ -44,11 +73,11 @@ async function showWorkflow(workspaceId: string, workflowId: string): Promise<vo
 }
 
 const optionClass =
-  "group flex cursor-pointer items-center gap-3 rounded-xs px-3 py-2 text-sm text-text-primary data-focus:bg-surface-overlay dark:text-text-primary-dark dark:data-focus:bg-surface-dark-overlay";
+  "group flex cursor-pointer items-center gap-3 rounded-(--aw-radius-md) px-3 py-2 text-body text-text-primary data-focus:bg-surface-hover";
 const iconClass =
-  "h-4 w-4 shrink-0 text-primary dark:text-primary-light";
+  "h-4 w-4 shrink-0 text-primary";
 const asideClass =
-  "max-w-[45%] shrink-0 truncate text-xs text-text-muted dark:text-text-muted-dark";
+  "max-w-[45%] shrink-0 truncate text-xs text-text-secondary";
 
 export function CommandPalette({
   open,
@@ -61,7 +90,11 @@ export function CommandPalette({
   const [searching, setSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const availableCommands = useMemo(
-    () => commands.filter((command) => command.when()),
+    () => [
+      ...commands.filter((command) => command.when()),
+      SHORTCUTS_COMMAND,
+      ABOUT_COMMAND,
+    ],
     [commands],
   );
   const filteredCommands = useMemo(
@@ -146,16 +179,13 @@ export function CommandPalette({
 
   return (
     <Dialog open={open} onClose={onClose} className="relative z-50">
-      <div
-        className="fixed inset-0 bg-text-primary/40 dark:bg-surface-dark/80"
-        aria-hidden="true"
-      />
+      <Backdrop />
       <div className="fixed inset-0 flex items-start justify-center p-4 pt-[12vh]">
-        <DialogPanel className="w-full max-w-xl overflow-hidden rounded-xs border border-border bg-surface-raised shadow-popover dark:border-border-dark dark:bg-surface-dark-raised">
+        <DialogPanel className="w-full max-w-xl overflow-hidden rounded-(--aw-radius-xl) bg-surface-float shadow-float">
           <Combobox<CommandPaletteItem | null> onChange={selectItem}>
-            <div className="relative border-b border-border p-3 dark:border-border-dark">
+            <div className="relative border-b border-border p-3">
               <Search
-                className="pointer-events-none absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted dark:text-text-muted-dark"
+                className="pointer-events-none absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-text-muted"
                 aria-hidden="true"
               />
               <Combobox.Input
@@ -165,8 +195,8 @@ export function CommandPalette({
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder={
                   workspaceId
-                    ? "Search commands, workflows and nodes..."
-                    : "Search commands..."
+                    ? "Search commands, workflows and nodes…"
+                    : "Search commands…"
                 }
                 aria-label="Search commands, workflows and nodes"
                 size="lg"
@@ -189,9 +219,13 @@ export function CommandPalette({
                       <span className="min-w-0 flex-1 truncate">
                         {item.command.title}
                       </span>
-                      <span className={asideClass}>
-                        {item.command.shortcut ?? item.command.group}
-                      </span>
+                      {item.command.shortcut !== undefined ? (
+                        <Kbd className="max-w-[45%] shrink-0 truncate">
+                          {item.command.shortcut}
+                        </Kbd>
+                      ) : (
+                        <span className={asideClass}>{item.command.group}</span>
+                      )}
                     </>
                   )}
                   {item.kind === "workflow" && (
@@ -214,7 +248,7 @@ export function CommandPalette({
                           />
                         </span>
                         {item.node.urlPath !== undefined && (
-                          <span className="block truncate font-mono text-xs text-text-muted dark:text-text-muted-dark">
+                          <span className="block truncate font-mono text-xs text-text-secondary">
                             {item.node.method !== undefined && (
                               <>
                                 <HighlightedText text={item.node.method} query={term} />{" "}
@@ -233,9 +267,9 @@ export function CommandPalette({
             {items.length === 0 && (
               <p
                 role="status"
-                className="px-5 py-8 text-center text-sm text-text-muted dark:text-text-muted-dark"
+                className="px-5 py-8 text-center text-body text-text-secondary"
               >
-                {searching ? "Searching..." : `Nothing matches “${query}”.`}
+                {searching ? "Searching…" : `Nothing matches “${query}”.`}
               </p>
             )}
           </Combobox>

@@ -1,17 +1,12 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { initDatabase, readMigrations, ThreadStore } from "../index"
-import { vacuumIfFragmented } from "../maintenance"
 import { CONTENT_TABLES, STATE_ONLY_TABLES } from "../migrations"
+import { RunRepository } from "../../repositories"
 import type { InitializedDatabase } from "../index"
 import type { BetterSqlite3Factory, SqliteRow } from "../sqlite-types"
-
-vi.mock("../maintenance", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../maintenance")>()
-  return { ...actual, vacuumIfFragmented: vi.fn(actual.vacuumIfFragmented) }
-})
 
 const tempRoots: string[] = []
 const CURRENT_SCHEMA_VERSION = readMigrations().at(-1)?.version ?? 0
@@ -20,6 +15,19 @@ describe("database migrations", () => {
   afterEach(() => {
     for (const tempRoot of tempRoots.splice(0)) {
       fs.rmSync(tempRoot, { recursive: true, force: true })
+    }
+  })
+
+  it("answers 'was this workflow version run' from an index seek", () => {
+    const db = openTempDatabase()
+    try {
+      const plan = db.kvStore.query(
+        "EXPLAIN QUERY PLAN SELECT 1 AS hit FROM runs WHERE workflow_id = ? AND workflow_rev = ? LIMIT 1",
+        ["wf", 1],
+      )
+      expect(plan.map((row) => row["detail"]).join(" ")).toContain("idx_runs_workflow_rev (workflow_id=? AND workflow_rev=?)")
+    } finally {
+      db.close()
     }
   })
 
@@ -39,10 +47,13 @@ describe("database migrations", () => {
         "environments",
         "node_presets",
         "project_runs",
+        "run_artifacts",
         "run_node_results",
+        "run_node_statuses",
         "run_responses",
         "runs",
         "secrets_metadata",
+        "snapshots",
         "workflow_revisions",
         "workflows",
         "workspace_git",
@@ -238,6 +249,68 @@ describe("database migrations", () => {
     }
   })
 
+  it("moves each run's node statuses into one row per node, in first-seen order, byte-identical", () => {
+    const tempRoot = makeTempRoot()
+    const databasePath = path.join(tempRoot, "statuses-upgrade.db")
+    const old = initDatabase({ databasePath, migrationsPath: copyMigrations(tempRoot, 34) })
+    seedRunParentRows(old)
+    const run1Statuses =
+      '{"zeta":{"status":"passed","variables":{"token":"a\\"b","n":1,"nested":{"x":[1,null]}}},"alpha":"passed","we.ird \\"id\\"\\\\ é":{"status":"failed"},"num":7,"flag":true,"off":false,"nothing":null}'
+    for (const [id, statuses] of [
+      ["run-1", run1Statuses],
+      ["run-2", "{}"],
+      ["run-3", "not json"],
+      ["run-4", "[1,2]"],
+    ] as const) {
+      old.kvStore.set(
+        "INSERT INTO runs (id, workspace_id, workflow_id, scopeId, status, node_statuses_json) VALUES (?, 'workspace-1', 'workflow-1', 'workspace-1', 'completed', ?)",
+        [id, statuses],
+      )
+    }
+    const rev = old.kvStore.query("SELECT id, rev, updatedAt FROM runs ORDER BY id")
+    old.close()
+
+    const upgraded = initDatabase({ databasePath })
+    try {
+      const runs = new RunRepository(upgraded.kvStore)
+      expect(JSON.stringify(runs.getById("run-1")?.nodeStatuses)).toBe(run1Statuses)
+      expect(Object.keys(runs.getById("run-1")?.nodeStatuses ?? {})).toEqual([
+        "zeta",
+        "alpha",
+        'we.ird "id"\\ é',
+        "num",
+        "flag",
+        "off",
+        "nothing",
+      ])
+      expect(runs.getById("run-2")?.nodeStatuses).toEqual({})
+      expect(runs.getById("run-3")?.nodeStatuses).toEqual({})
+      expect(runs.getById("run-4")?.nodeStatuses).toEqual({})
+      expect(upgraded.kvStore.query("SELECT node_id FROM run_node_statuses WHERE run_id = 'run-1' ORDER BY rowid")).toEqual([
+        { node_id: "zeta" },
+        { node_id: "alpha" },
+        { node_id: 'we.ird "id"\\ é' },
+        { node_id: "num" },
+        { node_id: "flag" },
+        { node_id: "off" },
+        { node_id: "nothing" },
+      ])
+      const columns = upgraded.kvStore.query("SELECT name FROM pragma_table_info('runs')").map((row) => row["name"])
+      expect(columns).not.toContain("node_statuses_json")
+      expect(upgraded.kvStore.query("SELECT id, rev, updatedAt FROM runs ORDER BY id")).toEqual(rev)
+      expect(upgraded.database.pragma("foreign_key_check")).toEqual([])
+
+      const before = runs.getById("run-1")!
+      runs.appendNodeStatus("run-1", "alpha", { status: "failed" })
+      const after = runs.getById("run-1")!
+      expect(Object.keys(after.nodeStatuses)).toEqual(Object.keys(before.nodeStatuses))
+      expect(after.nodeStatuses["alpha"]).toEqual({ status: "failed" })
+      expect(after.rev).toBe(before.rev + 1)
+    } finally {
+      upgraded.close()
+    }
+  })
+
   it("upgrades a v8 database with Team bindings, outbox rows and a linked account", () => {
     const tempRoot = makeTempRoot()
     const databasePath = path.join(tempRoot, "team-binding-upgrade.db")
@@ -312,11 +385,20 @@ describe("database migrations", () => {
           workspaces: (before["workspaces"] ?? []).map(({ origin: _origin, syncMode: _syncMode, ...row }) => row),
           app_settings: (before["app_settings"] ?? []).filter((row) => !String(row["key"]).startsWith("cloud.")),
           // Added after the fixture's version: an existing run's revision is unknown.
-          runs: (before["runs"] ?? []).map((row) => ({ ...row, workflow_rev: null })),
+          // Node statuses moved from a column to `run_node_statuses` after it too.
+          runs: (before["runs"] ?? []).map((row) => ({
+            ...Object.fromEntries(Object.entries(row).filter(([key]) => key !== "node_statuses_json")),
+            workflow_rev: null,
+          })),
           // Created after the fixture's version, so they start empty.
+          run_node_statuses: [],
           workspace_git: [],
           workspace_merge: [],
           workspace_merge_pick: [],
+          // Snapshot baselines start empty: the fixture predates the table.
+          snapshots: [],
+          // Artifacts start empty for the same reason.
+          run_artifacts: [],
         })
       } finally {
         upgraded.close()
@@ -345,9 +427,20 @@ describe("database migrations", () => {
       const { upgraded, indexesBefore, triggersBefore } = upgradeCloudFixture()
       try {
         expect(schemaObjects(upgraded, "index")).toEqual(
-          indexesBefore.filter((name) => !name.startsWith("idx_cloud_") && name !== "idx_scoped_keys_scope"),
+          [
+            ...indexesBefore.filter((name) => !name.startsWith("idx_cloud_") && name !== "idx_scoped_keys_scope"),
+            // Created after the fixture's version.
+            "idx_run_artifacts_run",
+            "idx_runs_workflow_rev",
+          ].sort(),
         )
-        expect(schemaObjects(upgraded, "trigger")).toEqual(triggersBefore.filter((name) => name !== "scoped_keys_touch"))
+        expect(schemaObjects(upgraded, "trigger")).toEqual(
+          [
+            ...triggersBefore.filter((name) => name !== "scoped_keys_touch"),
+            "run_node_statuses_touch_insert",
+            "run_node_statuses_touch_update",
+          ].sort(),
+        )
       } finally {
         upgraded.close()
       }
@@ -379,6 +472,8 @@ describe("database migrations", () => {
         "runs",
         "run_responses",
         "run_node_results",
+        "run_node_statuses",
+        "run_artifacts",
         "project_runs",
         "node_presets",
         "agent_definitions",
@@ -387,12 +482,22 @@ describe("database migrations", () => {
         "workspace_git",
         "workspace_merge",
         "workspace_merge_pick",
+        "snapshots",
       ]
+      // `snapshots` has no foreign key to workspaces on purpose: it is keyed by
+      // workflow, which cascades from the workspace already.
       expect(new Set([...cascaded, "workspaces", "agent_local_paths", "app_settings"])).toEqual(CONTENT_TABLES)
       const { upgraded, before } = upgradeCloudFixture()
       try {
-        // The fixture predates the git tables, so the rows they must cascade are written here.
+        // The fixture predates the git and artifact tables, so the rows they
+        // must cascade are written here.
         upgraded.kvStore.set("INSERT INTO workspace_git (workspace_id) VALUES (?)", ["ws-cloud"])
+        upgraded.kvStore.set("INSERT INTO run_artifacts (id, run_id, node_id, kind, mime, body, size) VALUES (?, ?, ?, ?, ?, ?, ?)", [
+          "artifact-1", "run-1", "browser-1", "screenshot", "image/jpeg", Buffer.from("jpeg"), 4,
+        ])
+        upgraded.kvStore.set("INSERT INTO run_node_statuses (run_id, node_id, entry_json) VALUES (?, ?, ?)", [
+          "run-1", "http-1", '{"status":"passed"}',
+        ])
         upgraded.kvStore.set(
           "INSERT INTO workspace_merge (workspace_id, base_commit, our_commit, their_commit) VALUES (?, ?, ?, ?)",
           ["ws-cloud", "base", "ours", "theirs"],
@@ -551,8 +656,22 @@ describe("database migrations", () => {
       fs.writeFileSync(path.join(backups, `apiweave-2020-01-0${index + 1}T00-00-00-000Z-v1.db`), "")
     }
 
-    const upgraded = initDatabase({ databasePath })
+    const events: string[] = []
+    const upgraded = initDatabase({
+      databasePath,
+      beforeUpgrade: () => events.push("upgrade"),
+      log: (message) => events.push(message),
+    })
     upgraded.close()
+    expect(events.slice(0, 7)).toEqual([
+      "quick_check started",
+      expect.stringMatching(/^quick_check finished in \d+ ms$/),
+      "upgrade",
+      "backup (VACUUM INTO) started",
+      expect.stringMatching(/^backup \(VACUUM INTO\) finished in \d+ ms$/),
+      expect.stringMatching(/^migration 002_.* started$/),
+      expect.stringMatching(/^migration 002_.* finished in \d+ ms$/),
+    ])
 
     const kept = fs.readdirSync(backups).sort()
     expect(kept).toHaveLength(5)
@@ -609,7 +728,7 @@ describe("database migrations", () => {
     expect(message).not.toMatch(/damaged|backups/)
   })
 
-  it("compacts the file at startup once a quarter of it is free", () => {
+  it("leaves free pages for reuse instead of rebuilding a fragmented file at startup", () => {
     const db = openTempDatabase()
     db.database.exec("CREATE TABLE filler (b BLOB)")
     db.database.exec(
@@ -621,25 +740,9 @@ describe("database migrations", () => {
 
     const reopened = initDatabase({ databasePath: db.databasePath })
     try {
-      expect(reopened.database.pragma("freelist_count", { simple: true })).toBe(0)
+      expect(reopened.database.pragma("freelist_count", { simple: true })).toBeGreaterThan(0)
     } finally {
       reopened.close()
-    }
-  })
-
-  it("still opens the database when the startup VACUUM fails", () => {
-    const db = openTempDatabase()
-    db.close()
-    vi.mocked(vacuumIfFragmented).mockImplementationOnce(() => {
-      throw new Error("SQLITE_FULL: database or disk is full")
-    })
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
-    try {
-      const reopened = initDatabase({ databasePath: db.databasePath })
-      reopened.close()
-      expect(warn).toHaveBeenCalledOnce()
-    } finally {
-      warn.mockRestore()
     }
   })
 

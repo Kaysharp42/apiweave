@@ -1,7 +1,7 @@
 import { FormField } from "../molecules/FormField";
+import { ProjectAssignmentSelect } from "../molecules/ProjectAssignmentSelect";
 import { Spinner } from "../atoms/Spinner";
 import { WorkspaceSelect } from "./WorkspaceSelect";
-import { MOVE_DIALOG_SELECT_CLASS } from "./moveDialogClasses";
 import type { MovableItemKind, Project, Workspace } from "../../types";
 
 interface MoveToWorkspaceFieldsProps {
@@ -43,7 +43,7 @@ export function MoveToWorkspaceFields({
 }: MoveToWorkspaceFieldsProps) {
   if (isLoadingWorkspaces) {
     return (
-      <div className="flex items-center gap-2 py-2 text-xs text-text-secondary dark:text-text-secondary-dark">
+      <div className="flex items-center gap-2 py-2 text-xs text-text-secondary">
         <Spinner size="xs" /> Loading workspaces…
       </div>
     );
@@ -51,7 +51,7 @@ export function MoveToWorkspaceFields({
 
   if (candidates.length === 0) {
     return (
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary">
         There is no other workspace to move this {itemKind} into. Create one
         first from the workspace switcher.
       </p>
@@ -74,29 +74,15 @@ export function MoveToWorkspaceFields({
           label="Project in the destination"
           hint="Optional — the workflow can arrive without a project."
         >
-          {isLoadingProjects ? (
-            <div className="flex items-center gap-2 py-2 text-xs text-text-secondary dark:text-text-secondary-dark">
-              <Spinner size="xs" /> Loading projects…
-            </div>
-          ) : (
-            <select
-              aria-label="Project in the destination workspace"
-              className={MOVE_DIALOG_SELECT_CLASS}
-              value={targetProjectId}
-              onChange={(event) => onSelectProject(event.target.value)}
-              disabled={disabled}
-            >
-              <option value={unassignedValue}>No project</option>
-              {targetProjects.map((project) => {
-                const projectId = project.projectId ?? project.collectionId;
-                return (
-                  <option key={projectId} value={projectId}>
-                    {project.name}
-                  </option>
-                );
-              })}
-            </select>
-          )}
+          <ProjectAssignmentSelect
+            projects={targetProjects}
+            isLoading={isLoadingProjects}
+            value={targetProjectId}
+            onChange={onSelectProject}
+            disabled={disabled}
+            ariaLabel="Project in the destination workspace"
+            unassignedValue={unassignedValue}
+          />
         </FormField>
       )}
     </>

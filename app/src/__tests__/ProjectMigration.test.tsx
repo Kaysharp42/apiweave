@@ -54,7 +54,7 @@ describe("project migration UI", () => {
     const user = userEvent.setup();
     const invoke = installBridge((key) =>
       key === "projects.create"
-        ? { projectId: "proj-1", collectionId: "proj-1" }
+        ? { collectionId: "proj-1" }
         : { items: [], total: 0 },
     );
 
@@ -76,7 +76,7 @@ describe("project migration UI", () => {
     });
   });
 
-  it("exports a project and preserves the awecollection extension", async () => {
+  it("exports a project and preserves the aweproject extension", async () => {
     const user = userEvent.setup();
     const createdUrls: string[] = [];
     const appendedDownloads: string[] = [];
@@ -124,7 +124,7 @@ describe("project migration UI", () => {
         projectId: "proj-1",
         includeEnvironments: true,
       });
-      expect(appendedDownloads).toContain("Smoke_Project.awecollection");
+      expect(appendedDownloads).toContain("Smoke_Project.aweproject");
       expect(createdUrls).toContain("application/json");
     });
   });
@@ -133,7 +133,7 @@ describe("project migration UI", () => {
     const user = userEvent.setup();
     const bundle = {
       schemaVersion: "2.0",
-      type: "awecollection",
+      type: "aweproject",
       project: { projectId: "source", name: "Imported Project", description: "", color: "#123456" },
       workflows: [{
         workflowId: "workflow-1",
@@ -186,7 +186,7 @@ describe("project migration UI", () => {
 
     await user.upload(
       screen.getByLabelText(/project bundle file upload/i),
-      new File([JSON.stringify(bundle)], "Imported_Project.awecollection", {
+      new File([JSON.stringify(bundle)], "Imported_Project.aweproject", {
         type: "application/json",
       }),
     );
@@ -194,7 +194,7 @@ describe("project migration UI", () => {
     expect(screen.getByPlaceholderText(/project name/i)).toHaveValue("Imported Project");
     const importAction = screen.getByRole("button", { name: /^import project$/i });
     expect(importAction).toBeEnabled();
-    expect(screen.getByRole("dialog", { name: "Import Project" })).toHaveAttribute("aria-modal", "true");
+    expect(screen.getByRole("dialog", { name: "Import project" })).toHaveAttribute("aria-modal", "true");
     expect(screen.getByRole("tab", { name: /import project/i })).toHaveAttribute("aria-selected", "true");
 
     await user.click(screen.getByRole("button", { name: /^validate$/i }));

@@ -3,6 +3,7 @@ import os from "node:os"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 import type { ProjectRun } from "@shared/types/ProjectRun"
+import type { LoadRun } from "@shared/types/LoadRun"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
 import { buildConsoleReport, buildHtmlReport, buildJUnitReport, writeReport, type ReportInput, type ReportWorkflow, type SingleReportInput } from "../reporters"
@@ -117,7 +118,8 @@ const FAILED_RUN = makeRun({
   results: [
     result("http_1", {
       duration: 250,
-      request: { method: "GET", url: "https://api.example.com/users?<REDACTED>" },
+      // The stored shape a run leaves: the URL as sent, the run's own secret masked.
+      request: { method: "GET", url: "https://api.example.com/users?page=2&token=<SECRET>" },
       response: { statusCode: 200, headers: { "set-cookie": "sid=abc" }, body: { token: "server-issued" } },
     }),
     result("check", {
@@ -160,6 +162,29 @@ describe("buildJUnitReport — one workflow run", () => {
     expect(failure!.attrs).toEqual({ message: "1 of 2 assertion rules failed", type: "AssertionError" })
     expect(failure!.text).toContain("Rule 2: prev body.items.length gt — fail (comparison-failed)")
     expect(failure!.text).not.toContain("Rule 1")
+  })
+
+  it("names the compared types when that is why a rule failed", () => {
+    const run = makeRun({
+      status: "failed",
+      nodeStatuses: { http_1: { status: "passed" }, check: { status: "failed" } },
+      results: [
+        result("check", {
+          status: "failed",
+          assertions: [{
+            ruleIndex: 0, source: "prev", path: "response.body.price", operator: "type", sourceNodeId: "http_1",
+            expectedState: "literal", expectedType: "integer", actualState: "present", actualType: "string",
+            outcome: "fail", reasonCode: "comparison-failed",
+          }],
+        }),
+      ],
+    })
+    const input: ReportInput = { kind: "run", run, workflow: WORKFLOW }
+    // The same sentence the canvas shows, and types only: no value from the response.
+    const line = "Rule 1: prev response.body.price type — fail (comparison-failed: Expected integer, found string)"
+    expect(buildJUnitReport(input)).toContain(line)
+    expect(buildConsoleReport(input, false)).toContain(line)
+    expect(buildHtmlReport(input)).toContain(line)
   })
 
   it("fails a run that failed, was cancelled or interrupted with no failed node, so CI never reads it as green", () => {
@@ -239,6 +264,7 @@ describe("buildJUnitReport — project run", () => {
   const projectRun: ProjectRun = {
     projectRunId: "prun_1",
     projectId: "proj_1",
+    workspaceId: "ws-1",
     environmentId: null,
     status: "failed",
     startedAt: "2026-07-06T10:00:00.000Z",
@@ -529,6 +555,196 @@ describe("report contents", () => {
   })
 })
 
+describe("addresses in a report", () => {
+  it("withholds every query and fragment, which run history keeps whole, because a report leaves the app", () => {
+    const workflow: ReportWorkflow = {
+      workflowId: "wf_1",
+      name: "Sign-in",
+      nodes: [
+        { nodeId: "h1", type: "http-request", label: "Fetch", position: { x: 0, y: 0 } },
+        { nodeId: "b1", type: "browser", label: "Landed", position: { x: 1, y: 0 } },
+        { nodeId: "b2", type: "browser", label: "Heading", position: { x: 2, y: 0 } },
+      ],
+    }
+    const run = makeRun({
+      status: "failed",
+      nodeStatuses: { h1: { status: "failed" }, b1: { status: "failed" }, b2: { status: "failed" } },
+      results: [
+        result("h1", { status: "failed", request: { method: "GET", url: "https://ada:pw@api.example.test/files?X-Signature=f00d&page=2" } }),
+        result("b1", {
+          status: "failed",
+          browser: {
+            action: "expect-url",
+            url: "https://app.example.test/home?code=one-time-code#state=s1",
+            expected: "https://app.example.test/dashboard?tab=all",
+            actual: "https://app.example.test/home?code=one-time-code#state=s1",
+          },
+        }),
+        result("b2", { status: "failed", browser: { action: "expect-text", url: "https://app.example.test/home", expected: "a?b#c", actual: "Home" } }),
+      ],
+    })
+    const input: ReportInput = { kind: "run", run, workflow }
+    for (const report of [buildConsoleReport(input, false), buildJUnitReport(input), buildHtmlReport(input)]) {
+      for (const leaked of ["f00d", "page=2", "one-time-code", "state=s1", "tab=all", "ada", ":pw@"]) expect(report).not.toContain(leaked)
+    }
+    const console = buildConsoleReport(input, false)
+    expect(console).toContain("GET https://api.example.test/files?<REDACTED>")
+    expect(console).toContain('Expected: "https://app.example.test/dashboard?<REDACTED>"')
+    expect(console).toContain('Found: "https://app.example.test/home?<REDACTED>#<REDACTED>"')
+    expect(console).toContain("Page: https://app.example.test/home?<REDACTED>#<REDACTED>")
+    // Only a page-address check's compared values are addresses; any other check's text is shown as compared.
+    expect(console).toContain('Expected: "a?b#c"')
+  })
+})
+
+describe("a failed browser step", () => {
+  const workflow: ReportWorkflow = {
+    workflowId: "wf_1",
+    name: "Web login",
+    nodes: [
+      { nodeId: "b1", type: "browser", label: "Open login", position: { x: 0, y: 0 } },
+      { nodeId: "b2", type: "browser", label: "Check heading", position: { x: 1, y: 0 } },
+    ],
+  }
+  const run = makeRun({
+    status: "failed",
+    nodeStatuses: { b1: { status: "passed" }, b2: { status: "failed" } },
+    results: [
+      result("b1", { browser: { action: "navigate", url: "https://dev.example.com/login", title: "Sign in" } }),
+      result("b2", {
+        status: "failed",
+        error: "Browser step: the text of getByRole('heading') did not equal the expected text within 2s",
+        browser: {
+          action: "expect-text",
+          url: "https://dev.example.com/home",
+          expected: "Dashboard",
+          actual: "Welcome back",
+          detail: "playwright-call-log",
+          ariaSnapshot: "- heading \"page-content\" [level=1]",
+          screenshotArtifactId: "art_1",
+        },
+      }),
+    ],
+  })
+  const input: ReportInput = { kind: "run", run, workflow }
+  const evidence = (runId: string, nodeId: string) =>
+    runId === "run_1" && nodeId === "b2" ? [{ screenshot: "evidence/run 1/b2.jpg", ariaSnapshot: "evidence/run 1/b2.aria.yml" }] : undefined
+
+  it("says what it expected, what it found and on which page, in every format", () => {
+    const lines = ['Expected: "Dashboard"', 'Found: "Welcome back"', "Page: https://dev.example.com/home"]
+    const console = buildConsoleReport(input, false)
+    const failure = all(all(parseXml(buildJUnitReport(input)), "testsuite")[0]!, "testcase")[1]!.children[0]!
+    const html = buildHtmlReport(input)
+    for (const line of lines) {
+      expect(console).toContain(`      ${line}\n`)
+      expect(failure.text).toContain(line)
+      expect(html).toContain(`<div class="detail">${line.replace(/"/g, "&quot;")}</div>`)
+    }
+    // The passed step's page is not a failure detail.
+    expect(console).not.toContain("/login")
+  })
+
+  it("never inlines the page's content: Playwright's log, the ARIA snapshot or the screenshot", () => {
+    for (const report of [buildConsoleReport(input, false, evidence), buildJUnitReport(input, evidence), buildHtmlReport(input, evidence)]) {
+      for (const value of ["playwright-call-log", "page-content", "art_1", "base64"]) expect(report).not.toContain(value)
+    }
+  })
+
+  it("links the evidence files: on the console, as JUnit attachments, and as a screenshot in HTML", () => {
+    expect(buildConsoleReport(input, false, evidence)).toContain(
+      "      Screenshot: evidence/run 1/b2.jpg\n      ARIA snapshot: evidence/run 1/b2.aria.yml\n",
+    )
+    const failed = all(all(parseXml(buildJUnitReport(input, evidence)), "testsuite")[0]!, "testcase")[1]!
+    expect(all(failed, "system-out")[0]!.text).toBe("[[ATTACHMENT|evidence/run 1/b2.jpg]]\n[[ATTACHMENT|evidence/run 1/b2.aria.yml]]")
+    const html = buildHtmlReport(input, evidence)
+    expect(html).toContain('<img class="shot" src="evidence/run%201/b2.jpg"')
+    expect(html).toContain('<a href="evidence/run%201/b2.aria.yml">ARIA snapshot</a>')
+    expect(html).not.toMatch(/<script|<link/)
+  })
+
+  it("names no evidence when none was written", () => {
+    expect(buildConsoleReport(input, false)).not.toContain("Screenshot:")
+    expect(buildJUnitReport(input)).not.toContain("ATTACHMENT")
+    expect(buildHtmlReport(input)).not.toContain("<img")
+  })
+
+  it("links a passed step's evidence too: the console names it, JUnit attaches it, HTML shows it", () => {
+    const passed = (runId: string, nodeId: string) =>
+      runId === "run_1" && nodeId === "b1" ? [{ screenshot: "evidence/run 1/b1.jpg" }] : undefined
+    expect(buildConsoleReport(input, false, passed)).toContain("      Screenshot: evidence/run 1/b1.jpg\n")
+    const first = all(all(parseXml(buildJUnitReport(input, passed)), "testsuite")[0]!, "testcase")[0]!
+    expect(all(first, "system-out")[0]!.text).toBe("[[ATTACHMENT|evidence/run 1/b1.jpg]]")
+    expect(buildHtmlReport(input, passed)).toContain('<img class="shot" src="evidence/run%201/b1.jpg"')
+  })
+
+  it("makes an absolute evidence path a file:// URL, so a report on another drive can still link it", () => {
+    const drive = (runId: string, nodeId: string) =>
+      runId === "run_1" && nodeId === "b2" ? [{ screenshot: "D:/ev/run 1/b2.jpg", ariaSnapshot: "D:/ev/run 1/b2.aria.yml" }] : undefined
+    const html = buildHtmlReport(input, drive)
+    expect(html).toContain('<img class="shot" src="file:///D:/ev/run%201/b2.jpg"')
+    expect(html).toContain('<a href="file:///D:/ev/run%201/b2.jpg">Screenshot</a>')
+    expect(html).toContain('<a href="file:///D:/ev/run%201/b2.aria.yml">ARIA snapshot</a>')
+    expect(html).not.toContain("%3A")
+
+    const absolute = (runId: string, nodeId: string) =>
+      runId === "run_1" && nodeId === "b2" ? [{ screenshot: "/abs/run 1/b2.jpg" }] : undefined
+    expect(buildHtmlReport(input, absolute)).toContain('<img class="shot" src="file:///abs/run%201/b2.jpg"')
+  })
+})
+
+describe("evidence of a called workflow", () => {
+  const workflow: ReportWorkflow = {
+    workflowId: "wf_1",
+    name: "Checkout",
+    nodes: [
+      { nodeId: "call", type: "workflow", label: "Login flow", position: { x: 0, y: 0 } },
+      { nodeId: "end", type: "end", position: { x: 1, y: 0 } },
+    ],
+  }
+  const run = makeRun({
+    status: "failed",
+    nodeStatuses: { call: { status: "failed" } },
+    results: [result("call", { status: "failed", error: "Sub-workflow Login failed in 1 node(s)" })],
+  })
+  const input: ReportInput = { kind: "run", run, workflow }
+  // A forEach call's two iterations and a nested call: several entries, one test case.
+  const evidence = (runId: string, nodeId: string) =>
+    runId === "run_1" && nodeId === "call"
+      ? [
+          { ariaSnapshot: "evidence/child_1/check.aria.yml", step: "Login › Check heading" },
+          { screenshot: "evidence/child_2/check.jpg", ariaSnapshot: "evidence/child_2/check.aria.yml", step: "Login › Check heading" },
+          { screenshot: "evidence/grand_1/pay.jpg", step: "Pay › Pay now" },
+        ]
+      : undefined
+
+  it("names each called step in the console, one line per file", () => {
+    const console = buildConsoleReport(input, false, evidence)
+    expect(console).toContain("      ARIA snapshot (Login › Check heading): evidence/child_1/check.aria.yml\n")
+    expect(console).toContain("      Screenshot (Login › Check heading): evidence/child_2/check.jpg\n")
+    expect(console).toContain("      ARIA snapshot (Login › Check heading): evidence/child_2/check.aria.yml\n")
+    expect(console).toContain("      Screenshot (Pay › Pay now): evidence/grand_1/pay.jpg\n")
+  })
+
+  it("puts a screenshot first among JUnit attachments, whatever the entry order", () => {
+    const testCase = all(all(parseXml(buildJUnitReport(input, evidence)), "testsuite")[0]!, "testcase")[0]!
+    const lines = all(testCase, "system-out")[0]!.text.split("\n")
+    expect(lines).toEqual([
+      "[[ATTACHMENT|evidence/child_2/check.jpg]]",
+      "[[ATTACHMENT|evidence/grand_1/pay.jpg]]",
+      "[[ATTACHMENT|evidence/child_1/check.aria.yml]]",
+      "[[ATTACHMENT|evidence/child_2/check.aria.yml]]",
+    ])
+  })
+
+  it("links every file in HTML, labelled by step, and shows each screenshot", () => {
+    const html = buildHtmlReport(input, evidence)
+    expect(html).toContain('<a href="evidence/child_1/check.aria.yml">ARIA snapshot (Login › Check heading)</a>')
+    expect(html).toContain('<a href="evidence/child_2/check.jpg">Screenshot (Login › Check heading)</a>')
+    expect(html).toContain('<a href="evidence/grand_1/pay.jpg">Screenshot (Pay › Pay now)</a>')
+    expect(html.match(/<img class="shot"/g)).toHaveLength(2)
+  })
+})
+
 describe("writeReport", () => {
   it("writes the chosen format to the given path", async () => {
     const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "apiweave-report-"))
@@ -541,5 +757,52 @@ describe("writeReport", () => {
     } finally {
       await fs.promises.rm(dir, { recursive: true, force: true })
     }
+  })
+})
+
+// -------------------- Load run --------------------
+
+describe("load run reports", () => {
+  const latency = { minMs: 5, meanMs: 40, p50Ms: 30, p90Ms: 80, p95Ms: 120, p99Ms: 300, maxMs: 450 }
+  const loadRun: LoadRun = {
+    loadRunId: "load_1",
+    workspaceId: "ws_1",
+    workflowId: "wf_1",
+    status: "failed",
+    startedAt: "2026-07-06T10:00:00.000Z",
+    completedAt: "2026-07-06T10:00:10.000Z",
+    durationMs: 10_000,
+    iterationCount: 200,
+    settings: { concurrency: 8, durationMs: null, rampUpMs: 2000, thresholds: ["p95<100", "errors<1%"] },
+    nodeStats: [
+      { nodeId: "a", label: "GET <users>", type: "http-request", count: 200, errorCount: 4, errorRate: 0.02, latency, throughput: 20 },
+    ],
+    firstFailures: {},
+    breachedThresholds: ["GET <users>: p95<100 (got 120ms)"],
+  }
+  const input: ReportInput = { kind: "load", title: "Users API", loadRun }
+
+  it("adds a latency table to the HTML report, escaped", () => {
+    const html = buildHtmlReport(input)
+    expect(html).toContain("<h2>Latency")
+    expect(html).toContain("200 iterations · concurrency 8 · ramp-up 2.000s")
+    for (const column of ["p50", "p90", "p95", "p99", "Throughput"]) expect(html).toContain(`<th class="num">${column}</th>`)
+    expect(html).toContain("<td class=\"num\">120</td>")
+    expect(html).toContain("20.00/s")
+    expect(html).toContain("2%")
+    expect(html).toContain("GET &lt;users&gt;")
+    expect(html).toContain("1 breached")
+  })
+
+  it("lists the node and a failing Thresholds case in JUnit, and the table on the console", () => {
+    const xml = parseXml(buildJUnitReport(input))
+    const cases = all(all(xml, "testsuite")[0]!, "testcase")
+    expect(cases.map((c) => c.attrs["name"])).toEqual(["GET <users>", "Thresholds"])
+    expect(all(cases[0]!, "failure")).toHaveLength(1)
+    expect(all(cases[1]!, "failure")[0]!.text).toContain("p95<100")
+    const text = buildConsoleReport(input, false)
+    expect(text).toMatch(/Latency/)
+    expect(text).toMatch(/GET <users>\s+200\s+4\s+2%\s+5\s+40\s+30\s+80\s+120\s+300\s+450\s+20.00\/s/)
+    expect(text).toContain("Thresholds breached: 1")
   })
 })

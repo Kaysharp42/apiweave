@@ -20,6 +20,8 @@ import { X } from "lucide-react";
 import type { NodeStatus } from "../types/NodeStatus";
 import type { EdgePresentation } from "../types/EdgePresentation";
 import type { EdgePhase } from "../types/EdgePhase";
+import type { EdgeFillProps } from "../types/EdgeFillProps";
+import type { EdgeDeleteKeyProps } from "../types/EdgeDeleteKeyProps";
 
 interface CustomEdgeData {
   animated?: boolean;
@@ -96,19 +98,73 @@ export function presentationFor(status: NodeStatus): EdgePresentation {
       };
     case "skipped":
       return {
-        stroke: "var(--aw-border)",
+        stroke: "var(--aw-edge-idle)",
         strokeWidth: IDLE_WIDTH,
         dash: "2 6",
         phase: "resting",
       };
     default:
       return {
-        stroke: "var(--aw-border)",
+        stroke: "var(--aw-edge-idle)",
         strokeWidth: IDLE_WIDTH,
         dash: undefined,
         phase: "resting",
       };
   }
+}
+
+/**
+ * Which state the path really carries, given the source and the socket it
+ * leaves.
+ *
+ * An assertion routes on its outcome (`executor.ts`, "Assertion routing"): a
+ * passed assertion follows only its `pass` edges and a failed one only its
+ * `fail` edges. The other socket's edges carried nothing, so they rest as
+ * skipped instead of taking the source's colour (N2). The runner never marks an
+ * untaken branch's target, which stays idle, so the socket is the only reliable
+ * signal. Its `skipped` means a node the cancel cut short, whose incoming edge
+ * *was* traversed, so the target's status is deliberately not consulted.
+ */
+export function effectiveEdgeStatus(
+  sourceStatus: NodeStatus,
+  sourceHandle: string | null | undefined,
+): NodeStatus {
+  if (sourceHandle === "fail" && sourceStatus === "success") return "skipped";
+  if (sourceHandle === "pass" && sourceStatus === "error") return "skipped";
+  return sourceStatus;
+}
+
+/**
+ * The base path's appearance before the run fill is laid over it.
+ *
+ * Selection marks a resting edge in the neutral selection ink and gives it a
+ * little more weight. A live edge keeps the idle base under its overlay (the
+ * armed stub and the traversed fill are painted by the overlay), so selection
+ * can never repaint a path the run is using.
+ */
+export function baseEdgeStroke(
+  presentation: EdgePresentation,
+  selected: boolean,
+): { stroke: string; strokeWidth: number } {
+  if (selected && presentation.phase === "resting") {
+    return { stroke: "var(--aw-select)", strokeWidth: 1.5 };
+  }
+  if (presentation.phase === "resting") {
+    return { stroke: presentation.stroke, strokeWidth: IDLE_WIDTH };
+  }
+  return { stroke: "var(--aw-edge-idle)", strokeWidth: IDLE_WIDTH };
+}
+
+/** The path's own paint: the previous traversal's colour while a fill covers it, else its resting paint. */
+function restPaint(
+  trail: string | null,
+  resting: { stroke: string; strokeWidth: number },
+  presentation: EdgePresentation,
+): { stroke: string; strokeWidth: number } {
+  return {
+    stroke: trail ?? resting.stroke,
+    strokeWidth: trail ? presentation.strokeWidth : resting.strokeWidth,
+  };
 }
 
 /** Where the dash overlay parks for a phase, as a fraction of the path. */
@@ -204,74 +260,82 @@ function useEdgeFill(phase: EdgePhase, stroke: string): EdgeFillState {
   return { filling, trail, stopFilling };
 }
 
-function CustomEdge({
-  id,
-  source,
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
-  sourcePosition,
-  targetPosition,
-  style = EMPTY_EDGE_STYLE,
-  markerEnd = "",
-}: CustomEdgeProps) {
-  const { deleteElements } = useReactFlow();
-
-  /**
-   * Read the source node's status straight from the store rather than
-   * duplicating it onto every edge's data. One source of truth, no edge-sync
-   * pass on every status change, and nothing to go stale. The selector returns
-   * a string, so an edge only re-renders when its own source changes state.
-   */
-  const sourceStatus = useStore((state) => {
+/**
+ * Read the source node's status straight from the store rather than
+ * duplicating it onto every edge's data. One source of truth, no edge-sync
+ * pass on every status change, and nothing to go stale. The selector returns
+ * a string, so an edge only re-renders when its own source changes state.
+ */
+function useSourceStatus(source: string): NodeStatus {
+  return useStore((state) => {
     const node = state.nodeLookup.get(source);
     const status = (node?.data as { executionStatus?: string } | undefined)
       ?.executionStatus;
     return (status ?? "idle") as NodeStatus;
   });
+}
 
-  const [edgePath, labelX, labelY] = useMemo(
-    () =>
-      getBezierPath({
-        sourceX,
-        sourceY,
-        sourcePosition,
-        targetX,
-        targetY,
-        targetPosition,
-      }),
-    [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition],
+/** The delete key at the edge's midpoint, revealed by hover, selection or focus. */
+function EdgeDeleteKey({
+  id,
+  labelX,
+  labelY,
+  showDelete,
+  onDelete,
+}: EdgeDeleteKeyProps) {
+  return (
+    <EdgeLabelRenderer>
+      <div
+        style={{
+          position: "absolute",
+          transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
+          pointerEvents: "all",
+        }}
+        className="nodrag nopan group/edge"
+      >
+        {/*
+          Revealed anywhere on the edge (the hover path above sets
+          `hovered`), on a selected edge, on the key itself, and on keyboard
+          focus. `focus-within` is what keeps this reachable at all: the
+          button stays in the tab order and uncovers itself when focused,
+          where the previous `hover:opacity-100` left edge deletion
+          mouse-only.
+        */}
+        <div
+          className={[
+            "flex items-center transition-opacity duration-aw-fast ease-aw-standard group-hover/edge:opacity-100 focus-within:opacity-100 motion-reduce:transition-none",
+            showDelete ? "opacity-100" : "opacity-0",
+          ].join(" ")}
+        >
+          <button
+            type="button"
+            data-edge-id={id}
+            className="flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-key text-text-secondary shadow-key transition-colors duration-aw-fast ease-aw-standard hover:text-status-error focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none"
+            onClick={onDelete}
+            title="Delete edge"
+            aria-label="Delete edge"
+          >
+            <X className="h-3 w-3" />
+          </button>
+        </div>
+      </div>
+    </EdgeLabelRenderer>
   );
+}
 
-  const presentation = presentationFor(sourceStatus);
-
-  // Run state is the *only* input to an edge's colour: not the handle it
-  // leaves, and nothing carried on `style` — see the note above the table.
-  const stroke = presentation.stroke;
-
-  const { filling, trail, stopFilling } = useEdgeFill(presentation.phase, stroke);
-
-  const restStroke = trail ?? "var(--aw-border)";
-
-  const onEdgeDelete = (event: React.MouseEvent) => {
-    event.stopPropagation();
-    deleteElements({ edges: [{ id }] });
-  };
-
+/**
+ * The colour a traversal lays down over the resting path, and the dot that
+ * leads it while it fills.
+ */
+function EdgeFill({
+  path,
+  stroke,
+  presentation,
+  filling,
+  stopFilling,
+}: EdgeFillProps) {
   return (
     <>
-      <BaseEdge
-        path={edgePath}
-        markerEnd={markerEnd}
-        style={{
-          ...style,
-          stroke: restStroke,
-          strokeWidth: trail ? presentation.strokeWidth : IDLE_WIDTH,
-          strokeDasharray: presentation.dash,
-        }}
-      />
-
       {/*
         The state overlay. Always mounted, even at rest, because a reveal can
         only animate on an element that was already there — mounting it at
@@ -283,7 +347,7 @@ function CustomEdge({
       */}
       <path
         className="aw-edge-fill"
-        d={edgePath}
+        d={path}
         fill="none"
         stroke={stroke}
         strokeWidth={presentation.strokeWidth}
@@ -310,41 +374,119 @@ function CustomEdge({
           fill={stroke}
           style={
             {
-              offsetPath: `path("${edgePath}")`,
+              offsetPath: `path("${path}")`,
               "--aw-edge-arm": `${ARM_FRACTION * 100}%`,
             } as CSSProperties
           }
         />
       )}
+    </>
+  );
+}
 
-      <EdgeLabelRenderer>
-        <div
-          style={{
-            position: "absolute",
-            transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
-            pointerEvents: "all",
-          }}
-          className="nodrag nopan group/edge"
-        >
-          {/*
-            Revealed on edge hover or on keyboard focus. `focus-within` is what
-            makes this reachable at all: the button stays in the tab order and
-            uncovers itself when focused, where the previous `hover:opacity-100`
-            left edge deletion mouse-only.
-          */}
-          <div className="flex items-center opacity-0 transition-opacity duration-aw-fast ease-aw-standard group-hover/edge:opacity-100 focus-within:opacity-100 motion-reduce:transition-none">
-            <button
-              type="button"
-              className="flex h-5 w-5 items-center justify-center rounded-node-rail border border-border dark:border-border-dark bg-surface-overlay dark:bg-surface-dark-overlay text-text-muted dark:text-text-muted-dark shadow-overlay transition-colors duration-aw-fast ease-aw-standard hover:text-(--aw-status-error) hover:border-(--aw-status-error) focus-visible:outline-2 focus-visible:outline-(--aw-primary) focus-visible:outline-offset-(--aw-focus-ring-offset) motion-reduce:transition-none cursor-pointer"
-              onClick={onEdgeDelete}
-              title="Delete edge"
-              aria-label="Delete edge"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-        </div>
-      </EdgeLabelRenderer>
+function CustomEdge({
+  id,
+  source,
+  sourceHandleId,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  selected,
+  style = EMPTY_EDGE_STYLE,
+  markerEnd = "",
+}: CustomEdgeProps) {
+  const { deleteElements } = useReactFlow();
+  const [hovered, setHovered] = useState(false);
+
+  const sourceStatus = useSourceStatus(source);
+
+  const [edgePath, labelX, labelY] = useMemo(
+    () =>
+      getBezierPath({
+        sourceX,
+        sourceY,
+        sourcePosition,
+        targetX,
+        targetY,
+        targetPosition,
+      }),
+    [sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition],
+  );
+
+  const presentation = presentationFor(
+    effectiveEdgeStatus(sourceStatus, sourceHandleId),
+  );
+
+  // Run state is the *only* input to an edge's colour: not the handle it
+  // leaves, and nothing carried on `style` — see the note above the table.
+  // Selection is the one exception, and only while the path is resting.
+  const stroke = presentation.stroke;
+  const resting = baseEdgeStroke(presentation, Boolean(selected));
+
+  const { filling, trail, stopFilling } = useEdgeFill(presentation.phase, stroke);
+
+  const { stroke: restStroke, strokeWidth: restWidth } = restPaint(
+    trail,
+    resting,
+    presentation,
+  );
+  const showDelete = hovered || Boolean(selected);
+
+  const onEdgeDelete = (event: React.MouseEvent) => {
+    event.stopPropagation();
+    deleteElements({ edges: [{ id }] });
+  };
+
+  return (
+    <>
+      <BaseEdge
+        path={edgePath}
+        markerEnd={markerEnd}
+        style={{
+          ...style,
+          stroke: restStroke,
+          strokeWidth: restWidth,
+          strokeDasharray: presentation.dash,
+        }}
+      />
+
+      <EdgeFill
+        path={edgePath}
+        stroke={stroke}
+        presentation={presentation}
+        filling={filling}
+        stopFilling={stopFilling}
+      />
+
+      {/*
+        The edge's pointer surface. ReactFlow draws its own 20px interaction
+        path inside `BaseEdge`, but the delete key lives in a portal at the
+        midpoint and cannot see the edge group's `:hover`. This path gives the
+        whole length a hover target the component itself owns, so the key can
+        reveal from anywhere along the edge rather than only at its own spot.
+        It paints nothing and lets the click bubble to the edge group, so
+        selection still works.
+      */}
+      <path
+        d={edgePath}
+        fill="none"
+        stroke="transparent"
+        strokeWidth={20}
+        style={{ pointerEvents: "stroke" }}
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+      />
+
+      <EdgeDeleteKey
+        id={id}
+        labelX={labelX}
+        labelY={labelY}
+        showDelete={showDelete}
+        onDelete={onEdgeDelete}
+      />
     </>
   );
 }

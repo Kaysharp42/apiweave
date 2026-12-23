@@ -27,8 +27,31 @@ const useCanvasStore = create<CanvasState>()((set) => ({
   clipboard: null,
   reloadWorkflowId: null,
   reloadVersion: 0,
-  pendingHistory: null,
+  pendingRun: null,
+  pendingRerunFailed: null,
+  shownRuns: {},
+  pendingRunsFocus: false,
   pendingFocus: null,
+  nodeMenu: null,
+  expandedNodeIds: new Set<string>(),
+
+  openNodeMenu: (request) => set({ nodeMenu: request }),
+
+  closeNodeMenu: () => set({ nodeMenu: null }),
+
+  setNodeExpanded: (nodeId, expanded) =>
+    set((state) => {
+      if (state.expandedNodeIds.has(nodeId) === expanded) return state;
+
+      const next = new Set(state.expandedNodeIds);
+      if (expanded) next.add(nodeId);
+      else next.delete(nodeId);
+
+      return { expandedNodeIds: next };
+    }),
+
+  resetCanvasNodeUi: () =>
+    set({ nodeMenu: null, expandedNodeIds: new Set<string>() }),
 
   duplicateNode: (nodeId: string) => {
     const action = {
@@ -97,10 +120,32 @@ const useCanvasStore = create<CanvasState>()((set) => ({
     }
   },
 
-  openWorkflowHistory: (workflowId: string, runId: string) =>
-    set({ pendingHistory: { workflowId, runId } }),
+  openWorkflowRun: (workflowId: string, runId: string) =>
+    set({ pendingRun: { workflowId, runId } }),
 
-  clearPendingHistory: () => set({ pendingHistory: null }),
+  clearPendingRun: () => set({ pendingRun: null }),
+
+  requestRerunFailed: (workflowId: string, runId: string, openRerun = false) =>
+    set({ pendingRerunFailed: { workflowId, runId, openRerun } }),
+
+  clearPendingRerunFailed: () => set({ pendingRerunFailed: null }),
+
+  setShownRun: (workflowId: string, runId: string | null) =>
+    set((state) => {
+      const current = state.shownRuns[workflowId];
+      if (runId === null) {
+        if (current === undefined) return state;
+        const shownRuns = { ...state.shownRuns };
+        delete shownRuns[workflowId];
+        return { shownRuns };
+      }
+      if (current === runId) return state;
+      return { shownRuns: { ...state.shownRuns, [workflowId]: runId } };
+    }),
+
+  requestRunsFocus: () => set({ pendingRunsFocus: true }),
+
+  clearPendingRunsFocus: () => set({ pendingRunsFocus: false }),
 
   focusNode: (workflowId: string, nodeId: string) =>
     set({ pendingFocus: { workflowId, nodeId } }),

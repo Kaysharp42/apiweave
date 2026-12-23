@@ -2,7 +2,11 @@ import fs from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { describe, expect, it, vi } from "vitest"
+import type { JsonValue } from "@shared/types/JsonValue"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
+import { WORKSPACE_FILE, fileText } from "@shared/workspace-repo/format"
+import { GitSyncDisposedError } from "../git_sync_service"
+import { readWorkspaceTree, writeWorkspaceTree } from "../workspace_tree"
 import { serializeWorkspace, workspaceSnapshot, type WorkspaceSnapshot } from "../../services/workspace_repo_format"
 import { openHarness, passthrough, type Harness } from "./git_sync_harness"
 import { makeBareRemote, rawGit } from "./git_test_utils"
@@ -27,12 +31,13 @@ function seed(harness: Harness): void {
 }
 
 function snapshotOf(harness: Harness, workspaceId = harness.workspaceId): WorkspaceSnapshot {
-  const { workspaces, collections, workflows, environments } = harness.repositories
+  const { workspaces, collections, workflows, environments, presets } = harness.repositories
   return workspaceSnapshot({
     workspace: workspaces.getById(workspaceId)!,
     projects: collections.listByWorkspace(workspaceId).items,
     workflows: workflows.listByWorkspace(workspaceId, true).items,
     environments: environments.listByWorkspace(workspaceId).items,
+    presets: presets.listByWorkspace(workspaceId).items,
   })
 }
 
@@ -82,11 +87,19 @@ function expectNothingCreated(harness: Harness): void {
 describe("GitSyncService.openFromGit", () => {
   it("opens a repository pushed by connectRemote as a tracked, non-personal workspace with an identical snapshot", async () => {
     const { source, url } = await publishedWorkspace()
-    const target = openHarness()
+    const opened: string[] = []
+    const imported: string[] = []
+    const target = openHarness({
+      onOpened: (workspaceId) => opened.push(workspaceId),
+      onImported: (workspaceId) => imported.push(workspaceId),
+    })
 
     const result = await target.sync.openFromGit(url)
 
     expect(result).toEqual({ kind: "opened", workspaceId: source.workspaceId, slug: "acme-qa-2", name: "Acme QA", warnings: [] })
+    // Announced as an open — so every window refetches the workspace list — and not as an import.
+    expect(opened).toEqual([source.workspaceId])
+    expect(imported).toEqual([])
     const clone = path.join(target.cloneRoot, source.workspaceId)
     expect(fs.existsSync(path.join(clone, ".git"))).toBe(true)
     expect(fs.existsSync(path.join(clone, ".git", OPEN_MARKER))).toBe(false)
@@ -111,6 +124,64 @@ describe("GitSyncService.openFromGit", () => {
     expect(await target.sync.commitLocal(source.workspaceId)).toBeUndefined()
     const status = await target.sync.status(source.workspaceId)
     expect(status.lastCommit?.sha).toBe(rawGit(source.dir, source.sandbox.env, "rev-parse", "HEAD").trim())
+  })
+
+  it.each([
+    ["https://github.com/Acme/Tests.git", "git@github.com:acme/tests"],
+    ["https://github.com/Acme/Tests.git", "ssh://git@github.com:22/acme/tests.git"],
+    ["git@github.com:acme/tests.git", "https://github.com:443/ACME/tests/"],
+    ["ssh://git@GitHub.com/acme/tests", "git@github.com:acme/tests"],
+  ])("answers duplicate without cloning when a workspace here is bound to %s and %s is opened", async (bound, opened) => {
+    const target = openHarness()
+    target.repositories.workspaceGit.insert(target.workspaceId, "auto")
+    target.repositories.workspaceGit.setRemote(target.workspaceId, bound, "main", null)
+
+    const result = await target.sync.openFromGit(opened)
+
+    expect(result).toEqual({ kind: "duplicate", workspaceId: target.workspaceId, slug: "acme-qa", name: "Acme QA" })
+    expect(fs.existsSync(target.cloneRoot)).toBe(false)
+  })
+
+  it("refuses an open once the service is disposing, before anything is cloned", async () => {
+    const target = openHarness()
+    await target.sync.dispose()
+
+    await expect(target.sync.openFromGit("https://github.com/acme/tests.git")).rejects.toBeInstanceOf(GitSyncDisposedError)
+    expect(fs.existsSync(target.cloneRoot)).toBe(false)
+  })
+
+  it("opens the branch it is asked for, not the repository's default, and binds the workspace to that branch", async () => {
+    const { source, url } = await publishedWorkspace()
+    const work = path.join(source.sandbox.root, "open-feature-work")
+    await source.git.clone(url, work)
+    await source.git.checkout(work, "feature", "origin/main")
+    const files = await readWorkspaceTree(work)
+    const text = files.get(WORKSPACE_FILE)
+    if (text === undefined) throw new Error("the tree holds no workspace.json")
+    files.set(WORKSPACE_FILE, fileText({ ...(JSON.parse(text) as Record<string, JsonValue>), name: "Acme QA Feature" }))
+    await writeWorkspaceTree(work, files)
+    await source.git.add(work, ["."])
+    await source.git.commit(work, "Feature branch")
+    await source.git.push(work, "origin", "feature")
+    const featureTip = rawGit(work, source.sandbox.env, "rev-parse", "HEAD").trim()
+
+    const target = openHarness()
+    const result = await target.sync.openFromGit(url, null, "feature")
+
+    expect(result).toMatchObject({ kind: "opened", name: "Acme QA Feature" })
+    expect(binding(target, source.workspaceId)).toMatchObject({ remoteUrl: url, branch: "feature", lastSyncedCommit: featureTip })
+    expect(target.repositories.workspaces.getById(source.workspaceId)?.name).toBe("Acme QA Feature")
+    expect((await target.git.status(path.join(target.cloneRoot, source.workspaceId))).branch).toBe("feature")
+  })
+
+  it("refuses a branch the repository does not have, and leaves nothing behind", async () => {
+    const { source, url } = await publishedWorkspace()
+    const target = openHarness()
+
+    await expect(target.sync.openFromGit(url, null, "no-such-branch")).rejects.toThrow()
+
+    expectNothingCreated(target)
+    expect(source.repositories.workspaces.listAll()).toHaveLength(1)
   })
 
   it("trims the URL it is given, and gives the opened workspace a slug of its own when the name's is taken", async () => {
@@ -358,7 +429,7 @@ describe("GitSyncService.openFromGit", () => {
     const target = openHarness()
     target.repositories.collections.create({ collectionId: "proj-main", workspaceId: target.workspaceId, name: "Mine" })
 
-    await expect(target.sync.openFromGit(url)).rejects.toThrow(/already belong outside workspace/)
+    await expect(target.sync.openFromGit(url)).rejects.toThrow(/already belong outside this workspace/)
 
     expect(target.repositories.workspaces.listAll().map((workspace) => workspace.workspaceId)).toEqual([target.workspaceId])
     expect(entries(target.cloneRoot)).toEqual([])
@@ -373,7 +444,7 @@ describe("GitSyncService.openFromGit", () => {
 
     it("refuses a newer format version, saying so", async () => {
       const files = validTree()
-      files.set(".apiweave/format.json", `${JSON.stringify({ format: "apiweave-workspace", version: 2 })}\n`)
+      files.set(".apiweave/format.json", `${JSON.stringify({ format: "apiweave-workspace", version: 3 })}\n`)
       const target = openHarness()
 
       await expect(target.sync.openFromGit(await publishFiles(target, "newer", files))).rejects.toThrow(

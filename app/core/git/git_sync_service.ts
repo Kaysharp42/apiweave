@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { GitAccountRef } from "@shared/types/GitAccountRef"
+import type { GitBranchList } from "@shared/types/GitBranchList"
 import type { GitErrorCode } from "@shared/types/GitErrorCode"
 import type { GitIdentity } from "@shared/types/GitIdentity"
 import type { GitMergeConflict } from "@shared/types/GitMergeConflict"
@@ -13,6 +14,7 @@ import type { MergeRecordCommits } from "@shared/types/MergeRecordCommits"
 import type { MergeSideCommit } from "@shared/types/MergeSideCommit"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { OpenWorkspaceFromGitResult } from "@shared/types/OpenWorkspaceFromGitResult"
+import type { Workspace } from "@shared/types/Workspace"
 import type { WorkflowChangedEvent } from "@shared/types/WorkflowChangedEvent"
 import type { WorkspaceGitCommit } from "@shared/types/WorkspaceGitCommit"
 import type { WorkspaceGitCommitRequest } from "@shared/types/WorkspaceGitCommitRequest"
@@ -30,6 +32,7 @@ import { getLogger } from "../logging/logger"
 import type {
   CollectionRepository,
   EnvironmentRepository,
+  NodePresetRepository,
   WorkflowRepository,
   WorkspaceGitBinding,
   WorkspaceGitRepository,
@@ -45,7 +48,7 @@ import {
 } from "../services/workspace_repo_format"
 import { WorkspaceRepoImporter } from "../services/workspace_repo_import"
 import { uniqueWorkspaceSlug } from "../services/workspace_service"
-import { assertWorkspaceRemoteUrl } from "./git_arguments"
+import { assertRefName, assertWorkspaceRemoteUrl } from "./git_arguments"
 import {
   GitAccountUnavailableError,
   GitError,
@@ -58,6 +61,7 @@ import {
 } from "./git_errors"
 import { awaitWithin } from "./git_process"
 import type { GitService } from "./git_service"
+import { GitStatusFactsCache, watchingWrites, type GitStatusFacts } from "./git_status_facts"
 import type { GitAccountToken, GitAheadBehind, GitCredential, GitStatusEntry, GitTreeEntry } from "./git_types"
 import { moveIntoPlace } from "./move_into_place"
 import { describePendingChanges, diffTrees } from "./pending_changes"
@@ -187,7 +191,22 @@ const OPEN_MARKER = "apiweave-open"
 
 const DISPOSING_MESSAGE = "APIWeave is closing, so the workspace was not opened. Open it again after the next start."
 
+/** An open refused because the service is disposing: the app is quitting, so nothing new may start. */
+export class GitSyncDisposedError extends Error {
+  constructor() {
+    super(DISPOSING_MESSAGE)
+    this.name = "GitSyncDisposedError"
+  }
+}
+
 const NO_BRANCH_MESSAGE = "The repository has no branch checked out."
+const NOT_CONNECTED_BRANCH_MESSAGE = "Connect a remote before choosing a branch."
+const MERGE_BRANCH_MESSAGE = "This workspace is merging the remote's changes. Resolve or abandon the merge before switching branches."
+const NO_REMOTE_BRANCH_MESSAGE_SWITCH = "The remote has no branch with that name. Refresh the list and choose one it has."
+const UNPUSHED_BRANCH_MESSAGE = (branch: string, count: number): string =>
+  `This branch has ${count} commit${count === 1 ? "" : "s"} that ${branch} on the remote does not. Push or discard them before switching branches; nothing was switched.`
+const UNPUSHED_LOCAL_BRANCH_MESSAGE = (branch: string, count: number): string =>
+  `The branch ${branch} already exists on this device with ${count} commit${count === 1 ? "" : "s"} the remote does not have. Push or discard them before switching to it; nothing was switched.`
 const DEFAULT_BRANCH_EMPTY_MESSAGE =
   "That repository has branches, but its default branch has nothing to check out, and only the default branch is opened. " +
   "Set the repository's default branch to the one that holds the workspace."
@@ -225,6 +244,9 @@ export type GitSyncGit = Pick<
   | "countAheadBehind"
   | "countCommits"
   | "firstRemoteRef"
+  | "listRemoteHeads"
+  | "remoteBranches"
+  | "checkout"
 >
 
 export interface GitSyncRepositories {
@@ -232,6 +254,7 @@ export interface GitSyncRepositories {
   readonly collections: CollectionRepository
   readonly workflows: WorkflowRepository
   readonly environments: EnvironmentRepository
+  readonly presets: NodePresetRepository
   readonly workspaceGit: WorkspaceGitRepository
 }
 
@@ -263,6 +286,12 @@ export interface GitSyncServiceOptions {
    * whatever the renderer holds. Not told for an import that rolled back.
    */
   readonly onImported?: (workspaceId: string) => void
+  /**
+   * Told when {@link GitSyncService.openFromGit} created a workspace: its row
+   * and records are new, so a renderer holding the workspace list must
+   * refetch it. Not an import — nothing existed to change.
+   */
+  readonly onOpened?: (workspaceId: string) => void
   /**
    * A token for a bound account, asked for once per git call that reaches an
    * HTTPS remote (`HostCliService.token`). Rejects with a {@link GitError} —
@@ -309,6 +338,8 @@ export class GitSyncService {
   private readonly delayMs: number
   private readonly intervalMs: number
   private readonly disposeWaitMs: number
+  /** What git last said about each clone, for the statuses asked while nothing has written since; {@link git} keeps it honest. */
+  private readonly statusFacts = new GitStatusFactsCache()
   private readonly locks = new Map<string, Promise<void>>()
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   /**
@@ -331,7 +362,7 @@ export class GitSyncService {
 
   public constructor(private readonly options: GitSyncServiceOptions) {
     this.repositories = options.repositories
-    this.git = options.git
+    this.git = watchingWrites(options.git, this.statusFacts)
     this.delayMs = options.autoCommitDelayMs ?? AUTO_COMMIT_DELAY_MS
     this.intervalMs = options.syncIntervalMs ?? SYNC_INTERVAL_MS
     this.disposeWaitMs = options.disposeWaitMs ?? DISPOSE_WAIT_MS
@@ -346,8 +377,7 @@ export class GitSyncService {
   public async status(workspaceId: string): Promise<WorkspaceGitStatus> {
     const asked = this.repositories.workspaceGit.get(workspaceId)
     if (asked === undefined) return untrackedStatus(workspaceId)
-    const directory = this.cloneDir(workspaceId)
-    const [{ ahead, behind }, lastCommit] = await Promise.all([this.divergence(directory, asked), this.lastCommit(directory)])
+    const { divergence: { ahead, behind }, lastCommit } = await this.gitFacts(this.cloneDir(workspaceId), asked)
     const binding = this.repositories.workspaceGit.get(workspaceId)
     if (binding === undefined) return untrackedStatus(workspaceId)
     const merge = binding.state === "merging" ? this.repositories.workspaceGit.getMerge(workspaceId) : undefined
@@ -389,12 +419,29 @@ export class GitSyncService {
   }
 
   /**
-   * How this workspace stands against the remote branch. `countAheadBehind`
-   * treats a branch the remote has not got yet as empty, which would report
-   * 0/0 with unpushed commits: with no remote branch every local commit is
-   * outgoing. An unborn HEAD is nothing either way.
+   * The part of a status git answers, read again only once something has
+   * written since it was last read (see {@link GitStatusFactsCache}). A
+   * status is a report, not an operation: a missing clone or git reads as
+   * nothing, which is the next cycle's error to record.
    */
-  private async divergence(directory: string, binding: WorkspaceGitBinding): Promise<GitAheadBehind> {
+  private gitFacts(directory: string, binding: WorkspaceGitBinding): Promise<GitStatusFacts> {
+    const key = [directory, binding.remoteUrl ?? "", binding.branch].join("\n")
+    return this.statusFacts.read(key, async () => {
+      const [divergence, lastCommit] = await Promise.all([this.divergence(directory, binding), this.lastCommit(directory)])
+      return {
+        facts: { divergence: divergence ?? { ahead: 0, behind: 0 }, lastCommit: lastCommit ?? null },
+        cacheable: divergence !== undefined && lastCommit !== undefined,
+      }
+    })
+  }
+
+  /**
+   * How this workspace stands against the remote branch, or undefined when git
+   * failed. `countAheadBehind` treats a branch the remote has not got yet as
+   * empty, which would report 0/0 with unpushed commits: with no remote branch
+   * every local commit is outgoing. An unborn HEAD is nothing either way.
+   */
+  private async divergence(directory: string, binding: WorkspaceGitBinding): Promise<GitAheadBehind | undefined> {
     if (binding.remoteUrl === null) return { ahead: 0, behind: 0 }
     try {
       const remoteRef = `${ORIGIN}/${binding.branch}`
@@ -404,8 +451,7 @@ export class GitSyncService {
       }
       return await this.git.countAheadBehind(directory, "HEAD", remoteRef)
     } catch (error) {
-      // A status is a report, not an operation: a missing clone or git is the next cycle's error to record.
-      if (error instanceof GitError) return { ahead: 0, behind: 0 }
+      if (error instanceof GitError) return undefined
       throw error
     }
   }
@@ -436,8 +482,8 @@ export class GitSyncService {
       } catch (error) {
         if (error instanceof GitIdentityMissingError) throw error
         this.repositories.workspaceGit.delete(workspaceId)
-        if (createdDirectory) await removeDirectory(directory)
-        else if (createdRepository) await removeDirectory(path.join(directory, ".git"))
+        if (createdDirectory) await this.removeClone(directory)
+        else if (createdRepository) await this.removeClone(path.join(directory, ".git"))
         throw error
       }
       return this.announce(workspaceId)
@@ -454,7 +500,7 @@ export class GitSyncService {
     const directory = this.cloneDir(workspaceId)
     this.cancelAutoCommit(workspaceId)
     return this.exclusive(workspaceId, async () => {
-      await removeDirectory(directory)
+      await this.removeClone(directory)
       this.repositories.workspaceGit.delete(workspaceId)
       this.writes.delete(workspaceId)
       this.committedWrites.delete(workspaceId)
@@ -487,33 +533,56 @@ export class GitSyncService {
    * fetch on (see {@link credentialFor}); it must be an account on the
    * remote's host. Without one, the user's own credential helpers and SSH
    * keys answer, as they always have.
+   *
+   * `branch` names the remote branch to track; absent, it is the branch the
+   * workspace's history is on. Choosing another puts the local history on a
+   * branch of that name (keeping every commit) before the join, so a repository
+   * with no branches receives this history there and a refusal leaves the local
+   * branch as it was.
    */
-  public async connectRemote(workspaceId: string, url: string, account: GitAccountRef | null = null): Promise<WorkspaceGitStatus> {
+  public async connectRemote(
+    workspaceId: string,
+    url: string,
+    account: GitAccountRef | null = null,
+    branch?: string,
+  ): Promise<WorkspaceGitStatus> {
     const directory = this.cloneDir(workspaceId)
     return this.exclusive(workspaceId, async () => {
       const binding = this.trackedBinding(workspaceId)
       if (binding.remoteUrl !== null) throw new ConflictError(ALREADY_CONNECTED_MESSAGE)
       const remoteUrl = assertWorkspaceRemoteUrl(url)
       assertAccountFitsRemote(remoteUrl, account)
+      const targetBranch = branch ?? binding.branch
+      assertRefName(targetBranch)
       // A clone an earlier remote's fast-forward left moved holds commits the database does not: never push those.
       await this.returnToDatabase(workspaceId, directory)
       // A workspace tracked without an author has no commit yet: nothing to push or compare.
-      if ((await this.git.revParse(directory, "HEAD")) === undefined) throw new ConflictError(NO_COMMIT_MESSAGE)
+      const head = await this.git.revParse(directory, "HEAD")
+      if (head === undefined) throw new ConflictError(NO_COMMIT_MESSAGE)
       await this.removeOrigin(directory)
+      const switched = targetBranch !== binding.branch
+      if (switched) await this.switchLocalBranch(directory, targetBranch, head)
       await this.git.remoteAdd(directory, ORIGIN, remoteUrl)
       let theirCommit: string | null
       try {
-        theirCommit = await this.joinRemote(workspaceId, directory, binding.branch, account)
+        theirCommit = await this.joinRemote(workspaceId, directory, targetBranch, account)
       } catch (error) {
         await this.git.remoteRemove(directory, ORIGIN).catch((rollbackError: unknown) => {
           log.warn(`could not remove the remote a failed connect added for workspace ${workspaceId}`, rollbackError)
         })
+        if (switched) await this.rollBackBranch(workspaceId, directory, binding.branch, head)
         throw error
       }
-      this.repositories.workspaceGit.setRemote(workspaceId, remoteUrl, binding.branch, account)
+      this.repositories.workspaceGit.setRemote(workspaceId, remoteUrl, targetBranch, account)
       if (theirCommit !== null) await this.startTwoWayMerge(workspaceId, directory, theirCommit)
       return this.announce(workspaceId)
     })
+  }
+
+  /** Put the clone on `branch`, at its own tip when it already has one there and at `head` otherwise. */
+  private async switchLocalBranch(directory: string, branch: string, head: string): Promise<void> {
+    const existing = await this.git.revParse(directory, `refs/heads/${branch}`)
+    await this.git.checkout(directory, branch, existing ?? head)
   }
 
   /**
@@ -531,6 +600,134 @@ export class GitSyncService {
       this.repositories.workspaceGit.setAccount(workspaceId, account)
       return this.announce(workspaceId)
     })
+  }
+
+  /**
+   * The branches the repository at `url` has, and the one its HEAD names.
+   * Asked of the remote, so a branch can be chosen before the first clone.
+   * An `account` reaches it as that account, as a clone would.
+   */
+  public async listRemoteBranches(url: string, account: GitAccountRef | null = null): Promise<GitBranchList> {
+    const remoteUrl = assertWorkspaceRemoteUrl(url)
+    assertAccountFitsRemote(remoteUrl, account)
+    await mkdir(this.options.cloneRoot, { recursive: true })
+    const credential = await this.credentialFor(account, async () => [await this.git.resolvedUrl(remoteUrl, this.options.cloneRoot)])
+    return this.git.listRemoteHeads(remoteUrl, { credential })
+  }
+
+  /**
+   * The branches this workspace can switch to: the remote's, as the last fetch
+   * saw them, refreshed now. Rejects for an untracked or unconnected workspace.
+   *
+   * Nothing is committed or switched; the fetch only updates
+   * `refs/remotes/origin/*`. A refused fetch is the caller's error to show.
+   */
+  public async listBranches(workspaceId: string): Promise<GitBranchList> {
+    const directory = this.cloneDir(workspaceId)
+    return this.exclusive(workspaceId, async () => {
+      const binding = this.trackedBinding(workspaceId)
+      if (binding.remoteUrl === null) throw new ConflictError(NOT_CONNECTED_BRANCH_MESSAGE)
+      await this.prepareClone(workspaceId, directory, binding.branch, {})
+      await this.pointOriginAt(directory, binding.remoteUrl)
+      await this.fetchOrigin(workspaceId, directory)
+      return { branches: await this.git.remoteBranches(directory, ORIGIN), defaultBranch: null }
+    })
+  }
+
+  /**
+   * Move the workspace onto another branch of its remote. Nothing is lost:
+   * local edits are committed first, and the switch is refused while this
+   * branch has commits the remote does not, while a merge waits, or when the
+   * target does not hold this same workspace. With none of those, the clone
+   * checks out the target, its tree is imported in one transaction, and the
+   * binding records the branch and the commit the two now agree on.
+   *
+   * A failed import puts the clone back on the branch and commit it was on, so
+   * the next cycle cannot push one branch's tree onto another.
+   */
+  public async switchBranch(workspaceId: string, branch: string): Promise<WorkspaceGitStatus> {
+    return this.exclusiveConnected(workspaceId, NOT_CONNECTED_BRANCH_MESSAGE, (binding, directory) =>
+      this.moveOntoBranch(workspaceId, directory, binding, branch),
+    )
+  }
+
+  /** {@link switchBranch} under the lock: the refusals, then the switch itself. */
+  private async moveOntoBranch(
+    workspaceId: string,
+    directory: string,
+    binding: WorkspaceGitBinding,
+    branch: string,
+  ): Promise<WorkspaceGitStatus> {
+    if (binding.state === "merging") throw new ConflictError(MERGE_BRANCH_MESSAGE)
+    if (branch === binding.branch) return this.announce(workspaceId)
+    // Commit local edits first: they belong to the branch being left, and the
+    // refusal below names them if they are not pushed yet.
+    await this.commitCycle(workspaceId, directory)
+    const current = this.trackedBinding(workspaceId)
+    if (current.state === "merging") throw new ConflictError(MERGE_BRANCH_MESSAGE)
+    if (current.remoteUrl === null) throw new ConflictError(NOT_CONNECTED_BRANCH_MESSAGE)
+    await this.prepareClone(workspaceId, directory, current.branch, {})
+    await this.pointOriginAt(directory, current.remoteUrl)
+    await this.fetchOrigin(workspaceId, directory)
+    const branches = await this.git.remoteBranches(directory, ORIGIN)
+    if (!branches.includes(branch)) throw new ConflictError(NO_REMOTE_BRANCH_MESSAGE_SWITCH)
+    const { target, head } = await this.switchTarget(workspaceId, directory, current.branch, branch)
+    await this.switchCloneTo(workspaceId, directory, current.branch, branch, target, head)
+    this.settleIdle(workspaceId)
+    return this.announce(workspaceId)
+  }
+
+  /**
+   * The target ref, once this branch is proven to have nothing the remote
+   * lacks and the target to hold none of its own commits. Returns it with the
+   * commit the clone is at, which a failed switch rolls back to.
+   */
+  private async switchTarget(workspaceId: string, directory: string, from: string, to: string): Promise<{ target: string; head: string }> {
+    const target = `${ORIGIN}/${to}`
+    const head = await this.git.revParse(directory, "HEAD")
+    if (head === undefined) throw new ConflictError(NO_COMMIT_MESSAGE)
+    const fromRemote = `${ORIGIN}/${from}`
+    if ((await this.git.revParse(directory, fromRemote)) === undefined) {
+      throw new ConflictError(UNPUSHED_BRANCH_MESSAGE(from, await this.git.countCommits(directory, "HEAD")))
+    }
+    const { ahead } = await this.git.countAheadBehind(directory, "HEAD", fromRemote)
+    if (ahead > 0) throw new ConflictError(UNPUSHED_BRANCH_MESSAGE(from, ahead))
+    // A local branch of the target's name may hold commits of its own; never reset it over them.
+    const localTarget = await this.git.revParse(directory, `refs/heads/${to}`)
+    if (localTarget !== undefined) {
+      const targetAhead = await this.git.countAheadBehind(directory, localTarget, target)
+      if (targetAhead.ahead > 0) throw new ConflictError(UNPUSHED_LOCAL_BRANCH_MESSAGE(to, targetAhead.ahead))
+    }
+    await this.assertSameWorkspaceAt(workspaceId, directory, target)
+    return { target, head }
+  }
+
+  /** Checks the target out and imports its tree; a failure puts the clone back on the branch it was leaving. */
+  private async switchCloneTo(workspaceId: string, directory: string, from: string, to: string, target: string, head: string): Promise<void> {
+    this.repositories.workspaceGit.setIntegratingFrom(workspaceId, head)
+    try {
+      await this.git.checkout(directory, to, target, { track: true })
+      if (!(await this.importRemoteTree(workspaceId, directory, false, to))) {
+        throw new ConflictError("The branch's tree changed while it was being imported. Try the switch again.")
+      }
+      const targetSha = await this.git.revParse(directory, "HEAD")
+      if (targetSha !== undefined) this.recordSynced(workspaceId, targetSha)
+    } catch (error) {
+      await this.rollBackBranch(workspaceId, directory, from, head)
+      throw error
+    }
+  }
+
+  /** The clone and the binding back on the branch a failed switch was leaving; a failure here is logged, not thrown over it. */
+  private async rollBackBranch(workspaceId: string, directory: string, branch: string, head: string): Promise<void> {
+    try {
+      await this.git.checkout(directory, branch, head)
+      await this.git.resetHard(directory, head)
+      await this.git.clean(directory, ["."])
+      this.repositories.workspaceGit.setIntegratingFrom(workspaceId, null)
+    } catch (error) {
+      log.warn(`could not move the clone of workspace ${workspaceId} back to ${branch} after a failed switch`, error)
+    }
   }
 
   /**
@@ -563,8 +760,10 @@ export class GitSyncService {
    * and parsed in a scratch clone first, then moved to `<cloneRoot>/<id>`,
    * imported, and tracked in auto mode, bound to `url` and the branch the
    * clone is on. A workspace whose id is already here is not opened again:
-   * that resolves `duplicate`, which is how the caller links to it. `opened`
-   * carries the importer's warnings, for the caller to show before switching.
+   * that resolves `duplicate`, which is how the caller links to it. A
+   * repository one of the workspaces here is already connected to answers the
+   * same way before anything is cloned. `opened` carries the importer's
+   * warnings, for the caller to show before switching.
    *
    * A clone already at the id, or a workspace id that collides with one here
    * only in letter case, is refused before anything is moved: a clone no row
@@ -587,8 +786,8 @@ export class GitSyncService {
    * With an `account`, the clone and every later sync reach the remote as
    * that account, as {@link connectRemote}'s does.
    */
-  public openFromGit(url: string, account: GitAccountRef | null = null): Promise<OpenWorkspaceFromGitResult> {
-    return this.inOpenQueue(() => this.openNow(url, account))
+  public openFromGit(url: string, account: GitAccountRef | null = null, branch?: string): Promise<OpenWorkspaceFromGitResult> {
+    return this.inOpenQueue(() => this.openNow(url, account, branch))
   }
 
   public async setMode(workspaceId: string, mode: WorkspaceGitMode): Promise<WorkspaceGitStatus> {
@@ -659,11 +858,7 @@ export class GitSyncService {
    * workspace is then as it was.
    */
   public async discardLocalChanges(workspaceId: string): Promise<WorkspaceGitStatus> {
-    const directory = this.cloneDir(workspaceId)
-    this.cancelAutoCommit(workspaceId)
-    return this.exclusive(workspaceId, async () => {
-      const binding = this.trackedBinding(workspaceId)
-      if (binding.remoteUrl === null) throw new ConflictError(NOT_CONNECTED_MESSAGE)
+    return this.exclusiveConnected(workspaceId, NOT_CONNECTED_MESSAGE, async (binding, directory) => {
       // An earlier move that never imported: `head` below must be where the database is.
       // A waiting merge is cleared by the import below, in its own transaction: a discard
       // that fails before importing leaves the workspace exactly as the merge left it.
@@ -1203,27 +1398,72 @@ export class GitSyncService {
     return result
   }
 
-  private async openNow(url: string, account: GitAccountRef | null): Promise<OpenWorkspaceFromGitResult> {
+  private async openNow(url: string, account: GitAccountRef | null, branch: string | undefined): Promise<OpenWorkspaceFromGitResult> {
+    // An open queued behind one that dispose waited for must not start a clone the quit will not wait for.
+    this.assertNotDisposed()
     const remoteUrl = assertWorkspaceRemoteUrl(url)
     assertAccountFitsRemote(remoteUrl, account)
+    if (branch !== undefined) assertRefName(branch)
+    // Already connected here: no clone can tell the caller more than the row it holds.
+    const known = this.workspaceOnRemote(remoteUrl)
+    if (known !== undefined) return { kind: "duplicate", workspaceId: known.workspaceId, slug: known.slug, name: known.name }
     // The scratch clone lives under the clone root so that moving it into place stays on one volume.
     await mkdir(this.options.cloneRoot, { recursive: true })
     const scratch = path.join(this.options.cloneRoot, `${OPEN_SCRATCH_PREFIX}${randomUUID()}`)
     try {
-      return await this.openFromScratch(remoteUrl, account, scratch)
+      return await this.openFromScratch(remoteUrl, account, scratch, branch)
     } finally {
       // Gone already when the clone was moved into place. A scratch clone that
       // will not go is the startup sweep's, and must not hide how the open ended.
-      await removeDirectory(scratch).catch((cleanupError: unknown) => {
+      await this.removeClone(scratch).catch((cleanupError: unknown) => {
         log.warn("could not remove the scratch clone of an open", cleanupError)
       })
     }
   }
 
-  private async openFromScratch(remoteUrl: string, account: GitAccountRef | null, scratch: string): Promise<OpenWorkspaceFromGitResult> {
-    const { workspaces, collections, workflows, environments, workspaceGit } = this.repositories
+  /**
+   * The workspace here whose remote is `remoteUrl`, if any, matched across the
+   * https, ssh:// and user@host:path spellings of one repository.
+   */
+  public workspaceOnRemote(remoteUrl: string): Workspace | undefined {
+    const identity = remoteIdentity(remoteUrl)
+    if (identity === undefined) return undefined
+    for (const binding of this.repositories.workspaceGit.listAll()) {
+      if (binding.remoteUrl === null || remoteIdentity(binding.remoteUrl) !== identity) continue
+      const workspace = this.repositories.workspaces.getById(binding.workspaceId)
+      if (workspace !== undefined) return workspace
+    }
+    return undefined
+  }
+
+  /**
+   * The clone directory, once nothing but an unfinished open of this workspace
+   * is there. A repository another history or an unclaimed workspace holds
+   * refuses before anything is touched.
+   */
+  private async prepareOpenDirectory(workspaceId: string, directory: string): Promise<void> {
+    if (this.repositories.workspaceGit.get(workspaceId) !== undefined) {
+      throw new ConflictError(`The database holds version history for workspace ${workspaceId} but not the workspace itself; refusing to replace its repository.`)
+    }
+    if (!(await exists(directory))) return
+    // No workspace row claims it, so unless it is marked it is not this open's
+    // to replace: it may be a database restored from a backup that predates the
+    // row, holding the only copy of that history. Refuse before touching it.
+    if (!(await exists(openMarker(directory)))) {
+      throw new ConflictError(
+        `A repository is already at ${directory} for workspace ${workspaceId}, and no workspace in this app claims it. ` +
+          "It may hold commits that are not on the remote, so it was left alone. " +
+          "Restore the workspace it belongs to, or move that folder away and try again.",
+      )
+    }
+    // An earlier open of this id that never finished: nothing in it but what was downloaded.
+    await this.removeClone(directory)
+  }
+
+  private async openFromScratch(remoteUrl: string, account: GitAccountRef | null, scratch: string, branch: string | undefined): Promise<OpenWorkspaceFromGitResult> {
+    const { workspaces, collections, workflows, environments, presets, workspaceGit } = this.repositories
     const credential = await this.credentialFor(account, async () => [await this.git.resolvedUrl(remoteUrl, this.options.cloneRoot)])
-    await this.git.clone(remoteUrl, scratch, { credential })
+    await this.git.clone(remoteUrl, scratch, { credential, ...(branch === undefined ? {} : { branch }) })
     this.assertNotDisposed()
     await this.assertCheckedOut(scratch)
     const snapshot = parseWorkspace(await readWorkspaceTree(scratch))
@@ -1232,34 +1472,17 @@ export class GitSyncService {
     if (existing !== undefined) return { kind: "duplicate", workspaceId, slug: existing.slug, name: existing.name }
     this.assertNoCaseVariantWorkspace(workspaceId)
     // The binding needs a branch to name, and a detached HEAD has none.
-    const branch = (await this.git.status(scratch)).branch
-    if (branch === undefined) throw new ValidationError(NO_BRANCH_MESSAGE)
+    const checkedOut = (await this.git.status(scratch)).branch
+    if (checkedOut === undefined) throw new ValidationError(NO_BRANCH_MESSAGE)
     const head = await this.git.revParse(scratch, "HEAD")
 
     const directory = this.cloneDir(workspaceId)
-    if (workspaceGit.get(workspaceId) !== undefined) {
-      throw new ConflictError(`The database holds version history for workspace ${workspaceId} but not the workspace itself; refusing to replace its repository.`)
-    }
-    if (await exists(directory)) {
-      // No workspace row claims it, so unless it is marked it is not this
-      // open's to replace: it may be a database restored from a backup that
-      // predates the row, holding the only copy of that history. Refuse
-      // before touching it.
-      if (!(await exists(openMarker(directory)))) {
-        throw new ConflictError(
-          `A repository is already at ${directory} for workspace ${workspaceId}, and no workspace in this app claims it. ` +
-            "It may hold commits that are not on the remote, so it was left alone. " +
-            "Restore the workspace it belongs to, or move that folder away and try again.",
-        )
-      }
-      // An earlier open of this id that never finished: nothing in it but what was downloaded.
-      await removeDirectory(directory)
-    }
+    await this.prepareOpenDirectory(workspaceId, directory)
     // Marked before it moves, so that from the moment it is at the id until its rows are committed it is recognisably an unfinished open.
     await writeFile(openMarker(scratch), "")
     let movedIntoPlace = false
     try {
-      await moveIntoPlace(scratch, directory)
+      await this.statusFacts.write(() => moveIntoPlace(scratch, directory))
       movedIntoPlace = true
       const name = snapshot.workspace.name
       const slug = uniqueWorkspaceSlug(workspaces, name)
@@ -1268,14 +1491,19 @@ export class GitSyncService {
       this.assertNotDisposed()
       workspaces.transaction(() => {
         workspaces.create({ workspaceId, name, description: snapshot.workspace.description, slug, isPersonal: false })
-        warnings = new WorkspaceRepoImporter(workspaces, collections, workflows, environments).apply(workspaceId, snapshot)
+        warnings = new WorkspaceRepoImporter(workspaces, collections, workflows, environments, presets).apply(workspaceId, snapshot)
         workspaceGit.insert(workspaceId, "auto")
-        workspaceGit.setRemote(workspaceId, remoteUrl, branch, account)
+        workspaceGit.setRemote(workspaceId, remoteUrl, checkedOut, account)
         // The database and the clone hold exactly the remote's tip.
         if (head !== undefined) workspaceGit.recordSynced(workspaceId, head, new Date().toISOString())
       })
       // The import announced its writes; the clone already holds what they wrote.
       this.committedWrites.set(workspaceId, this.writes.get(workspaceId) ?? 0)
+      try {
+        this.options.onOpened?.(workspaceId)
+      } catch (error) {
+        log.error("open observer failed for workspace", workspaceId, error)
+      }
       // The rows claim the clone now; a marker that will not go is removed by the next reconcile.
       await rm(openMarker(directory), { force: true }).catch((cleanupError: unknown) => {
         log.warn(`could not remove the open marker from the clone of workspace ${workspaceId}`, cleanupError)
@@ -1284,7 +1512,7 @@ export class GitSyncService {
     } catch (error) {
       // Only the clone this call moved into place: another writer may have won the id in the meantime.
       if (movedIntoPlace) {
-        await removeDirectory(directory).catch((cleanupError: unknown) => {
+        await this.removeClone(directory).catch((cleanupError: unknown) => {
           log.warn(`could not remove the clone of workspace ${workspaceId} after a failed open`, cleanupError)
         })
       }
@@ -1311,7 +1539,7 @@ export class GitSyncService {
   }
 
   private assertNotDisposed(): void {
-    if (this.disposed) throw new Error(DISPOSING_MESSAGE)
+    if (this.disposed) throw new GitSyncDisposedError()
   }
 
   /** A clone of a repository with branches whose default branch is not one of them has no files: say so, rather than that the repository is not a workspace. */
@@ -1331,7 +1559,7 @@ export class GitSyncService {
         throw error
       })
       const unfinished = await Promise.all(names.map(async (name) => ((await this.isUnfinishedOpen(name)) ? [name] : [])))
-      await Promise.all(unfinished.flat().map((name) => removeDirectory(path.join(this.options.cloneRoot, name))))
+      await Promise.all(unfinished.flat().map((name) => this.removeClone(path.join(this.options.cloneRoot, name))))
     } catch (error) {
       log.warn("could not remove the clones of unfinished opens", error)
     }
@@ -2172,13 +2400,15 @@ export class GitSyncService {
    * The transaction also clears `integratingFrom`: the database and the clone
    * agree again at the same instant the import commits.
    */
-  private async importRemoteTree(workspaceId: string, directory: string, unlessWritten = false): Promise<boolean> {
+  private async importRemoteTree(workspaceId: string, directory: string, unlessWritten = false, branch?: string): Promise<boolean> {
     const snapshot = parseWorkspace(await readWorkspaceTree(directory))
     if (unlessWritten && this.uncommittedWrites(workspaceId)) return false
-    const { workspaces, collections, workflows, environments, workspaceGit } = this.repositories
+    const { workspaces, collections, workflows, environments, presets, workspaceGit } = this.repositories
     const warnings = workspaces.transaction(() => {
-      const applied = new WorkspaceRepoImporter(workspaces, collections, workflows, environments).apply(workspaceId, snapshot)
+      const applied = new WorkspaceRepoImporter(workspaces, collections, workflows, environments, presets).apply(workspaceId, snapshot)
       workspaceGit.setIntegratingFrom(workspaceId, null)
+      // A switch moves the binding in the same transaction as the tree it imported.
+      if (branch !== undefined) workspaceGit.setBranch(workspaceId, branch)
       // Any import lands the tree the merge was waiting on (or a discard's):
       // whatever a merge row said about conflicts no longer has a subject.
       workspaceGit.clearMerge(workspaceId)
@@ -2186,12 +2416,17 @@ export class GitSyncService {
     })
     this.committedWrites.set(workspaceId, this.writes.get(workspaceId) ?? 0)
     for (const warning of warnings) log.warn(`import of workspace ${workspaceId}: ${warning}`)
+    this.announceImported(workspaceId)
+    return true
+  }
+
+  /** Tell the import observer; one that throws is logged, never the import's failure. */
+  private announceImported(workspaceId: string): void {
     try {
       this.options.onImported?.(workspaceId)
     } catch (error) {
       log.error("import observer failed for workspace", workspaceId, error)
     }
-    return true
   }
 
   /**
@@ -2270,7 +2505,7 @@ export class GitSyncService {
   }
 
   private records(workspaceId: string): WorkspaceRecords {
-    const { workspaces, collections, workflows, environments } = this.repositories
+    const { workspaces, collections, workflows, environments, presets } = this.repositories
     const workspace = workspaces.getById(workspaceId)
     if (workspace === undefined) throw new NotFoundError(`workspace ${workspaceId} not found`)
     return {
@@ -2278,6 +2513,7 @@ export class GitSyncService {
       projects: collections.listByWorkspace(workspaceId).items,
       workflows: workflows.listByWorkspace(workspaceId, true).items,
       environments: environments.listByWorkspace(workspaceId).items,
+      presets: presets.listByWorkspace(workspaceId).items,
     }
   }
 
@@ -2335,20 +2571,25 @@ export class GitSyncService {
     this.committedWrites.delete(workspaceId)
     if (!RecordIdSchema.safeParse(workspaceId).success) return
     const directory = this.cloneDir(workspaceId)
-    void this.exclusive(workspaceId, () => removeDirectory(directory)).catch((error: unknown) => {
+    void this.exclusive(workspaceId, () => this.removeClone(directory)).catch((error: unknown) => {
       log.warn(`could not delete the repository of deleted workspace ${workspaceId}`, error)
     })
   }
 
-  private async lastCommit(directory: string): Promise<WorkspaceGitCommit | null> {
+  /** The clone's newest commit, null when it has none, or undefined when git failed. */
+  private async lastCommit(directory: string): Promise<WorkspaceGitCommit | null | undefined> {
     try {
       const [head] = await this.git.log(directory, { maxCount: 1 })
       return head === undefined ? null : { sha: head.sha, subject: head.subject, authorDate: head.authorDate }
     } catch (error) {
-      // A status is a report, not an operation: a missing clone or git is the next cycle's error to record.
-      if (error instanceof GitError) return null
+      if (error instanceof GitError) return undefined
       throw error
     }
+  }
+
+  /** Remove a directory under the clone root. A clone may go with it, so it counts as a write to the cached status facts. */
+  private removeClone(directory: string): Promise<void> {
+    return this.statusFacts.write(() => removeDirectory(directory))
   }
 
   /**
@@ -2374,6 +2615,25 @@ export class GitSyncService {
   /** Run `work` after everything already queued for the workspace, and before anything queued after it. */
   private exclusive<T>(workspaceId: string, work: () => Promise<T>): Promise<T> {
     return enqueue(this.locks, workspaceId, work)
+  }
+
+  /**
+   * Runs `work` under the workspace's lock with its tracked binding, after
+   * stopping auto mode, for a call that rewrites the clone. A workspace with no
+   * remote is refused with `notConnected` before anything is touched.
+   */
+  private async exclusiveConnected<T>(
+    workspaceId: string,
+    notConnected: string,
+    work: (binding: WorkspaceGitBinding, directory: string) => Promise<T>,
+  ): Promise<T> {
+    const directory = this.cloneDir(workspaceId)
+    this.cancelAutoCommit(workspaceId)
+    return this.exclusive(workspaceId, async () => {
+      const binding = this.trackedBinding(workspaceId)
+      if (binding.remoteUrl === null) throw new ConflictError(notConnected)
+      return work(binding, directory)
+    })
   }
 
   /** The workspace's clone. The id becomes a path, so it must be an id and nothing path-like. */
@@ -2547,6 +2807,35 @@ const SSH_URL = /^ssh:\/\//i
  */
 function authorityOf(host: string): string {
   return host.toLowerCase().replace(/:443$/, "")
+}
+
+/**
+ * A remote URL as host and repository path, so the https, ssh:// and scp-like
+ * spellings of one repository compare equal. Undefined for a URL that is not a
+ * host remote (a `file://` one), which has no other spelling to match.
+ */
+// fallow-ignore-next-line complexity -- every branch is one spelling of a remote URL; the CRAP estimate is a coverage artifact, and git_sync_open.test.ts's duplicate table covers https, ssh://, scp and case variants.
+function remoteIdentity(url: string): string | undefined {
+  const trimmed = url.trim().replace(/\/+$/, "")
+  if (trimmed === "") return undefined
+  // The scp-like form first: `github.com:acme/tests` also parses as a URL whose "scheme" is `github.com:`.
+  // A drive letter (`C:\…`, `C:/…`) is a local path, as git reads it too.
+  if (!trimmed.includes("://")) {
+    if (/^[a-z]:[\\/]/i.test(trimmed)) return undefined
+    const scpLike = /^(?:[^@/\s]+@)?([^:/\s]+):(.+)$/.exec(trimmed)
+    return scpLike === null ? undefined : `${scpLike[1]!.toLowerCase()}/${repositoryPath(scpLike[2]!)}`
+  }
+  if (!URL.canParse(trimmed)) return undefined
+  const { protocol, hostname, port, pathname } = new URL(trimmed)
+  // `https:` drops `:443` itself; `ssh:` is not a special scheme to URL, so `:22` is dropped here.
+  if (protocol === "https:") return `${authorityOf(port === "" ? hostname : `${hostname}:${port}`)}/${repositoryPath(pathname)}`
+  if (protocol === "ssh:") return `${(port === "" || port === "22" ? hostname : `${hostname}:${port}`).toLowerCase()}/${repositoryPath(pathname)}`
+  return undefined
+}
+
+/** A repository's path as the host names it: no leading or trailing slash, no `.git`, in one case. */
+function repositoryPath(pathname: string): string {
+  return pathname.replace(/^\/+/, "").replace(/\.git$/i, "").replace(/\/+$/, "").toLowerCase()
 }
 
 /** A remote URL as scheme and host (and port) only — `ssh://github.com`, `https://gitlab.com:8443` — for a message that must not repeat a whole URL. */

@@ -7,6 +7,7 @@ import {
   screenDiagonalPx,
   COMFORT_ZOOM,
   CROSS_PAN_SCREENS_PER_S,
+  FOLLOW_PADDING_PX,
   MIN_READABLE_ZOOM,
 } from "../utils/runCamera";
 import {
@@ -15,6 +16,7 @@ import {
   MiniMapSize,
 } from "../constants/CanvasChrome";
 import type { CameraViewport } from "../types/CameraViewport";
+import useCanvasSurfaceStore from "../stores/CanvasSurfaceStore";
 
 /**
  * The hook's job is *what* the camera is aimed at and *when* it is allowed to
@@ -36,20 +38,30 @@ const cameraBox: CameraViewport = {
 /** Far enough out that a node is a speck — the view the camera exists to fix. */
 const OVERVIEW_ZOOM = 0.08;
 
-/** Somewhere a person might reasonably have left the canvas, node text legible. */
-const WORKING_ZOOM = 0.68;
+/** Somewhere a person might reasonably have left the canvas, node text legible:
+ * the zoom the canvas itself opens at. */
+const WORKING_ZOOM = 0.8;
 
 /** Node pitch of a real auto-layout, so "the next node along" means what it means
  * on the canvas rather than an arbitrary distance. */
 const PITCH = 420;
 
+/** The size every node in these tests is given, matching the app's fallback. */
+const NODE = { width: 280, height: 120 } as const;
+
 function makeNode(id: string, x: number, y = 0): Node {
-  return { id, position: { x, y }, width: 280, height: 120, data: {} };
+  return {
+    id,
+    position: { x, y },
+    width: NODE.width,
+    height: NODE.height,
+    data: {},
+  };
 }
 
 /** The centre of a node, which is what the camera aims at. */
 function centreX(node: Node): number {
-  return node.position.x + 140;
+  return node.position.x + NODE.width / 2;
 }
 
 const start = makeNode("start", 0);
@@ -70,7 +82,6 @@ const allEdges = [
   link("near", "mid"),
   link("mid", "far"),
 ];
-
 /** A ReactFlow stand-in that actually applies what it is given, so every
  * decision downstream is made against a viewport that really moved. */
 function makeInstance(zoom = OVERVIEW_ZOOM) {
@@ -129,6 +140,26 @@ function offsetPx(instance: Instance, flowX: number): number {
   return (flowX - looking(instance).x) * instance.current.zoom;
 }
 
+/** How far below the free area's centre a point currently appears. */
+function verticalOffsetPx(instance: Instance, flowY: number): number {
+  return (flowY - looking(instance).y) * instance.current.zoom;
+}
+
+/** How much empty canvas sits right of a node's right edge, in screen pixels. */
+function rightGapPx(instance: Instance, node: Node): number {
+  return CANVAS.width / 2 - offsetPx(instance, node.position.x + NODE.width);
+}
+
+/** Half of the canvas the chrome leaves free — the band a node has to be in to
+ * count as visible. */
+const freeHalfHeightPx =
+  (cameraBox.height - cameraBox.insetTop - cameraBox.insetBottom) / 2;
+
+/** The centre of a node on the y axis, which `centreX` is for the x axis. */
+function centreY(node: Node): number {
+  return node.position.y + 60;
+}
+
 /** Every distinct zoom the viewport was ever put at. */
 function zoomsSeen(instance: Instance): number[] {
   const seen: number[] = [];
@@ -143,6 +174,7 @@ function zoomsSeen(instance: Instance): number[] {
 }
 
 beforeEach(() => {
+  useCanvasSurfaceStore.setState({ isCovered: false });
   vi.useFakeTimers({
     toFake: [
       "setTimeout",
@@ -156,6 +188,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  useCanvasSurfaceStore.setState({ isCovered: false });
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -497,7 +530,7 @@ describe("useRunCamera", () => {
   });
 
   describe("end of run", () => {
-    it("leaves the camera on the node the run finished at", () => {
+    it("leaves the camera on the node the run finished at, right-aligned", () => {
       const { result, instance } = setup(allNodes, WORKING_ZOOM);
 
       act(() => {
@@ -508,7 +541,6 @@ describe("useRunCamera", () => {
         result.current.camera.onNodeShown("far", "running");
       });
       settle();
-      const arrived = looking(instance);
 
       act(() => {
         result.current.camera.onNodeShown("far", "success");
@@ -520,7 +552,15 @@ describe("useRunCamera", () => {
       // the zoom it started at — to within the tolerance the camera calls "stopped",
       // because getting there involved a crane move out and back.
       expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
-      expect(looking(instance).x).toBeCloseTo(arrived.x, -2);
+      // The last node is put one padding inside the frame's right edge, so the
+      // canvas past the end of the run is not left empty, and the camera is on the
+      // composition rather than on wherever the deadzone let it stop.
+      expect(rightGapPx(instance, faraway)).toBeGreaterThanOrEqual(
+        FOLLOW_PADDING_PX - 2,
+      );
+      expect(rightGapPx(instance, faraway)).toBeLessThanOrEqual(
+        FOLLOW_PADDING_PX + 2,
+      );
       expect(result.current.isFollowing).toBe(false);
     });
 
@@ -591,6 +631,388 @@ describe("useRunCamera", () => {
     });
   });
 
+  /**
+   * A run whose whole event stream lands inside one blink.
+   *
+   * The choreography paces events for the eye, but a workflow of local tools can
+   * finish before the camera has moved a screen. Every node the run touched is
+   * then inside the attention window at once, so an aim built from "everything
+   * still fading" is the whole row — 4,200 px of it — and the zoom pulls back to
+   * fit it. Nothing on the canvas is readable for the rest of the run.
+   */
+  describe("a run that finishes in a blink", () => {
+    const COUNT = 11;
+    const nodes = Array.from({ length: COUNT }, (_, index) =>
+      makeNode(`n${index}`, index * PITCH),
+    );
+    const edges = Array.from({ length: COUNT - 1 }, (_, index) =>
+      link(`n${index}`, `n${index + 1}`),
+    );
+
+    it("never pulls back to frame the row, and rests on the last node", () => {
+      const { result, instance } = setup(nodes, WORKING_ZOOM, edges);
+
+      act(() => {
+        result.current.camera.onRunStart(["n0"]);
+      });
+      // Eleven nodes, start and finish, inside 100 ms of the run.
+      for (let index = 1; index < COUNT; index += 1) {
+        act(() => {
+          result.current.camera.onNodeShown(`n${index}`, "running");
+          result.current.camera.onNodeShown(`n${index}`, "success");
+        });
+        frames(8);
+      }
+      act(() => {
+        result.current.camera.onRunSettled();
+      });
+      // Composing the closing shot is a bounded move: still gliding well into it,
+      // and on the mark within the deadline the model promises.
+      frames(400);
+      expect(result.current.isFollowing).toBe(true);
+      frames(1200);
+      expect(result.current.isFollowing).toBe(false);
+
+      // The bug was reaching fit-view over the row. The camera may not go
+      // further out than the zoom a node can be read at, at any point.
+      expect(Math.min(...zoomsSeen(instance))).toBeGreaterThanOrEqual(
+        MIN_READABLE_ZOOM,
+      );
+      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+
+      // Where the run finished, not where it started: the last node is put one
+      // padding inside the right edge of the free area, so the frame is filled
+      // with the nodes leading up to it and no wide empty band is left past the
+      // end of the run.
+      const last = nodes[COUNT - 1]!;
+      const first = nodes[0]!;
+      const gap = rightGapPx(instance, last);
+      expect(gap).toBeGreaterThanOrEqual(FOLLOW_PADDING_PX - 2);
+      expect(gap).toBeLessThanOrEqual(FOLLOW_PADDING_PX + 2);
+      // Within one node width of the free area's right edge, and the start of the
+      // row is off screen — the whole difference from the overview.
+      expect(gap).toBeLessThan(NODE.width);
+      expect(Math.abs(offsetPx(instance, centreX(first)))).toBeGreaterThan(
+        CANVAS.width / 2,
+      );
+      expect(result.current.isFollowing).toBe(false);
+    });
+  });
+
+  /**
+   * A fan-out, which is the graph shape the camera has to keep watchable.
+   *
+   * The camera follows one branch at a time (`runFronts`), so "keeps both in
+   * view" can only mean geometry: the sibling starts on the same rank and one
+   * row away, and at the readable floor it is still inside the frame. A floor
+   * tight enough to hide it would make every fan-out a mystery.
+   */
+  describe("a fan-out whose branches are both live", () => {
+    const ROW_PITCH = 460;
+    const top = makeNode("top", PITCH, 0);
+    const bottom = makeNode("bottom", PITCH, ROW_PITCH);
+    const branchNodes = [start, top, bottom];
+    const branchEdges = [link("start", "top"), link("start", "bottom")];
+
+    it("keeps the branch it is not following in view above the floor", () => {
+      const { result, instance } = setup(
+        branchNodes,
+        WORKING_ZOOM,
+        branchEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["start"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("top", "running");
+        result.current.camera.onNodeShown("bottom", "running");
+      });
+      settle();
+
+      expect(instance.current.zoom).toBeGreaterThanOrEqual(MIN_READABLE_ZOOM);
+      for (const node of [top, bottom]) {
+        expect(Math.abs(offsetPx(instance, centreX(node)))).toBeLessThan(
+          CANVAS.width / 2,
+        );
+        expect(
+          Math.abs(verticalOffsetPx(instance, centreY(node))),
+        ).toBeLessThan(freeHalfHeightPx);
+      }
+    });
+  });
+
+  /**
+   * The closing shot: where the camera comes to rest when the run is over.
+   *
+   * The follow aim leads — it puts the subject left of centre so the canvas the
+   * run is heading into is in view. At the end there is nothing ahead, and the
+   * same lead left the right of the frame empty past the last node, so the
+   * closing composition right-aligns it instead (unless the whole graph fits).
+   */
+  describe("the closing shot", () => {
+    it("centres a graph that fits at the zoom the run ended at", () => {
+      const graphNodes = [start, neighbour, third];
+      const graphEdges = [link("start", "near"), link("near", "mid")];
+      const { result, instance } = setup(
+        graphNodes,
+        WORKING_ZOOM,
+        graphEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["start"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("near", "running");
+      });
+      frames(200);
+      act(() => {
+        result.current.camera.onNodeShown("near", "success");
+        result.current.camera.onNodeShown("mid", "running");
+      });
+      frames(200);
+      act(() => {
+        result.current.camera.onNodeShown("mid", "success");
+        result.current.camera.onRunSettled();
+      });
+      settle();
+
+      // The graph spans x 0..1120 and y 0..120, so at 0.8 it fits with room to
+      // spare; there is nothing to scroll to and the shot is its centre. The
+      // free area's centre is 34 px above the container's, because the minimap
+      // band is taller than the toolbar's.
+      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+      expect(looking(instance).x).toBeCloseTo(560, -1);
+      expect(verticalOffsetPx(instance, 60)).toBeCloseTo(
+        (cameraBox.insetTop - cameraBox.insetBottom) / 2,
+        -1,
+      );
+    });
+
+    it("centres a result that still has steps after it", () => {
+      // The run stops on `mid`, which has a successor: the steps that did not run
+      // stay visible on its right, so the shot is centred on it rather than pushed
+      // to the edge of the frame.
+      const mid = makeNode("mid", PITCH);
+      const next = makeNode("next", PITCH * 2);
+      const faraway = makeNode("after", PITCH * 30);
+      const graphNodes = [start, mid, next, faraway];
+      const graphEdges = [
+        link("start", "mid"),
+        link("mid", "next"),
+        link("next", "after"),
+      ];
+      const { result, instance } = setup(
+        graphNodes,
+        WORKING_ZOOM,
+        graphEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["start"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("mid", "running");
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("mid", "success");
+        result.current.camera.onRunSettled();
+      });
+      frames(1600);
+
+      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+      // On the mark, and the step that never ran is on screen to its right.
+      expect(Math.abs(offsetPx(instance, centreX(mid)))).toBeLessThan(2);
+      expect(offsetPx(instance, centreX(next))).toBeGreaterThan(0);
+      expect(Math.abs(offsetPx(instance, centreX(next)))).toBeLessThan(
+        CANVAS.width / 2,
+      );
+    });
+
+    it("centres a graph that fills the frame without the follow padding", () => {
+      // Two branch sinks. On screen the graph is 1900 * 0.8 = 1520 px, inside the
+      // 1600 px free area but not inside it less 96 px either side. Fitting means
+      // fitting the frame, so this is centred, with the padding split evenly.
+      const restock = makeNode("restock", PITCH * 2 + 60);
+      const end = makeNode("end", PITCH * 3 + 360);
+      const graphNodes = [start, restock, end];
+      const graphEdges = [link("start", "restock"), link("start", "end")];
+      const { result, instance } = setup(
+        graphNodes,
+        WORKING_ZOOM,
+        graphEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["start"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("restock", "running");
+        result.current.camera.onNodeShown("restock", "success");
+        result.current.camera.onNodeShown("end", "running");
+        result.current.camera.onNodeShown("end", "success");
+        result.current.camera.onRunSettled();
+      });
+      frames(1600);
+
+      expect(looking(instance).x).toBeCloseTo(950, -1);
+      for (const sink of [restock, end]) {
+        expect(Math.abs(offsetPx(instance, centreX(sink)))).toBeLessThan(
+          CANVAS.width / 2,
+        );
+      }
+    });
+
+    it("anchors on the right-most of the sinks that finish together", () => {
+      // `end` is to the right of `restock` but reports first, so anchoring on the
+      // newest result would push the workflow's End off the right of the frame.
+      const restock = makeNode("restock", PITCH);
+      const end = { ...makeNode("end", PITCH * 2), type: "end" };
+      const faraway = makeNode("after", PITCH * 30);
+      const graphNodes = [start, restock, end, faraway];
+      const graphEdges = [link("start", "restock"), link("start", "end")];
+      const { result, instance } = setup(
+        graphNodes,
+        WORKING_ZOOM,
+        graphEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["start"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("end", "running");
+        result.current.camera.onNodeShown("end", "success");
+        result.current.camera.onNodeShown("restock", "running");
+        result.current.camera.onNodeShown("restock", "success");
+        result.current.camera.onRunSettled();
+      });
+      frames(1600);
+
+      const gap = rightGapPx(instance, end);
+      expect(gap).toBeGreaterThanOrEqual(FOLLOW_PADDING_PX - 2);
+      expect(gap).toBeLessThanOrEqual(FOLLOW_PADDING_PX + 2);
+      for (const sink of [restock, end]) {
+        expect(Math.abs(offsetPx(instance, centreX(sink)))).toBeLessThan(
+          CANVAS.width / 2,
+        );
+      }
+    });
+
+    it("prefers the workflow's End when the last sinks cannot share the frame", () => {
+      const end = { ...makeNode("end", PITCH), type: "end" };
+      const restock = makeNode("restock", PITCH * 6);
+      const faraway = makeNode("after", PITCH * 30);
+      const graphNodes = [start, end, restock, faraway];
+      const graphEdges = [link("start", "end"), link("start", "restock")];
+      const { result, instance } = setup(
+        graphNodes,
+        WORKING_ZOOM,
+        graphEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["start"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("end", "running");
+        result.current.camera.onNodeShown("end", "success");
+        result.current.camera.onNodeShown("restock", "running");
+        result.current.camera.onNodeShown("restock", "success");
+        result.current.camera.onRunSettled();
+      });
+      frames(1600);
+
+      // The End is framed; the branch end further right does not fit and goes.
+      expect(rightGapPx(instance, end)).toBeLessThanOrEqual(
+        FOLLOW_PADDING_PX + 2,
+      );
+      expect(offsetPx(instance, centreX(restock))).toBeGreaterThan(
+        CANVAS.width / 2,
+      );
+    });
+  });
+
+  /**
+   * The aim's history, at the size the design says it is.
+   *
+   * A front that has just been joined and moved on carries a branch that ran on
+   * another row. That branch is the *second* newest result — exactly the one an
+   * off-by-one in `liveEdge` would keep — and it is thousands of pixels away, so
+   * keeping it is not a subtle bias: the focus grows until the zoom pulls back to
+   * the floor and the row being watched stops being readable.
+   */
+  describe("the aim's history", () => {
+    const entry = makeNode("entry", 0, 0);
+    const join = makeNode("join", PITCH, 0);
+    const afterOne = makeNode("afterOne", PITCH * 2, 0);
+    const afterTwo = makeNode("afterTwo", PITCH * 3, 0);
+    /** The branch that ran on another row and joined the watched one. */
+    const otherRow = makeNode("otherRow", 0, 2000);
+    const graphNodes = [entry, join, afterOne, afterTwo, otherRow];
+    const graphEdges = [
+      link("entry", "join"),
+      link("entry", "otherRow"),
+      link("otherRow", "join"),
+      link("join", "afterOne"),
+      link("afterOne", "afterTwo"),
+    ];
+
+    it("keeps the two running nodes and one result, not the older branch", () => {
+      const { result, instance } = setup(
+        graphNodes,
+        WORKING_ZOOM,
+        graphEdges,
+      );
+
+      act(() => {
+        result.current.camera.onRunStart(["entry"]);
+      });
+      settle();
+      act(() => {
+        result.current.camera.onNodeShown("otherRow", "running");
+      });
+      settle();
+      // The other row finishes and its join lands in the same beat, folding that
+      // branch into the watched one. Held only for this beat: the aim is briefly
+      // the join plus the branch that just finished, which is what a handoff
+      // looks like, and it is not long enough to commit to a wider view.
+      act(() => {
+        result.current.camera.onNodeShown("otherRow", "success");
+        result.current.camera.onNodeShown("join", "running");
+      });
+      frames(80);
+      // The run moves on to two nodes at once. Three results are behind them:
+      // the join, which is beside them, and the other row and the entry, which
+      // are not.
+      act(() => {
+        result.current.camera.onNodeShown("join", "success");
+        result.current.camera.onNodeShown("afterOne", "running");
+        result.current.camera.onNodeShown("afterTwo", "running");
+      });
+      settle();
+
+      // The one result the aim is allowed keeps the shot tight: the two live
+      // nodes and the join are a screenful already, so the working zoom survives.
+      expect(instance.current.zoom).toBeCloseTo(WORKING_ZOOM, 2);
+      // And the aim is among them, not out over the row that finished earlier.
+      const at = looking(instance);
+      expect(at.x).toBeGreaterThan(centreX(join) - 200);
+      expect(at.x).toBeLessThan(centreX(afterTwo) + 200);
+      expect(Math.abs(verticalOffsetPx(instance, centreY(join)))).toBeLessThan(
+        200,
+      );
+    });
+  });
+
   it("ignores a node that is not on this canvas", () => {
     const { result, instance } = setup([start], WORKING_ZOOM);
 
@@ -630,6 +1052,306 @@ describe("useRunCamera", () => {
 
     expect(instance.setViewport).not.toHaveBeenCalled();
     expect(result.current.isFollowing).toBe(true);
+  });
+});
+
+function setupMutable() {
+  const size = { width: CANVAS.width, height: CANVAS.height };
+  const instance = makeInstance();
+  const container = {
+    getBoundingClientRect: () =>
+      ({ width: size.width, height: size.height }) as DOMRect,
+  } as HTMLElement;
+  const rendered = renderHook(() =>
+    useRunCamera({
+      instanceRef: { current: instance },
+      nodesRef: { current: allNodes },
+      edgesRef: { current: allEdges },
+      containerRef: { current: container },
+    }),
+  );
+  return { ...rendered, instance, size };
+}
+
+describe("while another page covers the canvas", () => {
+  it("stops asking for frames and timers during a live run", () => {
+    const { result } = setup();
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+      result.current.camera.onNodeShown("near", "running");
+    });
+    frames(100);
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    raf.mockClear();
+    frames(5000);
+
+    expect(raf).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(result.current.isFollowing).toBe(true);
+    expect(result.current.isCameraMoving).toBe(false);
+  });
+
+  it("resumes following a still-live run on return", () => {
+    const { result, instance } = setup();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+      result.current.camera.onNodeShown("near", "running");
+    });
+    frames(100);
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    frames(5000);
+    instance.setViewport.mockClear();
+
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: false });
+    });
+    act(() => {
+      result.current.camera.onNodeShown("mid", "running");
+    });
+    frames(500);
+
+    expect(instance.setViewport).toHaveBeenCalled();
+    expect(result.current.isFollowing).toBe(true);
+    expect(result.current.isSuspended).toBe(false);
+  });
+
+  it("releases a run that settles while covered", () => {
+    const { result, instance } = setup();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+      result.current.camera.onNodeShown("near", "running");
+    });
+    frames(100);
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    raf.mockClear();
+    act(() => {
+      result.current.camera.onRunSettled();
+    });
+
+    expect(result.current.isFollowing).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    frames(5000);
+    expect(raf).not.toHaveBeenCalled();
+
+    instance.setViewport.mockClear();
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: false });
+    });
+    frames(500);
+    expect(raf).not.toHaveBeenCalled();
+    expect(instance.setViewport).not.toHaveBeenCalled();
+  });
+
+  it("releases a closing move in flight when covered", () => {
+    const { result } = setup();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(100);
+    act(() => {
+      result.current.camera.onRunSettled();
+    });
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+
+    expect(result.current.isFollowing).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("cancels a pending handoff timer", () => {
+    // Two live branches: the one not followed keeps the handoff deadline alive.
+    const top = makeNode("top", PITCH);
+    const bottom = makeNode("bottom", PITCH, 460);
+    const { result } = setup(
+      [start, top, bottom],
+      WORKING_ZOOM,
+      [link("start", "top"), link("start", "bottom")],
+    );
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+      result.current.camera.onNodeShown("top", "running");
+      result.current.camera.onNodeShown("bottom", "running");
+    });
+    frames(1200);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("waits out a measured canvas that collapses to zero height", () => {
+    const { result, instance, size } = setupMutable();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(100);
+
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+    size.height = 0;
+    frames(32);
+    expect(raf).not.toHaveBeenCalled();
+    raf.mockClear();
+    frames(5000);
+    // one frame per 500 ms recheck
+    expect(raf.mock.calls.length).toBeLessThanOrEqual(11);
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
+
+    instance.setViewport.mockClear();
+    size.height = CANVAS.height;
+    frames(600);
+    expect(instance.setViewport).toHaveBeenCalled();
+  });
+
+  it("releases a run that settles while the canvas is collapsed", () => {
+    const { result, size } = setupMutable();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(100);
+    size.height = 0;
+    frames(32);
+    act(() => {
+      result.current.camera.onRunSettled();
+    });
+    frames(32);
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+    frames(5000);
+
+    expect(result.current.isFollowing).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(raf).not.toHaveBeenCalled();
+  });
+
+  it("leaves no timers when unmounted", () => {
+    const covered = setup();
+    act(() => {
+      covered.result.current.camera.onRunStart(["start"]);
+    });
+    frames(16);
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    covered.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const uncovered = setup();
+    act(() => {
+      uncovered.result.current.camera.onRunStart(["start"]);
+    });
+    frames(16);
+    expect(uncovered.result.current.isFollowing).toBe(true);
+    uncovered.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("survives repeated navigation with at most one frame outstanding", () => {
+    const { result } = setup();
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+
+    for (let visit = 0; visit < 5; visit += 1) {
+      act(() => {
+        useCanvasSurfaceStore.setState({ isCovered: true });
+      });
+      frames(200);
+      act(() => {
+        useCanvasSurfaceStore.setState({ isCovered: false });
+      });
+      frames(50);
+    }
+
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
+    settle();
+    act(() => {
+      result.current.camera.onRunSettled();
+    });
+    settle();
+    expect(result.current.isFollowing).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("still retries every frame on an initial-mount zero size", () => {
+    const { result, instance, size } = setupMutable();
+    size.width = 0;
+    size.height = 0;
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(160);
+
+    expect(raf.mock.calls.length).toBeGreaterThan(3);
+    expect(instance.setViewport).not.toHaveBeenCalled();
+
+    size.width = CANVAS.width;
+    size.height = CANVAS.height;
+    frames(200);
+    expect(instance.setViewport).toHaveBeenCalled();
+  });
+
+  it("starts without frames when a run begins while covered", () => {
+    const { result, instance } = setup();
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    const raf = vi.spyOn(globalThis, "requestAnimationFrame");
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(1000);
+
+    expect(raf).not.toHaveBeenCalled();
+    expect(result.current.isFollowing).toBe(true);
+
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: false });
+    });
+    frames(200);
+    expect(instance.setViewport).toHaveBeenCalled();
+  });
+
+  it("keeps user suspension across a cover", () => {
+    const { result, instance } = setup();
+
+    act(() => {
+      result.current.camera.onRunStart(["start"]);
+    });
+    frames(100);
+    act(() => {
+      result.current.suspend();
+    });
+    instance.setViewport.mockClear();
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: true });
+    });
+    act(() => {
+      useCanvasSurfaceStore.setState({ isCovered: false });
+    });
+    frames(500);
+
+    expect(result.current.isSuspended).toBe(true);
+    expect(instance.setViewport).not.toHaveBeenCalled();
   });
 });
 

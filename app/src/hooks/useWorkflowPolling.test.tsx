@@ -2,22 +2,42 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Node } from "@xyflow/react";
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent";
+import type { RunHistoryPage, RunSummary } from "@shared/types";
 import useWorkflowPolling from "./useWorkflowPolling";
+import useRunStatusStore from "../stores/RunStatusStore";
+import useMissingRunInputsStore from "../stores/MissingRunInputsStore";
+import type { RunInputCheck } from "@shared/types/RunInputCheck";
+
+type HistoryRun = Partial<RunSummary>;
+
+type HistoryPage = Pick<RunHistoryPage, "nextCursor"> & {
+  items: HistoryRun[];
+};
 
 const onRunStartedMock = vi.hoisted(() => vi.fn());
 const onRunProgressMock = vi.hoisted(() => vi.fn());
-const getLatestMock = vi.hoisted(() => vi.fn());
+const historyMock = vi.hoisted(() => vi.fn());
 const createIterationsMock = vi.hoisted(() => vi.fn());
 const createMock = vi.hoisted(() => vi.fn());
-const getLatestFailedMock = vi.hoisted(() => vi.fn());
+const latestRun = vi.hoisted(() => ({
+  value: undefined as HistoryRun | undefined,
+}));
+const failedRun = vi.hoisted(() => ({
+  value: undefined as HistoryRun | undefined,
+}));
+// Every value set unless a test says otherwise: the run gate asks before each run.
+const checkInputsMock = vi.hoisted(() =>
+  vi.fn().mockResolvedValue({ workspaceId: "ws1", workflowId: "wf1", workflowName: "Login", environment: null, missing: [] }),
+);
 const toastErrorMock = vi.hoisted(() => vi.fn());
+const toastSuccessMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../utils/apiweaveClient", () => ({
   apiweave: {
     runs: {
-      getLatest: getLatestMock,
-      getLatestFailed: getLatestFailedMock,
+      history: historyMock,
       get: vi.fn().mockResolvedValue({ runId: "r", results: [] }),
+      checkInputs: checkInputsMock,
       create: createMock,
       createIterations: createIterationsMock,
     },
@@ -28,7 +48,7 @@ vi.mock("../utils/apiweaveClient", () => ({
 }));
 
 vi.mock("sonner", () => ({
-  toast: { error: toastErrorMock, info: vi.fn(), success: vi.fn() },
+  toast: { error: toastErrorMock, info: vi.fn(), success: toastSuccessMock },
 }));
 
 type Listener = (event: RunStartedEvent) => void;
@@ -53,7 +73,22 @@ const NODES: Node[] = [
   { id: "http-1", type: "http-request", position: { x: 200, y: 0 }, data: { label: "Get user" } },
 ];
 
-function setup() {
+type EdgeInput = {
+  id?: string;
+  source: string;
+  target: string;
+  sourceHandle?: string | null;
+};
+
+type SetNodes = (updater: (nds: Node[]) => Node[]) => void;
+
+function setup(
+  options: {
+    nodes?: Node[];
+    edges?: EdgeInput[];
+    setNodes?: SetNodes;
+  } = {},
+) {
   const camera = {
     onRunStart: vi.fn(),
     onNodeShown: vi.fn(),
@@ -63,9 +98,9 @@ function setup() {
     useWorkflowPolling({
       workspaceId: "ws1",
       workflowId: "wf1",
-      nodes: NODES,
-      edges: [],
-      setNodes: vi.fn(),
+      nodes: options.nodes ?? NODES,
+      edges: options.edges ?? [],
+      setNodes: options.setNodes ?? vi.fn(),
       selectedEnvironment: null,
       reactFlowInstanceRef: { current: null },
       camera,
@@ -74,13 +109,25 @@ function setup() {
   return { camera, ...view };
 }
 
+function defaultHistory(): void {
+  historyMock.mockReset();
+  latestRun.value = undefined;
+  failedRun.value = undefined;
+  historyMock.mockImplementation(
+    async (input: { status?: string }): Promise<HistoryPage> => {
+      const run = input.status === "failed" ? failedRun.value : latestRun.value;
+      return { items: run ? [run] : [], nextCursor: null };
+    },
+  );
+}
+
 describe("useWorkflowPolling — adopting a run it did not start", () => {
   beforeEach(() => {
     onRunStartedMock.mockReset();
     onRunProgressMock.mockReset();
     onRunProgressMock.mockReturnValue(() => undefined);
-    getLatestMock.mockReset();
-    getLatestMock.mockResolvedValue(undefined);
+    defaultHistory();
+    useRunStatusStore.setState({ byWorkflow: {} });
   });
 
   it("streams and follows a run started elsewhere for the open workflow", async () => {
@@ -115,6 +162,35 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
     expect(result.current.currentRunId).toBeNull();
   });
 
+  it("publishes its run to the footer's status store", async () => {
+    const listener = captureRunStarted();
+    const { result } = setup();
+
+    await act(async () => {
+      listener()({ runId: "run-footer", workspaceId: "ws1", workflowId: "wf1", iteration: null });
+    });
+
+    expect(useRunStatusStore.getState().byWorkflow["wf1"]).toMatchObject({
+      runId: "run-footer",
+      phase: "running",
+    });
+
+    const progress = onRunProgressMock.mock.calls[0]![1] as (event: {
+      kind: string;
+      runId: string;
+      status: string;
+    }) => void;
+    await act(async () => {
+      progress({ kind: "run.finished", runId: "run-footer", status: "failed" });
+    });
+
+    await waitFor(() => expect(result.current.isRunning).toBe(false));
+    expect(useRunStatusStore.getState().byWorkflow["wf1"]).toMatchObject({
+      runId: "run-footer",
+      phase: "failed",
+    });
+  });
+
   it("does not hijack a run it is already streaming", async () => {
     const listener = captureRunStarted();
     const { result } = setup();
@@ -132,7 +208,7 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
 
   it("picks up a run already in flight when the canvas mounts", async () => {
     captureRunStarted();
-    getLatestMock.mockResolvedValue({ runId: "run-inflight", status: "running" });
+    latestRun.value = { runId: "run-inflight", status: "running" };
     const { camera, result } = setup();
 
     await waitFor(() => expect(result.current.currentRunId).toBe("run-inflight"));
@@ -143,14 +219,147 @@ describe("useWorkflowPolling — adopting a run it did not start", () => {
     expect(camera.onRunStart).toHaveBeenCalledWith(["start-1"]);
   });
 
-  it("leaves the canvas alone when the latest run has already finished", async () => {
+  it("reports when the mount-time in-progress check has settled", async () => {
     captureRunStarted();
-    getLatestMock.mockResolvedValue({ runId: "run-done", status: "completed" });
+    let settle: () => void = () => {};
+    const pending = new Promise<HistoryPage>((resolve) => {
+      settle = () => resolve({ items: [], nextCursor: null });
+    });
+    historyMock.mockImplementation((input: { status?: string }) =>
+      input.status === "failed"
+        ? Promise.resolve({ items: [], nextCursor: null })
+        : pending,
+    );
     const { result } = setup();
 
-    await waitFor(() => expect(getLatestMock).toHaveBeenCalled());
+    expect(result.current.hasCheckedInProgressRun).toBe(false);
+
+    await act(async () => {
+      settle();
+    });
+    await waitFor(() =>
+      expect(result.current.hasCheckedInProgressRun).toBe(true),
+    );
+  });
+
+  it("does not paint a recorded run over a live run adopted while it loaded", async () => {
+    const listener = captureRunStarted();
+    const { apiweave } = await import("../utils/apiweaveClient");
+    type RunRecord = Awaited<ReturnType<typeof apiweave.runs.get>>;
+    let resolveRecord: (run: RunRecord) => void = () => {};
+    vi.mocked(apiweave.runs.get).mockImplementationOnce(
+      () =>
+        new Promise<RunRecord>((resolve) => {
+          resolveRecord = resolve;
+        }),
+    );
+    const { result } = setup();
+
+    let loaded: Promise<boolean> = Promise.resolve(true);
+    act(() => {
+      loaded = result.current.loadHistoricalRun({ runId: "run-old" });
+    });
+    await act(async () => {
+      listener()({ runId: "run-live", workspaceId: "ws1", workflowId: "wf1", iteration: null });
+    });
+    await act(async () => {
+      resolveRecord({ runId: "run-old", results: [] } as unknown as RunRecord);
+    });
+
+    await expect(loaded).resolves.toBe(false);
+    expect(result.current.currentRunId).toBe("run-live");
+  });
+
+  it("leaves the canvas alone when the latest run has already finished", async () => {
+    captureRunStarted();
+    latestRun.value = { runId: "run-done", status: "completed" };
+    const { result } = setup();
+
+    await waitFor(() =>
+      expect(historyMock).toHaveBeenCalledWith({
+        workspaceId: "ws1",
+        workflowId: "wf1",
+        limit: 1,
+      }),
+    );
     expect(result.current.currentRunId).toBeNull();
     expect(onRunProgressMock).not.toHaveBeenCalled();
+  });
+
+  it("asks history for one summary row for the latest and latest failed lookups", async () => {
+    captureRunStarted();
+    const { result } = setup();
+
+    await waitFor(() =>
+      expect(historyMock).toHaveBeenCalledWith({
+        workspaceId: "ws1",
+        workflowId: "wf1",
+        limit: 1,
+      }),
+    );
+    await waitFor(() =>
+      expect(historyMock).toHaveBeenCalledWith({
+        workspaceId: "ws1",
+        workflowId: "wf1",
+        status: "failed",
+        limit: 1,
+      }),
+    );
+    await waitFor(() =>
+      expect(result.current.hasCheckedInProgressRun).toBe(true),
+    );
+  });
+
+  it("adopts a running latest summary with its iteration", async () => {
+    captureRunStarted();
+    latestRun.value = {
+      runId: "run-iter",
+      status: "running",
+      iteration: { groupId: "grp", index: 2, count: 3 },
+    };
+    const { result } = setup();
+
+    await waitFor(() => expect(result.current.currentRunId).toBe("run-iter"));
+    expect(result.current.currentIteration).toEqual({
+      groupId: "grp",
+      index: 2,
+      count: 3,
+    });
+  });
+
+  it("adopts the latest run even when the failed-run lookup never settles", async () => {
+    captureRunStarted();
+    historyMock.mockImplementation((input: { status?: string }) => {
+      if (input.status === "failed") return new Promise<HistoryPage>(() => {});
+      return Promise.resolve({
+        items: [{ runId: "run-independent", status: "running" }],
+        nextCursor: null,
+      });
+    });
+    const { result } = setup();
+
+    await waitFor(() =>
+      expect(result.current.currentRunId).toBe("run-independent"),
+    );
+    await waitFor(() =>
+      expect(result.current.hasCheckedInProgressRun).toBe(true),
+    );
+  });
+
+  it("still marks the in-progress check settled when history rejects", async () => {
+    captureRunStarted();
+    historyMock.mockImplementation((input: { status?: string }) => {
+      if (input.status === "failed") {
+        return Promise.resolve({ items: [], nextCursor: null });
+      }
+      return Promise.reject(new Error("history unavailable"));
+    });
+    const { result } = setup();
+
+    await waitFor(() =>
+      expect(result.current.hasCheckedInProgressRun).toBe(true),
+    );
+    expect(result.current.currentRunId).toBeNull();
   });
 });
 
@@ -164,10 +373,10 @@ describe("useWorkflowPolling — running with data", () => {
     onRunStartedMock.mockReset();
     onRunProgressMock.mockReset();
     onRunProgressMock.mockReturnValue(() => undefined);
-    getLatestMock.mockReset();
-    getLatestMock.mockResolvedValue(undefined);
+    defaultHistory();
     createIterationsMock.mockReset();
     toastErrorMock.mockReset();
+    toastSuccessMock.mockReset();
   });
 
   it("runs once per row of a CSV file and shows which iteration is on screen", async () => {
@@ -208,6 +417,246 @@ describe("useWorkflowPolling — running with data", () => {
     expect(createIterationsMock).not.toHaveBeenCalled();
     expect(toastErrorMock).toHaveBeenCalledWith(expect.stringContaining("array of objects"));
   });
+
+  it("announces a data run's end", async () => {
+    const listener = captureRunStarted();
+    setup();
+
+    await act(async () => {
+      listener()({ runId: "run-2", workspaceId: "ws1", workflowId: "wf1", iteration: { groupId: "grp", index: 2, count: 2 } });
+    });
+
+    const progress = onRunProgressMock.mock.calls[0]![1] as (event: { kind: string; runId: string; status: string }) => void;
+    await act(async () => {
+      progress({ kind: "run.finished", runId: "run-2", status: "completed" });
+    });
+
+    expect(toastSuccessMock).toHaveBeenCalledWith(expect.stringContaining("Data run finished"));
+  });
+
+  it("stays silent about a load run's end", async () => {
+    const listener = captureRunStarted();
+    setup();
+
+    await act(async () => {
+      listener()({ runId: "run-2", workspaceId: "ws1", workflowId: "wf1", iteration: { groupId: "grp", index: 2, count: 2, load: true } });
+    });
+
+    const progress = onRunProgressMock.mock.calls[0]![1] as (event: { kind: string; runId: string; status: string }) => void;
+    await act(async () => {
+      progress({ kind: "run.finished", runId: "run-2", status: "completed" });
+    });
+
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("useWorkflowPolling — the run gate refuses a run that reads unset values", () => {
+  const missing: RunInputCheck = {
+    workspaceId: "ws1",
+    workflowId: "wf1",
+    workflowName: "Login",
+    environment: { environmentId: "env-1", name: "Dev" },
+    missing: [
+      { kind: "env", name: "BASE_URL", reason: "unset", storedIn: null, usedBy: [{ workflowId: "wf1", workflowName: "Login", nodeId: "http-1", nodeLabel: "Sign in" }] },
+      { kind: "secret", name: "API_KEY", reason: "unset", storedIn: null, usedBy: [{ workflowId: "wf1", workflowName: "Login", nodeId: "http-1", nodeLabel: "Sign in" }] },
+    ],
+  };
+
+  beforeEach(() => {
+    captureRunStarted();
+    defaultHistory();
+    createMock.mockReset();
+    createMock.mockResolvedValue({ runId: "run-1", iteration: null });
+    toastErrorMock.mockReset();
+    useMissingRunInputsStore.getState().close();
+  });
+
+  it("shows what is missing and starts no run", async () => {
+    checkInputsMock.mockResolvedValueOnce(missing);
+    const { result } = setup();
+
+    await act(async () => {
+      await result.current.runWorkflow();
+    });
+
+    await waitFor(() => expect(useMissingRunInputsStore.getState().shown).toEqual({
+        refusal: { target: { kind: "workflow", name: "Login" }, checks: [missing] },
+        agent: null,
+      }),
+    );
+    expect(createMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  it("checks against the environment picked for the run", async () => {
+    const { result } = renderHook(() =>
+      useWorkflowPolling({
+        workspaceId: "ws1",
+        workflowId: "wf1",
+        nodes: NODES,
+        edges: [],
+        setNodes: vi.fn(),
+        selectedEnvironment: "env-1",
+        reactFlowInstanceRef: { current: null },
+      }),
+    );
+
+    await act(async () => {
+      await result.current.runWorkflow();
+    });
+
+    await waitFor(() => expect(createMock).toHaveBeenCalled());
+    expect(checkInputsMock).toHaveBeenLastCalledWith({ workspaceId: "ws1", workflowId: "wf1", selectedEnvironmentId: "env-1" });
+  });
+});
+
+describe("useWorkflowPolling — the run gate refuses a branch that could never run", () => {
+  beforeEach(() => {
+    captureRunStarted();
+    onRunProgressMock.mockReset();
+    onRunProgressMock.mockReturnValue(() => undefined);
+    defaultHistory();
+    createMock.mockReset();
+    createMock.mockResolvedValue({ runId: "run-1", iteration: null });
+    toastErrorMock.mockReset();
+  });
+
+  function canvas(nodes: Node[], edges: EdgeInput[]) {
+    const box = { nodes };
+    const setNodes: SetNodes = (updater) => {
+      box.nodes = updater(box.nodes);
+    };
+    return { box, view: setup({ nodes, edges, setNodes }) };
+  }
+
+  const start = (): Node => ({ id: "start-1", type: "start", position: { x: 0, y: 0 }, data: {} });
+  const end = (): Node => ({ id: "a-end", type: "end", position: { x: 400, y: 0 }, data: {} });
+
+  it("refuses a server-streaming edge with no handle and marks its source node", async () => {
+    const nodes: Node[] = [
+      start(),
+      {
+        id: "z-grpc",
+        type: "grpc",
+        position: { x: 200, y: 0 },
+        data: {
+          config: {
+            callType: "server-streaming",
+            target: "localhost:50051",
+            service: "a.B",
+            method: "Watch",
+          },
+        },
+      },
+      end(),
+    ];
+    const { box, view } = canvas(nodes, [
+      { id: "e1", source: "start-1", target: "z-grpc" },
+      // The edge the bug left behind: drawn against `ready`, never followed.
+      { id: "e2", source: "z-grpc", target: "a-end" },
+    ]);
+
+    await act(async () => {
+      await view.result.current.runWorkflow();
+    });
+
+    expect(createMock).not.toHaveBeenCalled();
+    // `nodeIds` is sorted, so `a-end` comes first; the edge's source is what
+    // the user has to fix.
+    expect(box.nodes.find((node) => node.id === "z-grpc")?.data["invalid"]).toBe(true);
+    expect(box.nodes.find((node) => node.id === "a-end")?.data["invalid"]).toBeUndefined();
+
+    const message = toastErrorMock.mock.calls[0]?.[0] as string;
+    expect(message).toContain("Run blocked: invalid workflow");
+    expect(message).toContain("z-grpc: An edge from a grpc stream node sets no sourceHandle");
+  });
+
+  it("refuses an assertion edge without a pass or fail handle and marks the assertion", async () => {
+    const nodes: Node[] = [
+      start(),
+      {
+        id: "http-1",
+        type: "http-request",
+        position: { x: 200, y: 0 },
+        data: { config: { method: "GET", url: "https://example.test" } },
+      },
+      {
+        id: "z-assert",
+        type: "assertion",
+        position: { x: 300, y: 0 },
+        data: {
+          config: {
+            assertions: [{ source: "prev", path: "body.id", operator: "exists" }],
+          },
+        },
+      },
+      end(),
+    ];
+    const { box, view } = canvas(nodes, [
+      { id: "e1", source: "start-1", target: "http-1" },
+      { id: "e2", source: "http-1", target: "z-assert" },
+      // No handle: the assertion's branch stops silently at run time.
+      { id: "e3", source: "z-assert", target: "a-end" },
+    ]);
+
+    await act(async () => {
+      await view.result.current.runWorkflow();
+    });
+
+    expect(createMock).not.toHaveBeenCalled();
+    expect(box.nodes.find((node) => node.id === "z-assert")?.data["invalid"]).toBe(true);
+    expect(box.nodes.find((node) => node.id === "a-end")?.data["invalid"]).toBeUndefined();
+
+    const message = toastErrorMock.mock.calls[0]?.[0] as string;
+    expect(message).toContain("z-assert: An assertion edge must use the pass or fail source handle.");
+  });
+
+  it("still starts a run when the only error is a missing end node", async () => {
+    const nodes: Node[] = [
+      start(),
+      {
+        id: "http-1",
+        type: "http-request",
+        position: { x: 200, y: 0 },
+        data: { config: { method: "GET", url: "https://example.test" } },
+      },
+    ];
+    const { view } = canvas(nodes, [{ id: "e1", source: "start-1", target: "http-1" }]);
+
+    await act(async () => {
+      await view.result.current.runWorkflow();
+    });
+
+    expect(createMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("still starts a run for an assertion with no upstream response source", async () => {
+    const nodes: Node[] = [
+      start(),
+      {
+        id: "z-assert",
+        type: "assertion",
+        position: { x: 200, y: 0 },
+        data: {
+          config: {
+            assertions: [{ source: "prev", path: "body.id", operator: "exists" }],
+          },
+        },
+      },
+      end(),
+    ];
+    const { view } = canvas(nodes, [
+      { id: "e1", source: "start-1", target: "z-assert" },
+      { id: "e2", source: "z-assert", target: "a-end", sourceHandle: "pass" },
+    ]);
+
+    await act(async () => {
+      await view.result.current.runWorkflow();
+    });
+
+    expect(createMock).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("useWorkflowPolling — rerunning part of a workflow", () => {
@@ -215,12 +664,14 @@ describe("useWorkflowPolling — rerunning part of a workflow", () => {
     captureRunStarted();
     onRunProgressMock.mockReset();
     onRunProgressMock.mockReturnValue(() => undefined);
-    getLatestMock.mockReset();
-    getLatestMock.mockResolvedValue(undefined);
+    defaultHistory();
     createMock.mockReset();
     createMock.mockResolvedValue({ runId: "rerun-1", iteration: null });
-    getLatestFailedMock.mockReset();
-    getLatestFailedMock.mockResolvedValue({ runId: "failed-1", failedNodes: ["http-1"] });
+    failedRun.value = {
+      runId: "failed-1",
+      status: "failed",
+      failedNodes: ["http-1"],
+    };
   });
 
   it("runs from a node, reusing the latest run unless told which", async () => {
@@ -247,5 +698,26 @@ describe("useWorkflowPolling — rerunning part of a workflow", () => {
     await waitFor(() =>
       expect(createMock).toHaveBeenCalledWith({ workspaceId: "ws1", workflowId: "wf1", resume: { fromRunId: "failed-1" } }),
     );
+  });
+
+  it("offers no failed-step menu when there is no failed run", async () => {
+    let settleFailed: () => void = () => {};
+    historyMock.mockImplementation((input: { status?: string }) => {
+      if (input.status !== "failed") {
+        return Promise.resolve({ items: [], nextCursor: null });
+      }
+      return new Promise<HistoryPage>((resolve) => {
+        settleFailed = () => resolve({ items: [], nextCursor: null });
+      });
+    });
+    const { result } = setup();
+
+    await waitFor(() => expect(result.current.isResumeLoading).toBe(true));
+    await act(async () => {
+      settleFailed();
+    });
+    await waitFor(() => expect(result.current.isResumeLoading).toBe(false));
+    expect(result.current.resumeOptions).toEqual([]);
+    expect(result.current.resumeSourceRunId).toBeNull();
   });
 });

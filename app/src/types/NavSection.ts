@@ -1,6 +1,6 @@
 export type NavSection =
+  | "home"
   | "workflows"
   | "projects"
   | "agents"
-  | "mcp"
   | "settings";

@@ -17,16 +17,20 @@ jobs:
   # installers from a commit whose tests, typecheck or lint fail.
   quality:
     name: Quality gate
+    if: ${{ !github.event.deleted }}
     uses: ./.github/workflows/quality.yml
 
   validate:
     name: Validate release tag
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - name: Verify tag, version, and main ancestry
@@ -38,19 +42,18 @@ jobs:
           fi
 
           version="${GITHUB_REF_NAME#v}"
-          node -e '
+          node - "$version" <<'NODE'
             const packageJson = require("./app/package.json");
             const packageLock = require("./app/package-lock.json");
-            const expected = process.argv[1];
+            const expected = process.argv[2];
             if (packageJson.version !== expected || packageLock.version !== expected || packageLock.packages[""].version !== expected) {
               console.error(`Tag ${expected} does not match app/package.json and app/package-lock.json.`);
               process.exit(1);
             }
-          ' "$version"
+          NODE
 
-          git fetch --no-tags origin main
-          tag_commit="$(git rev-list -n 1 "$GITHUB_REF_NAME")"
-          if ! git merge-base --is-ancestor "$tag_commit" origin/main; then
+          # Full checkout fetched origin/main. Validate the exact commit being built.
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
             echo "The release tag must point to a commit on main." >&2
             exit 1
           fi
@@ -65,7 +68,7 @@ jobs:
           UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
         run: node app/scripts/sign-update-manifest.mjs --check
 
-      # The four packaging jobs each run `electron-builder --publish always`,
+      # The three packaging jobs each run `electron-builder --publish always`,
       # and electron-builder's GitHub publisher resolves the target release by
       # listing releases and creating one when it finds no match. That
       # find-or-create is not atomic: two jobs starting together can both miss
@@ -120,28 +123,33 @@ jobs:
             id: windows-x64
             os: windows-latest
             command: npx electron-builder --win nsis msi --x64 --publish always
-          - name: macOS Intel
-            id: macos-x64
+          # Both macOS architectures in one invocation. electron-builder merges
+          # the per-arch update-info tasks into a single latest-mac.yml with
+          # both zip entries, which is what lets macOS self-update; split
+          # across two jobs, each manifest would describe only its own arch.
+          # The Intel runner is deliberate: the smoke test runs the host-arch
+          # app, and both native dependencies ship prebuilds for both arches.
+          - name: macOS x64 and arm64
+            id: macos
             os: macos-15-intel
-            command: npx electron-builder --mac dmg --x64 --publish always
-          - name: macOS Apple Silicon
-            id: macos-arm64
-            os: macos-15
-            command: npx electron-builder --mac dmg --arm64 --publish always
+            command: |
+              if [[ -z "$CSC_LINK" ]]; then unset CSC_LINK; fi
+              npx electron-builder --mac dmg zip --x64 --arm64 --publish always
           - name: Linux x64
             id: linux-x64
             os: ubuntu-22.04
             command: npx electron-builder --linux AppImage deb rpm pacman --x64 --publish always
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
+          package-manager-cache: false
 
       - name: Install Linux packaging tools
         if: runner.os == 'Linux'
@@ -155,66 +163,91 @@ jobs:
         working-directory: app
         run: npm run build:app
 
-      # OS code signing turns itself on when its secrets exist and stays off
-      # otherwise, so a release never waits on a certificate. electron-builder
-      # reads its credentials from the environment, but an unset secret expands
-      # to "" and electron-builder treats an empty CSC_LINK as a value, not as
-      # absent — so only the secrets actually configured are exported, and each
-      # runner gets only its own platform's: CSC_LINK falls back as the Windows
-      # certificate too, which would hand the Apple .p12 to signtool.
-      # See docs/reference/release-and-updates.md for what to buy and set.
-      - name: Load code-signing credentials (when configured)
-        shell: bash
-        env:
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
-          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: |
-          case "$RUNNER_OS" in
-            macOS) names="CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID" ;;
-            Windows) names="WIN_CSC_LINK WIN_CSC_KEY_PASSWORD" ;;
-            *) names="" ;;
-          esac
-          for name in $names; do
-            if [[ -n "${!name}" ]]; then
-              { echo "$name<<__APIWEAVE_SECRET__"; echo "${!name}"; echo "__APIWEAVE_SECRET__"; } >> "$GITHUB_ENV"
-              echo "$name is configured."
-            fi
-          done
-          # Without a certificate, keep electron-builder from hunting the
-          # runner's keychain for any identity it can find.
-          if [[ "$RUNNER_OS" == "macOS" && -z "$CSC_LINK" ]]; then
-            echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
-            echo "::notice::No CSC_LINK secret; the macOS build is unsigned."
-          fi
-          if [[ "$RUNNER_OS" == "Windows" && -z "$WIN_CSC_LINK" ]]; then
-            echo "::notice::No WIN_CSC_LINK secret; the Windows build is unsigned."
-          fi
-
       # electron-builder publishes straight to the draft GitHub release for
       # this tag as part of packaging — that's also what makes it write the
-      # electron-updater manifests (latest.yml / latest-linux.yml) and
-      # differential blockmaps, since those are only ever generated during an
-      # actual publish, never with `--publish never`. The draft already exists
-      # (the validate job created it), so every matrix job resolves the same
-      # release rather than racing to create one.
+      # electron-updater manifests (latest.yml / latest-linux.yml /
+      # latest-mac.yml) and differential blockmaps, since those are only ever
+      # generated during an actual publish, never with `--publish never`. The
+      # draft already exists (the validate job created it), so every matrix
+      # job resolves the same release rather than racing to create one.
       #
       # `build.publish` lists the generic provider first so app-update.yml
       # points the updater at /releases/latest/download/latest.yml — a
       # documented permalink — instead of letting electron-updater's GitHub
       # provider resolve versions by parsing releases.atom. The github entry
-      # stays second and does the actual uploading. Consequence: latest.yml and
-      # latest-linux.yml are now load-bearing for updates, not just metadata,
-      # which is what the asset check in the finalize job below guards.
+      # stays second and does the actual uploading. Consequence: those
+      # manifests are now load-bearing for updates, not just metadata, which
+      # is what the asset check in the finalize job below guards.
       - name: Package and publish installer
         working-directory: app
+        # Signing turns itself on when its secrets exist. They are visible to
+        # this step only, and each runner gets only its own platform's: on
+        # Windows CSC_LINK is a fallback for WIN_CSC_LINK, which would hand the
+        # Apple .p12 to signtool. An unset secret arrives as "", which
+        # electron-builder ignores for all of these except CSC_LINK on macOS;
+        # the macOS command unsets that one. With no certificate, auto-discovery
+        # is off so it cannot pick another identity from the runner's keychain.
+        # See docs/reference/release-and-updates.md for what to buy and set.
         env:
           GH_TOKEN: ${{ github.token }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.CSC_LINK != '' }}
+          CSC_LINK: ${{ runner.os == 'macOS' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_ID: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          APPLE_TEAM_ID: ${{ runner.os == 'macOS' && secrets.APPLE_TEAM_ID || '' }}
+          WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WIN_CSC_KEY_PASSWORD || '' }}
         run: ${{ matrix.command }}
+
+      # A configured certificate that electron-builder could not actually use
+      # must fail the job here, not become a release note claiming a signature
+      # that is not on the artifact. Verification only needs the flags.
+      - name: Verify code signatures (when configured)
+        working-directory: app
+        shell: bash
+        env:
+          MAC_SIGNED: ${{ secrets.CSC_LINK != '' }}
+          MAC_NOTARIZED: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+          WIN_SIGNED: ${{ secrets.WIN_CSC_LINK != '' }}
+        run: |
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            if [[ "$MAC_SIGNED" != true ]]; then
+              echo "::notice::No CSC_LINK secret; the macOS build is unsigned and not notarized."
+              exit 0
+            fi
+            if [[ "$MAC_NOTARIZED" != true ]]; then
+              echo "::warning::No APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID secrets; the macOS build is signed but not notarized."
+            fi
+            for app in release/mac/APIWeave.app release/mac-arm64/APIWeave.app; do
+              if [[ ! -d "$app" ]]; then
+                echo "::error::$app is missing; electron-builder did not produce both macOS architectures." >&2
+                exit 1
+              fi
+              codesign --verify --deep --strict --verbose=2 "$app"
+              if [[ "$MAC_NOTARIZED" == true ]]; then
+                xcrun stapler validate "$app"
+              fi
+            done
+          elif [[ "$RUNNER_OS" == "Windows" ]]; then
+            if [[ "$WIN_SIGNED" != true ]]; then
+              echo "::notice::No WIN_CSC_LINK secret; the Windows build is unsigned."
+              exit 0
+            fi
+            exe="$(find release -maxdepth 1 -name '*-win-x64.exe' -print -quit)"
+            if [[ -z "$exe" ]]; then
+              echo "::error::no Windows installer to verify." >&2
+              exit 1
+            fi
+            powershell -NoProfile -Command "
+              \$sig = Get-AuthenticodeSignature -FilePath '$exe'
+              if (\$sig.Status -ne 'Valid') {
+                Write-Error \"$exe is not validly signed: \$(\$sig.Status)\"
+                exit 1
+              }
+              Write-Host \"$exe is signed: \$(\$sig.SignerCertificate.Subject)\"
+            "
+          fi
 
       # The installers wrap the unpacked app electron-builder leaves in
       # release/; launch that with --smoke-test (app/electron/smoke_test.ts).
@@ -264,6 +297,7 @@ jobs:
             app/release/*.msi
             app/release/*-win-x64.zip
             app/release/*.dmg
+            app/release/*-mac-*.zip
             app/release/*.AppImage
             app/release/*.deb
             app/release/*.rpm
@@ -271,18 +305,71 @@ jobs:
             app/release/latest*.yml
             app/release/*.blockmap
           if-no-files-found: error
+          compression-level: 0
           retention-days: 14
+
+  cli:
+    name: Build CLI package
+    needs: [quality, validate]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      # The CLI bundle is platform-independent and needs no Electron binary.
+      - name: Install app dependencies
+        working-directory: app
+        run: npm ci --ignore-scripts
+      - name: Build the CLI package
+        working-directory: app
+        run: npm run build:cli:package
+      # A tarball that installs is not the same as one that starts: the bundle
+      # leaves the packages in app/scripts/cli-runtime-dependencies.cjs as
+      # plain requires, and a missing one exits before --help. Install the
+      # real package in a clean prefix and run it, so the release fails here
+      # instead of shipping a CLI that cannot start.
+      - name: Smoke-test the packaged CLI
+        working-directory: app
+        shell: bash
+        run: |
+          prefix="$RUNNER_TEMP/apiweave-cli-prefix"
+          npm install -g --prefix "$prefix" "$PWD"/dist/apiweave-cli-*.tgz
+          "$prefix/bin/apiweave" run --help
+      # A stable name so a workflow can install the newest CLI from the
+      # /releases/latest/download permalink without knowing the tag.
+      - name: Add the latest alias
+        working-directory: app
+        run: cp dist/apiweave-cli-*.tgz dist/apiweave-cli.tgz
+      - name: Upload the CLI package to the draft release
+        working-directory: app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/apiweave-cli-*.tgz dist/apiweave-cli.tgz --repo "$GITHUB_REPOSITORY" --clobber
 
   publish:
     name: Finalize GitHub release
-    needs: build
+    needs: [build, cli]
+    # The draft is complete before this job runs. Put a required reviewer on
+    # the `release` environment so the candidate can be installed, upgraded and
+    # rolled back from the draft before it is made public. Without protection
+    # rules the job runs immediately, exactly as before.
+    environment: release
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:
       # Only for the signing script; the release assets come from the draft.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           sparse-checkout: app/scripts
 
       # Each matrix job already published its own installer(s) plus update
@@ -295,26 +382,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The two macOS jobs each publish their own latest-mac.yml listing
-          # only the arch they built, so whichever finished last left a
-          # manifest that advertises half the release. Nothing reads it —
-          # macOS is on the notice-only path because an unsigned build can't
-          # get a self-update past Gatekeeper — so drop it rather than ship a
-          # manifest that is wrong by construction. If macOS signing lands,
-          # the fix is to build both arches in one job (`--x64 --arm64`) so
-          # electron-builder emits a single manifest covering both.
-          for stale in latest-mac.yml latest-mac.yml.blockmap; do
-            gh release delete-asset "$GITHUB_REF_NAME" "$stale" \
-              --repo "$GITHUB_REPOSITORY" --yes 2>/dev/null \
-              && echo "Removed single-arch $stale" \
-              || echo "No $stale to remove"
-          done
-
+          # The macOS job builds both architectures in one electron-builder
+          # invocation, so the single latest-mac.yml it publishes describes
+          # both zips. Keep every manifest the updater reads; they are checked
+          # for internal consistency below and signed afterwards.
           mkdir assets
           gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir assets
 
           # A re-run downloads the SHA256SUMS.txt published by the previous
-          # attempt, and `sha256sum *` below would then fold that file into
+          # attempt, and the loop below would then fold that file into
           # its own successor. Drop it so the manifest only ever covers the
           # artifacts it is vouching for.
           rm -f assets/SHA256SUMS.txt
@@ -325,12 +401,16 @@ jobs:
             'assets/*-win-x64.zip'
             'assets/*-mac-x64.dmg'
             'assets/*-mac-arm64.dmg'
+            'assets/*-mac-x64.zip'
+            'assets/*-mac-arm64.zip'
             'assets/*.AppImage'
             'assets/*.deb'
             'assets/*.rpm'
             'assets/*.pacman'
             'assets/latest.yml'
             'assets/latest-linux.yml'
+            'assets/latest-mac.yml'
+            'assets/apiweave-cli*.tgz'
           )
           for pattern in "${expected[@]}"; do
             compgen -G "$pattern" >/dev/null || {
@@ -339,9 +419,10 @@ jobs:
             }
           done
 
-          # The manifest the in-app update check reads, on the platforms that
-          # can't self-install (macOS, deb/rpm/pacman). It exists so that check
-          # depends on a documented GitHub permalink
+          # The manifest the in-app update check reads on platforms that
+          # cannot take an electron-updater update (an unsigned macOS build,
+          # and deb/rpm/pacman). It exists so that check depends on a
+          # documented GitHub permalink
           # (/releases/latest/download/<asset>) carrying a payload we define,
           # rather than on the shape of a redirect, an Atom feed, or
           # api.github.com's 60-request unauthenticated hourly budget.
@@ -363,7 +444,14 @@ jobs:
           # own sha512 for the installer they point at, and the "Update rollout"
           # workflow rewrites them in place to stage or halt a release — which
           # would silently invalidate every line of this file.
-          (cd assets && ls | grep -Ev '^(latest.*\.yml|SHA256SUMS\.txt)$' | xargs sha256sum > SHA256SUMS.txt)
+          (
+            cd assets
+            for asset in *; do
+              case "$asset" in latest*.yml) continue ;; esac
+              sha256sum -- "$asset"
+            done
+          ) > SHA256SUMS.txt
+          mv SHA256SUMS.txt assets/
           ls -lh assets
 
           gh release upload "$GITHUB_REF_NAME" assets/version.json assets/SHA256SUMS.txt \
@@ -440,23 +528,27 @@ jobs:
 
           check_manifest assets/latest.yml
           check_manifest assets/latest-linux.yml
+          check_manifest assets/latest-mac.yml
 
       # Signs each manifest's version and installer sha512 with the update
       # signing key; every client verifies that against the key compiled into
       # it before installing anything (app/electron/update_signature.ts). The
       # script hashes the installer bytes itself rather than trusting the
-      # manifest, and fails the job if the secret is missing. The signature
-      # does not cover stagingPercentage, so the rollout workflow can still
-      # rewrite it without the key.
+      # manifest, fails the job if the secret is missing, and writes a
+      # per-file signature for every entry in a multi-file manifest (the two
+      # macOS zip architectures). The signature does not cover
+      # stagingPercentage, so the rollout workflow can still rewrite it
+      # without the key.
       - name: Sign update manifests
-        shell: bash
+        env:
+          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
+        run: node app/scripts/sign-update-manifest.mjs assets/latest.yml assets/latest-linux.yml assets/latest-mac.yml
+
+      - name: Upload signed update manifests
         env:
           GH_TOKEN: ${{ github.token }}
-          UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_PRIVATE_KEY }}
         run: |
-          set -euo pipefail
-          node app/scripts/sign-update-manifest.mjs assets/latest.yml assets/latest-linux.yml
-          gh release upload "$GITHUB_REF_NAME" assets/latest.yml assets/latest-linux.yml \
+          gh release upload "$GITHUB_REF_NAME" assets/latest.yml assets/latest-linux.yml assets/latest-mac.yml \
             --repo "$GITHUB_REPOSITORY" \
             --clobber
 
@@ -464,25 +556,48 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          MAC_SIGNED: ${{ secrets.CSC_LINK != '' }}
+          MAC_NOTARIZED: ${{ secrets.APPLE_ID != '' && secrets.APPLE_APP_SPECIFIC_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+          WIN_SIGNED: ${{ secrets.WIN_CSC_LINK != '' }}
         run: |
+          if [[ "$MAC_SIGNED" == true && "$MAC_NOTARIZED" == true ]]; then
+            mac_status="The macOS build is **signed and notarized** by Apple and updates itself in place."
+          elif [[ "$MAC_SIGNED" == true ]]; then
+            mac_status="The macOS build is **code-signed but not notarized**; Gatekeeper may still ask you to confirm the first launch."
+          else
+            mac_status="The macOS build is **unsigned**; see the installation guide for the first-launch Gatekeeper step."
+          fi
+          if [[ "$WIN_SIGNED" == true ]]; then
+            win_status="The Windows build is **code-signed**."
+          else
+            win_status="The Windows build is **unsigned**; SmartScreen may warn on first launch."
+          fi
+
           cat > release-notes.md <<'EOF'
           APIWeave desktop builds for Windows, macOS, and Linux.
 
           ## Downloads
 
           - **Windows:** x64 NSIS installer shipped as a `.zip` — extract it and run the `.exe` inside; installed copies update in place. The bare `.exe` asset beside it is the in-app updater's download; the `.zip` is the one to grab by hand. An `.msi` installer is also available for managed / per-machine deployment.
-          - **macOS:** Intel x64 and Apple Silicon arm64 disk images (`.dmg`)
+          - **macOS:** Intel x64 and Apple Silicon arm64 disk images (`.dmg`). Installed copies update in place when the build is signed and notarized.
           - **Linux:** portable AppImage (can install updates in place), Debian/Ubuntu (`.deb`), Fedora/RHEL/openSUSE (`.rpm`), and Arch/Manjaro (`.pacman`)
+          - **CLI:** `apiweave-cli.tgz` for headless `apiweave run` in CI. Install it with `npm install -g ./apiweave-cli.tgz`.
 
           The app notifies you when a new version exists and downloads it only once you agree; **Settings → Updates** can switch that to fully automatic or off.
 
-          The Windows and macOS builds are currently unsigned. See the [installation guide](https://github.com/Kaysharp42/apiweave/blob/main/docs/getting-started/installation.md) for first-launch instructions. Verify downloads with `SHA256SUMS.txt`.
+          EOF
+
+          {
+            printf '%s %s\n\n' "$mac_status" "$win_status"
+            cat <<'EOF'
+          Verify downloads with `SHA256SUMS.txt`. See the [installation guide](https://github.com/Kaysharp42/apiweave/blob/main/docs/getting-started/installation.md) for first-launch notes.
 
           EOF
 
-          gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
-            -f tag_name="$GITHUB_REF_NAME" \
-            --jq .body >> release-notes.md
+            gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+              -f tag_name="$GITHUB_REF_NAME" \
+              --jq .body
+          } >> release-notes.md
 
       - name: Finalize GitHub release
         shell: bash
@@ -503,11 +618,12 @@ jobs:
 
   cleanup:
     name: Discard incomplete draft
-    needs: [quality, validate, build, publish]
+    needs: [quality, validate, build, cli, publish]
     # Runs when anything upstream failed, and on cancellation — a build killed
     # halfway through still leaves the draft the validate job created.
-    if: ${{ failure() || cancelled() }}
+    if: ${{ needs.validate.result != 'skipped' && (failure() || cancelled()) }}
     runs-on: ubuntu-22.04
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:

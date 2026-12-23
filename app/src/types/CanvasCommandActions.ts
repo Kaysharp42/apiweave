@@ -12,7 +12,7 @@ export interface CanvasCommandActions {
   autoLayout: () => void;
   openJsonEditor: () => void;
   openImport: () => void;
-  openHistory: () => void;
+  openRuns: () => void;
   openTutorials: () => void;
   undo: () => void;
   redo: () => void;
@@ -20,6 +20,6 @@ export interface CanvasCommandActions {
   ungroup: () => void;
   toggleLock: () => void;
   toggleSnapToGrid: () => void;
-  focusMode: () => void;
+  editSelectedNode: () => void;
   addNode: (template: CanvasNodeTemplate) => void;
 }

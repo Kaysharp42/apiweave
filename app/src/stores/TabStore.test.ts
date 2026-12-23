@@ -78,6 +78,80 @@ test("openTab refreshes workflow payload for an existing tab", () => {
   assert.deepEqual(tab.workflow!.variables, fullWorkflow.variables);
 });
 
+test("openTab keeps an unsaved tab on the workflow its edits are based on", () => {
+  resetStore();
+
+  const base = {
+    workflowId: "wf-draft",
+    workspaceId: "ws-1",
+    name: "Orders",
+    nodes: [{ nodeId: "start-1", type: "start" }],
+    edges: [],
+    variables: {},
+    rev: 1,
+    createdAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+  } as unknown as Workflow;
+  const draft = {
+    ...base,
+    variables: { mine: "1" },
+    rev: 1,
+  } as unknown as Workflow;
+  const newer = {
+    ...base,
+    name: "Orders renamed",
+    nodes: [
+      { nodeId: "start-1", type: "start" },
+      { nodeId: "agent-1", type: "http-request" },
+    ],
+    variables: { fromAgent: "1" },
+    rev: 2,
+  } as unknown as Workflow;
+
+  useTabStore.getState().openTab(base);
+  useTabStore.getState().markDirty("wf-draft");
+  useTabStore.getState().openTab(newer);
+  let tab = useTabStore.getState().tabs[0]!;
+  assert.equal(tab.workflow!.rev, 1);
+  assert.equal(tab.isDirty, true);
+
+  useTabStore.getState().stashDraft("wf-draft", draft);
+  // A copy with different content leaves the base and draft alone.
+  useTabStore.getState().updateTabWorkflow("wf-draft", { ...newer, rev: 3 });
+  tab = useTabStore.getState().tabs[0]!;
+  assert.equal(tab.workflow!.rev, 1);
+  assert.equal(tab.draft, draft);
+});
+
+test("openTab lets a clean tab take the newer workflow revision", () => {
+  resetStore();
+
+  const make = (rev: number, nodeCount: number) =>
+    ({
+      workflowId: "wf-clean",
+      workspaceId: "ws-1",
+      name: "Orders",
+      nodes: Array.from({ length: nodeCount }, (_, index) => ({
+        nodeId: `n-${index}`,
+        type: "http-request",
+      })),
+      edges: [],
+      variables: {},
+      rev,
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    }) as unknown as Workflow;
+
+  useTabStore.getState().openTab(make(1, 1));
+  useTabStore.getState().openTab(make(2, 2));
+
+  const tab = useTabStore.getState().tabs[0]!;
+  assert.equal(tab.workflow!.rev, 2);
+  assert.equal(tab.workflow!.nodes.length, 2);
+  assert.equal(tab.draft, undefined);
+  assert.equal(tab.isDirty, false);
+});
+
 test("updateTabWorkflow replaces stored workflow snapshot", () => {
   resetStore();
 
@@ -115,6 +189,118 @@ test("updateTabWorkflow replaces stored workflow snapshot", () => {
   assert.equal(tab.workflow!.nodes.length, 2);
   assert.equal(tab.workflow!.edges.length, 1);
   assert.deepEqual(tab.workflow!.variables, updated.variables);
+});
+
+test("setSaveState sets and clears a tab's save report", () => {
+  resetStore();
+
+  useTabStore.getState().openTab({
+    workflowId: "wf-save",
+    workspaceId: "ws-1",
+    name: "Checkout",
+    nodes: [],
+    edges: [],
+    variables: {},
+  } as unknown as Workflow);
+
+  useTabStore.getState().setSaveState("wf-save", "saving");
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, "saving");
+
+  useTabStore.getState().setSaveState("wf-save", "failed");
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, "failed");
+
+  useTabStore.getState().setSaveState("wf-save", null);
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, undefined);
+});
+
+test("setSaveState is a no-op when the report already says the same", () => {
+  resetStore();
+
+  useTabStore.getState().openTab({
+    workflowId: "wf-save",
+    workspaceId: "ws-1",
+    name: "Checkout",
+    nodes: [],
+    edges: [],
+    variables: {},
+  } as unknown as Workflow);
+  useTabStore.getState().setSaveState("wf-save", "saving");
+
+  let notifications = 0;
+  const unsubscribe = useTabStore.subscribe(() => {
+    notifications += 1;
+  });
+  useTabStore.getState().setSaveState("wf-save", "saving");
+  unsubscribe();
+
+  // The status bar must not re-render for a report that did not change.
+  assert.equal(notifications, 0);
+});
+
+test("markClean drops a refused save's report but not a save in flight", () => {
+  resetStore();
+
+  useTabStore.getState().openTab({
+    workflowId: "wf-save",
+    workspaceId: "ws-1",
+    name: "Checkout",
+    nodes: [],
+    edges: [],
+    variables: {},
+  } as unknown as Workflow);
+
+  // "Load latest" after a conflict: the canvas now shows the server's copy,
+  // so nothing is left unsaved for "Save failed" to describe.
+  useTabStore.getState().markDirty("wf-save");
+  useTabStore.getState().setSaveState("wf-save", "failed");
+  useTabStore.getState().markClean("wf-save");
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, undefined);
+  assert.equal(useTabStore.getState().tabs[0]!.isDirty, false);
+
+  // A refusal on a tab that was already clean is cleared the same way.
+  useTabStore.getState().setSaveState("wf-save", "failed");
+  useTabStore.getState().markClean("wf-save");
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, undefined);
+
+  // The save's own answer, not markClean, ends "Saving…".
+  useTabStore.getState().markDirty("wf-save");
+  useTabStore.getState().setSaveState("wf-save", "saving");
+  useTabStore.getState().markClean("wf-save");
+  assert.equal(useTabStore.getState().tabs[0]!.saveState, "saving");
+});
+
+test("setSaveState ignores a tab that is not open", () => {
+  resetStore();
+
+  useTabStore.getState().setSaveState("missing", "failed");
+
+  assert.deepEqual(useTabStore.getState().tabs, []);
+});
+
+test("setTabViewport remembers where one tab's canvas was left", () => {
+  resetStore();
+
+  const make = (workflowId: string) =>
+    ({
+      workflowId,
+      workspaceId: "ws-1",
+      name: workflowId,
+      nodes: [],
+      edges: [],
+      variables: {},
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    }) as unknown as Workflow;
+
+  useTabStore.getState().openTab(make("wf-1"));
+  useTabStore.getState().openTab(make("wf-2"));
+
+  const viewport = { x: 48, y: 370, zoom: 0.6 };
+  useTabStore.getState().setTabViewport("wf-1", viewport);
+
+  const [first, second] = useTabStore.getState().tabs;
+  assert.deepEqual(first!.viewport, viewport);
+  assert.equal(second!.viewport, undefined);
 });
 
 test("tabs stay scoped to the workspace their workflow lives in", () => {
@@ -166,6 +352,46 @@ test("tabs stay scoped to the workspace their workflow lives in", () => {
   useTabStore.getState().closeAll();
   assert.equal(useTabStore.getState().tabs.length, 0);
   assert.deepEqual(useTabStore.getState().activeTabIdByWorkspace, {});
+});
+
+test("closeToRight closes only the tabs opened after the target in its workspace", () => {
+  resetStore();
+
+  const make = (workflowId: string, workspaceId: string) =>
+    ({
+      workflowId,
+      workspaceId,
+      name: workflowId,
+      nodes: [],
+      edges: [],
+      variables: {},
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    }) as unknown as Workflow;
+
+  const tabs = useTabStore.getState();
+  tabs.openTab(make("wf-a", "ws-1"));
+  tabs.openTab(make("wf-b", "ws-1"));
+  tabs.openTab(make("wf-other", "ws-2"));
+  tabs.openTab(make("wf-c", "ws-1"));
+  tabs.openTab(make("wf-d", "ws-1"));
+
+  // The active tab is one of the closed ones, so the target takes over.
+  useTabStore.getState().setActive("wf-d");
+  useTabStore.getState().closeToRight("wf-b");
+
+  const after = useTabStore.getState();
+  assert.deepEqual(
+    after.tabs.map((tab) => tab.workflowId),
+    ["wf-a", "wf-b", "wf-other"],
+  );
+  assert.equal(after.activeTabIdByWorkspace["ws-1"], "wf-b");
+  assert.equal(after.activeTabIdByWorkspace["ws-2"], "wf-other");
+
+  // A tab with nothing to its right is a no-op, and never reaches across into
+  // another workspace's tabs.
+  useTabStore.getState().closeToRight("wf-other");
+  assert.equal(useTabStore.getState().tabs.length, 3);
 });
 
 test("tab cycling stays inside the current workspace", () => {

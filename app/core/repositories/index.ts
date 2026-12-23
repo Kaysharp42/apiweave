@@ -8,10 +8,12 @@ export type {
   WorkflowSummaryFilters,
   WorkflowSummaryPage,
   WorkflowSummaryRow,
+  WorkflowIdentity,
 } from "./WorkflowRepository"
 export { WorkflowRevisionRepository } from "./WorkflowRevisionRepository"
 export type { WorkflowWriteSource } from "./WorkflowRevisionRepository"
 export { RunRepository } from "./RunRepository"
+export { RunArtifactRepository } from "./RunArtifactRepository"
 export type {
   RunCreate,
   RunUpdate,
@@ -20,6 +22,12 @@ export type {
   RunHistoryFilters,
   RunSummaryPage,
   RunSummaryRow,
+  RecentRunRow,
+  PassingRunRow,
+  RunNodeTimingRow,
+  PassingNodeDurationRow,
+  OperationNodeTimingRow,
+  RunSnapshotSource,
 } from "./RunRepository"
 export { ProjectRunRepository } from "./ProjectRunRepository"
 export type { ProjectRunCreate } from "./ProjectRunRepository"
@@ -35,5 +43,6 @@ export type { AgentRunApprovalCreate, AgentRunApprovalLookup } from "./AgentRunA
 export { NodePresetRepository } from "./NodePresetRepository"
 export type { NodePresetCreate, NodePresetUpdate } from "./NodePresetRepository"
 export { SecretRepository } from "./SecretRepository"
+export { SnapshotRepository } from "./SnapshotRepository"
 export { WorkspaceGitRepository } from "./WorkspaceGitRepository"
 export type { WorkspaceGitBinding, WorkspaceMerge } from "./WorkspaceGitRepository"

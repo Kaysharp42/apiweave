@@ -3,23 +3,25 @@ import { contextBridge, ipcRenderer } from "electron"
 import type { ContractResult } from "@shared/contract/errors"
 import type { RunProgressEvent } from "@shared/types/RunProgressEvent"
 import type { McpStatus } from "@shared/types/McpStatus"
-import type { MCPTool } from "@shared/types/MCPTool"
-import type { MCPPrompt } from "@shared/types/MCPPrompt"
-import type { MCPResource } from "@shared/types/MCPResource"
-import type { McpTestResult } from "@shared/types/McpTestResult"
+import type { AgentMcpConnections } from "@shared/types"
 import type { AgentRunApproval } from "@shared/types/AgentRunApproval"
 import type { AgentsBridge } from "@shared/types/AgentsBridge"
 import type { AgentSessionEvent } from "@shared/types/AgentSessionEvent"
 import type { WorkflowChangedEvent } from "@shared/types/WorkflowChangedEvent"
+import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent"
 import type { RunStartedEvent } from "@shared/types/RunStartedEvent"
+import type { RunInputsMissingEvent } from "@shared/types/RunInputsMissingEvent"
 import type { ProjectRun } from "@shared/types/ProjectRun"
 import type { AgentWriteEvent } from "@shared/types/AgentWriteEvent"
 import { AGENT_OUTPUT_PORT_MESSAGE_KEY } from "@shared/types/AgentOutputEvent"
 import type { UpdatesBridge, UpdateStatus } from "@shared/types/UpdateStatus"
 import type { OAuthBridge } from "@shared/types/OAuthBridge"
 import type { NetworkBridge } from "@shared/types/NetworkBridge"
+import type { BrowserBridge } from "@shared/types/BrowserBridge"
+import type { BrowserRecordingEvent } from "@shared/types/BrowserRecordingEvent"
 import type { GitBridge } from "@shared/types/GitBridge"
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings"
+import type { WindowChromeRequest } from "@shared/types/WindowChromeState"
 import type { GitSignInPrompt } from "@shared/types/GitSignInPrompt"
 import type { WorkspaceGitStatus } from "@shared/types/WorkspaceGitStatus"
 import {
@@ -27,6 +29,8 @@ import {
   AGENT_OUTPUT_PORT_CHANNEL,
   AGENT_SESSION_CHANGED_CHANNEL,
   AGENT_WRITE_CHANNEL,
+  BROWSER_CHANNELS,
+  BROWSER_RECORDING_CHANNEL,
   GIT_CHANNELS,
   GIT_SIGN_IN_PROMPT_CHANNEL,
   GIT_STATUS_CHANGED_CHANNEL,
@@ -35,6 +39,8 @@ import {
   OAUTH_CHANNELS,
   PROJECT_RUN_CHANGED_CHANNEL,
   runProgressChannel,
+  RUN_INPUTS_MISSING_CHANNEL,
+  RUN_FINISHED_CHANNEL,
   RUN_STARTED_CHANNEL,
   SCREEN_READER_ARG,
   UPDATE_STATUS_CHANGED_CHANNEL,
@@ -87,6 +93,8 @@ type IpcBridge = {
   readonly invoke: (domain: string, action: string, payload: unknown) => Promise<ContractResult<unknown>>
   readonly onRunProgress: (runId: string, callback: (event: RunProgressEvent) => void) => () => void
   readonly onRunStarted: (callback: (event: RunStartedEvent) => void) => () => void
+  readonly onRunFinished: (callback: (event: RunFinishedEvent) => void) => () => void
+  readonly onRunInputsMissing: (callback: (event: RunInputsMissingEvent) => void) => () => void
   readonly onProjectRunChanged: (callback: (projectRun: ProjectRun) => void) => () => void
   readonly onAgentWrite: (callback: (event: AgentWriteEvent) => void) => () => void
   readonly onWorkflowChanged: (callback: (event: WorkflowChangedEvent) => void) => () => void
@@ -98,6 +106,8 @@ const ipcBridge: IpcBridge = {
   onRunProgress: (runId, callback) =>
     subscribe<RunProgressEvent>(runProgressChannel(runId), callback),
   onRunStarted: (callback) => subscribe<RunStartedEvent>(RUN_STARTED_CHANNEL, callback),
+  onRunFinished: (callback) => subscribe<RunFinishedEvent>(RUN_FINISHED_CHANNEL, callback),
+  onRunInputsMissing: (callback) => subscribe<RunInputsMissingEvent>(RUN_INPUTS_MISSING_CHANNEL, callback),
   onProjectRunChanged: (callback) => subscribe<ProjectRun>(PROJECT_RUN_CHANGED_CHANNEL, callback),
   onAgentWrite: (callback) => subscribe<AgentWriteEvent>(AGENT_WRITE_CHANNEL, callback),
   onWorkflowChanged: (callback) =>
@@ -107,12 +117,15 @@ const ipcBridge: IpcBridge = {
 contextBridge.exposeInMainWorld("__APIWEAVE_IPC__", ipcBridge)
 
 type DesktopBridge = {
-  readonly minimize: () => void
-  readonly toggleMaximize: () => void
-  readonly close: () => void
+  /** `process.platform` — the renderer uses it to sit clear of macOS traffic lights. */
+  readonly platform: string
+  /**
+   * Repaint the window background and native title-bar controls: theme, and
+   * dimmed under a dialog. The preference rides along for the next launch.
+   */
+  readonly applyChrome: (request: WindowChromeRequest) => Promise<void>
   /** True when main detected assistive technology — see `screenReaderArgs` there. */
   readonly screenReader: boolean
-  readonly onMaximizeChange: (callback: (isMaximized: boolean) => void) => () => void
   /**
    * Main asks before the window closes or the app quits. The handler resolves
    * whether that may go ahead; until it does, main waits.
@@ -124,18 +137,9 @@ type DesktopBridge = {
 }
 
 const desktopBridge: DesktopBridge = {
-  minimize: () => ipcRenderer.send("window:minimize"),
-  toggleMaximize: () => ipcRenderer.send("window:toggleMaximize"),
-  close: () => ipcRenderer.send("window:close"),
+  platform: process.platform,
+  applyChrome: (request) => ipcRenderer.invoke("window:applyChrome", request) as Promise<void>,
   screenReader: process.argv.includes(SCREEN_READER_ARG),
-  onMaximizeChange: (callback) => {
-    const handler = (_event: Electron.IpcRendererEvent, value: boolean): void => {
-      callback(value)
-    }
-
-    ipcRenderer.on("window:maximizeChanged", handler)
-    return () => ipcRenderer.removeListener("window:maximizeChanged", handler)
-  },
   onCloseRequested: (handler) => {
     const listener = (): void => {
       ipcRenderer.send(WINDOW_CLOSE_ACK_CHANNEL)
@@ -163,10 +167,10 @@ type McpBridge = {
   readonly listAgentApprovals: () => Promise<readonly AgentRunApproval[]>
   readonly revokeAgentApproval: (approvalId: string) => Promise<boolean>
   readonly setAutoApproveAgentRuns: (enabled: boolean) => Promise<McpStatus>
-  readonly listTools: () => Promise<readonly MCPTool[]>
-  readonly listPrompts: () => Promise<readonly MCPPrompt[]>
-  readonly listResources: () => Promise<readonly MCPResource[]>
-  readonly testConnection: () => Promise<McpTestResult>
+  /** Connect your agents: writes other applications' config files, so privileged. */
+  readonly listAgentConnections: () => Promise<AgentMcpConnections>
+  readonly connectAgent: (clientId: string) => Promise<AgentMcpConnections>
+  readonly disconnectAgent: (clientId: string) => Promise<AgentMcpConnections>
 }
 
 const mcpBridge: McpBridge = {
@@ -179,10 +183,9 @@ const mcpBridge: McpBridge = {
     ipcRenderer.invoke("mcp:revokeAgentApproval", approvalId) as Promise<boolean>,
   setAutoApproveAgentRuns: (enabled) =>
     ipcRenderer.invoke("mcp:setAutoApproveAgentRuns", enabled) as Promise<McpStatus>,
-  listTools: call<readonly MCPTool[]>("mcp:listTools"),
-  listPrompts: call<readonly MCPPrompt[]>("mcp:listPrompts"),
-  listResources: call<readonly MCPResource[]>("mcp:listResources"),
-  testConnection: call<McpTestResult>("mcp:testConnection"),
+  listAgentConnections: call<AgentMcpConnections>("mcp:listAgentConnections"),
+  connectAgent: invokeBridge<[string], AgentMcpConnections>("mcp:connectAgent"),
+  disconnectAgent: invokeBridge<[string], AgentMcpConnections>("mcp:disconnectAgent"),
 }
 
 contextBridge.exposeInMainWorld("__APIWEAVE_MCP__", mcpBridge)
@@ -255,6 +258,22 @@ const networkBridge: NetworkBridge = {
 
 contextBridge.exposeInMainWorld("__APIWEAVE_NETWORK__", networkBridge)
 
+/** Settings > Browser and recording — privileged for the same reason, and because it opens windows and sees typing. */
+const browserBridge: BrowserBridge = {
+  getSettings: invokeBridge(BROWSER_CHANNELS.getSettings),
+  setSettings: invokeBridge(BROWSER_CHANNELS.setSettings),
+  listInstalled: invokeBridge(BROWSER_CHANNELS.listInstalled),
+  startRecording: invokeBridge(BROWSER_CHANNELS.startRecording),
+  stopRecording: invokeBridge(BROWSER_CHANNELS.stopRecording),
+  recordingStatus: invokeBridge(BROWSER_CHANNELS.recordingStatus),
+  repickElement: invokeBridge(BROWSER_CHANNELS.repickElement),
+  rerecordFrom: invokeBridge(BROWSER_CHANNELS.rerecordFrom),
+  recordAfter: invokeBridge(BROWSER_CHANNELS.recordAfter),
+  onRecording: (callback) => subscribe<BrowserRecordingEvent>(BROWSER_RECORDING_CHANNEL, callback),
+}
+
+contextBridge.exposeInMainWorld("__APIWEAVE_BROWSER__", browserBridge)
+
 /** A workspace's version history: main runs git — a privileged world for the same reason as the network bridge. */
 const gitBridge: GitBridge = {
   status: invokeBridge(GIT_CHANNELS.status),
@@ -273,6 +292,9 @@ const gitBridge: GitBridge = {
   disconnectRemote: invokeBridge(GIT_CHANNELS.disconnectRemote),
   discardLocalChanges: invokeBridge(GIT_CHANNELS.discardLocalChanges),
   openFromGit: invokeBridge(GIT_CHANNELS.openFromGit),
+  listRemoteBranches: invokeBridge(GIT_CHANNELS.listRemoteBranches),
+  listBranches: invokeBridge(GIT_CHANNELS.listBranches),
+  switchBranch: invokeBridge(GIT_CHANNELS.switchBranch),
   listAccounts: invokeBridge(GIT_CHANNELS.listAccounts),
   setAccount: invokeBridge(GIT_CHANNELS.setAccount),
   signIn: invokeBridge(GIT_CHANNELS.signIn),
@@ -281,6 +303,7 @@ const gitBridge: GitBridge = {
   listOwners: invokeBridge(GIT_CHANNELS.listOwners),
   createRepository: invokeBridge(GIT_CHANNELS.createRepository),
   listRepositories: invokeBridge(GIT_CHANNELS.listRepositories),
+  listTaggedWorkspaces: invokeBridge(GIT_CHANNELS.listTaggedWorkspaces),
   onSignInPrompt: (callback) => subscribe<GitSignInPrompt>(GIT_SIGN_IN_PROMPT_CHANNEL, callback),
   onStatusChanged: (callback) => subscribe<WorkspaceGitStatus>(GIT_STATUS_CHANGED_CHANNEL, callback),
 }

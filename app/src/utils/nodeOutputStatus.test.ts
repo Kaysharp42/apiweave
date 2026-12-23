@@ -1,16 +1,6 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import {
-  formatNodeOutputDuration,
-  getNodeOutputStatusClass,
-} from "./nodeOutputStatus.ts";
-
-test("getNodeOutputStatusClass handles status ranges", () => {
-  assert.match(getNodeOutputStatusClass(undefined), /bg-surface-overlay/);
-  assert.match(getNodeOutputStatusClass(201), /bg-green-100/);
-  assert.match(getNodeOutputStatusClass(302), /bg-orange-100/);
-  assert.match(getNodeOutputStatusClass(500), /bg-red-100/);
-});
+import { formatNodeOutputDuration } from "./nodeOutputStatus.ts";
 
 test("formatNodeOutputDuration formats milliseconds and seconds", () => {
   assert.equal(formatNodeOutputDuration(350), "350ms");

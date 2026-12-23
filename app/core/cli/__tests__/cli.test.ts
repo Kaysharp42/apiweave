@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { EXIT_FAILED, EXIT_PASSED, EXIT_USAGE, USAGE, runCli } from "../cli"
 import { startFakeOAuthServer } from "../../runner/__tests__/oauth_fake_server"
+import { startGrpcServer, TEST_PROTO_FILES } from "../../runner/__tests__/grpc_test_server"
 import {
   AWS_ACCESS_KEY_ID,
   AWS_SECRET,
@@ -25,7 +26,7 @@ import {
   type TestServer,
 } from "../../runner/__tests__/network_test_servers"
 
-const FIXTURE = path.join(__dirname, "..", "__fixtures__", "smoke.awecollection")
+const FIXTURE = path.join(__dirname, "..", "__fixtures__", "smoke.aweproject")
 const REPOSITORY = path.join(__dirname, "..", "__fixtures__", "workspace-repo")
 const TOKEN = "s3cr3t-fixture-token"
 
@@ -150,7 +151,62 @@ describe("apiweave run", () => {
     const result = await run(["run", "other.json"])
 
     expect(result.code).toBe(EXIT_USAGE)
-    expect(result.stderr).toContain("is not an APIWeave workspace repository, workflow export, .awecollection project bundle or Postman collection")
+    expect(result.stderr).toContain("is not an APIWeave workspace repository, workflow export, .aweproject project bundle or Postman collection")
+  })
+
+  it("honours --contract against a node's responseSchemas", async () => {
+    const workflow = {
+      workflowId: "wf_contract",
+      name: "Contract",
+      description: "",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        {
+          nodeId: "req", type: "http-request", label: "GET /other.json", position: { x: 240, y: 0 },
+          config: {
+            method: "GET",
+            url: `${baseUrl}/other.json`,
+            responseSchemas: { "200": { type: "object", required: ["status"], properties: { status: { type: "integer" } } } },
+          },
+        },
+        { nodeId: "end", type: "end", position: { x: 480, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "req" },
+        { edgeId: "e2", source: "req", target: "end" },
+      ],
+      variables: {},
+      tags: [],
+      selectedEnvironmentId: null,
+    }
+    fs.writeFileSync(path.join(dir, "contract.json"), JSON.stringify({ workflow }))
+
+    // No OpenAPI metadata: the contract check is off by default.
+    expect((await run(["run", "contract.json"])).code).toBe(EXIT_PASSED)
+
+    // --contract fail forces the check, and the body does not match.
+    const junitPath = path.join(dir, "contract-junit.xml")
+    const htmlPath = path.join(dir, "contract-report.html")
+    const failed = await run(
+      ["run", "contract.json", "--contract", "fail", "--reporter-junit-export", junitPath, "--reporter-html-export", htmlPath],
+    )
+    expect(failed.code).toBe(EXIT_FAILED)
+    expect(failed.stdout).toContain("Response does not match the schema for status 200")
+    expect(fs.readFileSync(junitPath, "utf8")).toContain('Expected "integer"')
+
+    // --contract warn records it without failing the run.
+    const warned = await run(
+      ["run", "contract.json", "--contract", "warn", "--reporter-junit-export", junitPath, "--reporter-html-export", htmlPath],
+    )
+    expect(warned.code).toBe(EXIT_PASSED)
+    expect(fs.readFileSync(htmlPath, "utf8")).toContain("Expected &quot;integer&quot;")
+    expect(fs.readFileSync(junitPath, "utf8")).toContain("Contract warning")
+    expect(warned.stdout).toContain("Contract warning")
+
+    // An unknown mode is a usage error.
+    const bad = await run(["run", "contract.json", "--contract", "bogus"])
+    expect(bad.code).toBe(EXIT_USAGE)
+    expect(bad.stderr).toContain("--contract must be one of off, warn or fail")
   })
 
   it("masks a secret in a node label before escaping, so the JUnit and HTML stay well-formed", async () => {
@@ -305,9 +361,9 @@ describe("apiweave run", () => {
   ])("runs the next workflow after a failure unless --bail: %j", async (flags, requests) => {
     const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as { workflows: { workflowId: string; name: string }[] }
     project.workflows.push({ ...project.workflows[0]!, workflowId: "wf_second", name: "Second" })
-    fs.writeFileSync(path.join(dir, "two.awecollection"), JSON.stringify(project))
+    fs.writeFileSync(path.join(dir, "two.aweproject"), JSON.stringify(project))
 
-    const result = await run(["run", "two.awecollection", "--var", `baseUrl=${baseUrl}/down`, ...flags], { APIWEAVE_SECRET_API_TOKEN: TOKEN })
+    const result = await run(["run", "two.aweproject", "--var", `baseUrl=${baseUrl}/down`, ...flags], { APIWEAVE_SECRET_API_TOKEN: TOKEN })
 
     expect(result.code).toBe(EXIT_FAILED)
     expect(received).toHaveLength(requests)
@@ -332,16 +388,50 @@ describe("apiweave run", () => {
       tags: [],
       selectedEnvironmentId: "env_ci",
     })
-    fs.writeFileSync(path.join(dir, "calls.awecollection"), JSON.stringify(project))
+    fs.writeFileSync(path.join(dir, "calls.aweproject"), JSON.stringify(project))
 
     const result = await run(
-      ["run", "calls.awecollection", "--workflow", "Caller", "--var", `baseUrl=${baseUrl}`],
+      ["run", "calls.aweproject", "--workflow", "Caller", "--var", `baseUrl=${baseUrl}`],
       { APIWEAVE_SECRET_API_TOKEN: TOKEN },
     )
 
     expect(result.stderr).toBe("")
     expect(result.code).toBe(EXIT_PASSED)
     expect(received).toEqual([`Bearer ${TOKEN}`])
+  })
+
+  it("exits 2 for a value a called workflow reads, before anything is sent", async () => {
+    type WorkflowJson = { workflowId: string; nodes: { nodeId: string; config?: { url?: string } }[]; [field: string]: unknown }
+    const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as { workflows: WorkflowJson[] }
+    project.workflows.find((workflow) => workflow.workflowId === "wf_health")!.nodes.find((node) => node.nodeId === "get-health")!.config!.url =
+      "{{env.CALLED_BASE}}/health.json"
+    project.workflows.push({
+      workflowId: "wf_caller",
+      name: "Caller",
+      description: "",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "call", type: "workflow", label: "Call health", position: { x: 240, y: 0 }, config: { targetWorkflowId: "wf_health" } },
+        { nodeId: "end", type: "end", position: { x: 480, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "call" },
+        { edgeId: "e2", source: "call", target: "end" },
+      ],
+      variables: {},
+      tags: [],
+      selectedEnvironmentId: "env_ci",
+    })
+    fs.writeFileSync(path.join(dir, "calls-env.aweproject"), JSON.stringify(project))
+
+    const result = await run(
+      ["run", "calls-env.aweproject", "--workflow", "Caller", "--var", `baseUrl=${baseUrl}`],
+      { APIWEAVE_SECRET_API_TOKEN: TOKEN },
+    )
+
+    expect(result.code).toBe(EXIT_USAGE)
+    expect(result.stderr).toContain("environment variables {{env.CALLED_BASE}} are not set")
+    expect(received).toEqual([])
   })
 
   it("runs http-request scripts: a secret they read is required and masked, and their tests and output reach the reports", async () => {
@@ -393,6 +483,7 @@ describe("apiweave run", () => {
               ...node,
               config: {
                 url: `${baseUrl}/health.json`,
+                openapiMeta: { source: "openapi", method: "GET", path: "/health.json", operationId: null, fingerprint: "|GET|/health.json|" },
                 responseSchemas: {
                   "200": { type: "object", required: ["status", "version"], properties: { status: { enum: ["up"] } } },
                 },
@@ -427,18 +518,60 @@ describe("apiweave run", () => {
     const result = await run(["run", FIXTURE, "--env", "CI", "--var", `baseUrl=${baseUrl}`])
 
     expect(result.code).toBe(EXIT_USAGE)
-    expect(result.stderr).toContain("missing secret API_TOKEN")
+    expect(result.stderr).toContain("Nothing was sent")
+    expect(result.stderr).toContain("secrets {{secrets.API_TOKEN}} have no value")
     expect(result.stderr).toContain("APIWEAVE_SECRET_API_TOKEN")
     expect(received).toEqual([])
   })
 
   it("also stops for a missing secret written with spaces, which the runner resolves the same", async () => {
-    const spaced = path.join(dir, "spaced.awecollection")
+    const spaced = path.join(dir, "spaced.aweproject")
     fs.writeFileSync(spaced, fs.readFileSync(FIXTURE, "utf8").replace("{{secrets.API_TOKEN}}", "{{ secrets.API_TOKEN }}"))
     const result = await run(["run", spaced, "--env", "CI", "--var", `baseUrl=${baseUrl}`])
 
     expect(result.code).toBe(EXIT_USAGE)
-    expect(result.stderr).toContain("missing secret API_TOKEN")
+    expect(result.stderr).toContain("secrets {{secrets.API_TOKEN}} have no value")
+    expect(received).toEqual([])
+  })
+
+  it("stops with exit 2 naming an environment variable that is not set, before sending anything", async () => {
+    const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as {
+      workflows: { nodes: { nodeId: string; config?: { url?: string } }[] }[]
+    }
+    project.workflows[0]!.nodes.find((node) => node.nodeId === "get-health")!.config!.url = "{{env.API_BASE}}/health.json"
+    fs.writeFileSync(path.join(dir, "unset-env.aweproject"), JSON.stringify(project))
+
+    const result = await run(["run", "unset-env.aweproject", "--env", "CI"], { APIWEAVE_SECRET_API_TOKEN: TOKEN })
+
+    expect(result.code).toBe(EXIT_USAGE)
+    expect(result.stderr).toContain("Nothing was sent")
+    expect(result.stderr).toContain("environment variables {{env.API_BASE}} are not set")
+    expect(result.stderr).toContain("environment 'CI'")
+    expect(result.stderr).toContain("--var NAME=value or --env-file")
+    expect(result.stderr).not.toContain("{{secrets.API_TOKEN}}")
+    expect(received).toEqual([])
+  })
+
+  it("stops with exit 2 when a run needs an environment and has none", async () => {
+    const workflow = {
+      workflowId: "wf_env",
+      name: "Needs an environment",
+      description: "",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "get", type: "http-request", position: { x: 240, y: 0 }, config: { method: "GET", url: "{{env.BASE_URL}}/health.json" } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "get" }],
+      variables: {},
+      tags: [],
+      selectedEnvironmentId: null,
+    }
+    fs.writeFileSync(path.join(dir, "no-environment.json"), JSON.stringify({ workflow }))
+
+    const result = await run(["run", "no-environment.json"])
+
+    expect(result.code).toBe(EXIT_USAGE)
+    expect(result.stderr).toContain("environment variables {{env.BASE_URL}} need an environment, and this run has none")
     expect(received).toEqual([])
   })
 
@@ -483,7 +616,7 @@ describe("apiweave run", () => {
   it.each([
     [["run", FIXTURE, "--env", "Prod"], "environment 'Prod' is not in the file (environments: CI)"],
     [["run", FIXTURE, "--workflow", "Nope"], "workflow 'Nope' is not in the project"],
-    [["run", "missing.awecollection"], "cannot read"],
+    [["run", "missing.aweproject"], "cannot read"],
     [["run", FIXTURE, "--reporter", "xml"], "unknown reporter 'xml'"],
     [["run", FIXTURE, "--secret", TOKEN], "--secret expects KEY=value"],
     [["test", FIXTURE], "unknown command 'test'"],
@@ -512,14 +645,14 @@ describe("apiweave run", () => {
       const request = project.workflows[0]!.nodes.find((node) => node.nodeId === "get-health")!
       request.config!.url = "{{env.baseUrl}}/{{data.file}}"
       request.config!.headers!.push({ key: "X-User", value: "{{data.user}}" })
-      fs.writeFileSync(path.join(dir, "data.awecollection"), JSON.stringify(project))
+      fs.writeFileSync(path.join(dir, "data.aweproject"), JSON.stringify(project))
     }
 
     it("runs once per CSV row, each with its own values", async () => {
       writeDataProject()
       fs.writeFileSync(path.join(dir, "rows.csv"), 'file,user\r\nhealth.json,ann\r\nhealth.json,"bob, jr"\r\nhealth.json,cy\r\n')
 
-      const result = await run(["run", "data.awecollection", "-d", "rows.csv", "--var", `baseUrl=${baseUrl}`, "-r", "cli,junit"], {
+      const result = await run(["run", "data.aweproject", "-d", "rows.csv", "--var", `baseUrl=${baseUrl}`, "-r", "cli,junit"], {
         APIWEAVE_SECRET_API_TOKEN: TOKEN,
       })
 
@@ -541,7 +674,7 @@ describe("apiweave run", () => {
         { file: "health.json", user: "cy" },
       ]))
 
-      const result = await run(["run", "data.awecollection", "--iteration-data", "rows.json", "--var", `baseUrl=${baseUrl}`, "-r", "junit"], {
+      const result = await run(["run", "data.aweproject", "--iteration-data", "rows.json", "--var", `baseUrl=${baseUrl}`, "-r", "junit"], {
         APIWEAVE_SECRET_API_TOKEN: TOKEN,
       })
 
@@ -556,7 +689,7 @@ describe("apiweave run", () => {
       writeDataProject()
       fs.writeFileSync(path.join(dir, "rows.csv"), "file,user\nhealth.json,ann\ndown,bob\nhealth.json,cy\n")
 
-      const result = await run(["run", "data.awecollection", "-d", "rows.csv", "--bail", "--var", `baseUrl=${baseUrl}`], {
+      const result = await run(["run", "data.aweproject", "-d", "rows.csv", "--bail", "--var", `baseUrl=${baseUrl}`], {
         APIWEAVE_SECRET_API_TOKEN: TOKEN,
       })
 
@@ -573,7 +706,7 @@ describe("apiweave run", () => {
       requests = []
       writeDataProject()
       fs.writeFileSync(path.join(dir, "rows.csv"), "file,user\nhealth.json,ann\nhealth.json,bob\nhealth.json,cy\n")
-      const cut = await run(["run", "data.awecollection", "-d", "rows.csv", "-n", "2", "--var", `baseUrl=${baseUrl}`], { APIWEAVE_SECRET_API_TOKEN: TOKEN })
+      const cut = await run(["run", "data.aweproject", "-d", "rows.csv", "-n", "2", "--var", `baseUrl=${baseUrl}`], { APIWEAVE_SECRET_API_TOKEN: TOKEN })
       expect(cut.code).toBe(EXIT_PASSED)
       expect(requests).toEqual(["/health.json ann", "/health.json bob"])
     })
@@ -715,7 +848,7 @@ describe("apiweave run — workspace repository", () => {
   it("exits 2 naming the missing secret before sending anything, but only for what would run", async () => {
     const result = await run(["run", REPOSITORY, ...withUrl()])
     expect(result.code).toBe(EXIT_USAGE)
-    expect(result.stderr).toContain("missing secret API_TOKEN")
+    expect(result.stderr).toContain("secrets {{secrets.API_TOKEN}} have no value")
     expect(result.stderr).toContain("APIWEAVE_SECRET_API_TOKEN")
     expect(received).toEqual([])
   })
@@ -948,4 +1081,199 @@ describe("apiweave run — network flags", () => {
     expect((await run(against(tlsServer, ...ca), { ...secretEnv, HTTPS_PROXY: proxy.url, NO_PROXY: "127.0.0.1" })).code).toBe(EXIT_PASSED)
     expect(proxy.tunnels).toHaveLength(2)
   })
+
+  it("sends a gRPC node through --proxy, or HTTPS_PROXY, and honours NO_PROXY", async () => {
+    const grpcServer = await startGrpcServer()
+    const workflow = {
+      name: "gRPC through the network",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        {
+          nodeId: "rpc", type: "grpc", label: "shop.Orders/GetOrder", position: { x: 240, y: 0 },
+          config: {
+            target: grpcServer.target,
+            service: "shop.Orders",
+            method: "GetOrder",
+            schemaSource: "proto",
+            protoFiles: TEST_PROTO_FILES,
+            message: '{"order_id": "o1"}',
+          },
+        },
+        { nodeId: "end", type: "end", position: { x: 480, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "rpc" },
+        { edgeId: "e2", source: "rpc", target: "end" },
+      ],
+      variables: {},
+      tags: [],
+    }
+    fs.writeFileSync(path.join(dir, "grpc.json"), JSON.stringify({ workflow }))
+    try {
+      const grpcRun = (...flags: string[]): Promise<{ code: number; stdout: string; stderr: string }> => run(["run", "grpc.json", ...flags])
+
+      expect((await grpcRun("--proxy", proxy.url)).code).toBe(EXIT_PASSED)
+      expect(proxy.tunnels).toEqual([grpcServer.target])
+
+      expect((await grpcRun()).code).toBe(EXIT_PASSED)
+      expect(proxy.tunnels).toHaveLength(1)
+
+      expect((await run(["run", "grpc.json"], { HTTPS_PROXY: proxy.url })).code).toBe(EXIT_PASSED)
+      expect(proxy.tunnels).toHaveLength(2)
+
+      expect((await run(["run", "grpc.json"], { HTTPS_PROXY: proxy.url, NO_PROXY: "127.0.0.1" })).code).toBe(EXIT_PASSED)
+      expect(proxy.tunnels).toHaveLength(2)
+    } finally {
+      await grpcServer.close()
+    }
+  })
+})
+
+describe("apiweave run — load mode", () => {
+  const base = (): string[] => ["run", FIXTURE, "--workflow", "Health check", "--var", `baseUrl=${baseUrl}`]
+  const secretEnv = { APIWEAVE_SECRET_API_TOKEN: TOKEN }
+
+  it("runs n iterations at the given concurrency and reports per-node latency", async () => {
+    const result = await run([...base(), "-c", "3", "-n", "9"], secretEnv)
+
+    expect(result.code).toBe(EXIT_PASSED)
+    expect(requests).toHaveLength(9)
+    expect(result.stdout).toMatch(/Latency/)
+    expect(result.stdout).toMatch(/p95/)
+    expect(result.stdout).toMatch(/Throughput/)
+  })
+
+  it("exits 1 when a threshold is breached and 0 when it holds", async () => {
+    const breached = await run([...base(), "-c", "2", "-n", "4", "--threshold", "p95<0"], secretEnv)
+    expect(breached.code).toBe(EXIT_FAILED)
+    expect(breached.stdout).toContain("Thresholds breached")
+
+    const held = await run([...base(), "-c", "2", "-n", "4", "--threshold", "p95<60000", "--threshold", "errors<1%"], secretEnv)
+    expect(held.code).toBe(EXIT_PASSED)
+  })
+
+  it("stops starting iterations after --duration", async () => {
+    const result = await run([...base(), "-c", "1", "--duration", "300ms"], secretEnv)
+
+    expect(result.code).toBe(EXIT_PASSED)
+    expect(requests.length).toBeGreaterThan(0)
+    expect(requests.length).toBeLessThan(100_000)
+  })
+
+  it("writes an HTML report with a latency table", async () => {
+    const result = await run([...base(), "-c", "2", "-n", "4", "-r", "html", "--reporter-html-export", "load.html"], secretEnv)
+
+    expect(result.code).toBe(EXIT_PASSED)
+    const html = fs.readFileSync(path.join(dir, "load.html"), "utf8")
+    expect(html).toContain("<h2>Latency")
+    expect(html).toContain("<th class=\"num\">p99</th>")
+  })
+
+  it.each([
+    [["--duration", "5s"], "belong to load mode"],
+    [["-c", "2", "--threshold", "bogus"], "--threshold: invalid threshold"],
+    [["-c", "2", "--duration", "soon"], "--duration must be a positive time"],
+    [["-c", "2"], "needs --iteration-count, --iteration-data or --duration"],
+  ])("exits 2 on bad load options: %j", async (extra, message) => {
+    const result = await run([...base(), ...extra], secretEnv)
+
+    expect(result.code).toBe(EXIT_USAGE)
+    expect(result.stderr).toContain(message)
+    expect(requests).toEqual([])
+  })
+
+  it("refuses a project run", async () => {
+    const result = await run(["run", FIXTURE, "-c", "2", "-n", "2", "--var", `baseUrl=${baseUrl}`], secretEnv)
+
+    expect(result.code).toBe(EXIT_USAGE)
+    expect(result.stderr).toContain("load mode runs one workflow")
+  })
+})
+
+describe("apiweave run — snapshot identity across invocations", () => {
+  let snapshotServer: http.Server
+  let snapshotBody: string
+  let snapshotUrl: string
+
+  beforeAll(async () => {
+    snapshotServer = http.createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" }).end(snapshotBody)
+    })
+    await new Promise<void>((resolve) => snapshotServer.listen(0, "127.0.0.1", resolve))
+    snapshotUrl = `http://127.0.0.1:${(snapshotServer.address() as AddressInfo).port}`
+  })
+
+  afterAll(async () => {
+    await new Promise((resolve) => snapshotServer.close(resolve))
+  })
+
+  /** A workflow export with no `workflowId`, like a hand-written file or another tool's. */
+  function writeExport(file: string): void {
+    const workflow = {
+      name: "Snapshot identity",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+        { nodeId: "get", type: "http-request", label: "GET /", position: { x: 240, y: 0 }, config: { method: "GET", url: `${snapshotUrl}/` } },
+        { nodeId: "check", type: "assertion", label: "Matches baseline", position: { x: 480, y: 0 }, config: { assertions: [{ source: "prev", path: "response.body", operator: "matchesSnapshot" }] } },
+        { nodeId: "end", type: "end", position: { x: 720, y: 0 } },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "get" },
+        { edgeId: "e2", source: "get", target: "check" },
+        { edgeId: "e3", source: "check", target: "end", sourceHandle: "pass" },
+      ],
+      variables: {},
+      tags: [],
+    }
+    fs.writeFileSync(path.join(dir, file), JSON.stringify({ workflow }))
+  }
+
+  it("compares against the baseline the previous invocation recorded, for an export without a workflowId", async () => {
+    writeExport("export.json")
+    const snapshots = path.join(dir, "baselines.json")
+    snapshotBody = JSON.stringify({ status: "ok" })
+
+    const recorded = await run(["run", "export.json", "--snapshots", snapshots])
+    expect(recorded.code).toBe(EXIT_PASSED)
+    const baseline = fs.readFileSync(snapshots, "utf8")
+    expect(Object.keys((JSON.parse(baseline) as { workflows: object }).workflows)).toHaveLength(1)
+
+    // The file is rewritten only when a baseline is recorded or updated: a run that compares leaves it byte for byte.
+    const compared = await run(["run", "export.json", "--snapshots", snapshots])
+    expect(compared.code).toBe(EXIT_PASSED)
+    expect(fs.readFileSync(snapshots, "utf8")).toBe(baseline)
+
+    snapshotBody = JSON.stringify({ status: "changed" })
+    const changed = await run(["run", "export.json", "--snapshots", snapshots])
+    expect(changed.code).toBe(EXIT_FAILED)
+    expect(fs.readFileSync(snapshots, "utf8")).toBe(baseline)
+  })
+
+  it("does the same for a project bundle", async () => {
+    const project = JSON.parse(fs.readFileSync(FIXTURE, "utf8")) as { workflows: Array<Record<string, unknown>> }
+    writeExport("export.json")
+    const exported = JSON.parse(fs.readFileSync(path.join(dir, "export.json"), "utf8")) as { workflow: Record<string, unknown> }
+    project.workflows = [{ ...exported.workflow, workflowId: "wf_snapshot", selectedEnvironmentId: null }]
+    const bundle = { ...project, project: { ...(project as unknown as { project: object }).project, workflowOrder: [{ workflowId: "wf_snapshot", order: 0, enabled: true, continueOnFail: false }] } }
+    fs.writeFileSync(path.join(dir, "project.aweproject"), JSON.stringify(bundle))
+    const snapshots = path.join(dir, "baselines.json")
+    snapshotBody = JSON.stringify({ status: "ok" })
+
+    const first = await run(["run", "project.aweproject", "--snapshots", snapshots])
+    expect(first.stderr).toBe("")
+    expect(first.code).toBe(EXIT_PASSED)
+    const baseline = fs.readFileSync(snapshots, "utf8")
+    expect((await run(["run", "project.aweproject", "--snapshots", snapshots])).code).toBe(EXIT_PASSED)
+    expect(fs.readFileSync(snapshots, "utf8")).toBe(baseline)
+    snapshotBody = JSON.stringify({ status: "changed" })
+    expect((await run(["run", "project.aweproject", "--snapshots", snapshots])).code).toBe(EXIT_FAILED)
+  })
+})
+
+it("does not quote a secrets file it cannot parse", async () => {
+  fs.writeFileSync(path.join(dir, "secrets.json"), '{"K": FAKEsecret1}')
+  const result = await run(["run", FIXTURE, "--secrets-file", "secrets.json"])
+  expect(result.code).toBe(EXIT_USAGE)
+  expect(result.stderr).toContain("secrets.json is not valid JSON")
+  expect(result.stderr).not.toContain("FAKE")
 })

@@ -10,9 +10,12 @@ import type { ExtractorFormProps } from "../../types";
 
 const RESPONSE_PATH_PREFIX = "response.body.";
 
+/** A `$` JSONPath or `xpath:` expression is already rooted at the response; a bare field is not. */
 export function normalizeExtractorPath(path: string): string {
   const trimmed = path.trim();
-  return trimmed.startsWith("response.")
+  return trimmed.startsWith("response.") ||
+    trimmed.startsWith("$") ||
+    trimmed.startsWith("xpath:")
     ? trimmed
     : `${RESPONSE_PATH_PREFIX}${trimmed}`;
 }
@@ -36,20 +39,21 @@ export function ExtractorForm({ onAdd, existingNames = [] }: ExtractorFormProps)
   };
 
   return (
-    <div className="space-y-2 rounded-xs border border-dashed border-border bg-surface-overlay p-3 dark:border-border-dark dark:bg-surface-dark-overlay">
+    <div className="space-y-2 rounded-(--aw-radius-md) bg-surface-overlay p-3">
       <Input
         value={variableName}
         onChange={(event) => setVariableName(event.target.value)}
         placeholder="Variable name (e.g., token)"
         aria-label="Extractor variable name"
+        size="xs"
         className="font-mono"
         {...(nameError ? { error: nameError } : {})}
         {...(!nameError && existingNames.includes(trimmedName)
           ? { helperText: `Replaces the existing "${trimmedName}".` }
           : {})}
       />
-      <div className="flex items-center rounded-xs border border-border bg-surface-raised focus-within:outline-2 focus-within:outline-(--aw-primary) focus-within:outline-offset-(--aw-focus-ring-offset) dark:border-border-dark dark:bg-surface-dark-raised">
-        <span className="select-none pl-3 font-mono text-xs text-text-muted dark:text-text-muted-dark">
+      <div className="flex items-center rounded-(--aw-radius-md) bg-well shadow-inset has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-(--aw-primary) has-[:focus-visible]:outline-offset-(--aw-focus-ring-offset)">
+        <span className="select-none pl-2.5 font-mono text-xs text-text-muted">
           {RESPONSE_PATH_PREFIX}
         </span>
         <input
@@ -57,17 +61,18 @@ export function ExtractorForm({ onAdd, existingNames = [] }: ExtractorFormProps)
           onChange={(event) => setResponsePath(event.target.value)}
           placeholder="data.name"
           aria-label="Extractor path after response.body"
-          className="h-10 min-w-0 flex-1 rounded-xs bg-transparent px-1 font-mono text-sm text-text-primary placeholder:text-text-muted focus:outline-hidden dark:text-text-primary-dark dark:placeholder:text-text-muted-dark"
+          className="h-6 min-w-0 flex-1 rounded-(--aw-radius-md) bg-transparent px-1 font-mono text-xs text-text-primary placeholder:text-text-muted focus-visible:outline-hidden"
         />
       </div>
       <Button
         type="button"
-        size="sm"
+        size="xs"
+        variant="secondary"
         fullWidth
         onClick={handleAdd}
         disabled={!canAdd}
       >
-        <Plus className="h-4 w-4" />
+        <Plus className="h-4 w-4" aria-hidden="true" />
         Add extractor
       </Button>
     </div>

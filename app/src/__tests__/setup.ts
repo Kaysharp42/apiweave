@@ -1,5 +1,13 @@
 import "@testing-library/jest-dom/vitest";
-import { vi } from "vitest";
+import { beforeEach, vi } from "vitest";
+import useCanvasStore from "../stores/CanvasStore";
+
+// Node expansion and the open node menu live in a module-level store, so a
+// node expanded by one test would start the next test expanded. Every test
+// begins with every node collapsed and no menu open, as a fresh canvas does.
+beforeEach(() => {
+  useCanvasStore.getState().resetCanvasNodeUi();
+});
 
 vi.stubGlobal("__APIWEAVE_IPC__", {
   invoke: vi
@@ -35,6 +43,17 @@ if (typeof Blob !== "undefined" && typeof Blob.prototype.text !== "function") {
       reader.onerror = () => reject(reader.error ?? new Error("read failed"));
       reader.readAsText(this);
     });
+  };
+}
+
+// jsdom implements no ResizeObserver, which Electron's renderer does. Headless
+// UI's Listbox watches its trigger with one while closing; jsdom has no layout
+// to observe, so an observer that never fires is the faithful stand-in.
+if (typeof window !== "undefined" && typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
   };
 }
 

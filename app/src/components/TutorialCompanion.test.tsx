@@ -4,7 +4,12 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TutorialCompanion } from "./TutorialCompanion";
 import { findTutorialLesson } from "../constants/tutorials/curriculum";
-import { CanvasControlsClearance } from "../constants/CanvasChrome";
+import {
+  CanvasControlsClearance,
+  CanvasFloatBottom,
+  RunFollowPillClearance,
+  StatusBarClearance,
+} from "../constants/CanvasChrome";
 import type { TutorialCompanionProps } from "../types";
 
 const LESSON =
@@ -65,6 +70,22 @@ describe("TutorialCompanion", () => {
     expect(floating?.style.left).toBe(`${CanvasControlsClearance}px`);
   });
 
+  it.each([
+    ["panel", false],
+    ["strip", true],
+  ])(
+    "keeps the %s clear of the status bar and run-follow pill",
+    (_name, isCollapsed) => {
+      renderCompanion({ isCollapsed });
+      const floating = document.querySelector<HTMLElement>(".absolute.z-30");
+      expect(floating).not.toBeNull();
+      expect(floating?.style.bottom).toBe(`${CanvasFloatBottom}px`);
+      const bottom = Number.parseFloat(floating?.style.bottom ?? "0");
+      expect(bottom).toBeGreaterThanOrEqual(StatusBarClearance);
+      expect(bottom).toBeGreaterThanOrEqual(RunFollowPillClearance);
+    },
+  );
+
   it("shows the lesson, step count and instruction", () => {
     renderCompanion();
     expect(
@@ -101,7 +122,9 @@ describe("TutorialCompanion", () => {
     expect(
       screen.getByRole("button", { name: /Mark lesson complete/ }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Next$/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /^Next$/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("offers Next lesson once the final step is complete", () => {

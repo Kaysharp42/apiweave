@@ -1,12 +1,14 @@
 import { resolveExtractorPath } from "@shared/extractors/extractorPath"
+import type { AriaScope } from "@shared/types/AriaScope"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { NodeEvidence } from "@shared/types/NodeEvidence"
 import type { NodeEvidencePage } from "@shared/types/NodeEvidencePage"
 import type { Run } from "@shared/types/Run"
 import type { RunResult } from "@shared/types/RunResult"
-import type { RunHistoryCursor } from "../repositories/RunRepository"
-import { EVIDENCE_PREVIEW_DEFAULT_BYTES, INLINE_RESULT_BUDGET_BYTES, truncateUtf8 } from "./read_budgets"
-import { sanitizeAgentReadValue } from "./secret_utils"
+import type { RunHistoryCursor, RunNodeResultSelection } from "../repositories/RunRepository"
+import { EVIDENCE_PREVIEW_DEFAULT_BYTES, INLINE_RESULT_BUDGET_BYTES, CALL_EVIDENCE_MAX_ITERATIONS, truncateUtf8, truncateUtf8Marked } from "./read_budgets"
+import { scopeAriaSnapshot } from "./aria_scope"
+import { isAbsoluteUrl, sanitizeAgentReadValue, sanitizeUrlForExport } from "./secret_utils"
 import { assertCursorSnapshot, cursorScope, openKeysetCursor, sealCursor } from "../ipc/opaque_cursor"
 
 /* ------------------------------------------------------------------------- *
@@ -53,7 +55,7 @@ export function openHistoryCursor(
  * Targeted node evidence over one authorized run snapshot.
  * ------------------------------------------------------------------------- */
 
-export const EVIDENCE_SECTIONS = ["error", "assertions", "extractors", "request", "response"] as const
+export const EVIDENCE_SECTIONS = ["error", "assertions", "extractors", "request", "response", "browser", "call"] as const
 
 export type EvidenceSection = (typeof EVIDENCE_SECTIONS)[number]
 
@@ -62,6 +64,8 @@ export interface EvidenceSelection {
   readonly sections?: readonly EvidenceSection[]
   readonly path?: string
   readonly maxBytes?: number
+  /** Which part of a browser step's ARIA snapshot to return; default "auto" (dialog, else main, else page). */
+  readonly scope?: AriaScope
   readonly start?: number
   readonly end?: number
 }
@@ -78,10 +82,10 @@ const ALL_SECTIONS: readonly EvidenceSection[] = EVIDENCE_SECTIONS
  * Build bounded evidence for a small node set. Selection runs here — before
  * the router's redaction pass — so masking keeps its original body, header
  * and URL context instead of selecting from an already-flattened shape.
- * Bodies are previewed, never echoed whole: every preview states its total
- * size and whether it was cut.
+ * Bodies and a browser step's ARIA snapshot are previewed, never echoed whole:
+ * every preview states its total size and whether it was cut.
  */
-export function buildNodeEvidencePage(run: Run, selection: EvidenceSelection): NodeEvidencePage {
+export function buildNodeEvidencePage(run: RunNodeResultSelection, selection: EvidenceSelection): NodeEvidencePage {
   const wanted = new Set(selection.sections ?? ALL_SECTIONS)
   const maxBytes = selection.maxBytes ?? EVIDENCE_PREVIEW_DEFAULT_BYTES
   const results = new Map(run.results.map((result) => [result.nodeId, result]))
@@ -93,12 +97,8 @@ export function buildNodeEvidencePage(run: Run, selection: EvidenceSelection): N
       missingNodeIds.push(nodeId)
       continue
     }
-    items.push(buildNodeEvidence(result, wanted, {
-      maxBytes,
-      ...(selection.path !== undefined ? { path: selection.path } : {}),
-      ...(selection.start !== undefined ? { start: selection.start } : {}),
-      ...(selection.end !== undefined ? { end: selection.end } : {}),
-    }))
+    // The selection's path, scope and window are already exact optionals; only maxBytes gets its default.
+    items.push(buildNodeEvidence(result, wanted, { ...selection, maxBytes }))
   }
   const omittedSections = ALL_SECTIONS.filter((section) => !wanted.has(section))
   const withOmissions: NodeEvidence[] = items.map((item) => ({ ...item, omittedSections: [...item.omittedSections, ...omittedSections] }))
@@ -116,7 +116,7 @@ export function buildNodeEvidencePage(run: Run, selection: EvidenceSelection): N
 function buildNodeEvidence(
   result: RunResult,
   wanted: ReadonlySet<EvidenceSection>,
-  bounds: EvidenceBounds & { path?: string },
+  bounds: EvidenceBounds & { path?: string; scope?: AriaScope },
 ): NodeEvidence {
   const base = {
     nodeId: result.nodeId,
@@ -134,32 +134,84 @@ function buildNodeEvidence(
     ...(wanted.has("error") && result.error !== undefined && result.error !== null ? { error: result.error } : {}),
     ...(wanted.has("assertions") && result.assertions !== undefined ? { assertions: result.assertions } : {}),
     ...(wanted.has("extractors") && result.extractorOutcomes !== undefined ? { extractorOutcomes: [...result.extractorOutcomes] } : {}),
-    ...(wanted.has("request") ? { request: buildRequestEvidence(result.request, bounds) } : {}),
+    ...(wanted.has("request") ? { request: buildRequestEvidence(result.request, result.sentCookies, bounds) } : {}),
     ...(wanted.has("response") ? { response: buildResponseEvidence(result.response, bounds) } : {}),
+    ...(wanted.has("browser") && result.browser !== undefined ? { browser: buildBrowserEvidence(result.browser, bounds) } : {}),
+    ...(wanted.has("call") && result.subWorkflow !== undefined ? { call: callEvidenceSummary(result.subWorkflow) } : {}),
     omittedSections: [],
     budgetOmitted: false,
   }
 }
 
+/**
+ * A Call Workflow node's child-run summary, as an agent reads it: the target,
+ * the child run id to follow the failure into, and — for a for-each call —
+ * each iteration's run id and status in item order. A for-each may run a
+ * thousand iterations, so the rows are capped; the cap keeps every
+ * failed/cancelled iteration first (they are the ones worth opening) and fills
+ * the rest with passed ones, counting what it left out in
+ * `omittedIterationCount`. Shared by the node-evidence read and the
+ * debug-context summary so the two agree on a call.
+ */
+export function callEvidenceSummary(
+  sub: NonNullable<RunResult["subWorkflow"]>,
+): NonNullable<NodeEvidence["call"]> {
+  return {
+    workflowId: sub.workflowId,
+    ...(sub.runId !== undefined ? { runId: sub.runId } : {}),
+    status: sub.status,
+    nodeCount: sub.nodeCount,
+    failedNodeCount: sub.failedNodeCount,
+    ...(sub.forEach === undefined ? {} : {
+      forEach: {
+        itemCount: sub.forEach.itemCount,
+        ranCount: sub.forEach.ranCount,
+        failedCount: sub.forEach.failedCount,
+        iterations: boundedIterations(sub.forEach),
+        omittedIterationCount: Math.max(0, sub.forEach.iterations.length - CALL_EVIDENCE_MAX_ITERATIONS),
+      },
+    }),
+  }
+}
+
+/** The iteration rows `callEvidenceSummary` carries: non-passing rows first, then passed ones, back in item order. */
+type CallIterationRow = NonNullable<NonNullable<NonNullable<NodeEvidence["call"]>["forEach"]>["iterations"][number]>
+
+function boundedIterations(
+  forEach: NonNullable<NonNullable<RunResult["subWorkflow"]>["forEach"]>,
+): CallIterationRow[] {
+  const rows = forEach.iterations
+  const keep = [...rows.filter((row) => row.status !== "passed"), ...rows.filter((row) => row.status === "passed")]
+    .slice(0, CALL_EVIDENCE_MAX_ITERATIONS)
+    .sort((left, right) => left.index - right.index)
+  return keep.map((iteration) => ({
+    index: iteration.index,
+    ...(iteration.runId !== undefined ? { runId: iteration.runId } : {}),
+    status: iteration.status,
+  }))
+}
+
 // fallow-ignore-next-line complexity
 function buildRequestEvidence(
   request: JsonValue | null | undefined,
+  sentCookies: RunResult["sentCookies"],
   bounds: EvidenceBounds,
 ): NonNullable<NodeEvidence["request"]> {
   const record = isRecord(request) ? request : null
   const method = typeof record?.["method"] === "string" ? record["method"] : null
   const url = typeof record?.["url"] === "string" ? record["url"] : null
+  // Names and sources only: the stored field never held a cookie value.
+  const cookies = sentCookies === undefined ? {} : { sentCookies: sentCookies.map((cookie) => ({ ...cookie })) }
   const body = record?.["body"]
-  if (body === undefined) return { method, url }
+  if (body === undefined) return { method, url, ...cookies }
   // Redact while the body is still structured: serializing first would turn
   // the payload into one opaque string the key-aware redactor cannot walk.
   const preview = previewValue(redactBody(body), bounds)
   return {
     method,
     url,
-    ...(preview.preview !== undefined ? { preview: preview.preview } : {}),
-    ...(preview.previewTruncated !== undefined ? { previewTruncated: preview.previewTruncated } : {}),
-    ...(preview.totalBytes !== undefined ? { totalBytes: preview.totalBytes } : {}),
+    ...cookies,
+    ...preview,
   }
 }
 
@@ -186,9 +238,7 @@ function buildResponseEvidence(
         statusCode,
         storedTruncated,
         pathStatus: "resolved" as const,
-        ...(preview.preview !== undefined ? { preview: preview.preview } : {}),
-        ...(preview.previewTruncated !== undefined ? { previewTruncated: preview.previewTruncated } : {}),
-        ...(preview.totalBytes !== undefined ? { totalBytes: preview.totalBytes } : {}),
+        ...preview,
       }
     }
     return { statusCode, storedTruncated, pathStatus: selected.reason }
@@ -197,9 +247,96 @@ function buildResponseEvidence(
   return {
     statusCode,
     storedTruncated,
-    ...(preview.preview !== undefined ? { preview: preview.preview } : {}),
-    ...(preview.previewTruncated !== undefined ? { previewTruncated: preview.previewTruncated } : {}),
-    ...(preview.totalBytes !== undefined ? { totalBytes: preview.totalBytes } : {}),
+    ...preview,
+  }
+}
+
+/**
+ * The identity and compared text of a browser step, shared by the node-evidence
+ * read and the debug-context summary: both cut page text to their own byte
+ * budget and carry the same fields, so the two reads agree on a step.
+ *
+ * Run history keeps a step's addresses as visited. An agent read withholds
+ * secret-named query parameters in every field named `url` (the transport's
+ * {@link sanitizeAgentReadValue}), so a compared value that is itself a page
+ * address gets that same treatment here, before it is cut: otherwise the page
+ * address an agent sees masked in `url` arrives whole in `actual` beside it.
+ */
+export function browserEvidenceSummary(
+  browser: NonNullable<RunResult["browser"]>,
+  maxTextBytes: number,
+): {
+  action: string
+  url?: string
+  title?: string
+  expected?: string
+  actual?: string
+} {
+  const text = (value: string): string =>
+    truncateUtf8Marked(isAddressValue(browser.action, value) ? sanitizeUrlForExport(value) : value, maxTextBytes)
+  return {
+    action: browser.action,
+    ...(browser.url !== undefined ? { url: browser.url } : {}),
+    ...(browser.title !== undefined ? { title: browser.title } : {}),
+    ...(browser.expected !== undefined ? { expected: text(browser.expected) } : {}),
+    ...(browser.actual !== undefined ? { actual: text(browser.actual) } : {}),
+  }
+}
+
+/**
+ * Whether a browser step's compared value is a page address. Both values of
+ * `expect-url` are, whatever their shape — they are the same kind of value a
+ * `url` field holds, and get the same treatment. `extract` does not store which
+ * part of the page it read, so its value counts as an address when it is one:
+ * an absolute URL, which `from: "url"` always is (an extracted link is an
+ * address too). Any other extracted text is left as stored.
+ */
+function isAddressValue(action: string, value: string): boolean {
+  if (action === "expect-url") return true
+  return action === "extract" && isAbsoluteUrl(value)
+}
+
+/**
+ * One browser step's stored evidence, as an agent reads it. The ARIA snapshot
+ * goes through the same bounded, windowable text preview a response body does
+ * (a whole snapshot is up to 64 KiB, most of a page budget, and an agent
+ * repairing a locator usually needs a slice, not the document) — scoped first,
+ * so the preview and its byte window address the dialog or main content the
+ * locator lives in rather than the navigation chrome that opens every
+ * snapshot. `expected` and `actual` are page text too, so they are cut to the
+ * caller's preview cap with a visible marker rather than arriving whole. The
+ * screenshot is reported as a presence flag: its artifact id is a transport
+ * detail (the bytes are read through a different, capped route), never part
+ * of this read.
+ */
+function buildBrowserEvidence(
+  browser: NonNullable<RunResult["browser"]>,
+  bounds: EvidenceBounds & { scope?: AriaScope },
+): NonNullable<NodeEvidence["browser"]> {
+  return {
+    ...browserEvidenceSummary(browser, bounds.maxBytes),
+    ...(browser.detail !== undefined ? { detail: truncateUtf8Marked(browser.detail, bounds.maxBytes) } : {}),
+    ...(browser.evidenceNote !== undefined ? { evidenceNote: browser.evidenceNote } : {}),
+    hasScreenshot: browser.screenshotArtifactId !== undefined,
+    ...(browser.ariaSnapshot !== undefined ? { ariaSnapshot: snapshotPreview(browser.ariaSnapshot, bounds) } : {}),
+  }
+}
+
+function snapshotPreview(
+  snapshot: string,
+  bounds: EvidenceBounds & { scope?: AriaScope },
+): NonNullable<NonNullable<NodeEvidence["browser"]>["ariaSnapshot"]> {
+  // Scope the stored (already masked) text, then window the scoped text: the
+  // preview and its offsets address what was actually returned, and masking
+  // still ran on the full text before any of it reached here.
+  const scoped = scopeAriaSnapshot(snapshot, bounds.scope ?? "auto")
+  const preview = previewText(scoped.text, bounds)
+  return {
+    preview: preview.preview,
+    previewTruncated: preview.previewTruncated,
+    totalBytes: preview.totalBytes,
+    scope: scoped.applied,
+    ...(scoped.note !== undefined ? { scopeNote: scoped.note } : {}),
   }
 }
 
@@ -223,7 +360,7 @@ function redactBody(body: JsonValue): JsonValue {
 function selectResponsePath(
   scope: JsonValue,
   path: string,
-): { found: true; value: unknown } | { found: false; reason: "path-missing" | "type-mismatch" } {
+): { found: true; value: unknown } | { found: false; reason: "path-missing" | "type-mismatch" | "invalid-path" } {
   const resolution = resolveExtractorPath({ response: scope }, path)
   if (resolution.failureReason !== null) {
     return { found: false, reason: resolution.failureReason }
@@ -241,7 +378,7 @@ function previewSelected(
   bounds: EvidenceBounds,
 ): { preview?: string; previewTruncated?: boolean; totalBytes?: number } {
   const text = JSON.stringify(value) ?? "null"
-  return previewText(text, bounds)
+  return previewFields(previewText(text, bounds))
 }
 
 /** Serialize a body to a bounded text preview with explicit cut accounting. */
@@ -251,13 +388,24 @@ function previewValue(
 ): { preview?: string; previewTruncated?: boolean; totalBytes?: number } {
   const text = typeof body === "string" ? body : JSON.stringify(body)
   if (text === undefined) return {}
-  return previewText(text, bounds)
+  return previewFields(previewText(text, bounds))
 }
 
-function previewText(
+/**
+ * Serialize a value to a bounded text preview with explicit cut accounting.
+ * Shared by the node-evidence read and the browser inspection read, so a
+ * snapshot window means the same bytes in both.
+ *
+ * `previewTruncated` means the returned window is not the whole text — either
+ * because the caller asked for `start`/`end` or because `maxBytes` cut it, which
+ * is what the field has always stated. `maxBytesCut` isolates the second case:
+ * a caller that says "cut at maxBytes" must key on it, or a window the caller
+ * chose is described as a cap that never acted.
+ */
+export function previewText(
   text: string,
   bounds: EvidenceBounds,
-): { preview: string; previewTruncated: boolean; totalBytes: number } {
+): { preview: string; previewTruncated: boolean; maxBytesCut: boolean; totalBytes: number } {
   const totalBytes = Buffer.byteLength(text, "utf8")
   const start = bounds.start ?? 0
   // Every bound on this path is a byte count, so the window and the cap are
@@ -268,9 +416,18 @@ function previewText(
   const head = bounds.end === undefined ? text : truncateUtf8(text, bounds.end)
   const window = head.slice(truncateUtf8(head, start).length)
   const preview = truncateUtf8(window, bounds.maxBytes)
-  const windowCut = start > 0 || (bounds.end !== undefined && bounds.end < totalBytes)
-  const cut = windowCut || Buffer.byteLength(preview, "utf8") < Buffer.byteLength(window, "utf8")
-  return { preview, previewTruncated: cut, totalBytes }
+  const maxBytesCut = Buffer.byteLength(preview, "utf8") < Buffer.byteLength(window, "utf8")
+  const windowed = start > 0 || (bounds.end !== undefined && bounds.end < totalBytes)
+  return { preview, previewTruncated: windowed || maxBytesCut, maxBytesCut, totalBytes }
+}
+
+/** The fields of a text preview an evidence section carries: `maxBytesCut` is the inspection read's alone. */
+function previewFields({ preview, previewTruncated, totalBytes }: ReturnType<typeof previewText>): {
+  preview: string
+  previewTruncated: boolean
+  totalBytes: number
+} {
+  return { preview, previewTruncated, totalBytes }
 }
 
 interface BudgetInput {
@@ -282,8 +439,9 @@ interface BudgetInput {
   readonly budgetLimitBytes: number
 }
 /**
- * Hold the page to the aggregate inline budget. Over-budget pages drop body
- * previews largest-first and mark those entries `budgetOmitted` with a stated
+ * Hold the page to the aggregate inline budget. Over-budget pages drop previews
+ * largest-first — request/response bodies and a browser step's page text and
+ * snapshot window — and mark those entries `budgetOmitted` with a stated
  * selector (refetch the node alone) — metadata and counts always survive.
  */
 // fallow-ignore-next-line complexity
@@ -303,27 +461,17 @@ function applyEvidenceBudget(page: BudgetInput): NodeEvidencePage {
   if (withoutBudget.budgetBytes <= page.budgetLimitBytes) return withoutBudget
   const sizes = page.items.map((item, index) => ({
     index,
-    bytes: Buffer.byteLength(JSON.stringify(item.request?.preview ?? ""), "utf8")
-      + Buffer.byteLength(JSON.stringify(item.response?.preview ?? ""), "utf8"),
+    bytes: droppablePreviewBytes(item),
   })).sort((left, right) => right.bytes - left.bytes)
   let omittedBodyCount = 0
   let budgetBytes = withoutBudget.budgetBytes
   for (const { index, bytes } of sizes) {
     if (budgetBytes <= page.budgetLimitBytes || bytes === 0) break
     const item = items[index]!
-    const hadRequestPreview = item.request?.preview !== undefined
-    const hadResponsePreview = item.response?.preview !== undefined
-    const freed = Buffer.byteLength(JSON.stringify(hadRequestPreview ? item.request?.preview : ""), "utf8")
-      + Buffer.byteLength(JSON.stringify(hadResponsePreview ? item.response?.preview : ""), "utf8")
-    const request = item.request === undefined ? undefined : dropRequestPreview(item.request)
-    const response = item.response === undefined ? undefined : dropResponsePreview(item.response)
-    items[index] = {
-      ...item,
-      ...(request === undefined ? {} : { request }),
-      ...(response === undefined ? {} : { response }),
-      budgetOmitted: true,
-    }
-    omittedBodyCount += (hadRequestPreview ? 1 : 0) + (hadResponsePreview ? 1 : 0)
+    const freed = droppablePreviewBytes(item)
+    const dropped = dropPreviews(item)
+    items[index] = { ...dropped.item, budgetOmitted: true }
+    omittedBodyCount += dropped.omittedBodies
     budgetBytes -= freed
   }
   return {
@@ -351,6 +499,71 @@ function dropRequestPreview(section: NonNullable<NodeEvidence["request"]>): NonN
 
 /** Copy a response section without its body preview key. */
 function dropResponsePreview(section: NonNullable<NodeEvidence["response"]>): NonNullable<NodeEvidence["response"]> {
+  const rest = { ...section }
+  delete rest.preview
+  return rest
+}
+
+/**
+ * JSON-encoded bytes of every preview one entry may lose: the request and
+ * response bodies, and a browser step's page text (compared values, detail and
+ * the snapshot window). Counted as they serialize — quotes and escapes
+ * included — so `freed` is exactly the page size that disappears.
+ */
+function droppablePreviewBytes(item: NodeEvidence): number {
+  return encodedBytes(item.request?.preview)
+    + encodedBytes(item.response?.preview)
+    + encodedBytes(item.browser?.expected)
+    + encodedBytes(item.browser?.actual)
+    + encodedBytes(item.browser?.detail)
+    + encodedBytes(item.browser?.ariaSnapshot?.preview)
+}
+
+function encodedBytes(text: string | undefined): number {
+  return text === undefined ? 0 : Buffer.byteLength(JSON.stringify(text), "utf8")
+}
+
+/**
+ * Copy one entry with its droppable previews removed. Request/response keep
+ * their truncation accounting (`previewTruncated`, `totalBytes`) and a browser
+ * step keeps its ARIA totals plus `action`/`hasScreenshot`, so a dropped
+ * preview reads as a size the caller can refetch — never as "nothing was
+ * stored". Only request and response bodies count as `omittedBodies`; a browser
+ * step's dropped text is signalled by the entry's `budgetOmitted`.
+ */
+function dropPreviews(item: NodeEvidence): { item: NodeEvidence; omittedBodies: number } {
+  const dropped = { ...item }
+  let omittedBodies = 0
+  if (dropped.request !== undefined) {
+    if (dropped.request.preview !== undefined) omittedBodies += 1
+    dropped.request = dropRequestPreview(dropped.request)
+  }
+  if (dropped.response !== undefined) {
+    if (dropped.response.preview !== undefined) omittedBodies += 1
+    dropped.response = dropResponsePreview(dropped.response)
+  }
+  if (dropped.browser !== undefined) dropped.browser = dropBrowserText(dropped.browser)
+  return { item: dropped, omittedBodies }
+}
+
+/** Copy a browser section without the page text that pushed the page over budget. */
+function dropBrowserText(section: NonNullable<NodeEvidence["browser"]>): NonNullable<NodeEvidence["browser"]> {
+  const snapshot = section.ariaSnapshot === undefined ? undefined : dropSnapshotPreview(section.ariaSnapshot)
+  const rest = { ...section }
+  delete rest.expected
+  delete rest.actual
+  delete rest.detail
+  delete rest.ariaSnapshot
+  return {
+    ...rest,
+    ...(snapshot === undefined ? {} : { ariaSnapshot: snapshot }),
+  }
+}
+
+/** Copy a snapshot preview without its window, keeping the size that states what is missing. */
+function dropSnapshotPreview(
+  section: NonNullable<NonNullable<NodeEvidence["browser"]>["ariaSnapshot"]>,
+): NonNullable<NonNullable<NodeEvidence["browser"]>["ariaSnapshot"]> {
   const rest = { ...section }
   delete rest.preview
   return rest

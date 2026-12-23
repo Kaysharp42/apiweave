@@ -22,11 +22,7 @@ import type {
   Project,
   Run,
   RunResult,
-  KeyValue,
   WorkspaceTab,
-  CanvasAction,
-  ApiResponseEnvelope,
-  PaginatedResponse,
 } from "../index";
 
 // ============================================================
@@ -67,7 +63,7 @@ const _mockNode: CanvasNode = {
   type: "http-request",
   position: { x: 0, y: 0 },
   data: {
-    label: "HTTP Request",
+    label: "HTTP request",
     config: {},
   },
 };
@@ -156,7 +152,6 @@ const _mockEnvironment: ScopedEnvironment = {
   scopeType: "workspace",
   scopeId: "ws-1",
   isDefault: true,
-  allowedWorkspaceIds: ["ws-1"],
   createdAt: "2026-01-01T00:00:00Z",
   updatedAt: "2026-01-01T00:00:00Z",
 };
@@ -176,16 +171,6 @@ const _mockCollection: Project = {
 };
 
 // ============================================================
-// KeyValue type tests
-// ============================================================
-
-const _mockKeyValue: KeyValue = {
-  key: "Content-Type",
-  value: "application/json",
-  enabled: true,
-};
-
-// ============================================================
 // WorkspaceTab type tests
 // ============================================================
 
@@ -195,32 +180,6 @@ const _mockTab: WorkspaceTab = {
   workspaceId: "ws-1",
   name: "Test Workflow",
   isDirty: false,
-};
-
-// ============================================================
-// CanvasAction type tests
-// ============================================================
-
-const _mockAction: CanvasAction = {
-  type: "duplicate",
-  nodeId: "node-1",
-  timestamp: Date.now(),
-};
-
-// ============================================================
-// API response type tests
-// ============================================================
-
-const _mockPaginatedResponse: PaginatedResponse<Workflow> = {
-  workflows: [_mockWorkflow],
-  total: 1,
-  skip: 0,
-  limit: 20,
-};
-
-const _mockEnvelope: ApiResponseEnvelope<Workflow> = {
-  data: _mockWorkflow,
-  total: 1,
 };
 
 // ============================================================
@@ -240,8 +199,4 @@ void _mockRunResult;
 void _mockVariable;
 void _mockEnvironment;
 void _mockCollection;
-void _mockKeyValue;
 void _mockTab;
-void _mockAction;
-void _mockPaginatedResponse;
-void _mockEnvelope;

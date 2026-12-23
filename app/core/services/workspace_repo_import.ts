@@ -1,10 +1,17 @@
 import { WorkflowEdgeSchema } from "@shared/zod-schemas/WorkflowEdgeSchema"
 import { WorkflowNodeSchema } from "@shared/zod-schemas/WorkflowNodeSchema"
-import type { CollectionRepository, EnvironmentRepository, WorkflowRepository, WorkspaceRepository } from "../repositories"
+import { baseEnvironmentProblem } from "@shared/environments/environment_chain"
+import type { CollectionRepository, EnvironmentRepository, NodePresetRepository, WorkflowRepository, WorkspaceRepository } from "../repositories"
 import { ValidationError } from "../ipc/errors"
 import type { ExportedWorkflow } from "./project_export_service"
 import { exportWorkflow, workflowFileText, type WorkspaceSnapshot } from "./workspace_repo_format"
-import { keepWithheldConfig, keepWithheldNodeTemplates, keepWithheldVariables, withheldPlaceholderWarning } from "./withheld_credentials"
+import {
+  keepWithheldConfig,
+  keepWithheldNodeTemplates,
+  keepWithheldPresetConfig,
+  keepWithheldVariables,
+  withheldPlaceholderWarning,
+} from "./withheld_credentials"
 
 /** Applies a validated workspace-repository snapshot as one atomic local import. */
 export class WorkspaceRepoImporter {
@@ -13,11 +20,12 @@ export class WorkspaceRepoImporter {
     private readonly collections: CollectionRepository,
     private readonly workflows: WorkflowRepository,
     private readonly environments: EnvironmentRepository,
+    private readonly presets: NodePresetRepository,
   ) {}
 
   public apply(workspaceId: string, snapshot: WorkspaceSnapshot): readonly string[] {
     if (snapshot.workspace.workspaceId !== workspaceId) {
-      throw new ValidationError(`snapshot workspace ${snapshot.workspace.workspaceId} does not match target workspace ${workspaceId}`)
+      throw new ValidationError(`snapshot workspace '${snapshot.workspace.name}' does not match target workspace`)
     }
 
     const warnings: string[] = []
@@ -27,14 +35,16 @@ export class WorkspaceRepoImporter {
 
   private applyInTransaction(workspaceId: string, snapshot: WorkspaceSnapshot, warnings: string[]): void {
     const workspace = this.workspaces.getById(workspaceId)
-    if (workspace === undefined) throw new ValidationError(`workspace ${workspaceId} not found`)
+    if (workspace === undefined) throw new ValidationError("workspace not found")
     const previousProjects = this.collections.listByWorkspace(workspaceId).items
     const previousWorkflows = this.workflows.listByWorkspace(workspaceId, true).items
     const previousEnvironments = this.environments.listByWorkspace(workspaceId).items
       .filter((environment) => environment.scopeType === "workspace")
+    const previousPresets = this.presets.listByWorkspace(workspaceId).items
 
     this.assertIdsBelongHere(snapshot, workspaceId)
     this.assertWorkflowProjectsExist(snapshot)
+    this.assertBaseEnvironmentChain(snapshot.environments)
     if (workspace.name !== snapshot.workspace.name || workspace.description !== snapshot.workspace.description) {
       this.workspaces.update(workspaceId, { name: snapshot.workspace.name, description: snapshot.workspace.description })
     }
@@ -42,8 +52,9 @@ export class WorkspaceRepoImporter {
     this.upsertProjects(workspaceId, snapshot)
     this.upsertEnvironments(workspaceId, snapshot, chosenDefault)
     for (const incoming of snapshot.workflows) this.upsertWorkflow(workspaceId, incoming, warnings)
+    for (const incoming of snapshot.presets) this.upsertPreset(workspaceId, incoming)
     this.updateWorkflowCounts(snapshot)
-    this.deleteMissing(snapshot, previousProjects, previousWorkflows, previousEnvironments)
+    this.deleteMissing(snapshot, previousProjects, previousWorkflows, previousEnvironments, previousPresets)
     this.repairWorkspaceDefault(workspaceId, warnings)
   }
 
@@ -58,8 +69,19 @@ export class WorkspaceRepoImporter {
     }
   }
 
+  /**
+   * Two passes, so a child may name a base that appears later in the snapshot:
+   * every environment is written with no base first, then each base link is
+   * set. A link that is already right is not rewritten.
+   */
   private upsertEnvironments(workspaceId: string, snapshot: WorkspaceSnapshot, chosenDefault: string | undefined): void {
     for (const incoming of snapshot.environments) this.upsertEnvironment(workspaceId, incoming, chosenDefault)
+    for (const incoming of snapshot.environments) {
+      const stored = this.environments.getById(incoming.environmentId)
+      if (stored !== undefined && stored.baseEnvironmentId !== incoming.baseEnvironmentId) {
+        this.environments.update(incoming.environmentId, { baseEnvironmentId: incoming.baseEnvironmentId })
+      }
+    }
     if (chosenDefault !== undefined) this.keepOneDefault(workspaceId, chosenDefault)
   }
 
@@ -78,7 +100,7 @@ export class WorkspaceRepoImporter {
       isDefault: chosenDefault === undefined ? stored?.isDefault ?? false : incoming.environmentId === chosenDefault,
     }
     if (stored === undefined) {
-      this.environments.create({ environmentId: incoming.environmentId, workspaceId, ...fields, secrets: {} })
+      this.environments.create({ environmentId: incoming.environmentId, workspaceId, ...fields, baseEnvironmentId: null, secrets: {} })
       return
     }
     const storedFields = {
@@ -133,6 +155,19 @@ export class WorkspaceRepoImporter {
     else this.workflows.update(incoming.workflowId, fields, "git")
   }
 
+  private upsertPreset(workspaceId: string, incoming: WorkspaceSnapshot["presets"][number]): void {
+    const stored = this.presets.getById(incoming.presetId)
+    const config = keepWithheldPresetConfig(stored, incoming.nodeType, incoming.config)
+    const fields = { name: incoming.name, nodeType: incoming.nodeType, config }
+    if (stored === undefined) {
+      this.presets.create({ presetId: incoming.presetId, workspaceId, ...fields })
+      return
+    }
+    if (stored.name !== fields.name || stored.nodeType !== fields.nodeType || JSON.stringify(stored.config) !== JSON.stringify(fields.config)) {
+      this.presets.update(incoming.presetId, fields)
+    }
+  }
+
   private updateWorkflowCounts(snapshot: WorkspaceSnapshot): void {
     for (const project of snapshot.projects) {
       const stored = this.collections.getById(project.projectId)
@@ -146,16 +181,28 @@ export class WorkspaceRepoImporter {
     previousProjects: ReturnType<CollectionRepository["listByWorkspace"]>["items"],
     previousWorkflows: ReturnType<WorkflowRepository["listByWorkspace"]>["items"],
     previousEnvironments: ReturnType<EnvironmentRepository["listByWorkspace"]>["items"],
+    previousPresets: ReturnType<NodePresetRepository["listByWorkspace"]>["items"],
   ): void {
-    const workflowIds = new Set(snapshot.workflows.map((workflow) => workflow.workflowId))
-    for (const workflow of previousWorkflows) if (!workflowIds.has(workflow.workflowId)) this.workflows.delete(workflow.workflowId)
-    const projectIds = new Set(snapshot.projects.map((project) => project.projectId))
-    for (const project of previousProjects) if (!projectIds.has(project.collectionId)) this.collections.delete(project.collectionId)
-    const environmentIds = new Set(snapshot.environments.map((environment) => environment.environmentId))
-    for (const environment of previousEnvironments) {
-      if (environment.scopeType !== "workspace" || environmentIds.has(environment.environmentId)) continue
-      this.detachEnvironmentReferences(snapshot.workspace.workspaceId, environment.environmentId)
-      this.environments.delete(environment.environmentId)
+    this.deleteAbsent(snapshot.workflows.map((workflow) => workflow.workflowId), previousWorkflows, (workflow) => workflow.workflowId, (id) => this.workflows.delete(id))
+    this.deleteAbsent(snapshot.projects.map((project) => project.projectId), previousProjects, (project) => project.collectionId, (id) => this.collections.delete(id))
+    this.deleteAbsent(
+      snapshot.environments.map((environment) => environment.environmentId),
+      previousEnvironments.filter((environment) => environment.scopeType === "workspace"),
+      (environment) => environment.environmentId,
+      (id) => {
+        this.detachEnvironmentReferences(snapshot.workspace.workspaceId, id)
+        this.environments.delete(id)
+      },
+    )
+    this.deleteAbsent(snapshot.presets.map((preset) => preset.presetId), previousPresets, (preset) => preset.presetId, (id) => this.presets.delete(id))
+  }
+
+  /** Deletes every stored record whose id the snapshot no longer holds, through `remove`. */
+  private deleteAbsent<T>(keptIds: readonly string[], stored: readonly T[], idOf: (item: T) => string, remove: (id: string) => void): void {
+    const kept = new Set(keptIds)
+    for (const item of stored) {
+      const id = idOf(item)
+      if (!kept.has(id)) remove(id)
     }
   }
 
@@ -178,24 +225,34 @@ export class WorkspaceRepoImporter {
     if (environments.length === 0 || environments.some((environment) => environment.isDefault)) return
     const chosen = [...environments].sort((left, right) => left.environmentId.localeCompare(right.environmentId))[0]!
     this.environments.update(chosen.environmentId, { isDefault: true })
-    warnings.push(`No default environment was set; '${chosen.environmentId}' is now the workspace default.`)
+    warnings.push(`No default environment was set; '${chosen.name}' is now the workspace default.`)
   }
 
   private assertIdsBelongHere(snapshot: WorkspaceSnapshot, workspaceId: string): void {
-    const conflicts: string[] = []
-    for (const project of snapshot.projects) if (this.projectIsElsewhere(project.projectId, workspaceId)) conflicts.push(`project ${project.projectId}`)
-    for (const workflow of snapshot.workflows) if (this.workflowIsElsewhere(workflow.workflowId, workspaceId)) conflicts.push(`workflow ${workflow.workflowId}`)
-    for (const environment of snapshot.environments) {
-      if (this.environmentIsElsewhere(environment.environmentId, workspaceId)) conflicts.push(`environment ${environment.environmentId}`)
-    }
-    if (conflicts.length > 0) throw new ValidationError(`snapshot ${conflicts.join(", ")} already belong outside workspace ${workspaceId}`)
+    const conflicts = [
+      ...this.foreignRecords(snapshot.projects, "project", (project) => project.projectId, (project) => project.name, (id) => this.projectIsElsewhere(id, workspaceId)),
+      ...this.foreignRecords(snapshot.workflows, "workflow", (workflow) => workflow.workflowId, (workflow) => workflow.name, (id) => this.workflowIsElsewhere(id, workspaceId)),
+      ...this.foreignRecords(snapshot.environments, "environment", (environment) => environment.environmentId, (environment) => environment.name, (id) => this.environmentIsElsewhere(id, workspaceId)),
+      ...this.foreignRecords(snapshot.presets, "preset", (preset) => preset.presetId, (preset) => preset.name, (id) => this.presetIsElsewhere(id, workspaceId)),
+    ]
+    if (conflicts.length > 0) throw new ValidationError(`snapshot ${conflicts.join(", ")} already belong outside this workspace`)
+  }
+
+  /** `<kind> '<name>'` for every record whose id another workspace already owns. */
+  private foreignRecords<T>(records: readonly T[], kind: string, idOf: (record: T) => string, nameOf: (record: T) => string, isElsewhere: (id: string) => boolean): string[] {
+    return records.filter((record) => isElsewhere(idOf(record))).map((record) => `${kind} '${nameOf(record)}'`)
+  }
+
+  private assertBaseEnvironmentChain(environments: WorkspaceSnapshot["environments"]): void {
+    const problem = baseEnvironmentProblem(environments)
+    if (problem !== undefined) throw new ValidationError(`snapshot environments: ${problem}`)
   }
 
   private assertWorkflowProjectsExist(snapshot: WorkspaceSnapshot): void {
     const projectIds = new Set(snapshot.projects.map((project) => project.projectId))
     for (const workflow of snapshot.workflows) {
       if (workflow.projectId !== null && !projectIds.has(workflow.projectId)) {
-        throw new ValidationError(`workflows/*--${workflow.workflowId}.json names project ${workflow.projectId}, but there is no projects/*--${workflow.projectId}.json`)
+        throw new ValidationError(`workflow '${workflow.name}' belongs to a project that is not in the snapshot`)
       }
     }
   }
@@ -213,6 +270,11 @@ export class WorkspaceRepoImporter {
   private environmentIsElsewhere(environmentId: string, workspaceId: string): boolean {
     const stored = this.environments.getById(environmentId)
     return stored !== undefined && (stored.workspaceId !== workspaceId || stored.scopeType !== "workspace")
+  }
+
+  private presetIsElsewhere(presetId: string, workspaceId: string): boolean {
+    const stored = this.presets.getById(presetId)
+    return stored !== undefined && stored.workspaceId !== workspaceId
   }
 }
 

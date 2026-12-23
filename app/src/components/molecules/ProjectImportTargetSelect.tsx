@@ -1,0 +1,42 @@
+import type { ChangeEvent } from "react";
+import type { ProjectImportTargetSelectProps } from "../../types";
+import { Select } from "../atoms/Select";
+
+/** The "Select project" control shared by the project import tabs. */
+export function ProjectImportTargetSelect({
+  id,
+  value,
+  onChange,
+  projects,
+}: ProjectImportTargetSelectProps) {
+  const handleChange = (event: ChangeEvent<HTMLSelectElement>): void => {
+    onChange(event.target.value || null);
+  };
+
+  return (
+    <div className="space-y-2">
+      <label
+        htmlFor={id}
+        className="block text-body font-medium text-text-primary"
+      >
+        Select project
+      </label>
+      <Select id={id} value={value ?? ""} onChange={handleChange}>
+        <option value="">-- Choose a project --</option>
+        {projects.map((project) => (
+          <option
+            key={project.collectionId}
+            value={project.collectionId}
+          >
+            {project.name} ({project.workflowCount} workflows)
+          </option>
+        ))}
+      </Select>
+      {projects.length === 0 && (
+        <p className="text-xs text-status-warning">
+          No projects available. Create a project first.
+        </p>
+      )}
+    </div>
+  );
+}

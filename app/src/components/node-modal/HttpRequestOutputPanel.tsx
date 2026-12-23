@@ -2,7 +2,9 @@ import { useMemo, useState } from "react";
 import { Code2, Copy, FileText, Repeat, Timer } from "lucide-react";
 import { Badge } from "../atoms/Badge";
 import { IconButton } from "../atoms/IconButton";
+import { EmptyState } from "../molecules/EmptyState";
 import { ErrorBoundary } from "../molecules/ErrorBoundary";
+import { Notice } from "../molecules/Notice";
 import { ResponseInspector } from "../molecules/ResponseInspector";
 import { SearchInput } from "../molecules/SearchInput";
 import { SecretResolutionIndicator } from "../molecules/SecretResolutionIndicator";
@@ -17,26 +19,20 @@ import { buildCurlCommand, buildFetchCommand } from "./copyAsCurl";
 import { ScriptOutcomes } from "./ScriptOutcomes";
 import type { HttpAttempt } from "@shared/types/HttpAttempt";
 import type { ScriptOutcome } from "@shared/types/ScriptOutcome";
+import type { SentCookie } from "@shared/types/SentCookie";
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation";
 import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo";
-import type { BadgeProps, HttpRequestOutputPanelProps } from "../../types";
+import type { HttpRequestOutputPanelProps } from "../../types";
+import { httpStatusVariant } from "../../utils/httpStatusVariant";
+import { readSnapshotActual } from "../../utils/snapshotActual";
+import { SnapshotReview } from "./SnapshotReview";
+import { ValueViolations } from "./ValueViolations";
 
 function formatBytes(bytes: number | undefined): string {
   if (bytes === undefined || !Number.isFinite(bytes)) return "Size unknown";
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function statusVariant(
-  statusCode: number | undefined,
-): NonNullable<BadgeProps["variant"]> {
-  if (statusCode === undefined) return "secondary";
-  if (statusCode >= 200 && statusCode < 300) return "success";
-  if (statusCode >= 300 && statusCode < 400) return "info";
-  if (statusCode >= 400 && statusCode < 500) return "warning";
-  if (statusCode >= 500) return "error";
-  return "secondary";
 }
 
 export function HttpRequestOutputPanel({
@@ -74,10 +70,15 @@ export function HttpRequestOutputPanel({
   const secretRefs = Array.isArray(outputRecord?.secretRefs)
     ? (outputRecord!.secretRefs as readonly string[])
     : [];
-  const resolvedSecrets = outputRecord?.resolvedSecrets as readonly ResolvedSecretInfo[] | undefined;
+  const resolvedSecrets = outputRecord?.resolvedSecrets as
+    readonly ResolvedSecretInfo[] | undefined;
   // Set only on a node with Retry: every request it sent; the response shown is the last one's.
   const attempts = Array.isArray(outputRecord?.attempts)
     ? (outputRecord!.attempts as readonly HttpAttempt[])
+    : undefined;
+  // Cookie names and sources the request carried; absent on a run that did not record them.
+  const sentCookies = Array.isArray(outputRecord?.sentCookies)
+    ? (outputRecord!.sentCookies as readonly SentCookie[])
     : undefined;
 
   // Set only on a node with scripts: what each one did on this run.
@@ -85,12 +86,15 @@ export function HttpRequestOutputPanel({
     ? (outputRecord!.scripts as readonly ScriptOutcome[])
     : [];
 
-  // Set only on a node with responseSchemas: where the body broke the schema for its status.
-  const schemaErrors = Array.isArray(outputRecord?.assertions)
-    ? (outputRecord!.assertions as readonly AssertionEvaluation[]).flatMap(
-        (rule) => rule.schemaErrors ?? [],
-      )
+  // The node's own rules: `matchesSnapshot` ones get Accept snapshot, and a
+  // failed snapshot or `matchesSchema` rule lists where the value broke it.
+  const assertions = Array.isArray(outputRecord?.assertions)
+    ? (outputRecord!.assertions as readonly AssertionEvaluation[])
     : [];
+  const snapshotFailed = assertions.some(
+    (rule) => rule.operator === "matchesSnapshot" && rule.outcome === "fail",
+  );
+  const schemaErrors = assertions.flatMap((rule) => rule.schemaErrors ?? []);
 
   const commands = useMemo(
     () => ({
@@ -108,37 +112,39 @@ export function HttpRequestOutputPanel({
 
   if (!output || node.type !== "http-request") {
     return (
-      <div className="flex h-full min-h-0 items-center justify-center bg-surface-raised p-6 dark:bg-surface-dark-raised">
-        <div className="text-center">
-          <FileText className="mx-auto mb-4 h-16 w-16 text-text-muted dark:text-text-muted-dark/70" />
-          <p className="mb-2 text-sm text-text-muted dark:text-text-muted-dark">
-            Execute this node to view data
-          </p>
-        </div>
+      <div className="flex h-full min-h-0 items-center justify-center bg-surface p-6">
+        <EmptyState
+          icon={
+            <FileText className="h-8 w-8 text-text-muted" strokeWidth={1.5} />
+          }
+          title="No response yet"
+          description="Execute this node to view data."
+          className="min-h-40 py-8"
+        />
       </div>
     );
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-surface dark:bg-surface-dark">
-      <div className="flex shrink-0 flex-col gap-3 border-b border-border bg-surface-raised px-4 py-3 dark:border-border-dark dark:bg-surface-dark-raised">
+    <div className="flex h-full min-h-0 flex-col bg-surface">
+      <div className="flex shrink-0 flex-col gap-3 border-b border-border px-4 py-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Badge variant={statusVariant(statusCode)} size="sm">
+            <Badge variant={httpStatusVariant(statusCode)} size="sm">
               {statusCode || "—"}
             </Badge>
             {durationLabel && (
-              <Badge variant="outline" size="sm">
+              <Badge variant="secondary" size="sm" className="tabular-nums">
                 <Timer className="h-3 w-3" />
                 {durationLabel}
               </Badge>
             )}
-            <Badge variant="outline" size="sm">
+            <Badge variant="secondary" size="sm" className="tabular-nums">
               {responseSize}
             </Badge>
             {attempts && (
               <Badge
-                variant="outline"
+                variant="secondary"
                 size="sm"
                 title={attempts
                   .map(
@@ -148,7 +154,8 @@ export function HttpRequestOutputPanel({
                   .join("\n")}
               >
                 <Repeat className="h-3 w-3" />
-                {attempts.length} {attempts.length === 1 ? "attempt" : "attempts"}
+                {attempts.length}{" "}
+                {attempts.length === 1 ? "attempt" : "attempts"}
               </Badge>
             )}
             {truncated && (
@@ -157,11 +164,11 @@ export function HttpRequestOutputPanel({
               </Badge>
             )}
             {base64Body && (
-              <Badge variant="outline" size="sm">
+              <Badge variant="secondary" size="sm">
                 Binary body (base64)
               </Badge>
             )}
-            <span className="min-w-0 truncate font-mono text-xs text-text-secondary dark:text-text-secondary-dark">
+            <span className="min-w-0 truncate font-mono text-xs text-text-secondary">
               {requestLabel}
             </span>
           </div>
@@ -186,7 +193,7 @@ export function HttpRequestOutputPanel({
         </div>
         {secretRefs.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-text-muted dark:text-text-muted-dark">
+            <span className="text-2xs font-semibold text-text-secondary">
               Secrets
             </span>
             <SecretResolutionIndicator
@@ -203,41 +210,43 @@ export function HttpRequestOutputPanel({
         />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-hidden bg-surface p-4 dark:bg-surface-dark">
+      {/* Scrolls when the window is too short for the inspector's minimum
+          height, so the response is never clipped out of reach. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-surface p-4">
         {errorText && (
-          <div className="mb-3 rounded-xs border border-status-error bg-(--aw-status-error)/5 p-3 text-sm text-status-error dark:text-status-error-dark">
-            <span className="font-semibold">Error:</span> {errorText}
+          <div className="mb-3">
+            <Notice tone="error" title="Error">
+              {errorText}
+            </Notice>
           </div>
         )}
-        {schemaErrors.length > 0 && (
-          <ul
-            aria-label="Schema violations"
-            className="mb-3 max-h-48 space-y-0.5 overflow-y-auto rounded-xs border border-border bg-surface-raised p-3 font-mono text-xs dark:border-border-dark dark:bg-surface-dark-raised"
-          >
-            {schemaErrors.map((violation, index) => (
-              <li key={index} className="text-text-primary dark:text-text-primary-dark">
-                <span className="text-status-error dark:text-status-error-dark">
-                  {violation.path === "" ? "(root)" : violation.path}
-                </span>{" "}
-                {violation.message}
-              </li>
-            ))}
-          </ul>
-        )}
+        <SnapshotReview
+          nodeId={node.id}
+          assertions={assertions}
+          readActual={(rule) => readSnapshotActual(output, rule)}
+        />
+        <ValueViolations
+          label={snapshotFailed ? "Snapshot differences" : "Schema violations"}
+          violations={schemaErrors}
+          className="mb-3"
+        />
         {scripts.length > 0 && <ScriptOutcomes scripts={scripts} />}
         {/* A response the inspector cannot draw must not close the node
             editor and its unapplied draft. */}
-        <ErrorBoundary name="response inspector">
-          <ResponseInspector
-            response={response}
-            filterQuery={filterQuery}
-            {...(metadata ? { metadata } : {})}
-            {...(rawBody !== undefined ? { rawBody } : {})}
-            {...(extractors ? { extractors } : {})}
-            {...(onAddExtractor ? { onAddExtractor } : {})}
-            {...(onRemoveExtractor ? { onRemoveExtractor } : {})}
-          />
-        </ErrorBoundary>
+        <div className="flex min-h-80 flex-1 flex-col">
+          <ErrorBoundary name="response inspector">
+            <ResponseInspector
+              response={response}
+              filterQuery={filterQuery}
+              {...(metadata ? { metadata } : {})}
+              {...(rawBody !== undefined ? { rawBody } : {})}
+              {...(sentCookies ? { sentCookies } : {})}
+              {...(extractors ? { extractors } : {})}
+              {...(onAddExtractor ? { onAddExtractor } : {})}
+              {...(onRemoveExtractor ? { onRemoveExtractor } : {})}
+            />
+          </ErrorBoundary>
+        </div>
       </div>
     </div>
   );

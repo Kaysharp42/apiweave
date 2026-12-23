@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { WorkflowExecutor, type WorkflowGraph } from "../executor"
+import { WorkflowExecutor, type ExecutorProgressEvent, type ResolvedSubWorkflow, type WorkflowGraph } from "../executor"
 import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { FixedClockProvider, SeededRandomProvider } from "../harness/providers"
@@ -35,6 +35,43 @@ describe("WorkflowExecutor", () => {
       expect(output.nodeStatuses["start"]).toBe("passed")
       expect(output.nodeStatuses["end"]).toBe("passed")
     })
+  })
+
+  describe("stopping at a node", () => {
+    // Start → a → b → End, and a step nothing leads to from Start.
+    const workflow: WorkflowGraph = {
+      nodes: [
+        { nodeId: "start", type: "start" },
+        { nodeId: "a", type: "delay", config: { duration: 0 } },
+        { nodeId: "b", type: "delay", config: { duration: 0 } },
+        { nodeId: "loose", type: "delay", label: "Loose step", config: { duration: 0 } },
+        { nodeId: "end", type: "end" },
+      ],
+      edges: [
+        { edgeId: "e1", source: "start", target: "a" },
+        { edgeId: "e2", source: "a", target: "b" },
+        { edgeId: "e3", source: "b", target: "end" },
+      ],
+    }
+
+    it("passes when it gets there, before the node or after it", async () => {
+      const before = await new WorkflowExecutor(makeDeps()).executeWorkflow(workflow, { stopBeforeNodeId: "b" })
+      expect(before.status).toBe("passed")
+      expect(before.nodeStatuses["b"]).toBeUndefined()
+      const after = await new WorkflowExecutor(makeDeps()).executeWorkflow(workflow, { stopAfterNodeId: "a" })
+      expect(after.status).toBe("passed")
+      expect(after.nodeStatuses["a"]).toBe("passed")
+      expect(after.nodeStatuses["b"]).toBeUndefined()
+    })
+
+    it.each([["stopBeforeNodeId"], ["stopAfterNodeId"]] as const)(
+      "fails, naming the node, when the run ends without reaching it (%s)",
+      async (option) => {
+        const output = await new WorkflowExecutor(makeDeps()).executeWorkflow(workflow, { [option]: "loose" })
+        expect(output.status).toBe("failed")
+        expect(output.failureMessage).toBe("The run ended without reaching Loose step, where it was to stop: nothing that ran leads to it")
+      },
+    )
   })
 
   describe("variable substitution", () => {
@@ -113,6 +150,58 @@ describe("WorkflowExecutor", () => {
       }
     })
 
+    it("leaves an empty scope path as written instead of substituting the whole scope", async () => {
+      const { createServer } = await import("node:http")
+      const seen: Record<string, string | string[] | undefined> = {}
+      const server = createServer((request, response) => {
+        Object.assign(seen, request.headers)
+        response.end("{}")
+      })
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+      const port = (server.address() as { port: number }).port
+      try {
+        const workflow: WorkflowGraph = {
+          nodes: [
+            { nodeId: "start", type: "start" },
+            {
+              nodeId: "http_1",
+              type: "http-request",
+              config: {
+                method: "GET",
+                url: `http://127.0.0.1:${port}/`,
+                headers: [
+                  { key: "X-Vars", value: "{{variables.}}" },
+                  { key: "X-Env", value: "{{env.}}" },
+                  { key: "X-Data", value: "{{data.}}" },
+                  { key: "X-Index", value: "{{variables.[0]}}" },
+                ],
+              },
+            },
+            { nodeId: "end", type: "end" },
+          ],
+          edges: [
+            { edgeId: "e1", source: "start", target: "http_1" },
+            { edgeId: "e2", source: "http_1", target: "end" },
+          ],
+          variables: { a: "x" },
+        }
+
+        const output = await new WorkflowExecutor({
+          ...makeDeps(),
+          environmentVariables: { B: "y" },
+          data: { c: "z" },
+        }).executeWorkflow(workflow)
+
+        expect(output.status).toBe("passed")
+        expect(seen["x-vars"]).toBe("{{variables.}}")
+        expect(seen["x-env"]).toBe("{{env.}}")
+        expect(seen["x-data"]).toBe("{{data.}}")
+        expect(seen["x-index"]).toBe("{{variables.[0]}}")
+      } finally {
+        server.close()
+      }
+    })
+
     it("substitutes a data-driven run's row as {{data.<column>}}", async () => {
       const { createServer } = await import("node:http")
       const seen: { url: string; user: string; body: string }[] = []
@@ -160,6 +249,66 @@ describe("WorkflowExecutor", () => {
           },
         ])
         expect(output.results.find((r) => r.nodeId === "http_1")?.unresolvedPlaceholders).toEqual(["data.missing"])
+      } finally {
+        server.close()
+      }
+    })
+
+    it("walks array indexes in variables, env and data placeholders, leaving one past the end unresolved", async () => {
+      const { createServer } = await import("node:http")
+      const seen: { url: string; brand: string; body: string }[] = []
+      const server = createServer((request, response) => {
+        let body = ""
+        request.on("data", (chunk: Buffer) => (body += chunk.toString()))
+        request.on("end", () => {
+          seen.push({ url: request.url ?? "", brand: String(request.headers["x-brand"]), body })
+          response.end("{}")
+        })
+      })
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+      const port = (server.address() as { port: number }).port
+      try {
+        const workflow: WorkflowGraph = {
+          nodes: [
+            { nodeId: "start", type: "start" },
+            {
+              nodeId: "http_1",
+              type: "http-request",
+              config: {
+                method: "POST",
+                url: `http://127.0.0.1:${port}/{{variables.ids[1]}}/{{env.REGIONS[0]}}/{{data.rows[0].code}}`,
+                headers: [{ key: "X-Brand", value: "{{variables.cars[0].brand}}" }],
+                body: '{"deep":"{{variables.a.b[1].c}}","whole":{{variables.cars[1]}},"past":"{{variables.ids[5]}}"}',
+                bodyType: "json",
+              },
+            },
+            { nodeId: "end", type: "end" },
+          ],
+          edges: [
+            { edgeId: "e1", source: "start", target: "http_1" },
+            { edgeId: "e2", source: "http_1", target: "end" },
+          ],
+          variables: {
+            ids: ["first", "second"],
+            cars: [{ brand: "Northwind" }, { brand: "Southwind", seats: 4 }],
+            a: { b: [{ c: "x" }, { c: "y" }] },
+          },
+        }
+
+        const output = await new WorkflowExecutor({
+          ...makeDeps(),
+          environmentVariables: { REGIONS: ["north", "south"] },
+          data: { rows: [{ code: "r1" }] },
+        }).executeWorkflow(workflow)
+
+        expect(seen).toEqual([
+          {
+            url: "/second/north/r1",
+            brand: "Northwind",
+            body: '{"deep":"y","whole":{"brand":"Southwind","seats":4},"past":"{{variables.ids[5]}}"}',
+          },
+        ])
+        expect(output.results.find((r) => r.nodeId === "http_1")?.unresolvedPlaceholders).toEqual(["variables.ids[5]"])
       } finally {
         server.close()
       }
@@ -911,8 +1060,129 @@ describe("WorkflowExecutor", () => {
       expect(gate(conds, "AND", [{ statusCode: 200 }, { body: { ok: false } }])).toThrow()
     })
 
+    it("reads a field only the response object holds, such as a gRPC or SOAP status", () => {
+      expect(
+        gate(
+          [{ branchIndex: 0, field: "response.status", operator: "equals", value: "OK" }],
+          "OR",
+          [{ status: "success", response: { status: "OK" } }],
+        ),
+      ).not.toThrow()
+    })
+
+    it("falls back to a top-level field the response object does not hold", () => {
+      expect(
+        gate(
+          [{ branchIndex: 0, field: "response.duration", operator: "equals", value: "120" }],
+          "OR",
+          [{ duration: 120, response: { statusCode: 200 } }],
+        ),
+      ).not.toThrow()
+    })
+
     it("no conditions means no gating", () => {
       expect(gate([], "AND", [{ statusCode: 500 }])).not.toThrow()
+    })
+  })
+
+  describe("merge strategy first", () => {
+    it("continues on the first branch to finish, without waiting for the others", async () => {
+      // Two branches leave Start together. `fast` answers in 10 ms, `slow` in
+      // 300 ms; the merge is `first`, so it takes whichever branch reaches it
+      // first instead of waiting for both.
+      const calls: Array<{ url: string; at: number }> = []
+      const fetchImpl = (url: string): Promise<Response> => {
+        calls.push({ url, at: Date.now() })
+        const delay = url.endsWith("/slow") ? 300 : 10
+        return new Promise((resolve) => setTimeout(() => resolve(new Response("{}", { status: 200 })), delay))
+      }
+      const http = new SafeHttp({ fetchImpl: fetchImpl as never })
+      const workflow: WorkflowGraph = {
+        nodes: [
+          { nodeId: "start", type: "start" },
+          { nodeId: "fast", type: "http-request", config: { method: "GET", url: "http://localhost/fast" } },
+          { nodeId: "slow", type: "http-request", config: { method: "GET", url: "http://localhost/slow" } },
+          { nodeId: "join", type: "merge", config: { mergeStrategy: "first" } },
+          { nodeId: "after", type: "http-request", config: { method: "GET", url: "http://localhost/after" } },
+        ],
+        edges: [
+          { edgeId: "e1", source: "start", target: "fast" },
+          { edgeId: "e2", source: "start", target: "slow" },
+          { edgeId: "e3", source: "fast", target: "join" },
+          { edgeId: "e4", source: "slow", target: "join" },
+          { edgeId: "e5", source: "join", target: "after" },
+        ],
+      }
+
+      const started = Date.now()
+      const events: ExecutorProgressEvent[] = []
+      const output = await new WorkflowExecutor({
+        ...makeDeps(),
+        http,
+        emitProgress: (event) => events.push(event),
+      }).executeWorkflow(workflow)
+
+      expect(output.status).toBe("passed")
+      // Only the branch that had settled by then was merged; `slow` had not.
+      expect(output.outputs["join"]).toEqual({ branches: ["fast"], status: "joined" })
+      // The late branch joins the finished merge instead of re-running it, and
+      // leaves the node as it was: not running.
+      expect(output.nodeStatuses["join"]).toBe("passed")
+      // One result for the merge, from the branch that completed it — the late
+      // arrival restores the status only, so nothing records the node twice.
+      expect(
+        events.filter((event) => event.kind === "node.result" && event.nodeId === "join"),
+      ).toHaveLength(1)
+      // Downstream ran while the slow branch was still waiting: this merge
+      // continues on the first branch to finish, not on the first to succeed.
+      const after = calls.find((call) => call.url.endsWith("/after"))
+      expect(after).toBeDefined()
+      expect(after!.at - started).toBeLessThan(300)
+      expect(calls.some((call) => call.url.endsWith("/slow"))).toBe(true)
+    })
+
+    it("continues on a failed branch the run was told to continue past", async () => {
+      // `fast` fails, but its node has continueOnFail, so it still reaches the
+      // merge — and being first, it is the branch the merge continues on. The
+      // slow branch passes, but the merge is not waiting for a success.
+      const done: string[] = []
+      const fetchImpl = (url: string): Promise<Response> => {
+        const failed = url.endsWith("/fast")
+        const delay = url.endsWith("/slow") ? 200 : 10
+        return new Promise((resolve) =>
+          setTimeout(() => {
+            done.push(url)
+            resolve(new Response("{}", { status: failed ? 500 : 200 }))
+          }, delay),
+        )
+      }
+      const http = new SafeHttp({ fetchImpl: fetchImpl as never })
+      const workflow: WorkflowGraph = {
+        nodes: [
+          { nodeId: "start", type: "start" },
+          { nodeId: "fast", type: "http-request", config: { method: "GET", url: "http://localhost/fast", continueOnFail: true } },
+          { nodeId: "slow", type: "http-request", config: { method: "GET", url: "http://localhost/slow" } },
+          { nodeId: "join", type: "merge", config: { mergeStrategy: "first" } },
+          { nodeId: "after", type: "http-request", config: { method: "GET", url: "http://localhost/after" } },
+        ],
+        edges: [
+          { edgeId: "e1", source: "start", target: "fast" },
+          { edgeId: "e2", source: "start", target: "slow" },
+          { edgeId: "e3", source: "fast", target: "join" },
+          { edgeId: "e4", source: "slow", target: "join" },
+          { edgeId: "e5", source: "join", target: "after" },
+        ],
+      }
+
+      const output = await new WorkflowExecutor({ ...makeDeps(), http }).executeWorkflow(workflow)
+
+      expect(output.nodeStatuses["fast"]).toBe("failed")
+      expect(output.nodeStatuses["join"]).toBe("passed")
+      expect(output.nodeStatuses["after"]).toBe("passed")
+      expect(done).toContain("http://localhost/after")
+      // The run itself still reports the branch's failure.
+      expect(output.status).toBe("failed")
+      expect(output.failedNodes).toEqual(["fast"])
     })
   })
 
@@ -1238,6 +1508,132 @@ describe("WorkflowExecutor", () => {
       expect(result).not.toHaveProperty("subWorkflow.results")
     })
 
+    describe("inputMapping", () => {
+      const echoChild = {
+        name: "Echo",
+        nodes: [
+          { nodeId: "start", type: "start" },
+          { nodeId: "end", type: "end" },
+        ],
+        edges: [{ edgeId: "e1", source: "start", target: "end" }],
+      }
+
+      async function callWith(
+        inputMapping: Record<string, string>,
+        variables: Record<string, unknown>,
+        outputMapping: Record<string, string>,
+        secrets: Record<string, string> = {},
+      ) {
+        let childRuns = 0
+        const executor = new WorkflowExecutor({
+          ...makeDeps(),
+          secrets,
+          resolveWorkflow: () => {
+            childRuns += 1
+            return echoChild
+          },
+        })
+        const output = await executor.executeWorkflow({
+          ...callerWorkflow({ targetWorkflowId: "sub-1", inputMapping, outputMapping }),
+          variables,
+        })
+        return { output, childRuns, result: output.results.find((r) => r.nodeId === "call1") }
+      }
+
+      it("fails the call, naming the key, when a placeholder is not set in the caller", async () => {
+        const { output, result } = await callWith({ title: "{{variables.missing}}" }, {}, { got: "title" })
+        expect(output.status).toBe("failed")
+        expect(result?.error).toBe("inputMapping.title: {{variables.missing}} is not set in the caller")
+        expect(output.extractedVariables).not.toHaveProperty("got")
+      })
+
+      it("fails the call when one placeholder of a mixed template is not set", async () => {
+        const { output, result } = await callWith({ label: "case {{variables.n}} of {{env.TOTAL}}" }, { n: 2 }, {})
+        expect(output.status).toBe("failed")
+        expect(result?.error).toBe("inputMapping.label: {{env.TOTAL}} is not set in the caller")
+      })
+
+      it("still refuses a secret in the mapping", async () => {
+        const { output, result } = await callWith({ token: "{{secrets.API_KEY}}" }, {}, {}, { API_KEY: "k-value" })
+        expect(output.status).toBe("failed")
+        expect(result?.error).toContain("Secret substitution not allowed")
+        expect(JSON.stringify(output)).not.toContain("k-value")
+      })
+
+      it("passes a single placeholder's raw value, keeping its type", async () => {
+        const record = { title: "First case", tags: ["a", "b"], open: true }
+        const { output } = await callWith(
+          { record: "{{variables.record}}", count: "{{variables.count}}", flag: "{{variables.flag}}", list: " {{variables.list}} " },
+          { record, count: 3, flag: false, list: [1, 2] },
+          { record: "record", count: "count", flag: "flag", list: "list" },
+        )
+        expect(output.status).toBe("passed")
+        expect(output.extractedVariables).toMatchObject({ record, count: 3, flag: false, list: [1, 2] })
+      })
+
+      it("passes an array element by index, and fails the call on an index past the end", async () => {
+        const cars = [{ brand: "Northwind" }, { brand: "Southwind" }]
+        const { output } = await callWith(
+          { car: "{{variables.cars[1]}}", brand: "{{variables.cars[0].brand}}" },
+          { cars },
+          { car: "car", brand: "brand" },
+        )
+        expect(output.status).toBe("passed")
+        expect(output.extractedVariables).toMatchObject({ car: { brand: "Southwind" }, brand: "Northwind" })
+
+        const { output: past, result } = await callWith({ car: "{{variables.cars[2]}}" }, { cars }, {})
+        expect(past.status).toBe("failed")
+        expect(result?.error).toBe("inputMapping.car: {{variables.cars[2]}} is not set in the caller")
+      })
+
+      it("passes a {{prev.…}} placeholder's raw value, keeping its type", async () => {
+        const { createServer } = await import("node:http")
+        const server = createServer((_request, response) => {
+          response.writeHead(200, { "content-type": "application/json" })
+          response.end(JSON.stringify({ items: [{ id: 1 }, { id: 2 }] }))
+        })
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+        const port = (server.address() as { port: number }).port
+        try {
+          const executor = new WorkflowExecutor({ ...makeDeps(), resolveWorkflow: () => echoChild })
+          const output = await executor.executeWorkflow({
+            nodes: [
+              { nodeId: "start", type: "start" },
+              { nodeId: "fetch", type: "http-request", config: { method: "GET", url: `http://127.0.0.1:${port}/items` } },
+              {
+                nodeId: "call1",
+                type: "workflow",
+                config: {
+                  targetWorkflowId: "sub-1",
+                  inputMapping: { items: "{{prev.response.body.items}}" },
+                  outputMapping: { echoed: "items" },
+                },
+              },
+              { nodeId: "end", type: "end" },
+            ],
+            edges: [
+              { edgeId: "e1", source: "start", target: "fetch" },
+              { edgeId: "e2", source: "fetch", target: "call1" },
+              { edgeId: "e3", source: "call1", target: "end" },
+            ],
+          })
+          expect(output.status).toBe("passed")
+          expect(output.extractedVariables["echoed"]).toEqual([{ id: 1 }, { id: 2 }])
+        } finally {
+          server.close()
+        }
+      })
+
+      it("keeps a mixed template as text", async () => {
+        const { output } = await callWith(
+          { label: "case {{variables.n}}: {{variables.record}}" },
+          { n: 2, record: { id: 7 } },
+          { label: "label" },
+        )
+        expect(output.extractedVariables["label"]).toBe('case 2: {"id":7}')
+      })
+    })
+
     it("propagates a sub-workflow's own extracted variable through outputMapping", async () => {
       const executor = new WorkflowExecutor({
         ...makeDeps(),
@@ -1281,16 +1677,98 @@ describe("WorkflowExecutor", () => {
       expect(output.status).toBe("failed")
       expect(output.failedNodes).toContain("call1")
     })
+
+    /**
+     * The failure text the caller's node reports for the child workflow named
+     * "Login" — read from the stored node result's `error`, which is where a
+     * run record, a CLI reporter and an MCP evidence read all find it.
+     */
+    async function callFailure(child: Omit<ResolvedSubWorkflow, "name">): Promise<string> {
+      const executor = new WorkflowExecutor({
+        ...makeDeps(),
+        resolveWorkflow: () => ({ name: "Login", ...child }),
+      })
+      const output = await executor.executeWorkflow(callerWorkflow({ targetWorkflowId: "sub-1" }))
+      expect(output.status).toBe("failed")
+      const result = output.results.find((r) => r.nodeId === "call1")
+      expect(result?.status).toBe("failed")
+      expect(typeof result?.error).toBe("string")
+      return result?.error ?? ""
+    }
+
+    it("names the step that failed inside the called workflow, with its error", async () => {
+      const message = await callFailure({
+        nodes: [
+          { nodeId: "start", type: "start" },
+          { nodeId: "fill", type: "http-request", label: "Fill password", config: { url: "http://127.0.0.1:1/x" } },
+          { nodeId: "end", type: "end" },
+        ],
+        edges: [
+          { edgeId: "e1", source: "start", target: "fill" },
+          { edgeId: "e2", source: "fill", target: "end" },
+        ],
+      })
+      expect(message).toMatch(/^Sub-workflow Login failed at "Fill password": .+/)
+      expect(message).not.toContain("node(s)")
+    })
+
+    it("falls back to the failed node's id, and counts the others", async () => {
+      const message = await callFailure({
+        nodes: [
+          { nodeId: "start", type: "start" },
+          { nodeId: "fill", type: "http-request", label: "Fill password", config: { url: "http://127.0.0.1:1/x", continueOnFail: true } },
+          { nodeId: "submit", type: "http-request", config: { url: "http://127.0.0.1:1/x", continueOnFail: true } },
+          { nodeId: "end", type: "end" },
+        ],
+        edges: [
+          { edgeId: "e1", source: "start", target: "fill" },
+          { edgeId: "e2", source: "fill", target: "submit" },
+          { edgeId: "e3", source: "submit", target: "end" },
+        ],
+      })
+      expect(message).toMatch(/^Sub-workflow Login failed at "Fill password": .+ \(\+1 more\)$/)
+      expect(message).not.toContain('at "submit"')
+    })
+
+    it("reports the HTTP status a child step failed on instead of 'no error reported'", async () => {
+      const { createServer } = await import("node:http")
+      const server = createServer((_request, response) => {
+        response.statusCode = 404
+        response.end("{}")
+      })
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+      const port = (server.address() as { port: number }).port
+      try {
+        const message = await callFailure({
+          nodes: [
+            { nodeId: "start", type: "start" },
+            { nodeId: "login", type: "http-request", label: "POST /auth/login", config: { method: "POST", url: `http://127.0.0.1:${port}/auth/login` } },
+            { nodeId: "end", type: "end" },
+          ],
+          edges: [
+            { edgeId: "e1", source: "start", target: "login" },
+            { edgeId: "e2", source: "login", target: "end" },
+          ],
+        })
+        // A status-only failure has no `error` text on the child result, so it
+        // read "no error reported" while the same step run directly said
+        // `Status 404`.
+        expect(message).toContain('failed at "POST /auth/login": Status 404')
+        expect(message).not.toContain("no error reported")
+      } finally {
+        server.close()
+      }
+    })
   })
 
   describe("http-request response bodies", () => {
-    async function fetchOnce(handler: (response: import("node:http").ServerResponse) => void) {
+    async function fetchOnce(handler: (response: import("node:http").ServerResponse) => void, secrets?: Record<string, string>) {
       const { createServer } = await import("node:http")
       const server = createServer((_request, response) => handler(response))
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
       const port = (server.address() as { port: number }).port
       try {
-        const output = await new WorkflowExecutor(makeDeps()).executeWorkflow({
+        const output = await new WorkflowExecutor(makeDeps({ secrets })).executeWorkflow({
           nodes: [
             { nodeId: "start", type: "start" },
             { nodeId: "http_1", type: "http-request", config: { url: `http://127.0.0.1:${port}/x` } },
@@ -1336,6 +1814,33 @@ describe("WorkflowExecutor", () => {
       expect(response["bodyEncoding"]).toBe("base64")
       expect(response["body"]).toBe(png.toString("base64"))
       expect(response["responseSizeBytes"]).toBe(png.byteLength)
+    })
+
+    it("cuts a truncated binary body to whole base64 triples before encoding it", async () => {
+      const limit = 1024 * 1024
+      const response = await fetchOnce((res) => {
+        res.setHeader("Content-Type", "application/octet-stream")
+        res.end(Buffer.alloc(limit + 5, 0xff))
+      })
+      expect(response["truncated"]).toBe(true)
+      expect(response["bodyEncoding"]).toBe("base64")
+      const stored = Buffer.from(response["body"] as string, "base64")
+      expect(stored.length).toBe(limit - (limit % 3))
+      expect(stored.length % 3).toBe(0)
+    })
+
+    it("does not leave the start of a secret at the cut of a truncated binary body", async () => {
+      const limit = 1024 * 1024
+      const secret = "FAKE-secret-0123456789"
+      const body = Buffer.concat([Buffer.alloc(limit - 8, 0xff), Buffer.from(secret)])
+      const response = await fetchOnce((res) => {
+        res.setHeader("Content-Type", "application/octet-stream")
+        res.end(body)
+      }, { BIN: secret })
+      expect(response["truncated"]).toBe(true)
+      expect(response["bodyEncoding"]).toBe("base64")
+      const stored = Buffer.from(response["body"] as string, "base64")
+      expect(stored.toString("latin1")).not.toContain(secret.slice(0, 6))
     })
 
     it("decodes a text body in its declared charset rather than storing it base64", async () => {

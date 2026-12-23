@@ -1,39 +1,25 @@
 import { describe, expect, it } from "vitest";
-import type { Workflow } from "../../types/Workflow";
+import type { WorkflowListItem } from "../../types/WorkflowListItem";
 import type { Project } from "../../types/Project";
 import type { ScopedEnvironment } from "../../types/ScopedEnvironment";
 import {
   projectMoveWarnings,
+  secretMoveWarnings,
   workflowMoveWarnings,
 } from "../workspaceMoveWarnings";
 
-function workflow(): Workflow {
+function workflow(): WorkflowListItem {
   return {
     workflowId: "wf-1",
     workspaceId: "ws-1",
     name: "Checkout",
     description: null,
-    nodes: [],
-    edges: [],
-    variables: {},
-    tags: [],
     collectionId: null,
     selectedEnvironmentId: null,
-    nodeTemplates: [],
     rev: 1,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-01T00:00:00.000Z",
-  } as unknown as Workflow;
-}
-
-/** A Call Workflow node pointing at `targetWorkflowId`. */
-function callNode(nodeId: string, targetWorkflowId: string) {
-  return {
-    nodeId,
-    type: "workflow",
-    position: { x: 0, y: 0 },
-    config: { targetWorkflowId, targetWorkflowName: "Callee" },
-  } as unknown as Workflow["nodes"][number];
+    nodeCount: 0,
+    callTargetIds: [],
+  };
 }
 
 function project(collectionId: string, name: string): Project {
@@ -79,28 +65,38 @@ describe("workflowMoveWarnings", () => {
     const warnings = workflowMoveWarnings(
       {
         ...workflow(),
-        nodes: [callNode("call-1", "wf-2"), callNode("call-2", "wf-3")],
+        callTargetIds: ["wf-2", "wf-3"],
       },
       [],
       [],
     );
 
     expect(warnings).toEqual([
-      "2 Call Workflow nodes lose their targets and need new ones picked.",
+      "2 Call workflow nodes lose their targets and need new ones picked.",
     ]);
   });
+});
 
-  it("ignores a call node that never had a target", () => {
-    const untargeted = {
-      nodeId: "call-1",
-      type: "workflow",
-      position: { x: 0, y: 0 },
-      config: { targetWorkflowId: null },
-    } as unknown as Workflow["nodes"][number];
-
-    expect(workflowMoveWarnings({ ...workflow(), nodes: [untargeted] }, [], [])).toEqual(
-      [],
+describe("secretMoveWarnings", () => {
+  it("says the value leaves the workspace it stops resolving in", () => {
+    expect(secretMoveWarnings("STRIPE_KEY")[0]).toBe(
+      "The encrypted value moves with it — it stops resolving in the workspace it leaves.",
     );
+  });
+
+  it("substitutes the name into the refusal sentence", () => {
+    expect(secretMoveWarnings("STRIPE_KEY")[1]).toBe(
+      "Runs there that use {{secrets.STRIPE_KEY}} are refused until a secret named STRIPE_KEY has a value in their scope again.",
+    );
+  });
+
+  it("never claims a request goes out with the placeholder unresolved", () => {
+    // The run-input check refuses the run before anything is sent, so the old
+    // "will go out with the placeholder unresolved" wording was a lie.
+    for (const warning of secretMoveWarnings("STRIPE_KEY")) {
+      expect(warning).not.toContain("unresolved");
+      expect(warning).not.toContain("go out");
+    }
   });
 });
 
@@ -126,8 +122,8 @@ describe("projectMoveWarnings", () => {
 
   it("only counts calls that point outside the project", () => {
     const members = [
-      { ...workflow(), workflowId: "wf-1", nodes: [callNode("call-1", "wf-2")] },
-      { ...workflow(), workflowId: "wf-2", nodes: [callNode("call-1", "wf-outside")] },
+      { ...workflow(), workflowId: "wf-1", callTargetIds: ["wf-2"] },
+      { ...workflow(), workflowId: "wf-2", callTargetIds: ["wf-outside"] },
     ];
 
     const warnings = projectMoveWarnings(members, []);
@@ -135,7 +131,7 @@ describe("projectMoveWarnings", () => {
     // wf-1 → wf-2 travels with the project and survives; wf-2 → wf-outside does not.
     expect(warnings).toEqual([
       "2 workflows move with the project.",
-      "1 Call Workflow node targets a workflow outside this project and loses that target.",
+      "1 Call workflow node targets a workflow outside this project and loses that target.",
     ]);
   });
 });

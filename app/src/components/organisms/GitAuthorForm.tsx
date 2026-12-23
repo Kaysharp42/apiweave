@@ -20,7 +20,7 @@ export function GitAuthorForm({ busy, onCommit }: GitAuthorFormProps) {
         void onCommit({ identity: { name, email } });
       }}
     >
-      <p className="text-sm text-text-secondary dark:text-text-secondary-dark">
+      <p className="text-body text-text-secondary">
         Git doesn&apos;t know who you are on this machine. Commits in this
         workspace&apos;s history will name the author below.
       </p>

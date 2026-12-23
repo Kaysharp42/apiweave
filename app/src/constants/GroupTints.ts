@@ -12,6 +12,6 @@ export const GROUP_TINTS: Record<GroupTint, string> = {
   blue: "var(--aw-status-info)",
   green: "var(--aw-status-success)",
   amber: "var(--aw-status-warning)",
-  violet: "var(--aw-branch-edge)",
+  violet: "var(--aw-group-tint-violet)",
   rose: "var(--aw-status-error)",
 } as const;

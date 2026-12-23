@@ -10,18 +10,39 @@ import type { WorkflowDiagnosis } from "../types/WorkflowDiagnosis"
 import type { WorkflowEdge } from "../types/WorkflowEdge"
 import type { WorkflowNode } from "../types/WorkflowNode"
 import { withoutCanvasOnlyNodes } from "../graph/frames"
+import { duplicateConnections } from "../graph/edgeConnection"
 import { AssertionOperatorSchema } from "../zod-schemas/AssertionOperatorSchema"
-import { assertionExpectedProblem } from "./assertion_expected"
+import { assertionExpectedProblem, operatorTakesNoExpectedValue } from "./assertion_expected"
 import { AssertionSourceSchema } from "../zod-schemas/AssertionSourceSchema"
 import { DYNAMIC_FUNCTION_NAMES } from "../constants/dynamicFunctions"
+import { isQueryPath, isXPath, isValidJsonPath, isValidXPath } from "../extractors/extractorPath"
+import { placeholderReferences, scriptReferences, variableWrites } from "./variable_references"
 
-const VARIABLE_REF_RE = /\{\{\s*variables\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
 const SECRET_REF_RE = /\{\{\s*secrets\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g
 const FUNCTION_CALL_RE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\(/g
 const SEVERITY_ORDER: Readonly<Record<WorkflowDiagnostic["severity"], number>> = {
   error: 0,
   warning: 1,
   notice: 2,
+}
+
+/**
+ * Child run ids a `workflow_call_failed` diagnostic carries. A for-each call
+ * that fails every iteration would otherwise turn the evidence into a
+ * directory listing; the remainder is counted in `childRunIdOmittedCount` and
+ * every child run is listed in the called workflow's run history.
+ */
+const CALL_FAILURE_RUN_ID_LIMIT = 10
+
+/** Whether a node produces the response an assertion, merge or extractor reads. */
+function isResponseNode(
+  node: WorkflowNode | undefined,
+): node is Extract<WorkflowNode, { type: "http-request" | "sse" | "websocket" | "grpc" }> {
+  return node?.type === "http-request" || node?.type === "sse" || node?.type === "websocket" || node?.type === "grpc"
+}
+
+function streamLabel(type: string, sse: string, websocket: string, other = sse, grpc = other): string {
+  return type === "sse" ? sse : type === "websocket" ? websocket : type === "grpc" ? grpc : other
 }
 
 function nodeLabel(node: VariableProvenanceNode): string {
@@ -55,30 +76,26 @@ export function analyzeVariableProvenance(nodes: readonly VariableProvenanceNode
     map[name] = fresh
     return fresh
   }
+  const addProducer = (node: VariableProvenanceNode, variableName: string, path: string): void => {
+    const entry = ensure(variableName)
+    map[variableName] = {
+      producers: [...entry.producers, { nodeId: node.nodeId, nodeLabel: nodeLabel(node), path }],
+      consumers: entry.consumers,
+    }
+  }
 
   for (const node of nodes) {
     const config = node.config as Readonly<Record<string, unknown>> | undefined
-    const extractors = node.config?.["extractors"]
-    if (extractors !== null && typeof extractors === "object" && !Array.isArray(extractors)) {
-      for (const [variableName, path] of Object.entries(extractors as Readonly<Record<string, unknown>>)) {
-        if (typeof path !== "string") continue
-        const entry = ensure(variableName)
-        map[variableName] = {
-          producers: [...entry.producers, { nodeId: node.nodeId, nodeLabel: nodeLabel(node), path }],
-          consumers: entry.consumers,
-        }
-      }
-    }
+    for (const write of variableWrites(node)) addProducer(node, write.name, write.path)
 
     const references = new Map<string, Set<string>>()
+    // A placeholder reads its root variable: `{{variables.case.items[0]}}` reads `case`.
     forEachConfigString(config, (rootKey, value) => {
-      VARIABLE_REF_RE.lastIndex = 0
-      let match: RegExpExecArray | null
-      while ((match = VARIABLE_REF_RE.exec(value)) !== null) {
-        const variableName = match[1]!
-        const fields = references.get(variableName) ?? new Set<string>()
+      for (const ref of placeholderReferences(value)) {
+        if (ref.scope !== "variables") continue
+        const fields = references.get(ref.name) ?? new Set<string>()
         fields.add(rootKey)
-        references.set(variableName, fields)
+        references.set(ref.name, fields)
       }
     })
     for (const [variableName, fields] of references) {
@@ -210,7 +227,7 @@ function upstreamResponseSources(
     if (visited.has(candidateId)) continue
     visited.add(candidateId)
     const candidate = nodesById.get(candidateId)
-    if (candidate?.type === "http-request" || candidate?.type === "sse") {
+    if (isResponseNode(candidate)) {
       sources.add(candidateId)
       continue
     }
@@ -247,8 +264,32 @@ function statusCodeOf(result: RunResult): number | undefined {
 function pathTargetsResponseBody(path: string): boolean {
   // Persisted graphs are read without re-validation, so a path may be non-string.
   if (typeof path !== "string") return false
+  // A JSONPath extractor addresses the body when its first property after the
+  // root is `body` (directly or via `response.body`), in dot or bracket form.
+  if (path.startsWith("$")) return jsonPathTargetsResponseBody(path)
+  // An XPath expression reads the XML body, so it always addresses it.
+  if (isXPath(path)) return true
   const normalized = path.startsWith("response.") ? path.slice("response.".length) : path
   return normalized === "body" || normalized.startsWith("body.") || normalized.startsWith("body[")
+}
+
+/**
+ * A cheap, conservative read of whether a JSONPath expression's first property
+ * selector names `body` (or `response` immediately followed by `body`). It only
+ * needs to drive a "was the body captured" diagnostic, so it recognises the
+ * common dot and bracket spellings and lets a false negative merely skip a
+ * warning.
+ */
+function jsonPathTargetsResponseBody(path: string): boolean {
+  const rest = path.slice(1) // drop the leading `$`
+  const first = rest.match(/^(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*\])/)
+  const firstProperty = first?.[1] ?? first?.[2]
+  if (firstProperty === undefined) return false
+  if (firstProperty === "body") return true
+  if (firstProperty !== "response") return false
+  const afterResponse = rest.slice(first![0].length)
+  const second = afterResponse.match(/^(?:\.([A-Za-z_][A-Za-z0-9_]*)|\[\s*['"]([A-Za-z_][A-Za-z0-9_]*)['"]\s*\])/)
+  return (second?.[1] ?? second?.[2]) === "body"
 }
 
 /**
@@ -258,14 +299,24 @@ function pathTargetsResponseBody(path: string): boolean {
  * a path one accepts and the other rejects is a trap an agent can only discover
  * by running the workflow.
  *
- * Mirrors `WorkflowExecutor.evaluateAssertion`, which strips a leading
- * `response.` and reads the rest off the node result — so `body.id`,
- * `response.body.id`, `response.headers.content-type`, `statusCode` and
- * `duration` all address something real, and anything else does not.
+ * Mirrors `WorkflowExecutor.evaluateAssertion`, which reads a `response.`-prefixed
+ * dot path off the node result's `response` object first and falls back to the
+ * top-level result, while an unprefixed one reads the result directly — so
+ * `body.id`, `response.body.id`, `response.headers.content-type`,
+ * `response.fault.code` (a parsed SOAP fault, which only the response object
+ * carries), `statusCode` and `duration` all address something real, and
+ * anything else does not. A `$` prefixed path is an RFC 9535 JSONPath
+ * expression rooted at the node result and is valid whenever the parser
+ * accepts it; an XPath path — `xpath:<expression>` or
+ * `xpath[prefix=uri;…]:<expression>` — is XPath 1.0 over the XML body and is
+ * valid when its namespace block and expression parse.
  */
 export function isValidRuntimePath(path: string, includeDuration: boolean): boolean {
   if (typeof path !== "string") return false
-  const normalized = path.startsWith("response.") ? path.slice("response.".length) : path
+  if (path.startsWith("$")) return isValidJsonPath(path)
+  if (isXPath(path)) return isValidXPath(path)
+  const responsePrefixed = path.startsWith("response.")
+  const normalized = responsePrefixed ? path.slice("response.".length) : path
   const parts = normalized.split(".")
   if (parts.length === 0 || parts.some((part) => part.length === 0)) return false
   for (const part of parts) {
@@ -277,11 +328,85 @@ export function isValidRuntimePath(path: string, includeDuration: boolean): bool
   if (root === "statusCode" || root === "duration") {
     return parts.length === 1 && !parts[0]!.includes("[") && (root !== "duration" || includeDuration)
   }
-  return root === "body" || root === "headers"
+  if (root === "status" || root === "statusMessage") return parts.length === 1 && !parts[0]!.includes("[")
+  // The parsed SOAP fault lives on the response object only — `response.fault.code`,
+  // `response.fault.reason`. An unprefixed `fault.…` reads the top-level result,
+  // which has no fault, so it is not a path that can resolve.
+  if (root === "fault") return responsePrefixed
+  return root === "body" || root === "headers" || root === "trailers"
 }
 
+/**
+ * Every diagnostic code `analyzeWorkflowGraph` can emit, and nothing else: the
+ * `diagnostic()` helper below is typed with this list, so an emit site cannot
+ * use a code it does not declare. The diagnostics guide
+ * (`apiweave://guide/diagnostics`) promises a row per code, and
+ * `core/mcp/__tests__/diagnostic-codes.test.ts` pins the two together — add the
+ * row there in the same change as the code, or the test fails.
+ */
+export const WORKFLOW_DIAGNOSTIC_CODES = [
+  // Topology
+  "missing_start_node",
+  "duplicate_start_node",
+  "missing_end_node",
+  "duplicate_node_id",
+  "duplicate_edge_id",
+  "duplicate_edge",
+  "dangling_edge",
+  "edge_source_handle_ignored",
+  "stream_edge_handle_invalid",
+  "unreachable_nodes",
+  "cycle_detected",
+  "browser_parallel_branches",
+  // Assertions and branching
+  "assertion_rules_missing",
+  "assertion_source_missing",
+  "assertion_source_ambiguous",
+  "assertion_source_unknown",
+  "assertion_operator_unknown",
+  "assertion_source_path_invalid",
+  "assertion_expected_missing",
+  "assertion_expected_invalid",
+  "assertion_branch_handle_invalid",
+  "assertion_branch_duplicate",
+  "assertion_fail_wired_on_all",
+  "continue_on_fail_status_check_migratable",
+  // Dataflow
+  "extractor_path_invalid",
+  "extractor_path_missing",
+  "extractor_type_mismatch",
+  "variable_source_missing",
+  "variable_producer_duplicate",
+  "variable_producer_not_upstream",
+  "extractor_producer_not_executed",
+  "unknown_function",
+  // Browser steps
+  "browser_chain_starts_without_navigate",
+  "browser_selector_fallback",
+  "browser_chain_without_check",
+  // Run-correlated
+  "run_result_unknown_node",
+  "http_request_failed",
+  "contract_violation",
+  "sse_stream_failed",
+  "websocket_stream_failed",
+  "grpc_call_failed",
+  "workflow_call_failed",
+  "response_body_truncated",
+  "response_body_unavailable",
+  "assertion_source_mismatch",
+  "assertion_source_missing_at_run",
+  "assertion_source_ambiguous_at_run",
+  "assertion_failed",
+  "secret_resolution_metadata_missing",
+  "secret_reference_unresolved",
+  "nodes_not_executed",
+] as const
+
+type WorkflowDiagnosticCode = (typeof WORKFLOW_DIAGNOSTIC_CODES)[number]
+
 function diagnostic(
-  code: string,
+  code: WorkflowDiagnosticCode,
   severity: WorkflowDiagnostic["severity"],
   category: WorkflowDiagnostic["category"],
   nodeIds: readonly string[],
@@ -306,10 +431,31 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0
 }
 
-function addTopologyDiagnostics(workflow: WorkflowGraphInput, diagnostics: WorkflowDiagnostic[]): void {
-  const nodeCounts = new Map<string, number>()
-  for (const node of workflow.nodes) nodeCounts.set(node.nodeId, (nodeCounts.get(node.nodeId) ?? 0) + 1)
-  for (const [nodeId, count] of nodeCounts) {
+/**
+ * The named outputs a node type has, or null when it has one unnamed output.
+ * Assertion nodes are handled by their own check; SSE, WebSocket and a
+ * server-streaming gRPC call have `ready` and `complete`, and the runner
+ * follows an edge from them only when it names one of the two.
+ */
+function namedOutputs(node: WorkflowNode): readonly string[] | null {
+  if (node.type === "sse" || node.type === "websocket") return ["ready", "complete"]
+  if (node.type === "grpc" && node.config?.callType === "server-streaming") return ["ready", "complete"]
+  return null
+}
+
+/** How many times each id appears, in first-seen order. */
+function countIds<T>(items: readonly T[], idOf: (item: T) => string): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const item of items) {
+    const id = idOf(item)
+    counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return counts
+}
+
+/** Pushes one error per node id that appears more than once. */
+function addDuplicateNodeIdDiagnostics(nodes: readonly WorkflowNode[], diagnostics: WorkflowDiagnostic[]): void {
+  for (const [nodeId, count] of countIds(nodes, (node) => node.nodeId)) {
     if (count > 1) {
       diagnostics.push(diagnostic(
         "duplicate_node_id",
@@ -322,10 +468,11 @@ function addTopologyDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workf
       ))
     }
   }
+}
 
-  const edgeCounts = new Map<string, number>()
-  for (const edge of workflow.edges) edgeCounts.set(edge.edgeId, (edgeCounts.get(edge.edgeId) ?? 0) + 1)
-  for (const [edgeId, count] of edgeCounts) {
+/** Pushes one error per edge id that appears more than once. */
+function addDuplicateEdgeIdDiagnostics(edges: readonly WorkflowEdge[], diagnostics: WorkflowDiagnostic[]): void {
+  for (const [edgeId, count] of countIds(edges, (edge) => edge.edgeId)) {
     if (count > 1) {
       diagnostics.push(diagnostic(
         "duplicate_edge_id",
@@ -338,9 +485,15 @@ function addTopologyDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workf
       ))
     }
   }
+}
 
-  const starts = workflow.nodes.filter((node) => node.type === "start").map((node) => node.nodeId)
-  const ends = workflow.nodes.filter((node) => node.type === "end").map((node) => node.nodeId)
+/**
+ * Pushes the missing-start, duplicate-start and missing-end diagnostics, and
+ * returns the start node ids for the reachability check.
+ */
+function addStartAndEndNodeDiagnostics(nodes: readonly WorkflowNode[], diagnostics: WorkflowDiagnostic[]): readonly string[] {
+  const starts = nodes.filter((node) => node.type === "start").map((node) => node.nodeId)
+  const ends = nodes.filter((node) => node.type === "end").map((node) => node.nodeId)
   if (starts.length === 0) {
     diagnostics.push(diagnostic("missing_start_node", "error", "topology", [], "The workflow has no start node.", {}, { kind: "add_start_node" }))
   } else if (starts.length > 1) {
@@ -349,9 +502,16 @@ function addTopologyDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workf
   if (ends.length === 0) {
     diagnostics.push(diagnostic("missing_end_node", "error", "topology", [], "The workflow has no end node.", {}, { kind: "add_end_node" }))
   }
+  return starts
+}
 
-  const { nodesById, successors } = buildGraph(workflow.nodes, workflow.edges)
-  for (const edge of workflow.edges) {
+/** Pushes one error per edge whose source or target node id does not exist. */
+function addDanglingEdgeDiagnostics(
+  edges: readonly WorkflowEdge[],
+  nodesById: ReadonlyMap<string, WorkflowNode>,
+  diagnostics: WorkflowDiagnostic[],
+): void {
+  for (const edge of edges) {
     const missing = [!nodesById.has(edge.source) ? edge.source : null, !nodesById.has(edge.target) ? edge.target : null]
       .filter((nodeId): nodeId is string => nodeId !== null)
     if (missing.length > 0) {
@@ -366,23 +526,111 @@ function addTopologyDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workf
       ))
     }
   }
+}
 
-  if (starts.length > 0) {
-    const reachable = traverse(starts, successors)
-    const unreachable = [...nodesById.keys()].filter((nodeId) => !reachable.has(nodeId)).sort()
-    if (unreachable.length > 0) {
+/**
+ * Pushes the handle diagnostics for edges leaving a node that does not have the
+ * handle the edge names.
+ *
+ * A handle the source node does not have is invisible. On a stream node the
+ * run also skips the edge, so the branch never runs; on any other node the
+ * canvas drops it while the run still follows it, which reads as a missing
+ * branch. Assertion handles have their own diagnostic above.
+ */
+function addEdgeSourceHandleDiagnostics(
+  edges: readonly WorkflowEdge[],
+  nodesById: ReadonlyMap<string, WorkflowNode>,
+  diagnostics: WorkflowDiagnostic[],
+): void {
+  for (const edge of edges) {
+    const source = nodesById.get(edge.source)
+    if (source === undefined || source.type === "assertion") continue
+    const handle = edge.sourceHandle ?? ""
+    const outputs = namedOutputs(source)
+    if (outputs === null) {
+      if (handle === "") continue
       diagnostics.push(diagnostic(
-        "unreachable_nodes",
+        "edge_source_handle_ignored",
         "warning",
         "topology",
-        unreachable,
-        "Some nodes cannot be reached from a start node.",
-        { count: unreachable.length },
-        { kind: "connect_or_remove_nodes" },
+        [edge.source, edge.target],
+        `An edge from a ${source.type} node sets sourceHandle "${handle}", but that node has one unnamed output. The canvas does not draw the edge; a run still follows it. Clear the source handle.`,
+        { edgeId: edge.edgeId, sourceType: source.type, sourceHandle: handle },
+        { kind: "set_edge_source_handle", edgeId: edge.edgeId },
       ))
+      continue
     }
+    if (outputs.includes(handle)) continue
+    const expected = outputs.map((output) => `"${output}"`).join(" or ")
+    diagnostics.push(diagnostic(
+      "stream_edge_handle_invalid",
+      "error",
+      "branch",
+      [edge.source, edge.target],
+      `An edge from a ${source.type} stream node ${handle === "" ? "sets no sourceHandle" : `sets sourceHandle "${handle}"`}; a stream node has two outputs, ${expected}. The run never follows this edge.`,
+      { edgeId: edge.edgeId, sourceType: source.type, sourceHandle: handle, expectedHandles: [...outputs] },
+      { kind: "set_edge_source_handle", edgeId: edge.edgeId },
+    ))
   }
+}
 
+/**
+ * Pushes one error per edge that joins the same two nodes through the same
+ * handles as an earlier edge. The two edges are one branch drawn twice, and the
+ * runner follows both edges, concurrently — the target runs once per duplicate,
+ * so any side effect it has happens more than once.
+ *
+ * A different `sourceHandle` (an assertion's `pass` and `fail`) or a different
+ * `targetHandle` (two inputs of one merge node) is a different connection, never
+ * a duplicate. A graph with repeated `edgeId`s is a separate problem, reported
+ * by `duplicate_edge_id`.
+ */
+function addDuplicateEdgeDiagnostics(edges: readonly WorkflowEdge[], diagnostics: WorkflowDiagnostic[]): void {
+  for (const [first, edge] of duplicateConnections(edges)) {
+    diagnostics.push(diagnostic(
+      "duplicate_edge",
+      "error",
+      "topology",
+      [edge.source, edge.target],
+      `Edges "${first.edgeId}" and "${edge.edgeId}" join the same nodes through the same handles; the run follows both, so ${edge.target} runs once per duplicate.`,
+      {
+        edgeId: edge.edgeId,
+        duplicateOfEdgeId: first.edgeId,
+        source: edge.source,
+        target: edge.target,
+        sourceHandle: edge.sourceHandle ?? null,
+        targetHandle: edge.targetHandle ?? null,
+      },
+      { kind: "remove_duplicate_edge", edgeId: edge.edgeId },
+    ))
+  }
+}
+
+/** Pushes one warning listing every node that cannot be reached from a start node. */
+function addUnreachableNodeDiagnostics(
+  starts: readonly string[],
+  nodesById: ReadonlyMap<string, WorkflowNode>,
+  successors: ReadonlyMap<string, ReadonlySet<string>>,
+  diagnostics: WorkflowDiagnostic[],
+): void {
+  if (starts.length === 0) return
+  const reachable = traverse(starts, successors)
+  const unreachable = [...nodesById.keys()].filter((nodeId) => !reachable.has(nodeId)).sort()
+  if (unreachable.length > 0) {
+    diagnostics.push(diagnostic(
+      "unreachable_nodes",
+      "warning",
+      "topology",
+      unreachable,
+      "Some nodes cannot be reached from a start node.",
+      { count: unreachable.length },
+      { kind: "connect_or_remove_nodes" },
+    ))
+  }
+}
+
+/** Pushes one error listing every node that lies on a cycle. */
+function addCycleDiagnostics(successors: ReadonlyMap<string, ReadonlySet<string>>, diagnostics: WorkflowDiagnostic[]): void {
   const cycleNodes = cycleNodeIds(successors).sort()
   if (cycleNodes.length > 0) {
     diagnostics.push(diagnostic(
@@ -395,6 +643,19 @@ function addTopologyDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workf
       { kind: "remove_cycle_edge" },
     ))
   }
+}
+
+function addTopologyDiagnostics(workflow: WorkflowGraphInput, diagnostics: WorkflowDiagnostic[]): void {
+  addDuplicateNodeIdDiagnostics(workflow.nodes, diagnostics)
+  addDuplicateEdgeIdDiagnostics(workflow.edges, diagnostics)
+  addDuplicateEdgeDiagnostics(workflow.edges, diagnostics)
+  const starts = addStartAndEndNodeDiagnostics(workflow.nodes, diagnostics)
+
+  const { nodesById, successors } = buildGraph(workflow.nodes, workflow.edges)
+  addDanglingEdgeDiagnostics(workflow.edges, nodesById, diagnostics)
+  addEdgeSourceHandleDiagnostics(workflow.edges, nodesById, diagnostics)
+  addUnreachableNodeDiagnostics(starts, nodesById, successors, diagnostics)
+  addCycleDiagnostics(successors, diagnostics)
 }
 
 function addAssertionAndBranchDiagnostics(workflow: WorkflowGraphInput, diagnostics: WorkflowDiagnostic[]): void {
@@ -480,7 +741,7 @@ function addAssertionAndBranchDiagnostics(workflow: WorkflowGraphInput, diagnost
           { kind: "update_assertion_path", nodeId: node.nodeId, path },
         ))
       }
-      if (operatorValid && assertion.operator !== "exists" && assertion.operator !== "notExists" && assertion.expectedValue === undefined) {
+      if (operatorValid && !operatorTakesNoExpectedValue(assertion.operator) && assertion.expectedValue === undefined) {
         diagnostics.push(diagnostic(
           "assertion_expected_missing",
           "error",
@@ -622,17 +883,51 @@ function addExpectedStatusMigrationDiagnostics(workflow: WorkflowGraphInput, dia
   }
 }
 
+/**
+ * The `nodeId`/variable pairs whose post-response script write refreshes a
+ * value the same node already reads. Placeholders resolve before the request,
+ * so writing the refetched value back is not a second producer; a pre-request
+ * write is a producer, because the node's own placeholders already read the old
+ * value.
+ */
+function refreshProducerKeys(nodes: readonly VariableProvenanceNode[]): Set<string> {
+  const keys = new Set<string>()
+  for (const node of nodes) {
+    const config = node.config as Readonly<Record<string, unknown>> | undefined
+    if (config === undefined) continue
+    const reads = new Set<string>()
+    forEachConfigString(config, (_rootKey, value) => {
+      for (const ref of placeholderReferences(value)) if (ref.scope === "variables") reads.add(ref.name)
+      for (const ref of scriptReferences(value)) if (ref.scope === "variables" && !ref.write) reads.add(ref.name)
+    })
+    for (const write of variableWrites(node)) {
+      if (write.field === "scripts" && write.path === "scripts.postResponse" && reads.has(write.name)) {
+        keys.add(`${node.nodeId}\u0000${write.name}`)
+      }
+    }
+  }
+  return keys
+}
+
 function addDataflowDiagnostics(workflow: WorkflowGraphInput, diagnostics: WorkflowDiagnostic[]): void {
   const { successors } = buildGraph(workflow.nodes, workflow.edges)
   const provenance = analyzeVariableProvenance(workflow.nodes)
+  const refreshes = refreshProducerKeys(workflow.nodes)
+  const isRefresh = (producer: { readonly nodeId: string; readonly path: string }, variableName: string): boolean =>
+    producer.path === "scripts.postResponse" && refreshes.has(`${producer.nodeId}\u0000${variableName}`)
   const variables = workflow.variables ?? {}
+  const callerVariables = new Set(workflow.callerVariableNames ?? [])
   for (const node of workflow.nodes) {
-    if (node.type !== "http-request" && node.type !== "sse") continue
+    if (!isResponseNode(node)) continue
     for (const [variableName, path] of Object.entries(node.config?.extractors ?? {})) {
       // Persisted graphs are read without re-validation, so a drifted/imported
       // config can carry a non-string extractor value — treat it as invalid
-      // rather than letting `path.startsWith` throw.
-      if (typeof path !== "string" || !path.startsWith("response.") || !isValidRuntimePath(path, false)) {
+      // rather than letting `path.startsWith` throw. Dot paths must be rooted
+      // at `response.`; a `$`-prefixed path is an RFC 9535 JSONPath expression,
+      // and an `xpath:`-prefixed one an XPath expression over the XML body.
+      const dotPath = typeof path === "string" && path.startsWith("response.")
+      const queryPath = typeof path === "string" && isQueryPath(path)
+      if (typeof path !== "string" || (!dotPath && !queryPath) || !isValidRuntimePath(path, false)) {
         diagnostics.push(diagnostic(
           "extractor_path_invalid",
           "error",
@@ -647,34 +942,39 @@ function addDataflowDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workf
   }
 
   for (const [variableName, entry] of Object.entries(provenance)) {
-    const hasManualValue = Object.prototype.hasOwnProperty.call(variables, variableName)
-    if (!hasManualValue && entry.producers.length === 0 && entry.consumers.length > 0) {
+    // A value passed in by a calling workflow is set before any node runs, as a manual one is.
+    const hasManualValue = Object.prototype.hasOwnProperty.call(variables, variableName) || callerVariables.has(variableName)
+    // A refresh re-reads a value the node already had; it is not a source, so
+    // it neither hides a missing one nor counts as a second producer.
+    const producers = entry.producers.filter((producer) => !isRefresh(producer, variableName))
+    if (!hasManualValue && producers.length === 0 && entry.consumers.length > 0) {
       diagnostics.push(diagnostic(
         "variable_source_missing",
         "warning",
         "dataflow",
         entry.consumers.map((consumer) => consumer.nodeId),
-        "A referenced variable has no manual value or extractor producer.",
+        "A referenced variable has no manual value, caller input or producer (extractor, browser extract, Call workflow output or script).",
         { variableName },
         { kind: "define_variable_or_extractor", variableName },
       ))
     }
-    if (entry.producers.length > 1) {
+    if (producers.length > 1) {
       diagnostics.push(diagnostic(
         "variable_producer_duplicate",
         "warning",
         "dataflow",
-        entry.producers.map((producer) => producer.nodeId),
-        "More than one extractor produces the same variable.",
-        { variableName, count: entry.producers.length },
+        producers.map((producer) => producer.nodeId),
+        "More than one node produces the same variable.",
+        { variableName, count: producers.length },
         { kind: "keep_single_variable_producer", variableName },
       ))
     }
     for (const producer of entry.producers) {
+      const refresh = isRefresh(producer, variableName)
       const downstream = traverse([producer.nodeId], successors)
       const invalidConsumers = entry.consumers
         .filter((consumer) =>
-          (consumer.nodeId === producer.nodeId && !hasManualValue)
+          (consumer.nodeId === producer.nodeId && !hasManualValue && !refresh)
             || (consumer.nodeId !== producer.nodeId && !downstream.has(consumer.nodeId)),
         )
         .map((consumer) => consumer.nodeId)
@@ -690,6 +990,178 @@ function addDataflowDiagnostics(workflow: WorkflowGraphInput, diagnostics: Workf
         ))
       }
     }
+  }
+}
+
+/**
+ * Whether a locator, or a parent it is searched within, is a raw recorder
+ * selector or CSS that picks its element by position (`nth`): both find a
+ * different element, or none, after a small change to the page.
+ */
+function usesSelectorFallback(locator: unknown): boolean {
+  if (locator === null || typeof locator !== "object") return false
+  const record = locator as Readonly<Record<string, unknown>>
+  return record["kind"] === "selector" || (record["kind"] === "css" && record["nth"] !== undefined) || usesSelectorFallback(record["within"])
+}
+
+/**
+ * The ids of the nodes that drive the run's page and lie on parallel branches,
+ * sorted; empty when they form one ordered chain.
+ *
+ * Two page drivers are on parallel branches when neither reaches the other and
+ * one run can take both. Steps on the pass and fail sides of one assertion
+ * cannot, because a run takes one side, so they count as ordered. `drivesBrowser`
+ * says which nodes act on the page: a `browser` step, and a Call Workflow node
+ * whose target has browser steps. The analyzer and the runner pass their own
+ * equivalent predicates so the graph check and the run agree.
+ */
+export function browserParallelNodeIds<N extends { readonly nodeId: string; readonly type: string }>(
+  nodes: readonly N[],
+  edges: readonly { readonly source: string; readonly target: string; readonly sourceHandle?: string | null | undefined }[],
+  drivesBrowser: (node: N) => boolean,
+): string[] {
+  const drivers = [...new Set(nodes.filter(drivesBrowser).map((node) => node.nodeId))]
+  if (drivers.length < 2) return []
+  const successors = successorMap(edges)
+  const downstream = new Map(drivers.map((nodeId) => [nodeId, traverse([nodeId], successors)]))
+  // What only an assertion's pass edges reach, and what only its fail edges
+  // reach: one run takes one side, so nodes on opposite sides never overlap.
+  const exclusiveSides = nodes
+    .filter((node) => node.type === "assertion")
+    .map((assertion) => {
+      const side = (handle: string): Set<string> =>
+        traverse(edges.filter((edge) => edge.source === assertion.nodeId && edge.sourceHandle === handle).map((edge) => edge.target), successors)
+      const pass = side("pass")
+      const fail = side("fail")
+      return {
+        pass: new Set([...pass].filter((id) => !fail.has(id))),
+        fail: new Set([...fail].filter((id) => !pass.has(id))),
+      }
+    })
+  const exclusive = (left: string, right: string): boolean =>
+    exclusiveSides.some(({ pass, fail }) => (pass.has(left) && fail.has(right)) || (fail.has(left) && pass.has(right)))
+  const ordered = (left: string, right: string): boolean =>
+    downstream.get(left)!.has(right) || downstream.get(right)!.has(left) || exclusive(left, right)
+
+  const parallel = new Set<string>()
+  for (const [index, left] of drivers.entries()) {
+    for (const right of drivers.slice(index + 1)) {
+      if (!ordered(left, right)) {
+        parallel.add(left)
+        parallel.add(right)
+      }
+    }
+  }
+  return [...parallel].sort()
+}
+
+/**
+ * Browser steps share one page, so they must run one after another:
+ *  - two nodes that drive the page neither of which reaches the other would act
+ *    on it at the same time (an error: the run's outcome would depend on timing);
+ *  - the first step of the chain should open a page, unless a Call Workflow
+ *    node before it may have (a login sub-workflow);
+ *  - a raw recorder selector works but breaks easily, and is worth replacing;
+ *  - a chain that ends on an action proves nothing: the run passes as long as
+ *    the action does not error.
+ *
+ * A Call Workflow node into a workflow with browser steps drives the same page,
+ * so it is part of the chain: `browserStepWorkflowIds` names those targets,
+ * which only a caller that can read other workflows knows.
+ */
+function addBrowserDiagnostics(workflow: WorkflowGraphInput, diagnostics: WorkflowDiagnostic[]): void {
+  const steps = workflow.nodes.filter((node): node is Extract<WorkflowNode, { type: "browser" }> => node.type === "browser")
+  if (steps.length === 0 && !workflow.nodes.some((node) => node.type === "workflow")) return
+  const browserStepWorkflowIds = new Set(workflow.browserStepWorkflowIds ?? [])
+  const drivesBrowser = (node: WorkflowNode): boolean => {
+    if (node.type === "browser") return true
+    if (node.type !== "workflow") return false
+    const targetId = node.config?.["targetWorkflowId"]
+    return typeof targetId === "string" && browserStepWorkflowIds.has(targetId)
+  }
+
+  const parallel = browserParallelNodeIds(workflow.nodes, workflow.edges, drivesBrowser)
+  if (parallel.length > 0) {
+    diagnostics.push(diagnostic(
+      "browser_parallel_branches",
+      "error",
+      "topology",
+      parallel,
+      "Browser steps share one page, so they must form a single chain; these nodes are on parallel branches.",
+      { count: parallel.length },
+      { kind: "chain_browser_steps", nodeId: parallel[0]! },
+    ))
+  }
+
+  if (steps.length === 0) return
+  const { nodesById, predecessors, successors } = buildGraph(workflow.nodes, workflow.edges)
+  const downstream = new Map(steps.map((step) => [step.nodeId, traverse([step.nodeId], successors)]))
+
+  // The chain's first steps: those no other browser step reaches.
+  const firsts = steps.filter((step) => !steps.some((other) => other !== step && downstream.get(other.nodeId)!.has(step.nodeId)))
+  for (const first of firsts) {
+    if (first.config?.action === "navigate" || first.config === undefined) continue
+    const upstream = traverse([first.nodeId], predecessors)
+    const calledBefore = [...upstream].some((id) => id !== first.nodeId && nodesById.get(id)?.type === "workflow")
+    if (calledBefore) continue
+    diagnostics.push(diagnostic(
+      "browser_chain_starts_without_navigate",
+      "warning",
+      "execution",
+      [first.nodeId],
+      "The first browser step is not a navigate, so it runs on an empty page.",
+      { action: first.config.action },
+      { kind: "add_navigate_step", nodeId: first.nodeId },
+    ))
+  }
+
+  for (const step of steps) {
+    const config = step.config
+    if (config === undefined || !("locator" in config) || !usesSelectorFallback(config.locator)) continue
+    diagnostics.push(diagnostic(
+      "browser_selector_fallback",
+      "notice",
+      "execution",
+      [step.nodeId],
+      "This step finds its element with a raw recorded selector or a CSS selector picked by position (nth), which breaks easily; prefer a role, label, text or test id locator.",
+      { action: config.action },
+      { kind: "replace_locator", nodeId: step.nodeId },
+    ))
+  }
+
+  addUncheckedChainEndDiagnostics(steps, downstream, nodesById, drivesBrowser, diagnostics)
+}
+
+/**
+ * The chain's last steps: those that reach no other browser step. One is
+ * proved by a check after it — an assertion, or a called workflow that
+ * carries the chain on — and an `expect-*` or `extract` is a check itself.
+ */
+function addUncheckedChainEndDiagnostics(
+  steps: readonly Extract<WorkflowNode, { type: "browser" }>[],
+  downstream: ReadonlyMap<string, ReadonlySet<string>>,
+  nodesById: ReadonlyMap<string, WorkflowNode>,
+  drivesBrowser: (node: WorkflowNode) => boolean,
+  diagnostics: WorkflowDiagnostic[],
+): void {
+  const lasts = steps.filter((step) => !steps.some((other) => other !== step && downstream.get(step.nodeId)!.has(other.nodeId)))
+  for (const last of lasts) {
+    const action = last.config?.action
+    if (action === undefined || action.startsWith("expect-") || action === "extract") continue
+    const checkedAfter = [...downstream.get(last.nodeId)!].some((id) => {
+      const node = id === last.nodeId ? undefined : nodesById.get(id)
+      return node !== undefined && (node.type === "assertion" || drivesBrowser(node))
+    })
+    if (checkedAfter) continue
+    diagnostics.push(diagnostic(
+      "browser_chain_without_check",
+      "notice",
+      "execution",
+      [last.nodeId],
+      "The browser steps end without a check, so the run passes as long as the last action does not error; add an expect step that proves the outcome.",
+      { action },
+      { kind: "add_check_step", nodeId: last.nodeId },
+    ))
   }
 }
 
@@ -716,6 +1188,116 @@ function addUnknownFunctionDiagnostics(workflow: WorkflowGraphInput, diagnostics
   }
 }
 
+/** One way a failed http-request node actually failed, as its recorded result says. */
+type HttpRequestFailure = {
+  readonly code: "http_request_failed" | "contract_violation"
+  readonly cause:
+    | "transport"
+    | "contract"
+    | "expected_status"
+    | "rpc_error"
+    | "soap_fault"
+    | "status"
+    | "post_response"
+  readonly message: string
+  readonly evidence: Readonly<Record<string, JsonValue>>
+  readonly remediation: WorkflowDiagnostic["remediation"]
+}
+
+/**
+ * Classify a failed http-request result in the executor's own precedence: no
+ * response at all, then the response-level gates (the `responseSchemas`
+ * contract check, `expectedStatus`, a JSON-RPC `error` member, a SOAP Fault),
+ * then the status itself, then whatever happened after a non-error response
+ * arrived. "An error status" is only true for one of those, and a 2xx that
+ * failed a contract check would otherwise be mislabeled by it.
+ *
+ * A contract violation is its own code: its evidence is structured — the
+ * failed `matchesSchema` evaluation's `schemaErrors` in the result's
+ * `assertions`, read with `runs_getNodeResult` `sections: ["assertions"]` —
+ * so the remediation is to read the violations, not to re-inspect the request.
+ * The other causes share `http_request_failed` and name themselves in
+ * `evidence.cause`.
+ */
+function httpRequestFailure(
+  node: Extract<WorkflowNode, { type: "http-request" }>,
+  result: RunResult,
+  statusCode: number | undefined,
+  response: Readonly<Record<string, JsonValue>>,
+): HttpRequestFailure {
+  const remediation: WorkflowDiagnostic["remediation"] = { kind: "inspect_http_configuration", nodeId: node.nodeId }
+  if (statusCode === undefined) {
+    return {
+      code: "http_request_failed",
+      cause: "transport",
+      message: "An HTTP request failed before a response status was available.",
+      evidence: {},
+      remediation,
+    }
+  }
+  const statusEvidence = { statusCode }
+  // The contract check is the only thing that puts a `matchesSchema` evaluation
+  // on an http-request result, so a failed one is a contract violation — for a
+  // 2xx as much as for any other status.
+  if ((result.assertions ?? []).some((evaluation) => evaluation.operator === "matchesSchema" && evaluation.outcome === "fail")) {
+    return {
+      code: "contract_violation",
+      cause: "contract",
+      message: "A response failed the node's responseSchemas contract check; the violations are recorded in the run result's assertions.",
+      evidence: statusEvidence,
+      remediation: { kind: "read_schema_violations", nodeId: node.nodeId },
+    }
+  }
+  const expectedStatus = result.expectedStatus
+  if (expectedStatus !== undefined && !(Array.isArray(expectedStatus) ? expectedStatus : [expectedStatus]).includes(statusCode)) {
+    return {
+      code: "http_request_failed",
+      cause: "expected_status",
+      message: `An HTTP request returned ${statusCode}, which the node's expectedStatus does not allow.`,
+      evidence: { ...statusEvidence, expectedStatus },
+      remediation,
+    }
+  }
+  const body = response["body"]
+  if (node.config?.bodyType === "jsonrpc" && node.config.allowRpcError !== true && isRecord(body) && "error" in body) {
+    return {
+      code: "http_request_failed",
+      cause: "rpc_error",
+      message: "A JSON-RPC response carried an error member.",
+      evidence: statusEvidence,
+      remediation,
+    }
+  }
+  if (isRecord(response["fault"])) {
+    return {
+      code: "http_request_failed",
+      cause: "soap_fault",
+      message: "A SOAP response carried a Fault.",
+      evidence: statusEvidence,
+      remediation,
+    }
+  }
+  if (statusCode >= 400) {
+    return {
+      code: "http_request_failed",
+      cause: "status",
+      message: "An HTTP request returned an error status.",
+      evidence: statusEvidence,
+      remediation,
+    }
+  }
+  // A non-error status that still failed the node: a failed post-response
+  // script, or a retry whose `until` condition never held. The response is not
+  // the cause, so the message must not claim it was.
+  return {
+    code: "http_request_failed",
+    cause: "post_response",
+    message: "An HTTP request failed after a response arrived.",
+    evidence: statusEvidence,
+    remediation,
+  }
+}
+
 function addRunDiagnostics(workflow: WorkflowGraphInput, run: Run, diagnostics: WorkflowDiagnostic[]): void {
   const { nodesById, predecessors, successors } = buildGraph(workflow.nodes, workflow.edges)
   const resultsByNode = new Map(run.results.map((result) => [result.nodeId, result]))
@@ -735,7 +1317,7 @@ function addRunDiagnostics(workflow: WorkflowGraphInput, run: Run, diagnostics: 
       continue
     }
 
-    if (node.type === "http-request" || node.type === "sse") {
+    if (isResponseNode(node)) {
       const statusCode = statusCodeOf(result)
       const response = responseMetadata(result)
       if (result.status === "failed") {
@@ -750,21 +1332,34 @@ function addRunDiagnostics(workflow: WorkflowGraphInput, run: Run, diagnostics: 
           const downstreamResult = resultsByNode.get(nodeId)
           return downstreamResult === undefined || downstreamResult.status === "skipped"
         }).sort()
-        diagnostics.push(diagnostic(
-          node.type === "sse" ? "sse_stream_failed" : "http_request_failed",
-          "error",
-          "execution",
-          // Only the failed node: the starved branch is named once, in evidence.
-          [node.nodeId],
-          statusCode === undefined
-            ? `A ${node.type === "sse" ? "Server-Sent Events stream" : "HTTP request"} failed before a response status was available.`
-            : `${node.type === "sse" ? "A Server-Sent Events stream" : "An HTTP request"} returned an error status.`,
-          {
-            ...(statusCode === undefined ? { failureKind: "transport" } : { statusCode }),
-            blockedNodeIds,
-          },
-          { kind: "inspect_http_configuration", nodeId: node.nodeId },
-      ))
+        if (node.type === "http-request") {
+          const failure = httpRequestFailure(node, result, statusCode, response)
+          diagnostics.push(diagnostic(
+            failure.code,
+            "error",
+            "execution",
+            // Only the failed node: the starved branch is named once, in evidence.
+            [node.nodeId],
+            failure.message,
+            { cause: failure.cause, ...failure.evidence, blockedNodeIds },
+            failure.remediation,
+          ))
+        } else {
+          diagnostics.push(diagnostic(
+            node.type === "sse" ? "sse_stream_failed" : node.type === "websocket" ? "websocket_stream_failed" : "grpc_call_failed",
+            "error",
+            "execution",
+            [node.nodeId],
+            statusCode === undefined
+              ? `A ${streamLabel(node.type, "Server-Sent Events stream", "WebSocket connection", "gRPC call")} failed before a response status was available.`
+              : `${streamLabel(node.type, "A Server-Sent Events stream", "A WebSocket connection", "A gRPC call")} returned an error status.`,
+            {
+              ...(statusCode === undefined ? { failureKind: "transport" } : { statusCode }),
+              blockedNodeIds,
+            },
+            { kind: "inspect_http_configuration", nodeId: node.nodeId },
+          ))
+        }
       }
       if (response["truncated"] === true) {
         diagnostics.push(diagnostic(
@@ -801,24 +1396,63 @@ function addRunDiagnostics(workflow: WorkflowGraphInput, run: Run, diagnostics: 
       for (const outcome of result.extractorOutcomes ?? []) {
         if (!outcome.matched) {
           const typeMismatch = outcome.failureReason === "type-mismatch"
+          const invalidPath = outcome.failureReason === "invalid-path"
           diagnostics.push(diagnostic(
-            typeMismatch ? "extractor_type_mismatch" : "extractor_path_missing",
+            invalidPath ? "extractor_path_invalid" : typeMismatch ? "extractor_type_mismatch" : "extractor_path_missing",
             "error",
             "dataflow",
             [outcome.producerNodeId],
-            typeMismatch
-              ? "An extractor traversed a response value with an incompatible JSON type."
-              : "An extractor matched no response field in the selected run.",
+            invalidPath
+              ? "An extractor JSONPath expression is invalid."
+              : typeMismatch
+                ? "An extractor traversed a response value with an incompatible JSON type."
+                : "An extractor matched no response field in the selected run.",
             {
               producerNodeId: outcome.producerNodeId,
               variableName: outcome.variableName,
               path: outcome.path,
-              observed: typeMismatch ? "type_mismatch" : "path_missing",
+              observed: invalidPath ? "invalid_path" : typeMismatch ? "type_mismatch" : "path_missing",
             },
             { kind: "update_extractor_path", nodeId: outcome.producerNodeId, path: outcome.path, variableName: outcome.variableName },
           ))
         }
       }
+    }
+
+    // A Call Workflow node's own result is a summary; the failure and its
+    // evidence live in the child run, so the verdict points there. Only a
+    // failed call is diagnosed — a passed call is the node doing its job.
+    if (node.type === "workflow" && result.status === "failed" && result.subWorkflow !== undefined) {
+      const sub = result.subWorkflow
+      // A for-each call failed in at least one of its iterations; a single
+      // call failed in its one child. Only the FAILED children are worth
+      // opening, so their run ids travel; the cap keeps a pathological
+      // for-each from turning the diagnostic into a directory listing, with
+      // the remainder counted rather than silently dropped.
+      const childRunIds = (sub.forEach === undefined
+        ? (sub.status === "failed" && sub.runId !== undefined ? [sub.runId] : [])
+        : sub.forEach.iterations
+          .filter((iteration) => iteration.status === "failed" && iteration.runId !== undefined)
+          .map((iteration) => iteration.runId!)
+      ).slice(0, CALL_FAILURE_RUN_ID_LIMIT)
+      const failedChildCount = sub.forEach?.failedCount ?? (sub.status === "failed" ? 1 : 0)
+      diagnostics.push(diagnostic(
+        "workflow_call_failed",
+        "error",
+        "execution",
+        [node.nodeId],
+        sub.forEach === undefined
+          ? "A Call workflow node failed in the selected run; the failure happened inside the called workflow."
+          : "A Call workflow node failed in the selected run; at least one iteration of the called workflow failed.",
+        {
+          targetWorkflowId: sub.workflowId,
+          ...(sub.forEach === undefined ? {} : { failedIterationCount: sub.forEach.failedCount }),
+          ...(childRunIds.length > 0 ? { childRunIds } : {}),
+          childRunIdCount: failedChildCount,
+          childRunIdOmittedCount: Math.max(0, failedChildCount - childRunIds.length),
+        },
+        { kind: "inspect_child_run", nodeId: node.nodeId },
+      ))
     }
 
     if (node.type === "assertion") {
@@ -876,7 +1510,7 @@ function addRunDiagnostics(workflow: WorkflowGraphInput, run: Run, diagnostics: 
   ])
   const blockedByFailure = traverse([...failedNodeIds], successors)
   for (const node of workflow.nodes) {
-    if ((node.type !== "http-request" && node.type !== "sse") || Object.keys(node.config?.extractors ?? {}).length === 0) continue
+    if (!isResponseNode(node) || Object.keys(node.config?.extractors ?? {}).length === 0) continue
     if (!resultsByNode.has(node.nodeId) && !blockedByFailure.has(node.nodeId)) {
       diagnostics.push(diagnostic(
         "extractor_producer_not_executed",
@@ -967,6 +1601,7 @@ export function analyzeWorkflowGraph(input: WorkflowGraphInput, run?: Run): Work
   addExpectedStatusMigrationDiagnostics(workflow, diagnostics)
   addDataflowDiagnostics(workflow, diagnostics)
   addUnknownFunctionDiagnostics(workflow, diagnostics)
+  addBrowserDiagnostics(workflow, diagnostics)
   if (run !== undefined) addRunDiagnostics(workflow, run, diagnostics)
 
   diagnostics.sort((left, right) =>

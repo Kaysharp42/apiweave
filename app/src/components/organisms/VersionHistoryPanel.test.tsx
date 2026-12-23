@@ -81,7 +81,7 @@ describe("VersionHistoryPanel", () => {
       ).toBeNull(),
     );
 
-    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("switch"));
     expect(bridge.setMode).toHaveBeenCalledWith("ws-1", "auto");
   });
 
@@ -214,7 +214,7 @@ describe("VersionHistoryPanel", () => {
     render(<VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />);
 
     await user.click(
-      await screen.findByRole("button", { name: /^stop tracking$/i }),
+      await screen.findByRole("button", { name: /^stop tracking…$/i }),
     );
     expect(bridge.untrack).not.toHaveBeenCalled();
     const confirm = await screen.findAllByRole("button", {
@@ -233,7 +233,10 @@ describe("VersionHistoryPanel", () => {
     const { bridge } = installGitBridge(local());
     render(<VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />);
 
-    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    // No remote: the card offers the connect form instead of a Remote row.
+    expect(
+      await screen.findByRole("textbox", { name: "Repository URL" }),
+    ).toBeInTheDocument();
     const connect = screen.getByRole("button", { name: /connect to remote/i });
     expect(connect).toBeDisabled();
     // With no account, the picker is the URL field, for any host.
@@ -675,7 +678,7 @@ describe("VersionHistoryPanel", () => {
       await screen.findByText("https://github.com/acme/tests.git"),
     ).toBeInTheDocument();
     expect(screen.getByText("trunk")).toBeInTheDocument();
-    expect(screen.getByText("Pending (2 to push)")).toBeInTheDocument();
+    expect(screen.getByText("2 to push")).toBeInTheDocument();
     expect(
       screen.getByText(/2 commits haven't been pushed to the remote yet/),
     ).toBeInTheDocument();
@@ -709,7 +712,10 @@ describe("VersionHistoryPanel", () => {
     expect(screen.getByRole("textbox", { name: "Repository URL" })).toHaveValue(
       "https://example.com/other.git",
     );
-    expect(screen.getByText("Not connected")).toBeInTheDocument();
+    // Still not connected: the connect form is what the card offers.
+    expect(
+      screen.getByRole("button", { name: /connect to remote/i }),
+    ).toBeInTheDocument();
   });
 
   it("asks before it disconnects, then disconnects", async () => {
@@ -733,7 +739,10 @@ describe("VersionHistoryPanel", () => {
     await user.click(confirm[confirm.length - 1]!);
 
     expect(bridge.disconnectRemote).toHaveBeenCalledWith("ws-1");
-    expect(await screen.findByText("Not connected")).toBeInTheDocument();
+    // Disconnected: the remote row is gone and the connect form is back.
+    expect(
+      await screen.findByRole("textbox", { name: "Repository URL" }),
+    ).toBeInTheDocument();
   });
 
   it("offers Discard local changes for any connected workspace, and asks first", async () => {
@@ -1049,5 +1058,81 @@ describe("Create repository", () => {
         within(dialog).getByRole("button", { name: "Create and connect" }),
       ).toBeEnabled();
     });
+  });
+
+  it("chooses a branch when connecting, and passes it to the connect", async () => {
+    const user = userEvent.setup();
+    const listRemoteBranches = vi.fn(async () => ({
+      branches: ["main", "release"],
+      defaultBranch: "main",
+    }));
+    const connectRemote = vi.fn(async (_workspaceId, url, account, branch) =>
+      trackedStatus({
+        remoteUrl: url,
+        account: account ?? null,
+        branch: branch ?? "main",
+      }),
+    );
+    const { bridge } = installGitBridge(local(), {
+      listRemoteBranches,
+      connectRemote,
+    });
+    render(<VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />);
+
+    await user.type(
+      await screen.findByRole("textbox", { name: "Repository URL" }),
+      "git@github.com:acme/tests.git",
+    );
+    await user.click(screen.getByRole("button", { name: "Choose branch…" }));
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: "Branch" }),
+      "release",
+    );
+    await user.click(screen.getByRole("button", { name: /connect to remote/i }));
+
+    expect(listRemoteBranches).toHaveBeenCalledWith(
+      "git@github.com:acme/tests.git",
+      null,
+    );
+    expect(bridge.connectRemote).toHaveBeenCalledWith(
+      "ws-1",
+      "git@github.com:acme/tests.git",
+      null,
+      "release",
+    );
+  });
+
+  it("opens the branch picker from Version history and switches to the branch chosen", async () => {
+    const user = userEvent.setup();
+    const switched = trackedStatus({ branch: "release" });
+    const { bridge } = installGitBridge(trackedStatus(), {
+      listBranches: vi.fn(async () => ({
+        branches: ["main", "release"],
+        defaultBranch: null,
+      })),
+      switchBranch: vi.fn(async () => switched),
+    });
+    render(<VersionHistoryPanel workspaceId="ws-1" workspaceSlug="shop-api" />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Switch branch…" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Switch branch" });
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Branch" }),
+      "release",
+    );
+    await user.click(
+      within(dialog).getByRole("button", { name: "Switch branch" }),
+    );
+
+    await waitFor(() =>
+      expect(bridge.switchBranch).toHaveBeenCalledWith("ws-1", "release"),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Switch branch" }),
+      ).not.toBeInTheDocument(),
+    );
   });
 });

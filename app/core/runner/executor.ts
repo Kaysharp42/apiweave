@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import fs from "node:fs/promises"
 import type { ClockProvider, RngProvider } from "./harness/providers"
-import { FormData as UndiciFormData, Response as UndiciResponse, type Headers as UndiciHeaders, type RequestInit as UndiciRequestInit } from "undici"
+import { FormData as UndiciFormData, Response as UndiciResponse, type RequestInit as UndiciRequestInit } from "undici"
 import { DynamicFunctions } from "./dynamic_functions"
 import { CookieJar } from "tough-cookie"
 import { SafeHttp, SafeUrlError, describeNetworkError } from "./safe_http"
@@ -10,7 +10,13 @@ import { AuthError } from "./auth_error"
 import { signAwsSigV4 } from "./aws_sigv4"
 import { digestAuthorization, parseDigestChallenge } from "./digest_auth"
 import { signJwt } from "./jwt"
-import { collectSseEvents, type SseEvent } from "./sse"
+import { toHeaderRecord } from "./safe_http"
+import { StreamHandshakeError, collectStreamMessages, type StreamAdapter, type StreamMessage } from "./stream_listener"
+import { SseAdapter } from "./streams/sse"
+import { WebsocketAdapter, type WebsocketMessageToSend } from "./streams/websocket"
+import { callUnary, loadGrpcSchema, type GrpcConnection, type GrpcSchemaSource } from "./grpc"
+import { GrpcStreamAdapter } from "./streams/grpc"
+import { GrpcSchemaError } from "./grpc_schema"
 import { runScript, type ScriptRequest, type ScriptResponse, type ScriptRunResult } from "./script_sandbox"
 import { RegexSandbox } from "./regex_sandbox"
 import { compileSchema, MAX_SCHEMA_VIOLATIONS, schemaViolations } from "./json_schema"
@@ -18,7 +24,8 @@ import type { Validator } from "@cfworker/json-schema"
 import { ASSERTION_VALUE_TYPES, parseSchemaValue } from "@shared/analysis/assertion_expected"
 import type { SchemaViolation } from "@shared/types/SchemaViolation"
 import { SECRET_PLACEHOLDER, extractSecretRefsFromString, scriptSecretNames } from "../services/secret_utils"
-import type { ResumeSeed } from "./resume"
+import { createSecretMasker, withoutCutSecret, type SecretMasker } from "./secret_masker"
+import { isMasked, type ResumeSeed } from "./resume"
 import { SIDE_TABLE_THRESHOLD_BYTES } from "../db"
 import type { RunEvent } from "@shared/types/RunProgressEvent"
 import type { RunnerNodeStatus } from "@shared/types/RunnerNodeStatus"
@@ -27,9 +34,11 @@ import type { JsonValue } from "@shared/types/JsonValue"
 import type { AssertionEvaluation } from "@shared/types/AssertionEvaluation"
 import type { AssertionOperator } from "@shared/types/AssertionOperator"
 import type { AssertionSource } from "@shared/types/AssertionSource"
+import type { ContractMode } from "@shared/types/ContractMode"
 import type { ExtractorOutcome } from "@shared/types/ExtractorOutcome"
 import type { ExtractorResolution } from "@shared/types/ExtractorResolution"
 import type { HttpAttempt } from "@shared/types/HttpAttempt"
+import type { SentCookie } from "@shared/types/SentCookie"
 import type { HttpRetryConfig } from "@shared/types/HttpRetryConfig"
 import type { OAuth2AuthConfig } from "@shared/types/OAuth2AuthConfig"
 import type { AwsSigV4AuthConfig } from "@shared/types/AwsSigV4AuthConfig"
@@ -37,25 +46,39 @@ import type { DigestAuthConfig } from "@shared/types/DigestAuthConfig"
 import type { JwtAuthConfig } from "@shared/types/JwtAuthConfig"
 import type { HttpScriptsConfig } from "@shared/types/HttpScriptsConfig"
 import type { GraphqlBody } from "@shared/types/GraphqlBody"
+import type { JsonrpcBody } from "@shared/types/JsonrpcBody"
 import type { ScriptOutcome } from "@shared/types/ScriptOutcome"
 import { DEFAULT_SCRIPT_TIMEOUT_MS } from "@shared/zod-schemas/HttpScriptsConfigSchema"
-import { resolveExtractorPath } from "@shared/extractors/extractorPath"
-import { findCycles, successorMap } from "@shared/analysis/workflow_graph_analyzer"
+import { WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY, WORKFLOW_CALL_FOR_EACH_MAX_ITERATIONS } from "@shared/zod-schemas/WorkflowCallForEachSchema"
+import { isQueryPath, readDotPath, resolveExtractorPath } from "@shared/extractors/extractorPath"
+import { findSoapFault } from "@shared/extractors/xmlDocument"
+import type { SoapBody } from "@shared/types/SoapBody"
+import type { SoapFault } from "@shared/types/SoapFault"
+import { compareSnapshot, describeSnapshotDifference, snapshotValue, type SnapshotStore } from "./snapshots"
+import { findCycles, successorMap, browserParallelNodeIds } from "@shared/analysis/workflow_graph_analyzer"
 import type { JsonValueType } from "@shared/types/JsonValueType"
+import type { StreamFinishCondition } from "@shared/types/StreamFinishCondition"
+import type { Page } from "playwright-core"
+import type { BrowserStepResult } from "@shared/types/BrowserStepResult"
+import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema"
+import { BROWSER_STEP_PREFIX, BrowserSession, BrowserSessionError, type BrowserLaunchSettings } from "./browser/session"
+import { runBrowserStep, pageFacts, type BrowserStepContext } from "./browser/step"
+import { capturePage } from "./browser/capture"
+import { settle } from "./browser/settle"
 
 /**
- * Workflow executor — ported from `backend/app/runner/executor.py`.
+ * Workflow executor.
  *
  * Processes workflow nodes in graph order, resolves templates, executes HTTP requests,
  * evaluates assertions, handles delays and merge nodes, and writes field-level updates.
- * Emits `node.status` events for the renderer (decision #6, (c)).
+ * Emits `node.status` events for the renderer.
  */
 
 // -------------------- Types --------------------
 
 export interface WorkflowNode {
   readonly nodeId: string
-  readonly type: "http-request" | "sse" | "assertion" | "delay" | "merge" | "start" | "end" | "workflow"
+  readonly type: "http-request" | "sse" | "websocket" | "grpc" | "browser" | "assertion" | "delay" | "merge" | "start" | "end" | "workflow"
   readonly label?: string | null
   readonly config?: Record<string, unknown>
 }
@@ -126,6 +149,32 @@ export interface ResolvedSubWorkflow {
   readonly variables?: Readonly<Record<string, unknown>>
 }
 
+/** The Call Workflow node's config, as the executor reads it. */
+interface WorkflowCallConfig {
+  readonly targetWorkflowId?: string | null
+  readonly targetWorkflowName?: string | null
+  readonly inputMapping?: Record<string, string>
+  readonly outputMapping?: Record<string, string>
+  readonly forEach?: WorkflowCallForEachConfig
+}
+
+/** The `forEach` slice of a Call Workflow node's config (see `WorkflowCallForEachSchema`). */
+interface WorkflowCallForEachConfig {
+  readonly items?: string
+  readonly itemVariable?: string
+  readonly indexVariable?: string
+  readonly concurrency?: number
+  readonly stopOnFailure?: boolean
+}
+
+/** One iteration's result, indexed by item position so concurrent runs stay ordered. */
+interface ForEachIterationOutcome {
+  readonly index: number
+  readonly status: ExecutorOutput["status"]
+  readonly output: ExecutorOutput
+  readonly runId?: string
+}
+
 export interface ExecutorDeps {
   readonly clock: ClockProvider
   readonly rng: RngProvider
@@ -134,6 +183,18 @@ export interface ExecutorDeps {
   readonly baseUrl?: string
   readonly secrets?: Readonly<Record<string, string>>
   readonly environmentVariables?: Readonly<Record<string, unknown>>
+  /**
+   * Overrides every node's `contract` setting for the run (the CLI's
+   * `--contract` flag). Absent: each node's own setting, defaulting to `fail`
+   * when it has OpenAPI metadata and `off` otherwise.
+   */
+  readonly contract?: ContractMode
+  /** The workflow this executor runs, which keys its snapshot baselines. Absent: snapshots cannot be stored. */
+  readonly workflowId?: string
+  /** Baseline storage for the `matchesSnapshot` operator. Undefined: that operator fails the rule. */
+  readonly snapshots?: SnapshotStore
+  /** Records every snapshot baseline again instead of comparing (the CLI's `--update-snapshots`). */
+  readonly updateSnapshots?: boolean
   /** The data row of a data-driven run's iteration, read as `{{data.<column>}}`. */
   readonly data?: Readonly<Record<string, unknown>>
   readonly emitProgress?: (event: ExecutorProgressEvent) => void
@@ -143,10 +204,29 @@ export interface ExecutorDeps {
    * its caller's, so a login sub-workflow leaves the caller signed in.
    */
   readonly cookieJar?: CookieJar
+  /** How this run starts its browser for `browser` nodes. Absent: headless, first installed of Chrome, Edge, Chromium. */
+  readonly browser?: BrowserLaunchSettings
+  /**
+   * The run's browser. Absent: the executor makes its own and closes it when
+   * the run ends. A Call Workflow child always shares its caller's, so a login
+   * sub-workflow leaves the caller's page signed in. A caller that passes one
+   * closes it itself (and can read the page after the run, see `stopBeforeNodeId`).
+   */
+  readonly browserSession?: BrowserSession
+  /** Stores each browser step's screenshot and returns its artifact id. Absent: screenshots are not kept. */
+  readonly saveArtifact?: (artifact: RunArtifactInput) => string | undefined
   /** OAuth 2.0 tokens fetched so far — shared across runs when the caller keeps one. Absent: per executor. */
   readonly oauthTokens?: OAuthTokenCache
+  /** The run's masker, shared with the scheduler so a new token is masked without rebuilding. */
+  readonly mask?: SecretMasker
   /** Adds a value the run obtained itself (an OAuth token) to what its masker scrubs. */
   readonly maskValue?: (value: string) => void
+  /**
+   * Every value the run's masker scrubs so far, read when a screenshot is
+   * taken: an image cannot be masked afterwards, so it paints over them as it
+   * is taken. Absent: the run's secrets.
+   */
+  readonly maskedValues?: () => readonly string[]
   /** Writes a refreshed OAuth token set back to the secret it was read from. */
   readonly saveSecret?: (name: string, value: string) => Promise<void>
   /** Workspace-scoped workflow lookup for `type: "workflow"` nodes. Undefined disables the node type entirely. */
@@ -163,6 +243,15 @@ export interface ExecutorDeps {
     begin(workflowId: string): { readonly runId: string; readonly deps: ExecutorDeps }
     finish(runId: string, output: ExecutorOutput | undefined): void
   }
+}
+
+/** A file a run produced as evidence, such as a browser step's screenshot. */
+export interface RunArtifactInput {
+  readonly runId: string
+  readonly nodeId: string
+  readonly kind: "screenshot"
+  readonly mime: "image/jpeg"
+  readonly body: Buffer
 }
 
 const PLACEHOLDER_RE = /\{\{([^}]+)\}\}/g
@@ -207,30 +296,75 @@ function placeholderText(value: unknown): string {
   return typeof value === "object" && value !== null ? JSON.stringify(value) : String(value)
 }
 
+/** `{{nodeId.response.body.id}}` split into the node id and the path into its result (`""` for the whole result). */
+function splitNodePath(varPath: string): { readonly nodeId: string; readonly path: string } {
+  const dot = varPath.indexOf(".")
+  return dot === -1 ? { nodeId: varPath, path: "" } : { nodeId: varPath.slice(0, dot), path: varPath.slice(dot + 1) }
+}
+
 function hasJsonContentType(headers: Readonly<Record<string, string>>): boolean {
   return Object.entries(headers).some(([name, value]) => name.toLowerCase() === "content-type" && /\bjson\b/i.test(value))
 }
 
-interface SseFinishCondition {
-  readonly path: string
-  readonly operator: string
-  readonly expectedValue?: unknown
+/** Node types that ride the two-phase (Ready / Complete) stream-listener lifecycle. */
+const STREAM_NODE_TYPES: ReadonlySet<string> = new Set(["sse", "websocket", "grpc"])
+
+/** Node types whose result an assertion or merge branch can read as a response. */
+const RESPONSE_NODE_TYPES: ReadonlySet<string> = new Set(["http-request", "sse", "websocket", "grpc"])
+
+type KeyValueRows = ReadonlyArray<{ readonly key: string; readonly value: string; readonly active?: boolean }> | undefined
+
+/** One WebSocket message a node sends after the handshake, as stored in its config. */
+interface WebsocketOutboundConfig {
+  readonly data: string
+  readonly type?: "text" | "binary"
+  readonly delayMs?: number
+}
+
+/** A gRPC call's fully resolved request, shared by the unary call and the server-streaming adapter. */
+interface GrpcCall {
+  readonly connection: GrpcConnection
+  readonly source: GrpcSchemaSource
+  readonly service: string
+  readonly method: string
+  readonly message: unknown
+  readonly metadata: Readonly<Record<string, string>>
+  readonly deadlineMs: number
+  readonly target: string
+  readonly rpc: string
+  readonly unresolvedPlaceholders: readonly string[]
+}
+
+/** A stream node's request, ready to open: the adapter plus what the shared lifecycle needs around it. */
+interface PreparedStream {
+  readonly adapter: StreamAdapter
+  /** Request facts echoed on the node result (gRPC adds `target` and `rpc`). */
+  readonly request: { readonly method: string; readonly url: string; readonly [key: string]: unknown }
+  readonly maxMessages: number
+  readonly finishConditions: readonly StreamFinishCondition[]
+  readonly extractors: Record<string, string> | undefined
+  readonly unresolvedPlaceholders: readonly string[]
+}
+
+/** A readable cause for a stream failure: a blocked URL, a network error, or the error itself. */
+function streamErrorText(error: unknown, url: string): string {
+  return error instanceof SafeUrlError || error instanceof StreamHandshakeError
+    ? error.message
+    : (describeNetworkError(error, url) ?? String(error))
 }
 
 /**
- * Response headers as a name → value record. Set-Cookie is the one header that
- * cannot be comma-joined (an Expires date contains a comma), and `forEach`
- * would keep only the last one, so every Set-Cookie is kept, one per line —
- * a header value can never contain a newline itself.
+ * Whether a node is driven by the two-phase stream lifecycle rather than a
+ * single call. gRPC is both: a unary call is one result, a server-streaming
+ * call is a stream, chosen by the node's `callType`.
  */
-function toHeaderRecord(headers: UndiciHeaders): Record<string, string> {
-  const record: Record<string, string> = {}
-  headers.forEach((value, key) => {
-    record[key] = value
-  })
-  const setCookies = headers.getSetCookie()
-  if (setCookies.length > 0) record["set-cookie"] = setCookies.join("\n")
-  return record
+function isStreamNode(node: WorkflowNode): boolean {
+  if (!STREAM_NODE_TYPES.has(node.type)) return false
+  return node.type !== "grpc" || node.config?.["callType"] === "server-streaming"
+}
+
+function isResponseNodeType(type: string | undefined): boolean {
+  return type !== undefined && RESPONSE_NODE_TYPES.has(type)
 }
 
 /**
@@ -282,6 +416,18 @@ export interface ExecuteOptions {
   readonly cancelSignal?: AbortSignal
   /** A rerun: what the source run already settled. `startNodeIds` are its entries. */
   readonly resume?: ResumeSeed
+  /**
+   * Run every node up to this one and stop there, without running it or
+   * anything after it. With a caller-owned `browserSession`, the page is then
+   * left as that node would find it.
+   */
+  readonly stopBeforeNodeId?: string
+  /**
+   * Run every node up to and including this one, then stop: nothing after it
+   * runs. With a caller-owned `browserSession`, the page is then left as that
+   * node left it.
+   */
+  readonly stopAfterNodeId?: string
 }
 
 /** How every refusal to read a rerun's seeded value starts; the scheduler passes it through to history. */
@@ -303,24 +449,34 @@ export interface NodeResult {
     readonly body: unknown
     readonly headers: Record<string, string>
     readonly statusCode: number
+    /** gRPC only: the status code name (`OK`, `NOT_FOUND`), its message and the trailing metadata. */
+    readonly status?: string
+    readonly statusMessage?: string
+    readonly trailers?: Record<string, string>
     /** The body is the first SIDE_TABLE_THRESHOLD_BYTES bytes only. */
     readonly truncated?: boolean
     /** The body is not UTF-8 text and is stored base64-encoded. */
     readonly bodyEncoding?: "base64"
     /** Full body size, when known (always, unless truncated without an unencoded Content-Length). */
     readonly responseSizeBytes?: number
+    /** Stream nodes: milliseconds from open to close. */
+    readonly duration?: number
   }
   readonly mergedByOther?: boolean
   readonly startedAt?: string
   readonly completedAt?: string
   readonly secretRefs?: readonly string[]
   readonly unresolvedPlaceholders?: readonly string[]
+  /** http-request: the cookies the request carried (names and source, never values). */
+  readonly sentCookies?: readonly SentCookie[]
   readonly assertionEvaluations?: readonly AssertionEvaluation[]
   readonly extractorOutcomes?: readonly ExtractorOutcome[]
   /** Every request a retrying http-request node sent; the rest of the result is the last one's. */
   readonly attempts?: readonly HttpAttempt[]
   /** What the node's pre-request and post-response scripts did, in the order they ran. */
   readonly scripts?: readonly ScriptOutcome[]
+  /** A browser node's step: the page after it, compared values, and the evidence every executed step stores. */
+  readonly browser?: BrowserStepResult
   /** Summary only — never the sub-workflow's raw per-node results, which would bypass the top-level redaction pass. */
   readonly subWorkflow?: {
     readonly workflowId: string
@@ -330,6 +486,20 @@ export interface NodeResult {
     readonly nodeCount: number
     readonly failedNodeCount: number
     readonly outputVariableNames: readonly string[]
+    /** Present only when the node ran with `forEach`: one entry per iteration, in item order. */
+    readonly forEach?: {
+      /** The number of items resolved (after the iteration cap). */
+      readonly itemCount: number
+      /** The number of iterations actually started — fewer than `itemCount` when the node stopped early or was cancelled. */
+      readonly ranCount: number
+      /** The number of iterations that failed. */
+      readonly failedCount: number
+      readonly iterations: readonly {
+        readonly index: number
+        readonly runId?: string
+        readonly status: ExecutorOutput["status"]
+      }[]
+    }
   }
   readonly [key: string]: unknown
 }
@@ -368,6 +538,35 @@ function waitFor(ms: number, signal: AbortSignal | undefined): Promise<boolean> 
   })
 }
 
+/** Adds the node's cookie rows to the request's Cookie header, after any `Cookie` header row it already has. */
+function addCookieRows(headers: Record<string, string>, cookies: Readonly<Record<string, string>>): void {
+  if (Object.keys(cookies).length === 0) return
+  const cookieHeader = Object.entries(cookies)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("; ")
+  const existingCookie = headers["Cookie"] ?? headers["cookie"]
+  headers["Cookie"] = existingCookie ? `${existingCookie}; ${cookieHeader}` : cookieHeader
+}
+
+/**
+ * The cookie names one request attempt sent, over every hop and a Digest
+ * answer: a name the request itself sent on any hop is `node` (it beats the
+ * jar's), else `jar`. Names only, never values.
+ */
+class SentCookieLog {
+  private readonly sources = new Map<string, SentCookie["source"]>()
+
+  public readonly record = (cookies: readonly SentCookie[]): void => {
+    for (const { name, source } of cookies) {
+      if (this.sources.get(name) !== "node") this.sources.set(name, source)
+    }
+  }
+
+  public field(): Pick<NodeResult, "sentCookies"> {
+    return { sentCookies: [...this.sources].map(([name, source]) => ({ name, source })) }
+  }
+}
+
 /** One attempt as `attempts` lists it. */
 function toHttpAttempt(attempt: NodeResult): HttpAttempt {
   return {
@@ -388,6 +587,32 @@ function retryExhaustedError(attempt: NodeResult, attemptCount: number, hasCondi
 export function retryDelayMs(retry: HttpRetryConfig, attempt: number): number {
   const base = retry.backoff === "exponential" ? retry.intervalMs * 2 ** (attempt - 1) : retry.intervalMs
   return Math.min(base, retry.maxIntervalMs ?? Number.POSITIVE_INFINITY)
+}
+
+/**
+ * The failure message for a JSON-RPC response that carries an `error` member,
+ * or `undefined` when it does not. Per JSON-RPC 2.0 the error is an object
+ * with a `code` and a `message`; both are read leniently so a malformed error
+ * still fails the node rather than passing through.
+ */
+/** The node's failure message for a SOAP Fault: its code and reason, whichever the version supplied. */
+function soapFaultText(fault: SoapFault): string {
+  const code = fault.code === undefined ? "" : ` ${fault.code}`
+  const reason = fault.reason === undefined ? "" : `: ${fault.reason}`
+  return `SOAP Fault${code}${reason}`
+}
+
+function jsonRpcErrorFailure(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return undefined
+  const record = body as Record<string, unknown>
+  if (!("error" in record)) return undefined
+  const error = record["error"]
+  if (typeof error !== "object" || error === null || Array.isArray(error)) return "JSON-RPC error"
+  const { code, message } = error as Record<string, unknown>
+  const codeText = code === undefined ? "" : ` ${String(code)}`
+  const messageText =
+    message === undefined || message === "" ? "" : `: ${typeof message === "string" ? message : JSON.stringify(message)}`
+  return `JSON-RPC error${codeText}${messageText}`
 }
 
 // -------------------- Internal sentinel --------------------
@@ -419,9 +644,9 @@ export class WorkflowExecutor {
    * join it. See `executeFromNode`.
    */
   private readonly nodeRuns = new Map<string, Promise<unknown>>()
-  /** Background SSE consumers which own connections after the Ready path has started. */
-  private readonly sseListeners = new Map<string, AbortController>()
-  private readonly sseTasks = new Set<Promise<void>>()
+  /** Background stream consumers which own connections after the Ready path has started. */
+  private readonly streamListeners = new Map<string, AbortController>()
+  private readonly streamTasks = new Set<Promise<void>>()
   private workflowNodes = new Map<string, WorkflowNode>()
   private activeRunId = "harness"
   private cancelSignal: AbortSignal | undefined
@@ -431,8 +656,20 @@ export class WorkflowExecutor {
   // still can't hang or stack-overflow a run.
   private callDepth = 0
   private static readonly MAX_CALL_DEPTH = 8
+  /** The next JSON-RPC request id, incremented per request within a run. */
+  private rpcId = 0
   private readonly oauthTokens: OAuthTokenCache
   private readonly cookieJar: CookieJar
+  /** The run's browser; launched by the first `browser` node, so a run without one never starts it. */
+  private readonly browserSession: BrowserSession
+  /** Whether this executor made `browserSession`, and so closes it when the run ends. */
+  private readonly ownsBrowserSession: boolean
+  /** Set by `stopBeforeNodeId`: the run stops before this node. */
+  private stopBeforeNodeId: string | undefined
+  /** Set by `stopAfterNodeId`: the run stops once this node has run. */
+  private stopAfterNodeId: string | undefined
+  /** The run got to its stop node: before it, or once it had run. */
+  private stopReached = false
   /** Loaded on the first rule that needs it (see `prepareRules`); `matches` and `matchesSchema` are synchronous after that. */
   private regex: RegexSandbox | null = null
   /** Compiled "matchesSchema" schemas, keyed by the configured value: a polling node compiles its schema once. */
@@ -456,6 +693,28 @@ export class WorkflowExecutor {
     this.environmentVariables = { ...(deps.environmentVariables ?? {}) }
     this.oauthTokens = deps.oauthTokens ?? new Map()
     this.cookieJar = deps.cookieJar ?? new CookieJar()
+    this.ownsBrowserSession = deps.browserSession === undefined
+    this.browserSession = deps.browserSession ?? new BrowserSession(deps.browser ?? { headless: true })
+  }
+
+  private maskerInstance: SecretMasker | undefined
+
+  private get masker(): SecretMasker {
+    return (this.maskerInstance ??= this.deps.mask ?? createSecretMasker(this.maskedValues()))
+  }
+
+  private maskedValues(): readonly string[] {
+    return this.deps.maskedValues?.() ?? Object.values(this.deps.secrets ?? {})
+  }
+
+  private maskValue(value: string): void {
+    if (this.deps.maskValue !== undefined) this.deps.maskValue(value)
+    else this.masker.add(value)
+  }
+
+  /** `text` masked, then cut: cut first, half a secret would be left at the end, which the run's masker cannot recognize. */
+  private maskThenCut(text: string, maxChars: number): string {
+    return this.masker(text).slice(0, maxChars)
   }
 
   public async executeWorkflow(
@@ -467,6 +726,9 @@ export class WorkflowExecutor {
     const startedAt = this.deps.clock.isoNow()
     this.activeRunId = options.runId ?? "harness"
     this.cancelSignal = options.cancelSignal
+    this.stopBeforeNodeId = options.stopBeforeNodeId
+    this.stopAfterNodeId = options.stopAfterNodeId
+    this.stopReached = false
 
     if (workflow.variables) {
       for (const [key, value] of Object.entries(workflow.variables)) {
@@ -487,8 +749,9 @@ export class WorkflowExecutor {
     // Per-run: a handle left over from a previous run would make every node on
     // that path look already-executed.
     this.nodeRuns.clear()
-    this.sseListeners.clear()
-    this.sseTasks.clear()
+    this.streamListeners.clear()
+    this.streamTasks.clear()
+    this.rpcId = 0
     if (options.resume) this.seedResume(options.resume, nodes, edges)
 
     // Workflows have no loops: a cycle would send its requests until something
@@ -505,6 +768,28 @@ export class WorkflowExecutor {
         this.updateNodeStatus(id, "failed", { status: "error", error: message })
       }
       return this.buildOutput(caseName, startedAt, seed, "failed")
+    }
+
+    // Browser steps of a run share one page (a Call Workflow child included),
+    // so they must form one ordered chain. Two of them on parallel branches
+    // would interleave — A navigates, B navigates, A fills on B's page — and
+    // the run's outcome would depend on timing. Refuse before any node runs;
+    // the analyzer reports the same graph as `browser_parallel_branches`.
+    if (workflow.nodes.some((node) => node.type === "browser" || node.type === "workflow")) {
+      const parallelNodeIds = browserParallelNodeIds(workflow.nodes, edges, (node) => this.drivesBrowser(node))
+      if (parallelNodeIds.length > 0) {
+        const names = parallelNodeIds.map((id) => nodes.get(id)?.label || id)
+        const message =
+          `${BROWSER_STEP_PREFIX} these nodes drive the run's page but are on parallel branches, ` +
+          `so their steps would interleave: ${names.join(", ")}; chain them one after another`
+        this.hasFailures = true
+        this.firstErrorMessage = message
+        for (const id of parallelNodeIds) {
+          this.failedNodes.add(id)
+          this.updateNodeStatus(id, "failed", { status: "error", error: message })
+        }
+        return this.buildOutput(caseName, startedAt, seed, "failed")
+      }
     }
 
     let entryNodeIds: string[] = []
@@ -543,16 +828,17 @@ export class WorkflowExecutor {
         }
       }
 
-      await this.waitForSseTasks()
+      await this.waitForStreamTasks()
+      this.failUnreachedStop(nodes, options.cancelSignal)
       const finalStatus: "passed" | "failed" = this.hasFailures ? "failed" : "passed"
       return this.buildOutput(caseName, startedAt, seed, finalStatus)
     } catch (error) {
       if (error instanceof StopBranch) {
-        // The Ready branch can fail while an SSE consumer is still running.
+        // The Ready branch can fail while a stream consumer is still running.
         // Settle those consumers before snapshotting the run so no completed
-        // run can retain a running SSE node or omit its terminal result.
-        this.abortSseListeners()
-        await this.waitForSseTasks()
+        // run can retain a running stream node or omit its terminal result.
+        this.abortStreamListeners()
+        await this.waitForStreamTasks()
         return this.buildOutput(caseName, startedAt, seed, "failed")
       }
       throw error
@@ -560,8 +846,10 @@ export class WorkflowExecutor {
       // A trigger-path failure, cancellation, or executor exception must not
       // leave a stream alive. Successful runs have already waited above, so
       // this is a no-op in the normal case.
-      this.abortSseListeners()
-      await this.waitForSseTasks()
+      this.abortStreamListeners()
+      await this.waitForStreamTasks()
+      // Same for the browser: a failed, cancelled or crashed run never leaves one open.
+      if (this.ownsBrowserSession) await this.browserSession.close()
     }
   }
 
@@ -619,6 +907,21 @@ export class WorkflowExecutor {
   }
 
   /**
+   * Fail a run that was to stop at a node and never got there: nothing that ran
+   * leads to it (a step Start does not lead to, a branch not taken, a frame).
+   * Passing would hand over the page wherever the run happened to end, as if it
+   * were the page that node finds or leaves. A run that failed already, or was
+   * cancelled, says so itself.
+   */
+  private failUnreachedStop(nodes: ReadonlyMap<string, WorkflowNode>, cancelSignal: AbortSignal | undefined): void {
+    const stopAt = this.stopBeforeNodeId ?? this.stopAfterNodeId
+    if (stopAt === undefined || this.stopReached || this.hasFailures || cancelSignal?.aborted) return
+    this.hasFailures = true
+    const name = nodes.get(stopAt)?.label || stopAt
+    this.firstErrorMessage = `The run ended without reaching ${name}, where it was to stop: nothing that ran leads to it`
+  }
+
+  /**
    * Wait for a traversal already in flight for `nodeId`, if one exists.
    *
    * Resolves `true` once the caller should stop (someone else is already
@@ -661,6 +964,10 @@ export class WorkflowExecutor {
     const node = nodes.get(nodeId)
     if (!node) return
     if (cancelSignal?.aborted) return
+    if (nodeId === this.stopBeforeNodeId) {
+      this.stopReached = true
+      return
+    }
 
     if (node.type === "merge" || node.type === "start") {
       return this.traverseFromNode(node, nodes, edges, cancelSignal)
@@ -718,10 +1025,11 @@ export class WorkflowExecutor {
     // consumer reaches does not inherit the entry's.
     const prev = this.resumeEntryIds.has(nodeId) ? this.seededPrev(nodeId, edges) : undefined
 
-    // SSE has two phases. The Ready path continues after its handshake; its
-    // Complete path is scheduled by the background consumer when it closes.
-    if (node.type === "sse") {
-      const ready = await this.entryPrev.run(prev, () => this.startSseListener(node, nodes, edges, cancelSignal))
+    // A stream node has two phases. The Ready path continues after its
+    // handshake; its Complete path is scheduled by the background consumer when
+    // it closes.
+    if (isStreamNode(node)) {
+      const ready = await this.entryPrev.run(prev, () => this.startStreamListener(node, nodes, edges, cancelSignal))
       if (!ready) return
     // Execute node (skip start)
     } else if (node.type !== "start") {
@@ -736,11 +1044,15 @@ export class WorkflowExecutor {
     } else {
       this.updateNodeStatus(nodeId, "passed")
     }
+    if (nodeId === this.stopAfterNodeId) {
+      this.stopReached = true
+      return
+    }
     if (cancelSignal?.aborted) return
 
     // Find next nodes
     let nextEdges = edges.filter((e) => e.source === nodeId)
-    if (node.type === "sse") {
+    if (isStreamNode(node)) {
       nextEdges = nextEdges.filter((edge) => edge.sourceHandle === "ready")
     }
     if (nextEdges.length === 0) return
@@ -875,6 +1187,10 @@ export class WorkflowExecutor {
 
       if (nodeType === "http-request") {
         result = await this.executeHttpRequestNode(node, cancelSignal)
+      } else if (nodeType === "grpc") {
+        result = await this.executeGrpc(node, cancelSignal)
+      } else if (nodeType === "browser") {
+        result = await this.executeBrowser(node, cancelSignal)
       } else if (nodeType === "delay") {
         result = await this.executeDelay(node, cancelSignal)
       } else if (nodeType === "assertion") {
@@ -909,8 +1225,18 @@ export class WorkflowExecutor {
         if (!this.firstErrorMessage) this.firstErrorMessage = result.message ?? "Assertion failed"
       }
 
-      // Check if merge was completed by another branch
+      // A branch that arrives at a merge already completed by another branch
+      // marked it running on the way in. Restore the status the branch that
+      // merged recorded — its result is already stored and emitted, so pass
+      // none here, or the run would record the merge node twice — and this
+      // branch goes no further.
       if (result.mergedByOther) {
+        const merged = this.results.get(nodeId)
+        if (merged !== undefined) {
+          const mergedStatus: RunnerNodeStatus =
+            merged.status === "success" || merged.status === "warning" ? "passed" : "failed"
+          this.updateNodeStatus(nodeId, mergedStatus)
+        }
         return { shouldContinue: false }
       }
 
@@ -966,16 +1292,195 @@ export class WorkflowExecutor {
     return cancelled
   }
 
+  // -------------------- Browser --------------------
+
+  /**
+   * One step on the run's page. The step module never throws for a failure of
+   * the step itself; what lands here is a browser that could not start or
+   * died under the step. Cancelling the run closes the browser, which ends the
+   * Playwright call in flight.
+   */
+  private async executeBrowser(node: WorkflowNode, cancelSignal?: AbortSignal): Promise<NodeResult> {
+    const parsed = BrowserNodeDataSchema.safeParse(node.config ?? {})
+    if (!parsed.success) {
+      const field = parsed.error.issues[0]?.path.join(".") ?? ""
+      return { status: "error", duration: 0, error: `${BROWSER_STEP_PREFIX} the step's configuration is invalid${field ? ` at ${field}` : ""}` }
+    }
+    const config = parsed.data
+    const context: BrowserStepContext = {
+      resolve: (text, allowSecrets) => this.substituteVariables(text, { allowSecrets }),
+      assertHostAllowed: (host) => this.deps.http.assertHostAllowed(host),
+      maskValue: (value) => this.maskValue(value),
+      mask: (text) => this.masker(text),
+      regexTest: async (pattern, text) => {
+        this.regex ??= await RegexSandbox.load()
+        return this.regex.test(pattern, text)
+      },
+      setVariable: (name, value) => {
+        this.workflowVariables[name] = value
+      },
+    }
+    const startTime = Date.now()
+    const closeOnCancel = (): void => {
+      void this.browserSession.close()
+    }
+    cancelSignal?.addEventListener("abort", closeOnCancel, { once: true })
+    try {
+      return await this.browserSession.run(async (page): Promise<NodeResult> => {
+        let outcome = await runBrowserStep(page, config, context)
+        // A proxy failure only explains a navigation that already failed with
+        // one of its network codes; it never fails a step on its own.
+        const explanation = outcome.passed ? undefined : this.browserSession.proxyFailure(outcome.error)
+        if (explanation !== undefined) outcome = { ...outcome, error: `${BROWSER_STEP_PREFIX} ${explanation}` }
+        // Evidence is kept for every step that ran, pass or fail; a cancelled
+        // run's browser is already closed, so there is no page to capture.
+        const evidence = cancelSignal?.aborted ? {} : await this.browserEvidence(page, node.nodeId, outcome.passed, cancelSignal)
+        return {
+          status: outcome.passed ? "success" : "error",
+          duration: Date.now() - startTime,
+          ...(outcome.error !== undefined ? { error: outcome.error } : {}),
+          browser: { ...outcome.result, ...evidence },
+        }
+      })
+    } catch (error) {
+      return {
+        status: "error",
+        duration: Date.now() - startTime,
+        error: error instanceof BrowserSessionError ? error.message : `${BROWSER_STEP_PREFIX} the browser stopped unexpectedly`,
+        browser: { action: config.action },
+      }
+    } finally {
+      cancelSignal?.removeEventListener("abort", closeOnCancel)
+    }
+  }
+
+  /**
+   * How long evidence waits for the page to settle before it is captured. A
+   * passed step has only just acted and the run wants to move on, so it gets
+   * the short wait with a tight check, since a stable page costs one check
+   * interval on every step of every run; a failed step's evidence is what an agent diagnoses from,
+   * and a page that changed just after the failed check is the diagnosis, so
+   * it gets the fuller wait `browser_inspect` gives a page a run left open.
+   * A failed step has usually waited its own timeout out already, so the
+   * fuller cap costs nothing on a page that is stable by then: it bites only
+   * when the page is genuinely still moving, which is when it matters — and
+   * when the cap runs out anyway, the step's `evidenceNote` says the page was
+   * still changing when its evidence was taken.
+   */
+  private static readonly PASSED_SETTLE_MS = 1_000
+  private static readonly PASSED_SETTLE_INTERVAL_MS = 150
+  private static readonly FAILED_SETTLE_MS = 3_000
+
+  /**
+   * A step's ARIA snapshot and stored screenshot, pass or fail, or a note
+   * saying what is missing — including that the page was still moving when
+   * its evidence was taken, so a click that starts a slow change does not
+   * look like a no-op. Taken of the page as settled, not as the step's
+   * action left it, and never able to fail the step it documents.
+   */
+  private async browserEvidence(
+    page: Page,
+    nodeId: string,
+    passed: boolean,
+    cancelSignal: AbortSignal | undefined,
+  ): Promise<Pick<BrowserStepResult, "ariaSnapshot" | "screenshotArtifactId" | "evidenceNote" | "url" | "title">> {
+    // Settle first: a click that signs in navigates a moment later, and a
+    // page fills in once its data arrives, so reading at once would store the
+    // page before either. Settle never throws and returns no snapshot when
+    // the page cannot be read, and capturePage then captures as it always did.
+    const settled = passed
+      ? await settle(page, WorkflowExecutor.PASSED_SETTLE_MS, WorkflowExecutor.PASSED_SETTLE_INTERVAL_MS)
+      : await settle(page, WorkflowExecutor.FAILED_SETTLE_MS)
+    // A cancel that landed while the page was settling closed the browser with
+    // the step's action already done: capturing a dead page would put "could
+    // not be taken" on a step that passed. The step keeps the result it had
+    // before evidence, exactly as one cancelled before settling does.
+    if (cancelSignal?.aborted) return {}
+    // The settled page's url and title are read before the screenshot, which
+    // can take seconds: read afterwards they could describe a later page than
+    // the snapshot the evidence keeps, and one capture is one moment of one
+    // page. Only of a page that could still be read: a browser that died under
+    // the step keeps the step's own facts.
+    const facts = settled.ariaSnapshot !== undefined ? await pageFacts(page) : {}
+    const evidence = await capturePage(
+      page,
+      this.maskedValues(),
+      { screenshot: true, mask: (text) => this.masker(text), ...(settled.ariaSnapshot !== undefined ? { ariaSnapshot: settled.ariaSnapshot } : {}) },
+    )
+    const notes: string[] = []
+    // Two reads disagreed: the page really was still changing, and what
+    // follows is one moment of a moving page, which the reader must not take
+    // for the page the step produced. A page that could not be read at all says
+    // nothing about movement, so it gets no such note. (A failed step's own
+    // timeout usually waited out the change already; this fires most on a
+    // passed step's short settle.)
+    if (!settled.settled && !settled.unreadable) notes.push("The page was still changing when its evidence was taken.")
+    if (evidence.note !== undefined) notes.push(evidence.note)
+    let screenshotArtifactId: string | undefined
+    if (evidence.screenshot !== undefined && this.deps.saveArtifact !== undefined) {
+      try {
+        screenshotArtifactId = this.deps.saveArtifact({
+          runId: this.activeRunId,
+          nodeId,
+          kind: "screenshot",
+          mime: "image/jpeg",
+          body: evidence.screenshot,
+        })
+      } catch {
+        notes.push("The screenshot could not be stored.")
+      }
+    }
+    return {
+      ...(evidence.ariaSnapshot !== undefined ? { ariaSnapshot: evidence.ariaSnapshot } : {}),
+      ...(screenshotArtifactId !== undefined ? { screenshotArtifactId } : {}),
+      ...(notes.length > 0 ? { evidenceNote: notes.join(" ") } : {}),
+      ...facts,
+    }
+  }
+
+  /** Whether `node` acts on the run's page: a browser step, or a call into a workflow that has one. */
+  private drivesBrowser(node: WorkflowNode): boolean {
+    if (node.type === "browser") return true
+    const targetId = node.type === "workflow" ? node.config?.["targetWorkflowId"] : undefined
+    return typeof targetId === "string" && this.workflowReachesBrowser(targetId)
+  }
+
+  /**
+   * Whether `workflowId`, or any workflow it calls, has a `browser` node.
+   *
+   * Visited workflows are tracked by *id*, not by the object `resolveWorkflow`
+   * returns: a resolver may hand back a fresh snapshot per call, and a call
+   * cycle (which a target edited after the caller was saved can introduce)
+   * would then be walked for ever.
+   */
+  private workflowReachesBrowser(workflowId: string): boolean {
+    const seen = new Set<string>()
+    const pending = [workflowId]
+    for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+      if (seen.has(id)) continue
+      seen.add(id)
+      const workflow = this.deps.resolveWorkflow?.(id)
+      if (workflow === undefined) continue
+      for (const node of workflow.nodes) {
+        if (node.type === "browser") return true
+        const calledId = node.type === "workflow" ? node.config?.["targetWorkflowId"] : undefined
+        if (typeof calledId === "string") pending.push(calledId)
+      }
+    }
+    return false
+  }
+
   // -------------------- HTTP request --------------------
 
   private async executeHttpRequest(node: WorkflowNode, cancelSignal?: AbortSignal, forceRefreshToken = false): Promise<NodeResult> {
     const config = node.config ?? {}
-    let method = (config["method"] as string | undefined) ?? "GET"
+    const bodyType = config["bodyType"] as string | undefined
+    // JSON-RPC over HTTP is always a POST, whatever method the node was left on.
+    let method = bodyType === "jsonrpc" ? "POST" : ((config["method"] as string | undefined) ?? "GET")
     let url = (config["url"] as string | undefined) ?? ""
     type KVField = ReadonlyArray<{ readonly key: string; readonly value: string; readonly active?: boolean }> | undefined
     const headersField = config["headers"] as KVField
     const body = config["body"] as string | Record<string, unknown> | undefined
-    const bodyType = config["bodyType"] as string | undefined
     const timeout = (config["timeout"] as number | undefined) ?? 30
     const auth = config["auth"] as HttpAuthConfig | undefined
     // A signature covers one URL: a redirect would carry it somewhere it does not fit.
@@ -988,6 +1493,7 @@ export class WorkflowExecutor {
     const fileUploads = config["fileUploads"] as readonly FileUploadLike[] | undefined
     const extractors = config["extractors"] as Record<string, string> | undefined
     const expectedStatus = config["expectedStatus"] as number | readonly number[] | undefined
+    const allowRpcError = (config["allowRpcError"] as boolean | undefined) ?? false
     const withExtractorOutcomes = (result: NodeResult): NodeResult => extractors
       ? { ...result, extractorOutcomes: this.extractVariables(node.nodeId, extractors, result) }
       : result
@@ -1009,15 +1515,7 @@ export class WorkflowExecutor {
 
     let headers = this.normalizeKeyValueField(headersField)
     const queryParams = this.normalizeKeyValueField(config["queryParams"] as KVField)
-    const cookies = this.normalizeKeyValueField(config["cookies"] as KVField)
-
-    if (Object.keys(cookies).length > 0) {
-      const cookieHeader = Object.entries(cookies)
-        .map(([key, value]) => `${key}=${value}`)
-        .join("; ")
-      const existingCookie = headers["Cookie"] ?? headers["cookie"]
-      headers["Cookie"] = existingCookie ? `${existingCookie}; ${cookieHeader}` : cookieHeader
-    }
+    addCookieRows(headers, this.normalizeKeyValueField(config["cookies"] as KVField))
 
     let digest: { readonly username: string; readonly password: string } | undefined
     try {
@@ -1039,7 +1537,11 @@ export class WorkflowExecutor {
     try {
       fetchBody = bodyType === "graphql"
         ? this.buildGraphqlRequest(config["graphql"] as GraphqlBody | undefined, method, headers, queryParams)
-        : await this.buildHttpRequestBody(bodyType, body, headers, formDataEntries, urlEncodedEntries, fileUploads)
+        : bodyType === "jsonrpc"
+          ? this.buildJsonrpcRequest(config["jsonrpc"] as JsonrpcBody | undefined, headers)
+          : bodyType === "soap"
+            ? this.buildSoapRequest(config["soap"] as SoapBody | undefined, headers)
+            : await this.buildHttpRequestBody(bodyType, body, headers, formDataEntries, urlEncodedEntries, fileUploads)
     } catch (bodyError) {
       return withExtractorOutcomes({ status: "error", error: `Failed to build request body: ${String(bodyError)}`, method, url: appendQueryParams(url, queryParams), duration: 0 })
     }
@@ -1091,6 +1593,7 @@ export class WorkflowExecutor {
       ...(typeof fetchBody === "string" ? [fetchBody] : []),
     ])
 
+    const sentCookies = new SentCookieLog()
     const startTime = Date.now()
 
     try {
@@ -1111,6 +1614,7 @@ export class WorkflowExecutor {
         followRedirects,
         rejectUnauthorized: sslVerify,
         timeoutMs: timeout * 1000,
+        onCookiesSent: sentCookies.record,
         ...(useCookieJar ? { cookieJar: this.cookieJar } : {}),
       }
       let response = await this.deps.http.safeFetch(url, fetchInit, fetchOptions)
@@ -1132,7 +1636,10 @@ export class WorkflowExecutor {
       const { bytes, truncated } = await this.deps.http.readBodyCapped(response, SIDE_TABLE_THRESHOLD_BYTES)
       const statusCode = response.status
       const duration = Date.now() - startTime
-      const responseText = decodeBody(bytes, response.headers.get("content-type") ?? "", truncated)
+      const decoded = decodeBody(bytes, response.headers.get("content-type") ?? "", truncated)
+      // Later steps read this body too, so it cannot be masked here: a cut one loses the part of a secret at its end instead.
+      const kept = (text: string): string => (truncated ? withoutCutSecret(text, this.maskedValues()) : text)
+      const responseText = decoded === null ? null : kept(decoded)
       // fetch decodes gzip/br/deflate, but Content-Length counts the encoded
       // bytes, so it is only the body's size when nothing was decoded.
       const encoding = response.headers.get("content-encoding")
@@ -1141,7 +1648,9 @@ export class WorkflowExecutor {
 
       let responseBody: unknown
       if (responseText === null) {
-        responseBody = bytes.toString("base64")
+        // A cut mid-triple would base64-encode part of the next byte, leaving a character prefix of a secret at the edge.
+        const complete = truncated ? bytes.subarray(0, bytes.length - (bytes.length % 3)) : bytes
+        responseBody = kept(complete.toString("base64"))
       } else if (truncated) {
         responseBody = responseText
       } else {
@@ -1167,12 +1676,30 @@ export class WorkflowExecutor {
         status = expectedList.includes(statusCode) ? "success" : "error"
       }
 
+      // A JSON-RPC server answers 200 with an `error` member when the call
+      // failed, exactly like a GraphQL `errors` array. Unlike GraphQL, the
+      // node fails on it by default; `allowRpcError` opts out so an assertion
+      // can check `response.body.error`.
+      const rpcErrorFailure = bodyType === "jsonrpc" && !allowRpcError ? jsonRpcErrorFailure(responseBody) : undefined
+      if (rpcErrorFailure !== undefined) {
+        status = "error"
+      }
+
+      // A SOAP Fault is the message's own failure report on an HTTP 200. It
+      // fails the node unless the expected status says this outcome was wanted.
+      const soapFault = bodyType === "soap" && typeof responseBody === "string" ? findSoapFault(responseBody) : undefined
+      if (soapFault !== undefined && expectedStatus === undefined) {
+        status = "error"
+      }
+
       const responseHeaders = toHeaderRecord(response.headers)
 
       const result: NodeResult = {
         status,
         statusCode,
         ...(expectedStatus !== undefined ? { expectedStatus } : {}),
+        ...(rpcErrorFailure !== undefined ? { error: rpcErrorFailure } : {}),
+        ...(soapFault !== undefined && status === "error" ? { error: soapFaultText(soapFault) } : {}),
         headers: responseHeaders,
         body: responseBody,
         duration,
@@ -1185,8 +1712,10 @@ export class WorkflowExecutor {
           ...(truncated ? { truncated: true } : {}),
           ...(responseText === null ? { bodyEncoding: "base64" as const } : {}),
           ...(responseSizeBytes !== undefined ? { responseSizeBytes } : {}),
+          ...(soapFault === undefined ? {} : { fault: soapFault }),
         },
         ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
+        ...sentCookies.field(),
       }
 
       return withScripts(result)
@@ -1200,10 +1729,12 @@ export class WorkflowExecutor {
           duration: 0,
           ...(expectedStatus !== undefined ? { expectedStatus } : {}),
           ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
+          ...sentCookies.field(),
         })
       }
       return withScripts({
         status: "error",
+        ...sentCookies.field(),
         // Sent but unanswered (refused, reset, timed out): a retry may get through.
         networkError: true,
         error: cancelSignal?.aborted
@@ -1224,19 +1755,61 @@ export class WorkflowExecutor {
    * The node's request (retried per `config.retry`), then its post-response
    * script, once, on the response the node ends with. A request that got no
    * response has nothing for the script to read, so the script does not run.
+   * Finally the contract check: with `contract` on, the response body must
+   * match the `responseSchemas` entry for its status (exact, then class, then
+   * default), and a status the schemas do not declare is itself a violation.
    */
   private async executeHttpRequestNode(node: WorkflowNode, cancelSignal?: AbortSignal): Promise<NodeResult> {
     const result = await this.executeHttpRequestWithScript(node, cancelSignal)
+    const contract = effectiveContract(node.config, this.deps.contract)
+    if (contract === "off") return result
     const schemas = node.config?.["responseSchemas"] as Readonly<Record<string, unknown>> | undefined
-    const key = schemas && result.statusCode !== undefined && !cancelSignal?.aborted ? responseSchemaKey(schemas, result.statusCode) : undefined
-    if (schemas === undefined || key === undefined) return result
-    const rule = { source: "prev", path: "response.body", operator: "matchesSchema", expectedValue: schemas[key] } as const
-    await this.prepareRules([rule])
-    const evaluation = this.evaluateAssertion(0, rule, () => ({ state: "resolved", nodeId: node.nodeId, result }))
+    if (schemas === undefined) return result
+    if (result.statusCode === undefined || cancelSignal?.aborted) return result
+
+    const key = responseSchemaKey(schemas, result.statusCode)
+    let evaluation: AssertionEvaluation
+    if (key === undefined) {
+      evaluation = this.undeclaredStatusEvaluation(node.nodeId, result, schemas)
+    } else {
+      const rule = { source: "prev", path: "response.body", operator: "matchesSchema", expectedValue: schemas[key] } as const
+      await this.prepareRules([rule])
+      evaluation = this.evaluateAssertion(0, rule, () => ({ state: "resolved", nodeId: node.nodeId, result }), node.nodeId)
+    }
+
     const checked: NodeResult = { ...result, assertionEvaluations: [evaluation] }
-    if (evaluation.outcome === "pass") return checked
+    // "warn" records and shows the violation without failing the node.
+    if (evaluation.outcome === "pass" || contract === "warn") return checked
     // A request that already failed keeps its own reason; the violations are in `assertions`.
-    return { ...checked, status: "error", error: result.error ?? `Response does not match the schema for status ${key}` }
+    const error =
+      key === undefined
+        ? `Response status ${result.statusCode} is not declared by the contract (declared: ${Object.keys(schemas).join(", ")})`
+        : `Response does not match the schema for status ${key}`
+    return { ...checked, status: "error", error: result.error ?? error }
+  }
+
+  /** The violation for a status `responseSchemas` never declared: a single SchemaViolation at the root. */
+  private undeclaredStatusEvaluation(
+    nodeId: string,
+    result: NodeResult,
+    schemas: Readonly<Record<string, unknown>>,
+  ): AssertionEvaluation {
+    const declared = Object.keys(schemas).sort().join(", ")
+    return {
+      ruleIndex: 0,
+      source: "prev",
+      path: "",
+      operator: "matchesSchema",
+      sourceNodeId: nodeId,
+      expectedState: "literal",
+      expectedType: null,
+      actualState: "present",
+      actualType: jsonValueType(result.body),
+      outcome: "fail",
+      reasonCode: "comparison-failed",
+      detail: `status ${result.statusCode} is not declared`,
+      schemaErrors: [{ path: "", message: `Status ${result.statusCode} is not declared by the contract (declared: ${declared})` }],
+    }
   }
 
   private async executeHttpRequestWithScript(node: WorkflowNode, cancelSignal?: AbortSignal): Promise<NodeResult> {
@@ -1278,6 +1851,7 @@ export class WorkflowExecutor {
       env: this.environmentVariables,
       data: this.deps.data ?? {},
       secrets,
+      maskedValues: this.maskedValues(),
       ...subject,
       uuid: () => this.deps.functions.uuid(),
     }, cancelSignal)
@@ -1319,50 +1893,269 @@ export class WorkflowExecutor {
     if (!sent) return true
     if (until.length === 0) return attempt["networkError"] !== true && (attempt.statusCode ?? 0) < 500
     return until.every((rule, index) =>
-      this.evaluateAssertion(index, rule, () => ({ state: "resolved", nodeId, result: attempt })).outcome === "pass")
+      this.evaluateAssertion(index, rule, () => ({ state: "resolved", nodeId, result: attempt }), nodeId).outcome === "pass")
+  }
+
+  // -------------------- gRPC --------------------
+
+  /**
+   * A unary gRPC call. Any status but the expected one (OK unless
+   * `expectedStatus` names another) fails the node; the result carries the
+   * decoded message, the status, and the initial and trailing metadata.
+   */
+  // fallow-ignore-next-line complexity -- one call lifecycle: build the request, resolve the schema, call, classify the status; the failure returns share one result shape.
+  private async executeGrpc(node: WorkflowNode, cancelSignal?: AbortSignal): Promise<NodeResult> {
+    const prepared = await this.prepareGrpcCall(node, cancelSignal)
+    if ("failure" in prepared) return prepared.failure
+    const { call, extractors, expectedStatus } = prepared
+    const failed = (error: string, extra: Partial<NodeResult> = {}): NodeResult =>
+      this.grpcResult(node.nodeId, extractors, { status: "error", error, target: call.target, rpc: call.rpc, duration: 0, ...extra })
+    if (node.config?.["callType"] === "server-streaming") {
+      return failed("A server-streaming call runs through the stream lifecycle, not this path")
+    }
+    const startTime = Date.now()
+    try {
+      this.deps.http.assertHostAllowed(call.target)
+      const schema = await loadGrpcSchema(call.connection, call.source)
+      const response = await callUnary({
+        connection: call.connection,
+        schema,
+        service: call.service,
+        method: call.method,
+        message: call.message,
+        metadata: call.metadata,
+        deadlineMs: call.deadlineMs,
+        signal: cancelSignal,
+      })
+      const duration = Date.now() - startTime
+      const ok = expectedStatus === undefined ? response.code === 0 : response.codeName === expectedStatus
+      const shaped = {
+        body: response.body,
+        status: response.codeName,
+        statusCode: response.code,
+        statusMessage: response.statusMessage,
+        headers: response.headers,
+        trailers: response.trailers,
+      }
+      const base = { target: call.target, rpc: call.rpc, duration, statusCode: response.code, headers: response.headers, body: response.body, response: shaped }
+      if (ok) return this.grpcResult(node.nodeId, extractors, this.grpcUnresolved(call, { status: "success", ...base }))
+      const expectation = expectedStatus === undefined ? "" : ` (expected ${expectedStatus})`
+      const reason = response.statusMessage === "" ? "" : `: ${response.statusMessage}`
+      return this.grpcResult(node.nodeId, extractors, this.grpcUnresolved(call, { status: "error", ...base, error: `gRPC ${call.rpc} returned ${response.codeName}${expectation}${reason}` }))
+    } catch (error) {
+      const text = error instanceof SafeUrlError || error instanceof GrpcSchemaError ? error.message : String(error)
+      return failed(cancelSignal?.aborted ? "Call cancelled" : text, { duration: Date.now() - startTime })
+    }
+  }
+
+  /** A node result with the node's extractors applied, so a gRPC node captures variables like an HTTP one. */
+  private grpcResult(nodeId: string, extractors: Record<string, string> | undefined, result: NodeResult): NodeResult {
+    return extractors ? { ...result, extractorOutcomes: this.extractVariables(nodeId, extractors, result) } : result
+  }
+
+  private grpcUnresolved(call: GrpcCall, result: NodeResult): NodeResult {
+    return call.unresolvedPlaceholders.length > 0 ? { ...result, unresolvedPlaceholders: call.unresolvedPlaceholders } : result
+  }
+
+  /**
+   * Everything a gRPC node needs before it connects: the substituted target and
+   * message, metadata with auth applied, the schema source and the TLS
+   * connection. Shared by the unary call and the server-streaming adapter, so
+   * both read the node's config the same way.
+   */
+  private async prepareGrpcCall(
+    node: WorkflowNode,
+    cancelSignal: AbortSignal | undefined,
+  ): Promise<{ readonly call: GrpcCall; readonly extractors: Record<string, string> | undefined; readonly expectedStatus: string | undefined } | { readonly failure: NodeResult }> {
+    const config = node.config ?? {}
+    const extractors = config["extractors"] as Record<string, string> | undefined
+    const service = (config["service"] as string | undefined) ?? ""
+    const method = (config["method"] as string | undefined) ?? ""
+    const expectedStatus = config["expectedStatus"] as string | undefined
+    const sslVerify = (config["sslVerify"] as boolean | undefined) ?? true
+    const deadline = (config["deadline"] as number | undefined) ?? 30
+    const target = this.substituteVariables((config["target"] as string | undefined) ?? "", { allowSecrets: false }).trim()
+    const rpc = `${service}/${method}`
+    const failed = (error: string, extra: Partial<NodeResult> = {}): { failure: NodeResult } => ({
+      failure: this.grpcResult(node.nodeId, extractors, { status: "error", error, target, rpc, duration: 0, ...extra }),
+    })
+    if (target === "") return failed("Target is required for a gRPC call")
+    if (service === "" || method === "") return failed("Service and method are required for a gRPC call")
+
+    let message: unknown
+    try {
+      message = JSON.parse(this.substituteVariables((config["message"] as string | undefined) ?? "{}", { json: true }))
+    } catch {
+      return failed("The message is not valid JSON")
+    }
+    if (typeof message !== "object" || message === null || Array.isArray(message)) return failed("The message must be a JSON object")
+
+    const headers = this.normalizeKeyValueField(config["metadata"] as Array<{ key: string; value: string; active?: boolean }> | undefined)
+    const query: Record<string, string> = {}
+    const auth = config["auth"] as HttpAuthConfig | undefined
+    try {
+      if (auth?.type === "awsSigV4" || auth?.type === "digest") throw new AuthError(`${auth.type === "digest" ? "Digest" : "AWS Signature V4"} auth is not supported on gRPC nodes`)
+      await this.applyAuthConfig(auth, headers, query, { signal: cancelSignal, timeoutMs: deadline * 1000, sslVerify, forceRefresh: false })
+      if (Object.keys(query).length > 0) throw new AuthError("An API key cannot be added to the query of a gRPC call: send it in metadata")
+    } catch (authError) {
+      if (!(authError instanceof AuthError)) throw authError
+      return failed(authError.message)
+    }
+    const metadata = Object.fromEntries(Object.entries(headers).map(([key, value]) => [key.toLowerCase(), value]))
+    const unresolvedPlaceholders = collectUnresolvedPlaceholders([target, JSON.stringify(message), ...Object.values(metadata)])
+    const source: GrpcSchemaSource = config["schemaSource"] === "proto"
+      ? { kind: "proto", files: (config["protoFiles"] as Record<string, string> | undefined) ?? {} }
+      : { kind: "reflection" }
+    const connection: GrpcConnection = {
+      target,
+      tls: (config["tls"] as boolean | undefined) ?? false,
+      sslVerify,
+      tlsOptionsFor: (url, verify) => this.deps.http.tlsOptionsFor(url, verify),
+      proxyFor: (hostPort) => this.deps.http.proxyFor(hostPort),
+    }
+    return {
+      call: { connection, source, service, method, message, metadata, deadlineMs: deadline * 1000, target, rpc, unresolvedPlaceholders },
+      extractors,
+      expectedStatus,
+    }
   }
 
   // -------------------- Server-Sent Events --------------------
+  // -------------------- Stream listeners (SSE, WebSocket) --------------------
 
-  // fallow-ignore-next-line complexity -- this is one listener lifecycle: normalize its request, validate the response, then register its owned task; splitting those transitions obscures the cancellation boundary between them.
-  private async startSseListener(
+  /**
+   * One stream node's two-phase lifecycle, protocol-neutral. The protocol's
+   * adapter opens the stream; the node's Ready path continues once it has, and
+   * a background consumer collects messages until the limit, a finish rule, the
+   * timeout or the end of the stream, then records the result and traverses the
+   * Complete path. Returns false when the handshake failed (the node's failed
+   * result is already recorded and nothing further runs).
+   */
+  // fallow-ignore-next-line complexity -- this is one listener lifecycle: prepare the request, open the stream, then register its owned task; splitting those transitions obscures the cancellation boundary between them.
+  private async startStreamListener(
     node: WorkflowNode,
     nodes: Map<string, WorkflowNode>,
     edges: readonly WorkflowEdge[],
     cancelSignal: AbortSignal | undefined,
   ): Promise<boolean> {
-    const config = node.config ?? {}
-    const timeout = (config["timeout"] as number | undefined) ?? 30
-    const maxEvents = (config["maxEvents"] as number | undefined) ?? 1
-    const eventType = config["eventType"] as string | undefined
-    const finishConditions = (config["finishConditions"] as readonly SseFinishCondition[] | undefined) ?? []
-    const followRedirects = (config["followRedirects"] as boolean | undefined) ?? true
-    const sslVerify = (config["sslVerify"] as boolean | undefined) ?? true
-    const auth = config["auth"] as HttpAuthConfig | undefined
-    const extractors = config["extractors"] as Record<string, string> | undefined
     const startedAt = this.deps.clock.isoNow()
     const secretRefs = collectSecretRefs(node.config)
-    let url = (config["url"] as string | undefined) ?? ""
     const startTime = Date.now()
+    const abortController = new AbortController()
+    const signal = cancelSignal ? AbortSignal.any([abortController.signal, cancelSignal]) : abortController.signal
 
     this.updateNodeStatus(node.nodeId, "running")
-    if (!url) {
-      this.completeSseNode(node, { status: "error", error: "URL is required for SSE stream", duration: 0 }, startedAt, secretRefs)
+    let prepared: PreparedStream
+    try {
+      prepared = node.type === "websocket"
+        ? await this.prepareWebsocketStream(node, signal)
+        : node.type === "grpc"
+          ? await this.prepareGrpcStream(node, signal)
+          : await this.prepareSseStream(node, signal)
+    } catch (error) {
+      if (error instanceof StreamHandshakeError) {
+        this.completeStreamNode(node, { status: "error", error: error.message, ...error.details, duration: 0 }, startedAt, secretRefs)
+        return false
+      }
+      if (error instanceof SafeUrlError) {
+        this.completeStreamNode(node, { status: "error", error: error.message, duration: 0 }, startedAt, secretRefs)
+        return false
+      }
+      throw error
+    }
+
+    const { adapter, request, unresolvedPlaceholders } = prepared
+    const unresolved = unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}
+    try {
+      await adapter.open()
+    } catch (error) {
+      await adapter.close().catch(() => undefined)
+      const base: NodeResult = { status: "error", ...request, duration: Date.now() - startTime, ...unresolved }
+      this.completeStreamNode(node, error instanceof StreamHandshakeError
+        ? { ...base, ...error.details, error: error.message }
+        : { ...base, error: streamErrorText(error, request.url) }, startedAt, secretRefs)
       return false
     }
 
+    this.streamListeners.set(node.nodeId, abortController)
+    let task: Promise<void>
+    task = this.consumeStreamListener({ node, nodes, edges, cancelSignal, prepared, startedAt, secretRefs, startTime }).finally(() => {
+      this.streamListeners.delete(node.nodeId)
+      this.streamTasks.delete(task)
+    })
+    this.streamTasks.add(task)
+    return true
+  }
+
+  // fallow-ignore-next-line complexity -- success, an incomplete stream, and cancellation errors are the terminal states of the same listener task; extracting them would split its result ownership.
+  private async consumeStreamListener(input: {
+    readonly node: WorkflowNode
+    readonly nodes: Map<string, WorkflowNode>
+    readonly edges: readonly WorkflowEdge[]
+    readonly cancelSignal: AbortSignal | undefined
+    readonly prepared: PreparedStream
+    readonly startedAt: string
+    readonly secretRefs: readonly string[]
+    readonly startTime: number
+  }): Promise<void> {
+    const { node, prepared, startedAt, secretRefs, startTime } = input
+    const { adapter, request, maxMessages, finishConditions, extractors, unresolvedPlaceholders } = prepared
+    const unresolved = unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}
+    try {
+      await this.prepareRules(finishConditions)
+      const collected = await collectStreamMessages(adapter, {
+        maxMessages,
+        ...(finishConditions.length === 0 ? {} : { finishWhen: (message: StreamMessage) => this.streamMessageMatches(message, finishConditions) }),
+      })
+      const duration = Date.now() - startTime
+      const body = adapter.resultBody(collected)
+      const handshake = adapter.handshake
+      const base = { ...handshake, body, duration, ...request, response: { ...handshake, body, duration }, ...unresolved }
+      const incomplete = collected.termination === "stream-ended" && adapter.endsCleanly !== true
+      // The node's own status goes last: a protocol status name in the
+      // handshake (gRPC's "OK") is result detail, not the node's outcome.
+      const result: NodeResult = incomplete
+        ? {
+            ...base, status: "error",
+            error: `${adapter.label} stream ended after ${collected.messageCount}/${maxMessages} captured matching ${adapter.unit}(s)`,
+          }
+        : { ...base, status: "success" }
+      const completed = this.completeStreamNode(node, result, startedAt, secretRefs, extractors)
+      if (completed.status === "success") {
+        await this.traverseStreamCompleteEdges(node, input.nodes, input.edges, input.cancelSignal)
+      }
+    } catch (error) {
+      await adapter.close().catch(() => undefined)
+      this.completeStreamNode(node, {
+        status: "error",
+        error: streamErrorText(error, request.url),
+        ...request,
+        duration: Date.now() - startTime,
+        ...unresolved,
+      }, startedAt, secretRefs, extractors)
+    }
+  }
+
+  /** The request an SSE node sends: GET with `Accept: text/event-stream`, auth and cookies applied. */
+  private async prepareSseStream(node: WorkflowNode, signal: AbortSignal): Promise<PreparedStream> {
+    const config = node.config ?? {}
+    const timeout = (config["timeout"] as number | undefined) ?? 30
+    const followRedirects = (config["followRedirects"] as boolean | undefined) ?? true
+    const sslVerify = (config["sslVerify"] as boolean | undefined) ?? true
+    const auth = config["auth"] as HttpAuthConfig | undefined
+    let url = (config["url"] as string | undefined) ?? ""
+    if (!url) throw new StreamHandshakeError("URL is required for SSE stream")
+
     url = this.substituteVariables(url, { allowSecrets: false })
     if (this.deps.baseUrl && !url.startsWith("http")) url = `${this.deps.baseUrl}${url}`
-    type KVField = ReadonlyArray<{ readonly key: string; readonly value: string; readonly active?: boolean }> | undefined
-    let headers = this.normalizeKeyValueField(config["headers"] as KVField)
-    const queryParams = this.normalizeKeyValueField(config["queryParams"] as KVField)
-    const followSseRedirects = followRedirects && auth?.type !== "awsSigV4"
+    let headers = this.normalizeKeyValueField(config["headers"] as KeyValueRows)
+    const queryParams = this.normalizeKeyValueField(config["queryParams"] as KeyValueRows)
     try {
       await this.applyAuthConfig(auth, headers, queryParams, {
         // A zero SSE timeout means "no deadline" for the stream, not for the token request.
-        signal: cancelSignal, timeoutMs: timeout * 1000 || 30_000, sslVerify, forceRefresh: false,
+        signal, timeoutMs: timeout * 1000 || 30_000, sslVerify, forceRefresh: false,
       })
-      if (auth?.type === "digest") throw new AuthError("Digest auth: not supported on SSE Stream nodes")
+      if (auth?.type === "digest") throw new AuthError("Digest auth: not supported on SSE stream nodes")
       for (const key of Object.keys(headers)) if (key.toLowerCase() === "accept") delete headers[key]
       headers["Accept"] = "text/event-stream"
       url = appendQueryParams(url, queryParams)
@@ -1371,129 +2164,118 @@ export class WorkflowExecutor {
       }
     } catch (authError) {
       if (!(authError instanceof AuthError)) throw authError
-      this.completeSseNode(node, { status: "error", error: authError.message, method: "GET", url, duration: 0 }, startedAt, secretRefs)
-      return false
+      throw new StreamHandshakeError(authError.message, { method: "GET", url })
     }
-    const unresolvedPlaceholders = collectUnresolvedPlaceholders([url, ...Object.values(headers), ...Object.values(queryParams)])
-    const abortController = new AbortController()
-    const signal = cancelSignal ? AbortSignal.any([abortController.signal, cancelSignal]) : abortController.signal
-
-    // fallow-ignore-next-line code-duplication -- both sides of the listener boundary complete the same SSE node shape, but one owns HTTP setup while the other owns stream consumption and edge traversal.
-    try {
-      this.deps.http.validateUrl(url)
-      const response = await this.deps.http.safeFetch(
-        url,
-        { method: "GET", headers, signal },
-        { followRedirects: followSseRedirects, rejectUnauthorized: sslVerify, timeoutMs: timeout * 1000, cookieJar: this.cookieJar },
-      )
-      const responseHeaders = toHeaderRecord(response.headers)
-      const statusCode = response.status
-      if (statusCode < 200 || statusCode >= 300) {
-        const { text, truncated } = await this.deps.http.readTextCapped(response, SIDE_TABLE_THRESHOLD_BYTES)
-        this.completeSseNode(node, {
-          status: "error", statusCode, headers: responseHeaders, body: text, duration: Date.now() - startTime, method: "GET", url,
-          response: { statusCode, headers: responseHeaders, body: text, ...(truncated ? { truncated: true } : {}) },
-          error: `SSE endpoint returned HTTP ${statusCode}`,
-          ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
-        }, startedAt, secretRefs)
-        return false
-      }
-      const contentType = response.headers.get("content-type") ?? ""
-      if (!contentType.toLowerCase().startsWith("text/event-stream")) {
-        await response.body?.cancel()
-        this.completeSseNode(node, {
-          status: "error", statusCode, headers: responseHeaders, duration: Date.now() - startTime, method: "GET", url,
-          response: { statusCode, headers: responseHeaders, body: { events: [], eventCount: 0 } },
-          error: `Expected text/event-stream response, received ${contentType || "no Content-Type"}`,
-          ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
-        }, startedAt, secretRefs)
-        return false
-      }
-
-      this.sseListeners.set(node.nodeId, abortController)
-      let task: Promise<void>
-      task = this.consumeSseListener({
-        node, nodes, edges, cancelSignal, response, statusCode, responseHeaders, url, startedAt,
-        secretRefs, startTime, maxEvents, eventType, finishConditions, extractors, unresolvedPlaceholders,
-      }).finally(() => {
-        this.sseListeners.delete(node.nodeId)
-        this.sseTasks.delete(task)
-      })
-      this.sseTasks.add(task)
-      return true
-    } catch (error) {
-      this.completeSseNode(node, {
-        status: "error",
-        error: error instanceof SafeUrlError ? error.message : (describeNetworkError(error, url) ?? String(error)),
-        method: "GET", url,
-        duration: Date.now() - startTime,
-        ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
-      }, startedAt, secretRefs)
-      return false
-    }
-  }
-
-  // fallow-ignore-next-line complexity -- success, an incomplete stream, and cancellation errors are the terminal states of the same listener task; extracting them would split its result ownership.
-  private async consumeSseListener(input: {
-    readonly node: WorkflowNode
-    readonly nodes: Map<string, WorkflowNode>
-    readonly edges: readonly WorkflowEdge[]
-    readonly cancelSignal: AbortSignal | undefined
-    readonly response: import("undici").Response
-    readonly statusCode: number
-    readonly responseHeaders: Record<string, string>
-    readonly url: string
-    readonly startedAt: string
-    readonly secretRefs: readonly string[]
-    readonly startTime: number
-    readonly maxEvents: number
-    readonly eventType: string | undefined
-    readonly finishConditions: readonly SseFinishCondition[]
-    readonly extractors: Record<string, string> | undefined
-    readonly unresolvedPlaceholders: readonly string[]
-  }): Promise<void> {
-    const { node, response, statusCode, responseHeaders, url, startedAt, secretRefs, startTime, maxEvents, eventType, finishConditions, extractors, unresolvedPlaceholders } = input
-    try {
-      await this.prepareRules(finishConditions)
-      const collected = await collectSseEvents(response, {
-        maxEvents,
+    const eventType = config["eventType"] as string | undefined
+    return {
+      adapter: new SseAdapter({
+        http: this.deps.http, url, headers, signal, sslVerify, timeoutMs: timeout * 1000,
+        followRedirects: followRedirects && auth?.type !== "awsSigV4",
+        cookieJar: this.cookieJar,
+        maskedValues: this.maskedValues(),
         ...(eventType === undefined ? {} : { eventType }),
-        ...(finishConditions.length === 0 ? {} : { finishWhen: (event: SseEvent) => this.sseEventMatches(event, finishConditions) }),
-      })
-      const body = {
-        events: collected.events,
-        eventCount: collected.eventCount,
-        termination: collected.termination,
-        ...(collected.retryMs === undefined ? {} : { retryMs: collected.retryMs }),
-      }
-      const result: NodeResult = collected.termination === "stream-ended"
-        ? {
-            status: "error", statusCode, headers: responseHeaders, body, duration: Date.now() - startTime, method: "GET", url,
-            response: { statusCode, headers: responseHeaders, body },
-            error: `SSE stream ended after ${collected.eventCount}/${maxEvents} captured matching event(s)`,
-            ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
-          }
-        : {
-            status: "success", statusCode, headers: responseHeaders, body, duration: Date.now() - startTime, method: "GET", url,
-            response: { statusCode, headers: responseHeaders, body },
-            ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
-          }
-      const completed = this.completeSseNode(node, result, startedAt, secretRefs, extractors)
-      if (completed.status === "success") {
-        await this.traverseSseCompleteEdges(node, input.nodes, input.edges, input.cancelSignal)
-      }
-    } catch (error) {
-      this.completeSseNode(node, {
-        status: "error",
-        error: error instanceof SafeUrlError ? error.message : (describeNetworkError(error, url) ?? String(error)),
-        method: "GET", url,
-        duration: Date.now() - startTime,
-        ...(unresolvedPlaceholders.length > 0 ? { unresolvedPlaceholders } : {}),
-      }, startedAt, secretRefs, extractors)
+      }),
+      request: { method: "GET", url },
+      maxMessages: (config["maxEvents"] as number | undefined) ?? 1,
+      finishConditions: (config["finishConditions"] as readonly StreamFinishCondition[] | undefined) ?? [],
+      extractors: config["extractors"] as Record<string, string> | undefined,
+      unresolvedPlaceholders: collectUnresolvedPlaceholders([url, ...Object.values(headers), ...Object.values(queryParams)]),
     }
   }
 
-  private completeSseNode(
+  /**
+   * The connection a WebSocket node opens. Auth becomes handshake headers (or a
+   * query parameter for an API key); the dispatcher carries the network
+   * settings, looked up under the http(s) form of the URL so host-scoped client
+   * certificates match.
+   */
+  private async prepareWebsocketStream(node: WorkflowNode, signal: AbortSignal): Promise<PreparedStream> {
+    const config = node.config ?? {}
+    const timeout = (config["timeout"] as number | undefined) ?? 30
+    const sslVerify = (config["sslVerify"] as boolean | undefined) ?? true
+    const auth = config["auth"] as HttpAuthConfig | undefined
+    let url = (config["url"] as string | undefined) ?? ""
+    if (!url) throw new StreamHandshakeError("URL is required for WebSocket stream")
+
+    url = this.substituteVariables(url, { allowSecrets: false })
+    const headers = this.normalizeKeyValueField(config["headers"] as KeyValueRows)
+    const queryParams = this.normalizeKeyValueField(config["queryParams"] as KeyValueRows)
+    try {
+      await this.applyAuthConfig(auth, headers, queryParams, {
+        signal, timeoutMs: timeout * 1000 || 30_000, sslVerify, forceRefresh: false,
+      })
+      if (auth?.type === "digest" || auth?.type === "awsSigV4") {
+        throw new AuthError(`${auth.type === "digest" ? "Digest" : "AWS Signature V4"} auth: not supported on WebSocket nodes`)
+      }
+      url = appendQueryParams(url, queryParams)
+      this.deps.http.validateWebSocketUrl(url)
+    } catch (error) {
+      if (error instanceof AuthError || error instanceof SafeUrlError) {
+        throw new StreamHandshakeError(error.message, { method: "GET", url })
+      }
+      throw error
+    }
+    const outbound: WebsocketMessageToSend[] = ((config["messages"] as readonly WebsocketOutboundConfig[] | undefined) ?? []).map((message) => ({
+      data: this.substituteVariables(message.data),
+      type: message.type ?? "text",
+      ...(message.delayMs === undefined ? {} : { delayMs: message.delayMs }),
+    }))
+    const dispatcher = this.deps.http.dispatcherFor(url.replace(/^ws/i, "http"), sslVerify)
+    const subprotocols = (config["subprotocols"] as readonly string[] | undefined) ?? []
+    return {
+      adapter: new WebsocketAdapter({
+        url, headers, signal, timeoutMs: timeout * 1000, dispatcher, subprotocols, messages: outbound,
+      }),
+      request: { method: "GET", url },
+      maxMessages: (config["maxMessages"] as number | undefined) ?? 1,
+      finishConditions: (config["finishConditions"] as readonly StreamFinishCondition[] | undefined) ?? [],
+      extractors: config["extractors"] as Record<string, string> | undefined,
+      unresolvedPlaceholders: collectUnresolvedPlaceholders([url, ...Object.values(headers), ...Object.values(queryParams), ...outbound.map((message) => message.data)]),
+    }
+  }
+
+  /**
+   * A gRPC server-streaming node. The request is resolved exactly as a unary
+   * call's is; the adapter then opens the call and yields its decoded
+   * responses, and the final status and trailers land on the result.
+   */
+  private async prepareGrpcStream(node: WorkflowNode, signal: AbortSignal): Promise<PreparedStream> {
+    const prepared = await this.prepareGrpcCall(node, signal)
+    if ("failure" in prepared) {
+      const failure = prepared.failure
+      throw new StreamHandshakeError(failure.error ?? "gRPC call could not be prepared", {
+        method: "GRPC",
+        url: String(failure["target"] ?? ""),
+        ...(failure.statusCode === undefined ? {} : { statusCode: failure.statusCode }),
+        ...(failure.headers === undefined ? {} : { headers: failure.headers }),
+        ...(failure.body === undefined ? {} : { body: failure.body }),
+      })
+    }
+    const { call, extractors, expectedStatus } = prepared
+    const config = node.config ?? {}
+    return {
+      adapter: new GrpcStreamAdapter({
+        connection: call.connection,
+        source: call.source,
+        service: call.service,
+        method: call.method,
+        message: call.message,
+        metadata: call.metadata,
+        deadlineMs: call.deadlineMs,
+        signal,
+        ...(expectedStatus === undefined ? {} : { expectedStatus }),
+      }),
+      request: { method: "GRPC", url: call.target, target: call.target, rpc: call.rpc },
+      // A server stream naturally ends, so its default capture is the whole
+      // call (bounded by the 1 MiB capture limit), not SSE's one-event probe.
+      maxMessages: (config["maxMessages"] as number | undefined) ?? 1000,
+      finishConditions: (config["finishConditions"] as readonly StreamFinishCondition[] | undefined) ?? [],
+      extractors,
+      unresolvedPlaceholders: call.unresolvedPlaceholders,
+    }
+  }
+
+  private completeStreamNode(
     node: WorkflowNode,
     result: NodeResult,
     startedAt: string,
@@ -1501,13 +2283,13 @@ export class WorkflowExecutor {
     extractors?: Record<string, string>,
   ): NodeResult {
     if (this.cancelSignal?.aborted && result.status !== "success") {
-      return this.recordCancelledNode(node.nodeId, { ...result, type: "sse", startedAt, secretRefs })
+      return this.recordCancelledNode(node.nodeId, { ...result, type: node.type, startedAt, secretRefs })
     }
     const withExtractors = extractors
       ? { ...result, extractorOutcomes: this.extractVariables(node.nodeId, extractors, result) }
       : result
     const failed = withExtractors.status === "error" || withExtractors.status === "client_error" || withExtractors.status === "server_error"
-    const completed: NodeResult = { ...withExtractors, type: "sse", startedAt, completedAt: this.deps.clock.isoNow(), secretRefs }
+    const completed: NodeResult = { ...withExtractors, type: node.type, startedAt, completedAt: this.deps.clock.isoNow(), secretRefs }
     this.results.set(node.nodeId, completed)
     this.updateNodeStatus(node.nodeId, failed ? "failed" : "passed", completed)
     if (failed) {
@@ -1518,26 +2300,38 @@ export class WorkflowExecutor {
     return completed
   }
 
-  private sseEventMatches(event: SseEvent, conditions: readonly SseFinishCondition[]): boolean {
-    let parsedData: unknown = event.data
-    try {
-      parsedData = JSON.parse(event.data) as unknown
-    } catch {
-      // Non-JSON SSE data is still matchable as the raw `data` string.
+  /**
+   * The one finish-rule evaluator for every stream node. Every path resolves
+   * through `resolveExtractorPath` (dot paths and `$` JSONPath alike) against
+   * the normalized message, whose text `data` is parsed as JSON when it can be.
+   */
+  private streamMessageMatches(message: StreamMessage, conditions: readonly StreamFinishCondition[]): boolean {
+    let data: unknown = message["data"]
+    if (typeof data === "string" && message["type"] !== "binary") {
+      try {
+        data = JSON.parse(data) as unknown
+      } catch {
+        // Non-JSON data is still matchable as the raw string.
+      }
     }
-    const value = { event: event.event, ...(event.id === undefined ? {} : { id: event.id }), data: parsedData }
+    const value = { ...message, data }
     return conditions.every((condition) => {
       const expected = this.resolveAssertionExpected(toAssertionOperator(condition.operator), condition.expectedValue)
       if (expected.state === "unresolved-template") return false
       try {
-        return this.compareValues(this.getNestedValue(value, condition.path), condition.operator, expected.value)
+        // A query path is rooted at the whole message; a dot path reads off the
+        // same value. Both go through the shared resolver's grammar.
+        const actual = isQueryPath(condition.path)
+          ? this.resolveQueryPathValue(value, condition.path)
+          : this.getNestedValue(value, condition.path)
+        return this.compareValues(actual, condition.operator, expected.value)
       } catch {
         return false
       }
     })
   }
 
-  private async traverseSseCompleteEdges(
+  private async traverseStreamCompleteEdges(
     node: WorkflowNode,
     nodes: Map<string, WorkflowNode>,
     edges: readonly WorkflowEdge[],
@@ -1556,13 +2350,13 @@ export class WorkflowExecutor {
     await Promise.allSettled(tasks)
   }
 
-  private abortSseListeners(): void {
-    for (const controller of this.sseListeners.values()) controller.abort()
+  private abortStreamListeners(): void {
+    for (const controller of this.streamListeners.values()) controller.abort()
   }
 
-  private async waitForSseTasks(): Promise<void> {
-    while (this.sseTasks.size > 0) {
-      await Promise.allSettled([...this.sseTasks])
+  private async waitForStreamTasks(): Promise<void> {
+    while (this.streamTasks.size > 0) {
+      await Promise.allSettled([...this.streamTasks])
     }
   }
 
@@ -1636,7 +2430,7 @@ export class WorkflowExecutor {
         continue
       }
 
-      const evaluation = this.evaluateAssertion(index, assertion, () => this.resolveAssertionResponseSource(node.nodeId, edges))
+      const evaluation = this.evaluateAssertion(index, assertion, () => this.resolveAssertionResponseSource(node.nodeId, edges), node.nodeId)
       evaluations.push(evaluation)
       if (evaluation.outcome === "fail" && failureMode === "first") stopped = true
     }
@@ -1669,8 +2463,10 @@ export class WorkflowExecutor {
       readonly expected?: unknown
       readonly expectedValue?: unknown
       readonly source?: string
+      readonly ignorePaths?: readonly string[] | undefined
     },
     resolveSource: () => AssertionResponseSource,
+    nodeId: string,
   ): AssertionEvaluation {
     const source = toAssertionSource(assertion.source)
     const path = assertion.path ?? assertion.field ?? ""
@@ -1683,7 +2479,7 @@ export class WorkflowExecutor {
       path,
       operator,
       expectedState: expected.state,
-      expectedType: jsonValueType(expected.value),
+      expectedType: expectedAssertionType(operator, expected.value),
     } as const
 
     if (expected.state === "unresolved-template") {
@@ -1719,7 +2515,7 @@ export class WorkflowExecutor {
     }
 
     const evaluated = { ...base, sourceNodeId, actualState: actual === undefined ? "missing" : "present", actualType: jsonValueType(actual) } as const
-    return this.compareAssertion(evaluated, actual, expected.value)
+    return this.compareAssertion(evaluated, actual, expected.value, nodeId, assertion.ignorePaths)
   }
 
   /** The verdict on `actual` once it was read; `evaluated` is everything else the evaluation reports. */
@@ -1727,8 +2523,11 @@ export class WorkflowExecutor {
     evaluated: Omit<AssertionEvaluation, "outcome" | "reasonCode" | "detail" | "schemaErrors">,
     actual: unknown,
     expected: unknown,
+    nodeId: string,
+    ignorePaths?: readonly string[],
   ): AssertionEvaluation {
     const operator = evaluated.operator
+    if (operator === "matchesSnapshot") return this.compareSnapshotBaseline(evaluated, actual, nodeId, evaluated.ruleIndex, ignorePaths ?? [])
     try {
       const violations = operator === "matchesSchema" ? this.schemaCheck(actual, expected) : null
       const passed = violations ? violations.length === 0 : this.compareValues(actual, operator, expected)
@@ -1749,17 +2548,95 @@ export class WorkflowExecutor {
         outcome: "fail",
         reasonCode: "comparison-error",
         // The engine's own words for a bad pattern or schema; they carry the rule's text, not the response's.
-        ...(error instanceof Error ? { detail: error.message.slice(0, 300) } : {}),
+        ...(error instanceof Error ? { detail: this.maskThenCut(error.message, 300) } : {}),
       }
+    }
+  }
+
+  /**
+   * The `matchesSnapshot` verdict: compare the response with its baseline, or
+   * record one when the rule has none yet or the run asked to update them. A
+   * missing store is a failure, not a silent pass — a rule that cannot compare
+   * has not checked anything.
+   */
+  private compareSnapshotBaseline(
+    evaluated: Omit<AssertionEvaluation, "outcome" | "reasonCode" | "detail" | "schemaErrors">,
+    actual: unknown,
+    nodeId: string,
+    ruleIndex: number,
+    ignorePaths: readonly string[],
+  ): AssertionEvaluation {
+    const store = this.deps.snapshots
+    const workflowId = this.deps.workflowId
+    if (store === undefined || workflowId === undefined) {
+      return { ...evaluated, outcome: "fail", reasonCode: "comparison-error", detail: "Snapshot storage is unavailable for this run" }
+    }
+    // A baseline is stored, and with the CLI committed, so it holds what run
+    // history would. Both sides are masked with this run's secrets, so a value
+    // that became a secret after the baseline was recorded still matches.
+    const mask = this.masker
+    const value = mask(snapshotValue(actual), true)
+    const baseline = store.read(workflowId, nodeId, ruleIndex)
+    if (baseline === undefined || this.deps.updateSnapshots === true) {
+      store.write(workflowId, nodeId, ruleIndex, value, this.deps.clock.isoNow())
+      return {
+        ...evaluated,
+        outcome: "pass",
+        reasonCode: "passed",
+        detail: baseline === undefined ? "Snapshot recorded" : "Snapshot updated",
+      }
+    }
+    let comparison
+    try {
+      comparison = compareSnapshot(mask(baseline.value, true), value, ignorePaths)
+    } catch (error) {
+      return { ...evaluated, outcome: "fail", reasonCode: "comparison-error", detail: error instanceof Error ? this.maskThenCut(error.message, 300) : "Invalid ignore path" }
+    }
+    if (comparison.equal) {
+      return { ...evaluated, outcome: "pass", reasonCode: "passed", detail: "Snapshot matched" }
+    }
+    const first = comparison.differences[0]
+    return {
+      ...evaluated,
+      outcome: "fail",
+      reasonCode: "comparison-failed",
+      detail: `Snapshot differs in ${comparison.differenceCount} place${comparison.differenceCount === 1 ? "" : "s"}${first === undefined ? "" : ` (first: ${first.path})`}`,
+      schemaErrors: comparison.differences.map((difference) => ({ path: difference.path, message: describeSnapshotDifference(difference) })).slice(0, MAX_SCHEMA_VIOLATIONS),
     }
   }
 
   /** The value a rule on a response `source` reads from `result`. */
   private readAssertionActual(source: AssertionSource, path: string, result: NodeResult): unknown {
-    if (source === "prev") return this.getNestedValue(result, path.startsWith("response.") ? path.slice(9) : path)
+    if (source === "prev") {
+      // A `$`-prefixed path is JSONPath rooted at the node result; a dot path
+      // is read the same way (see `readResponseValue`). Both address the same value.
+      if (isQueryPath(path)) {
+        const resolution = resolveExtractorPath(result, path)
+        return resolution.failureReason === null ? resolution.value : undefined
+      }
+      return this.readResponseValue(result, path)
+    }
     if (source === "headers") return this.getResponseHeader(result, path)
     if (source === "cookies") return this.getResponseCookie(result, path)
     return result.statusCode
+  }
+
+  /**
+   * The value a dot path addresses on a node result — the one reading shared by
+   * an assertion rule and a merge branch condition.
+   *
+   * A `response.`-prefixed path reads the result's response object first, since
+   * that is where a gRPC status and a SOAP fault live (`result.status` is the
+   * node's own "success"/"error"). Only when the response object has no such
+   * field does it fall back to the top-level result, so fields that exist only
+   * there (`response.duration`) still resolve. A path with no prefix reads the
+   * result directly, so `body.x`, `statusCode` and `headers.x` keep working.
+   */
+  private readResponseValue(result: NodeResult, path: string): unknown {
+    if (!path.startsWith("response.")) return this.getNestedValue(result, path)
+    const field = path.slice("response.".length)
+    const fromResponse = this.getNestedValue(result.response, field)
+    return fromResponse === undefined ? this.getNestedValue(result, field) : fromResponse
   }
 
   /** Loads the regex sandbox when one of `rules` matches a regular expression (a schema may hold `pattern`s). */
@@ -1804,7 +2681,7 @@ export class WorkflowExecutor {
       operator,
       sourceNodeId: null,
       expectedState: expected.state,
-      expectedType: jsonValueType(expected.value),
+      expectedType: expectedAssertionType(operator, expected.value),
       actualState: "not-evaluated",
       actualType: null,
       outcome: "skipped",
@@ -1845,7 +2722,7 @@ export class WorkflowExecutor {
       if (visited.has(nodeId)) continue
       visited.add(nodeId)
       const node = this.workflowNodes.get(nodeId)
-      if (node?.type === "http-request" || node?.type === "sse") {
+      if (isResponseNodeType(node?.type)) {
         sourceIds.add(nodeId)
         continue
       }
@@ -1859,7 +2736,7 @@ export class WorkflowExecutor {
     }
     const nodeId = [...sourceIds][0]!
     const result = this.results.get(nodeId)
-    return result?.type === "http-request" || result?.type === "sse"
+    return result !== undefined && isResponseNodeType(result.type)
       ? { state: "resolved", nodeId, result }
       : { state: "source-unavailable" }
   }
@@ -2006,7 +2883,14 @@ export class WorkflowExecutor {
       if (failed.length > 0) {
         throw new Error(`Cannot merge: ${failed.length} predecessor(s) failed`)
       }
-    } else if (mergeStrategy === "any" || mergeStrategy === "first") {
+    } else if (mergeStrategy === "first") {
+      // The first branch to finish reaches the merge first, because branches
+      // run concurrently and a merge is entered by the branch that arrives.
+      // Nothing is awaited here: a predecessor that already settled — pass or
+      // a failure it was allowed to continue past — is enough, so this
+      // continues on the first branch to complete rather than on the first to
+      // succeed. The other branches keep running; their later arrivals take
+      // the `mergedByOther` return above.
       const completed = predecessorNodeIds.filter((id) => this.results.has(id))
       if (completed.length === 0) {
         throw new Error(`All ${predecessorNodeIds.length} branches failed or timed out`)
@@ -2049,41 +2933,274 @@ export class WorkflowExecutor {
    * walks its own top-level results array.
    */
   private async executeCallWorkflow(node: WorkflowNode, cancelSignal?: AbortSignal): Promise<NodeResult> {
-    const config = (node.config ?? {}) as {
-      readonly targetWorkflowId?: string | null
-      readonly inputMapping?: Record<string, string>
-      readonly outputMapping?: Record<string, string>
-    }
+    const config = (node.config ?? {}) as WorkflowCallConfig
     const targetWorkflowId = config.targetWorkflowId
     if (!targetWorkflowId) {
-      return { status: "error", error: "Call Workflow node has no target workflow configured" }
+      return { status: "error", error: "Call workflow node has no target workflow configured" }
     }
     if (!this.deps.resolveWorkflow) {
       return { status: "error", error: "Sub-workflow execution is not available in this context" }
     }
     if (this.callDepth >= WorkflowExecutor.MAX_CALL_DEPTH) {
-      return { status: "error", error: "Call Workflow recursion depth exceeded" }
+      return { status: "error", error: "Call workflow recursion depth exceeded" }
     }
     const target = this.deps.resolveWorkflow(targetWorkflowId)
     if (!target) {
-      return { status: "error", error: `Called workflow ${targetWorkflowId} not found` }
+      const name = config.targetWorkflowName ? ` '${config.targetWorkflowName}'` : ""
+      return { status: "error", error: `Called workflow${name} not found` }
     }
 
-    // The child executor shares `this.deps` (same run, same environment/secrets
-    // scope) — it can already resolve {{env.*}} and {{secrets.*}} on its own.
-    // inputMapping only needs to carry the caller's *workflow* variables
-    // ({{variables.*}}) across, since each executor instance has its own
-    // isolated `workflowVariables` map. Secrets are disallowed here so a
-    // secret value is never downgraded into a plain child variable when the
-    // child can already reach it directly and more safely via {{secrets.*}}.
     const inputMapping = config.inputMapping ?? {}
-    const inputVariables: Record<string, unknown> = {}
-    for (const [targetVarName, sourceExpr] of Object.entries(inputMapping)) {
-      inputVariables[targetVarName] = this.substituteVariables(sourceExpr, { allowSecrets: false })
+    const outputMapping = config.outputMapping ?? {}
+
+    return config.forEach
+      ? this.executeForEach(targetWorkflowId, target, inputMapping, outputMapping, config.forEach, cancelSignal)
+      : this.executeSingleCall(targetWorkflowId, target, inputMapping, outputMapping, cancelSignal)
+  }
+
+  /**
+   * Run the target once, mapping inputs in and outputs back out. This is the
+   * pre-for-each path: one child run, one summary. `forEach` calls reuse the
+   * same per-iteration mechanics via `runChildIteration`.
+   */
+  private async executeSingleCall(
+    targetWorkflowId: string,
+    target: ResolvedSubWorkflow,
+    inputMapping: Record<string, string>,
+    outputMapping: Record<string, string>,
+    cancelSignal?: AbortSignal,
+  ): Promise<NodeResult> {
+    const input = this.resolveInputVariables(inputMapping)
+    if ("error" in input) return { status: "error", error: input.error }
+    const { output, runId } = await this.runChildIteration(targetWorkflowId, target, input.variables, cancelSignal)
+    const childOutput = output
+
+    for (const [callerVarName, subVarName] of Object.entries(outputMapping)) {
+      if (subVarName in childOutput.extractedVariables) {
+        this.workflowVariables[callerVarName] = childOutput.extractedVariables[subVarName]
+      }
     }
 
+    const targetLabel = target.name || "Untitled"
+    const subWorkflow = {
+      workflowId: targetWorkflowId,
+      ...(runId ? { runId } : {}),
+      status: childOutput.status,
+      nodeCount: target.nodes.length,
+      failedNodeCount: childOutput.failedNodes.length,
+      outputVariableNames: Object.keys(outputMapping),
+    }
+    if (childOutput.status === "passed") {
+      return { status: "success", message: `Sub-workflow ${targetLabel} completed`, subWorkflow }
+    }
+    if (childOutput.status === "cancelled") {
+      return { status: "cancelled", message: `Sub-workflow ${targetLabel} cancelled`, subWorkflow }
+    }
+    // The failure text is the node's `error`, not a message: it must reach the
+    // stored run record (and with it CLI reporters and MCP evidence), which
+    // only `error` does. `message` never survived `buildRunResult`.
+    return {
+      status: "error",
+      error: this.subWorkflowFailureMessage(targetLabel, target, childOutput),
+      subWorkflow,
+    }
+  }
+
+  /**
+   * The Call Workflow node's failure text: the first node that failed inside
+   * the callee, named by its label (or id) with that node's own error or the
+   * status it failed on, plus a count of any others. "Failed in 2 node(s)" left
+   * the caller unable to tell which step broke or why.
+   */
+  private subWorkflowFailureMessage(targetLabel: string, target: ResolvedSubWorkflow, childOutput: ExecutorOutput): string {
+    const failedNodeId = childOutput.failedNodes[0]
+    if (failedNodeId === undefined) {
+      return `Sub-workflow ${targetLabel} failed${childOutput.failureMessage ? `: ${this.maskThenCut(childOutput.failureMessage, 300)}` : ""}`
+    }
+    const stepName = target.nodes.find((node) => node.nodeId === failedNodeId)?.label || failedNodeId
+    const result = childOutput.results.find((entry) => entry.nodeId === failedNodeId)
+    const cause = this.maskThenCut(this.failedNodeCause(result), 300)
+    const others = childOutput.failedNodes.length - 1
+    return `Sub-workflow ${targetLabel} failed at "${stepName}": ${cause}${others > 0 ? ` (+${others} more)` : ""}`
+  }
+
+  /**
+   * Why a child node failed, read from its recorded result: its own `error`,
+   * else its failed assertion count, else the status it failed on — an
+   * http-request node that failed on 401 records no `error`, only the code, and
+   * "no error reported" told the caller nothing. `Status 401` is the CLI
+   * reporter's wording for the same node, so the two reports agree.
+   */
+  private failedNodeCause(result: RunResult | undefined): string {
+    if (result?.error) return result.error
+    const failedRules = result?.assertions?.filter((assertion) => assertion.outcome === "fail").length ?? 0
+    if (failedRules > 0) return `${failedRules} assertion${failedRules === 1 ? "" : "s"} failed`
+    const response = isJsonRecord(result?.response) ? result.response : undefined
+    // gRPC answers with a status *name* (`UNAVAILABLE`) and its message;
+    // `statusCode` beside it is the numeric code, which reads worse.
+    const status = response?.["status"]
+    if (typeof status === "string" && status !== "") {
+      const message = response?.["statusMessage"]
+      return typeof message === "string" && message !== "" ? `${status}: ${message}` : status
+    }
+    const statusCode = response?.["statusCode"]
+    return typeof statusCode === "number" ? `Status ${statusCode}` : "no error reported"
+  }
+
+  /**
+   * Run the target once per item in `forEach.items`, bounded by the iteration
+   * cap and `concurrency`, and collect each output variable into an array in
+   * item order.
+   *
+   * The node passes only when every iteration passes. With `stopOnFailure`
+   * (the default) it stops starting new iterations at the first failure;
+   * otherwise it runs every item and the summary reports how many failed. Each
+   * iteration is its own sub-run of the target, recorded via `deps.subRun`, so
+   * the callee's History holds one entry per item.
+   */
+  private async executeForEach(
+    targetWorkflowId: string,
+    target: ResolvedSubWorkflow,
+    inputMapping: Record<string, string>,
+    outputMapping: Record<string, string>,
+    forEach: WorkflowCallForEachConfig,
+    cancelSignal?: AbortSignal,
+  ): Promise<NodeResult> {
+    const items = this.resolveItems(forEach.items)
+    if (items === null) {
+      return { status: "error", error: "For-each items did not resolve to an array" }
+    }
+    if (!forEach.itemVariable?.trim()) {
+      return { status: "error", error: "For-each item variable is required" }
+    }
+    const capped = items.slice(0, WORKFLOW_CALL_FOR_EACH_MAX_ITERATIONS)
+    const concurrency = Math.min(
+      Math.max(Math.trunc(forEach.concurrency ?? 1), 1),
+      WORKFLOW_CALL_FOR_EACH_MAX_CONCURRENCY,
+    )
+    const stopOnFailure = forEach.stopOnFailure ?? true
+    // Iterations share the run's one page, so concurrent ones would drive it at once.
+    if (concurrency > 1 && this.workflowReachesBrowser(targetWorkflowId)) {
+      return {
+        status: "error",
+        error: `${BROWSER_STEP_PREFIX} a for-each with concurrency above 1 cannot call a workflow with browser steps; set concurrency to 1`,
+      }
+    }
+
+    // The input mapping is resolved once in the caller's context: it does not
+    // depend on the item, which arrives through the item/index variables.
+    const baseInput = this.resolveInputVariables(inputMapping)
+    if ("error" in baseInput) return { status: "error", error: baseInput.error }
+
+    const outcomes: ForEachIterationOutcome[] = []
+    let cancelled = false
+    let stopRequested = false
+    let nextIndex = 0
+
+    const worker = async (): Promise<void> => {
+      while (!stopRequested && !cancelled && !cancelSignal?.aborted) {
+        const index = nextIndex
+        nextIndex += 1
+        if (index >= capped.length) return
+
+        const inputVariables = { ...baseInput.variables }
+        if (forEach.itemVariable) inputVariables[forEach.itemVariable] = capped[index]
+        if (forEach.indexVariable) inputVariables[forEach.indexVariable] = index
+
+        const { output, runId } = await this.runChildIteration(targetWorkflowId, target, inputVariables, cancelSignal)
+        const outcome: ForEachIterationOutcome = {
+          index,
+          status: output.status,
+          output,
+          ...(runId ? { runId } : {}),
+        }
+        outcomes[index] = outcome
+        if (outcome.status === "cancelled") {
+          cancelled = true
+          stopRequested = true
+        } else if (outcome.status === "failed" && stopOnFailure) {
+          stopRequested = true
+        }
+      }
+    }
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, capped.length) }, () => worker()),
+    )
+
+    // Collect output variables into arrays in item order; a slot is `null`
+    // where an iteration did not run (early stop/cancel) or did not produce
+    // the variable.
+    for (const callerVarName of Object.keys(outputMapping)) {
+      const collected: unknown[] = []
+      for (let i = 0; i < capped.length; i++) {
+        const outcome = outcomes[i]
+        const value = outcome?.output?.extractedVariables[outputMapping[callerVarName]!]
+        collected.push(value === undefined ? null : value)
+      }
+      this.workflowVariables[callerVarName] = collected
+    }
+
+    const iterations = outcomes.filter((o): o is ForEachIterationOutcome => o !== undefined)
+    const failedCount = iterations.filter((o) => o.status === "failed").length
+    const ranCount = iterations.length
+    const allPassed = failedCount === 0 && ranCount === capped.length
+
+    const targetLabel = target.name || "Untitled"
+    const summary = (): NonNullable<NodeResult["subWorkflow"]> => ({
+      workflowId: targetWorkflowId,
+      status: cancelled ? "cancelled" : allPassed ? "passed" : "failed",
+      nodeCount: target.nodes.length,
+      failedNodeCount: 0,
+      outputVariableNames: Object.keys(outputMapping),
+      forEach: {
+        itemCount: capped.length,
+        ranCount,
+        failedCount,
+        iterations: iterations.map((o) => ({
+          index: o.index,
+          ...(o.runId ? { runId: o.runId } : {}),
+          status: o.status,
+        })),
+      },
+    })
+
+    if (cancelled) {
+      return { status: "cancelled", message: `Sub-workflow ${targetLabel} cancelled`, subWorkflow: summary() }
+    }
+    if (allPassed) {
+      return {
+        status: "success",
+        message: `Sub-workflow ${targetLabel} completed ${ranCount} iteration(s)`,
+        subWorkflow: summary(),
+      }
+    }
+    const firstFailed = iterations.find((o) => o.status === "failed")
+    // The failure text is the node's `error` so it reaches the stored run
+    // record and every evidence read; see `executeSingleCall`.
+    const failure = stopOnFailure
+      ? `Sub-workflow ${targetLabel} failed in iteration ${(firstFailed?.index ?? 0) + 1}`
+      : `Sub-workflow ${targetLabel}: ${failedCount} of ${ranCount} iteration(s) failed`
+    return { status: "error", error: failure, subWorkflow: summary() }
+  }
+
+  /**
+   * Run the target once as a child, returning its output and the child run id.
+   * Never rejects: an unexpected throw is folded into a `failed` outcome, and
+   * the child run row is always finished.
+   */
+  private async runChildIteration(
+    targetWorkflowId: string,
+    target: ResolvedSubWorkflow,
+    inputVariables: Record<string, unknown>,
+    cancelSignal?: AbortSignal,
+  ): Promise<{ output: ExecutorOutput; runId?: string }> {
     const sub = this.deps.subRun?.begin(targetWorkflowId)
-    const childExecutor = new WorkflowExecutor({ ...(sub?.deps ?? this.deps), cookieJar: this.cookieJar })
+    const childExecutor = new WorkflowExecutor({
+      ...(sub?.deps ?? this.deps),
+      cookieJar: this.cookieJar,
+      browserSession: this.browserSession,
+    })
     childExecutor.callDepth = this.callDepth + 1
     let output: ExecutorOutput | undefined
     try {
@@ -2098,36 +3215,132 @@ export class WorkflowExecutor {
           ...(cancelSignal ? { cancelSignal } : {}),
         },
       )
+    } catch (error) {
+      // `executeWorkflow` only rethrows non-StopBranch errors; treat them as a
+      // failed child so the node's summary counts them rather than bubbling a
+      // half-finished run to the caller.
+      output = this.syntheticFailureOutput(error)
     } finally {
       // Runs on the throw path too, or a cancelled/erroring sub-execution
       // leaves its run row stuck in `running` until the next startup reconcile.
       if (sub) this.deps.subRun?.finish(sub.runId, output)
     }
-    const childOutput = output
+    return { output: output ?? this.syntheticFailureOutput(undefined), ...(sub ? { runId: sub.runId } : {}) }
+  }
 
-    const outputMapping = config.outputMapping ?? {}
-    for (const [callerVarName, subVarName] of Object.entries(outputMapping)) {
-      if (subVarName in childOutput.extractedVariables) {
-        this.workflowVariables[callerVarName] = childOutput.extractedVariables[subVarName]
-      }
-    }
-
-    const targetLabel = target.name ?? targetWorkflowId
+  /** An `ExecutorOutput` standing in for a child that threw before producing one. */
+  private syntheticFailureOutput(error: unknown): ExecutorOutput {
     return {
-      status: childOutput.status === "passed" ? "success" : "error",
-      message:
-        childOutput.status === "passed"
-          ? `Sub-workflow ${targetLabel} completed`
-          : `Sub-workflow ${targetLabel} failed in ${childOutput.failedNodes.length} node(s)`,
-      subWorkflow: {
-        workflowId: targetWorkflowId,
-        ...(sub ? { runId: sub.runId } : {}),
-        status: childOutput.status,
-        nodeCount: target.nodes.length,
-        failedNodeCount: childOutput.failedNodes.length,
-        outputVariableNames: Object.keys(outputMapping),
-      },
+      status: "failed",
+      startedAt: this.deps.clock.isoNow(),
+      nodeStatuses: {},
+      extractedVariables: {},
+      outputs: {},
+      results: [],
+      failedNodes: [],
+      failureMessage: error instanceof Error ? error.message : String(error),
     }
+  }
+
+  /**
+   * Resolve an input mapping in the caller's context. Secrets are disallowed
+   * here so a secret value is never downgraded into a plain child variable
+   * when the child can already reach it directly and more safely via
+   * {{secrets.*}}.
+   *
+   * A placeholder that does not resolve in the caller fails the call here,
+   * naming the key: passed on as literal text it only failed later, inside
+   * the child, as if the mapping had never arrived. A value that is exactly
+   * one placeholder passes the raw value, so an object, array, number or
+   * boolean keeps its type; a mixed template is text.
+   */
+  private resolveInputVariables(
+    inputMapping: Record<string, string>,
+  ): { readonly variables: Record<string, unknown> } | { readonly error: string } {
+    const inputVariables: Record<string, unknown> = {}
+    for (const [targetVarName, sourceExpr] of Object.entries(inputMapping)) {
+      let unresolved: string | undefined
+      const text = sourceExpr.replace(PLACEHOLDER_RE, (placeholder) => {
+        const value = this.substituteVariables(placeholder, { allowSecrets: false })
+        if (value === placeholder) unresolved ??= placeholder
+        return value
+      })
+      if (unresolved !== undefined) return { error: `inputMapping.${targetVarName}: ${unresolved} is not set in the caller` }
+      const single = /^\{\{([^}]+)\}\}$/.exec(sourceExpr.trim())
+      const raw = single ? this.resolvePlaceholderValue(single[1]!.trim()) : undefined
+      inputVariables[targetVarName] = raw ?? text
+    }
+    return { variables: inputVariables }
+  }
+
+  /**
+   * Resolve `forEach.items`: a single `{{...}}` placeholder whose value is an
+   * array, or a JSON array literal. Returns `null` when neither yields an
+   * array.
+   */
+  private resolveItems(expr: string | undefined): readonly unknown[] | null {
+    if (!expr) return null
+    const trimmed = expr.trim()
+    if (trimmed.startsWith("$")) {
+      // JSONPath rooted at `{ variables, env, data, <nodeId>: result }`, the
+      // same names the placeholders use: `$.variables.ids`, `$.fetch.response.body.items`.
+      const root: Record<string, unknown> = {
+        ...Object.fromEntries(this.results),
+        variables: this.workflowVariables,
+        env: this.environmentVariables,
+        data: this.deps.data ?? {},
+      }
+      const resolution = resolveExtractorPath(root, trimmed)
+      return resolution.failureReason === null && Array.isArray(resolution.value) ? resolution.value : null
+    }
+    const single = /^\{\{([^}]+)\}\}$/.exec(trimmed)
+    if (single) {
+      const value = this.resolvePlaceholderValue(single[1]!.trim())
+      return Array.isArray(value) ? value : null
+    }
+    try {
+      const parsed: unknown = JSON.parse(trimmed)
+      return Array.isArray(parsed) ? parsed : null
+    } catch {
+      return null
+    }
+  }
+
+  /** The raw (un-stringified) value a `{{...}}` path resolves to, or undefined. */
+  private resolvePlaceholderValue(varPath: string): unknown {
+    const scope = /^(env|variables|data)\.(.*)$/s.exec(varPath)
+    if (scope) return this.readScopedValue(scope[1]!, scope[2]!)
+    if (isPrevReference(varPath)) {
+      const entry = this.prevEntry(varPath)
+      if (entry === undefined) return undefined
+      const value = readDotPath(entry.result, entry.path)
+      this.refuseUnreadableSeed(entry.nodeId, entry.result, `{{${varPath}}}`, isMasked(value))
+      return value
+    }
+    const { nodeId, path } = splitNodePath(varPath)
+    const nodeResult = this.results.get(nodeId)
+    if (nodeResult === undefined) return undefined
+    const value = readDotPath(nodeResult, path)
+    this.refuseUnreadableSeed(nodeId, nodeResult, `{{${varPath}}}`, isMasked(value))
+    return value
+  }
+
+  /**
+   * The raw value `path` (`case.title`, `items[0].id`) addresses in a scope
+   * map (`env`, `variables`, `data`), or undefined. A variable masked in a
+   * rerun's source run and not set since is refused, not read.
+   */
+  private readScopedValue(scopeName: string, path: string): unknown {
+    const name = /^[^.[]*/.exec(path)![0]
+    // An empty path (`{{variables.}}`) or a path with no root name
+    // (`{{variables.[0]}}`) names no value: read as written rather than
+    // handing back the whole scope.
+    if (name === "") return undefined
+    if (scopeName === "variables" && this.maskedSeedVariables.has(name) && !(name in this.workflowVariables)) {
+      throw new Error(`${RERUN_REFUSED} {{variables.${name}}} was masked in the source run. Rerun from the node that sets it, or run the whole workflow.`)
+    }
+    const root = scopeName === "env" ? this.environmentVariables : scopeName === "variables" ? this.workflowVariables : this.deps.data
+    return readDotPath(root, path)
   }
 
   /**
@@ -2153,9 +3366,7 @@ export class WorkflowExecutor {
     const outcome = (condition: (typeof conditions)[number]): boolean => {
       const branch = branchResults[condition.branchIndex ?? 0]
       if (!branch) return false
-      const field = condition.field ?? ""
-      const cleanPath = field.startsWith("response.") ? field.slice(9) : field
-      const actual = this.getNestedValue(branch, cleanPath)
+      const actual = this.readResponseValue(branch, condition.field ?? "")
       const expected = this.substituteVariables(String(condition.value ?? ""))
       try {
         return this.compareValues(actual, condition.operator ?? "equals", expected)
@@ -2179,7 +3390,7 @@ export class WorkflowExecutor {
       if (edge.target !== nodeId) continue
       const dataNodeId = this.findDataProducingAncestor(edge.source, edges)
       const result = this.results.get(dataNodeId)
-      if (result && (result.type === "http-request" || result.type === "sse")) branches.push([dataNodeId, result])
+      if (result && isResponseNodeType(result.type)) branches.push([dataNodeId, result])
     }
     return branches
   }
@@ -2190,7 +3401,7 @@ export class WorkflowExecutor {
       if (visited.has(id)) return id
       visited.add(id)
       const result = this.results.get(id)
-      if (result && (result.type === "http-request" || result.type === "sse")) return id
+      if (result && isResponseNodeType(result.type)) return id
       const incoming = edges.filter((e) => e.target === id)
       if (incoming.length === 0) return id
       if (incoming.length === 1) return visit(incoming[0]!.source)
@@ -2226,14 +3437,17 @@ export class WorkflowExecutor {
 
       // Environment variables, workflow variables, the iteration's data row
       const scope = /^(env|variables|data)\.(.*)$/s.exec(varPath)
-      if (scope) return this.resolveScopedPlaceholder(scope[1]!, scope[2]!, match)
+      if (scope) {
+        const value = this.readScopedValue(scope[1]!, scope[2]!)
+        return value !== undefined && value !== null ? placeholderText(value) : match
+      }
 
-      if (varPath.startsWith("prev")) return this.resolvePrevPlaceholder(varPath, match)
+      if (isPrevReference(varPath)) return this.resolvePrevPlaceholder(varPath, match)
 
       // Direct node ID access
-      const firstPart = varPath.split(".")[0]!
-      const nodeResult = this.results.get(firstPart)
-      return nodeResult ? this.readResult(firstPart, nodeResult, varPath.split(".").slice(1), match) : match
+      const { nodeId, path } = splitNodePath(varPath)
+      const nodeResult = this.results.get(nodeId)
+      return nodeResult ? this.readResult(nodeId, nodeResult, path, match) : match
     }
 
     return options.json ? substituteJsonTemplate(text, resolve) : text.replace(PLACEHOLDER_RE, resolve)
@@ -2254,34 +3468,47 @@ export class WorkflowExecutor {
     return String(func(...paramList))
   }
 
-  /** `{{env.…}}`, `{{variables.…}}` or `{{data.…}}`: `path` walked from the named scope. */
-  private resolveScopedPlaceholder(scopeName: string, path: string, match: string): string {
-    const name = path.split(".")[0]!
-    if (scopeName === "variables" && this.maskedSeedVariables.has(name) && !(name in this.workflowVariables)) {
-      throw new Error(`${RERUN_REFUSED} ${match} was masked in the source run. Rerun from the node that sets it, or run the whole workflow.`)
-    }
-    let value: unknown =
-      scopeName === "env" ? this.environmentVariables : scopeName === "variables" ? this.workflowVariables : this.deps.data
-    for (const part of path.split(".")) {
-      if (typeof value !== "object" || value === null) return match
-      value = (value as Record<string, unknown>)[part]
-    }
-    return value !== undefined && value !== null ? placeholderText(value) : match
-  }
-
-  /** `{{prev.…}}` reads the last result (a rerun entry's own predecessor); `{{prev[i].…}}` the i-th of the merged branches, else of all results. */
-  private resolvePrevPlaceholder(varPath: string, match: string): string {
+  /**
+   * The result and path a `{{prev.…}}` placeholder addresses: the last result
+   * (a rerun entry's own predecessor), or `{{prev[i].…}}` the i-th of the
+   * merged branches, else of all results. Shared by the text resolver and the
+   * raw-value resolver so both read the same entry.
+   */
+  private prevEntry(varPath: string): { readonly nodeId: string; readonly result: NodeResult; readonly path: string } | undefined {
     const indexMatch = varPath.match(/^prev\[(\d+)\]\.(.+)$/)
     if (indexMatch) {
       const branchIndex = Number.parseInt(indexMatch[1]!, 10)
       const entries = this.currentBranchContext.length > 0 ? this.currentBranchContext : [...this.results.entries()]
       const entry = branchIndex >= 0 ? entries[branchIndex] : undefined
-      return entry ? this.readResult(entry[0], entry[1], indexMatch[2]!.split("."), match) : match
+      return entry ? { nodeId: entry[0], result: entry[1], path: indexMatch[2]! } : undefined
     }
-
+    const path = varPath.slice(5)
+    if (path === "") return undefined
     const entryPrev = this.entryPrev.getStore()
     const last = entryPrev === undefined ? [...this.results.entries()].pop() : entryPrev
-    return last ? this.readResult(last[0], last[1], varPath.slice(5).split("."), match) : match
+    return last ? { nodeId: last[0], result: last[1], path } : undefined
+  }
+
+  /** `{{prev.…}}` as text, refusing a value the source run masked. */
+  private resolvePrevPlaceholder(varPath: string, match: string): string {
+    const entry = this.prevEntry(varPath)
+    return entry ? this.readResult(entry.nodeId, entry.result, entry.path, match) : match
+  }
+
+  /**
+   * Refuse a value read from a node whose result was seeded from a rerun's
+   * source run when that stored copy cannot stand in for the live one: a
+   * response too large to store whole, or text the masker wrote. Shared by the
+   * text reader and the raw-value reader.
+   */
+  private refuseUnreadableSeed(nodeId: string, result: NodeResult, expression: string, masked: boolean): void {
+    if (!this.seededNodeIds.has(nodeId)) return
+    if (result.response?.truncated === true) {
+      throw new Error(`${RERUN_REFUSED} ${expression} reads node ${nodeId}'s response, which was too large to store whole in the source run`)
+    }
+    if (masked) {
+      throw new Error(`${RERUN_REFUSED} ${expression} was masked in the source run. Rerun from node ${nodeId}, or run the whole workflow.`)
+    }
   }
 
   /**
@@ -2289,42 +3516,11 @@ export class WorkflowExecutor {
    * the stored copy, so a value that was masked or cut short there is refused
    * rather than sent as `<SECRET>` or as half a body.
    */
-  private readResult(nodeId: string, result: NodeResult, pathParts: string[], match: string): string {
-    const text = this.resolveDottedPath(result, pathParts, match)
-    if (!this.seededNodeIds.has(nodeId)) return text
-    if (result.response?.truncated === true) {
-      throw new Error(`${RERUN_REFUSED} ${match} reads node ${nodeId}'s response, which was too large to store whole in the source run`)
-    }
-    if (text.includes(SECRET_PLACEHOLDER)) {
-      throw new Error(`${RERUN_REFUSED} ${match} was masked in the source run. Rerun from node ${nodeId}, or run the whole workflow.`)
-    }
+  private readResult(nodeId: string, result: NodeResult, path: string, match: string): string {
+    const value = readDotPath(result, path)
+    const text = value !== undefined && value !== null ? placeholderText(value) : match
+    this.refuseUnreadableSeed(nodeId, result, match, text.includes(SECRET_PLACEHOLDER))
     return text
-  }
-
-  private resolveDottedPath(value: unknown, pathParts: string[], fallback: string): string {
-    let current: unknown = value
-    for (const part of pathParts) {
-      const arrayMatch = part.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\[(\d+)\]$/)
-      if (arrayMatch) {
-        const key = arrayMatch[1]!
-        const index = Number.parseInt(arrayMatch[2]!, 10)
-        if (typeof current === "object" && current !== null && key in current) {
-          current = (current as Record<string, unknown>)[key]
-          if (Array.isArray(current) && index >= 0 && index < current.length) {
-            current = current[index]
-          } else {
-            return fallback
-          }
-        } else {
-          return fallback
-        }
-      } else if (typeof current === "object" && current !== null) {
-        current = (current as Record<string, unknown>)[part]
-      } else {
-        return fallback
-      }
-    }
-    return current !== undefined && current !== null ? placeholderText(current) : fallback
   }
 
   // -------------------- Extraction --------------------
@@ -2369,35 +3565,15 @@ export class WorkflowExecutor {
     return resolveExtractorPath(obj, path)
   }
 
+  /** Resolves a query path (JSONPath or XPath) against `data`, reading `undefined` when it fails. */
+  private resolveQueryPathValue(data: unknown, path: string): unknown {
+    const resolution = resolveExtractorPath(data, path)
+    return resolution.failureReason === null ? resolution.value : undefined
+  }
+
+  /** `path` read from `obj`; an empty path or a missing object reads undefined. */
   private getNestedValue(obj: unknown, path: string): unknown {
-    if (!obj || !path) return undefined
-    const parts = path.split(".")
-    let value: unknown = obj
-    for (let index = 0; index < parts.length; index++) {
-      const part = parts[index]!
-      const arrayMatch = part.match(/^([a-zA-Z_][a-zA-Z0-9_]*)\[(\d+)\]$/)
-      if (arrayMatch) {
-        const key = arrayMatch[1]!
-        const index = Number.parseInt(arrayMatch[2]!, 10)
-        if (typeof value === "object" && value !== null && key in value) {
-          value = (value as Record<string, unknown>)[key]
-          if (Array.isArray(value) && index >= 0 && index < value.length) {
-            value = value[index]
-          } else {
-            return undefined
-          }
-        } else {
-          return undefined
-        }
-      } else if (typeof value === "object" && value !== null) {
-        value = (value as Record<string, unknown>)[part]
-      } else {
-        return undefined
-      }
-      if (value === undefined) return undefined
-      if (value === null && index < parts.length - 1) return undefined
-    }
-    return value
+    return !obj || !path ? undefined : readDotPath(obj, path)
   }
 
   // -------------------- Key-value field normalization --------------------
@@ -2473,7 +3649,7 @@ export class WorkflowExecutor {
   private applyJwtAuth(jwt: JwtAuthConfig | undefined, headers: Record<string, string>): void {
     const token = this.signedJwt(jwt)
     // A fresh token per request, and as good as a password until it expires.
-    this.deps.maskValue?.(token)
+    this.maskValue(token)
     const prefix = jwt?.prefix ?? "Bearer"
     headers[jwt?.headerName?.trim() || "Authorization"] = prefix ? `${prefix} ${token}` : token
   }
@@ -2509,7 +3685,7 @@ export class WorkflowExecutor {
         ...(context.signal ? { signal: context.signal } : {}),
         timeoutMs: context.timeoutMs,
         rejectUnauthorized: context.sslVerify,
-        mask: (value) => this.deps.maskValue?.(value),
+        mask: (value) => this.maskValue(value),
         ...(this.deps.saveSecret ? { save: this.deps.saveSecret } : {}),
       },
       context.forceRefresh,
@@ -2703,6 +3879,65 @@ export class WorkflowExecutor {
     return JSON.stringify({ query, ...(variables === undefined ? {} : { variables }), ...(operationName === undefined ? {} : { operationName }) })
   }
 
+  /**
+   * A SOAP request: the envelope as XML, with the Content-Type the version
+   * prescribes. SOAP 1.1 sends `text/xml` plus a `SOAPAction` header; SOAP 1.2
+   * sends `application/soap+xml` with the action in the Content-Type parameter.
+   * An explicit Content-Type or SOAPAction header on the node wins.
+   */
+  private buildSoapRequest(soap: SoapBody | undefined, headers: Record<string, string>): string {
+    const envelope = this.substituteVariables(soap?.envelope ?? "").trim()
+    if (envelope === "") throw new Error("SOAP envelope is required")
+    const version = soap?.version ?? "1.1"
+    const action = this.substituteVariables(soap?.action ?? "").trim()
+    const hasHeader = (name: string): boolean => Object.keys(headers).some((key) => key.toLowerCase() === name)
+    if (!hasHeader("content-type")) {
+      headers["Content-Type"] = version === "1.2"
+        ? `application/soap+xml; charset=utf-8${action === "" ? "" : `; action="${action.replace(/"/g, "")}"`}`
+        : "text/xml; charset=utf-8"
+    }
+    if (version === "1.1" && !hasHeader("soapaction") && action !== "") {
+      headers["SOAPAction"] = `"${action.replace(/"/g, "")}"`
+    }
+    return envelope
+  }
+
+  /**
+   * A JSON-RPC 2.0 request, POSTed as application/json: `{jsonrpc:"2.0",
+   * method, params?, id?}`. The params are a JSON template (object or array)
+   * substituted JSON-aware, the same as a JSON body. A notification omits the
+   * `id`; every other request carries an id that increases per request within
+   * the run.
+   */
+  private buildJsonrpcRequest(jsonrpc: JsonrpcBody | undefined, headers: Record<string, string>): string {
+    const method = this.substituteVariables(jsonrpc?.method ?? "")
+    if (method.trim() === "") {
+      throw new Error("JSON-RPC method is required")
+    }
+    const paramsText = this.substituteVariables(jsonrpc?.params ?? "", { json: true })
+    let params: unknown
+    if (paramsText.trim() !== "") {
+      try {
+        params = JSON.parse(paramsText)
+      } catch {
+        throw new Error("JSON-RPC params are not valid JSON")
+      }
+      if (params === null || typeof params !== "object") {
+        throw new Error("JSON-RPC params must be a JSON object or array")
+      }
+    }
+    const id = jsonrpc?.notification === true ? undefined : ++this.rpcId
+    if (!Object.keys(headers).some((name) => name.toLowerCase() === "content-type")) {
+      headers["Content-Type"] = "application/json"
+    }
+    return JSON.stringify({
+      jsonrpc: "2.0",
+      method,
+      ...(params === undefined ? {} : { params }),
+      ...(id === undefined ? {} : { id }),
+    })
+  }
+
   /** Resolve a file upload's bytes per its `type` — base64-decoded, read from disk, or a resolved variable. */
   private async readFileUploadContent(upload: { readonly type: string; readonly value: string }): Promise<Buffer> {
     switch (upload.type) {
@@ -2793,7 +4028,7 @@ export class WorkflowExecutor {
     const outputs: Record<string, unknown> = {}
     for (const [nodeId, result] of this.results.entries()) {
       if (this.seededNodeIds.has(nodeId)) continue
-      if (result.type === "http-request" || result.type === "sse") {
+      if (isResponseNodeType(result.type)) {
         outputs[nodeId] = { status: result.statusCode, body: result.body }
       } else if (result.type === "assertion") {
         outputs[nodeId] = { passed: result.assertionOutcome === "pass", message: result.message }
@@ -2862,8 +4097,17 @@ function buildRunResultResponse(result: NodeResult): JsonValue {
 }
 
 type RunResultDiagnostics = Partial<
-  Pick<RunResult, "secretRefs" | "unresolvedPlaceholders" | "extractorOutcomes" | "subWorkflow" | "scripts">
+  Pick<RunResult, "secretRefs" | "unresolvedPlaceholders" | "sentCookies" | "extractorOutcomes" | "subWorkflow" | "scripts">
 >
+
+function copySubWorkflow(sub: NonNullable<NodeResult["subWorkflow"]>): NonNullable<RunResult["subWorkflow"]> {
+  const { forEach, ...rest } = sub
+  return {
+    ...rest,
+    outputVariableNames: [...sub.outputVariableNames],
+    ...(forEach ? { forEach: { ...forEach, iterations: forEach.iterations.map((iteration) => ({ ...iteration })) } } : {}),
+  }
+}
 
 function buildRunResultDiagnostics(result: NodeResult): RunResultDiagnostics {
   return {
@@ -2871,13 +4115,13 @@ function buildRunResultDiagnostics(result: NodeResult): RunResultDiagnostics {
     ...(result.unresolvedPlaceholders && result.unresolvedPlaceholders.length > 0
       ? { unresolvedPlaceholders: [...result.unresolvedPlaceholders] }
       : {}),
+    // Kept when empty: "none were sent" is a finding, unlike an absent field.
+    ...(result.sentCookies ? { sentCookies: result.sentCookies.map((cookie) => ({ ...cookie })) } : {}),
     ...(result.extractorOutcomes ? { extractorOutcomes: [...result.extractorOutcomes] } : {}),
     ...(result.scripts
       ? { scripts: result.scripts.map((script) => ({ ...script, logs: [...script.logs], tests: script.tests.map((test) => ({ ...test })) })) }
       : {}),
-    ...(result.subWorkflow
-      ? { subWorkflow: { ...result.subWorkflow, outputVariableNames: [...result.subWorkflow.outputVariableNames] } }
-      : {}),
+    ...(result.subWorkflow ? { subWorkflow: copySubWorkflow(result.subWorkflow) } : {}),
   }
 }
 
@@ -2894,6 +4138,7 @@ function buildRunResult(nodeId: string, status: RunResult["status"], result: Nod
       : {}),
     ...buildRunResultDiagnostics(result),
     ...(result.attempts ? { attempts: result.attempts.map((attempt) => ({ ...attempt })) } : {}),
+    ...(result.browser ? { browser: { ...result.browser } } : {}),
     request: buildRunResultRequest(result),
     response: buildRunResultResponse(result),
     error: typeof result.error === "string" ? result.error : null,
@@ -2905,6 +4150,27 @@ function buildRunResult(nodeId: string, status: RunResult["status"], result: Nod
 /** The `responseSchemas` key that applies to `status`: exact ("201"), then its class ("2XX"), then "default". */
 export function responseSchemaKey(schemas: Readonly<Record<string, unknown>>, status: number): string | undefined {
   return [String(status), `${Math.floor(status / 100)}XX`, "default"].find((key) => schemas[key] !== undefined)
+}
+
+/**
+ * The contract mode an HTTP node runs under: the run override (`--contract`)
+ * wins, then the node's own `contract`, then `fail` when it carries OpenAPI
+ * metadata and `off` otherwise.
+ */
+export function effectiveContract(config: Readonly<Record<string, unknown>> | undefined, override: ContractMode | undefined): ContractMode {
+  if (override !== undefined) return override
+  const configured = config?.["contract"]
+  if (configured === "off" || configured === "warn" || configured === "fail") return configured
+  return config?.["openapiMeta"] !== undefined ? "fail" : "off"
+}
+
+/**
+ * Whether a placeholder path is a `{{prev…}}` reference: `prev` itself,
+ * `prev.…` or `prev[i]…`. A node id that merely begins with "prev" (`preview`,
+ * `prev_node`) is a direct node reference, not the previous result.
+ */
+function isPrevReference(varPath: string): boolean {
+  return /^prev(?:$|[.[])/.test(varPath)
 }
 
 function toAssertionSource(value: string | undefined): AssertionSource {
@@ -2936,6 +4202,7 @@ function toAssertionOperator(value: string): AssertionOperator {
     case "notMatches":
     case "type":
     case "matchesSchema":
+    case "matchesSnapshot":
       return value
     case "equals":
     default:
@@ -2951,6 +4218,20 @@ function valueHasType(actual: unknown, expected: unknown): boolean {
   if (actual === undefined) return false
   if (expected === "integer") return Number.isInteger(actual)
   return jsonValueType(actual) === expected
+}
+
+/**
+ * The type a rule expects. A "type" rule names the type it asserts as its
+ * expected value — a string, so `jsonValueType` would always record "string"
+ * and the failure could never say what was wanted; it is recorded as the name
+ * itself (including "integer", which no JSON value has). Every other operator
+ * expects a value, and its own JSON type is what a failure compares.
+ */
+function expectedAssertionType(operator: AssertionOperator, expected: unknown): AssertionEvaluation["expectedType"] {
+  if (operator === "type" && (ASSERTION_VALUE_TYPES as readonly unknown[]).includes(expected)) {
+    return expected as AssertionEvaluation["expectedType"]
+  }
+  return jsonValueType(expected)
 }
 
 function jsonValueType(value: unknown): JsonValueType | null {

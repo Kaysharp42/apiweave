@@ -9,7 +9,7 @@ export function GitCliInstallLink({ provider }: GitCliInstallLinkProps) {
       href={tool.installUrl}
       target="_blank"
       rel="noopener noreferrer"
-      className="text-primary underline underline-offset-2 dark:text-primary-light"
+      className="text-primary underline underline-offset-2"
     >
       {tool.installUrl.replace(/^https:\/\//, "")}
     </a>

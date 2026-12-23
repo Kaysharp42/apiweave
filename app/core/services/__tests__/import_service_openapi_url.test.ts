@@ -107,6 +107,11 @@ describe("remote OpenAPI URL discovery", () => {
   it("imports a direct spec URL", async () => {
     const wf = await service.fetchRemoteOpenApi({ url: "https://gw.test/openapi.json" })
     expect(httpNodes(wf.nodes).map((n) => n.config.url)).toEqual(["/ping"])
+    expect(wf.stats).toEqual({
+      totalEndpoints: 1,
+      definitionCount: 1,
+      failedDefinitionCount: 0,
+    })
   })
 
   it("imports a YAML spec served as text/plain", async () => {
@@ -136,6 +141,35 @@ describe("remote OpenAPI URL discovery", () => {
     const preview = await service.fetchRemoteOpenApiPreview({ url: "https://gw.test/webjars/swagger-ui/index.html" })
     expect(preview.stats.totalEndpoints).toBe(2)
     expect(preview.warnings?.join(" ")).toContain("Broken Service")
+  })
+
+  it("counts a partial failure in the refresh stats", async () => {
+    // swagger-config advertises three definitions; "Broken Service" 404s.
+    const wf = await service.fetchRemoteOpenApi({ url: "https://gw.test/webjars/swagger-ui/index.html" })
+    expect(httpNodes(wf.nodes)).toHaveLength(2)
+    expect(wf.stats).toEqual({
+      totalEndpoints: 2,
+      definitionCount: 2,
+      failedDefinitionCount: 1,
+    })
+  })
+
+  it("counts a definition that fetched but could not be parsed as failed", async () => {
+    SITE["https://gw.test/swagger/broken/v3/api-docs"] = {
+      contentType: "application/json",
+      body: JSON.stringify({ openapi: "3.0.1", info: { title: "Empty", version: "1.0" }, paths: {} }),
+    }
+    try {
+      const wf = await service.fetchRemoteOpenApi({ url: "https://gw.test/webjars/swagger-ui/index.html" })
+      expect(httpNodes(wf.nodes)).toHaveLength(2)
+      expect(wf.stats).toEqual({
+        totalEndpoints: 2,
+        definitionCount: 2,
+        failedDefinitionCount: 1,
+      })
+    } finally {
+      delete SITE["https://gw.test/swagger/broken/v3/api-docs"]
+    }
   })
 
   it("honours the urls.primaryName hint Swagger UI puts in its own URL", async () => {

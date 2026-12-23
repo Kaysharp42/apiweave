@@ -3,17 +3,19 @@ import { toast } from "sonner";
 import { usePalette } from "../contexts/PaletteContext";
 import { apiweave } from "../utils/apiweaveClient";
 import { buildSwaggerRefreshSummary } from "../utils/swaggerRefreshSummary";
+import { isWorkflowBoundaryNode } from "@shared/graph/boundaries";
 import { useScopeContext } from "../hooks/useScopeContext";
 import type { Node } from "@xyflow/react";
 import type { WorkflowCanvasNodeData } from "../types/WorkflowCanvasNodeData";
 import type { ScopedEnvironment } from "../types/ScopedEnvironment";
 import type { ImportedItem } from "../types/ImportedItem";
 import type { SwaggerRefreshResult } from "../types/SwaggerRefreshResult";
+import type { SwaggerRefreshStats } from "@shared/types/SwaggerRefreshStats";
 import type { JsonValue } from "@shared/types/JsonValue";
 
 interface SwaggerImportPayload {
-  nodes?: Array<{ label?: string; config?: Record<string, unknown> }>;
-  stats?: Record<string, unknown>;
+  nodes?: Array<{ type?: string; label?: string; config?: Record<string, unknown> }>;
+  stats: SwaggerRefreshStats;
 }
 
 // Every open workflow gets its own useSwaggerRefresh instance, but a Swagger
@@ -210,20 +212,12 @@ export function useSwaggerRefresh({
       if (!selectedEnvId) {
         removeImportedGroup(envSwaggerGroupId);
         clearSwaggerWarningOnCanvas();
-        if (showSuccessToast) {
-          toast.error("Select an environment before refreshing Swagger.");
-        }
         return { skipped: true, reason: "missing-environment" };
       }
 
       if (!swaggerDocUrl) {
         removeImportedGroup(envSwaggerGroupId);
         clearSwaggerWarningOnCanvas();
-        if (showSuccessToast) {
-          toast.error(
-            `Environment "${selectedEnvObject?.name || "Selected"}" has no Swagger/OpenAPI URL.`,
-          );
-        }
         return { skipped: true, reason: "missing-swagger-url" };
       }
 
@@ -243,7 +237,13 @@ export function useSwaggerRefresh({
         }
 
         const apiNodes = result.nodes || [];
-        const items: ImportedItem[] = apiNodes.map((node) => {
+        // The imported workflow also carries the synthetic Start and End
+        // nodes. They are not requests: listing them in the palette group would
+        // offer a GET "Start" with no URL.
+        const requestNodes = apiNodes.filter(
+          (node) => !isWorkflowBoundaryNode(node),
+        );
+        const items: ImportedItem[] = requestNodes.map((node) => {
           const config = node.config || {};
           return {
             label: node.label || (config.url as string) || "Request",
@@ -417,10 +417,7 @@ export function useSwaggerRefresh({
         });
 
         if (showSuccessToast) {
-          const summary = buildSwaggerRefreshSummary(
-            result?.stats || {},
-            items.length,
-          );
+          const summary = buildSwaggerRefreshSummary(result.stats);
           toast.success(summary.successMessage);
 
           if (summary.warningMessage) {
@@ -428,7 +425,7 @@ export function useSwaggerRefresh({
           }
         }
 
-        return { endpointCount: items.length };
+        return { endpointCount: result.stats.totalEndpoints };
       } catch (error) {
         if (requestId === swaggerRefreshRequestIdRef.current) {
           removeImportedGroup(envSwaggerGroupId);

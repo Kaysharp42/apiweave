@@ -1,4 +1,5 @@
 import type { RunIteration } from "@shared/types/RunIteration";
+import type { CanvasToolbarRecordProps } from "./CanvasToolbarRecordProps";
 
 export interface CanvasToolbarProps {
   onSave: () => void;
@@ -10,7 +11,10 @@ export interface CanvasToolbarProps {
   onUngroup: () => void;
   canGroup: boolean;
   canUngroup: boolean;
-  onHistory: () => void;
+  /** Open the right panel on its Runs tab, list view. */
+  onRuns: () => void;
+  /** Open the Move to project dialog for the canvas's workflow. */
+  onMoveToProject: () => void;
   /** Open the workflow's earlier versions. */
   onVersionHistory: () => void;
   onJsonEditor: () => void;
@@ -19,6 +23,8 @@ export interface CanvasToolbarProps {
   onRun: () => void;
   /** Run once per row of a picked CSV or JSON data file. */
   onRunWithData?: (file: File) => void;
+  /** Open the Load run dialog. */
+  onLoad?: () => void;
   onCancel?: () => void;
   /** Rerun the latest failed run's failed steps and what follows them. */
   onRerunFailed?: () => void;
@@ -32,7 +38,11 @@ export interface CanvasToolbarProps {
   onEnvironmentChange: (value: string) => void;
   onRefreshSwagger?: () => void;
   isSwaggerRefreshing?: boolean;
+  /** True when the selected environment names an OpenAPI/Swagger document. */
+  hasOpenApiSource?: boolean;
   workflowId?: string;
   resumeOptions?: Array<{ nodeId: string; label: string }>;
   isResumeLoading?: boolean;
+  /** Record browser steps into this workflow. */
+  recording: Omit<CanvasToolbarRecordProps, "showLabel">;
 }

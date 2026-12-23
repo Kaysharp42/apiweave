@@ -37,10 +37,6 @@ export function useAgentDataUpdates(): void {
   useAgentWriteRefresh(["workflows", "assertions", "projects"], () =>
     useSidebarStore.getState().signalWorkflowsRefresh(),
   );
-  // `collections` is a separate fetch, owned by `WorkflowContext`.
-  useAgentWriteRefresh(["projects"], () =>
-    useSidebarStore.getState().signalCollectionsRefresh(),
-  );
 
   useAgentWriteRefresh(["environments"], () => {
     if (workspaceId === null) return;

@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { initDatabase } from "../../db"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { initDatabase, RUN_HISTORY_RETENTION_PER_WORKFLOW } from "../../db"
 import type { InitializedDatabase } from "../../db"
 import { AgentRunApprovalRepository, EnvironmentRepository, RunRepository, WorkflowRepository, WorkspaceRepository } from "../../repositories"
 import { AGENT_RUN_DENIED_ERROR, RunScheduler, requestDestinations, safeErrorClass, type AgentRunApprovalRequest, type SchedulerDeps } from "../scheduler"
+import { BrowserSession } from "../browser/session"
 import { DynamicFunctions } from "../dynamic_functions"
 import { SafeHttp } from "../safe_http"
 import { buildHtmlReport, buildJUnitReport } from "../reporters"
@@ -13,6 +14,9 @@ import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import { startFakeOAuthServer } from "./oauth_fake_server"
 import { startServer as startAuthServer } from "./auth_test_servers"
 import { encodeStoredToken } from "../oauth"
+import { startLoadRun } from "../load"
+import { startIterations } from "../iterations"
+import { NotFoundError } from "../../ipc/errors"
 
 let db: InitializedDatabase
 let workspaces: WorkspaceRepository
@@ -81,12 +85,49 @@ describe("RunScheduler", () => {
 
       const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
       expect(runs.getById(runId)).toBeDefined()
+      // Who started it is stored when it is queued: an agent, or else the user.
+      const agentRunId = scheduler.enqueue({ workspaceId: ws, workflowId: wf, agent: "claude-code" })
+      expect(runs.getById(agentRunId)?.startedBy).toEqual({ kind: "agent", name: "claude-code" })
 
       await new Promise((resolve) => setTimeout(resolve, 300))
 
       const run = runs.getById(runId)
       expect(run?.status).toBe("completed")
       expect(scheduler.getActiveCount()).toBe(0)
+    })
+
+    // A run's terminal state is the run's own; Chrome's shutdown is not. Closing
+    // a launched browser waits for its temporary profile to be deleted, which
+    // takes tens of seconds on a busy machine, and awaiting it here held the run
+    // open (completedAt arrived 0.5–27 s after the last step) for work nobody
+    // reads. The scheduler closes the browser after the record is written.
+    it("records a run complete without waiting for its browser to close", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      let finishClose!: () => void
+      const closing = new Promise<void>((resolve) => {
+        finishClose = resolve
+      })
+      const close = vi.spyOn(BrowserSession.prototype, "close").mockImplementation(() => closing)
+      try {
+        const scheduler = makeScheduler()
+        const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+
+        const status = await Promise.race([
+          scheduler.whenFinished(runId),
+          new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 2_000)),
+        ])
+        expect(status).toBe("completed")
+        expect(runs.getById(runId)?.completedAt).not.toBeNull()
+        // The browser is still closing: the record did not wait for it, and the
+        // run's slot is free for the next one all the same.
+        expect(close).toHaveBeenCalledTimes(1)
+        expect(scheduler.getActiveCount()).toBe(0)
+      } finally {
+        finishClose()
+        await closing
+        close.mockRestore()
+      }
     })
 
     // Canvas-only nodes are furniture. Left in the graph the executor answers
@@ -114,6 +155,23 @@ describe("RunScheduler", () => {
       expect(runs.getById(runId)?.status).toBe("completed")
       expect(Object.keys(runs.getById(runId)?.nodeStatuses ?? {})).toEqual(["start", "end"])
        expect(events.filter((e) => e.kind === "node.status" && (e.nodeId === "frame" || e.nodeId === "note"))).toEqual([])
+    })
+
+    it("persists three sequential nodes' statuses in execution order and bumps the run rev", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws, 1)
+      const scheduler = makeScheduler()
+      const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+      const revAfterCreate = runs.getById(runId)?.rev ?? 0
+
+      expect(await scheduler.whenFinished(runId)).toBe("completed")
+      const run = runs.getById(runId)
+      const statuses = run?.nodeStatuses ?? {}
+      expect(Object.keys(statuses)).toEqual(["start", "delay1", "end"])
+      for (const entry of Object.values(statuses)) {
+        expect(entry).toEqual(expect.objectContaining({ status: expect.stringMatching(/^(passed|failed|skipped)$/) }))
+      }
+      expect(run?.rev ?? 0).toBeGreaterThan(revAfterCreate)
     })
 
     // Regression: `runs_create` echoed `selectedEnvironmentId: null` even when
@@ -208,9 +266,10 @@ describe("RunScheduler", () => {
         nodeId: "http_1",
         status: "failed",
         error: "Request configuration invalid",
-        request: { url: "ftp://169.254.169.254/auth?<REDACTED>" },
+        // Run history keeps the URL as sent: an environment variable is not a
+        // secret, and only the run's own secret values are masked.
+        request: { url: "ftp://169.254.169.254/auth?token=opaque-credential" },
       })
-      expect(JSON.stringify(persistedRun)).not.toContain("opaque-credential")
     })
 
     it("persists a completed node result before a downstream delay finishes", async () => {
@@ -283,12 +342,12 @@ describe("RunScheduler", () => {
       await new Promise((resolve) => setTimeout(resolve, 300))
 
       const persistedRun = runs.getById(runId)
-      // BASE_URL comes from the child (override wins); REGION is inherited from the base
-      // untouched. The query string is redacted, same as the sibling
-      // test above — assert on the path, which still proves both resolutions happened.
+      // BASE_URL comes from the child (override wins); REGION is inherited from
+      // the base untouched. The stored evidence keeps the URL as sent, so it
+      // shows both resolutions happened.
       expect(persistedRun?.results[0]).toMatchObject({
         nodeId: "http_1",
-        request: { url: "ftp://169.254.169.254/child-override?<REDACTED>" },
+        request: { url: "ftp://169.254.169.254/child-override?region=eu" },
       })
     })
 
@@ -330,7 +389,11 @@ describe("RunScheduler", () => {
 
       const persistedRun = runs.getById(runId)
       expect(persistedRun?.status).toBe("completed")
+      expect(persistedRun?.startedBy).toEqual({ kind: "user" })
       expect(persistedRun?.variables).toMatchObject({ callerId: "sub-value" })
+      // The sub-run in the target's history records the run that called it.
+      const [subRun] = runs.listByWorkflow(target.workflowId, ws).items
+      expect(subRun?.startedBy).toEqual({ kind: "call", parentRunId: runId })
       const callResult = persistedRun?.results.find((r) => r.nodeId === "call1")
       expect(callResult?.status).toBe("passed")
       expect(callResult?.subWorkflow).toMatchObject({
@@ -392,11 +455,17 @@ describe("RunScheduler", () => {
 
       // ...and the caller points at it, without absorbing the child's nodes.
       const callerRun = runs.getById(callerRunId)
-      expect(callerRun?.results.find((r) => r.nodeId === "call1")?.subWorkflow).toMatchObject({
+      const callResult = callerRun?.results.find((r) => r.nodeId === "call1")
+      expect(callResult?.subWorkflow).toMatchObject({
         workflowId: target.workflowId,
         runId: childRun.runId,
         status: "failed",
       })
+      // The failure text is the caller node's stored `error`, so the run record,
+      // the CLI reporters and MCP evidence all say which step inside the callee
+      // broke. The cause is the child step's raw error, so `safeErrorClass`
+      // classes it like any other: the URL it named never reaches the record.
+      expect(callResult?.error).toBe(`Sub-workflow target-wf failed at "sub_http": Request configuration invalid`)
       expect(callerRun?.results.map((r) => r.nodeId)).not.toContain("sub_http")
       expect(Object.keys(callerRun?.nodeStatuses ?? {})).not.toContain("sub_http")
     })
@@ -572,6 +641,47 @@ describe("RunScheduler", () => {
       expectNoSecret(buildHtmlReport({ kind: "run", run: run!, workflow }))
     })
 
+    // The same masking covers a value a script copied into a variable with
+    // aw.variables.set: the final variable set is stored masked, so the
+    // runs_get opt-in can expose it without a second redaction pass.
+    it("masks a secret a script copied into a variable before the final variable set is stored", async () => {
+      const ws = seedWorkspace()
+      const echo = await startEchoServer()
+      const workflowId = workflows.create({
+        workspaceId: ws,
+        name: "script-variable-wf",
+        nodes: [
+          { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+          {
+            nodeId: "issue",
+            type: "http-request",
+            position: { x: 1, y: 0 },
+            config: {
+              method: "GET",
+              url: `http://127.0.0.1:${echo.port}/issue`,
+              scripts: {
+                postResponse: 'aw.variables.set("leaked", aw.secrets.get("api_token"))\naw.variables.set("plain", "kept-value")',
+              },
+            } as never,
+          },
+        ],
+        edges: [{ edgeId: "e1", source: "start", target: "issue" }],
+      }).workflowId
+
+      const scheduler = makeScheduler({
+        resolveSecret: async (name) =>
+          name === "api_token" ? { plaintext: SECRET, scopeType: "workspace" } : { plaintext: null, scopeType: null },
+      })
+      const runId = scheduler.enqueue({ workspaceId: ws, workflowId })
+      await scheduler.whenFinished(runId)
+      echo.close()
+
+      const run = runs.getById(runId)
+      expect(run?.status).toBe("completed")
+      expect(run?.variables).toMatchObject({ leaked: "<SECRET>", plain: "kept-value" })
+      expectNoSecret(run)
+    })
+
     it("resolves a secret a script reads by name, and masks it in the script's console output and errors", async () => {
       const ws = seedWorkspace()
       const echo = await startEchoServer()
@@ -619,6 +729,31 @@ describe("RunScheduler", () => {
         [[], [{ name: "leaks", passed: false, error: 'AssertionError: expected "<SECRET>" to be "other"' }]],
       ])
       expect(run?.resolvedSecrets).toEqual([{ name: "script_key", scopeType: "workspace", resolved: true }])
+    })
+
+    it("masks a called workflow's failure before cutting it to fit the caller's error", async () => {
+      const ws = seedWorkspace()
+      const target = await startAuthServer((_request, response) => response.end("ok"))
+      try {
+        const step = (nodeId: string, type: string, config: object) => ({ nodeId, type, position: { x: 0, y: 0 }, config })
+        const flow = (name: string, node: ReturnType<typeof step>) => workflows.create({
+          workspaceId: ws, name,
+          nodes: [step("start", "start", {}), node, step("end", "end", {})] as never,
+          edges: [{ edgeId: "e1", source: "start", target: node.nodeId }, { edgeId: "e2", source: node.nodeId, target: "end" }],
+        }).workflowId
+        const child = flow("child", step("req", "http-request", {
+          method: "GET", url: target.base, scripts: { postResponse: `throw new Error("y".repeat(250) + aw.secrets.get("K"))` },
+        }))
+        const parent = flow("parent", step("call", "workflow", { targetWorkflowId: child }))
+        const scheduler = makeScheduler({ resolveSecret: async () => ({ plaintext: "FAKE-secret-0123456789", scopeType: "workspace" }) })
+        const runId = scheduler.enqueue({ workspaceId: ws, workflowId: parent })
+        await scheduler.whenFinished(runId)
+        const { error } = runs.getById(runId)!.results.find((result) => result.nodeId === "call")!
+        expect(error).toContain("yyyy")
+        expect(error).not.toContain("FAKE")
+      } finally {
+        await target.close()
+      }
     })
 
     it("resolves and masks a secret used only inside a Call Workflow callee", async () => {
@@ -782,21 +917,24 @@ describe("RunScheduler", () => {
       expect(result("flaky")?.error).toBe(`Failed after 2 attempts: ${refused}`)
       expect(result("poll")?.error).toBe(`Condition not met after 2 attempts: ${refused}`)
       expect(result("poll")?.attempts?.map((attempt) => attempt.error)).toEqual([refused, refused])
+      const statusKeys = Object.keys(runs.getById(runId)?.nodeStatuses ?? {})
+      expect(statusKeys.slice(0, 2)).toEqual(["start", "flaky"])
     })
   })
 
   describe("Call Workflow errors", () => {
     it("names a missing or unset target instead of a generic failure", async () => {
       const ws = seedWorkspace()
-      const call = (nodeId: string, targetWorkflowId: string | null) =>
-        ({ nodeId, type: "workflow" as const, position: { x: 1, y: 0 }, config: { targetWorkflowId } })
+      const call = (nodeId: string, targetWorkflowId: string | null, targetWorkflowName: string | null = null) =>
+        ({ nodeId, type: "workflow" as const, position: { x: 1, y: 0 }, config: { targetWorkflowId, targetWorkflowName } })
       const workflowId = workflows.create({
         workspaceId: ws,
         name: "caller-wf",
-        nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }, call("missing", "wf_gone"), call("unset", null)],
+        nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }, call("missing", "wf_gone", "Log in"), call("unnamed", "wf_gone"), call("unset", null)],
         edges: [
           { edgeId: "e1", source: "start", target: "missing" },
           { edgeId: "e2", source: "start", target: "unset" },
+          { edgeId: "e3", source: "start", target: "unnamed" },
         ],
       }).workflowId
 
@@ -805,8 +943,9 @@ describe("RunScheduler", () => {
       await scheduler.whenFinished(runId)
 
       const error = (nodeId: string) => runs.getById(runId)?.results.find((r) => r.nodeId === nodeId)?.error
-      expect(error("missing")).toBe("Called workflow wf_gone not found")
-      expect(error("unset")).toBe("Call Workflow node has no target workflow configured")
+      expect(error("missing")).toBe("Called workflow 'Log in' not found")
+      expect(error("unnamed")).toBe("Called workflow not found")
+      expect(error("unset")).toBe("Call workflow node has no target workflow configured")
     })
   })
 
@@ -854,6 +993,85 @@ describe("RunScheduler", () => {
     })
   })
 
+  // A run reports the revision it executed. Both of these were recorded from a
+  // read made at another moment: enqueue (before a queued run re-read its graph)
+  // and Call-node time (after the child had been patched), so `debugContext`
+  // called a run stale that had run the current graph, and a sub-run claimed a
+  // revision it never executed.
+  describe("recorded workflow revision", () => {
+    it("reports the revision the run executed, not the one it was queued at", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const queuedAt = workflows.getById(wf)!.rev
+      // A cap of zero holds the run in the queue until the test opens the gate,
+      // with no timing window to lose.
+      const scheduler = makeScheduler({ concurrencyCap: 0 })
+
+      const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+      expect(runs.getById(runId)?.status).toBe("pending")
+      expect(scheduler.getQueueLength()).toBe(1)
+      // Nothing has executed yet, so no revision is recorded: the field means
+      // "the graph this run ran", not "the graph it asked for".
+      expect(runs.getById(runId)?.workflowRev).toBeNull()
+
+      // An agent patches the workflow while the run waits: this is the graph it will run.
+      const patched = workflows.update(wf, { name: "patched while queued" })!
+      expect(patched.rev).toBeGreaterThan(queuedAt)
+
+      scheduler.ensureConcurrency(1)
+      expect(await scheduler.whenFinished(runId)).toBe("completed")
+      expect(runs.getById(runId)?.workflowRev).toBe(patched.rev)
+    })
+
+    it("reports the revision a Call Workflow sub-run executed, not one written mid-run", async () => {
+      const ws = seedWorkspace()
+      const target = workflows.create({
+        workspaceId: ws,
+        name: "target-wf",
+        nodes: [
+          { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+          { nodeId: "end", type: "end", position: { x: 1, y: 0 } },
+        ],
+        edges: [{ edgeId: "e1", source: "start", target: "end" }],
+      })
+      const callerId = workflows.create({
+        workspaceId: ws,
+        name: "caller-wf",
+        nodes: [
+          { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+          { nodeId: "wait", type: "delay", position: { x: 1, y: 0 }, config: { duration: 50 } as never },
+          { nodeId: "call1", type: "workflow", position: { x: 2, y: 0 }, config: { targetWorkflowId: target.workflowId } },
+          { nodeId: "end", type: "end", position: { x: 3, y: 0 } },
+        ],
+        edges: [
+          { edgeId: "e1", source: "start", target: "wait" },
+          { edgeId: "e2", source: "wait", target: "call1" },
+          { edgeId: "e3", source: "call1", target: "end" },
+        ],
+      }).workflowId
+      // The caller read every reachable graph when it started. Patch the child
+      // from the wait node's own progress — after that snapshot exists, before
+      // the Call node runs — so no timing window decides the assertion.
+      let patchedRev: number | null = null
+      const scheduler = makeScheduler({
+        emitProgress: (_runId, event) => {
+          if (patchedRev !== null || event.kind !== "node.status" || event.nodeId !== "wait" || event.status !== "running") {
+            return
+          }
+          patchedRev = workflows.update(target.workflowId, { name: "patched mid-run" })!.rev
+        },
+      })
+
+      const runId = scheduler.enqueue({ workspaceId: ws, workflowId: callerId })
+      expect(await scheduler.whenFinished(runId)).toBe("completed")
+
+      expect(patchedRev).not.toBeNull()
+      expect(patchedRev!).toBeGreaterThan(target.rev)
+      const childRun = runs.listByWorkflow(target.workflowId, ws).items[0]
+      expect(childRun?.workflowRev).toBe(target.rev)
+    })
+  })
+
   describe("interrupted reconciliation", () => {
     it("marks non-terminal runs as interrupted on startup", () => {
       const ws = seedWorkspace()
@@ -869,6 +1087,160 @@ describe("RunScheduler", () => {
       expect(runs.getById(running.runId)?.status).toBe("interrupted")
       expect(runs.getById(pending.runId)?.status).toBe("interrupted")
       expect(runs.getById(completed.runId)?.status).toBe("completed")
+    })
+  })
+
+  describe("load run history retention", () => {
+    const at = (runId: string, second: number): void =>
+      db.kvStore.set("UPDATE runs SET createdAt = ? WHERE id = ?", [new Date(Date.UTC(2020, 0, 1, 0, 0, second)).toISOString(), runId])
+    const groupCount = (workflowId: string): number =>
+      db.kvStore.get<{ n: number }>(
+        "SELECT count(DISTINCT coalesce(response_metadata_json ->> '$.iteration.groupId', id)) AS n FROM runs WHERE workflow_id = ?",
+        [workflowId],
+      )!.n
+    function seedSingles(ws: string, wf: string, n: number): string[] {
+      const ids: string[] = []
+      for (let i = 0; i < n; i += 1) {
+        const runId = runs.create({ workspaceId: ws, workflowId: wf, status: "completed" }).runId
+        at(runId, i)
+        ids.push(runId)
+      }
+      return ids
+    }
+    const startLoad = (scheduler: RunScheduler, ws: string, wf: string, iterations: number, concurrency: number) =>
+      startLoadRun(scheduler, { workspaceId: ws, workflowId: wf }, [{}], { iterations, concurrency }, [], new Map())
+
+    it("S1: prunes on group entry and exit, keeping the newest 100 groups", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const singles = seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const spy = vi.spyOn(runs, "pruneHistory")
+      const scheduler = makeScheduler()
+      const handle = startLoad(scheduler, ws, wf, 20, 4)
+
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(runs.getById(singles[0]!)).toBeUndefined()
+
+      await handle.done
+      expect(spy).toHaveBeenCalledTimes(2)
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const loadRows = runs.listByWorkflow(wf, ws).items.filter((run) => run.iteration?.groupId === handle.groupId)
+      expect(loadRows).toHaveLength(20)
+      for (const row of loadRows) {
+        expect(row.iteration?.load).toBe(true)
+        expect(row.status).toBe("completed")
+      }
+      expect(runs.getById(singles[1]!)).toBeDefined()
+    })
+
+    it("S2: two concurrent load groups both keep all their rows", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      seedSingles(ws, wf, 99)
+      const scheduler = makeScheduler()
+      const first = startLoad(scheduler, ws, wf, 10, 3)
+      const second = startLoad(scheduler, ws, wf, 10, 3)
+      await Promise.all([first.done, second.done])
+
+      expect(groupCount(wf)).toBeLessThanOrEqual(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const rows = runs.listByWorkflow(wf, ws).items
+      expect(rows.filter((run) => run.iteration?.groupId === first.groupId)).toHaveLength(10)
+      expect(rows.filter((run) => run.iteration?.groupId === second.groupId)).toHaveLength(10)
+    })
+
+    it("S3: a crash after the last finish leaves the group intact", () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const ids = Array.from({ length: 5 }, (_, i) => {
+        const runId = runs.create({ workspaceId: ws, workflowId: wf, iteration: { groupId: "g", index: i + 1, count: 5, load: true } }).runId
+        return runId
+      })
+      runs.pruneHistory(wf)
+      for (const runId of ids) {
+        runs.updateStatus(runId, "running")
+        runs.updateStatus(runId, "completed")
+      }
+
+      expect(makeScheduler().reconcileOnStartup()).toBe(0)
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      for (const runId of ids) expect(runs.getById(runId)).toBeDefined()
+    })
+
+    it("S4: a crash mid-load reconciles without pruning, and a later run prunes normally", () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const singles = seedSingles(ws, wf, 99)
+      const statuses = ["pending", "running", "running"] as const
+      const loadIds = statuses.map((status, i) =>
+        runs.create({
+          workspaceId: ws,
+          workflowId: wf,
+          status,
+          iteration: { groupId: "g", index: i + 1, count: 3, load: true },
+        }).runId,
+      )
+
+      expect(makeScheduler().reconcileOnStartup()).toBe(3)
+      for (const runId of loadIds) {
+        expect(runs.getById(runId)?.status).toBe("interrupted")
+        expect(runs.getById(runId)).toBeDefined()
+      }
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+
+      const next = runs.create({ workspaceId: ws, workflowId: wf }).runId
+      runs.updateStatus(next, "completed")
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(runs.getById(singles[0]!)).toBeUndefined()
+    })
+
+    it("S5: deleting finished rows mid-load leaves the load loop and group consistent", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws, 50)
+      const scheduler = makeScheduler()
+      const handle = startLoad(scheduler, ws, wf, 6, 2)
+      await new Promise((r) => setTimeout(r, 120))
+      runs.deleteByWorkflow(wf, ws)
+      await expect(handle.done).resolves.toBeDefined()
+      const remaining = runs.listByWorkflow(wf, ws).items.filter((run) => run.iteration?.groupId === handle.groupId)
+      for (const run of remaining) expect(["completed", "failed", "cancelled", "interrupted"]).toContain(run.status)
+    })
+
+    it("S6: a data-driven control run still prunes per iteration", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const singles = seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const scheduler = makeScheduler()
+      const handle = startIterations(scheduler, { workspaceId: ws, workflowId: wf }, [{}, {}, {}])
+      const result = await handle.done
+
+      expect(runs.getById(singles[0]!)).toBeUndefined()
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      for (const runId of result.runIds) {
+        const iteration = runs.getById(runId)?.iteration
+        expect(iteration?.load).toBeUndefined()
+        expect("load" in (iteration ?? {})).toBe(false)
+      }
+    })
+
+    it("S7: cancelling the group's running rows ends the load as cancelled and prunes twice", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws, 2000)
+      seedSingles(ws, wf, RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      const scheduler = makeScheduler()
+      const spy = vi.spyOn(runs, "pruneHistory")
+      const handle = startLoad(scheduler, ws, wf, 8, 2)
+      await new Promise((r) => setTimeout(r, 100))
+
+      for (const run of runs.listByWorkflow(wf, ws).items) {
+        if (run.status === "running" && run.iteration?.groupId === handle.groupId) scheduler.cancel(run.runId)
+      }
+      const result = await handle.done
+      expect(result.status).toBe("cancelled")
+      expect(groupCount(wf)).toBe(RUN_HISTORY_RETENTION_PER_WORKFLOW)
+      expect(spy).toHaveBeenCalledTimes(2)
+      const loadRows = runs.listByWorkflow(wf, ws).items.filter((run) => run.iteration?.load === true)
+      for (const run of loadRows) expect(["completed", "failed", "cancelled", "interrupted"]).toContain(run.status)
     })
   })
 
@@ -1036,8 +1408,9 @@ describe("RunScheduler", () => {
       expect(JSON.stringify(persisted)).not.toContain("super-secret-value-xyz")
 
       const completedRun = runs.getById(runId)
-      // Secret-looking extracted values are redacted; ordinary extracted values are
-      // kept for the trusted local run history (MCP never exposes variables).
+      // Secret-looking keys are redacted and resolved secret values were masked
+      // before storage; ordinary extracted values are kept — the runs_get
+      // opt-in exposes exactly this stored set, still masked.
       expect(completedRun?.variables).toMatchObject({ api_key: "<SECRET>", sessionId: "x7Q9aB3c" })
       expect(JSON.stringify(completedRun?.variables)).not.toContain("super-secret-value-xyz")
       expect(completedRun?.results.find((result) => result.nodeId === "http_1")?.extractorOutcomes).toEqual([
@@ -1181,6 +1554,115 @@ describe("RunScheduler", () => {
       expect(await finished).toBe("cancelled")
 
       await expect(scheduler.whenFinished("nope")).rejects.toThrow("not found")
+    })
+  })
+
+  describe("terminal bookkeeping", () => {
+    it("records timestamps and a clear error on a completed run", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const scheduler = makeScheduler()
+
+      const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+      expect(await scheduler.whenFinished(runId)).toBe("completed")
+
+      const run = runs.getById(runId)
+      expect(run?.status).toBe("completed")
+      expect(run?.startedAt).toEqual(expect.any(String))
+      expect(run?.completedAt).toEqual(expect.any(String))
+      expect(run?.duration).toBeGreaterThanOrEqual(0)
+      expect(run?.error).toBeNull()
+    })
+
+    it("records failure evidence for a failed run", async () => {
+      const ws = seedWorkspace()
+      const { createServer } = await import("node:http")
+      const server = createServer((_req, res) => {
+        res.setHeader("content-type", "application/json")
+        res.end(JSON.stringify({ value: 42 }))
+      })
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+      const port = (server.address() as { port: number }).port
+      const workflowId = workflows.create({
+        workspaceId: ws,
+        name: "assertion-evidence-wf",
+        nodes: [
+          { nodeId: "start", type: "start", position: { x: 0, y: 0 } },
+          {
+            nodeId: "http_1",
+            type: "http-request",
+            position: { x: 1, y: 0 },
+            config: { method: "GET", url: `http://127.0.0.1:${port}/value` },
+          },
+          {
+            nodeId: "assert_1",
+            type: "assertion",
+            position: { x: 2, y: 0 },
+            config: {
+              assertions: [
+                { source: "prev", path: "response.body.value", operator: "equals", expectedValue: 99 },
+              ],
+            },
+          },
+          { nodeId: "end", type: "end", position: { x: 3, y: 0 } },
+        ],
+        edges: [
+          { edgeId: "e1", source: "start", target: "http_1" },
+          { edgeId: "e2", source: "http_1", target: "assert_1" },
+          { edgeId: "e3", source: "assert_1", target: "end" },
+        ],
+      }).workflowId
+      const scheduler = makeScheduler()
+
+      try {
+        const runId = scheduler.enqueue({ workspaceId: ws, workflowId })
+        expect(await scheduler.whenFinished(runId)).toBe("failed")
+
+        const run = runs.getById(runId)
+        expect(run?.error).toBe("Workflow execution failed in 1 node")
+        expect(run?.failureMessage).toBe("Workflow execution failed in 1 node")
+        expect(run?.failedNodes).toEqual(["assert_1"])
+      } finally {
+        server.close()
+      }
+    })
+
+    it("records a cancelled run with a completedAt and its final results", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws, 2000)
+      const scheduler = makeScheduler()
+
+      const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(scheduler.cancel(runId)).toBe(true)
+      expect(await scheduler.whenFinished(runId)).toBe("cancelled")
+
+      const run = runs.getById(runId)
+      expect(run?.status).toBe("cancelled")
+      expect(run?.completedAt).toEqual(expect.any(String))
+      expect(run?.results.find((result) => result.nodeId === "delay1")?.status).toBe("skipped")
+    })
+
+    it("rejects whenFinished for an unknown id with NotFoundError", async () => {
+      const scheduler = makeScheduler()
+      await expect(scheduler.whenFinished("nope")).rejects.toBeInstanceOf(NotFoundError)
+    })
+
+    it("reconstructs a full run only for create and executeRun", async () => {
+      const ws = seedWorkspace()
+      const wf = seedWorkflow(ws)
+      const scheduler = makeScheduler()
+      const get = vi.spyOn(db.kvStore, "get")
+      const query = vi.spyOn(db.kvStore, "query")
+      try {
+        const runId = scheduler.enqueue({ workspaceId: ws, workflowId: wf })
+        expect(await scheduler.whenFinished(runId)).toBe("completed")
+        const fullReads = [...get.mock.calls, ...query.mock.calls].filter(([sql]) => String(sql).includes("results_json")).length
+        expect(fullReads).toBe(2) // create()'s read-back + executeRun's getById
+      } finally {
+        get.mockRestore()
+        query.mockRestore()
+      }
     })
   })
 
@@ -1626,6 +2108,37 @@ describe("requestDestinations", () => {
       "{{login.response.body.next}}",
     ])
   })
+
+  it("walks dotted and indexed placeholder paths like the runner does", () => {
+    const nodes = [
+      { nodeId: "a", type: "http-request", config: { url: "{{variables.hosts[1]}}/x" } },
+      { nodeId: "b", type: "http-request", config: { url: "{{env.api.base}}/y" } },
+      { nodeId: "c", type: "http-request", config: { url: "{{data.rows[0].url}}/z" } },
+      { nodeId: "d", type: "http-request", config: { url: "{{variables.hosts[7]}}/w" } },
+    ] as unknown as Parameters<typeof requestDestinations>[0]
+
+    expect(requestDestinations(
+      nodes,
+      { api: { base: "https://env.example.org" } },
+      { hosts: ["https://one.example.net", "https://two.example.net"] },
+      { rows: [{ url: "https://row.example.com" }] },
+    )).toEqual(["two.example.net", "env.example.org", "row.example.com", "{{variables.hosts[7]}}/w"])
+  })
+
+  it("resolves a hyphenated or digit-leading name, as the executor does", () => {
+    const nodes = [
+      { nodeId: "a", type: "http-request", config: { url: "{{env.base-url}}/x" } },
+      { nodeId: "b", type: "http-request", config: { url: "{{variables.user-id}}/y" } },
+      { nodeId: "c", type: "http-request", config: { url: "{{data.1st}}/z" } },
+    ] as unknown as Parameters<typeof requestDestinations>[0]
+
+    expect(requestDestinations(
+      nodes,
+      { "base-url": "https://api.example.test" },
+      { "user-id": "https://vars.example.test" },
+      { "1st": "https://data.example.test" },
+    )).toEqual(["api.example.test", "vars.example.test", "data.example.test"])
+  })
 })
 
 describe("OAuth 2.0 runs", () => {
@@ -1771,10 +2284,23 @@ describe("safeErrorClass", () => {
       ["HTTP 404 s3cr3t", "Node execution failed"],
       ["Network error: api.example.com ECONNREFUSED (ECONNREFUSED)", "Network error: api.example.com ECONNREFUSED (ECONNREFUSED)"],
       ["Refused redirect from HTTPS to HTTP: http://x?token=s3cr3t", "Refused redirect from HTTPS to HTTP"],
-      ["Called workflow wf_1 not found", "Called workflow wf_1 not found"],
-      ["Called workflow wf 1 not found", "Node execution failed"],
-      ["Call Workflow node has no target workflow configured", "Call Workflow node has no target workflow configured"],
-      ["Call Workflow recursion depth exceeded", "Call Workflow recursion depth exceeded"],
+      ["Called workflow not found", "Called workflow not found"],
+      ["Called workflow 'Log in' not found", "Called workflow 'Log in' not found"],
+      ["Called workflow wf_1 not found", "Node execution failed"],
+      ["Call workflow node has no target workflow configured", "Call workflow node has no target workflow configured"],
+      ["Call workflow recursion depth exceeded", "Call workflow recursion depth exceeded"],
+      ["Sub-workflow Login failed at \"Fill password\": Status 404 (+1 more)", "Sub-workflow Login failed at \"Fill password\": Status 404 (+1 more)"],
+      ["Sub-workflow Login failed at \"Check\": 2 assertions failed", "Sub-workflow Login failed at \"Check\": 2 assertions failed"],
+      ["Sub-workflow Login failed at \"Open\": Not a requestable http(s) URL: ftp://s3cr3t", "Sub-workflow Login failed at \"Open\": Request configuration invalid"],
+      ["Sub-workflow Login failed at \"Open\": Error: Bearer s3cr3t (+2 more)", "Sub-workflow Login failed at \"Open\": Node execution failed (+2 more)"],
+      // A step name holding the separator moves text into the classed cause, never out of it.
+      ["Sub-workflow Login failed at \"a\": b\": Bearer s3cr3t", "Sub-workflow Login failed at \"a\": Node execution failed"],
+      ["Sub-workflow Login failed at \"Pay\": Sub-workflow Card failed at \"Fill\": Bearer s3cr3t", "Sub-workflow Login failed at \"Pay\": Sub-workflow Card failed at \"Fill\": Node execution failed"],
+      ["Sub-workflow Login failed: socket hang up s3cr3t failed", "Sub-workflow Login failed: Node execution failed"],
+      ["Sub-workflow Login failed", "Sub-workflow Login failed"],
+      ["Sub-workflow Login failed in iteration 2", "Sub-workflow Login failed in iteration 2"],
+      ["Sub-workflow Login: 3 of 5 iteration(s) failed", "Sub-workflow Login: 3 of 5 iteration(s) failed"],
+      ["Sub-workflow: a prefix only the executor writes, failed", "Node execution failed"],
       ["OAuth 2.0 token request failed: 401 timeout", "OAuth 2.0 token request failed: 401 timeout"],
       ["AWS Signature V4 needs a region", "AWS Signature V4 needs a region"],
       ["Digest auth challenge missing", "Digest auth challenge missing"],

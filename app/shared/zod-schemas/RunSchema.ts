@@ -4,6 +4,7 @@ import { RevisionSchema } from "./RevisionSchema"
 import { ResolvedSecretInfoSchema } from "./ResolvedSecretInfoSchema"
 import { RunIterationSchema } from "./RunIterationSchema"
 import { RunResultSchema } from "./RunResultSchema"
+import { RunStartedBySchema } from "./RunStartedBySchema"
 import { TimestampSchema } from "./TimestampSchema"
 
 export const RunSchema = z
@@ -14,6 +15,8 @@ export const RunSchema = z
     selectedEnvironmentId: z.string().nullable().optional(),
     status: z.enum(["pending", "running", "completed", "failed", "cancelled", "interrupted"]),
     trigger: z.enum(["manual", "schedule"]),
+    /** Who started the run: the user, an agent, a project run or a calling run. Null on a run recorded before it was tracked. */
+    startedBy: RunStartedBySchema.nullable().optional(),
     variables: z.record(z.string(), JsonValueSchema).default({}),
     results: z.array(RunResultSchema).default([]),
     startedAt: TimestampSchema.nullable().optional(),
@@ -29,7 +32,7 @@ export const RunSchema = z
     resolvedSecrets: z.array(ResolvedSecretInfoSchema).optional(),
     /** Set when the run is one iteration of a data-driven run. */
     iteration: RunIterationSchema.nullable().optional(),
-    /** The workflow revision this run was created against; null for runs recorded before it was tracked. */
+    /** The workflow revision this run executed, recorded when it starts; null until then, and for runs recorded before it was tracked. */
     workflowRev: RevisionSchema.nullable().optional(),
     rev: RevisionSchema,
     createdAt: TimestampSchema,

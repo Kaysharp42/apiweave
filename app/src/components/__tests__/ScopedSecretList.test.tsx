@@ -100,8 +100,24 @@ describe("ScopedSecretList — one scope at a time", () => {
     );
     await screen.findByText("API_KEY");
 
-    expect(screen.queryByLabelText("Delete secret")).toBeNull();
+    expect(screen.queryByLabelText("Delete API_KEY")).toBeNull();
     expect(screen.getByLabelText("Duplicate to another scope")).toBeTruthy();
     expect(screen.getByLabelText("Move to another workspace")).toBeTruthy();
+  });
+
+  it("names the row in the Delete label of an editable list", async () => {
+    mocked.mockResolvedValue([secret("API_KEY", "ws-a")]);
+
+    render(
+      <ScopedSecretList
+        scopeType="workspace"
+        scopeId="ws-a"
+        onChanged={vi.fn()}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Delete API_KEY" }),
+    ).toBeTruthy();
   });
 });

@@ -119,7 +119,13 @@ describe("WorkflowService — Call Workflow node target validation", () => {
     const created = await service.create(wsA, { name: "caller" })
     await expect(
       service.update(wsA, created.workflowId, { nodes: [...callWorkflowNode(foreignTarget.workflowId)] }),
-    ).rejects.toMatchObject({ code: "not_found" })
+    ).rejects.toMatchObject({ code: "not_found", message: "target workflow of node 'call1' not found" })
+
+    const [start, call] = callWorkflowNode(foreignTarget.workflowId)
+    const named = { ...call, label: "Sign in", config: { ...call.config, targetWorkflowName: "Log in" } }
+    await expect(
+      service.update(wsA, created.workflowId, { nodes: [start, named] }),
+    ).rejects.toMatchObject({ code: "not_found", message: "target workflow 'Log in' of node 'Sign in' not found" })
   })
 
   it("rejects a direct self-call but accepts a valid same-workspace target", async () => {
@@ -158,6 +164,27 @@ describe("WorkflowService — Call Workflow node target validation", () => {
 })
 
 describe("CollectionService — membership + delete conflict", () => {
+  it("moves a workflow that already belongs to another project, rather than refusing", async () => {
+    // The sidebar's Assign control and the projects dialog's "Add more
+    // workflows" both land here: a workflow has at most one project, so
+    // assigning it is a move.
+    const ws = seedWorkspace("a")
+    const collectionService = new CollectionService(collections, workflows, scopeResolver)
+    const workflowService = new WorkflowService(workflows, scopeResolver, collections, environments)
+
+    const first = await collectionService.create(ws, { name: "First" })
+    const second = await collectionService.create(ws, { name: "Second" })
+    const workflow = await workflowService.create(ws, { name: "wf", collectionId: first.collectionId })
+
+    const assigned = await collectionService.addWorkflow(ws, second.collectionId, workflow.workflowId)
+
+    expect(assigned.collectionId).toBe(second.collectionId)
+    expect(await collectionService.listWorkflows(ws, first.collectionId)).toHaveLength(0)
+    expect((await collectionService.listWorkflows(ws, second.collectionId)).map((member) => member.workflowId)).toEqual([
+      workflow.workflowId,
+    ])
+  })
+
   it("refuses to delete a collection while workflows are still attached", async () => {
     const ws = seedWorkspace("a")
     const collectionService = new CollectionService(collections, workflows, scopeResolver)
@@ -170,7 +197,7 @@ describe("CollectionService — membership + delete conflict", () => {
     expect((await collectionService.get(ws, collection.collectionId)).workflowCount).toBe(1)
     await expect(collectionService.delete(ws, collection.collectionId)).rejects.toMatchObject({ code: "conflict" })
 
-    await collectionService.removeWorkflow(ws, collection.collectionId, workflow.workflowId)
+    await workflowService.update(ws, workflow.workflowId, { collectionId: null })
     await expect(collectionService.delete(ws, collection.collectionId)).resolves.toBeUndefined()
   })
 })
@@ -195,6 +222,54 @@ describe("RunService — field-level writes (decision #6b)", () => {
     // Terminal transition must NOT wipe the per-node progress.
     expect(finalized?.nodeStatuses).toEqual({ n1: { status: "passed" }, n2: { status: "failed" } })
     expect(finalized?.completedAt).toEqual(expect.any(String))
+
+    const cancelled = await runService.cancel(ws, run.runId)
+    expect(cancelled.status).toBe("cancelled")
+  })
+
+  it("upserts a node reported twice through the service, keeping its first-seen position", async () => {
+    const ws = seedWorkspace("a")
+    const workflow = workflows.create({ workspaceId: ws, name: "wf" })
+    const runService = new RunService(runs, scopeResolver)
+    const run = await runService.createRun(ws, { workflowId: workflow.workflowId })
+
+    runService.appendNodeStatus(run.runId, "n1", { status: "running" })
+    runService.appendNodeStatus(run.runId, "n2", { status: "passed" })
+    runService.appendNodeStatus(run.runId, "n1", { status: "passed" })
+
+    const stored = runs.getById(run.runId)!
+    expect(stored.nodeStatuses).toEqual({ n1: { status: "passed" }, n2: { status: "passed" } })
+    expect(Object.keys(stored.nodeStatuses)).toEqual(["n1", "n2"])
+  })
+})
+
+describe("RunService — narrow run snapshot", () => {
+  it("returns the snapshot for a visible workspace and hides a foreign or unknown run", async () => {
+    const wsA = seedWorkspace("a")
+    const wsB = seedWorkspace("b")
+    const workflowA = workflows.create({ workspaceId: wsA, name: "wf-a" })
+    const workflowB = workflows.create({ workspaceId: wsB, name: "wf-b" })
+    const service = new RunService(runs, scopeResolver)
+    const runA = await service.createRun(wsA, { workflowId: workflowA.workflowId })
+    const runB = await service.createRun(wsB, { workflowId: workflowB.workflowId })
+    service.appendNodeStatus(runA.runId, "n1", { status: "running", variables: { token: "x" } })
+
+    await expect(service.getSnapshot(wsA, runA.runId)).resolves.toMatchObject({
+      runId: runA.runId,
+      workspaceId: wsA,
+      workflowId: workflowA.workflowId,
+      nodeStatuses: { n1: { status: "running" } },
+    })
+    await expect(service.getSnapshot(wsA, runB.runId)).rejects.toMatchObject({
+      code: "not_found",
+      message: `run ${runB.runId} not found`,
+    })
+    await expect(service.getSnapshot(wsA, "missing-run")).rejects.toMatchObject({ code: "not_found" })
+    await expect(service.getSnapshot("ws-unknown", runA.runId)).rejects.toMatchObject({
+      code: "not_found",
+      message: expect.stringContaining("workspace"),
+    })
+    await expect(service.get("ws-unknown", runA.runId)).rejects.toMatchObject({ code: "not_found" })
   })
 })
 
@@ -248,6 +323,19 @@ describe("EnvironmentService — base environment inheritance", () => {
       host: "mid",
       token: "t",
     })
+  })
+
+  it("caps the base chain at eight environments, the depth a run resolves", async () => {
+    const ws = seedWorkspace("a")
+    const service = new EnvironmentService(environments, scopeResolver)
+    let base = await service.create(ws, { name: "env 1" })
+    for (let depth = 2; depth <= 8; depth += 1) {
+      base = await service.create(ws, { name: `env ${depth}`, baseEnvironmentId: base.environmentId })
+    }
+
+    await expect(
+      service.create(ws, { name: "env 9", baseEnvironmentId: base.environmentId }),
+    ).rejects.toMatchObject({ code: "validation", message: expect.stringContaining("at most 8 environments") })
   })
 })
 
@@ -320,7 +408,7 @@ describe("NodePresetService — workspace-scoped preset library", () => {
   })
 })
 
-describe("ProjectExportService — v2 .awecollection round-trip (QA: task-12-awecollection-roundtrip)", () => {
+describe("ProjectExportService — v2 .aweproject round-trip (QA: task-12-aweproject-roundtrip)", () => {
   const clock = () => "2026-01-01T00:00:00.000Z"
 
   function exportService(): ProjectExportService {
@@ -368,7 +456,7 @@ describe("ProjectExportService — v2 .awecollection round-trip (QA: task-12-awe
 
     // Format + sanitization invariants.
     expect(bundle.schemaVersion).toBe("2.0")
-    expect(bundle.type).toBe("awecollection")
+    expect(bundle.type).toBe("aweproject")
     expect(bundle.project).not.toHaveProperty("continueOnFail")
     expect(bundle.project.workflowOrder).toEqual([
       { workflowId: workflow.workflowId, order: 0, enabled: false, continueOnFail: false },
@@ -558,7 +646,7 @@ describe("ProjectExportService — v2 .awecollection round-trip (QA: task-12-awe
     expect(elsewhere.importedLogin.workflowId).not.toBe(login.workflowId)
     expect(elsewhere.node("inBundle")).toMatchObject({ targetWorkflowId: elsewhere.importedLogin.workflowId, targetWorkflowName: "x" })
     expect(elsewhere.node("outside")).toMatchObject({ targetWorkflowId: null, targetWorkflowName: null })
-    expect(elsewhere.result.warnings).toContainEqual(expect.stringContaining(`targeted workflow '${outside.workflowId}'`))
+    expect(elsewhere.result.warnings).toContainEqual(expect.stringContaining("Call workflow node 'outside' in workflow 'Checkout' targeted workflow 'x', which is not in the import or this workspace; its target was cleared"))
 
     // The same workspace: the outside target still exists there, so it is kept.
     const sameWorkspace = await importedNodes(wsA)
@@ -583,7 +671,7 @@ describe("ProjectExportService — v2 .awecollection round-trip (QA: task-12-awe
     const ws = seedWorkspace("a")
     const bundle = {
       schemaVersion: "1.5",
-      type: "awecollection" as const,
+      type: "aweproject" as const,
       project: { projectId: "p", name: "P", description: "", color: "#000000" },
       workflows: [{ workflowId: "w", name: "W", description: "", nodes: [{}], edges: [], variables: {}, tags: [], selectedEnvironmentId: null }],
       environments: [],

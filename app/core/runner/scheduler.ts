@@ -2,27 +2,42 @@ import type { ResolvedSecretInfo } from "@shared/types/ResolvedSecretInfo"
 import type { RunEvent, RunTerminalStatus } from "@shared/types/RunProgressEvent"
 import type { JsonValue } from "@shared/types/JsonValue"
 import { withoutCanvasOnlyNodes } from "@shared/graph/frames"
+import { PLACEHOLDER_REFERENCE_RE } from "@shared/analysis/variable_references"
+import { readDotPath } from "@shared/extractors/extractorPath"
 import type { RunResult } from "@shared/types/RunResult"
 import type { RunIteration } from "@shared/types/RunIteration"
 import type { Run } from "@shared/types/Run"
 import type { RunResumeRequest } from "@shared/types/RunResumeRequest"
+import type { RunStartedBy } from "@shared/types/RunStartedBy"
 import type { Workflow } from "@shared/types/Workflow"
 import type { RunRepository } from "../repositories/RunRepository"
 import type { WorkflowRepository } from "../repositories/WorkflowRepository"
 import type { EnvironmentRepository } from "../repositories/EnvironmentRepository"
 import type { AgentRunApproval } from "@shared/types/AgentRunApproval"
+import type { ContractMode } from "@shared/types/ContractMode"
 import type { AgentRunApprovalCreate, AgentRunApprovalLookup } from "../repositories/AgentRunApprovalRepository"
 import type { ClockProvider, RngProvider } from "./harness/providers"
+import type { SnapshotStore } from "./snapshots"
 import { RERUN_REFUSED, WorkflowExecutor, type WorkflowGraph, type ExecutorDeps, type ExecutorOutput, type ExecutorProgressEvent, type NodeResultEvent, type ResolvedSubWorkflow } from "./executor"
 import { DynamicFunctions } from "./dynamic_functions"
 import { HTTPS_DOWNGRADE_MESSAGE, NETWORK_ERROR_PREFIX, SafeHttp } from "./safe_http"
 import { NotFoundError, ValidationError } from "../ipc/errors"
-import { downstreamOf, maskedVariablesRead, resumeEntries, seedResults, seedVariables, type ResumeSeed } from "./resume"
-import { SECRET_PLACEHOLDER, extractSecretRefsFromString, sanitizeVariablesForExport } from "../services/secret_utils"
+import { downstreamOf, maskedVariablesRead, resumeEntries, seedResults, seedVariables, withBrowserChainStart, type ResumeSeed } from "./resume"
+import { extractSecretRefsFromString, redactUrlForRunHistory, sanitizeVariablesForExport } from "../services/secret_utils"
 import { createSecretMasker } from "./secret_masker"
 import type { OAuthTokenCache } from "./oauth"
+import { BROWSER_STEP_PREFIX, BrowserSession, type BrowserLaunchSettings } from "./browser/session"
+import { inspectPage, type InspectedPage } from "./browser/inspect"
 
 const DEFAULT_CONCURRENCY_CAP = 4
+
+/** Who started a queued run, as stored with it: a project run wins, then an agent, else the user. */
+function startedByOf(request: Pick<EnqueueRequest, "agent" | "projectRunId">): RunStartedBy {
+  if (request.projectRunId !== undefined) {
+    return { kind: "project", projectRunId: request.projectRunId, ...(request.agent !== undefined ? { agent: request.agent } : {}) }
+  }
+  return request.agent !== undefined ? { kind: "agent", name: request.agent } : { kind: "user" }
+}
 
 /**
  * The run error of an agent-started run the user did not allow to send
@@ -110,6 +125,21 @@ export interface SchedulerDeps {
   readonly agentRunApprovals?: AgentRunApprovalStore
   /** OAuth 2.0 tokens kept across runs (the app session, a CLI process). Absent: each run fetches its own. */
   readonly oauthTokens?: OAuthTokenCache
+  /** Overrides every node's `contract` setting for the run (the CLI's `--contract` flag). */
+  readonly contract?: ContractMode
+  /** Snapshot baselines for the `matchesSnapshot` operator (the workspace database). */
+  readonly snapshots?: SnapshotStore
+  /** Records every snapshot baseline again instead of comparing (the CLI's `--update-snapshots`). */
+  readonly updateSnapshots?: boolean
+  /**
+   * How a run starts its browser for `browser` nodes (Settings → Browser, the
+   * CLI's flags), read as each run starts. A run an agent started is headless
+   * whatever this says, so an agent never opens a window on the user's screen.
+   * Absent: headless, the first installed of Chrome, Edge and Chromium.
+   */
+  readonly browser?: () => BrowserLaunchSettings
+  /** Stores each browser step's screenshot (the run_artifacts table). Absent: screenshots are not kept. */
+  readonly saveArtifact?: ExecutorDeps["saveArtifact"]
   /**
    * Writes a secret back into the scope it resolved from — a refreshed OAuth
    * token set replacing the one it was refreshed from. Absent: never written.
@@ -121,6 +151,40 @@ export interface SchedulerDeps {
   ) => Promise<void>
 }
 
+/**
+ * `browser_inspect`: run the workflow up to a node, then read the page it left
+ * open before the browser closes. Always headless.
+ */
+export interface RunInspection {
+  /** The run stops before this node. Absent: the whole workflow runs. */
+  readonly beforeNodeId?: string
+  /** Also take a screenshot, painted over like a failed step's. */
+  readonly screenshot: boolean
+  /**
+   * Called once the run has stopped and before it is reported finished, with
+   * the page masked by the run's masker, or null when no browser step opened
+   * one. Not called when the run is cancelled or fails to execute.
+   */
+  readonly done: (page: InspectedPage | null) => void
+}
+
+/**
+ * Where a replay stops: before a node, which does not run (re-pick, re-record
+ * from it), or after it, which runs while nothing after it does (record after it).
+ */
+export type ReplayStop = { readonly beforeNodeId: string } | { readonly afterNodeId: string }
+
+/**
+ * Re-pick an element, re-record from a step or record after one: run the
+ * workflow up to a node in a browser the caller owns, so the page it leaves is
+ * still open, and still on the user's screen, once the run is over.
+ */
+export interface RunReplay {
+  readonly stop: ReplayStop
+  /** The run's browser. The scheduler never closes it: the caller takes the page over and closes it. */
+  readonly session: BrowserSession
+}
+
 export interface EnqueueRequest {
   readonly workspaceId: string
   readonly workflowId: string
@@ -130,15 +194,20 @@ export interface EnqueueRequest {
   readonly selectedEnvironmentId?: string | null
   /** Set when an agent started the run over MCP: the client's name. */
   readonly agent?: string
+  /** Set when the run is one workflow of a project run; stored with the run as who started it. */
+  readonly projectRunId?: string
   /** The data row this run reads as `{{data.<column>}}`. Held in memory only, never stored with the run. */
   readonly data?: Readonly<Record<string, JsonValue>>
   /** Where the run sits in a data-driven run; stored with the run. */
   readonly iteration?: RunIteration
+  /** Read the page the run leaves open (`browser_inspect`). Held in memory only. */
+  readonly inspect?: RunInspection
+  /** Leave the page open for the caller (re-pick, re-record). Held in memory only. */
+  readonly replay?: RunReplay
 }
 
 /**
- * In-process async run scheduler. Ports Python `run_service.trigger_workflow_run`
- * + `worker.py` into a single-process queue with a concurrency cap.
+ * In-process async run scheduler: a single-process queue with a concurrency cap.
  *
  * On startup, `reconcileOnStartup()` marks any runs left in `pending`/`running`
  * as `interrupted` (terminal) — never auto-resumes. Re-run is the user's choice.
@@ -161,12 +230,34 @@ export class RunScheduler {
   private readonly sessionApprovals = new Set<string>()
   /** runId → its iteration's data row. In memory for the same reason, and so a data file's values are never written to history. */
   private readonly runData = new Map<string, Readonly<Record<string, JsonValue>>>()
+  /** runId → the page read it was started for (`browser_inspect`). */
+  private readonly runInspections = new Map<string, RunInspection>()
+  /** runId → the replay it was started for, whose browser outlives it. */
+  private readonly runReplays = new Map<string, RunReplay>()
   private readonly queue: string[] = []
   /** runId → callers of {@link whenFinished} still waiting on it. */
   private readonly finishWaiters = new Map<string, ((status: RunTerminalStatus) => void)[]>()
   private draining = false
+  private cap: number
 
-  public constructor(private readonly deps: SchedulerDeps) {}
+  public constructor(private readonly deps: SchedulerDeps) {
+    this.cap = deps.concurrencyCap ?? DEFAULT_CONCURRENCY_CAP
+  }
+
+  /** Raise the cap so a load run's iterations really run at once. Never lowered. */
+  // fallow-ignore-next-line unused-class-member -- implements LoadScheduler; load runs call it through the interface.
+  public ensureConcurrency(count: number): void {
+    if (count <= this.cap) return
+    this.cap = count
+    void this.drain()
+  }
+
+  /** Whether the workflow, or any workflow it calls, has browser steps. */
+  // fallow-ignore-next-line unused-class-member -- implements LoadScheduler; load runs call it through the interface.
+  public hasBrowserSteps(workflowId: string, workspaceId: string): boolean {
+    const workflow = this.deps.workflows.getByIdInWorkspace(workflowId, workspaceId)
+    return workflow ? this.reachableWorkflows(workflowId, workflow, workspaceId).nodes.some((node) => node.type === "browser") : false
+  }
 
   public getActiveCount(): number {
     return this.activeRuns.size
@@ -183,8 +274,9 @@ export class RunScheduler {
     // run. Existence-hiding 404 mirrors WorkflowService's scoped reads.
     const workflow = this.deps.workflows.getByIdInWorkspace(request.workflowId, request.workspaceId)
     if (!workflow) {
-      throw new NotFoundError(`workflow ${request.workflowId} not found`)
+      throw new NotFoundError("workflow not found")
     }
+    checkStopAt(request, workflow.nodes)
     // Inherit the workflow's stored `selectedEnvironmentId` when the caller
     // omits it (an MCP agent running a workflow without a UI dropdown, or the
     // canvas's Run button before the environment picker has a value). Without
@@ -208,19 +300,80 @@ export class RunScheduler {
       workspaceId: request.workspaceId,
       workflowId: request.workflowId,
       status: "pending",
-      workflowRev: workflow.rev,
+      // No `workflowRev` yet: it is recorded when the run starts, from the graph
+      // it executes. A run can wait in the queue while an agent patches its
+      // workflow, and it then executes the newer revision — reporting the one
+      // read at enqueue would call a run that ran the current graph stale.
       ...(variables ? { variables } : {}),
       selectedEnvironmentId: inheritedEnvironmentId,
+      startedBy: startedByOf(request),
       ...(request.iteration ? { iteration: request.iteration } : {}),
       ...(resume
         ? { resumeFromRunId: resume.sourceRunId, resumeFromNodeIds: resume.entries, resumeMode: request.resume?.nodeId ? "single" : "all-failed" }
         : {}),
     })
-    if (request.agent !== undefined) this.agentRuns.set(run.runId, request.agent)
-    if (request.data !== undefined) this.runData.set(run.runId, request.data)
+    this.holdInMemory(run.runId, request)
     this.queue.push(run.runId)
     void this.drain()
     return run.runId
+  }
+
+  /** What a run needs that is never stored with it: who started it, its data row, and the page it hands back. */
+  private holdInMemory(runId: string, request: EnqueueRequest): void {
+    if (request.agent !== undefined) this.agentRuns.set(runId, request.agent)
+    if (request.data !== undefined) this.runData.set(runId, request.data)
+    if (request.inspect !== undefined) this.runInspections.set(runId, request.inspect)
+    if (request.replay !== undefined) this.runReplays.set(runId, request.replay)
+  }
+
+  /**
+   * The browser a run uses when its caller reads the page afterwards, and the
+   * node it stops before. An inspection gets a headless browser of its own,
+   * which the run closes once the page is read; a replay brings a browser the
+   * caller owns and closes. Undefined for an ordinary run: the executor
+   * launches and closes one itself.
+   */
+  private pageHandOff(runId: string): {
+    readonly inspectSession?: BrowserSession
+    readonly session?: BrowserSession
+    readonly stopBeforeNodeId?: string
+    readonly stopAfterNodeId?: string
+  } {
+    const inspection = this.runInspections.get(runId)
+    if (inspection !== undefined) {
+      // Headless whoever asked: nothing is shown to anyone.
+      const inspectSession = new BrowserSession({ ...(this.deps.browser?.() ?? {}), headless: true })
+      return { inspectSession, session: inspectSession, ...(inspection.beforeNodeId !== undefined ? { stopBeforeNodeId: inspection.beforeNodeId } : {}) }
+    }
+    const replay = this.runReplays.get(runId)
+    if (replay === undefined) return {}
+    return "afterNodeId" in replay.stop
+      ? { session: replay.session, stopAfterNodeId: replay.stop.afterNodeId }
+      : { session: replay.session, stopBeforeNodeId: replay.stop.beforeNodeId }
+  }
+
+  /** A run's browser: headless when an agent started it, whatever the setting says. */
+  private browserSettings(agent: string | undefined): BrowserLaunchSettings {
+    const settings = this.deps.browser?.() ?? { headless: true }
+    return agent === undefined ? settings : { ...settings, headless: true }
+  }
+
+  /** A finished run's per-node results, for a load run to fold before clearing them. */
+  // fallow-ignore-next-line unused-class-member -- implements LoadScheduler; load runs call it through the interface.
+  public resultsOf(runId: string): readonly RunResult[] {
+    return this.deps.runs.getById(runId)?.results ?? []
+  }
+
+  /** Drop a finished iteration's per-node results and bodies: load-mode retention. */
+  // fallow-ignore-next-line unused-class-member -- implements LoadScheduler; load runs call it through the interface.
+  public clearIterationResults(runId: string): void {
+    this.deps.runs.clearNodeResults(runId)
+  }
+
+  /** Apply the workflow's history retention now: a load run does it on entry and once its last iteration settles. */
+  // fallow-ignore-next-line unused-class-member -- implements LoadScheduler; load runs call it through the interface.
+  public pruneHistory(workflowId: string): void {
+    this.deps.runs.pruneHistory(workflowId)
   }
 
   public cancel(runId: string): boolean {
@@ -234,6 +387,8 @@ export class RunScheduler {
       this.queue.splice(idx, 1)
       this.agentRuns.delete(runId)
       this.runData.delete(runId)
+      this.runInspections.delete(runId)
+      this.runReplays.delete(runId)
       this.deps.runs.updateStatus(runId, "cancelled")
       // A queued run never reached executeRun, so nothing else will publish its
       // terminal event — do it here or a subscriber waits forever (Phase 6).
@@ -249,9 +404,9 @@ export class RunScheduler {
    * fails before its first await. Rejects for a run that does not exist.
    */
   public whenFinished(runId: string): Promise<RunTerminalStatus> {
-    const run = this.deps.runs.getById(runId)
-    if (run === undefined) return Promise.reject(new NotFoundError(`run ${runId} not found`))
-    if (run.status !== "pending" && run.status !== "running") return Promise.resolve(run.status)
+    const status = this.deps.runs.getStatus(runId)
+    if (status === undefined) return Promise.reject(new NotFoundError(`run ${runId} not found`))
+    if (status !== "pending" && status !== "running") return Promise.resolve(status)
     return new Promise((resolve) => {
       const waiters = this.finishWaiters.get(runId) ?? []
       waiters.push(resolve)
@@ -295,7 +450,7 @@ export class RunScheduler {
     if (this.draining) return
     this.draining = true
     try {
-      const cap = this.deps.concurrencyCap ?? DEFAULT_CONCURRENCY_CAP
+      const cap = this.cap
       while (this.queue.length > 0 && this.activeRuns.size < cap) {
         const runId = this.queue.shift()!
         void this.executeRun(runId)
@@ -310,6 +465,18 @@ export class RunScheduler {
     this.activeRuns.set(runId, controller)
     this.deps.runs.updateStatus(runId, "running")
     this.deps.emitProgress?.(runId, { kind: "run.started", runId })
+    const inspection = this.runInspections.get(runId)
+    const agent = this.agentRuns.get(runId)
+    // The run's browser outlives the executor when someone reads its page afterwards.
+    const { inspectSession, session: callerSession, stopBeforeNodeId, stopAfterNodeId } = this.pageHandOff(runId)
+    // A replay's page is the caller's and stays open for them. Every other run's
+    // browser is created and closed here, not by the executor: closing one means
+    // waiting out Chrome's shutdown and its temporary-profile cleanup, which is
+    // not part of the run and can take tens of seconds on a busy machine.
+    const ownedSession = this.runReplays.has(runId)
+      ? undefined
+      : inspectSession ?? new BrowserSession(this.browserSettings(agent))
+    const browserSession = ownedSession ?? callerSession
 
     try {
       const run = this.deps.runs.getById(runId)
@@ -318,7 +485,10 @@ export class RunScheduler {
       // Defense-in-depth: re-assert workflow ownership at execution time (enqueue
       // already checked), so a run row can never execute a graph outside its workspace.
       const workflow = this.deps.workflows.getByIdInWorkspace(run.workflowId, run.workspaceId)
-      if (!workflow) throw new Error(`workflow ${run.workflowId} not found`)
+      if (!workflow) throw new Error("workflow not found")
+      // The run records the revision of the graph it executes — this read, not
+      // the one enqueue made before the run waited for its slot.
+      this.deps.runs.setWorkflowRev(runId, workflow.rev)
 
       const mergedVariables = { ...workflow.variables, ...(run.variables ?? {}) }
       const graph: WorkflowGraph = {
@@ -355,7 +525,6 @@ export class RunScheduler {
       // started may use secrets only once the user has seen which ones and
       // where they go. Runs without secrets proceed as before.
       // ponytail: the waiting run holds its concurrency slot until answered or timed out.
-      const agent = this.agentRuns.get(runId)
       const data = this.runData.get(runId)
       const secretNames = Object.keys(secretResolution.secrets ?? {})
       let http = this.deps.http
@@ -391,12 +560,12 @@ export class RunScheduler {
       // values; only the stored/emitted copy is masked.
       // Tokens the run fetches itself (OAuth 2.0) join the set as they arrive.
       const maskedValues = new Set(Object.values(secretResolution.secrets ?? {}))
-      let masker = createSecretMasker(maskedValues)
+      const masker = createSecretMasker(maskedValues)
       const mask = <T>(value: T): T => masker(value)
       const maskValue = (value: string): void => {
         if (maskedValues.has(value)) return
         maskedValues.add(value)
-        masker = createSecretMasker(maskedValues)
+        masker.add(value)
       }
       const saveSecret = this.deps.saveSecret
       const secretScopes = new Map(secretResolution.resolvedSecrets.map((info) => [info.name, info.scopeType]))
@@ -409,8 +578,16 @@ export class RunScheduler {
         ...(environmentVariables ? { environmentVariables } : {}),
         ...(secretResolution.secrets ? { secrets: secretResolution.secrets } : {}),
         ...(data ? { data } : {}),
+        ...(this.deps.contract !== undefined ? { contract: this.deps.contract } : {}),
+        workflowId: run.workflowId,
+        ...(this.deps.snapshots !== undefined ? { snapshots: this.deps.snapshots } : {}),
+        ...(this.deps.updateSnapshots === true ? { updateSnapshots: true } : {}),
         oauthTokens: this.deps.oauthTokens ?? new Map(),
+        mask: masker,
         maskValue,
+        maskedValues: () => [...maskedValues],
+        ...(browserSession !== undefined ? { browserSession } : {}),
+        ...(this.deps.saveArtifact !== undefined ? { saveArtifact: this.deps.saveArtifact } : {}),
         ...(saveSecret
           ? {
               saveSecret: async (name: string, value: string) => {
@@ -430,19 +607,27 @@ export class RunScheduler {
         // not wait behind the concurrency cap the caller is occupying.
         subRun: {
           begin: (workflowId) => {
-            const subWorkflowRev = this.deps.workflows.getByIdInWorkspace(workflowId, run.workspaceId)?.rev
             const child = this.deps.runs.create({
               workspaceId: run.workspaceId,
               workflowId,
               selectedEnvironmentId,
-              ...(subWorkflowRev !== undefined ? { workflowRev: subWorkflowRev } : {}),
+              startedBy: { kind: "call", parentRunId: run.runId },
+              // The sub-run executes the snapshot this run read when it started,
+              // so it records that revision — a child patched mid-run is not what
+              // ran, however new the stored workflow is by now.
+              workflowRev: reachable.revisions.get(workflowId) ?? null,
             })
             this.deps.runs.updateStatus(child.runId, "running")
             return {
               runId: child.runId,
               // Spreading `executorDeps` carries `subRun` itself down, so a
               // sub-workflow that calls a sub-workflow is recorded too.
-              deps: { ...executorDeps, emitProgress: (event) => this.handleProgress(child.runId, mask(event)) },
+              deps: {
+                ...executorDeps,
+                // The child run's baselines belong to the workflow it runs, not the caller's.
+                workflowId,
+                emitProgress: (event) => this.handleProgress(child.runId, mask(event)),
+              },
             }
           },
           finish: (childRunId, childOutput) => {
@@ -460,7 +645,18 @@ export class RunScheduler {
         ...(run.resumeFromRunId && run.resumeFromNodeIds
           ? { startNodeIds: run.resumeFromNodeIds, resume: this.resumeSeed(run, run.resumeFromRunId, run.resumeFromNodeIds, graph, workflow.variables) }
           : {}),
+        ...(stopBeforeNodeId !== undefined ? { stopBeforeNodeId } : {}),
+        ...(stopAfterNodeId !== undefined ? { stopAfterNodeId } : {}),
       })
+
+      if (inspection !== undefined && inspectSession !== undefined && !controller.signal.aborted) {
+        const page = await inspectSession.currentPage()
+        inspection.done(
+          page === null
+            ? null
+            : await inspectPage(page, { mask, sensitiveValues: [...maskedValues], screenshot: inspection.screenshot }),
+        )
+      }
 
       this.emitFinished(runId, this.recordOutcome(runId, mask(output)))
     } catch (error) {
@@ -484,9 +680,19 @@ export class RunScheduler {
         this.emitFinished(runId, "failed")
       }
     } finally {
+      // The browser's shutdown is not part of the run. Closing a launched Chrome
+      // waits for its temporary profile to be deleted, which can take tens of
+      // seconds on a busy machine, and nothing the run promises is written then
+      // (every screenshot and result is already stored). So the run's terminal
+      // state above is never held open by it, and this run's slot is released
+      // now rather than after Chrome's cleanup. Playwright's exit handler kills a
+      // browser still shutting down when the process ends anyway.
+      void ownedSession?.close()
       this.activeRuns.delete(runId)
       this.agentRuns.delete(runId)
       this.runData.delete(runId)
+      this.runInspections.delete(runId)
+      this.runReplays.delete(runId)
       void this.drain()
     }
   }
@@ -556,7 +762,10 @@ export class RunScheduler {
       requested = (source.failedNodes ?? []).filter((id) => nodes.some((node) => node.nodeId === id))
       if (requested.length === 0) throw new ValidationError(`Run ${source.runId} has no failed step to rerun`)
     }
-    const entries = resumeEntries(edges, requested)
+    const entries = resumeEntries(
+      edges,
+      withBrowserChainStart(nodes, edges, requested, (node) => this.drivesBrowser(node, workflow.workspaceId)),
+    )
     const scope = downstreamOf(edges, entries)
     const { variables, masked } = seedVariables(source.variables, workflow.variables, nodes, scope)
     const needed = maskedVariablesRead(nodes, scope, masked).filter((name) => !(name in given))
@@ -570,6 +779,15 @@ export class RunScheduler {
       )
     }
     return { sourceRunId: source.runId, entries, variables }
+  }
+
+  /** Whether `node` acts on the run's page: a browser step, or a call into a workflow that has one. */
+  private drivesBrowser(node: WorkflowGraph["nodes"][number], workspaceId: string): boolean {
+    if (node.type === "browser") return true
+    const targetId = node.type === "workflow" ? node.config?.["targetWorkflowId"] : undefined
+    if (typeof targetId !== "string") return false
+    const target = this.deps.workflows.getByIdInWorkspace(targetId, workspaceId)
+    return target ? this.reachableWorkflows(targetId, target, workspaceId).nodes.some((reached) => reached.type === "browser") : false
   }
 
   /**
@@ -658,20 +876,26 @@ export class RunScheduler {
    * The run's workflow and every workflow its Call Workflow nodes reach, read
    * once. A sub-execution shares this run's secret map, so the secrets scan
    * must see all of them — and the executor is then served these same
-   * snapshots rather than re-reading the database mid-run.
+   * snapshots rather than re-reading the database mid-run. Each snapshot's
+   * revision is kept too: a sub-run records the graph it executes, which is
+   * this one.
    */
   private reachableWorkflows(
     workflowId: string,
-    root: { readonly name: string; readonly nodes: readonly unknown[]; readonly edges: readonly unknown[]; readonly variables: Readonly<Record<string, unknown>> },
+    root: { readonly name: string; readonly nodes: readonly unknown[]; readonly edges: readonly unknown[]; readonly variables: Readonly<Record<string, unknown>>; readonly rev: number },
     workspaceId: string,
-  ): { nodes: WorkflowGraph["nodes"]; workflows: Map<string, ResolvedSubWorkflow> } {
-    const snapshot = (target: typeof root): ResolvedSubWorkflow => ({
-      name: target.name,
-      nodes: withoutCanvasOnlyNodes(target.nodes as WorkflowGraph["nodes"]) as unknown as WorkflowGraph["nodes"],
-      edges: target.edges as unknown as WorkflowGraph["edges"],
-      variables: target.variables as Record<string, unknown>,
-    })
-    const workflows = new Map<string, ResolvedSubWorkflow>([[workflowId, snapshot(root)]])
+  ): { nodes: WorkflowGraph["nodes"]; workflows: Map<string, ResolvedSubWorkflow>; revisions: Map<string, number> } {
+    const revisions = new Map<string, number>()
+    const snapshot = (targetId: string, target: typeof root): ResolvedSubWorkflow => {
+      revisions.set(targetId, target.rev)
+      return {
+        name: target.name,
+        nodes: withoutCanvasOnlyNodes(target.nodes as WorkflowGraph["nodes"]) as unknown as WorkflowGraph["nodes"],
+        edges: target.edges as unknown as WorkflowGraph["edges"],
+        variables: target.variables as Record<string, unknown>,
+      }
+    }
+    const workflows = new Map<string, ResolvedSubWorkflow>([[workflowId, snapshot(workflowId, root)]])
     const nodes: WorkflowGraph["nodes"][number][] = []
     const pending = [workflows.get(workflowId)!.nodes]
     for (let batch = pending.pop(); batch; batch = pending.pop()) {
@@ -683,12 +907,12 @@ export class RunScheduler {
         if (typeof target !== "string" || workflows.has(target)) continue
         const child = this.deps.workflows.getByIdInWorkspace(target, workspaceId)
         if (!child) continue
-        const resolved = snapshot(child)
+        const resolved = snapshot(target, child)
         workflows.set(target, resolved)
         pending.push(resolved.nodes)
       }
     }
-    return { nodes, workflows }
+    return { nodes, workflows, revisions }
   }
 
   /**
@@ -786,15 +1010,13 @@ export function requestDestinations(
   const urls = nodes.flatMap((node) => {
     // An OAuth 2.0 node also sends its client secret or token to the token endpoint.
     const oauth2 = (node.config?.["auth"] as { oauth2?: { tokenUrl?: unknown } } | undefined)?.oauth2
-    return [node.config?.["url"], oauth2?.tokenUrl]
+    // A gRPC node's `target` is a bare host:port: it stands as written, like a URL that does not parse.
+    return [node.config?.["url"], node.config?.["target"], oauth2?.tokenUrl]
   })
   for (const url of urls) {
     if (typeof url !== "string" || url.length === 0) continue
-    const filled = url.replace(/\{\{\s*(env|variables|data)\.([A-Za-z0-9_.-]+)\s*\}\}/g, (match, scope: string, key: string) => {
-      const value = key.split(".").reduce<unknown>(
-        (current, part) => (typeof current === "object" && current !== null ? (current as Record<string, unknown>)[part] : undefined),
-        scopes[scope],
-      )
+    const filled = url.replace(PLACEHOLDER_REFERENCE_RE, (match, scope: string, name: string, path: string) => {
+      const value = scope === "secrets" ? undefined : readDotPath(scopes[scope], `${name}${path}`)
       return typeof value === "string" || typeof value === "number" ? String(value) : match
     })
     try {
@@ -804,6 +1026,24 @@ export function requestDestinations(
     }
   }
   return [...destinations]
+}
+
+/** The node an inspection or a replay stops at, before or after it. */
+function stopNodeId(request: EnqueueRequest): string | undefined {
+  const stop = request.replay?.stop
+  if (stop !== undefined) return "afterNodeId" in stop ? stop.afterNodeId : stop.beforeNodeId
+  return request.inspect?.beforeNodeId
+}
+
+/** An inspection or a replay stops at a node: it must be in the workflow, and a run does one or the other. */
+function checkStopAt(request: EnqueueRequest, nodes: readonly { readonly nodeId: string }[]): void {
+  if (request.inspect !== undefined && request.replay !== undefined) {
+    throw new ValidationError("A run cannot both inspect its page and hand it over")
+  }
+  const stopAt = stopNodeId(request)
+  if (stopAt !== undefined && !nodes.some((node) => node.nodeId === stopAt)) {
+    throw new ValidationError(`node ${stopAt} is not in the workflow`)
+  }
 }
 
 /** A node with a non-empty pre-request or post-response script. */
@@ -827,10 +1067,15 @@ function agentRunApprovalFingerprint(
 }
 
 function sanitizeFinalVariables(output: Awaited<ReturnType<WorkflowExecutor["executeWorkflow"]>>): Record<string, JsonValue> {
-  // Redact secret-looking keys/values only (same posture as the failure path and
-  // per-node snapshots). Real extracted values are kept for the trusted local run
-  // history — the MCP run projection never exposes variables, so there is nothing
-  // to mask them from over the wire.
+  // The key-based redaction every stored copy gets, layered on the secret-value
+  // mask `recordOutcome` has already applied to this output: a value the run
+  // resolved from `{{secrets.X}}` — copied into a variable by a script, an
+  // extractor or a mapping — is `<SECRET>` in nested strings before it gets
+  // here, and a secret-named key (`token`) keeps no value either way. Ordinary
+  // values stay: run history keeps what a run produced, and the MCP `runs_get`
+  // opt-in reads back exactly this stored set, masked the same way. The failure
+  // path below cannot reach this with a resolved secret — it re-stores the
+  // caller-supplied starting variables (nothing mid-run writes that column).
   return sanitizeVariablesForExport(output.extractedVariables as Record<string, JsonValue>)
 }
 
@@ -856,29 +1101,44 @@ function sanitizeRequestMetadata(request: JsonValue | undefined): JsonValue {
   if (request === null || typeof request !== "object" || Array.isArray(request)) return request ?? null
   const url = request["url"]
   if (typeof url !== "string") return request
-  try {
-    const parsed = new URL(url)
-    // The URL parser percent-encodes a masked path segment; keep it legible.
-    const pathname = parsed.pathname.replaceAll(encodeURIComponent(SECRET_PLACEHOLDER), SECRET_PLACEHOLDER)
-    const safeUrl = `${parsed.protocol}//${parsed.host}${pathname}${parsed.search ? "?<REDACTED>" : ""}`
-    return { ...request, url: safeUrl }
-  } catch {
-    return { ...request, url: "<URL>" }
-  }
+  // On top of the masker that already ran, only embedded userinfo is dropped:
+  // run history keeps the address as sent, so the evidence still says which
+  // page it was and which filters applied.
+  return { ...request, url: redactUrlForRunHistory(url) }
 }
 
 const CALL_WORKFLOW_ERRORS: readonly RegExp[] = [
-  /^Called workflow [\w-]+ not found$/,
-  /^Call Workflow node has no target workflow configured$/,
-  /^Call Workflow recursion depth exceeded$/,
+  /^Called workflow(?: '.+')? not found$/,
+  /^Call workflow node has no target workflow configured$/,
+  /^Call workflow recursion depth exceeded$/,
+  // A failure verdict with no cause names only the target workflow.
+  /^Sub-workflow .+ failed$/,
+  /^Sub-workflow .+ failed in iteration \d+$/,
+  /^Sub-workflow .+: \d+ of \d+ iteration\(s\) failed$/,
 ]
 
 const RETRY_VERDICT = /^((?:Condition not met|Failed) after \d+ attempts)(?:: ([\s\S]*))?$/
+
+/**
+ * A Call Workflow verdict that carries a cause: the prefix names only the
+ * target and the step that failed inside it, and the cause after it is that
+ * step's own error, taken from the child's unsanitized result — so it is
+ * classed like any other error. The lazy prefixes stop at the first separator,
+ * so a name containing one moves text into the classed cause, never out of it.
+ */
+const SUB_WORKFLOW_CAUSE: readonly RegExp[] = [
+  /^(Sub-workflow .+? failed at ".*?"): ([\s\S]*?)( \(\+\d+ more\))?$/,
+  /^(Sub-workflow .+? failed): ([\s\S]*)$/,
+]
 
 export function safeErrorClass(error: string): string {
   // A retrying node's verdict carries only its attempt count; its cause is classed on its own.
   const retry = RETRY_VERDICT.exec(error)
   if (retry) return retry[2] === undefined ? retry[1]! : `${retry[1]}: ${safeErrorClass(retry[2])}`
+  for (const pattern of SUB_WORKFLOW_CAUSE) {
+    const verdict = pattern.exec(error)
+    if (verdict) return `${verdict[1]!}: ${safeErrorClass(verdict[2]!)}${verdict[3] ?? ""}`
+  }
   return runnerDiagnosis(error) ?? genericErrorClass(error)
 }
 
@@ -890,8 +1150,11 @@ function runnerDiagnosis(error: string): string | undefined {
   // and its code; resolved secret values are masked before this point.
   if (error.startsWith(NETWORK_ERROR_PREFIX)) return error
   if (error.startsWith(HTTPS_DOWNGRADE_MESSAGE)) return HTTPS_DOWNGRADE_MESSAGE
-  // The executor's own Call Workflow diagnoses carry at most the target's id.
+  // The executor's own Call Workflow diagnoses carry at most the target's name.
   if (CALL_WORKFLOW_ERRORS.some((pattern) => pattern.test(error))) return error
+  // The causes a Call Workflow verdict gives for a child step that recorded no
+  // error of its own: its failed-rule count, or its status code.
+  if (/^\d+ assertions? failed$/.test(error) || /^Status \d{3}$/.test(error) || error === "no error reported") return error
   // Auth diagnoses name secrets, hosts, statuses and OAuth error codes, never values (see core/runner/auth_error.ts).
   if (/^(OAuth 2\.0|AWS Signature V4|Digest auth|JWT)\b/.test(error)) return error
   // A script's own error or failed-test count: the user's script wrote it, and
@@ -900,6 +1163,8 @@ function runnerDiagnosis(error: string): string | undefined {
   // A rerun refusing a seeded value names the placeholder and node, never the value.
   const unwrapped = error.replace(/^Error: /, "")
   if (unwrapped.startsWith(RERUN_REFUSED)) return unwrapped
+  // A browser step's own diagnosis names the action and the locator as written; what the page showed is in the result's `browser`.
+  if (error.startsWith(BROWSER_STEP_PREFIX)) return error
   // A responseSchemas verdict names only the status key; the violations are in the result's assertions.
   if (/^Response does not match the schema for status (?:[1-5](?:\d\d|XX)|default)$/.test(error)) return error
   return undefined
@@ -925,7 +1190,7 @@ function genericErrorClass(error: string): string {
   return "Node execution failed"
 }
 
-/** Recursively collect every string value within a node config (mirrors Python _iter_config_values). */
+/** Recursively collect every string value within a node config. */
 function collectStrings(obj: unknown): string[] {
   if (typeof obj === "string") return [obj]
   if (Array.isArray(obj)) return obj.flatMap(collectStrings)

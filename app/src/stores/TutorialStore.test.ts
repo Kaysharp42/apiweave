@@ -139,7 +139,10 @@ describe("TutorialStore reading position", () => {
 
   it("points at the next lesson", () => {
     expect(tutorialNextLessonId("first-workflow")).toBe("workspaces");
-    expect(tutorialNextLessonId("updates")).toBeNull();
+    expect(tutorialNextLessonId("updates")).toBe("appearance");
+    const last = TUTORIAL_LESSONS.at(-1);
+    if (!last) throw new Error("Expected a non-empty curriculum");
+    expect(tutorialNextLessonId(last.id)).toBeNull();
   });
 });
 

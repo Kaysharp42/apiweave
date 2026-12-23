@@ -1,16 +1,26 @@
 import type { Run } from "@shared/types/Run"
+import type { AriaScope } from "@shared/types/AriaScope"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { NodeEvidencePage } from "@shared/types/NodeEvidencePage"
-import type { RunResult } from "@shared/types/RunResult"
 import type { RunResumeRequest } from "@shared/types/RunResumeRequest"
-import type { RunCreate, RunRepository, RunSummaryRow } from "../repositories"
+import type { RunCreate, RunRepository, RunSnapshotSource, RunSummaryRow } from "../repositories"
 import { buildNodeEvidencePage, openHistoryCursor, sealHistoryCursor, type EvidenceSelection } from "./run_evidence"
 import { RUN_WAIT_DEFAULT_MS, RUN_WAIT_MAX_MS } from "./read_budgets"
-import { ConflictError, NotFoundError } from "../ipc/errors"
+import type { BrowserInspection } from "@shared/types/BrowserInspection"
+import type { InspectedPage } from "../runner/browser/inspect"
+import { inspectionResult } from "./browser_inspection"
+import { ConflictError, NotFoundError, ValidationError } from "../ipc/errors"
 import { abortError } from "../ipc/router"
 import type { RunEventBroker } from "../runner/run_event_broker"
 import { startIterations, type IterationScheduler } from "../runner/iterations"
+import { buildLoadRun, startLoadRun, type LoadNodeInfo, type LoadScheduler } from "../runner/load"
+import type { Threshold } from "../runner/thresholds"
+import { formatThreshold } from "../runner/thresholds"
+import type { LoadRun } from "@shared/types/LoadRun"
 import type { ScopeResolver } from "./scope_resolver"
+import type { RunInputCheck } from "@shared/types/RunInputCheck"
+import type { RunInputsRefusal } from "@shared/types/RunInputsRefusal"
+import { describeMissingRunInputs } from "./run_input_check"
 
 /**
  * The run-execution seam. The in-process {@link RunScheduler} satisfies it
@@ -19,8 +29,49 @@ import type { ScopeResolver } from "./scope_resolver"
  * `createRun` just persists a pending row and `cancel` marks it cancelled — the
  * behaviour the field-level-write tests rely on.
  */
-export interface RunTrigger extends IterationScheduler {
+export interface RunTrigger extends IterationScheduler, LoadScheduler {
   cancel(runId: string): boolean
+}
+
+/**
+ * The check every run the service starts passes first: a run that would read
+ * an environment variable that is not set, or a secret that is not set or is
+ * empty, is refused
+ * before anything is sent, rather than sent with the placeholder in it.
+ */
+export interface RunInputGate {
+  check(workspaceId: string, workflowId: string, selectedEnvironmentId: string | null | undefined): Promise<RunInputCheck>
+  /** A run was refused; `agent` names the MCP client that asked, when one did. */
+  refused(refusal: RunInputsRefusal, agent: string | undefined): void
+}
+
+/**
+ * A run refused for missing values. A validation error, so it reaches the
+ * renderer and the agent as one; `details.runInputs` carries the refusal for
+ * the renderer's dialog, and the message says the same for an agent.
+ */
+export class MissingRunInputsError extends ValidationError {
+  constructor(readonly refusal: RunInputsRefusal) {
+    super(describeMissingRunInputs(refusal), { runInputs: refusal })
+  }
+}
+
+/**
+ * Refuse a run when any check lacks a value: tell the gate, then throw. The
+ * one refusal path for workflow, inspection and project runs alike.
+ */
+export function refuseMissingInputs(
+  gate: RunInputGate,
+  target: RunInputsRefusal["target"],
+  checks: readonly RunInputCheck[],
+  agent: string | undefined,
+): void {
+  const lacking = checks.filter((check) => check.missing.length > 0)
+  const [first, ...rest] = lacking
+  if (first === undefined) return
+  const refusal: RunInputsRefusal = { target, checks: [first, ...rest] }
+  gate.refused(refusal, agent)
+  throw new MissingRunInputsError(refusal)
 }
 
 /** What `runs.create` takes: a run row's fields, one data row for `{{data.<column>}}`, and a rerun request. */
@@ -50,29 +101,110 @@ export interface RunWaitOptions {
   readonly signal?: AbortSignal
 }
 
+/** One `browser.inspect` run's kept page, readable by its runId until it expires (or is displaced). */
+interface KeptInspection {
+  readonly workspaceId: string
+  readonly beforeNodeId?: string
+  /** Undefined until the run reads its page, and thereafter what it read: null when no browser step opened one. */
+  page: InspectedPage | null | undefined
+  /** When this entry last became useful: at enqueue, when the page landed, and on every read. Pruned after {@link BROWSER_INSPECTION_TTL_MS}. */
+  storedAt: number
+}
+
+/** What `browser.inspect` starts a run with; `runId` selects an earlier inspection instead. */
+interface BrowserInspectInput {
+  readonly workflowId?: string
+  readonly runId?: string
+  readonly beforeNodeId?: string
+  readonly selectedEnvironmentId?: string | null
+  readonly variables?: Readonly<Record<string, JsonValue>>
+  readonly screenshot: boolean
+  readonly maxBytes: number
+  /** Which part of the page's ARIA snapshot to return; default "auto" (dialog, else main, else page). */
+  readonly scope?: AriaScope
+  readonly start?: number
+  readonly end?: number
+  readonly waitMs?: number
+}
+
+/**
+ * The read-shaping half of an inspection request: how the kept page's ARIA
+ * snapshot is cut. An unset field reads as undefined: scope "auto", no byte
+ * window.
+ */
+interface SnapshotRead {
+  readonly maxBytes: number
+  readonly scope: AriaScope | undefined
+  readonly start: number | undefined
+  readonly end: number | undefined
+}
+
+function snapshotReadOf(input: BrowserInspectInput): SnapshotRead {
+  return { maxBytes: input.maxBytes, scope: input.scope, start: input.start, end: input.end }
+}
+
 /**
  * Workspace-scoped run history + the field-level write surface the executor
- * drives. Ported from Python `run_service`.
+ * drives.
  *
  * User-facing reads (get/list/cancel) check the workspace through the scope
  * resolver. The executor-internal progress writes (`appendNodeStatus`,
  * `mergeExtractedVariables`, `completeRun`) are NOT re-checked per call — the
  * run was checked at
  * `createRun`, and re-resolving scope on every node completion is pure overhead.
- * They delegate to the repository's JSON-patch methods (decision #6b): each write
- * touches a single column, never a whole-row replace. The IPC event emission for
- * these is Task 15's concern, not this service's.
+ * They delegate to the repository's field-level writes (decision #6b): each
+ * write touches only its own row or column, never a whole-row replace. Emitting
+ * IPC events for these is not this service's concern.
  */
 export class RunService {
   private readonly createDedup = new Map<string, { canonical: string; runId: string }>()
   private readonly createInflight = new Map<string, Promise<Run>>()
+  /** Finished load runs by group id, newest last. In memory: the aggregates are the report, and a restart ends the session. */
+  private readonly loadRuns = new Map<string, LoadRun>()
+  /**
+   * `browser.inspect` pages by run id, kept readable until they expire. In
+   * memory: the page is a picture of a live browser, and a restart ends the
+   * session.
+   */
+  private readonly inspections = new Map<string, KeptInspection>()
 
   constructor(
     private readonly runs: RunRepository,
     private readonly scopeResolver: ScopeResolver,
     private readonly trigger?: RunTrigger,
     private readonly broker?: RunEventBroker | RunEventSource,
+    private readonly inputs?: RunInputGate,
   ) {}
+
+  /** What a run of `workflowId` would read that is not set. Sends nothing, starts nothing. */
+  async checkInputs(workspaceId: string, workflowId: string, selectedEnvironmentId: string | null | undefined): Promise<RunInputCheck> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    if (this.inputs === undefined) throw new Error("No run input check is available")
+    return this.inputs.check(workspaceId, workflowId, selectedEnvironmentId)
+  }
+
+  /** Refuse a run that would read values it has none for — see {@link RunInputGate}. */
+  private async requireInputs(
+    workspaceId: string,
+    workflowId: string,
+    selectedEnvironmentId: string | null | undefined,
+    agent?: string,
+  ): Promise<void> {
+    if (this.inputs === undefined) return
+    const check = await this.inputs.check(workspaceId, workflowId, selectedEnvironmentId)
+    refuseMissingInputs(this.inputs, { kind: "workflow", name: check.workflowName }, [check], agent)
+  }
+
+  /** The scheduler for a multi-run start, once the scope is visible and the run's inputs are all set. */
+  private async schedulerFor(
+    workspaceId: string,
+    input: { readonly workflowId: string; readonly selectedEnvironmentId?: string | null },
+  ): Promise<RunTrigger> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    if (this.trigger === undefined) throw new Error("No run scheduler is available")
+    await this.requireInputs(workspaceId, input.workflowId, input.selectedEnvironmentId)
+    return this.trigger
+  }
 
   async createRun(
     workspaceId: string,
@@ -87,9 +219,12 @@ export class RunService {
     // agent-facing 10s default when the caller omits `waitMs`.
     const waitMs = options.waitMs === undefined ? 0 : normalizeWaitMs(options.waitMs)
     if (options.operationId !== undefined) {
+      // Checks the inputs only when it would enqueue: a retry of a run already
+      // started returns that run, whatever has changed since.
       const run = await this.createRunDeduped(workspaceId, input, options.operationId, waitMs, waitOptions.signal, options.agent)
       return run
     }
+    await this.requireInputs(workspaceId, input.workflowId, input.selectedEnvironmentId, options.agent)
     const run = await this.enqueueRun(workspaceId, input, options.agent)
     if (waitMs === 0) return run
     return this.waitForRun(workspaceId, run.runId, waitMs, waitOptions)
@@ -110,10 +245,9 @@ export class RunService {
       readonly rows: readonly Readonly<Record<string, JsonValue>>[]
     },
   ): Promise<Run> {
-    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
-    if (this.trigger === undefined) throw new Error("No run scheduler is available")
+    const trigger = await this.schedulerFor(workspaceId, input)
     const { firstRunId } = startIterations(
-      this.trigger,
+      trigger,
       {
         workspaceId,
         workflowId: input.workflowId,
@@ -122,6 +256,66 @@ export class RunService {
       input.rows,
     )
     return this.mustGet(workspaceId, firstRunId)
+  }
+
+  /**
+   * Start a load run: iterations of the workflow in parallel, each an
+   * ordinary run whose results are folded into aggregates and then dropped.
+   * Returns iteration 1's run; the finished {@link LoadRun} is read with
+   * {@link getLoadRun} by the group id on that run's `iteration`.
+   */
+  async createLoad(
+    workspaceId: string,
+    input: {
+      readonly workflowId: string
+      readonly selectedEnvironmentId?: string | null
+      readonly rows: readonly Readonly<Record<string, JsonValue>>[]
+      readonly iterations: number
+      readonly concurrency: number
+      readonly durationMs?: number
+      readonly rampUpMs?: number
+      readonly thresholds: readonly Threshold[]
+      readonly nodeInfo: ReadonlyMap<string, LoadNodeInfo>
+    },
+  ): Promise<Run> {
+    const trigger = await this.schedulerFor(workspaceId, input)
+    const startedAt = new Date().toISOString()
+    const handle = startLoadRun(
+      trigger,
+      {
+        workspaceId,
+        workflowId: input.workflowId,
+        ...(input.selectedEnvironmentId !== undefined ? { selectedEnvironmentId: input.selectedEnvironmentId } : {}),
+      },
+      input.rows,
+      {
+        iterations: input.iterations,
+        concurrency: input.concurrency,
+        ...(input.durationMs !== undefined ? { durationMs: input.durationMs } : {}),
+        ...(input.rampUpMs !== undefined ? { rampUpMs: input.rampUpMs } : {}),
+      },
+      input.thresholds,
+      input.nodeInfo,
+    )
+    const settings = {
+      concurrency: input.concurrency,
+      durationMs: input.durationMs ?? null,
+      rampUpMs: input.rampUpMs ?? null,
+      thresholds: input.thresholds.map((threshold) => formatThreshold(threshold)),
+    }
+    void handle.done.then((result) => {
+      this.loadRuns.set(handle.groupId, buildLoadRun({ workspaceId, workflowId: input.workflowId, loadRunId: handle.groupId }, settings, startedAt, result))
+      // Bounded: a restart drops them anyway, and the newest few are all anyone opens.
+      if (this.loadRuns.size > MAX_LOAD_RUNS_KEPT) this.loadRuns.delete(this.loadRuns.keys().next().value!)
+    })
+    return this.mustGet(workspaceId, handle.firstRunId)
+  }
+
+  /** The finished load run of a group, or null while it still runs (or after a restart). */
+  async getLoadRun(workspaceId: string, groupId: string): Promise<LoadRun | null> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const loadRun = this.loadRuns.get(groupId)
+    return loadRun !== undefined && loadRun.workspaceId === workspaceId ? loadRun : null
   }
 
   /**
@@ -153,6 +347,14 @@ export class RunService {
   async get(workspaceId: string, runId: string): Promise<Run> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     return this.mustGet(workspaceId, runId)
+  }
+
+  /** Metadata-only snapshot for the MCP run resource; same authorization and not-found hiding as `get`. */
+  async getSnapshot(workspaceId: string, runId: string): Promise<RunSnapshotSource> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const snapshot = this.runs.getRunSnapshot(runId, workspaceId)
+    if (snapshot === undefined) throw new NotFoundError(`run ${runId} not found`)
+    return snapshot
   }
 
   async listByWorkflow(workspaceId: string, workflowId: string): Promise<{ items: readonly Run[]; total: number }> {
@@ -222,8 +424,9 @@ export class RunService {
    */
   async getNodeEvidence(workspaceId: string, runId: string, selection: EvidenceSelection): Promise<NodeEvidencePage> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
-    const run = this.mustGet(workspaceId, runId)
-    return buildNodeEvidencePage(run, selection)
+    const source = this.runs.getNodeResults(runId, workspaceId, selection.nodeIds)
+    if (source === undefined) throw new NotFoundError(`run ${runId} not found`)
+    return buildNodeEvidencePage(source, selection)
   }
 
   async cancel(workspaceId: string, runId: string): Promise<Run> {
@@ -234,7 +437,7 @@ export class RunService {
     // the scheduler doesn't track (already terminal, or no scheduler), this write
     // is the whole cancel.
     this.trigger?.cancel(runId)
-    const updated = this.runs.updateStatus(runId, "cancelled")
+    const updated = this.runs.updateStatus(runId, "cancelled") ? this.runs.getById(runId) : undefined
     if (updated === undefined) throw new NotFoundError(`run ${runId} not found`)
     return updated
   }
@@ -259,7 +462,7 @@ export class RunService {
 
   // --- Executor-internal progress writes (field-level, decision #6b) ---
 
-  /** Patch one node's status entry into the run — targeted column write, not whole-row. */
+  /** Upsert one node's status entry for the run — single-row write, not whole-row. */
   appendNodeStatus(runId: string, nodeId: string, entry: JsonValue): void {
     this.runs.appendNodeStatus(runId, nodeId, entry)
   }
@@ -269,15 +472,129 @@ export class RunService {
     this.runs.mergeExtractedVariables(runId, variables)
   }
 
-  /** Persist one completed node's evidence so it can be inspected before run completion. */
-  // fallow-ignore-next-line code-duplication -- thin repository delegate, matches existing sibling methods
-  upsertNodeResult(runId: string, result: RunResult): void {
-    this.runs.upsertNodeResult(runId, result)
-  }
-
   /** Transition the run to a terminal status (completed/failed/cancelled/interrupted). */
   completeRun(runId: string, status: Run["status"], error?: string): Run | undefined {
-    return this.runs.updateStatus(runId, status, error)
+    return this.runs.updateStatus(runId, status, error) ? this.runs.getById(runId) : undefined
+  }
+
+  /**
+   * `browser.inspect`: run the workflow headless up to `beforeNodeId` (all of
+   * it when absent) and return the page it left open — or, with a `runId` from
+   * an earlier call, the page that inspection read. The run is an ordinary one
+   * — in history, and an agent's needs the user's approval to send secrets — so
+   * this waits for it, bounded by `waitMs`. A deadline or a caller that goes
+   * away never cancels it; the page stays keyed by its runId, readable again
+   * until it expires, so a follow-up read (a different scope or window) starts
+   * no second run and asks for no second approval.
+   */
+  async inspectBrowser(
+    workspaceId: string,
+    input: BrowserInspectInput,
+    options: { readonly agent?: string; readonly signal?: AbortSignal } = {},
+  ): Promise<BrowserInspection> {
+    await this.scopeResolver.assertWorkspaceVisible(workspaceId)
+    const waitMs = normalizeWaitMs(input.waitMs)
+    // Scope/window/maxBytes shape the READ of the kept page, so they apply on
+    // both entry points — a new run and a continue-by-runId alike.
+    const read = snapshotReadOf(input)
+    if (input.runId !== undefined) {
+      if (input.workflowId !== undefined) throw new ValidationError("Pass workflowId or runId, not both.")
+      return this.continueInspection(workspaceId, input.runId, read, waitMs, options)
+    }
+    if (options.signal?.aborted === true) throw abortError("inspect cancelled")
+    // An inspection is a real run up to its stop: it is refused for missing
+    // values like any other, over the whole workflow it would replay.
+    if (input.workflowId !== undefined) await this.requireInputs(workspaceId, input.workflowId, input.selectedEnvironmentId, options.agent)
+    const { runId, kept } = this.startInspection(workspaceId, input, options)
+    return this.finishInspection(await this.waitForRun(workspaceId, runId, waitMs, options), kept, read)
+  }
+
+  /** Validate a new inspection and enqueue its run, recording the entry its page lands in. */
+  private startInspection(
+    workspaceId: string,
+    input: BrowserInspectInput,
+    options: { readonly agent?: string; readonly signal?: AbortSignal },
+  ): { readonly runId: string; readonly kept: KeptInspection } {
+    if (input.workflowId === undefined) throw new ValidationError("Pass a workflowId to inspect, or a runId to keep waiting on an inspection.")
+    const trigger = this.trigger
+    if (trigger === undefined) throw new Error("No run scheduler is available")
+    const kept: KeptInspection = {
+      workspaceId,
+      page: undefined,
+      storedAt: Date.now(),
+      ...(input.beforeNodeId !== undefined ? { beforeNodeId: input.beforeNodeId } : {}),
+    }
+    const runId = trigger.enqueue({
+      workspaceId,
+      workflowId: input.workflowId,
+      ...(input.variables !== undefined ? { variables: input.variables } : {}),
+      inspect: {
+        ...(input.beforeNodeId !== undefined ? { beforeNodeId: input.beforeNodeId } : {}),
+        screenshot: input.screenshot,
+        done: (page) => {
+          kept.page = page
+          kept.storedAt = Date.now()
+        },
+      },
+      ...(input.selectedEnvironmentId !== undefined ? { selectedEnvironmentId: input.selectedEnvironmentId } : {}),
+      ...(options.agent !== undefined ? { agent: options.agent } : {}),
+    })
+    this.inspections.set(runId, kept)
+    this.pruneInspections()
+    return { runId, kept }
+  }
+
+  /** Wait on an earlier inspection by its run id; never enqueues anything. */
+  private async continueInspection(
+    workspaceId: string,
+    runId: string,
+    read: SnapshotRead,
+    waitMs: number,
+    options: RunWaitOptions,
+  ): Promise<BrowserInspection> {
+    this.pruneInspections()
+    const kept = this.inspections.get(runId)
+    if (kept === undefined || kept.workspaceId !== workspaceId) {
+      throw this.inspectionGone(runId)
+    }
+    // The caller is using it: keep it alive for the next continuation.
+    kept.storedAt = Date.now()
+    return this.finishInspection(await this.waitForRun(workspaceId, runId, waitMs, options), kept, read)
+  }
+
+  /**
+   * Shape one read of an inspection. A terminal read keeps the entry — the
+   * page stays readable by its runId until it expires or is displaced, so a
+   * caller can read it again (another scope, another window) without a second
+   * run — while a run still going keeps it for the next `runId` call.
+   */
+  private finishInspection(run: Run, kept: KeptInspection, read: SnapshotRead): BrowserInspection {
+    const result = inspectionResult(run, kept.page, {
+      ...(kept.beforeNodeId !== undefined ? { beforeNodeId: kept.beforeNodeId } : {}),
+      ...read,
+    })
+    if (result.terminal) kept.storedAt = Date.now()
+    return result
+  }
+
+  private inspectionGone(runId: string): NotFoundError {
+    return new NotFoundError(
+      `run ${runId} is not a browser inspection whose page is still kept: its page has expired `
+        + "(kept for 10 minutes after its last read). Call browser_inspect with a workflowId to inspect again.",
+    )
+  }
+
+  /** Drop expired inspections, then the oldest beyond the cap, so pages never accumulate. */
+  private pruneInspections(): void {
+    const now = Date.now()
+    for (const [runId, kept] of this.inspections) {
+      if (now - kept.storedAt > BROWSER_INSPECTION_TTL_MS) this.inspections.delete(runId)
+    }
+    while (this.inspections.size > MAX_BROWSER_INSPECTIONS) {
+      const oldest = this.inspections.keys().next().value
+      if (oldest === undefined) break
+      this.inspections.delete(oldest)
+    }
   }
 
   /** Active broker-wait subscriptions — exposed for tests to assert no leak. */
@@ -350,7 +667,11 @@ export class RunService {
       if (waitMs === 0) return this.mustGet(workspaceId, run.runId)
       return this.waitForRun(workspaceId, run.runId, waitMs, signal !== undefined ? { signal } : {})
     }
+    // The input check runs inside the in-flight promise, so the lookup above
+    // and this registration stay one synchronous step: a racing retry shares
+    // this attempt — its refusal included — instead of starting a second one.
     const pending = (async (): Promise<Run> => {
+      await this.requireInputs(workspaceId, input.workflowId, input.selectedEnvironmentId, agent)
       const run = await this.enqueueRun(workspaceId, input, agent)
       this.createDedup.set(key, { canonical, runId: run.runId })
       if (this.createDedup.size > MAX_DEDUP_ENTRIES) {
@@ -443,6 +764,10 @@ export class RunService {
 }
 
 const MAX_DEDUP_ENTRIES = 500
+const MAX_LOAD_RUNS_KEPT = 20
+/** `browser.inspect` pages kept for a later `runId` read, and for how long. */
+const MAX_BROWSER_INSPECTIONS = 20
+const BROWSER_INSPECTION_TTL_MS = 10 * 60_000
 const POLL_INTERVAL_MS = 20
 
 const TERMINAL_RUN_STATUSES: ReadonlySet<Run["status"]> = new Set([
@@ -560,3 +885,4 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     signal?.addEventListener("abort", onAbort, { once: true })
   })
 }
+

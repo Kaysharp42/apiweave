@@ -12,10 +12,10 @@ export function DigestAuthFields({
 }) {
   return (
     <div className="space-y-4">
-      <p className="text-xs text-text-secondary dark:text-text-secondary-dark">
-        The request is sent, and sent once more with credentials when the
-        server answers with a Digest challenge (MD5 or SHA-256, qop=auth). It
-        does not follow redirects.
+      <p className="text-xs text-text-secondary">
+        The request is sent, and sent once more with credentials when the server
+        answers with a Digest challenge (MD5 or SHA-256, qop=auth). It does not
+        follow redirects.
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         <FormField

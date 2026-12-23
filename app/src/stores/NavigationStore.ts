@@ -1,38 +1,31 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { AppNavBarItems } from "../constants/AppNavBar";
-import type { NavSection } from "../types/NavSection";
-
-interface NavigationState {
-  selectedNavVal: NavSection;
-  collapseNavBar: boolean;
-  mobileSidebarOpen: boolean;
-  setNavState: (navVal: NavSection) => void;
-  toggleNavBarCollapse: () => void;
-  setNavBarCollapsed: (collapsed: boolean) => void;
-  setMobileSidebarOpen: (open: boolean) => void;
-  toggleMobileSidebar: () => void;
-}
+import { SidebarNavItems } from "../constants/SidebarNav";
+import type { NavigationState, NavSection } from "../types";
 
 /**
- * Only `collapseNavBar` survives a restart. The selected section and the
- * mobile overlay are per-session UI state and are deliberately not persisted.
+ * Only `collapseNavBar` — the user's explicit sidebar choice — survives a
+ * restart. The selected section and the temporary overlay are per-session UI
+ * state and are deliberately not persisted. The automatic rail below the narrow
+ * breakpoint is derived from the viewport and never written here, so widening
+ * the window restores whatever the user last chose.
  */
 const useNavigationStore = create<NavigationState>()(
   persist(
     (set) => ({
-      selectedNavVal: AppNavBarItems.workflows!.value as NavSection,
+      selectedNavVal: SidebarNavItems.workflows!.value as NavSection,
       collapseNavBar: false,
-      mobileSidebarOpen: false,
+      sidebarOverlayOpen: false,
 
       setNavState: (navVal: NavSection) => set({ selectedNavVal: navVal }),
       toggleNavBarCollapse: () =>
         set((state) => ({ collapseNavBar: !state.collapseNavBar })),
       setNavBarCollapsed: (collapsed: boolean) =>
         set({ collapseNavBar: collapsed }),
-      setMobileSidebarOpen: (open: boolean) => set({ mobileSidebarOpen: open }),
-      toggleMobileSidebar: () =>
-        set((state) => ({ mobileSidebarOpen: !state.mobileSidebarOpen })),
+      setSidebarOverlayOpen: (open: boolean) =>
+        set({ sidebarOverlayOpen: open }),
+      toggleSidebarOverlay: () =>
+        set((state) => ({ sidebarOverlayOpen: !state.sidebarOverlayOpen })),
     }),
     {
       name: "apiweave:v1:navigation",

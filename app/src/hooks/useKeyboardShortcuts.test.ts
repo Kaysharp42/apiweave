@@ -38,6 +38,21 @@ describe("useKeyboardShortcuts", () => {
     expect(onNextTab).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves a chord it has no callback for to whoever does", () => {
+    // The shell mounts this hook with only onToggleSidebar while a page route
+    // covers the canvas; it must not swallow Ctrl+W there.
+    renderHook(() => useKeyboardShortcuts({ onToggleSidebar: vi.fn() }));
+    const event = new KeyboardEvent("keydown", {
+      key: "w",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(false);
+  });
+
   it("fires onNewWorkflow for ctrl+n", () => {
     const onNewWorkflow = vi.fn();
     renderHook(() => useKeyboardShortcuts({ onNewWorkflow }));
@@ -54,6 +69,28 @@ describe("useKeyboardShortcuts", () => {
     press({ key: "w", ctrlKey: true });
 
     expect(onCloseTab).toHaveBeenCalledTimes(1);
+  });
+
+  it("fires onToggleSidebar for ctrl+b, but not while typing", () => {
+    const onToggleSidebar = vi.fn();
+    renderHook(() => useKeyboardShortcuts({ onToggleSidebar }));
+
+    press({ key: "b", ctrlKey: true });
+    expect(onToggleSidebar).toHaveBeenCalledTimes(1);
+
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "b",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    expect(onToggleSidebar).toHaveBeenCalledTimes(1);
+    input.remove();
   });
 
   it("fires onNextTab / onPrevTab for ctrl+tab and ctrl+shift+tab", () => {
@@ -132,6 +169,16 @@ describe("useKeyboardShortcuts", () => {
     expect(onCloseTab).not.toHaveBeenCalled();
     dispatch({ key: "?", code: "KeyM", shiftKey: true });
     expect(onShowShortcutsHelp).toHaveBeenCalledTimes(1);
+  });
+
+  it("focuses search with / whether or not the layout needs Shift to type it", () => {
+    const onFocusSearch = vi.fn();
+    renderHook(() => useKeyboardShortcuts({ onFocusSearch }));
+
+    press({ key: "/" });
+    // AZERTY types "/" with Shift on the ":" key; German with Shift+7.
+    press({ key: "/", shiftKey: true });
+    expect(onFocusSearch).toHaveBeenCalledTimes(2);
   });
 
   it("does not fire ctrl+n with another modifier held", () => {

@@ -1,7 +1,7 @@
 import { z } from "zod"
 import { PostmanRequiredSecretSchema } from "./PostmanRequiredSecretSchema"
 
-/** The project a Postman import created, and what the user still has to do. */
+/** The project a Postman import created or added to, and what the user still has to do. */
 export const PostmanImportResultSchema = z
   .object({
     projectId: z.string(),

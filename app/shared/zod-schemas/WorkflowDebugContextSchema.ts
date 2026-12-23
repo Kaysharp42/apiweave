@@ -1,6 +1,8 @@
 import { z } from "zod"
+import { AppliedAriaScopeSchema } from "./AriaScopeSchema"
 import { JsonValueSchema } from "./JsonValueSchema"
 import { McpWorkflowDiagnosisSchema } from "./McpWorkflowDiagnosisSchema"
+import { EvidenceCallSchema } from "./NodeEvidenceSchema"
 import { RevisionSchema } from "./RevisionSchema"
 import { RunnerNodeStatusSchema } from "./RunnerNodeStatusSchema"
 import { TimestampSchema } from "./TimestampSchema"
@@ -28,7 +30,7 @@ const DebugRunSchema = z
     runId: z.string().min(1),
     workflowId: z.string().min(1),
     status: z.enum(["pending", "running", "completed", "failed", "cancelled", "interrupted"]),
-    runRev: RevisionSchema,
+    workflowRev: RevisionSchema.nullable(),
     trigger: z.enum(["manual", "schedule"]),
     startedAt: TimestampSchema.nullable().optional(),
     completedAt: TimestampSchema.nullable().optional(),
@@ -71,9 +73,36 @@ const DebugEvidenceSelectorSchema = z
         workspaceId: z.string().min(1),
         runId: z.string().min(1),
         nodeIds: z.array(z.string().min(1)).min(1),
-        sections: z.array(z.enum(["error", "assertions", "extractors", "request", "response"])).min(1),
+        sections: z.array(z.enum(["error", "assertions", "extractors", "request", "response", "browser", "call"])).min(1),
       })
       .strict(),
+  })
+  .strict()
+
+/**
+ * A failed browser step, compacted for the one-call debug read: what ran, what
+ * it compared, which page it was on, and the start of its ARIA snapshot with
+ * byte accounting — scoped to the open dialog or main landmark when the page
+ * has one (`ariaSnapshotScope`; `ariaSnapshotScopeNote` says why a scope fell
+ * back to the whole page). Screenshots are presence only. Budget pressure
+ * removes the page text (see `dropBrowserSummaries`), never the identity
+ * fields, so the `moreDetail` selector that asks for the `browser` section
+ * stays meaningful.
+ */
+const DebugBrowserSummarySchema = z
+  .object({
+    action: z.string().min(1),
+    url: z.string().optional(),
+    title: z.string().optional(),
+    expected: z.string().optional(),
+    actual: z.string().optional(),
+    hasScreenshot: z.boolean(),
+    ariaSnapshotPreview: z.string().optional(),
+    /** Present only when a snapshot was stored: the part of the page the preview windows. */
+    ariaSnapshotScope: AppliedAriaScopeSchema.optional(),
+    ariaSnapshotScopeNote: z.string().optional(),
+    ariaSnapshotTruncated: z.boolean(),
+    ariaSnapshotBytes: z.number().int().nonnegative(),
   })
   .strict()
 
@@ -90,6 +119,9 @@ const DebugEvidenceSchema = z
     unresolvedPlaceholders: z.array(z.string().min(1)),
     assertionFailureCount: z.number().int().nonnegative(),
     extractorMissCount: z.number().int().nonnegative(),
+    browser: DebugBrowserSummarySchema.optional(),
+    /** A Call Workflow node's child runs — the same summary the evidence read carries. */
+    call: EvidenceCallSchema.optional(),
     moreDetail: DebugEvidenceSelectorSchema,
   })
   .strict()
@@ -145,15 +177,17 @@ const DebugNextReadSchema = z
  * failed nodes plus their nearest dependencies with incident edges, unresolved
  * placeholders, environment key presence with provenance, secret
  * names/resolution metadata only (never values), and bounded error evidence
- * with selectors for more detail.
+ * with selectors for more detail — a failed browser step adds its action,
+ * page URL/title, compared values and the start of its ARIA snapshot, and a
+ * failed Call Workflow node adds its child-run summary (target, child runIds,
+ * per-iteration statuses) so the callee's own run is one read away.
  *
  * Held to a 32 KiB aggregate inline budget. Over-budget detail moves to
  * `omittedNodeIds`/`nextReads` with explicit continuation arguments — counts
  * still describe every failure, and partial reads are never presented as
- * complete. `run.runRev` is the run record's own revision, never a workflow
- * revision; `graphCorrelation` compares the revision the run was created
- * against with the current one (unknown only for runs recorded before that
- * was tracked).
+ * complete. `run.workflowRev` is the workflow revision the run executed
+ * (null for runs recorded before it was tracked); `graphCorrelation` compares
+ * that revision with the current one.
  */
 export const WorkflowDebugContextSchema = z
   .object({

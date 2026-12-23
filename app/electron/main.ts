@@ -1,14 +1,16 @@
 // fallow-ignore-file code-duplication -- the agents registry table is the typed routing surface of this process: every row names a channel and forwards to its service method, so any channel gained clones every other by construction (same reasoning as `src/utils/apiweaveClient.ts`); fallow 2.104 has no range form, so file-level is the only single-justification form available
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, session, shell } from "electron"
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, net, protocol, session, shell } from "electron"
 import type { MenuItemConstructorOptions, Tray } from "electron"
 import path from "node:path"
-import { renameSync } from "node:fs"
+import os from "node:os"
+import { mkdirSync, renameSync } from "node:fs"
 import { pathToFileURL } from "node:url"
 import { IpcRouter, attachIpcRouter } from "../core/ipc/index"
 import { emitRunProgress, isTrustedSender } from "../core/ipc/register"
 import { registerAllHandlers, type HandlerDeps } from "../core/ipc/handlers"
 import { canonicalizeExistingWorkflows } from "../core/db/canonicalize_existing_workflows"
-import { initDatabase, type InitializedDatabase } from "../core/db"
+import type { InitializedDatabase } from "../core/db"
+import { startDatabase } from "./database_startup"
 import {
   AgentRepository,
   AgentRunApprovalRepository,
@@ -16,9 +18,11 @@ import {
   CollectionRepository,
   EnvironmentRepository,
   NodePresetRepository,
+  RunArtifactRepository,
   RunRepository,
   ProjectRunRepository,
   SecretRepository,
+  SnapshotRepository,
   WorkflowRepository,
   WorkspaceGitRepository,
   WorkspaceRepository,
@@ -40,19 +44,25 @@ import {
   EnvironmentService,
   NodePresetService,
   RunService,
+  RunInputChecker,
+  secretStateOf,
+  type RunInputGate,
   ProjectRunService,
+  RunOverviewService,
   SecretService,
   ProjectExportService,
   ImportService,
   OAuthService,
   NetworkSettingsService,
+  BrowserSettingsService,
+  BrowserRecordingService,
+  GrpcDiscoveryService,
 } from "../core/services"
+import { replayToNode } from "../core/services/browser_replay"
 import { RunScheduler, RunEventBroker, SafeHttp, DynamicFunctions, ProjectRunner } from "../core/runner"
+import { detectInstalledBrowsers } from "../core/runner/browser/detect"
 import { WallClockProvider, CryptoRandomProvider } from "../core/runner/harness/providers"
 import { McpHost } from "../core/mcp"
-import { MCP_SERVER_INFO_TOOL, MCP_TOOLS, toolName } from "../core/mcp/tools"
-import { MCP_PROMPTS } from "../core/mcp/prompts"
-import { MCP_RESOURCES } from "../core/mcp/resources"
 import { AgentEventBroker } from "../core/agents/agent_event_broker"
 import { hydratePathFromLoginShell } from "../core/agents/login_path"
 import { AgentProcessManager } from "./agent_process_manager"
@@ -60,24 +70,25 @@ import type { AgentDefinition } from "@shared/types/AgentDefinition"
 import type { AgentScope } from "@shared/types/AgentScope"
 import type { AgentEmbeddedLaunchRequest, AgentLaunchRequest } from "@shared/types/AgentsBridge"
 import type { McpStatus } from "@shared/types/McpStatus"
-import type { MCPTool } from "@shared/types/MCPTool"
-import type { MCPPrompt } from "@shared/types/MCPPrompt"
-import type { MCPResource } from "@shared/types/MCPResource"
-import type { McpTestResult } from "@shared/types/McpTestResult"
 import type { WorkflowChangedEvent } from "@shared/types/WorkflowChangedEvent"
 import type { AgentWriteEvent } from "@shared/types/AgentWriteEvent"
-import type { RunStartedEvent } from "@shared/types/RunStartedEvent"
+import type { RunFinishedEvent } from "@shared/types/RunFinishedEvent"
+import type { RunInputsMissingEvent } from "@shared/types/RunInputsMissingEvent"
 import type { OAuthTokenRequest } from "@shared/types/OAuthTokenRequest"
 import {
   AGENT_CHANNELS,
   AGENT_OUTPUT_PORT_CHANNEL,
   AGENT_SESSION_CHANGED_CHANNEL,
   AGENT_WRITE_CHANNEL,
+  BROWSER_CHANNELS,
+  BROWSER_RECORDING_CHANNEL,
   GIT_SIGN_IN_PROMPT_CHANNEL,
   GIT_STATUS_CHANGED_CHANNEL,
   NETWORK_CHANNELS,
   OAUTH_CHANNELS,
   PROJECT_RUN_CHANGED_CHANNEL,
+  RUN_INPUTS_MISSING_CHANNEL,
+  RUN_FINISHED_CHANNEL,
   RUN_STARTED_CHANNEL,
   SCREEN_READER_ARG,
   UPDATE_STATUS_CHANGED_CHANNEL,
@@ -92,6 +103,9 @@ import { getLogger } from "../core/logging/logger"
 import { initLogging, ipcLog, logFilePath, revealLogFile } from "./logging"
 import { startupFailureMessage } from "./startup_failure"
 import { runSmokeTest, SMOKE_TEST_SWITCH } from "./smoke_test"
+import { loadBrowserDriver, type BrowserLaunchSettings } from "../core/runner/browser/session"
+import { browserNetwork } from "../core/runner/browser/network"
+import type { NetworkConfig } from "../core/runner/network"
 import {
   AGENT_RUN_APPROVAL_BUTTONS,
   AGENT_RUN_APPROVAL_TIMEOUT_MS,
@@ -99,10 +113,35 @@ import {
   agentRunApprovalText,
 } from "./agent_run_approval"
 import { askRendererToClose, createQuitGate, type CloseRequestTarget } from "./close_handshake"
-import { createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin } from "./background"
+import { RunInputsNoticeThrottle } from "./run_inputs_notice"
+import { HIDDEN_ARG, createTray, getOpenAtLogin, launchedHidden, setOpenAtLogin } from "./background"
+import { installMcpLauncher } from "./mcp_launcher"
+import { registerAgentConnectionHandlers } from "./mcp_agent_connections"
+import { MCP_CATALOG_FILE, MCP_TOKEN_FILE } from "../core/mcp/launcher/contract"
 import type { BackgroundSettings } from "@shared/types/BackgroundSettings"
+import type { WindowChromeState } from "@shared/types/WindowChromeState"
+import type { ThemePreference } from "@shared/types/ThemePreference"
+import {
+  isWindowChromeRequest,
+  NATIVE_CONTROLS_HEIGHT,
+  overlayColors,
+  windowColors,
+} from "./window_chrome"
+import {
+  initialWindowTheme,
+  storedWindowPreference,
+  WINDOW_THEME_SETTING,
+} from "./window_theme"
 import type { UpdatePolicy, UpdateStatus } from "@shared/types/UpdateStatus"
 import { isUpdatePolicy } from "@shared/types/UpdateStatus"
+import type { AppInfo } from "@shared/types/AppInfo"
+
+if (!app.isPackaged && !app.commandLine.hasSwitch("user-data-dir")) {
+  const devData = path.join(app.getPath("appData"), "APIWeave-dev")
+  mkdirSync(devData, { recursive: true })
+  app.setPath("userData", devData)
+  app.setPath("sessionData", devData)
+}
 
 const bootstrapLog = getLogger("bootstrap")
 const isSmokeTest = app.commandLine.hasSwitch(SMOKE_TEST_SWITCH)
@@ -143,6 +182,59 @@ function publishDataRefresh(event: AgentWriteEvent): void {
   mainWindow.webContents.send(AGENT_WRITE_CHANNEL, event)
 }
 
+/** Logs `describe(count)` when a startup sweep found something to report. */
+function reportCount(
+  log: ReturnType<typeof getLogger>,
+  count: number,
+  describe: (count: number) => string,
+): void {
+  if (count > 0) log.info(describe(count))
+}
+
+/** Applies the saved network settings; one that no longer loads leaves the defaults in place. */
+function applySavedNetwork(
+  settings: NetworkSettingsService,
+  apply: (config: NetworkConfig) => void,
+): void {
+  try {
+    apply(settings.config())
+  } catch (error) {
+    bootstrapLog.warn(`network settings not applied: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+const versionOrUnknown = (version: string | undefined): string => version ?? "unknown"
+
+/** A hidden launch is the user's own unless this is the smoke test, which always shows. */
+const launchedHiddenOutsideSmokeTest = (): boolean => !isSmokeTest && launchedHidden()
+
+/** The packaged-app smoke test: the window loads, a PTY spawns, the browser driver resolves — then the app exits. */
+function startSmokeTest(windowLoaded: Promise<boolean>, agentPtyHost: AgentProcessManager): void {
+  if (!isSmokeTest) return
+  void runSmokeTest(
+    {
+      windowLoaded,
+      spawnPty: () =>
+        agentPtyHost.start({
+          sessionId: "smoke-test",
+          file: process.platform === "win32" ? (process.env["ComSpec"] ?? "cmd.exe") : "/bin/sh",
+          args: process.platform === "win32" ? ["/c", "exit"] : ["-c", "exit 0"],
+          cwd: app.getPath("temp"),
+          env: {},
+          cols: 80,
+          rows: 24,
+          sessionIdPattern: null,
+        }),
+      loadBrowserDriver,
+    },
+    (message) => bootstrapLog.info(message),
+  ).then((code) => {
+    database?.close()
+    database = null
+    app.exit(code)
+  })
+}
+
 let database: InitializedDatabase | null = null
 let scheduler: RunScheduler | null = null
 let mcpHost: McpHost | null = null
@@ -154,7 +246,11 @@ let agentProcesses: AgentProcessManager | null = null
 let gitSync: GitSyncService | null = null
 // A sign-in's gh or glab waits up to 15 minutes for its code; quitting stops it.
 let gitSignIns: GitSignIns | null = null
+// A recording's browser window outlives nothing: quitting closes it.
+let browserRecording: BrowserRecordingService | null = null
 let isQuitting = false
+let preparingDatabase = false
+let showAfterStartup = false
 // Closing the window hides it to the tray (app_settings background.closeToTray).
 let closeToTray = false
 // Set once an update install is under way: it closes the window itself, and hiding would stall it.
@@ -170,6 +266,16 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 let mainWindow: BrowserWindow | null = null
+/**
+ * The appearance the window painted last run, read from `app_settings` at
+ * startup and kept current from `window:applyChrome`. It is what a new window
+ * opens in, so the launch does not flash the wrong ground first.
+ *
+ * The preference, not the resolved theme: a `system` user must follow an OS
+ * flip that happened while the app was closed, and only "system" can be told
+ * apart from an explicit dark choice.
+ */
+let savedWindowPreference: ThemePreference | null = null
 
 /**
  * The window's side of the quit handshake. A direct `webContents` channel, not
@@ -232,7 +338,7 @@ function showMainWindow(): void {
 /** The tray exists while something can put the window there. */
 function syncTray(startedHidden: boolean): void {
   if (closeToTray || startedHidden) {
-    tray ??= createTray(path.join(__dirname, "icon.png"), { open: showMainWindow, quit: () => app.quit() })
+    tray ??= createTray(path.join(__dirname, "tray.png"), { open: showMainWindow, quit: () => app.quit() })
     return
   }
   tray?.destroy()
@@ -293,23 +399,67 @@ function installApplicationMenu(): void {
   Menu.setApplicationMenu(template.length > 0 ? Menu.buildFromTemplate(template) : null)
 }
 
+/**
+ * Paint what the page cannot: the window background for the renderer's theme,
+ * and the native controls, dimmed with the page under a dialog. The overlay is
+ * Windows/Linux only: macOS shows its traffic lights, which the OS colours.
+ */
+function applyWindowChrome(win: BrowserWindow, state: WindowChromeState): void {
+  if (win.isDestroyed()) return
+  win.setBackgroundColor(windowColors(state.theme).background)
+  if (process.platform !== "darwin") {
+    win.setTitleBarOverlay({
+      ...overlayColors(state),
+      height: NATIVE_CONTROLS_HEIGHT,
+    })
+  }
+}
+
 /** Resolves whether the window loaded app://local/. */
 async function createWindow(show = true): Promise<boolean> {
+  // Native controls are drawn over the main column's top row rather than by us: Windows and
+  // Linux get titleBarOverlay, which is also what gives Windows 11 its snap
+  // layouts on hover, and macOS keeps its traffic lights with hiddenInset.
+  // Before the renderer has painted, the appearance the window painted last
+  // run is what it will paint again; the OS light/dark guess is only the
+  // first-run fallback. A saved `system` preference asks the OS here, so an
+  // OS flip while the app was closed still opens in the right ground.
+  const colors = windowColors(
+    initialWindowTheme(savedWindowPreference, nativeTheme.shouldUseDarkColors),
+  )
   const win = new BrowserWindow({
     show,
     width: 1280,
     height: 800,
-    // Deliberately below the ~1024px the canvas toolbar was sized against.
-    // A tiling compositor gives the window the tile it decided on and ignores
-    // this hint, but Chromium still keeps the *viewport* at the minimum — so a
-    // 1024 floor in a 956px half-screen tile put the last 68px of every row
-    // (window controls, footer, banner actions) permanently off-screen, with
-    // nothing the page could do about it. Half of a 1080p screen, gaps
-    // included, fits under this.
-    minWidth: 900,
-    minHeight: 700,
-    frame: false,
-    backgroundColor: "#0b0b0f",
+    // Below the ~1024px the canvas toolbar was sized against, and low enough
+    // for 1366×768 at 125% scaling (~1093×614 logical) to open at its real
+    // size rather than being clipped. A tiling compositor gives the window the
+    // tile it decided on and ignores this hint, but Chromium still keeps the
+    // *viewport* at the minimum — so the floor is kept at the smallest desktop
+    // shell that still lays out: the 768px compact breakpoint plus room for
+    // the rail, and a top row, content and footer that still fit vertically.
+    // Below 1024px the shell auto-rails the sidebar to 68px (see
+    // `useSidebarChrome`), which is what keeps the canvas toolbar whole at this
+    // floor.
+    minWidth: 800,
+    minHeight: 560,
+    backgroundColor: colors.background,
+    ...(process.platform === "darwin"
+      ? {
+          titleBarStyle: "hiddenInset" as const,
+          // Centred in the rail's 40px top row (`--aw-top-row`). The 12px start
+          // leaves the three 12px lights ending at x≈66, inside the 68px rail,
+          // so no main-column content ever sits under them.
+          trafficLightPosition: { x: 12, y: 13 },
+        }
+      : {
+          titleBarStyle: "hidden" as const,
+          titleBarOverlay: {
+            color: colors.titleBar,
+            symbolColor: colors.symbols,
+            height: NATIVE_CONTROLS_HEIGHT,
+          },
+        }),
     // Packaged Windows/macOS builds get the taskbar/dock icon from the exe's
     // embedded resource (electron-builder's build.win/mac.icon), but this is
     // still needed for dev (`npm start`) and for Linux, where windows are
@@ -325,16 +475,6 @@ async function createWindow(show = true): Promise<boolean> {
 
   mainWindow = win
 
-  ipcMain.on("window:minimize", () => win.minimize())
-  ipcMain.on("window:toggleMaximize", () => {
-    if (win.isMaximized()) {
-      win.unmaximize()
-      return
-    }
-
-    win.maximize()
-  })
-  ipcMain.on("window:close", () => win.close())
   win.on("close", (event) => {
     if (closeToTray && !isQuitting && !installingUpdate) {
       event.preventDefault()
@@ -344,8 +484,6 @@ async function createWindow(show = true): Promise<boolean> {
     if (!mayQuit()) event.preventDefault()
   })
 
-  win.on("maximize", () => win.webContents.send("window:maximizeChanged", true))
-  win.on("unmaximize", () => win.webContents.send("window:maximizeChanged", false))
   win.on("closed", () => {
     mainWindow = null
   })
@@ -451,16 +589,28 @@ if (!hasSingleInstanceLock) {
   bootstrapLog.info("second instance rejected; quitting")
   app.quit()
 } else {
-  app.on("second-instance", () => {
+  app.on("second-instance", (_event, argv) => {
+    // The MCP launcher starts the app hidden whenever it cannot reach the MCP
+    // server — including while this instance runs with the server off. That
+    // is not the user asking for the window.
+    if (argv.includes(HIDDEN_ARG)) {
+      bootstrapLog.info("second-instance event from a hidden launch; leaving the window as it is")
+      return
+    }
     bootstrapLog.info("second-instance event; showing existing window")
     // Also the way back to a window hidden on a desktop that shows no tray.
     if (mainWindow !== null) showMainWindow()
+    else showAfterStartup = true
   })
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     installApplicationMenu()
     restrictPermissions(session.defaultSession)
-    database = initDatabase({ userDataPath: app.getPath("userData") })
+    const startedHidden = launchedHiddenOutsideSmokeTest()
+    preparingDatabase = true
+    const startup = await startDatabase(app.getPath("userData"), startedHidden || isSmokeTest)
+    preparingDatabase = false
+    database = startup.database
     // One-shot in-place rewrite: any workflow row persisted before the
     // strict canonical-node schema landed is rewritten so its http-request
     // KV fields (headers/cookies/queryParams/pathVariables) become
@@ -468,9 +618,7 @@ if (!hasSingleInstanceLock) {
     // running on every startup costs only the graph_json read of (tens to
     // hundreds of) workflow rows.
     const canonicalised = canonicalizeExistingWorkflows(database.kvStore)
-    if (canonicalised > 0) {
-      bootstrapLog.info(`canonicalised ${canonicalised} workflow graph(s) to KeyValuePair[] form`)
-    }
+    reportCount(bootstrapLog, canonicalised, (n) => `canonicalised ${n} workflow graph(s) to KeyValuePair[] form`)
 
     // Repositories — the only DB touchpoint. Every write to a workspace's
     // content is also reported to git sync, which commits it in auto mode.
@@ -486,12 +634,20 @@ if (!hasSingleInstanceLock) {
     }
     const workflows = new WorkflowRepository(database.kvStore, sendWorkflowChanged)
     const runs = new RunRepository(database.kvStore)
+    const runArtifacts = new RunArtifactRepository(database.kvStore)
     const environments = new EnvironmentRepository(database.kvStore, noteWorkspaceWrite)
     const collections = new CollectionRepository(database.kvStore, noteWorkspaceWrite)
     const nodePresets = new NodePresetRepository(database.kvStore)
+    const snapshots = new SnapshotRepository(database.kvStore)
     const agents = new AgentRepository(database.kvStore)
     const secretStore = new SecretRepository(database.kvStore)
     const appSettings = new AppSettingsRepository(database.kvStore)
+    // The appearance the window painted last run. Read here, before
+    // `createWindow`, so the first frame opens in the user's preference rather
+    // than guessing from the OS — except for `system`, which asks the OS.
+    savedWindowPreference = storedWindowPreference(
+      appSettings.get(WINDOW_THEME_SETTING),
+    )
     const agentRunApprovals = new AgentRunApprovalRepository(database.kvStore)
     // Whether an agent-started run may use its resolved secrets without the
     // native approval prompt. The MCP settings panel owns the switch; the
@@ -533,10 +689,21 @@ if (!hasSingleInstanceLock) {
     // setting that no longer loads (a certificate file moved) leaves the
     // defaults in place; the Network page shows the problem.
     const networkSettings = new NetworkSettingsService(appSettings, keyfile.masterKek)
-    try {
-      http.configure(networkSettings.config())
-    } catch (error) {
-      bootstrapLog.warn(`network settings not applied: ${error instanceof Error ? error.message : String(error)}`)
+    // What requests use now, kept for the browser: a page goes through the same
+    // proxy and presents the same client certificates.
+    let networkConfig: NetworkConfig = {}
+    const applyNetwork = (config: NetworkConfig): void => {
+      http.configure(config)
+      networkConfig = config
+    }
+    applySavedNetwork(networkSettings, applyNetwork)
+    // Settings > Browser: which installed browser a run drives and whether it
+    // is visible. Read on every launch, so a change applies to the next run.
+    const browserSettings = new BrowserSettingsService(appSettings)
+    /** The browser, proxy and client certificates every run, recording and replay starts with; each decides whether it is shown. */
+    const browserLaunch = (): Omit<BrowserLaunchSettings, "headless"> => {
+      const { channel } = browserSettings.get()
+      return { ...(channel === undefined ? {} : { channel }), ...browserNetwork(networkConfig) }
     }
     const functions = new DynamicFunctions(clock, rng)
     // Single run-event broker: the scheduler publishes raw transitions; the
@@ -551,15 +718,17 @@ if (!hasSingleInstanceLock) {
       // over MCP has no such caller in the renderer, so this is the only way a
       // canvas learns it should be showing one. The workflow identity is
       // resolved here because `run.started` does not carry it.
-      if (event.kind !== "run.started") return
-      const run = runs.getById(event.runId)
-      if (run === undefined) return
-      mainWindow.webContents.send(RUN_STARTED_CHANNEL, {
-        runId: run.runId,
-        workspaceId: run.workspaceId,
-        workflowId: run.workflowId,
-        iteration: run.iteration ?? null,
-      } satisfies RunStartedEvent)
+      if (event.kind !== "run.started" && event.kind !== "run.finished") return
+      const identity = runs.getEventIdentity(event.runId)
+      if (identity === undefined) return
+      if (event.kind === "run.started") {
+        mainWindow.webContents.send(RUN_STARTED_CHANNEL, identity)
+      } else {
+        mainWindow.webContents.send(RUN_FINISHED_CHANNEL, {
+          ...identity,
+          status: event.status,
+        } satisfies RunFinishedEvent)
+      }
     })
     scheduler = new RunScheduler({
       runs,
@@ -574,6 +743,13 @@ if (!hasSingleInstanceLock) {
       // One OAuth 2.0 token cache for the app session: client-credentials
       // tokens are reused across runs until they near expiry.
       oauthTokens: new Map(),
+      snapshots,
+      // A failed browser step's screenshot (migration 033) is stored by the
+      // executor's evidence path and read back by `runs.getArtifact`.
+      saveArtifact: (artifact) => runArtifacts.save(artifact),
+      // Settings > Browser, read at launch. The scheduler forces headless for an
+      // agent-started run, so `showBrowser` only ever affects the user's own.
+      browser: () => ({ ...browserLaunch(), headless: !browserSettings.get().showBrowser }),
       saveSecret: async (name, value, scope) => {
         await secretService.storePlaintext(scope.workspaceId, { ...scope, name, value, label: "OAuth 2.0 token" })
       },
@@ -610,9 +786,7 @@ if (!hasSingleInstanceLock) {
     })
 
     const interrupted = scheduler.reconcileOnStartup()
-    if (interrupted > 0) {
-      bootstrapLog.info(`reconciled ${interrupted} stuck run(s) to interrupted`)
-    }
+    reportCount(bootstrapLog, interrupted, (n) => `reconciled ${n} stuck run(s) to interrupted`)
 
     // Project runs drive the same scheduler, one workflow run at a time. Every
     // change to a project run's record goes to the renderer whole.
@@ -631,17 +805,56 @@ if (!hasSingleInstanceLock) {
       },
     })
     const interruptedProjectRuns = projectRunner.reconcileOnStartup()
-    if (interruptedProjectRuns > 0) {
-      bootstrapLog.info(`reconciled ${interruptedProjectRuns} stuck project run(s) to interrupted`)
-    }
+    reportCount(bootstrapLog, interruptedProjectRuns, (n) => `reconciled ${n} stuck project run(s) to interrupted`)
 
     // Services over the scoped repos; RunService drives the scheduler so
     // runs.create actually executes and runs.cancel aborts a live run. The
     // run-event broker gives runs.create/wait their event-driven observation
     // without DB polling; a disconnect or deadline never cancels the run.
     const workflowService = new WorkflowService(workflows, scopeResolver, collections, environments)
-    const runService = new RunService(runs, scopeResolver, scheduler, runEvents)
+    // Every run is checked for `{{env.*}}` that are not set and `{{secrets.*}}`
+    // that are not set or are empty before it starts: workflow runs, project runs and
+    // browser inspections. The renderer checks before its own runs and shows
+    // the result itself; an agent's refused run is pushed to the window,
+    // because only the user can add the secrets it lacks.
+    const runInputs = new RunInputChecker({
+      workflows,
+      environments,
+      // Opened here only to see whether the value is blank; it never leaves main.
+      secretState: async (name, chain) => secretStateOf(await secretService.resolvePlaintext(name, chain)),
+    })
+    // An agent retrying a refused run in a loop raises the window once per
+    // workflow per cooldown, not on every attempt.
+    const runInputsNotice = new RunInputsNoticeThrottle()
+    const runInputGate: RunInputGate = {
+      check: (workspaceId, workflowId, selectedEnvironmentId) => runInputs.check(workspaceId, workflowId, selectedEnvironmentId),
+      refused: (refusal, agent) => {
+        if (agent === undefined) return
+        mcpLog.info(`agent ${refusal.target.kind} run of '${refusal.target.name}' refused: values not set`)
+        const win = mainWindow
+        if (win === null || win.isDestroyed() || !runInputsNotice.admit(refusal)) return
+        if (!win.isFocused()) win.flashFrame(true)
+        win.webContents.send(RUN_INPUTS_MISSING_CHANNEL, { agent, refusal } satisfies RunInputsMissingEvent)
+      },
+    }
+    const runService = new RunService(runs, scopeResolver, scheduler, runEvents, runInputGate)
     const deps: HandlerDeps = {
+      // About describes this process; none of it is configurable from there.
+      app: {
+        info: {
+          version: app.getVersion(),
+          electron: versionOrUnknown(process.versions.electron),
+          chromium: versionOrUnknown(process.versions.chrome),
+          node: process.versions.node,
+          platform: process.platform,
+          arch: process.arch,
+          osVersion: os.release(),
+          dataFolder: app.getPath("userData"),
+        } satisfies AppInfo,
+        revealDataFolder: () => {
+          void shell.openPath(app.getPath("userData"))
+        },
+      },
       workspaces: new WorkspaceService(workspaces, workflows, scopeResolver),
       collections: new CollectionService(collections, workflows, scopeResolver),
       workflows: workflowService,
@@ -650,6 +863,8 @@ if (!hasSingleInstanceLock) {
       environments: new EnvironmentService(environments, scopeResolver, workflows, secretStore),
       nodePresets: new NodePresetService(nodePresets, scopeResolver),
       runs: runService,
+      snapshots,
+      runArtifacts,
       secrets: secretService,
       projects: new ProjectExportService(
         collections,
@@ -660,7 +875,9 @@ if (!hasSingleInstanceLock) {
         () => clock.isoNow(),
       ),
       imports: new ImportService(workflows, environments, collections, scopeResolver, http),
-      projectRuns: new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver),
+      grpcDiscovery: new GrpcDiscoveryService(http),
+      projectRuns: new ProjectRunService(projectRunner, projectRuns, collections, scopeResolver, runInputGate),
+      runOverview: new RunOverviewService({ runs, workflows, collections, projectRuns, environments, scopeResolver }),
     }
     registerAllHandlers(ipcRouter, deps)
 
@@ -672,10 +889,16 @@ if (!hasSingleInstanceLock) {
     // tool surface is whatever handlers are registered on the router — no
     // separate tool stack. The per-install token is already persisted, so
     // re-enabling reuses it.
-    const mcpTokenPath = path.join(app.getPath("userData"), "mcp-token")
+    const mcpTokenPath = path.join(app.getPath("userData"), MCP_TOKEN_FILE)
+    const mcpCatalogPath = path.join(app.getPath("userData"), MCP_CATALOG_FILE)
+    // The stdio launcher agents run, so they can start this app rather than
+    // finding its server missing. Copied on every launch, MCP on or off: an
+    // agent configured with it is what starts the app the next time.
+    const mcpLauncherPath = installMcpLauncher(app.getPath("userData"))
     const mcpStatus = (): McpStatus => ({
       running: mcpHost?.isRunning() ?? false,
       config: mcpHost?.getConfig() ?? null,
+      launcherPath: mcpLauncherPath,
       autoApproveAgentRuns: readAutoApproveAgentRuns(),
     })
     const readMcpEnabled = (): boolean => {
@@ -696,6 +919,31 @@ if (!hasSingleInstanceLock) {
         return handler(...args)
       }
     }
+    // The renderer's theme lives in localStorage, which main cannot read, and
+    // only the renderer knows when a dialog dims the page. It calls this on
+    // either change, so the native controls repaint with the page rather than
+    // at the next launch, and dim under a dialog's backdrop with everything
+    // else. The renderer also sends its preference, which main remembers so
+    // the next launch can ask the OS on a `system` preference.
+    // Registered once here, not per window: `ipcMain.handle` throws on a second
+    // registration, and a window hidden to the tray can be recreated after it
+    // was closed.
+    ipcMain.handle(
+      "window:applyChrome",
+      requireTrustedSender((state: unknown): void => {
+        if (!isWindowChromeRequest(state)) return
+        // Only on a preference change: a dialog opening or closing calls this
+        // too, and a row written per backdrop would be one write per dialog.
+        if (state.preference !== savedWindowPreference) {
+          savedWindowPreference = state.preference
+          if (database !== null) {
+            appSettings.set(WINDOW_THEME_SETTING, state.preference)
+          }
+        }
+        if (mainWindow === null) return
+        applyWindowChrome(mainWindow, state)
+      }),
+    )
     ipcMain.handle("mcp:getStatus", requireTrustedSender(() => mcpStatus()))
     ipcMain.handle(
       "mcp:enable",
@@ -704,6 +952,7 @@ if (!hasSingleInstanceLock) {
           mcpHost = new McpHost({
             router: ipcRouter,
             tokenFilePath: mcpTokenPath,
+            catalogFilePath: mcpCatalogPath,
             version: app.getVersion(),
             broker: runEvents,
           })
@@ -747,76 +996,15 @@ if (!hasSingleInstanceLock) {
         return mcpStatus()
       }),
     )
-    ipcMain.handle(
-      "mcp:listTools",
-      requireTrustedSender(
-        (): readonly MCPTool[] => [
-          { name: MCP_SERVER_INFO_TOOL.name, description: MCP_SERVER_INFO_TOOL.description },
-          ...MCP_TOOLS.map((spec) => ({ name: toolName(spec), description: spec.description })),
-        ],
-      ),
-    )
-    ipcMain.handle(
-      "mcp:listPrompts",
-      requireTrustedSender(
-        (): readonly MCPPrompt[] =>
-          MCP_PROMPTS.map((spec) => ({ name: spec.name, description: spec.description })),
-      ),
-    )
-    ipcMain.handle(
-      "mcp:listResources",
-      requireTrustedSender((): readonly MCPResource[] => MCP_RESOURCES.map((spec) => ({ ...spec }))),
-    )
-    // Probe the endpoint from the trusted main process: a renderer fetch sends an
-    // app-scheme Origin that the host's DNS-rebinding guard rejects, so it can
-    // only ever report failure. Main sends no Origin and is accepted.
-    ipcMain.handle(
-      "mcp:testConnection",
-      requireTrustedSender(async (): Promise<McpTestResult> => {
-        const config = mcpHost?.getConfig()
-        if (!mcpHost?.isRunning() || config === null || config === undefined) {
-          return { ok: false, status: null }
-        }
-        const authHeaders = { Authorization: `Bearer ${config.token}` }
-        try {
-          const response = await fetch(config.url, {
-            method: "POST",
-            headers: {
-              ...authHeaders,
-              "Content-Type": "application/json",
-              Accept: "application/json, text/event-stream",
-            },
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              id: 1,
-              method: "initialize",
-              params: {
-                protocolVersion: "2025-06-18",
-                capabilities: {},
-                clientInfo: { name: "apiweave-ui", version: app.getVersion() },
-              },
-            }),
-          })
-          // initialize opens a retained session; DELETE it so a probe never leaks.
-          const session = response.headers.get("mcp-session-id")
-          if (session !== null) {
-            await fetch(config.url, {
-              method: "DELETE",
-              headers: { ...authHeaders, "mcp-session-id": session },
-            }).catch(() => undefined)
-          }
-          return { ok: response.ok, status: response.status }
-        } catch {
-          return { ok: false, status: null }
-        }
-      }),
-    )
-
+    // Connect your agents: writes the launcher into each MCP client's own user
+    // config, only on the user's click. Off the router, like every mcp:* channel.
+    const hasGlobalMcpEntry = registerAgentConnectionHandlers(ipcMain, requireTrustedSender, mcpLauncherPath)
     // Restore the user's persisted MCP choice on launch.
     if (readMcpEnabled()) {
       mcpHost = new McpHost({
         router: ipcRouter,
         tokenFilePath: mcpTokenPath,
+        catalogFilePath: mcpCatalogPath,
         version: app.getVersion(),
         broker: runEvents,
       })
@@ -903,7 +1091,6 @@ if (!hasSingleInstanceLock) {
 
     // Off the router like updates:*: registering a login item is not something
     // a local agent on the MCP bridge gets to do.
-    const startedHidden = !isSmokeTest && launchedHidden()
     closeToTray = appSettings.getBoolean("background.closeToTray")
     syncTray(startedHidden)
     const backgroundSettings = (): BackgroundSettings => ({ closeToTray, openAtLogin: getOpenAtLogin() })
@@ -951,7 +1138,7 @@ if (!hasSingleInstanceLock) {
     ipcMain.handle(
       NETWORK_CHANNELS.save,
       requireTrustedSender((update: unknown) => {
-        http.configure(networkSettings.save(update))
+        applyNetwork(networkSettings.save(update))
         return networkSettings.state()
       }),
     )
@@ -971,15 +1158,55 @@ if (!hasSingleInstanceLock) {
       }),
     )
 
+    // Settings > Browser. Off the router like network:*: which browser runs and
+    // whether a window appears on the user's screen is the user's call, never an
+    // agent's. `listInstalled` launches and closes each candidate to find out;
+    // results are cached for a minute and `force` re-checks.
+    ipcMain.handle(BROWSER_CHANNELS.getSettings, requireTrustedSender(() => browserSettings.get()))
+    ipcMain.handle(BROWSER_CHANNELS.setSettings, requireTrustedSender((settings: unknown) => browserSettings.save(settings)))
+    ipcMain.handle(BROWSER_CHANNELS.listInstalled, requireTrustedSender((force: unknown) => detectInstalledBrowsers({ force: force === true })))
+
+    // Recording. Off the router for a sharper reason still: it opens a window
+    // on the user's screen and sees every key typed into it. The steps go to
+    // the canvas, which inserts them; nothing here writes a workflow.
+    const recordingService = new BrowserRecordingService({
+      workflows,
+      environments,
+      secrets: {
+        list: (workspaceId, scopeType, scopeId) => secretService.list(workspaceId, scopeType, scopeId),
+        resolvePlaintext: (name, chain) => secretService.resolvePlaintext(name, chain),
+      },
+      launch: browserLaunch,
+      publish: (event) => {
+        if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.webContents.send(BROWSER_RECORDING_CHANNEL, event)
+      },
+      now: () => Date.now(),
+      // Re-pick and re-record replay the workflow as an ordinary run, in a
+      // browser on the user's screen that the run leaves open.
+      replay: (request, signal) => {
+        const runs = scheduler
+        if (runs === null) return Promise.reject(new Error("the run scheduler is not ready"))
+        return replayToNode(runs, { ...browserLaunch(), headless: false }, request, signal)
+      },
+    })
+    browserRecording = recordingService
+    ipcMain.handle(BROWSER_CHANNELS.startRecording, requireTrustedSender((request: unknown) => recordingService.start(request)))
+    ipcMain.handle(BROWSER_CHANNELS.stopRecording, requireTrustedSender(() => recordingService.stop()))
+    ipcMain.handle(BROWSER_CHANNELS.recordingStatus, requireTrustedSender(() => recordingService.status()))
+    ipcMain.handle(BROWSER_CHANNELS.repickElement, requireTrustedSender((request: unknown) => recordingService.repick(request)))
+    ipcMain.handle(BROWSER_CHANNELS.rerecordFrom, requireTrustedSender((request: unknown) => recordingService.rerecord(request)))
+    ipcMain.handle(BROWSER_CHANNELS.recordAfter, requireTrustedSender((request: unknown) => recordingService.recordAfter(request)))
+
     // Version history. Off the router like network:* — see registerGitHandlers.
     const hostCli = new HostCliService()
-    gitSync = createGitSync(
+    const sync = createGitSync(
       app.getPath("userData"),
       {
         workspaces,
         collections,
         workflows,
         environments,
+        presets: nodePresets,
         workspaceGit: new WorkspaceGitRepository(database.kvStore),
       },
       hostCli,
@@ -990,7 +1217,8 @@ if (!hasSingleInstanceLock) {
       },
       publishDataRefresh,
     )
-    gitSignIns = registerGitHandlers(ipcMain, requireTrustedSender, gitSync, hostCli, {
+    gitSync = sync
+    gitSignIns = registerGitHandlers(ipcMain, requireTrustedSender, sync, hostCli, {
       // Only ever a page gh or glab printed for the host being signed in to.
       openExternal: (url) => shell.openExternal(url),
       showPrompt: (prompt) => {
@@ -1003,7 +1231,7 @@ if (!hasSingleInstanceLock) {
         if (mainWindow !== null && !mainWindow.isDestroyed()) mainWindow.focus()
       },
     })
-    gitSync.start().catch((error: unknown) => bootstrapLog.warn("version history sync could not start", error))
+    sync.start().catch((error: unknown) => bootstrapLog.warn("version history sync could not start", error))
 
     // Coding agents. Off the router for the same reason as mcp:* and updates:*
     // above, and more sharply: the router is the MCP bridge's handler list, so
@@ -1037,6 +1265,7 @@ if (!hasSingleInstanceLock) {
         return result.canceled ? null : (result.filePaths[0] ?? null)
       },
       getMcpConfig: () => mcpHost?.getConfig() ?? null,
+      hasGlobalMcpEntry,
       agentFilesDir: path.join(app.getPath("userData"), "agent-files"),
       pty: agentPtyHost,
     })
@@ -1049,17 +1278,13 @@ if (!hasSingleInstanceLock) {
     // Anything still marked live is a leftover from a crash — the process it
     // named did not outlive the app that owned it.
     const orphaned = agents.markOrphanedSessionsFailed()
-    if (orphaned > 0) {
-      agentsLog.info(`marked ${orphaned} orphaned agent session(s) failed`)
-    }
+    reportCount(agentsLog, orphaned, (n) => `marked ${n} orphaned agent session(s) failed`)
     // The same crash leaves scratch files behind, and those are not inert: an
     // agent's MCP config carries a live bearer token for this app. The launch
     // path sweeps too, but only on the next launch — a user who never starts
     // another agent would keep the last run's token on disk indefinitely.
     const swept = agentService.sweepScratchFiles()
-    if (swept > 0) {
-      agentsLog.info(`reclaimed ${swept} stale agent scratch file(s)`)
-    }
+    reportCount(agentsLog, swept, (n) => `reclaimed ${n} stale agent scratch file(s)`)
     /**
      * Register one agents channel behind the trusted-sender guard, exactly like
      * the other privileged domains above. Every registration is the same two
@@ -1090,9 +1315,7 @@ if (!hasSingleInstanceLock) {
       [AGENT_CHANNELS.killSession, (sessionId: string) => agentService.killSession(sessionId)],
       [AGENT_CHANNELS.deleteSession, (sessionId: string) => agentService.deleteSession(sessionId)],
     ]
-    for (const [channel, handler] of agentHandlers) {
-      onAgents(channel, handler)
-    }
+    agentHandlers.forEach(([channel, handler]) => onAgents(channel, handler))
     // The one agents handler written out rather than wrapped: it has to reply
     // with a `MessagePort`, which cannot be returned through `invoke` at all —
     // only sent in a transfer list. So it needs the event, and `requireTrustedSender`
@@ -1181,30 +1404,9 @@ if (!hasSingleInstanceLock) {
       })
     })
 
-    const windowLoaded = createWindow(!startedHidden)
-    if (isSmokeTest) {
-      void runSmokeTest(
-        {
-          windowLoaded,
-          spawnPty: () =>
-            agentPtyHost.start({
-              sessionId: "smoke-test",
-              file: process.platform === "win32" ? (process.env["ComSpec"] ?? "cmd.exe") : "/bin/sh",
-              args: process.platform === "win32" ? ["/c", "exit"] : ["-c", "exit 0"],
-              cwd: app.getPath("temp"),
-              env: {},
-              cols: 80,
-              rows: 24,
-              sessionIdPattern: null,
-            }),
-        },
-        (message) => bootstrapLog.info(message),
-      ).then((code) => {
-        database?.close()
-        database = null
-        app.exit(code)
-      })
-    }
+    const windowLoaded = createWindow(!startedHidden || showAfterStartup)
+    startup.progress?.destroy()
+    startSmokeTest(windowLoaded, agentPtyHost)
 
     // macOS dock click: also brings back a window hidden to the tray.
     app.on("activate", showMainWindow)
@@ -1231,6 +1433,10 @@ app.on("window-all-closed", () => {
 })
 
 app.on("before-quit", (event) => {
+  if (preparingDatabase) {
+    event.preventDefault()
+    return
+  }
   if (isQuitting) return
   // Nothing below may start — the database closes at the end of it — until
   // the renderer has saved, or the user has chosen to discard or cancel.
@@ -1271,6 +1477,11 @@ app.on("before-quit", (event) => {
     shutdowns.push(gitSignIns.cancel())
     gitSignIns = null
   }
+
+  if (browserRecording?.status() != null) {
+    shutdowns.push(browserRecording.stop())
+  }
+  browserRecording = null
 
   // A commit in flight still writes its outcome to the database.
   if (gitSync !== null) {

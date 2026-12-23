@@ -17,28 +17,25 @@ describe("node chrome", () => {
 
   const slab = () => screen.getByLabelText(/^Node status:/);
 
-  it("draws the kind on a 3px cap in the kind's own hue", () => {
-    mount(
-      <BaseNode
-        title="Login"
-        tileHue="var(--aw-method-post)"
-        handleRight={{ type: "source" }}
-      />,
-    );
+  it("draws no kind hue at rest", () => {
+    // Kind is told by the glyph and the words. A tinted cap or tile read as an
+    // outcome before anything had run (GET green, DELETE red), and it collided
+    // with the run-state border.
+    mount(<BaseNode title="Login" handleRight={{ type: "source" }} />);
 
-    expect(slab().className).toContain("border-t-[3px]");
-    expect(slab().style.borderTopColor).toBe("var(--aw-method-post)");
+    expect(slab().className).not.toContain("border-t-[3px]");
+    expect(slab().style.borderTopColor).toBe("");
   });
 
   it("leaves the border alone on selection", () => {
     // Selection is a ring and nothing else. A node that also swapped its
     // border colour would twitch by a pixel every time it was clicked, and
     // would overwrite whatever its state was reporting.
-    mount(<BaseNode title="Login" tileHue="var(--aw-method-get)" />);
+    mount(<BaseNode title="Login" />);
     const unselected = slab().className;
     const unselectedCap = slab().style.borderTopColor;
 
-    mount(<BaseNode title="Login" tileHue="var(--aw-method-get)" selected />);
+    mount(<BaseNode title="Login" selected />);
     const [, selected] = screen.getAllByLabelText(/^Node status:/);
 
     expect(selected?.className).toBe(unselected);
@@ -51,11 +48,7 @@ describe("node chrome", () => {
     // into a 20px hit area and every edge floats off into open canvas — the
     // pointer target is a ::before instead. See index.css.
     const { container } = mount(
-      <BaseNode
-        title="Login"
-        tileHue="var(--aw-method-post)"
-        handleRight={{ type: "source" }}
-      />,
+      <BaseNode title="Login" handleRight={{ type: "source" }} />,
     );
 
     const handle = container.querySelector(".aw-node-handle");

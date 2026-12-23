@@ -458,6 +458,34 @@ describe("Phase 5 — topology-aware auto-layout in the service write path", () 
     await client.close()
   })
 
+  it("keeps the stored position when an existing node is upserted whole without one", async () => {
+    // A complete node (type and valid config) once parsed as a new node, whose
+    // default position {0,0} then overwrote the stored one on merge.
+    const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme", isPersonal: false })
+    const created = await dispatchOk<{ workflowId: string; rev: number }>("workflows", "create", {
+      workspaceId: workspace.workspaceId,
+      name: "whole-node",
+      nodes: [
+        { nodeId: "start", type: "start", position: { x: 5, y: 6 } },
+        { nodeId: "a", type: "http-request", position: { x: 50, y: 60 }, config: { method: "GET", url: "https://example.test" } },
+      ],
+      edges: [{ edgeId: "e1", source: "start", target: "a" }],
+    })
+    await dispatchOk("workflows", "patch", {
+      workspaceId: workspace.workspaceId,
+      workflowId: created.workflowId,
+      expectedRevision: created.rev,
+      upsertNodes: [{ nodeId: "a", type: "http-request", label: "renamed", config: { method: "POST", url: "https://example.test" } }],
+    })
+    const persisted = await dispatchOk<{ nodes: Array<{ nodeId: string; label?: string; position: { x: number; y: number }; config?: { method?: string } }> }>(
+      "workflows",
+      "get",
+      { workspaceId: workspace.workspaceId, workflowId: created.workflowId },
+    )
+    const node = persisted.nodes.find((candidate) => candidate.nodeId === "a")
+    expect(node).toMatchObject({ label: "renamed", position: { x: 50, y: 60 }, config: { method: "POST" } })
+  })
+
   it("honours explicit layout:false on topology edits and never bakes redacted reads into writes", async () => {
     const workspace = await dispatchOk<{ workspaceId: string }>("workspaces", "create", { name: "Acme", isPersonal: false })
     const created = await dispatchOk<{ workflowId: string; rev: number }>("workflows", "create", {
@@ -517,6 +545,7 @@ describe("Phase 5 — concise task-specific onboarding", () => {
     expect(instructions).toContain("diagnosis")
     expect(instructions).toContain("workflows_debugContext")
     expect(instructions).toContain("apiweave://guide/start-here")
+    expect(instructions).toContain("guides_get")
     expect(instructions).not.toContain("workflows_update")
     expect(Buffer.byteLength(instructions, "utf8")).toBeLessThan(1600)
     await client.close()
@@ -551,7 +580,10 @@ describe("Phase 5 — concise task-specific onboarding", () => {
     // The repair loop was folded into start-here; one orientation read, not two.
     expect(slugs).not.toContain("edit-debug")
     const startHere = MCP_GUIDES.find((guide) => guide.slug === "start-here")?.text ?? ""
-    expect(startHere.length).toBeLessThanOrEqual(3600)
+    // One orientation read, priced as a budget: the load-run hand-off, the
+    // project filing, run polling and shared-login lines are the only additions
+    // past 3600, so the ceiling moves with them, tightly.
+    expect(startHere.length).toBeLessThanOrEqual(4050)
     for (const step of ["workflows_debugContext", "expectedRevision", "assertion_suggest", "workflows_nodeSchema", "graphify"]) {
       expect(startHere).toContain(step)
     }

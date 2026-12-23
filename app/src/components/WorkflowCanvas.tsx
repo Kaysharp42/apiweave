@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useState,
   useCallback,
   useRef,
@@ -20,7 +22,9 @@ import {
   Panel as FlowPanel,
   useNodesState,
   useEdgesState,
+  useNodesInitialized,
   addEdge,
+  getNodesBounds,
   type Node,
   type Edge,
   type Connection,
@@ -32,6 +36,9 @@ import "@xyflow/react/dist/style.css";
 
 import HTTPRequestNode from "./nodes/HTTPRequestNode";
 import SseNode from "./nodes/SseNode";
+import WebsocketNode from "./nodes/WebsocketNode";
+import GrpcNode from "./nodes/GrpcNode";
+import BrowserNode from "./nodes/BrowserNode";
 import AssertionNode from "./nodes/AssertionNode";
 import DelayNode from "./nodes/DelayNode";
 import StartNode from "./nodes/StartNode";
@@ -46,21 +53,17 @@ import { EmptyCanvasHint } from "./atoms/EmptyCanvasHint";
 import { CanvasTip } from "./atoms/CanvasTip";
 import { RunMiniMap } from "./RunMiniMap";
 import AddNodesPanel from "./AddNodesPanel";
-import NodeModal from "./NodeModal";
-import HistoryModal from "./HistoryModal";
-import ImportToNodesPanel from "./ImportToNodesPanel";
-import WorkflowJsonEditor from "./WorkflowJsonEditor";
 import { PromptDialog } from "./molecules/PromptDialog";
 import { ContextMenu } from "./molecules/ContextMenu";
-import { VersionHistoryDialog } from "./organisms/VersionHistoryDialog";
 import { RunFollowPill } from "./molecules/RunFollowPill";
-import { RunTimelinePanel } from "./organisms/RunTimelinePanel";
-import { AppContext } from "../App";
+import { AppContext } from "../contexts/AppContext";
 import { useWorkflow } from "../contexts/WorkflowContext";
+import useExtractorRegistration from "../hooks/useExtractorRegistration";
 import { toast } from "sonner";
 import { CanvasToolbar } from "./organisms/CanvasToolbar";
+import { LoadRunDialog } from "./organisms/LoadRunDialog";
+import { MoveToProjectDialog } from "./organisms/MoveToProjectDialog";
 import { CanvasNodeContextMenu } from "./organisms/CanvasNodeContextMenu";
-import { CommandPalette } from "./organisms/CommandPalette";
 import useTabStore from "../stores/TabStore";
 import useSidebarStore from "../stores/SidebarStore";
 import useVariableProvenanceStore from "../stores/VariableProvenanceStore";
@@ -70,11 +73,19 @@ import useCanvasPrefsStore from "../stores/CanvasPrefsStore";
 import useNodePresetStore from "../stores/NodePresetStore";
 import useAutoSave from "../hooks/useAutoSave";
 import useCanvasHistory from "../hooks/useCanvasHistory";
+import { useBrowserRecording } from "../hooks/useBrowserRecording";
+import { useStepReplay } from "../hooks/useStepReplay";
+import { usePendingRun } from "../hooks/usePendingRun";
+import { useTurnIntoExtract } from "../hooks/useTurnIntoExtract";
+import { useMakeStepVariable } from "../hooks/useMakeStepVariable";
+import { MakeStepVariableDialog } from "./organisms/MakeStepVariableDialog";
 import type { CanvasHistoryEntry } from "../types/CanvasHistoryEntry";
 import useCanvasDrop, { createCanvasNode } from "../hooks/useCanvasDrop";
 import { useAcyclicConnections } from "../hooks/useAcyclicConnections";
 import useWorkflowPolling from "../hooks/useWorkflowPolling";
-import useWorkflowLiveUpdates from "../hooks/useWorkflowLiveUpdates";
+import useWorkflowLiveUpdates, {
+  workflowContentEquals,
+} from "../hooks/useWorkflowLiveUpdates";
 import useCanvasPendingEdits from "../hooks/useCanvasPendingEdits";
 import useRunCamera from "../hooks/useRunCamera";
 import { useClipboardActions } from "../hooks/useClipboardActions";
@@ -87,12 +98,18 @@ import {
   useHydration,
 } from "../hooks/useHydration";
 import { isLocalWorkflowRemoval } from "../utils/localWorkflowRemovals";
+import { hasDuplicateConnection } from "../utils/canvasConnections";
+import {
+  minimapNodeColor,
+  minimapNodeStroke,
+} from "../utils/minimapPaint";
 import {
   canApplyBackgroundRefresh,
   shouldActOnDetach,
   writeFollowsBaseRevision,
 } from "../utils/canvasRefreshGuards";
-import { canvasToWorkflow, workflowToCanvas } from "../adapters/workflowCanvas";
+import { canvasToWorkflow, graphToCanvas, workflowToCanvas } from "../adapters/workflowCanvas";
+import { initialWorkflowGraph } from "@shared/graph/initial_workflow_graph";
 import {
   groupSelection,
   adoptIntoFrame,
@@ -104,24 +121,34 @@ import {
   withAbsolutePositions,
 } from "../utils/canvasGroups";
 import { WorkflowSchema } from "@shared/zod-schemas/WorkflowSchema";
-import { useNodeBranchCounts } from "../hooks/useNodeBranchCounts";
 import { useSwaggerRefresh } from "../hooks/useSwaggerRefresh";
-import { CanvasCornerGutter, MiniMapSize } from "../constants/CanvasChrome";
-import { shouldBlockDestructiveAutosave } from "../utils/workflowSaveSafety";
+import {
+  CanvasCornerGutter,
+  MiniMapSize,
+  StatusBarClearance,
+} from "../constants/CanvasChrome";
 import {
   describeThrownSaveError,
   readSaveFailure,
 } from "../utils/workflowSaveFailure";
 import { apiweave, IpcError } from "../utils/apiweaveClient";
 import { restoreAfterSave } from "../utils/restoreAfterSave";
+import { markTabCleanIfSaved } from "../utils/markTabCleanIfSaved";
+import { moveWorkflowToProject } from "../utils/moveWorkflowToProject";
+import { trackSaveState } from "../utils/trackSaveState";
 import { autoLayoutRootNodes } from "../utils/autoLayout";
+import {
+  OPENING_VIEW_PADDING,
+  openingViewport,
+} from "../utils/openingViewport";
 import { canvasInteractionProps } from "../utils/canvasInteraction";
 import { nearestInDirection } from "../utils/directionalFocus";
 import type { FocusDirection } from "../types/FocusDirection";
-import type { FocusModeDirection } from "../types/FocusModeDirection";
-import { adjacentFocusModeNode, isEditableNode } from "../utils/focusModeOrder";
+import { isEditableNode } from "../utils/nodeNavigation";
+import { useNodeEditorWalk } from "../hooks/useNodeEditorWalk";
 import { asPresetNodeType } from "../utils/nodePresets";
-import { Copy, Files, Play, Wand2 } from "lucide-react";
+import { grpcCallType, reconcileGrpcStreamEdges } from "../utils/grpcStreamEdges";
+import { Circle, CirclePlus, Crosshair, Download, Globe, Variable, Wand2 } from "lucide-react";
 import { useScopeContext } from "../hooks/useScopeContext";
 import type { Workflow } from "@shared/types/Workflow";
 import type { CanvasWorkflowState } from "../types/CanvasWorkflowState";
@@ -142,14 +169,26 @@ import { resolveTutorialScope } from "../utils/tutorialScope";
 import { useLocation, useNavigate } from "react-router";
 import type { CanvasNodeTemplate } from "../types/CanvasNodeTemplate";
 import type { CanvasNodeContextMenuState } from "../types/CanvasNodeContextMenuState";
-import type { StepContextMenuState } from "../types/StepContextMenuState";
+import { buildNodeMenuItems } from "../utils/nodeMenuItems";
 
+// Everything that opens over the canvas is loaded when it opens. The node
+// editor alone pulls in every node-type panel, and the JSON, import and
+// version dialogs each carry their own editor or diff view; none of them
+// belongs in the parse the canvas needs before its first frame.
+const NodeModal = lazy(() => import("./NodeModal"));
+const ImportToNodesPanel = lazy(() => import("./ImportToNodesPanel"));
+const WorkflowJsonEditor = lazy(() => import("./WorkflowJsonEditor"));
+const VersionHistoryDialog = lazy(() =>
+  import("./organisms/VersionHistoryDialog").then((module) => ({
+    default: module.VersionHistoryDialog,
+  })),
+);
+const CommandPalette = lazy(() =>
+  import("./organisms/CommandPalette").then((module) => ({
+    default: module.CommandPalette,
+  })),
+);
 const canvasLog = getLogger("WorkflowCanvas");
-
-// Kept for validation step 1 toggle — re-enable the commented div below to restore.
-const NOISE_DATA_URI =
-  "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
-void NOISE_DATA_URI;
 
 // Every kind goes through `withNodeBoundary`: a throw while one node renders
 // must cost that one tile, not the canvas — see NodeBoundary. Registering a new
@@ -161,6 +200,9 @@ const nodeTypes: NodeTypes = {
     "http-request",
   ) as NodeTypes[string],
   sse: withNodeBoundary(SseNode, "sse") as NodeTypes[string],
+  websocket: withNodeBoundary(WebsocketNode, "websocket") as NodeTypes[string],
+  grpc: withNodeBoundary(GrpcNode, "grpc") as NodeTypes[string],
+  browser: withNodeBoundary(BrowserNode, "browser") as NodeTypes[string],
   assertion: withNodeBoundary(AssertionNode, "assertion") as NodeTypes[string],
   delay: withNodeBoundary(DelayNode, "delay") as NodeTypes[string],
   start: withNodeBoundary(StartNode, "start") as NodeTypes[string],
@@ -198,10 +240,10 @@ const fitViewOptions = {
 // Wrapping it in one nested the two and stacked their 15px default margins,
 // which is how it ended up 27px off the edge instead of the 10px written here.
 // Margin — not bottom/right — is what the panel classes actually position by.
+// Only size and margin live here: the frame's fill, radius and shadow are the
+// canvas float in index.css, which an inline background/border/radius would
+// paint over.
 const miniMapStyle = {
-  backgroundColor: "var(--aw-surface-raised)",
-  border: "1px solid var(--aw-border)",
-  borderRadius: "var(--aw-radius-sm)",
   width: MiniMapSize.width,
   height: MiniMapSize.height,
   margin: CanvasCornerGutter,
@@ -219,55 +261,62 @@ const deleteKeyCode = ["Delete", "Backspace"];
 // Framing one node through the full-graph options would zoom to 2.5x on it.
 const focusViewOptions = { ...fitViewOptions, maxZoom: 1 };
 
-// WeakMap IDs track extractor-config identity by ref so the signature doesn't churn during position-only drag frames.
-const extractorConfigIdMap = new WeakMap<object, number>();
-let nextExtractorConfigId = 0;
-// Same idea for full node configs, so the provenance signature only changes on
+// WeakMap IDs track node-config identity by ref, so the provenance signature only changes on
 // real config edits (add/remove extractor, new {{variables.X}} ref) — not drag.
 const configRefMap = new WeakMap<object, number>();
 let nextConfigRefId = 0;
 
-const initialNodes: Node<WorkflowCanvasNodeData>[] = [
-  {
-    id: "start-1",
-    type: "start",
-    position: { x: 250, y: 50 },
-    data: { label: "Start" },
-  },
-];
+const initialGraph = graphToCanvas(initialWorkflowGraph());
 
-export function WorkflowCanvas({
+/**
+ * ReactFlow answers "are all nodes measured" from its own store, which
+ * `<ReactFlow>` provides to its children — so the canvas, which renders
+ * `<ReactFlow>` and owns the viewport, cannot ask the question itself. This
+ * renders nothing and forwards the answer. The opening view must wait for it:
+ * bounds computed from unmeasured nodes are zero, and fitting zeros is how the
+ * canvas opened at a meaningless transform.
+ */
+function NodesInitializedProbe({
+  onChange,
+}: {
+  onChange: (initialized: boolean) => void;
+}) {
+  const initialized = useNodesInitialized();
+  useEffect(() => onChange(initialized), [initialized, onChange]);
+  return null;
+}
+
+const NOOP = () => {};
+
+function WorkflowCanvas({
   workflowId,
   workflow,
   draft,
   showVariablesPanel = false,
-  onShowVariablesPanel = () => {},
+  onShowVariablesPanel = NOOP,
+  onOpenRunsPanel = NOOP,
 }: WorkflowCanvasProps) {
   const context = useContext(AppContext);
-  const { darkMode, autoSaveEnabled } = context || {
-    darkMode: false,
+  const { autoSaveEnabled } = context || {
     autoSaveEnabled: true,
   };
   const scope = useScopeContext();
   const location = useLocation();
   const navigate = useNavigate();
 
-  const darkModeRef = useRef(darkMode);
-  useEffect(() => {
-    darkModeRef.current = darkMode;
-  }, [darkMode]);
-
   const {
     variables: workflowVariables,
+    availableVariables,
     registerExtractors,
+    updateVariable,
     updateVariables,
     onVariablesDeletedRef,
   } = useWorkflow();
   const setProvenance = useVariableProvenanceStore((s) => s.setProvenance);
 
   const [nodes, setNodes, onNodesChange] =
-    useNodesState<CanvasNode>(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>([]);
+    useNodesState<CanvasNode>(initialGraph.nodes);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<CanvasEdge>(initialGraph.edges);
 
   const nodesRef = useRef(nodes);
   // The same graph as `nodesRef`, with frames dropped and every position made
@@ -338,6 +387,14 @@ export function WorkflowCanvas({
 
   const canvasRef = useRef<HTMLElement | null>(null);
 
+  // The opening view waits on three facts that are all false on mount: the
+  // ReactFlow instance exists, every node has been measured, and the container
+  // has a real size. Applying it on any of the early renders is what made the
+  // first frame a fit against the seed node or against unmeasured zeros.
+  const [hasFlowInstance, setHasFlowInstance] = useState(false);
+  const [nodesInitialized, setNodesInitialized] = useState(false);
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
+
   const {
     camera: runCamera,
     isFollowing: isFollowingRun,
@@ -352,6 +409,7 @@ export function WorkflowCanvas({
     edgesRef,
     containerRef: canvasRef,
     lockedRef,
+    minimapVisible: canvasPrefs.minimapVisible,
   });
 
   // `lockedRef` only covers runs that *start* locked. A lock thrown mid-run has
@@ -390,20 +448,59 @@ export function WorkflowCanvas({
     },
     [reactFlowInstanceRef],
   );
-  const [modalNode, setModalNode] =
-    useState<Node<WorkflowCanvasNodeData> | null>(null);
-  const [showHistory, setShowHistory] = useState(false);
+  const {
+    modalNode,
+    steps: nodeEditorSteps,
+    openNodeEditor,
+    closeNodeEditor,
+  } = useNodeEditorWalk(nodes, edges);
+  const [showLoadDialog, setShowLoadDialog] = useState(false);
+  const [showMoveToProject, setShowMoveToProject] = useState(false);
   const [showVersionHistory, setShowVersionHistory] = useState(false);
-  const [historyRunId, setHistoryRunId] = useState<string | null>(null);
-  const pendingHistory = useCanvasStore((state) => state.pendingHistory);
   const [showImportToNodes, setShowImportToNodes] = useState(false);
   const [showJsonEditor, setShowJsonEditor] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [nodeContextMenu, setNodeContextMenu] =
     useState<CanvasNodeContextMenuState | null>(null);
-  const [stepMenu, setStepMenu] = useState<StepContextMenuState | null>(null);
-  const [isFocusMode, setIsFocusMode] = useState(false);
-  const [timelineRunId, setTimelineRunId] = useState<string | null>(null);
+  // The node action menu is global state because both of its triggers (the
+  // node's ⋯ button and its right-click) live inside BaseNode, which cannot
+  // reach this canvas's graph. Every mounted canvas subscribes; the one that
+  // owns the node renders it.
+  const nodeMenu = useCanvasStore((state) => state.nodeMenu);
+  const menuNodeExpanded = useCanvasStore(
+    (state) =>
+      state.nodeMenu !== null &&
+      state.expandedNodeIds.has(state.nodeMenu.nodeId),
+  );
+  const closeNodeMenu = useCanvasStore((state) => state.closeNodeMenu);
+
+  // ContextMenu closes on a document mousedown, but ReactFlow's d3 drag (nodes)
+  // and zoom (pane) stop that event's propagation, so a press on the graph
+  // never reaches the document. Catch it on the way down instead. Mousedown,
+  // not pointerdown: the ⋯ button reads "was my menu open" in its own
+  // mousedown, which must run in the same dispatch, before a re-render.
+  const closeNodeMenuOnCanvasPress = useCallback(
+    (event: React.MouseEvent<HTMLElement>) => {
+      // The menu is portalled to <body> but still bubbles through this element
+      // in React's tree; a press on its own items must not close it.
+      // `globalThis.Node`: this file's `Node` is ReactFlow's, not the DOM's.
+      const target = event.target;
+      if (!(target instanceof globalThis.Node)) return;
+      if (!event.currentTarget.contains(target)) return;
+      if (useCanvasStore.getState().nodeMenu === null) return;
+      useCanvasStore.getState().closeNodeMenu();
+    },
+    [],
+  );
+
+  // Menu and expansion are UI-only and global; leaving them behind would open
+  // the next workflow with this one's menu or expanded rows.
+  useEffect(() => {
+    return () => {
+      useCanvasStore.getState().resetCanvasNodeUi();
+    };
+  }, []);
+
   // The node a pending "Save as preset" action is naming, held here (not in
   // CanvasStore) because only the canvas can resolve a nodeId to its live
   // type + config.
@@ -420,6 +517,23 @@ export function WorkflowCanvas({
         workflow?.selectedEnvironmentId ?? undefined,
       ),
     [workflowId, workflow?.selectedEnvironmentId, selectedEnvMap],
+  );
+  // The environment a save sends, read when it resolves. Re-resolving it from
+  // the store there can disagree with this memo (the global default is read
+  // from localStorage, and the memo does not follow the environment list), and
+  // a disagreement would keep the tab dirty after every save.
+  const selectedEnvironmentRef = useRef(selectedEnvironment);
+  selectedEnvironmentRef.current = selectedEnvironment;
+  // Refresh only means something when the environment the workflow is using
+  // names an OpenAPI/Swagger document; without one the request would fail.
+  const hasOpenApiSource = useMemo(
+    () =>
+      Boolean(
+        environments
+          .find((env) => env.environmentId === selectedEnvironment)
+          ?.swaggerDocUrl?.trim(),
+      ),
+    [environments, selectedEnvironment],
   );
 
   // Publish the resolved environment back into the store, so anything that
@@ -438,7 +552,6 @@ export function WorkflowCanvas({
     !!modalNode ||
     showJsonEditor ||
     showImportToNodes ||
-    showHistory ||
     isCommandPaletteOpen;
 
   const { selectedNodeRef, newDuplicateNodeRef } = useClipboardActions({
@@ -451,16 +564,19 @@ export function WorkflowCanvas({
 
   // A draft is what this canvas held, unsaved, when the user switched away
   // from the tab; it wins over the saved workflow until a save clears it.
-  const { isHydrated, hydratedBaselineRef, noteSavedWorkflow } = useHydration({
+  const {
+    isHydrated,
+    hydrationVersion,
+    hydratedBaselineRef,
+    setHydratedBaseline,
+    canvasMatchesBaseline,
+    noteSavedWorkflow,
+  } = useHydration({
     workflow: draft ?? workflow,
+    nodes,
+    edges,
     setNodes,
     setEdges,
-  });
-
-  useNodeBranchCounts({
-    edges,
-    nodes,
-    setNodes,
   });
 
   const { isSwaggerRefreshing, handleManualSwaggerRefresh } = useSwaggerRefresh(
@@ -474,9 +590,11 @@ export function WorkflowCanvas({
 
   const {
     isRunning,
+    currentRunId,
     currentIteration,
     runWorkflow,
     runWorkflowWithData,
+    runWorkflowLoad,
     cancelRun,
     runFromNode,
     rerunFailed,
@@ -484,6 +602,7 @@ export function WorkflowCanvas({
     resumeSourceRunId,
     isResumeLoading,
     loadHistoricalRun,
+    hasCheckedInProgressRun,
   } = useWorkflowPolling({
     workspaceId: scope.workspaceId,
     workflowId,
@@ -498,41 +617,7 @@ export function WorkflowCanvas({
 
   // ── Extractors effect ───────────────────────────────────────────────
 
-  const extractorsSig = useMemo(() => {
-    const parts: string[] = [];
-    for (const node of nodes) {
-      if (
-        (node.type === "http-request" || node.type === "sse") &&
-        node.data?.config?.extractors
-      ) {
-        const extractors = node.data.config.extractors as object;
-        let id = extractorConfigIdMap.get(extractors);
-        if (id === undefined) {
-          id = nextExtractorConfigId++;
-          extractorConfigIdMap.set(extractors, id);
-        }
-        parts.push(`${node.id}:${id}`);
-      }
-    }
-    return parts.join("|");
-  }, [nodes]);
-
-  useEffect(() => {
-    const extractorsFromNodes: Record<string, string> = {};
-    nodesRef.current.forEach((node) => {
-      if (
-        (node.type === "http-request" || node.type === "sse") &&
-        node.data?.config?.extractors
-      ) {
-        Object.entries(node.data.config.extractors).forEach(([name, value]) => {
-          if (typeof value === "string") {
-            extractorsFromNodes[name] = value;
-          }
-        });
-      }
-    });
-    registerExtractors(extractorsFromNodes);
-  }, [extractorsSig, registerExtractors]);
+  useExtractorRegistration(nodes, registerExtractors);
 
   // ── Variable provenance (feature 5.2) ───────────────────────────────
   // Rebuild the producer/consumer map whenever a node config actually changes
@@ -569,7 +654,7 @@ export function WorkflowCanvas({
       setNodes((currentNodes) =>
         currentNodes.map((node) => {
           if (
-            (node.type === "http-request" || node.type === "sse") &&
+            (node.type === "http-request" || node.type === "sse" || node.type === "grpc") &&
             node.data?.config?.extractors
           ) {
             const updatedExtractors = {
@@ -623,7 +708,7 @@ export function WorkflowCanvas({
       setEdges(canvasState.edges);
       updateVariables(canvasState.variables);
       if (workflowId) {
-        useTabStore.getState().updateTabWorkflow(workflowId, source);
+        useTabStore.getState().replaceTabWorkflow(workflowId, source);
         // The canvas now shows exactly what the server has, so any lingering
         // unsaved-changes flag is a lie about this graph.
         useTabStore.getState().markClean(workflowId);
@@ -631,12 +716,12 @@ export function WorkflowCanvas({
         // reset its pagination and replaced the visible list on every update.
         useSidebarStore.getState().applyWorkflowChange(source);
       }
-      hydratedBaselineRef.current = {
+      setHydratedBaseline({
         nodeCount: canvasState.nodes.length,
         edgeCount: canvasState.edges.length,
-      };
+      });
     },
-    [workflowId, setNodes, setEdges, updateVariables],
+    [workflowId, setNodes, setEdges, updateVariables, setHydratedBaseline],
   );
 
   const reloadWorkflowFromServer = useCallback(
@@ -648,17 +733,21 @@ export function WorkflowCanvas({
         const reloadedWorkflow = WorkflowSchema.parse(
           await apiweave.workflows.get(scope.workspaceId, workflowId),
         );
-        if (
-          options?.onlyIfPristine &&
-          !canApplyBackgroundRefresh({
-            hydrationVersionAtRequest: hydrationAtRequest,
-            hydrationVersionNow: hydrationVersionRef.current,
-            tabIsDirty:
-              useTabStore.getState().tabs.find((t) => t.id === workflowId)
-                ?.isDirty === true,
-          })
-        ) {
-          return;
+        if (options?.onlyIfPristine) {
+          const tab = useTabStore
+            .getState()
+            .tabs.find((t) => t.id === workflowId);
+          if (
+            !canApplyBackgroundRefresh({
+              hydrationVersionAtRequest: hydrationAtRequest,
+              hydrationVersionNow: hydrationVersionRef.current,
+              tabIsDirty: tab?.isDirty === true,
+              tabRevision: tab?.workflow?.rev,
+              fetchedRevision: reloadedWorkflow.rev,
+            })
+          ) {
+            return;
+          }
         }
         showWorkflow(workflowToCanvas(reloadedWorkflow), reloadedWorkflow);
       } catch (err) {
@@ -678,15 +767,53 @@ export function WorkflowCanvas({
       });
   }, [reloadWorkflowFromServer, workflowId]);
 
-  // A Call Workflow node in another workflow jumped here to show the run its
-  // call produced. This canvas mounts after that request is made, so the
-  // request is read from the store rather than received as an event.
+  // A Runs-tab row, a Call workflow node or the project page asked to see a
+  // run. The request usually predates this canvas's mount, so it is read from
+  // the store; loading waits for hydration, and a live run keeps the canvas
+  // while the Runs tab releases the request after opening its run view.
+  usePendingRun({
+    workflowId,
+    isHydrated,
+    hasCheckedInProgressRun,
+    onOpenRunsPanel,
+    loadHistoricalRun,
+  });
+
+  // The Runs tab reads this to know which run this canvas is showing, and the
+  // panel follows it to a new live run or the next data-driven iteration.
   useEffect(() => {
-    if (!workflowId || pendingHistory?.workflowId !== workflowId) return;
-    setHistoryRunId(pendingHistory.runId);
-    setShowHistory(true);
-    useCanvasStore.getState().clearPendingHistory();
-  }, [pendingHistory, workflowId]);
+    if (!workflowId) return;
+    useCanvasStore.getState().setShownRun(workflowId, currentRunId);
+  }, [workflowId, currentRunId]);
+
+  // A tab that unmounts is showing no run; leaving its id behind would badge a
+  // row "On canvas" on the next mount before anything was loaded.
+  useEffect(() => {
+    if (!workflowId) return;
+    return () => {
+      useCanvasStore.getState().setShownRun(workflowId, null);
+    };
+  }, [workflowId]);
+
+  // "Rerun failed branches" in the Runs tab goes through the canvas's own
+  // rerun path (save, input check, clear, adopt), which only the canvas owns.
+  const pendingRerunFailed = useCanvasStore(
+    (state) => state.pendingRerunFailed,
+  );
+  useEffect(() => {
+    if (!workflowId || pendingRerunFailed?.workflowId !== workflowId) return;
+    // The rerun saves first; before hydration that would save the empty graph.
+    if (!isHydrated) return;
+    const { runId, openRerun } = pendingRerunFailed;
+    useCanvasStore.getState().clearPendingRerunFailed();
+    // The run view's own button opens the rerun it starts, by id, so no other
+    // run can be mistaken for it; a refused rerun opens nothing.
+    void rerunFailed(runId).then((rerunId) => {
+      if (openRerun && rerunId !== null) {
+        useCanvasStore.getState().openWorkflowRun(workflowId, rerunId);
+      }
+    });
+  }, [isHydrated, pendingRerunFailed, rerunFailed, workflowId]);
 
   const handleWorkflowDetached = useCallback(() => {
     if (!workflowId) return;
@@ -723,7 +850,8 @@ export function WorkflowCanvas({
   // frozen while they are in the background and live updates only reach the
   // open one. One authoritative fetch when the canvas mounts bounds how stale
   // a tab can be when the user comes back to it — but it must not overwrite
-  // what the user does in the meantime, hence `onlyIfPristine`.
+  // what the user does in the meantime, hence `onlyIfPristine`. A read no newer
+  // than the revision the tab already holds is dropped, not applied.
   const mountedRef = useRef(false);
   useEffect(() => {
     if (mountedRef.current) return;
@@ -844,20 +972,11 @@ export function WorkflowCanvas({
     setNodeContextMenu(null);
   }, []);
 
-  // A step's right-click menu: rerun from it, or the node actions its own menu has.
-  const onNodeContextMenu = useCallback(
-    (event: React.MouseEvent, node: CanvasNode) => {
-      if (asPresetNodeType(node.type) === null) return;
-      event.preventDefault();
-      setNodeContextMenu(null);
-      setStepMenu({ x: event.clientX, y: event.clientY, nodeId: node.id });
-    },
-    [],
-  );
-
   const onPaneContextMenu = useCallback(
     (event: MouseEvent | React.MouseEvent) => {
       event.preventDefault();
+      // The pane menu and a node's menu are alternatives, never both.
+      useCanvasStore.getState().closeNodeMenu();
       if (lockedRef.current) return;
       const instance = reactFlowInstanceRef.current;
       if (!instance) return;
@@ -915,12 +1034,9 @@ export function WorkflowCanvas({
       }
       // Frames and notes are canvas objects: a double-click renames them in
       // place (see `GroupNode`/`NoteNode`), it does not open a step editor.
-      if (isEditableNode(node)) {
-        setIsFocusMode(false);
-        setModalNode(node);
-      }
+      if (isEditableNode(node)) openNodeEditor(node);
     },
-    [],
+    [openNodeEditor],
   );
 
   /**
@@ -982,12 +1098,103 @@ export function WorkflowCanvas({
     [selectAndFrame],
   );
 
+  // ── Opening view ─────────────────────────────────────────────────────
+  //
+  // Fit-view answers "show me everything", which on a long left-to-right chain
+  // means "from 5% away": every node a few pixels of dotted line. The canvas
+  // opens the way a reader would — at a readable zoom, at the start of the
+  // graph — and computes that once per mount, never again. The controls'
+  // fit-view button and the pane double-click keep the deliberate overview.
+
+  const didApplyOpeningViewRef = useRef(false);
+  // The canvas's contents stay invisible until the opening view is on them.
+  // The canvas mounts inside an Allotment pane, which has no width until
+  // Allotment's own ResizeObserver lays it out — after the first commit. The
+  // pane is painted at full size that same frame, but this canvas only hears
+  // about it from its own observer a frame later, so that first frame showed
+  // the graph at ReactFlow's default transform and the toolbar collapsed to its
+  // narrowest tier against a zero-width track.
+  const [isOpeningViewApplied, setIsOpeningViewApplied] = useState(false);
+
+  useEffect(() => {
+    const element = canvasRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      setCanvasSize((previous) =>
+        previous.width === width && previous.height === height
+          ? previous
+          : { width, height },
+      );
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (didApplyOpeningViewRef.current) return;
+    if (!workflowId || !isHydrated || !hasFlowInstance) return;
+    if (canvasSize.width <= 0 || canvasSize.height <= 0) return;
+    const instance = reactFlowInstanceRef.current;
+    if (!instance) return;
+
+    // The instance's nodes are the measured ones: ReactFlow writes their
+    // dimensions into its own store, so reading our state here could run a
+    // render behind and produce zero bounds.
+    const graphNodes = instance.getNodes();
+    // ReactFlow never reports an empty graph as initialised, and an empty graph
+    // has nothing to measure — waiting for it would leave the canvas hidden.
+    const isEmpty = graphNodes.length === 0;
+    if (!isEmpty && !nodesInitialized) return;
+
+    // A tab the user has already looked at wins over any computed view.
+    let view = useTabStore
+      .getState()
+      .tabs.find((tab) => tab.id === workflowId)?.viewport;
+
+    if (!view) {
+      const bounds = getNodesBounds(graphNodes);
+      // Zero bounds on a real graph are not a graph to frame — wait for
+      // measurement. On an empty one they give the identity viewport.
+      if (!isEmpty && (bounds.width <= 0 || bounds.height <= 0)) return;
+      view = openingViewport({
+        bounds,
+        container: canvasSize,
+        padding: OPENING_VIEW_PADDING,
+      });
+    }
+
+    didApplyOpeningViewRef.current = true;
+    // Synchronous with no duration (d3 applies the transform on the selection
+    // directly), so the reveal below renders with the view already in place.
+    void instance.setViewport(snapTransform(view, window.devicePixelRatio));
+    setIsOpeningViewApplied(true);
+  }, [canvasSize, hasFlowInstance, isHydrated, nodesInitialized, workflowId]);
+
+  // Recorded on the way out, not on every move: a drag fires `onMove` per
+  // frame, and the tab row is shared by every view that reads it.
+  useEffect(() => {
+    return () => {
+      if (!workflowId || !didApplyOpeningViewRef.current) return;
+      const instance = reactFlowInstanceRef.current;
+      if (!instance) return;
+      useTabStore.getState().setTabViewport(workflowId, instance.getViewport());
+    };
+  }, [workflowId]);
+
   // A palette search result asked for a node of this workflow. Like
-  // `pendingHistory`, the request usually predates this canvas's mount, so it
-  // is read from the store once the graph is hydrated.
+  // `pendingRun`, the request usually predates this canvas's mount, so it
+  // is read from the store once the graph is hydrated — and framed, so it has
+  // to wait for measurement like the opening view does.
   const pendingFocus = useCanvasStore((state) => state.pendingFocus);
   useEffect(() => {
-    if (!isHydrated || !workflowId || pendingFocus?.workflowId !== workflowId) {
+    if (
+      !isHydrated ||
+      !nodesInitialized ||
+      !workflowId ||
+      pendingFocus?.workflowId !== workflowId
+    ) {
       return;
     }
     useCanvasStore.getState().clearPendingFocus();
@@ -996,7 +1203,7 @@ export function WorkflowCanvas({
     } else {
       toast.info("That node is no longer in this workflow.");
     }
-  }, [isHydrated, pendingFocus, selectAndFrame, workflowId]);
+  }, [isHydrated, nodesInitialized, pendingFocus, selectAndFrame, workflowId]);
 
   /**
    * Frame the current selection.
@@ -1029,32 +1236,21 @@ export function WorkflowCanvas({
     setNodes(ungroupFrames(current, frames));
   }, [setNodes]);
 
-  const openFocusMode = useCallback(() => {
+  const editSelectedNode = useCallback(() => {
     const node =
       selectedNodeRef.current ?? nodesRef.current.find((item) => item.selected);
     if (!node || !isEditableNode(node)) {
-      toast.info("Select an editable node to enter focus mode");
+      toast.info("Select an editable node to edit it");
       return;
     }
-    setIsFocusMode(true);
-    setModalNode(node);
-  }, []);
+    openNodeEditor(node);
+  }, [openNodeEditor]);
 
-  const stepFocusMode = useCallback(
-    (direction: FocusModeDirection) => {
-      if (!modalNode) return;
-      const targetId = adjacentFocusModeNode(
-        nodesRef.current,
-        edgesRef.current,
-        modalNode.id,
-        direction,
-      );
-      if (!targetId) return;
-      const target = nodesRef.current.find((node) => node.id === targetId);
-      if (target) setModalNode(target);
-    },
-    [modalNode],
-  );
+  /** After a walk, the canvas shows where it ended rather than where it began. */
+  const handleNodeEditorClose = useCallback(() => {
+    const endedOn = closeNodeEditor();
+    if (endedOn !== null) selectAndFrame(endedOn);
+  }, [closeNodeEditor, selectAndFrame]);
 
   /**
    * ReactFlow's own delete pass adds every child of a deleted parent
@@ -1105,14 +1301,42 @@ export function WorkflowCanvas({
 
   const handleModalSave = useCallback(
     (updatedNode: Node<WorkflowCanvasNodeData>) => {
+      const previousNode = nodesRef.current.find(
+        (n) => n.id === updatedNode.id,
+      );
       const replace = (nds: CanvasNode[]) =>
         nds.map((n) => (n.id === updatedNode.id ? updatedNode : n));
+
+      // A gRPC call's outputs *are* its call type: unary has one unnamed output,
+      // server-streaming has `ready` and `complete`. The edges leaving the node
+      // are wired to those sockets, so switching the type without rewiring them
+      // leaves a branch ReactFlow draws but the run never follows — or one it
+      // follows but the canvas does not draw. Rewritten inside this same save,
+      // so autosave and undo capture the node and its edges as one change.
+      if (updatedNode.type === "grpc" && previousNode?.type === "grpc") {
+        const callType = grpcCallType(updatedNode.data.config);
+        if (grpcCallType(previousNode.data.config) !== callType) {
+          const nextEdges = reconcileGrpcStreamEdges(
+            edgesRef.current,
+            updatedNode.id,
+            callType,
+          );
+          if (nextEdges !== edgesRef.current) {
+            // Same reason as `nodesRef` below: Ctrl+S in the editor saves right
+            // after applying, before the re-render refreshes `edgesRef` — which
+            // is the graph that save writes.
+            edgesRef.current = nextEdges;
+            setEdges(nextEdges);
+          }
+        }
+      }
+
       // Ctrl+S in the node editor saves right after applying, before the
       // re-render that refreshes `nodesRef` — which is what the save reads.
       nodesRef.current = replace(nodesRef.current);
       setNodes(replace);
     },
-    [setNodes],
+    [setEdges, setNodes],
   );
 
   // ── Canvas drop ─────────────────────────────────────────────────────
@@ -1134,6 +1358,12 @@ export function WorkflowCanvas({
         const isAssertionSource = sourceNode?.type === "assertion";
 
         if (isAssertionSource && params.sourceHandle) {
+          // The branch edge is built by hand, so ReactFlow's own dedupe (which
+          // `addEdge` applies) does not run: a second drag between the same
+          // nodes and handle would store two edges on one branch, and the write
+          // that saves them refuses a duplicate connection. Drop it here.
+          if (hasDuplicateConnection(eds, params)) return eds;
+
           // No `style`: `CustomEdge` reserves colour for run state, and the
           // pass/fail socket already identifies the branch. Styling it here
           // never survived a reload either — `canvasToWorkflow` strips
@@ -1238,16 +1468,23 @@ export function WorkflowCanvas({
             canonicalWorkflow.selectedEnvironmentId ?? null,
         };
 
+        // An auto-save of the content the server already has would only move
+        // `rev` under any agent that read it. Compared with the tab's copy at
+        // send time, not the render's `workflow`: a save queued behind
+        // another must compare with what that one wrote.
+        if (silent && !overwrite && workflowId) {
+          const serverCopy = useTabStore
+            .getState()
+            .tabs.find((tab) => tab.workflowId === workflowId)?.workflow;
+          if (serverCopy && workflowContentEquals(canonicalWorkflow, serverCopy)) {
+            useTabStore.getState().markClean(workflowId);
+            return true;
+          }
+        }
+
         const nodeCount = workflowPayload.nodes.length;
         const edgeCount = workflowPayload.edges.length;
-        if (
-          silent &&
-          shouldBlockDestructiveAutosave(
-            workflowPayload.nodes,
-            workflowPayload.edges,
-            hydratedBaselineRef.current,
-          )
-        ) {
+        if (silent && !canvasMatchesBaseline()) {
           canvasLog.warn("workflow-save-blocked", {
             workflowId,
             reason: "destructive-autosave-protection",
@@ -1320,6 +1557,9 @@ export function WorkflowCanvas({
           return false;
         }
         baseRevisionRef.current = savedWorkflow.rev;
+        // A direct write, not `setHydratedBaseline`: this graph came from the
+        // committed canvas, so there is no pending commit to wait for, and
+        // raising the "canvas behind baseline" flag here would stall autosave.
         hydratedBaselineRef.current = { nodeCount, edgeCount };
         // This echo is our own graph coming back. Claim it before the tab
         // store hands it to `useHydration`, or the canvas re-hydrates from
@@ -1330,8 +1570,17 @@ export function WorkflowCanvas({
         // holds the pre-save workflow, or it re-hydrates from that.
         useTabStore
           .getState()
-          .updateTabWorkflow(workflowId ?? "", savedWorkflow);
-        useTabStore.getState().markClean(workflowId ?? "");
+          .replaceTabWorkflow(workflowId ?? "", savedWorkflow);
+        // Only if the canvas still holds what this save wrote: an edit made
+        // while the request was in flight is not on the server, and with
+        // auto-save off nothing else would clear the flag later — the tab's
+        // dot and the status bar would claim "Saved" over unsaved work.
+        markTabCleanIfSaved(workflowId ?? "", savedWorkflow, {
+          nodes: nodesRef.current,
+          edges: edgesRef.current,
+          variables: workflowVariablesRef.current,
+          selectedEnvironmentId: selectedEnvironmentRef.current,
+        });
         return true;
       } catch (error) {
         // The save never reached the server: the canvas state failed local
@@ -1378,7 +1627,7 @@ export function WorkflowCanvas({
       // Its graph is the one the canvas was hydrated from; claim it, or
       // hydration repaints the canvas over the user's unsaved edits.
       noteSavedWorkflow(savedWorkflow);
-      useTabStore.getState().updateTabWorkflow(workflowId, savedWorkflow);
+      useTabStore.getState().replaceTabWorkflow(workflowId, savedWorkflow);
     },
     [workflowId, noteSavedWorkflow],
   );
@@ -1386,11 +1635,13 @@ export function WorkflowCanvas({
   /** `overwrite` drops the revision check: the user chose to replace a newer server copy. */
   const saveWorkflow = useCallback(
     (silent = false, overwrite = false): Promise<boolean> => {
-      const sent = saveQueueRef.current.then(() => sendSave(silent, overwrite));
+      const sent = saveQueueRef.current.then(() =>
+        trackSaveState(workflowId, () => sendSave(silent, overwrite)),
+      );
       saveQueueRef.current = sent;
       return sent;
     },
-    [sendSave],
+    [sendSave, workflowId],
   );
 
   // Keep the run hook's flush pointer at the latest saveWorkflow closure.
@@ -1443,6 +1694,60 @@ export function WorkflowCanvas({
     enabled: isHydrated,
     apply: applyHistoryEntry,
   });
+
+  const recording = useBrowserRecording({
+    workflowId,
+    workspaceId: scope.workspaceId ?? undefined,
+    environmentId: selectedEnvironment,
+    isHydrated,
+    isRunning,
+    nodesRef,
+    edgesRef,
+    setNodes,
+    setEdges,
+  });
+
+  const turnIntoExtract = useTurnIntoExtract({ nodes, nodesRef, setNodes });
+
+  const makeStepVariable = useMakeStepVariable({
+    nodes,
+    nodesRef,
+    setNodes,
+    // A name an extractor produces is taken too: it is not a stored variable,
+    // but the canvas resolves it exactly as it resolves one.
+    variables: availableVariables,
+    setVariable: updateVariable,
+  });
+
+  const stepReplay = useStepReplay({
+    workflowId,
+    workspaceId: scope.workspaceId ?? undefined,
+    environmentId: selectedEnvironment,
+    isHydrated,
+    isRunning,
+    nodesRef,
+    edgesRef,
+    setNodes,
+    saveWorkflowRef,
+  });
+
+  /** The step menu's browser-step actions, each offered only on the steps it can act on. */
+  const browserStepActions = [
+    { key: "repick-element", icon: Crosshair, label: "Re-pick element", offered: stepReplay.canRepick, run: stepReplay.repick },
+    { key: "rerecord-from-here", icon: Circle, label: "Re-record from here", offered: stepReplay.canRerecord, run: stepReplay.rerecord },
+    { key: "record-after-step", icon: CirclePlus, label: "Record after this step", offered: stepReplay.canRecordAfter, run: stepReplay.recordAfter },
+    { key: "turn-into-extract", icon: Download, label: "Turn into extract", offered: turnIntoExtract.canTurn, run: turnIntoExtract.start },
+    { key: "make-variable", icon: Variable, label: "Make value a variable", offered: makeStepVariable.canMake, run: makeStepVariable.start },
+  ];
+
+  // The request is global (the trigger sits inside a node); only the canvas
+  // holding that node resolves it and renders the menu.
+  const menuNode =
+    nodeMenu === null
+      ? null
+      : (nodes.find((node) => node.id === nodeMenu.nodeId) ?? null);
+  const menuNodeRunnable =
+    menuNode !== null && asPresetNodeType(menuNode.type) !== null;
 
   const canvasTipContext = useMemo(() => {
     const selection = selectedIds(nodes);
@@ -1538,10 +1843,10 @@ export function WorkflowCanvas({
           }),
         );
         const canvasState = workflowToCanvas(savedWorkflow);
-        hydratedBaselineRef.current = {
+        setHydratedBaseline({
           nodeCount: canvasState.nodes.length,
           edgeCount: canvasState.edges.length,
-        };
+        });
         noteSavedWorkflow(savedWorkflow);
         showWorkflow(canvasState, savedWorkflow);
 
@@ -1581,7 +1886,11 @@ export function WorkflowCanvas({
     nodes,
     edges,
     workflowVariables,
-    resetSnapshotKey: hydrationVersionRef.current,
+    selectedEnvironment,
+    // Every graph the server puts on the canvas is a new baseline, not an
+    // edit: `showWorkflow`'s live snapshots and useHydration's re-hydrations
+    // (a renamed workflow, a reload) both replace it.
+    resetSnapshotKey: hydrationVersionRef.current + hydrationVersion,
     saveWorkflow,
   });
 
@@ -1598,37 +1907,6 @@ export function WorkflowCanvas({
       variables: workflowVariablesRef.current,
     }),
   });
-
-  // ── Minimap & visual config ─────────────────────────────────────────
-
-  const getNodeColor = useCallback((n: Node<WorkflowCanvasNodeData>) => {
-    if (n.data?.executionStatus === "running")
-      return "var(--aw-status-running)";
-    if (n.data?.executionStatus === "success")
-      return "var(--aw-status-success)";
-    if (n.data?.executionStatus === "error") return "var(--aw-status-error)";
-
-    // A frame is the biggest node on the canvas and the least important thing
-    // in an overview — painted in the node colour it dominates the minimap.
-    if (n.type === "group")
-      return "color-mix(in srgb, var(--aw-text-muted) 22%, transparent)";
-    if (n.type === "start") return "var(--aw-primary-light)";
-    if (n.type === "end") return "var(--aw-status-error)";
-    if (n.type === "httpRequest" || n.type === "http-request")
-      return "var(--aw-status-info)";
-    if (n.type === "sse") return "var(--aw-status-info)";
-    if (n.type === "assertion") return "var(--aw-status-success)";
-    if (n.type === "delay") return "var(--aw-status-warning)";
-    if (n.type === "merge") return "var(--aw-branch-edge)";
-    if (n.type === "note") return "var(--aw-status-warning)";
-
-    return "var(--aw-text-muted)";
-  }, []);
-
-  const getNodeStrokeColor = useCallback((n: Node<WorkflowCanvasNodeData>) => {
-    if (n.data?.executionStatus === "error") return "var(--aw-status-error)";
-    return "var(--aw-border)";
-  }, []);
 
   // Every new workflow is seeded with `start` and `end`, so "empty" is "nothing
   // but the two endpoints" — key it off the node count alone and the hint never
@@ -1648,6 +1926,7 @@ export function WorkflowCanvas({
       rfInstanceRef.current = instance;
       (reactFlowInstanceRef as React.MutableRefObject<unknown>).current =
         instance;
+      setHasFlowInstance(true);
     },
     [],
   );
@@ -1701,6 +1980,13 @@ export function WorkflowCanvas({
     [nodeContextMenu, setNodes],
   );
 
+  // The toolbar and the command palette open the Runs tab and put focus in it;
+  // a jump opens it too but leaves focus for the run view's heading.
+  const openRunsPanel = useCallback(() => {
+    onOpenRunsPanel();
+    useCanvasStore.getState().requestRunsFocus();
+  }, [onOpenRunsPanel]);
+
   const commands = useMemo(
     () =>
       createCanvasCommandRegistry({
@@ -1717,7 +2003,7 @@ export function WorkflowCanvas({
         autoLayout: handleAutoLayout,
         openJsonEditor: () => setShowJsonEditor(true),
         openImport: () => setShowImportToNodes(true),
-        openHistory: () => setShowHistory(true),
+        openRuns: openRunsPanel,
         openTutorials: () => {
           const { orgSlug, workspaceSlug } = resolveTutorialScope(
             location.pathname,
@@ -1736,7 +2022,7 @@ export function WorkflowCanvas({
           useCanvasPrefsStore
             .getState()
             .setCanvasPrefs({ snapToGrid: !canvasPrefs.snapToGrid }),
-        focusMode: openFocusMode,
+        editSelectedNode,
         addNode: addCommandNode,
       }),
     [
@@ -1751,23 +2037,16 @@ export function WorkflowCanvas({
       isRunning,
       location.pathname,
       navigate,
+      openRunsPanel,
       redo,
       runWorkflow,
       saveWorkflow,
-      openFocusMode,
+      editSelectedNode,
       undo,
       ungroupSelected,
     ],
   );
 
-  const previousFocusTarget =
-    isFocusMode && modalNode
-      ? adjacentFocusModeNode(nodes, edges, modalNode.id, "previous")
-      : null;
-  const nextFocusTarget =
-    isFocusMode && modalNode
-      ? adjacentFocusModeNode(nodes, edges, modalNode.id, "next")
-      : null;
 
   /*
    * The camera moves during a run, and only during a run — see `useRunCamera`.
@@ -1782,30 +2061,39 @@ export function WorkflowCanvas({
    * So the camera follows the run, and the original objection becomes the
    * constraint rather than the verdict: the first pan, zoom, node click or drag
    * hands it straight back and nothing takes it again except the pill. Outside a
-   * run nothing here moves the camera — fitting the view is a deliberate act,
-   * via the auto-layout control and ReactFlow's own fit-view button, and that
-   * includes the end of a run: the camera stays where the last node was rather
-   * than pulling back out to the overview it was called in to escape.
+   * run nothing here moves the camera — the one exception is the opening view
+   * applied once at mount (see the "Opening view" block above), and every later
+   * visit to the tab restores where the user left it instead. Fitting the whole
+   * graph is a deliberate act, via the auto-layout control and ReactFlow's own
+   * fit-view button, and that includes the end of a run: the camera stays where
+   * the last node was rather than pulling back out to the overview it was called
+   * in to escape.
    */
 
   return (
     <main
       ref={canvasRef}
-      className="w-full h-full min-h-0 relative overflow-hidden bg-surface-sunken text-text-primary dark:text-text-primary-dark transition-colors duration-300"
+      // `opacity`, not `display`: ReactFlow and the toolbar both have to lay
+      // out and measure while hidden. Not `visibility` either — ReactFlow puts
+      // an inline `visibility: visible` on every measured node, which beats an
+      // inherited `hidden`. Children only, so the surface itself is painted
+      // from the first frame. See `isOpeningViewApplied`.
+      className={`w-full h-full min-h-0 relative overflow-hidden bg-surface-sunken text-text-primary transition-colors duration-300 ${isOpeningViewApplied ? "" : "*:opacity-0 *:pointer-events-none"}`}
       aria-label="Workflow canvas"
+      aria-busy={!isOpeningViewApplied}
+      onMouseDownCapture={closeNodeMenuOnCanvasPress}
     >
       {/* Removed: a second, static 32px line grid drawn over this one. It was
           pinned to the viewport rather than the canvas, so it did not move
           when the canvas did — the exact opposite of what a backdrop is for.
           The dot grid below is the surface; it pans and zooms with the graph. */}
-      {/* Noise overlay with mix-blend removed for 60fps pan: mix-blend-multiply
-          forces a full-viewport blend on every transform frame, preventing the
-          viewport from staying on a single composited layer. Re-introduce only
-          as a non-blending opacity layer if needed. */}
-      {/* <div aria-hidden="true" className="absolute inset-0 opacity-[0.04] dark:opacity-[0.07] pointer-events-none mix-blend-multiply dark:mix-blend-screen" style={{ backgroundImage: NOISE_DATA_URI, backgroundSize: "240px 240px" }} /> */}
       <ReactFlow
         className="relative z-10 bg-transparent"
         style={reactFlowStyle}
+        // Bottom-left and inset past the Controls column. The default
+        // bottom-right corner is where the minimap and the "+" action stack
+        // live, and the credit was reading as a grey plate under their edge.
+        attributionPosition="bottom-left"
         nodes={nodes}
         edges={edges}
         onNodesChange={handleNodesChange}
@@ -1816,7 +2104,6 @@ export function WorkflowCanvas({
         onNodeClick={onNodeClick}
         onPaneClick={onPaneClick}
         onPaneContextMenu={onPaneContextMenu}
-        onNodeContextMenu={onNodeContextMenu}
         onNodeDragStart={onNodeDragStart}
         onNodeDragStop={onNodeDragStop}
         onNodeDoubleClick={onNodeDoubleClick}
@@ -1842,7 +2129,6 @@ export function WorkflowCanvas({
         defaultEdgeOptions={defaultEdgeOptions}
         connectionLineType={ConnectionLineType.Bezier}
         connectionLineStyle={connectionLineStyle}
-        fitView
         fitViewOptions={fitViewOptions}
         minZoom={0.02}
         maxZoom={2.5}
@@ -1853,8 +2139,17 @@ export function WorkflowCanvas({
         // instead of all of them, and that is the per-frame cost `setViewport`
         // pays on every write. Off-screen nodes keep their measured dimensions,
         // so the minimap and the camera keep their positions without them.
-        onlyRenderVisibleElements
+        //
+        // Never while idle: a shell resize plus `fitView` can run before the
+        // container settles, and React Flow then prunes edges whose handle
+        // bounds are momentarily missing (issue #106). The camera only needs
+        // the pruning while it is actually moving.
+        onlyRenderVisibleElements={isFollowingRun || isCameraMoving}
       >
+        {/* Reports when every node has been measured; the opening view waits
+            for it. Renders nothing. */}
+        <NodesInitializedProbe onChange={setNodesInitialized} />
+
         {/* The grid should be felt, not read.
             Validation step 2: Background dots repaint every pan frame (SVG pattern).
             Keep enabled for now — next toggle to test is commenting this out.
@@ -1885,16 +2180,27 @@ export function WorkflowCanvas({
           onZoomOut={suspendFollow}
           onFitView={suspendFollow}
         >
-          <ControlButton onClick={handleAutoLayout} title="Auto-layout">
-            <Wand2 />
+          <ControlButton
+            onClick={handleAutoLayout}
+            title="Auto-layout"
+            aria-label="Auto-layout"
+          >
+            <Wand2 aria-hidden="true" />
           </ControlButton>
         </Controls>
 
         {/* Only while a run is still going and the user has taken the camera:
             the way back has to be one click, or looking at something mid-run
-            costs you the rest of the run. */}
+            costs you the rest of the run.
+
+            Lifted above the floating status bar by the same shared clearance
+            the bar's own geometry defines: the two are centred on the same
+            line, so one number keeps the pill off it at every width. */}
         {isFollowingRun && isFollowSuspended && (
-          <FlowPanel position="bottom-center">
+          <FlowPanel
+            position="bottom-center"
+            style={{ marginBottom: StatusBarClearance }}
+          >
             <RunFollowPill onResume={resumeFollow} />
           </FlowPanel>
         )}
@@ -1902,23 +2208,23 @@ export function WorkflowCanvas({
         {/* The action stack in AddNodesPanel sits directly above this, keyed off
             the same shared geometry — see constants/CanvasChrome. Frozen while
             the run camera is mid-motion, so following a run costs the minimap
-            no repaints. */}
-        <RunMiniMap
-          nodes={nodes}
-          frozen={isCameraMoving || isUserPanning}
-          position="bottom-right"
-          paint={{
-            nodeColor: getNodeColor,
-            nodeStrokeColor: getNodeStrokeColor,
-            nodeStrokeWidth: 1,
-            maskColor: darkMode
-              ? "color-mix(in srgb, var(--aw-surface) 64%, transparent)"
-              : "color-mix(in srgb, var(--aw-text-primary) 5%, transparent)",
-          }}
-          style={miniMapStyle}
-          zoomable
-          pannable
-        />
+            no repaints. Off by default: the canvas is the product, and the map
+            is available from App Settings → Canvas when it is wanted. */}
+        {canvasPrefs.minimapVisible && (
+          <RunMiniMap
+            nodes={nodes}
+            frozen={isCameraMoving || isUserPanning}
+            position="bottom-right"
+            paint={{
+              nodeColor: minimapNodeColor,
+              nodeStrokeColor: minimapNodeStroke,
+              nodeStrokeWidth: 1,
+            }}
+            style={miniMapStyle}
+            zoomable
+            pannable
+          />
+        )}
       </ReactFlow>
 
       {isCanvasEmpty && <EmptyCanvasHint />}
@@ -1933,7 +2239,8 @@ export function WorkflowCanvas({
         onUngroup={ungroupSelected}
         canGroup={canvasTipContext.canGroup}
         canUngroup={canvasTipContext.canUngroup}
-        onHistory={() => setShowHistory(true)}
+        onRuns={openRunsPanel}
+        onMoveToProject={() => setShowMoveToProject(true)}
         onVersionHistory={() => setShowVersionHistory(true)}
         onJsonEditor={() => {
           if (!isHydrated) {
@@ -1948,8 +2255,9 @@ export function WorkflowCanvas({
         onCommandPalette={() => setIsCommandPaletteOpen(true)}
         onRun={runWorkflow}
         onRunWithData={(file) => void runWorkflowWithData(file)}
+        onLoad={() => setShowLoadDialog(true)}
         onCancel={cancelRun}
-        onRerunFailed={() => rerunFailed()}
+        onRerunFailed={() => void rerunFailed()}
         onRunFromFailedNode={(nodeId) =>
           runFromNode(nodeId, resumeSourceRunId ?? undefined)
         }
@@ -1959,6 +2267,7 @@ export function WorkflowCanvas({
         {...(selectedEnvironment ? { selectedEnvironment } : {})}
         onRefreshSwagger={handleManualSwaggerRefresh}
         isSwaggerRefreshing={isSwaggerRefreshing}
+        hasOpenApiSource={hasOpenApiSource}
         resumeOptions={resumeOptions}
         isResumeLoading={isResumeLoading}
         onEnvironmentChange={(val) => {
@@ -1970,13 +2279,21 @@ export function WorkflowCanvas({
           } else {
             useEnvironmentStore.getState().clearSelectedEnv(wfId);
           }
-          const selectedEnv = processed
-            ? environments.find((e) => e.environmentId === processed)
-            : undefined;
-          const envName = selectedEnv ? selectedEnv.name : "No Environment";
-          toast.success(`Environment: ${envName}`);
         }}
         workflowId={workflowId ?? ""}
+        recording={recording.control}
+      />
+
+      <PromptDialog
+        open={recording.dialog.open}
+        onClose={recording.dialog.onClose}
+        onSubmit={recording.dialog.onStart}
+        title="Record browser steps"
+        message="A browser opens on this page. Click and type through the flow: each action becomes a step here. Typed values that match an environment variable or a secret are saved as {{env.*}} and {{secrets.*}}, never as text. Close the browser or press Stop when you are done."
+        defaultValue={recording.dialog.defaultUrl}
+        placeholder="{{env.BASE_URL}}/login"
+        submitLabel="Start recording"
+        icon={Globe}
       />
 
       <AddNodesPanel
@@ -1997,37 +2314,58 @@ export function WorkflowCanvas({
         />
       )}
 
-      {stepMenu && (
+      {nodeMenu && menuNode && (
         <ContextMenu
-          x={stepMenu.x}
-          y={stepMenu.y}
-          label="Step actions"
-          onClose={() => setStepMenu(null)}
-          items={[
-            {
-              key: "run-from",
-              icon: Play,
-              label: "Run from here",
-              onSelect: () => useCanvasStore.getState().runFromNode(stepMenu.nodeId),
+          // A menu moving to another node is a new menu: remount so focus
+          // lands on its first row again.
+          key={nodeMenu.nodeId}
+          x={nodeMenu.x}
+          y={nodeMenu.y}
+          label="Node actions"
+          onClose={closeNodeMenu}
+          items={buildNodeMenuItems({
+            // The same narrow type drives both: only a step has something to
+            // run and a config to keep.
+            runnable: menuNodeRunnable,
+            presetable: menuNodeRunnable,
+            collapsible: nodeMenu.collapsible,
+            isExpanded: menuNodeExpanded,
+            stepActions: browserStepActions
+              .filter((action) => action.offered(menuNode.id))
+              .map(({ key, icon, label, run }) => ({
+                key,
+                icon,
+                label,
+                onSelect: () => run(menuNode.id),
+              })),
+            shortcuts: {
+              duplicate: shortcutLabel("duplicate"),
+              copy: shortcutLabel("copy"),
+              delete: shortcutLabel("delete"),
             },
-            {
-              key: "duplicate",
-              icon: Files,
-              label: "Duplicate",
-              separated: true,
-              onSelect: () => useCanvasStore.getState().duplicateNode(stepMenu.nodeId),
+            onRunFrom: () =>
+              useCanvasStore.getState().runFromNode(menuNode.id),
+            onDuplicate: () =>
+              useCanvasStore.getState().duplicateNode(menuNode.id),
+            onCopy: () => useCanvasStore.getState().copyNode(menuNode.id),
+            onSavePreset: () =>
+              useCanvasStore.getState().savePresetFromNode(menuNode.id),
+            onToggleExpand: () =>
+              useCanvasStore
+                .getState()
+                .setNodeExpanded(menuNode.id, !menuNodeExpanded),
+            // Through ReactFlow, like the Delete key: `onBeforeDelete` frees a
+            // frame's members and `handleNodesChange` removes the edges.
+            onDelete: () => {
+              void reactFlowInstanceRef.current?.deleteElements({
+                nodes: [{ id: menuNode.id }],
+              });
             },
-            {
-              key: "copy",
-              icon: Copy,
-              label: "Copy",
-              onSelect: () => useCanvasStore.getState().copyNode(stepMenu.nodeId),
-            },
-          ]}
+          })}
         />
       )}
 
-      {canvasPrefs.tipsEnabled && canvasTip && (
+      {canvasPrefs.tipsEnabled && canvasTip && !isRunning && (
         <CanvasTip
           tip={canvasTip}
           shortcut={
@@ -2037,11 +2375,38 @@ export function WorkflowCanvas({
         />
       )}
 
-      <CommandPalette
-        open={isCommandPaletteOpen}
-        commands={commands}
-        workspaceId={scope.workspaceId ?? null}
-        onClose={() => setIsCommandPaletteOpen(false)}
+      {isCommandPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open
+            commands={commands}
+            workspaceId={scope.workspaceId ?? null}
+            onClose={() => setIsCommandPaletteOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      <PromptDialog
+        key={`extract-${turnIntoExtract.dialog.nodeId ?? "none"}`}
+        open={turnIntoExtract.dialog.open}
+        onClose={turnIntoExtract.dialog.onClose}
+        onSubmit={turnIntoExtract.dialog.onSubmit}
+        title="Turn into extract"
+        message="The step keeps its element and saves what it shows (a field's value, or the element's text) into a workflow variable. Later steps read it as {{variables.NAME}}."
+        defaultValue={turnIntoExtract.dialog.defaultValue}
+        placeholder="orderNumber"
+        submitLabel="Turn into extract"
+        icon={Download}
+      />
+
+      <MakeStepVariableDialog
+        key={`variable-${makeStepVariable.dialog.nodeId ?? "none"}`}
+        open={makeStepVariable.dialog.open}
+        node={makeStepVariable.dialog.node}
+        nodes={makeStepVariable.dialog.nodes}
+        variables={makeStepVariable.dialog.variables}
+        onClose={makeStepVariable.dialog.onClose}
+        onSubmit={makeStepVariable.dialog.onSubmit}
       />
 
       {/* Keyed by node id so each open re-mounts with that node's label
@@ -2059,95 +2424,102 @@ export function WorkflowCanvas({
       />
 
       {modalNode && (
-        <NodeModal
-          key={modalNode.id}
-          open={true}
-          node={{
-            ...modalNode,
-            type: modalNode.type as
-              | "http-request"
-              | "sse"
-              | "assertion"
-              | "delay"
-              | "merge"
-              | "start"
-              | "end"
-              | "workflow",
-            data: {
-              ...modalNode.data,
-              label: String(modalNode.data.label || ""),
-              config: (modalNode.data.config as Record<string, unknown>) || {},
-            },
-          }}
-          onClose={() => {
-            setIsFocusMode(false);
-            setModalNode(null);
-          }}
-          {...(previousFocusTarget
-            ? { onPrevious: () => stepFocusMode("previous") }
-            : {})}
-          {...(nextFocusTarget ? { onNext: () => stepFocusMode("next") } : {})}
-          onSave={(node) =>
-            handleModalSave(node as Node<WorkflowCanvasNodeData>)
+        <Suspense fallback={null}>
+          <NodeModal
+            open={true}
+            node={{
+              ...modalNode,
+              type: modalNode.type as
+                | "http-request"
+                | "sse"
+                | "websocket"
+                | "grpc"
+                | "browser"
+                | "assertion"
+                | "delay"
+                | "merge"
+                | "start"
+                | "end"
+                | "workflow",
+              data: {
+                ...modalNode.data,
+                label: String(modalNode.data.label || ""),
+                config:
+                  (modalNode.data.config as Record<string, unknown>) || {},
+              },
+            }}
+            onClose={handleNodeEditorClose}
+            steps={nodeEditorSteps}
+            onSave={(node) =>
+              handleModalSave(node as Node<WorkflowCanvasNodeData>)
+            }
+            onSaveWorkflow={() => void saveWorkflow(false)}
+            workspaceId={scope.workspaceId ?? ""}
+            currentWorkflowId={workflowId ?? ""}
+            getNodeOutput={(nodeId) =>
+              nodesRef.current.find((candidate) => candidate.id === nodeId)?.data.executionResult
+            }
+          />
+        </Suspense>
+      )}
+
+      <MoveToProjectDialog
+        open={showMoveToProject}
+        workflowName={workflow?.name ?? ""}
+        workspaceId={scope.workspaceId ?? ""}
+        currentProjectId={workflow?.collectionId ?? null}
+        onClose={() => setShowMoveToProject(false)}
+        onConfirm={async (projectId) => {
+          if (!scope.workspaceId || !workflowId) return;
+          try {
+            await moveWorkflowToProject(scope.workspaceId, workflowId, projectId);
+            useSidebarStore.getState().signalWorkflowsRefresh();
+          } catch {
+            toast.error("Failed to move workflow");
+          } finally {
+            setShowMoveToProject(false);
           }
-          onSaveWorkflow={() => void saveWorkflow(false)}
-          workspaceId={scope.workspaceId ?? ""}
-          currentWorkflowId={workflowId ?? ""}
-        />
-      )}
-
-      {showHistory && (
-        <HistoryModal
-          workflowId={workflowId ?? ""}
-          workspaceId={scope.workspaceId ?? ""}
-          onClose={() => {
-            setShowHistory(false);
-            setHistoryRunId(null);
-          }}
-          {...(historyRunId ? { highlightRunId: historyRunId } : {})}
-          onSelectRun={loadHistoricalRun}
-          onRerunFailed={(runId) => rerunFailed(runId)}
-          onShowTimeline={(runId) => {
-            setTimelineRunId(runId);
-            setShowHistory(false);
-          }}
-        />
-      )}
-
-      {showVersionHistory && scope.workspaceId && workflowId && (
-        <VersionHistoryDialog
-          workspaceId={scope.workspaceId}
-          workflowId={workflowId}
-          onClose={() => setShowVersionHistory(false)}
-          onRestore={restoreRevision}
-        />
-      )}
-
-      <RunTimelinePanel
-        isOpen={timelineRunId !== null}
-        onClose={() => setTimelineRunId(null)}
-        workspaceId={scope.workspaceId ?? null}
-        runId={timelineRunId}
+        }}
       />
 
+      <LoadRunDialog
+        isOpen={showLoadDialog}
+        onClose={() => setShowLoadDialog(false)}
+        onStart={(request) => void runWorkflowLoad(request)}
+      />
+      {showVersionHistory && scope.workspaceId && workflowId && (
+        <Suspense fallback={null}>
+          <VersionHistoryDialog
+            workspaceId={scope.workspaceId}
+            workflowId={workflowId}
+            onClose={() => setShowVersionHistory(false)}
+            onRestore={restoreRevision}
+          />
+        </Suspense>
+      )}
+
       {showImportToNodes && (
-        <ImportToNodesPanel
-          isOpen={showImportToNodes}
-          onClose={() => setShowImportToNodes(false)}
-          workflowId={workflowId ?? ""}
-          onTemplatesSaved={handleTemplatesSaved}
-        />
+        <Suspense fallback={null}>
+          <ImportToNodesPanel
+            isOpen={showImportToNodes}
+            onClose={() => setShowImportToNodes(false)}
+            workflowId={workflowId ?? ""}
+            onTemplatesSaved={handleTemplatesSaved}
+          />
+        </Suspense>
       )}
 
       {showJsonEditor && (
-        <WorkflowJsonEditor
-          open={true}
-          workflowJson={workflowJsonMemo as unknown as Record<string, unknown>}
-          onApply={handleJsonApply}
-          onClose={() => {
-            setShowJsonEditor(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <WorkflowJsonEditor
+            open={true}
+            workflowJson={workflowJsonMemo as unknown as Record<string, unknown>}
+            onApply={handleJsonApply}
+            onClose={() => {
+              setShowJsonEditor(false);
+            }}
+          />
+        </Suspense>
       )}
     </main>
   );

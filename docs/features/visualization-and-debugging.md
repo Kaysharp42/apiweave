@@ -1,115 +1,79 @@
 # Visualization and Debugging
 
 *Read-mostly views that turn APIWeave's implicit dataflow and run data into
-something you can see: a per-run timeline, variable provenance, and masked-secret
-resolution confidence. Every one is additive — no change to the local-first,
-secret-safe contract, and no secret value is ever shown.*
+something you can see: variable provenance, masked-secret resolution confidence,
+and the camera that follows a run on the canvas. None of them changes the
+local-first, secret-safe contract, and no secret value is ever shown.*
 
-## What's new
+## Prerequisites
 
-1. **Run timeline / waterfall** — a per-run Gantt view of every node's execution
-   window, so you can see what ran in parallel, what was the bottleneck, and
-   where a Merge stalled waiting on a slow branch.
-2. **Variable provenance** — click any variable in the Variables panel and trace
-   it back to the node + extractor path that produced it, and forward to every
-   node that consumes it via `{{variables.NAME}}`.
-3. **Masked-secret debug confidence** — a value-free indicator showing whether
-   each `{{secrets.NAME}}` reference resolved and at which scope, so the
-   write-only secret model stops being guesswork.
+- [Runs and Run History](runs.md) for running a workflow, the run view and its
+  reports.
+- A workflow with at least one run, for the run view and the secret badges.
 
----
+## Table of Contents
 
-## 1. Run timeline / waterfall
+- [1. Run Timeline and Waterfall](#1-run-timeline-and-waterfall)
+- [2. Variable Provenance](#2-variable-provenance)
+- [3. Masked-Secret Debug Confidence](#3-masked-secret-debug-confidence)
+- [4. Camera-Follow During Runs](#4-camera-follow-during-runs)
+- [5. Run Reports (JUnit and HTML)](#5-run-reports-junit-and-html)
+- [6. Rerun from a Node, or Rerun Failed Branches](#6-rerun-from-a-node-or-rerun-failed-branches)
+- [Troubleshooting](#troubleshooting)
+- [Related](#related)
 
-### Where to find it
+## 1. Run Timeline and Waterfall
 
-Open **Run history** (the history button on the canvas toolbar) and click the
-**activity** icon on any run row. The timeline opens as a modal over the canvas.
+The **Runs** tab's run view shows one row per executed node on a shared time
+axis: a bar placed by the node's start time and sized by its duration. Parallel
+branches overlap, so a slow branch or a Merge waiting on one is visible at a
+glance. Clicking a row opens the node's detail card and frames that node on the
+canvas.
 
-Run history lists the newest runs first, 20 at a time (**Load more** fetches
-the next page). Each workflow keeps its newest 100 runs, counting all the
-iterations of a data-driven run as one; when a run finishes, older finished
-runs are deleted. The trash icon on a row deletes that run, and
-**Clear history** deletes every finished run of the workflow. Runs still in
-progress are never deleted. Agents connected through MCP can read run history
-but cannot delete it.
+See [The Run View](runs.md#the-run-view) for the run view, its figures, the
+detail card and **Secrets used**.
 
-### What it shows
-
-- A summary header: run status, total duration, and a count of secret references.
-- A **waterfall** — one row per executed node, with a colored bar positioned by
-  the node's start time relative to the run start and sized by its execution
-  duration. Bars are colored by outcome (green = passed, red = failed, grey =
-  skipped). Parallel branches overlap on the timeline naturally.
-- Click a row to see a detail card: status, duration, start/finish times, HTTP
-  status code, the error message (if any), and the secrets that node referenced
-  with their resolution status.
-
-### How timing is captured
-
-Each node now records an ISO `startedAt` / `completedAt` pair on the injected
-run clock, stored on the per-node run result. The run already carried a
-run-level `startedAt` / `completedAt` / `duration`; the per-node windows are
-additive. Runs recorded before this feature had no per-node timestamps, so
-those rows degrade to duration-only bars (no horizontal placement).
-
-### Data contract (additive)
-
-`RunResult` gained two optional fields:
-
-```ts
-startedAt?: string | null   // ISO timestamp the node began executing
-completedAt?: string | null // ISO timestamp the node finished
-```
-
-These ride in the run's persisted results and flow to the renderer over the
-existing `runs.get` IPC channel. The lean live progress stream
-(`run.started` / `node.status` / `run.finished` events) is unchanged — the
-timeline is a post-run read.
-
----
-
-## 2. Variable provenance
+## 2. Variable Provenance
 
 ### Where to find it
 
-In the **Variables** panel, each variable card has a **trace** (branch) icon next
-to its edit/delete actions. Click it to open the provenance modal.
+In the **Variables** panel, each variable card has a **Trace variable provenance**
+button. Click it to open the provenance modal.
+
+![Trace variable provenance showing a variable's producer and the nodes that consume it](https://apiweave.app/media/screens/variables-provenance.webp)
 
 ### What it shows
 
 - **Produced by** — the node(s) whose *Store response as variables* extractor
-  defines this variable, with the response path it extracts (e.g.
+  defines this variable, with the response path it extracts (for example
   `response.body.access_token`).
 - **Consumed by** — the node(s) that reference `{{variables.NAME}}` anywhere in
-  their config, with the fields that contain the reference (e.g. `headers`,
-  `url`, `body`).
+  their config, with the fields that contain the reference (for example
+  `headers`, `url` or `body`).
 - A **Manual variable** empty state when a variable is defined by hand and no
   node produces or consumes it yet.
 
-### How it's computed
+### How it is computed
 
-Provenance is computed on the canvas from the live graph — no server round-trip.
-A `computeProvenance(nodes)` utility walks every node's config: extractor
-entries (`config.extractors`) become producers, and `{{variables.NAME}}`
-placeholders found in any config string become consumers. The result is
-published to a small Zustand store (`VariableProvenanceStore`) by an effect in
-`WorkflowCanvas` and read by the Variables panel.
+Provenance is computed on the canvas from the live graph; there is no server
+round-trip. A `computeProvenance(nodes)` utility walks every node's config:
+extractor entries (`config.extractors`) become producers, and
+`{{variables.NAME}}` placeholders found in any config string become consumers.
+The result is published to a small Zustand store (`VariableProvenanceStore`) by
+an effect in `WorkflowCanvas` and read by the Variables panel.
 
-The effect only recomputes when a node's *config* actually changes (add/remove
-an extractor, add a new placeholder), not on position-only drag frames, so it
-stays cheap while you pan the canvas.
+The effect only recomputes when a node's *config* actually changes (add or
+remove an extractor, add a new placeholder), not on position-only drag frames,
+so it stays cheap while you pan the canvas.
 
----
-
-## 3. Masked-secret debug confidence
+## 3. Masked-Secret Debug Confidence
 
 ### Where to find it
 
-- In a node's **response panel** (open an HTTP node after a run): a *Secrets*
-  row lists every `{{secrets.NAME}}` the node referenced, each with a badge.
-- In the **run timeline** detail card and the run-level *Resolved secrets*
-  summary at the top of the timeline modal.
+- In an HTTP request node's response panel, after a run: a **Secrets** row lists
+  every `{{secrets.NAME}}` the node referenced, each with a badge.
+- In the run view's detail card, under **Secrets referenced**.
+- In the run view's **Secrets used** card, which covers the whole run.
 
 ### What it shows
 
@@ -125,12 +89,12 @@ The value itself is **never** shown — only that a substitution happened and
 which scope won. This is safe metadata; the masking layer that redacts
 secret-looking variables in run snapshots and exports is unchanged.
 
-### How it's captured
+### How it is captured
 
 When a run starts, the scheduler scans the workflow graph for
-`{{secrets.NAME}}` references and resolves each down the environment → workspace
-chain. Alongside the plaintext map handed to the executor, it now records a
-safe `resolvedSecrets` array on the run:
+`{{secrets.NAME}}` references and resolves each down the environment →
+workspace chain. Alongside the plaintext map handed to the executor, it records
+a safe `resolvedSecrets` array on the run:
 
 ```ts
 interface ResolvedSecretInfo {
@@ -140,14 +104,12 @@ interface ResolvedSecretInfo {
 }
 ```
 
-This is persisted per-run (a targeted metadata patch, never a whole-row write)
-and exposed via `runs.get`. Each node's run result also carries `secretRefs` —
-the names it referenced — so the renderer can cross-reference the two without
-ever receiving a value.
+This is persisted per run (a targeted metadata patch, never a whole-row write)
+and exposed through the run read. Each node's run result also carries
+`secretRefs` — the names it referenced — so the renderer can cross-reference the
+two without ever receiving a value.
 
----
-
-## 4. Camera-follow during runs
+## 4. Camera-Follow During Runs
 
 While a run executes, the canvas can track it so the active node stays in view
 on large workflows.
@@ -157,38 +119,39 @@ on large workflows.
 - When a run starts, the camera smoothly follows execution one branch at a
   time (a damped-spring tracker that picks the active "run front" — the deepest
   in-progress node on the branch the camera is following).
-- **Any manual gesture takes over.** Zooming, panning, or using fit-view while
+- **Any manual gesture takes over.** Zooming, panning or using fit-view while
   the camera is moving stops the follow immediately, so your view is never
-  stolen.
-- A **Follow run** pill appears at the top of the canvas whenever the camera is
-  not currently following. Click it to hand control back and resume tracking
+  taken from you.
+- A **Resume follow** pill appears at the top of the canvas whenever the camera
+  is not currently following. Click it to hand control back and resume tracking
   the run.
-- The **minimap freezes** while the camera is in motion, so the moving
-  viewport does not smear the minimap; it unfreezes the moment you take over.
+- The **minimap freezes** while the camera is in motion, so the moving viewport
+  does not smear the minimap; it unfreezes the moment you take over.
+
+![The run camera following the active node, then Resume follow handing control back after a manual pan](https://apiweave.app/media/docs/runs-camera-follow.webp)
 
 ### Privacy and safety
 
-- No secret **value**, ciphertext, or key material is stored, streamed, or shown
-  by any of these features. Only names, scopes, booleans, and timestamps.
+- No secret **value**, ciphertext or key material is stored, streamed or shown
+  by any of these features. Only names, scopes, booleans and timestamps.
 - The existing `sanitizeVariablesForExport` pass still redacts secret-looking
-  variables in live `node.status` snapshots and run history.
+  variables in live node status snapshots and run history.
 - URLs continue to forbid `{{secrets.*}}` substitution (the executor's
   `allowSecrets: false` guard is unchanged).
 
----
+## 5. Run Reports (JUnit and HTML)
 
-## 5. Run reports (JUnit and HTML)
-
-Export any finished run as a **JUnit XML** file for CI dashboards or as a
-single **HTML** page to share.
+Export any finished run as a **JUnit XML** file for CI dashboards or as a single
+**HTML** page to share.
 
 ### Where to find it
 
-- **One workflow run**: in **Run history**, the file icons on a finished run's
-  row export its JUnit XML or HTML report.
-- **A project run**: on the project page, **JUnit XML** and **HTML report** in
-  the **Project runs** card export the selected project run once it has
-  finished.
+- **One workflow run**: in the run view's header `⋯` menu, or the `⋯` menu on
+  the run's row in the **Runs** tab, choose **Export JUnit XML** or **Export
+  HTML report**.
+- **A project run**: on the project page, open **Report** on the **Latest run**
+  card (**Earlier run** when a history row is selected) and choose **JUnit XML**
+  or **HTML report**.
 
 Either way, APIWeave asks where to save the file. Reports are built when you
 export them and are not kept anywhere else.
@@ -208,8 +171,9 @@ command line; see [Run Tests in CI](../guides/ci.md).
   skipped or never finished is `<skipped>`.
 - A run that failed, was cancelled or was interrupted without any failed node
   gets a failing `Run` test case, so CI never reads it as passing.
-- A workflow in a project run that never ran (skipped, or its run deleted from
-  History) is one skipped test case.
+- A workflow in a project run whose run was not stored is one test case:
+  failed when the workflow failed, was cancelled or was interrupted, skipped
+  otherwise.
 - Times are in seconds.
 
 The HTML page has the same suites and steps, with each HTTP node's method, URL
@@ -221,71 +185,41 @@ loaded from the network.
 A report is built from the stored run, after secret values have been masked.
 Because it is a file meant to leave the app, it goes further than run history:
 it carries no request or response headers or bodies and no variables, and URLs
-keep only their path (the query string reads `<REDACTED>`). Open the run in
-APIWeave for the full evidence.
+keep only their origin and path (a query string or fragment reads `<REDACTED>`,
+though run history keeps the address whole). Open the run in APIWeave for the
+full evidence.
 
-## 6. Rerun from a node, or rerun failed branches
+## 6. Rerun from a Node, or Rerun Failed Branches
 
-After a step fails, fix it and rerun only that part of the workflow. The steps
-upstream are not sent again: the rerun reuses the results and variables an
-earlier run stored for them.
+After a step fails, fix it and rerun only that part. The steps upstream are not
+sent again: the rerun reuses the results and variables an earlier run stored for
+them.
 
-### Where to find it
+Start a rerun from **Run options** beside **Run**, from a step's **Run from
+here** menu, or from a failed run's icon in the **Runs** tab. What runs, what is
+reused, and what a masked value prevents are covered in
+[Rerun Part of a Workflow](runs.md#rerun-part-of-a-workflow).
 
-- **Run from here**: a step's **⋯** node menu, or right-click the step. Runs
-  that step and everything downstream of it, reusing the **latest run** of the
-  workflow for everything upstream.
-- **Rerun failed branches**: the arrow beside **Run** on the toolbar, and the
-  rerun icon on a failed run in **Run history**. Reruns every step the run
-  failed, and everything downstream of them, reusing that run for the rest. The
-  toolbar menu also lists each failed step of the latest failed run as **Run
-  from <step>**.
-- **Agents**: `runs_create` takes `resume: { nodeId }` (run from a node) or
-  `resume: {}` (rerun failed steps), with `fromRunId` to pick the run to reuse.
-  The usual approval prompt applies when the rerun would send secrets.
+## Troubleshooting
 
-A rerun is an ordinary run in History, marked **Rerun of <run>**, and the run
-records the run it reused (`resumeFromRunId`). Its results are only the steps it
-ran; the canvas shows those. A rerun of a rerun works: it also reuses what its
-source run had itself reused.
-
-### What runs, and what is reused
-
-- The entry steps and everything downstream of them run. When one entry is
-  downstream of another, it runs in order as part of the first one's branch,
-  not twice.
-- Every step outside that set keeps its result from the source run, so
-  `{{prev...}}` and `{{<nodeId>...}}` read what they read then, and the source
-  run's variables are the starting variables (the workflow's own defaults are
-  overridden by them; `variables` passed with the run override both).
-- A **Merge** in the rerun joins branches it does not rerun with their stored
-  results. A branch that did not pass in the source run counts as failed, so
-  `Rerun failed branches` (which reruns it) is the way to retry a merge.
-- `{{secrets.*}}` and `{{env.*}}` resolve fresh, as in any run.
-
-### What cannot be reused
-
-Run history never stores a secret: a secret's value, and any variable whose name
-or value looks like a credential (`token`, `password`, a bearer token…), is
-stored as `<SECRET>`, and response bodies over 1 MiB are stored cut short. A
-rerun never sends either:
-
-- A rerun that reads a masked variable the steps it runs do not set themselves
-  is refused before it starts, naming the variable — for example
-  `Cannot rerun: {{variables.authToken}} is stored masked in run …`. Rerun from
-  the step that sets it (the login step), or run the whole workflow.
-- A step that reads a stored result that was masked or cut short fails with
-  `Not rerun: {{login.body.token}} was masked in the source run…`, before its
-  request is sent.
-
-The source run must have finished, and a rerun starts at a step, not at Start
-or End.
+- **If timeline bars have no horizontal position**, the run predates per-node
+  timestamps. Re-run the workflow to capture them.
+- **If a variable shows no producer**, it was defined manually rather than by
+  an extractor, or the producing node's extractor was removed.
+- **If a secret badge reads missing**, no scope in the chain declares the key.
+  Add it through the Secrets write flow on the environment or workspace scope.
+- **If the camera will not follow after you pan**, click **Resume follow** at
+  the top of the canvas. Any manual gesture suspends the follow until you do.
+- **If a report is missing from a run**, the run has not finished. Reports are
+  built from a stored, finished run.
 
 ## Related
 
-- [Workflows and Nodes](workflows-and-nodes.md) — node types, running, and the run camera.
+- [Runs and Run History](runs.md) — the run list, the run view, reruns and
+  reports.
 - [Variables and Extractors](variables-and-extractors.md) — the placeholder
   namespaces and extractor model that provenance traces.
 - [Environments and Secrets](environments-and-secrets.md) — the encrypted secret
   store and scope chain that resolution confidence reports on.
+- [The Canvas](canvas.md) — the canvas and the run camera.
 - [Documentation Hub](../README.md)

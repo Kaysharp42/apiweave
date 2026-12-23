@@ -1,16 +1,20 @@
 import {
   Building2,
+  Copy,
   Download,
   FolderInput,
+  FolderOpen,
   Pencil,
   Plus,
   Trash2,
 } from "lucide-react";
+import type React from "react";
 import type {
   ContextMenuItem,
+  ContextMenuOrigin,
   Project,
   ProjectItemProps,
-  Workflow,
+  WorkflowListItem,
   WorkflowItemProps,
 } from "../../../types";
 
@@ -21,15 +25,21 @@ import type {
  * most of a row component's body by volume while being none of its rendering,
  * and both rows are otherwise plain enough to read at a glance.
  *
- * Rename and the two moves lead because they are the actions that need
- * something typed or picked, which is exactly what a hover button cannot offer.
- * Export and delete repeat the hover buttons on purpose — a user who has found
- * the menu should not have to leave it again to finish.
+ * A project's menu leads with opening it — the page that runs the project —
+ * because that is what the row is for. Rename and the two moves follow because
+ * they are the actions that need something typed or picked, which is exactly
+ * what a hover button cannot offer. On a workflow's menu, Duplicate sits after
+ * Rename and, with no dialog to follow, carries no ellipsis: it acts at once
+ * and opens the copy. Export repeats the hover button so a user who has found
+ * the menu need not leave it to finish. Delete is menu-only: the one-click
+ * hover strip keeps to non-destructive actions, so the destructive one is
+ * separated at the end and reached deliberately.
  */
 
 type WorkflowActions = Pick<
   WorkflowItemProps,
   | "onRenameWorkflow"
+  | "onDuplicateWorkflow"
   | "onMoveWorkflowToProject"
   | "onMoveWorkflowToWorkspace"
   | "onExportWorkflow"
@@ -38,6 +48,7 @@ type WorkflowActions = Pick<
 
 type ProjectActions = Pick<
   ProjectItemProps,
+  | "onOpenProject"
   | "onRenameProject"
   | "onMoveProjectToWorkspace"
   | "onAddWorkflowToProject"
@@ -45,16 +56,49 @@ type ProjectActions = Pick<
   | "onDeleteProject"
 >;
 
+function renameItem(onSelect: () => void): ContextMenuItem {
+  return { key: "rename", icon: Pencil, label: "Rename…", onSelect };
+}
+
+function moveToWorkspaceItem(onSelect: () => void): ContextMenuItem {
+  return {
+    key: "move-workspace",
+    icon: Building2,
+    label: "Move to workspace…",
+    onSelect,
+  };
+}
+
+function exportItem(
+  onSelect: () => void,
+  separated: boolean,
+): ContextMenuItem {
+  return { key: "export", icon: Download, label: "Export…", separated, onSelect };
+}
+
+/** Delete is menu-only and always separated at the end: never one click from the row. */
+function deleteItem(label: string, onSelect: () => void): ContextMenuItem {
+  return {
+    key: "delete",
+    icon: Trash2,
+    label,
+    separated: true,
+    destructive: true,
+    onSelect,
+  };
+}
+
 export function workflowRowMenuItems(
-  workflow: Workflow,
+  workflow: WorkflowListItem,
   actions: WorkflowActions,
 ): ContextMenuItem[] {
   return [
+    renameItem(() => actions.onRenameWorkflow(workflow)),
     {
-      key: "rename",
-      icon: Pencil,
-      label: "Rename…",
-      onSelect: () => actions.onRenameWorkflow(workflow),
+      key: "duplicate",
+      icon: Copy,
+      label: "Duplicate",
+      onSelect: () => actions.onDuplicateWorkflow(workflow),
     },
     {
       key: "move-project",
@@ -62,26 +106,11 @@ export function workflowRowMenuItems(
       label: "Move to project…",
       onSelect: () => actions.onMoveWorkflowToProject(workflow),
     },
-    {
-      key: "move-workspace",
-      icon: Building2,
-      label: "Move to workspace…",
-      onSelect: () => actions.onMoveWorkflowToWorkspace(workflow),
-    },
-    {
-      key: "export",
-      icon: Download,
-      label: "Export…",
-      separated: true,
-      onSelect: () => actions.onExportWorkflow(workflow),
-    },
-    {
-      key: "delete",
-      icon: Trash2,
-      label: "Delete",
-      destructive: true,
-      onSelect: () => actions.onDeleteWorkflow(workflow.workflowId, workflow.name),
-    },
+    moveToWorkspaceItem(() => actions.onMoveWorkflowToWorkspace(workflow)),
+    exportItem(() => actions.onExportWorkflow(workflow), true),
+    deleteItem("Delete workflow…", () =>
+      actions.onDeleteWorkflow(workflow.workflowId, workflow.name),
+    ),
   ];
 }
 
@@ -92,17 +121,13 @@ export function projectRowMenuItems(
 ): ContextMenuItem[] {
   return [
     {
-      key: "rename",
-      icon: Pencil,
-      label: "Rename…",
-      onSelect: () => actions.onRenameProject(project),
+      key: "open",
+      icon: FolderOpen,
+      label: "Open project",
+      onSelect: () => actions.onOpenProject(projectId),
     },
-    {
-      key: "move-workspace",
-      icon: Building2,
-      label: "Move to workspace…",
-      onSelect: () => actions.onMoveProjectToWorkspace(project),
-    },
+    renameItem(() => actions.onRenameProject(project)),
+    moveToWorkspaceItem(() => actions.onMoveProjectToWorkspace(project)),
     {
       key: "add-workflow",
       icon: Plus,
@@ -110,18 +135,26 @@ export function projectRowMenuItems(
       separated: true,
       onSelect: () => actions.onAddWorkflowToProject(projectId),
     },
-    {
-      key: "export",
-      icon: Download,
-      label: "Export…",
-      onSelect: () => actions.onExportProject(project),
-    },
-    {
-      key: "delete",
-      icon: Trash2,
-      label: "Delete",
-      destructive: true,
-      onSelect: () => actions.onDeleteProject(projectId, project.name),
-    },
+    exportItem(() => actions.onExportProject(project), false),
+    deleteItem("Delete project…", () =>
+      actions.onDeleteProject(projectId, project.name),
+    ),
   ];
+}
+
+/**
+ * The point a keyboard context-menu request (Shift+F10, or the dedicated
+ * ContextMenu key) anchors to — the bottom-left of the row that has focus — or
+ * null for any other key. Suppresses the browser's own menu on the two that
+ * open ours.
+ */
+export function contextMenuKeyPoint(
+  event: React.KeyboardEvent<HTMLElement>,
+): ContextMenuOrigin | null {
+  if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) {
+    return null;
+  }
+  event.preventDefault();
+  const rect = event.currentTarget.getBoundingClientRect();
+  return { x: rect.left, y: rect.bottom };
 }

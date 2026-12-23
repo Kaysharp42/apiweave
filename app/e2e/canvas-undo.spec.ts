@@ -84,6 +84,10 @@ test.describe("canvas undo", () => {
     await page.keyboard.press("Delete");
     await expect(nodes).toHaveCount(2);
 
+    // Deleting is an edit whether or not auto-save will write it: the tab is
+    // unsaved, and the bar must not claim "Saved" over an edited canvas.
+    await expect(page.getByText("Unsaved changes")).toBeVisible();
+
     // Enabling is the debounced record landing — the ring now has the edit.
     await expect(undo).toBeEnabled();
 

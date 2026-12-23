@@ -8,6 +8,7 @@ export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
     | "success"
     | "error"
     | "warning"
+    | "running"
     | "info"
     | "ghost"
     | "outline";
