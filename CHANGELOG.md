@@ -22,10 +22,11 @@ project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 
 - **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.
+- **Choose a layout from the wand.** Point at the wand to open a menu and try **Rows** or **Line**. A click applies your default layout, which you set in **Settings › Canvas**. Imports use it too, and so do agents that do not choose one. The command palette has both layouts.
 
 ### Changed
 
-- **Auto-layout arranges workflows in rows.** The flow reads left to right and continues on the next row, like text on a page, so a long workflow no longer becomes one thin line. Connections to the next row run between the rows. Imports and agents use rows too. Undo brings the old arrangement back.
+- **Auto-layout arranges workflows in rows.** The flow reads left to right and continues on the next row, like text on a page, so a long workflow no longer becomes one thin line. Connections to the next row run between the rows. Undo brings the old arrangement back.
 - **Update APIWeave everywhere you share workflows.** Workspace repositories are now written in format version 3, and project bundles record each workflow's layout. APIWeave 1.6 and earlier, including its CLI in CI, cannot open a repository once it is committed with version 3, or import the new bundles. Older repositories and bundles still open here.
 - **Agents: `workflows_layout` no longer takes `direction`.**
 - **Screenshots of passed steps are kept for the newest 10 runs of each workflow.** Older ones are deleted shortly after the first start. Failed steps keep their screenshots as long as the run. Change this in Settings › Storage.

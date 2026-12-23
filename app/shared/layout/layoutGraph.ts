@@ -84,7 +84,8 @@ function arrange(
 ): Map<string, { x: number; y: number }> {
   if (boxes.length === 0) return new Map()
   if (layout === "line") {
-    const { items } = dagreStrip(boxes, edges)
+    // With nothing connected dagre has one rank, a vertical stack. Keep it a line.
+    const { items } = edges.length === 0 ? looseStrip(boxes) : dagreStrip(boxes, edges)
     const left = Math.min(...items.map((i) => i.x))
     const top = Math.min(...items.map((i) => i.y))
     return new Map(items.map((i) => [i.id, { x: i.x - left, y: i.y - top }]))

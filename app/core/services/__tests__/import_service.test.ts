@@ -237,6 +237,16 @@ describe("ImportService — cURL", () => {
     expect(wf.edges.length).toBe(2)
   })
 
+  it("arranges a new workflow with the default layout and remembers it", async () => {
+    const lined = new ImportService(workflows, environments, collections, new ScopeResolver({ workspaceExists: () => true, environmentExists: () => true }), undefined, {
+      defaultLayout: () => "line",
+    })
+    const wf = await lined.importCurlAsWorkflow(wsId, 'curl "https://a.com"; curl "https://b.com"')
+
+    expect(wf.canvasLayout).toBe("line")
+    expect(new Set(wf.nodes.map((n) => n.position.y)).size).toBe(1)
+  })
+
   it("adds requests below an existing workflow without moving what is there", async () => {
     const wf = await service.importCurlAsWorkflow(wsId, 'curl "https://a.com"')
     workflows.update(wf.workflowId, { canvasLayout: null })

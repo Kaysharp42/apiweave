@@ -12,7 +12,6 @@ import {
 import {
   ReactFlow,
   Controls,
-  ControlButton,
   Background,
   BackgroundVariant,
   ConnectionLineType,
@@ -151,7 +150,10 @@ import { isEditableNode } from "../utils/nodeNavigation";
 import { useNodeEditorWalk } from "../hooks/useNodeEditorWalk";
 import { asPresetNodeType } from "../utils/nodePresets";
 import { grpcCallType, reconcileGrpcStreamEdges } from "../utils/grpcStreamEdges";
-import { Circle, CirclePlus, Crosshair, Download, Globe, Variable, Wand2 } from "lucide-react";
+import { Circle, CirclePlus, Crosshair, Download, Globe, Variable } from "lucide-react";
+import { LayoutMenu } from "./molecules/LayoutMenu";
+import useCanvasSettingsStore from "../stores/CanvasSettingsStore";
+import { useLayoutGlide } from "../hooks/useLayoutGlide";
 import { useScopeContext } from "../hooks/useScopeContext";
 import type { Workflow } from "@shared/types/Workflow";
 import type { CanvasWorkflowState } from "../types/CanvasWorkflowState";
@@ -1956,17 +1958,28 @@ function WorkflowCanvas({
     [],
   );
 
+  const startGlide = useLayoutGlide(canvasRef);
   // Position changes flow through onNodesChange, so the 700ms autosave persists them.
   const applyLayout = useCallback((layout: CanvasLayout) => {
     // Re-laying out the graph and then fitting it is a camera act of its own; a
     // run camera still following would take the view straight back off it.
     suspendFollow();
+    // Before the positions change, so the steps are already marked when they move.
+    const duration = startGlide();
     setNodes((nds) => autoLayoutRootNodes(nds, edgesRef.current, layout));
     // In the same render as the positions: one undo step and one save.
     setCanvasLayout(layout);
-    requestAnimationFrame(() => rfInstanceRef.current?.fitView(fitViewOptions));
-  }, [setNodes, setCanvasLayout, suspendFollow]);
-  const handleAutoLayout = useCallback(() => applyLayout("rows"), [applyLayout]);
+    requestAnimationFrame(() => rfInstanceRef.current?.fitView({ ...fitViewOptions, duration }));
+  }, [setNodes, setCanvasLayout, suspendFollow, startGlide]);
+  const defaultLayout = useCanvasSettingsStore((s) => s.defaultLayout);
+  const handleAutoLayout = useCallback(
+    () => applyLayout(defaultLayout),
+    [applyLayout, defaultLayout],
+  );
+  const openLayoutSettings = useCallback(
+    () => navigate(`/personal/${scope.workspaceSlug ?? "personal"}/settings/canvas`),
+    [navigate, scope.workspaceSlug],
+  );
 
   const addCommandNode = useCallback(
     (template: CanvasNodeTemplate) => {
@@ -2029,6 +2042,7 @@ function WorkflowCanvas({
         },
         run: runWorkflow,
         autoLayout: handleAutoLayout,
+        arrange: applyLayout,
         openJsonEditor: () => setShowJsonEditor(true),
         openImport: () => setShowImportToNodes(true),
         openRuns: openRunsPanel,
@@ -2055,6 +2069,7 @@ function WorkflowCanvas({
       }),
     [
       addCommandNode,
+      applyLayout,
       canRedo,
       canUndo,
       canvasPrefs.locked,
@@ -2209,13 +2224,12 @@ function WorkflowCanvas({
             onZoomOut={suspendFollow}
             onFitView={suspendFollow}
           >
-            <ControlButton
-              onClick={handleAutoLayout}
-              title="Auto-layout"
-              aria-label="Auto-layout"
-            >
-              <Wand2 aria-hidden="true" />
-            </ControlButton>
+            <LayoutMenu
+              current={canvasLayout}
+              defaultLayout={defaultLayout}
+              onApply={applyLayout}
+              onChangeDefault={openLayoutSettings}
+            />
           </Controls>
 
           {/* Only while a run is still going and the user has taken the camera:

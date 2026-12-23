@@ -312,7 +312,12 @@ export function registerProjectHandlers(router: IpcRouter, deps: HandlerDeps): v
     projectName: z.string().optional(),
   }).strict()
   const convertPostman = (i: z.infer<typeof postmanInput>) =>
-    convertPostmanCollection(i.collection, { workspaceId: i.workspaceId, mode: i.mode, environment: i.environment })
+    convertPostmanCollection(i.collection, {
+      workspaceId: i.workspaceId,
+      mode: i.mode,
+      environment: i.environment,
+      layout: deps.imports.defaultLayout(),
+    })
 
   router.register("projects", "previewPostman", {
     input: postmanInput,

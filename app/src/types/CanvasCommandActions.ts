@@ -1,3 +1,4 @@
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
 import type { CanvasNodeTemplate } from "./CanvasNodeTemplate";
 
 export interface CanvasCommandActions {
@@ -10,6 +11,7 @@ export interface CanvasCommandActions {
   save: () => void;
   run: () => void;
   autoLayout: () => void;
+  arrange: (layout: CanvasLayout) => void;
   openJsonEditor: () => void;
   openImport: () => void;
   openRuns: () => void;

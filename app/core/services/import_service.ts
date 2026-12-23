@@ -180,9 +180,14 @@ export class ImportService {
     private readonly collections: CollectionRepository,
     private readonly scopeResolver: ScopeResolver,
     safeHttp?: SafeHttp,
+    options: { readonly defaultLayout?: () => CanvasLayout } = {},
   ) {
     this.safeHttp = safeHttp ?? new SafeHttp()
+    this.defaultLayout = options.defaultLayout ?? (() => "rows")
   }
+
+  /** The layout a newly imported workflow is arranged with and remembers. */
+  readonly defaultLayout: () => CanvasLayout
 
   async exportWorkflow(
     workspaceId: string,
@@ -761,15 +766,18 @@ export class ImportService {
 
     if (opts.collectionId) this.assertCollectionInWorkspace(opts.collectionId, workspaceId)
 
+    const canvasLayout = this.defaultLayout()
+    // Without the edges, for the reason `chainRequests` leaves them out.
+    const arranged = layoutWorkflowNodes(parsed.nodes, [], canvasLayout)
     const create: WorkflowCreate = {
       workspaceId,
       name: parsed.name,
       description: parsed.description,
-      nodes: parseWorkflowNodes(parsed.nodes.map((node) => toJsonValue(node))),
+      nodes: parseWorkflowNodes(arranged.map((node) => toJsonValue(node))),
       edges: parseWorkflowEdges(parsed.edges.map((edge) => toJsonValue(edge))),
       variables: {},
       tags: [...parsed.tags],
-      canvasLayout: "rows",
+      canvasLayout,
       ...(opts.collectionId ? { collectionId: opts.collectionId } : {}),
     }
     return this.workflows.create(create)

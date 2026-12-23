@@ -12,6 +12,7 @@ import type { ProjectExportService } from "../../services/project_export_service
 import type { ImportService } from "../../services/import_service"
 import type { WorkflowAnalysisService } from "../../services/workflow_analysis_service"
 import type { GrpcDiscoveryService } from "../../services/grpc_discovery_service"
+import type { CanvasSettingsService } from "../../services/canvas_settings_service"
 import type { AssertionAuthoringService } from "../../services/assertion_authoring_service"
 import type { SnapshotRepository } from "../../repositories/SnapshotRepository"
 import type { RunArtifactRepository } from "../../repositories/RunArtifactRepository"
@@ -36,6 +37,8 @@ export interface HandlerDeps {
   readonly secrets: SecretService
   readonly projects: ProjectExportService
   readonly imports: ImportService
+  /** Settings > Canvas. Absent: the routes are not registered. */
+  readonly canvasSettings?: CanvasSettingsService
   /** gRPC discovery over the app's network settings. Absent: one with no custom network settings. */
   readonly grpcDiscovery?: GrpcDiscoveryService
   /** Absent where nothing executes runs (a test router without a scheduler). */

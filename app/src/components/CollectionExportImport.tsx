@@ -1,6 +1,7 @@
 import { initialWorkflowGraph } from "@shared/graph/initial_workflow_graph";
 import { useState, useRef, useEffect, type ChangeEvent } from "react";
 import useSidebarStore from "../stores/SidebarStore";
+import useCanvasSettingsStore from "../stores/CanvasSettingsStore";
 import {
   Download,
   Upload,
@@ -396,6 +397,7 @@ export function CollectionExportImport({
               ? `Imported OpenAPI - ${new Date().toLocaleString()}`
               : `Imported HAR - ${new Date().toLocaleString()}`,
           ...initialWorkflowGraph(),
+          canvasLayout: useCanvasSettingsStore.getState().defaultLayout,
           nodeTemplates,
           variables: {},
           tags: ["imported"],

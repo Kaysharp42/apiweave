@@ -1,3 +1,5 @@
+import type { CanvasLayout } from "@shared/types/CanvasLayout";
+import { CANVAS_LAYOUTS } from "../constants/CanvasLayouts";
 import { shortcutLabel } from "../constants/keyboardShortcuts";
 import { NODE_KIND_NAMES } from "../constants/NodeKinds";
 import { configFromDraft, emptyDraft } from "../utils/browserStep";
@@ -94,6 +96,16 @@ export function createCanvasCommandRegistry(
       when: () => actions.isHydrated,
       run: actions.autoLayout,
     },
+    ...(Object.keys(CANVAS_LAYOUTS) as CanvasLayout[]).map(
+      (layout): CanvasCommand => ({
+        id: `canvas.arrange-${layout}`,
+        title: CANVAS_LAYOUTS[layout].command,
+        group: "Canvas",
+        keywords: ["layout", "arrange", layout],
+        when: () => actions.isHydrated,
+        run: () => actions.arrange(layout),
+      }),
+    ),
     {
       id: "canvas.json-editor",
       title: "Open JSON editor",

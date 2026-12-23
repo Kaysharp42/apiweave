@@ -497,6 +497,12 @@ describe("edge integrity on every write", () => {
     expect(patched.canvasLayout).toBe("line")
   })
 
+  it("arranges with the user's default layout when nothing names one", async () => {
+    const lined = new WorkflowService(workflows, new ScopeResolver({ workspaceExists: () => true, environmentExists: () => true }), undefined, undefined, { defaultLayout: () => "line" })
+    const created = await lined.create(workspaceId, { name: "Default", nodes: [{ nodeId: "start", type: "start", position: { x: 0, y: 0 } }] }, { layout: true })
+    expect(created.canvasLayout).toBe("line")
+  })
+
   it("saves the refitted size of a frame a patch adds a step to", async () => {
     const delay = (nodeId: string) => ({ nodeId, type: "delay" as const, position: { x: 0, y: 0 }, parentId: "frame", config: { duration: 1 } })
     const created = await service.create(workspaceId, {

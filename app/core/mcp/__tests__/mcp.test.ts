@@ -34,6 +34,8 @@ import type { SecretMetadata, SecretScopeType } from "../../secrets/scoped_secre
 import { IpcRouter } from "../../ipc/router"
 import type { AgentWriteEvent } from "@shared/types/AgentWriteEvent"
 import { registerAllHandlers, type HandlerDeps } from "../../ipc/handlers"
+import { CanvasSettingsService } from "../../services/canvas_settings_service"
+import { AppSettingsRepository } from "../../repositories/AppSettingsRepository"
 import { MCP_TOOLS, toolName } from "../tools"
 import { MCP_PROMPTS, AUTHOR_ASSERTIONS_PROMPT, E2E_PROMPT } from "../prompts"
 import { MCP_GUIDES, guideUri } from "../guide"
@@ -115,6 +117,7 @@ beforeEach(() => {
     ),
     // The parse-only importers are agent tools now, so the harness they need.
     imports: new ImportService(workflows, environments, collections, scopeResolver),
+    canvasSettings: new CanvasSettingsService(new AppSettingsRepository(db.kvStore)),
   }
   agentWrites = []
   router = new IpcRouter({ onAgentWrite: (event) => agentWrites.push(event) })
@@ -402,6 +405,12 @@ describe("MCP whitelist — derived from the IPC registry, drops the right surfa
       expect(published.has(channel), channel).toBe(false)
       expect(router.getRegistration(...(channel.split(":") as [string, string])), channel).toBeUndefined()
     }
+  })
+
+  /** An agent picks a layout per workflow; the user's default is not its to change. */
+  it("exposes no canvas settings tools", () => {
+    expect(router.keys()).toEqual(expect.arrayContaining(["canvasSettings.get", "canvasSettings.set"]))
+    expect(MCP_TOOLS.filter((spec) => spec.domain === "canvasSettings")).toEqual([])
   })
 
   /**

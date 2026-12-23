@@ -32,7 +32,6 @@ import { ValidationError } from "../errors"
 import { canonicalizeNodeConfig } from "../../repositories/helpers"
 import { DebugContextService } from "../../services/debug_context"
 import { REFERENCE_FILTER_RE } from "../../services/node_facts"
-import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
 import { CanvasLayoutSchema } from "@shared/zod-schemas/CanvasLayoutSchema"
 import type { IpcRouter } from "../router"
 import type { HandlerDeps } from "./common"
@@ -392,12 +391,7 @@ export function registerWorkflowHandlers(router: IpcRouter, deps: HandlerDeps): 
   router.register("workflows", "layout", {
     input: idInput,
     output: WorkflowSchema,
-    handle: async ({ workspaceId, workflowId }, context) => {
-      const existing = await workflows.get(workspaceId, workflowId)
-      const canvasLayout = existing.canvasLayout ?? "rows"
-      const nodes = layoutWorkflowNodes(existing.nodes, existing.edges, canvasLayout)
-      return workflows.update(workspaceId, workflowId, { nodes, canvasLayout }, { source: writeSource(context) })
-    },
+    handle: ({ workspaceId, workflowId }, context) => workflows.arrange(workspaceId, workflowId, writeSource(context)),
   })
 
   // Version history. The list is metadata only and on the MCP whitelist; the

@@ -1045,3 +1045,33 @@ div.sash::before {
 
 /* Node layer reduced-motion rules live in styles/node-motion.css, next to
    the keyframes they neutralise. */
+
+/* ── Layout glide ─────────────────────────────────────────────────────────
+   Set for one moment by `useLayoutGlide`: steps slide to their new places,
+   and edges, which would arrive first, fade back in with them. The two names
+   restart the fade when a second layout lands mid-glide. */
+[data-gliding] .react-flow__node:not(.dragging) {
+  transition: transform var(--aw-dur-normal) var(--aw-ease-standard);
+}
+
+[data-gliding="a"] :is(.react-flow__edges, .react-flow__edgelabel-renderer) {
+  animation: aw-glide-edges-a var(--aw-dur-normal) var(--aw-ease-standard);
+}
+
+[data-gliding="b"] :is(.react-flow__edges, .react-flow__edgelabel-renderer) {
+  animation: aw-glide-edges-b var(--aw-dur-normal) var(--aw-ease-standard);
+}
+
+@keyframes aw-glide-edges-a {
+  0%,
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes aw-glide-edges-b {
+  0%,
+  50% {
+    opacity: 0;
+  }
+}

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { CanvasLayout } from "@shared/types/CanvasLayout"
 import type { JsonValue } from "@shared/types/JsonValue"
 import type { PostmanImportPreview } from "@shared/types/PostmanImportPreview"
 import type { PostmanRequiredSecret } from "@shared/types/PostmanRequiredSecret"
@@ -30,6 +31,8 @@ export interface PostmanImportOptions {
   readonly mode?: PostmanImportMode | undefined
   /** A Postman environment export, layered over the collection variables. */
   readonly environment?: unknown
+  /** The layout the new workflows are arranged with and remember; rows when absent. */
+  readonly layout?: CanvasLayout | undefined
 }
 
 export interface PostmanConversion {
@@ -361,6 +364,7 @@ class PostmanConverter {
       edges: workflow.edges,
       variables: this.workflowVariables(workflow.setVariables),
       tags: ["postman-import"],
+      canvasLayout: this.options.layout ?? "rows",
       selectedEnvironmentId: environmentId,
       nodeTemplates: [],
     }))
@@ -454,7 +458,7 @@ class PostmanConverter {
       httpNodes.push(this.buildRequestNode(request, setVariables, notes, plan.name))
     }
     for (const name of setVariables) if (!this.setAnywhere.has(name)) this.setAnywhere.set(name, plan.name)
-    const chain = chainRequests(httpNodes)
+    const chain = chainRequests(httpNodes, this.options.layout)
     const nodes: JsonValue[] = chain.nodes.map(toJson)
     if (notes.length > 0) {
       nodes.push({

@@ -53,6 +53,14 @@ describe("layoutGraph", () => {
     expect(overlapping(rects(nodes, layoutGraph(nodes, edges, "line")))).toEqual([])
   })
 
+  it("keeps a line of unconnected steps side by side", () => {
+    const nodes = Array.from({ length: 4 }, (_, i) => step(`n${i}`))
+    const placed = [...layoutGraph(nodes, [], "line").values()]
+
+    expect(new Set(placed.map((p) => p.y))).toEqual(new Set([0]))
+    expect(new Set(placed.map((p) => p.x)).size).toBe(4)
+  })
+
   it("keeps a chain of six steps on one row", () => {
     const nodes = Array.from({ length: 6 }, (_, i) => step(`n${i}`))
     const edges = nodes.slice(1).map((n, i) => ({ source: nodes[i]!.id, target: n.id }))

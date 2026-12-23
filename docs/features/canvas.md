@@ -13,6 +13,7 @@
 - [Workflows and Tabs](#workflows-and-tabs)
 - [Building a Workflow](#building-a-workflow)
 - [The Toolbar](#the-toolbar)
+- [Arranging a Workflow](#arranging-a-workflow)
 - [The Add Nodes Panel](#the-add-nodes-panel)
 - [The Quick-Add Menu](#the-quick-add-menu)
 - [Connecting Nodes](#connecting-nodes)
@@ -90,6 +91,23 @@ Two more controls sit at the right end of the bar:
 - The agent launch button reads **Set folder** until the workflow or project has a folder, then shows the preferred agent's name with **Agent options** beside it. See [Coding Agents](coding-agents.md).
 
 A control that has folded into **More actions** is still the same action: **Undo**, **Redo**, **Frame selection**, **Ungroup selection**, **Command palette**, **Runs**, **JSON editor**, **Import nodes**, and **Move to project…** are the menu's rows at the narrowest widths. Label-only names in the table above (such as **JSON**) are tooltips on the icon when labels are hidden.
+
+## Arranging a Workflow
+
+The wand in the controls at the bottom-left of the canvas arranges your workflow for you. Click it to use your default layout.
+
+There are two layouts:
+
+- **Rows** reads like a page. The flow runs left to right and wraps onto the next row. This is the default.
+- **Line** is one long line, left to right.
+
+To pick a layout, point at the wand. A menu opens beside it. You can also right-click the wand, press and hold it, or focus it and press the right arrow. The menu marks your default and the layout this workflow uses now.
+
+The menu stays open after you choose, so you can try one layout and then the other. Each try is one step of [undo](#undo-and-redo), so `Ctrl+Z` takes you back. In the menu, the up and down arrows move, `Enter` applies, and `Escape` closes it.
+
+The command palette has **Auto-layout canvas** (your default), **Arrange in rows** and **Arrange in one line**.
+
+To change the default, choose **Change default…** in the menu, or open **Settings › Canvas › Default layout**. Imports that build a new workflow from requests use it too; an imported APIWeave file keeps its own layout. So do agents, when they create a workflow and do not choose a layout. A workflow keeps its own layout after it is arranged.
 
 ## The Add Nodes Panel
 
@@ -265,7 +283,7 @@ The minimap in the bottom-right corner is the graph overview. It is off by defau
 
 Turn it on, then drag inside it to pan the canvas and use the wheel over it to zoom.
 
-**Settings › Canvas** also holds **Auto-save**, **Left-drag on empty canvas** (**Pan** or **Box-select**), **Wheel zooms**, **Snap to grid** with **Grid size**, and **Contextual canvas tips**. These are per-machine settings. The full table is in [Canvas settings](app-tour.md#canvas-settings).
+**Settings › Canvas** also holds **Auto-save**, **Default layout** (see [Arranging a Workflow](#arranging-a-workflow)), **Left-drag on empty canvas** (**Pan** or **Box-select**), **Wheel zooms**, **Snap to grid** with **Grid size**, and **Contextual canvas tips**. These are per-machine settings. The full table is in [Canvas settings](app-tour.md#canvas-settings).
 
 ## Search and Shortcuts
 

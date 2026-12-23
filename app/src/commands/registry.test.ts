@@ -12,6 +12,7 @@ function createActions(overrides: Partial<Parameters<typeof createCanvasCommandR
     save: vi.fn(),
     run: vi.fn(),
     autoLayout: vi.fn(),
+    arrange: vi.fn(),
     openJsonEditor: vi.fn(),
     openImport: vi.fn(),
     openRuns: vi.fn(),

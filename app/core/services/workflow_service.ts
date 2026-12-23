@@ -36,6 +36,7 @@ import { canonicalizeNodeConfig } from "../repositories/helpers"
 import { clearDepartingCallTargets } from "./workspace_move"
 import type { ScopeResolver } from "./scope_resolver"
 import { layoutWorkflowNodes } from "@shared/layout/workflowLayout"
+import type { CanvasLayout } from "@shared/types/CanvasLayout"
 import type { WorkflowEdge } from "@shared/types/WorkflowEdge"
 import type { WorkflowNode } from "@shared/types/WorkflowNode"
 import { duplicateConnections, edgeConnectionKey } from "@shared/graph/edgeConnection"
@@ -481,7 +482,13 @@ export class WorkflowService {
     private readonly scopeResolver: ScopeResolver,
     private readonly collections?: CollectionRepository,
     private readonly environments?: EnvironmentRepository,
-  ) {}
+    options: { readonly defaultLayout?: () => CanvasLayout } = {},
+  ) {
+    this.defaultLayout = options.defaultLayout ?? (() => "rows")
+  }
+
+  /** Settings > Canvas > Default layout, for a workflow that names none. Read on each use. */
+  private readonly defaultLayout: () => CanvasLayout
 
   async create(workspaceId: string, input: Omit<WorkflowCreate, "workspaceId" | "workflowId">, options?: { readonly layout?: boolean }): Promise<Workflow> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
@@ -501,8 +508,8 @@ export class WorkflowService {
       return defaulted === undefined ? node : { ...node, label: defaulted }
     })
     const arranged = options?.layout === true && authored !== undefined
-    const canvasLayout = input.canvasLayout ?? (arranged ? "rows" : null)
-    const nodes = arranged ? layoutWorkflowNodes(authored, createdEdges, canvasLayout ?? "rows") : authored
+    const canvasLayout = input.canvasLayout ?? (arranged ? this.defaultLayout() : null)
+    const nodes = arranged && canvasLayout !== null ? layoutWorkflowNodes(authored, createdEdges, canvasLayout) : authored
     return this.workflows.create({ ...input, workspaceId, canvasLayout, ...(nodes !== undefined ? { nodes } : {}) })
   }
 
@@ -649,11 +656,19 @@ export class WorkflowService {
       const nextNodes = patch.nodes ?? existing.nodes
       const nextEdges = patch.edges ?? existing.edges
       if (graphTopologyChanged(existing.nodes, existing.edges, nextNodes, nextEdges)) {
-        const canvasLayout = patch.canvasLayout ?? existing.canvasLayout ?? "rows"
+        const canvasLayout = patch.canvasLayout ?? existing.canvasLayout ?? this.defaultLayout()
         next = { ...patch, canvasLayout, nodes: layoutWorkflowNodes(nextNodes, nextEdges, canvasLayout) }
       }
     }
     return this.writeAtRevision(workspaceId, workflowId, options?.expectedRevision, next, options?.source)
+  }
+
+  /** Arrange the stored graph again, in its own layout or else the default. */
+  async arrange(workspaceId: string, workflowId: string, source: WorkflowWriteSource = "canvas"): Promise<Workflow> {
+    const existing = await this.get(workspaceId, workflowId)
+    const canvasLayout = existing.canvasLayout ?? this.defaultLayout()
+    const nodes = layoutWorkflowNodes(existing.nodes, existing.edges, canvasLayout)
+    return this.update(workspaceId, workflowId, { nodes, canvasLayout }, { source })
   }
 
   /**
@@ -696,7 +711,7 @@ export class WorkflowService {
     const edges = next.edges ?? []
     let persist: WorkflowUpdate & { nodes: Workflow["nodes"] } = { ...next, edges }
     if (patch.layout === true && graphTopologyChanged(existing.nodes, existing.edges, next.nodes, edges)) {
-      const canvasLayout = existing.canvasLayout ?? "rows"
+      const canvasLayout = existing.canvasLayout ?? this.defaultLayout()
       persist = { ...persist, canvasLayout, nodes: layoutWorkflowNodes(next.nodes, edges, canvasLayout) }
     }
 
