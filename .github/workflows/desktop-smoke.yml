@@ -10,10 +10,9 @@ name: Desktop packaged smoke
 
 on:
   workflow_dispatch:
+  # No `paths` filter: these checks are meant to be required, and a required
+  # check that never starts blocks a pull request for ever.
   pull_request:
-    paths:
-      - app/**
-      - .github/workflows/desktop-smoke.yml
   push:
     branches: [main]
     paths:
@@ -83,3 +82,16 @@ jobs:
           else
             node scripts/smoke-packaged.mjs
           fi
+
+      # The CLI as users install it, on each system: see app/scripts/check-cli.mjs.
+      - name: Check the packaged CLI with real workflows
+        working-directory: app
+        shell: bash
+        run: |
+          npm run build:cli:package
+          prefix="$RUNNER_TEMP/apiweave-cli"
+          npm install -g --prefix "$prefix" ./dist/apiweave-cli-*.tgz
+          command="$prefix/bin/apiweave"
+          if [[ "$RUNNER_OS" == Windows ]]; then command="$prefix/apiweave.cmd"; fi
+          "$command" run --help
+          node scripts/check-cli.mjs "$(npm root -g --prefix "$prefix")/@apiweave/cli/dist/cli/apiweave.cjs"

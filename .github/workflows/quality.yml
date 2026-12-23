@@ -120,6 +120,15 @@ jobs:
             echo "::error::the test password leaked into the reports, evidence or console output"
             exit 1
           fi
+      # The CLI as users install it: one workflow with every main step must pass,
+      # and each must-fail workflow must fail at its own step. The release runs
+      # the same script on the package it ships.
+      - name: Check the packaged CLI with real workflows
+        run: |
+          npm run build:cli:package
+          prefix="$RUNNER_TEMP/apiweave-cli"
+          npm install -g --prefix "$prefix" ./dist/apiweave-cli-*.tgz
+          node scripts/check-cli.mjs "$(npm root -g --prefix "$prefix")/@apiweave/cli/dist/cli/apiweave.cjs"
 
   renderer:
     runs-on: ubuntu-latest
