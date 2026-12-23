@@ -26,16 +26,27 @@ project adheres to [Semantic Versioning](https://semver.org/).
 - **Install Playwright Firefox from Settings → Browser.** When **Playwright Firefox** is selected and missing, **Install** downloads it (about 120 MB, about 310 MB on disk) into APIWeave's data folder, with progress and **Cancel**. Nothing downloads until you click **Install**, and the download uses **Settings → Network**'s proxy and certificate authorities.
 - **Run and record browser steps in Firefox.** Choose **Playwright Firefox** in **Settings → Browser**, or pass `--browser firefox` to `apiweave run`. It uses the Firefox build Playwright downloads, not the one you browse with. Automatic still picks Chrome, Edge or Chromium only.
 - **A workflow remembers its browser language and time zone.** The first recording stores your computer's, so dates and numbers on a page look the same on another computer and in CI. Change them under **More actions → Browser for this workflow…**. Language support differs by browser: a run stops with an error when the browser cannot format in the stored language, instead of silently using another one.
+- **Settings › Storage.** See how much space run history, screenshots, backups and logs use, delete each of them, and compact the database. Choose how many runs each workflow keeps, whether runs are deleted by age, and how long backups and logs stay. APIWeave says what a lower limit would delete before it saves it. Agents cannot reach these controls.
+
+### Changed
+
+- **Screenshots of passed steps are kept for the newest 10 runs of each workflow.** Older ones are deleted shortly after the first start. Failed steps keep their screenshots as long as the run. Change this in Settings › Storage.
+- **One database backup is kept, for 14 days.** It was the newest five, with no age limit. Older copies are deleted once the backup for this upgrade is complete.
+- **Large response bodies and page snapshots are compressed, and repeated ones are stored once.**
+- **The first start upgrades and compacts the database.** This can take a minute or more on a large database. It needs free disk space for a full backup plus roughly the size of the database while it runs. Earlier versions cannot open the upgraded database.
 
 ### Fixed
 
+- **The database no longer grows by gigabytes.** Every step of every run stored a full copy of all the run's variables. They are no longer stored per step, and the existing copies are removed.
+- **Space freed by deleted runs goes back to the disk**, when APIWeave starts and quits. The database's write log is emptied then too, so it no longer stays at several gigabytes after a shutdown.
+- **`scripts/setup.sh` works from any folder.**
 - **A dropdown reached by scrolling stays open when the recording runs.** The recorder notes where you scrolled to, and the run scrolls there before it acts. For an older recording, turn on **Scroll to it first** on the step that opens the list, or record it again.
 - **A dropdown that reloads the page no longer loses its choice.** A recording no longer adds an extra **Open a page** after a choice or other action that submits its own form. A run waits for requests that begin during or after each click, key press, choice, tick or fill: up to 5 seconds, or the step's timeout if shorter, after the action ends, so a page that takes a moment to replace its fields keeps what was filled in. A recording warns once when it drops an address opened right after an action, since a person may have opened it. Recordings made before this change keep the extra **Open a page** step: delete it when it follows a choice that submits the form, or re-record that part.
 - **Correct "matches" checks no longer fail just because the computer is busy.** The regular expression check started its 100 ms time limit before preparing the check itself, so a slow setup could report that the regular expression engine failed to start. The limit now starts just before the match runs. HTTP scripts' time limit likewise now starts when the script runs, not during setup.
 - **Cancelling a browser run no longer leaves it stuck.** Cancelling while a browser step was opening a page or finishing could leave the run stuck in Chrome, Edge or Chromium. It now stops straight away.
 - **A browser run stops for windows that close themselves or stay open.** A step that opens a window now fails even when that window closes itself, and a window that opens while the last step's page settles fails the run. While a window cannot be closed, later steps do not run until it is gone.
 - **Unsaved edits no longer overwrite a workflow that changed elsewhere.** When an agent, a Git sync or another device saves a newer version while a tab has unsaved edits, the next save asks whether to **Load latest** or **Overwrite** instead of silently replacing the newer version.
-- **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations. SQLite reuses free space instead of compacting the file at startup. Development builds now keep their database and MCP launcher in `APIWeave-dev` so they cannot upgrade the installed app's database by default ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
+- **Large database upgrades now show progress.** APIWeave stays responsive during integrity checks, backups and migrations. Development builds now keep their database and MCP launcher in `APIWeave-dev` so they cannot upgrade the installed app's database by default ([#338](https://github.com/Kaysharp42/apiweave/issues/338)).
 
 ## [1.6.1] — 2026-12-18
 

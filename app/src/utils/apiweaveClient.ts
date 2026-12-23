@@ -51,6 +51,10 @@ import type { OAuthTokenStatus } from "@shared/types/OAuthTokenStatus";
 import type { NetworkBridge } from "@shared/types/NetworkBridge";
 import type { NetworkSettingsState } from "@shared/types/NetworkSettingsState";
 import type { NetworkSettingsUpdate } from "@shared/types/NetworkSettingsUpdate";
+import type { StorageBridge } from "@shared/types/StorageBridge";
+import type { StorageDataKind } from "@shared/types/StorageDataKind";
+import type { StorageSettings } from "@shared/types/StorageSettings";
+import type { StorageUsage } from "@shared/types/StorageUsage";
 import type { BrowserBridge } from "@shared/types/BrowserBridge";
 import type { BrowserChannel } from "@shared/types/BrowserChannel";
 import type { BrowserSettings } from "@shared/types/BrowserSettings";
@@ -189,6 +193,7 @@ declare global {
     __APIWEAVE_NETWORK__?: NetworkBridge;
     __APIWEAVE_BROWSER__?: BrowserBridge;
     __APIWEAVE_GIT__?: GitBridge;
+    __APIWEAVE_STORAGE__?: StorageBridge;
     apiweave?: typeof apiweave;
   }
 
@@ -209,6 +214,7 @@ type GlobalWithApiweave = typeof globalThis & {
   __APIWEAVE_NETWORK__?: NetworkBridge;
   __APIWEAVE_BROWSER__?: BrowserBridge;
   __APIWEAVE_GIT__?: GitBridge;
+  __APIWEAVE_STORAGE__?: StorageBridge;
 };
 
 type ListResult<T> = { readonly items: readonly T[]; readonly total: number };
@@ -1397,6 +1403,42 @@ export const network = {
   chooseFile: (): Promise<string | null> =>
     getNetworkBridge()?.chooseFile().catch(unwrapRemoteError) ??
     networkDesktopOnly(),
+} as const;
+
+function getStorageBridge(): StorageBridge | undefined {
+  return (
+    globalThis.window?.__APIWEAVE_STORAGE__ ??
+    globalApiweave.__APIWEAVE_STORAGE__
+  );
+}
+
+const storageDesktopOnly = (): Promise<never> =>
+  Promise.reject(
+    new Error("Storage settings are only available in the desktop app"),
+  );
+
+/** Settings > Storage. A sibling of `network`, off the router facade: see `StorageBridge`. */
+export const storage = {
+  isAvailable: (): boolean => getStorageBridge() !== undefined,
+  getSettings: (): Promise<StorageSettings> =>
+    getStorageBridge()?.getSettings().catch(unwrapRemoteError) ??
+    storageDesktopOnly(),
+  saveSettings: (settings: StorageSettings): Promise<StorageSettings> =>
+    getStorageBridge()?.saveSettings(settings).catch(unwrapRemoteError) ??
+    storageDesktopOnly(),
+  usage: (): Promise<StorageUsage> =>
+    getStorageBridge()?.usage().catch(unwrapRemoteError) ?? storageDesktopOnly(),
+  preview: (
+    settings: StorageSettings,
+  ): Promise<Readonly<Record<StorageDataKind, number>>> =>
+    getStorageBridge()?.preview(settings).catch(unwrapRemoteError) ??
+    storageDesktopOnly(),
+  purge: (kind: StorageDataKind): Promise<{ readonly deleted: number }> =>
+    getStorageBridge()?.purge(kind).catch(unwrapRemoteError) ??
+    storageDesktopOnly(),
+  compact: (): Promise<{ readonly freedBytes: number }> =>
+    getStorageBridge()?.compact().catch(unwrapRemoteError) ??
+    storageDesktopOnly(),
 } as const;
 
 function getBrowserBridge(): BrowserBridge | undefined {

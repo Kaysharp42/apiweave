@@ -924,20 +924,14 @@ export class RunScheduler {
     // The executor only ever hands us node events; started/terminal events are
     // emitted separately. Narrow so appendNodeStatus stays node-only.
     if (event.kind !== "node.status") return
-    // A workflow can extract a token/password/api-key into a variable; redact
-    // secret-looking keys/values the same way exports do before this snapshot
-    // goes out over IPC and into run history (readable via runs.get/list, incl. MCP).
-    const sanitizedVariables = sanitizeVariablesForExport(event.variables as Record<string, JsonValue>)
     const sanitizedError = event.error ? safeErrorClass(event.error) : undefined
     const sanitizedEvent: RunEvent = {
       ...event,
-      variables: sanitizedVariables,
       ...(sanitizedError ? { error: sanitizedError } : {}),
     }
     this.deps.emitProgress?.(runId, sanitizedEvent)
     this.deps.runs.appendNodeStatus(runId, event.nodeId, {
       status: event.status,
-      variables: sanitizedVariables,
       ...(sanitizedError ? { error: sanitizedError } : {}),
       ...(event.message ? { message: event.message } : {}),
       ...(event.statusCode !== undefined ? { statusCode: event.statusCode } : {}),

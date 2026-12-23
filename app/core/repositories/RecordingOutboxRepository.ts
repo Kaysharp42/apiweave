@@ -5,7 +5,7 @@ import { BrowserNodeDataSchema } from "@shared/zod-schemas/BrowserNodeDataSchema
 import { BrowserRerecordScopeSchema } from "@shared/zod-schemas/BrowserRerecordScopeSchema"
 import { WorkflowBrowserSettingsSchema } from "@shared/zod-schemas/WorkflowBrowserSettingsSchema"
 import type { KVStore } from "../db"
-import { deleteSetting, getSetting, setSetting } from "./helpers"
+import { deleteSetting, getSetting, setSetting } from "./settings_table"
 
 /** The `app_settings` key holding the last recording's unsaved steps across an app quit. */
 export const RECORDING_OUTBOX_KEY = "browser.recording.outbox"
