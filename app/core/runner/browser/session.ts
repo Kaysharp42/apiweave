@@ -2,6 +2,7 @@ import type { Browser, BrowserContextOptions, Page } from "playwright-core"
 import type { BrowserChannel } from "@shared/types/BrowserChannel"
 import { invalidateInstalledBrowsers } from "./detect"
 import { installErrorPage, registerErrorPageCheck } from "./error_page"
+import { startProxyRelay, type ProxyRelay } from "./proxy_relay"
 
 /** How a run's browser is started. */
 export interface BrowserLaunchSettings {
@@ -11,6 +12,8 @@ export interface BrowserLaunchSettings {
   readonly headless: boolean
   /** The proxy the run's requests use, so its pages go the same way (`browserProxy`). */
   readonly proxy?: BrowserProxy
+  /** Trusted CAs for verifying an `https://` proxy itself; never given to the browser. */
+  readonly proxyCa?: readonly string[]
   /** Accept any TLS certificate, as `apiweave run --insecure` does for requests. */
   readonly ignoreHttpsErrors?: boolean
   /** The client certificates a page presents, per exact origin (`browserClientCertificates`). */
@@ -49,6 +52,22 @@ const CHANNEL_NAMES: Readonly<Record<BrowserChannel, string>> = {
 
 /** Every browser failure message starts with this, so run history can keep it (see `safeErrorClass`). */
 export const BROWSER_STEP_PREFIX = "Browser step:"
+
+/** What a step that failed with a network error is told when the proxy refused its configured login. */
+export const PROXY_LOGIN_REFUSED_MESSAGE = "the proxy refused its login. Check Settings → Network, or --proxy."
+/** The same when the proxy connection itself could not be made. */
+export const PROXY_UNREACHABLE_MESSAGE = "the proxy could not be reached. Check Settings → Network, or --proxy."
+
+const PROXY_REFUSAL_CODES = new Set(["ERR_EMPTY_RESPONSE", "ERR_TUNNEL_CONNECTION_FAILED"])
+const PROXY_REFUSAL_CODES_WITH_CERTIFICATE = new Set([...PROXY_REFUSAL_CODES, "ERR_SOCKET_NOT_CONNECTED", "ERR_CONNECTION_CLOSED"])
+
+/** The proxy's explanation for an already-failed navigation with one of its network codes, or undefined. */
+export function proxyFailureExplanation(error: unknown, hasClientCertificate: boolean, refused: boolean, unreachable: boolean): string | undefined {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : ""
+  const code = /\bnet::(ERR_[A-Z0-9_]+)\b/.exec(message)?.[1]
+  if (code === undefined || !(hasClientCertificate ? PROXY_REFUSAL_CODES_WITH_CERTIFICATE : PROXY_REFUSAL_CODES).has(code)) return undefined
+  return refused ? PROXY_LOGIN_REFUSED_MESSAGE : unreachable ? PROXY_UNREACHABLE_MESSAGE : undefined
+}
 
 /** The browser could not be started, or was closed under a step. Its message is value-free. */
 export class BrowserSessionError extends Error {
@@ -92,8 +111,15 @@ export class BrowserSession {
   private browser: Browser | null = null
   private closed = false
   private queue: Promise<void> = Promise.resolve()
+  private proxyRefusedCheck: () => boolean = () => false
+  private proxyUnreachableCheck: () => boolean = () => false
 
   public constructor(private readonly settings: BrowserLaunchSettings) {}
+
+  /** The proxy's explanation for this already-failed navigation, matching only its network codes. */
+  public proxyFailure(error: unknown): string | undefined {
+    return proxyFailureExplanation(error, (this.settings.clientCertificates?.length ?? 0) > 0, this.proxyRefusedCheck(), this.proxyUnreachableCheck())
+  }
 
   /** Run `step` on the page once every step queued before it has finished, launching the browser first if needed. */
   public async run<T>(step: (page: Page) => Promise<T>): Promise<T> {
@@ -135,15 +161,23 @@ export class BrowserSession {
   }
 
   private async launch(): Promise<Page> {
-    const browser = await launchBrowser(this.settings)
+    const launched = await launchBrowser(this.settings)
+    this.proxyRefusedCheck = launched.proxyRefused
+    this.proxyUnreachableCheck = launched.proxyUnreachable
+    const browser = launched.browser
     if (this.closed) {
       await browser.close().catch(() => undefined)
       throw new BrowserSessionError("the run ended while the browser was starting")
     }
     this.browser = browser
-    const context = await browser.newContext(contextOptions(this.settings))
-    await installErrorPage(context)
-    return context.newPage()
+    try {
+      const context = await browser.newContext(contextOptions(this.settings))
+      await installErrorPage(context)
+      return await context.newPage()
+    } catch (error) {
+      await browser.close().catch(() => undefined)
+      throw error
+    }
   }
 }
 
@@ -161,23 +195,55 @@ export function contextOptions(settings: BrowserLaunchSettings): BrowserContextO
   }
 }
 
+/** The proxy option Playwright receives; with a login, only the loopback relay's address. */
+async function launchProxyFor(
+  settings: BrowserLaunchSettings,
+): Promise<{ readonly proxy: BrowserProxy | undefined; readonly relay: ProxyRelay | undefined }> {
+  const configured = settings.proxy
+  if (configured === undefined) return { proxy: undefined, relay: undefined }
+  if (configured.username !== undefined && configured.username !== "") {
+    const relay = await startProxyRelay(configured, settings.proxyCa)
+    return {
+      proxy: { server: relay.server, ...(configured.bypass === undefined ? {} : { bypass: configured.bypass }) },
+      relay,
+    }
+  }
+  return { proxy: { ...configured }, relay: undefined }
+}
+
+function closeRelayWithBrowser(browser: Browser, relay: ProxyRelay | undefined): void {
+  if (relay === undefined) return
+  if (browser.isConnected()) browser.once("disconnected", () => relay.close())
+  else relay.close()
+}
+
 /**
  * Start the configured browser, or the first installed one when none is
- * configured. Fresh profile; nothing is downloaded.
+ * configured. Fresh profile; nothing is downloaded. With a proxy username the
+ * browser talks to a loopback relay holding the login; without one the
+ * configured proxy is passed through unchanged.
  */
-export async function launchBrowser(settings: BrowserLaunchSettings): Promise<Browser> {
+export async function launchBrowser(
+  settings: BrowserLaunchSettings,
+): Promise<{ readonly browser: Browser; readonly proxyRefused: () => boolean; readonly proxyUnreachable: () => boolean }> {
   // Loaded on the first browser step, so a run (or a CLI start) without one never pays for it.
   const { chromium } = await import("playwright-core")
   await registerErrorPageCheck()
   const channels = settings.channel !== undefined ? [settings.channel] : AUTO_CHANNELS
   for (const channel of channels) {
+    let relay: ProxyRelay | undefined
     try {
-      return await chromium.launch({
+      const launchProxy = await launchProxyFor(settings)
+      relay = launchProxy.relay
+      const browser = await chromium.launch({
         headless: settings.headless,
         ...(channel === "chromium" ? {} : { channel }),
-        ...(settings.proxy === undefined ? {} : { proxy: { ...settings.proxy } }),
+        ...(launchProxy.proxy === undefined ? {} : { proxy: launchProxy.proxy }),
       })
+      closeRelayWithBrowser(browser, relay)
+      return { browser, proxyRefused: () => relay?.loginRefused() ?? false, proxyUnreachable: () => relay?.proxyUnreachable() ?? false }
     } catch (error) {
+      relay?.close()
       if (isMissingBrowser(error)) continue
       invalidateInstalledBrowsers()
       throw new BrowserSessionError(`${CHANNEL_NAMES[channel]} could not be started: ${firstLine(error)}`)

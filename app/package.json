@@ -1,6 +1,6 @@
 {
   "name": "apiweave",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "private": true,
   "engines": {
     "node": ">=22.12.0"
@@ -28,6 +28,7 @@
     "cli": "npm run --silent build:cli && node dist/cli/apiweave.cjs",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:changed": "vitest run --changed",
     "test:renderer": "vitest run src",
     "test:desktop": "vitest run core electron shared",
     "typecheck": "npm run typecheck:renderer && npm run typecheck:desktop",
@@ -178,7 +179,9 @@
     "asarUnpack": [
       "node_modules/better-sqlite3/**/*",
       "node_modules/node-pty/**/*",
-      "dist/desktop/script-worker.cjs"
+      "dist/desktop/script-worker.cjs",
+      "dist/desktop/database-worker.cjs",
+      "dist/desktop/migrations/*.sql"
     ],
     "win": {
       "target": [

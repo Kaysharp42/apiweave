@@ -26,6 +26,8 @@ export interface BrowserStepContext {
   assertHostAllowed(host: string): void
   /** Adds a value the page was given (a password typed into a password field) to what the run's masker scrubs. */
   maskValue(value: string): void
+  /** Masks text with every value the run knows so far, before it is capped for storage. */
+  mask(text: string): string
   /** The run's sandboxed regular expressions, as the `matches` assertion operator uses them. */
   regexTest(pattern: string, text: string): Promise<boolean>
   setVariable(name: string, value: string): void
@@ -748,12 +750,14 @@ export function diagnose(error: unknown, config: BrowserNodeData, timeout: numbe
  */
 const LOGGED_ADDRESS_RE = /^(\s*(?:- |\d+ × )(?:waiting for|navigated to)) ".*"/gm
 
-/** Playwright's message without terminal colors, capped, for the result's `detail`. */
-function detailOf(error: unknown): string | undefined {
+/** Playwright's message without terminal colors, masked, capped, for the result's `detail`. */
+function detailOf(error: unknown, mask: (text: string) => string): string | undefined {
   if (error instanceof StepFailure || !(error instanceof Error)) return undefined
-  const plain = withoutErrorPageCheck(error.message.replace(/\u001b\[[0-9;]*m/g, ""))
-    .replace(LOGGED_ADDRESS_RE, "$1 <address>")
-    .trim()
+  const plain = mask(
+    withoutErrorPageCheck(error.message.replace(/\u001b\[[0-9;]*m/g, ""))
+      .replace(LOGGED_ADDRESS_RE, "$1 <address>")
+      .trim(),
+  )
   return plain.length > DETAIL_MAX_CHARS ? `${plain.slice(0, DETAIL_MAX_CHARS)}…` : plain
 }
 
@@ -787,7 +791,7 @@ export async function runBrowserStep(page: Page, config: BrowserNodeData, ctx: B
   } catch (error) {
     // A step that failed may still have opened a tab; left open, it would fail the next step instead.
     if (!isClosed(error) && !page.isClosed()) await closeOpenedTabs(page, 2_000).catch(() => false)
-    const detail = detailOf(error)
+    const detail = detailOf(error, ctx.mask)
     return {
       passed: false,
       error: `${BROWSER_STEP_PREFIX} ${diagnose(error, config, timeout)}`,
