@@ -560,6 +560,9 @@ function createFakeToast() {
 }
 
 async function loadSliceD(options: { readonly realToast?: boolean } = {}) {
+  // The reloaded hook takes the real sonner, spied on below, not this file's mock.
+  // vitest 5.0 did that by itself after a reset; 5.1 keeps the mock.
+  vi.doUnmock("sonner");
   vi.resetModules();
   const [client, storeModule, hookModule, pendingModule, tabModule, sonner] = await Promise.all([
     import("../utils/apiweaveClient"),
