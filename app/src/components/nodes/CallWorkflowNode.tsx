@@ -326,22 +326,22 @@ function summaryFor(
   }
 
   // The count leads, so the line is a figure: DM Sans tabular, not mono.
-  const { forEach, warningCount } = subWorkflow;
-  const operation = forEach
-    ? countOf(forEach.itemCount, "item")
+  const operation = subWorkflow.forEach
+    ? countOf(subWorkflow.forEach.itemCount, "item")
     : countOf(subWorkflow.nodeCount, "node");
-  const failed = forEach ? forEach.failedCount : subWorkflow.failedNodeCount;
-  if (failed > 0) {
-    return { operation, argument: `${failed} failed`, figure: true };
-  }
-  if (subWorkflow.status === "passed" && warningCount) {
-    return {
-      operation,
-      argument: countOf(warningCount, "warning"),
-      figure: true,
-    };
-  }
-  return { operation, figure: true };
+  const argument = summaryOutcome(subWorkflow);
+  return { operation, ...(argument && { argument }), figure: true };
+}
+
+/** What follows the count: the failures, else the warnings of a passed call. */
+function summaryOutcome(subWorkflow: SubWorkflow): string | undefined {
+  const failed =
+    subWorkflow.forEach?.failedCount ?? subWorkflow.failedNodeCount;
+  if (failed > 0) return `${failed} failed`;
+  const { status, warningCount } = subWorkflow;
+  return status === "passed" && warningCount
+    ? countOf(warningCount, "warning")
+    : undefined;
 }
 
 /**
