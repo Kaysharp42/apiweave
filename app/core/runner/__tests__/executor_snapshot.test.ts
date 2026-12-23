@@ -51,7 +51,7 @@ function graph(url: string, ignorePaths: readonly string[] = []): WorkflowGraph 
   }
 }
 
-function makeExecutor(store: SnapshotStore | undefined, updateSnapshots = false): WorkflowExecutor {
+function makeExecutor(store: SnapshotStore | undefined, updateSnapshots = false, secrets: Record<string, string> = {}): WorkflowExecutor {
   const clock = new FixedClockProvider("2026-01-02T03:04:05.000Z")
   const rng = new SeededRandomProvider("0xDEADBEEF")
   return new WorkflowExecutor({
@@ -60,6 +60,7 @@ function makeExecutor(store: SnapshotStore | undefined, updateSnapshots = false)
     http: new SafeHttp(),
     functions: new DynamicFunctions(clock, rng),
     workflowId: "wf-1",
+    secrets,
     ...(store === undefined ? {} : { snapshots: store }),
     ...(updateSnapshots ? { updateSnapshots: true } : {}),
   })
@@ -96,6 +97,33 @@ describe("WorkflowExecutor — matchesSnapshot", () => {
     expect(changed.status).toBe("failed")
     expect(evaluationOf(changed)).toMatchObject({ outcome: "fail", detail: "Snapshot differs in 1 place (first: $['total'])" })
     expect((evaluationOf(changed)["schemaErrors"] as { path: string }[])[0]?.path).toBe("$['total']")
+  })
+
+  it("records a secret in the response masked, and still matches it on the next run", async () => {
+    const url = await startJsonServer(() => ({ key: "FAKE-secret-01", pin: 48151623 }))
+    const store = new MapStore()
+    const secrets = { K: "FAKE-secret-01", PIN: "48151623" }
+    await makeExecutor(store, false, secrets).executeWorkflow(graph(url))
+    expect([...store.entries.values()]).toEqual([{ key: "<SECRET>", pin: "<SECRET>" }])
+    expect((await makeExecutor(store, false, secrets).executeWorkflow(graph(url))).status).toBe("passed")
+  })
+
+  it("still matches a baseline recorded with a plain secret before the update", async () => {
+    const url = await startJsonServer(() => ({ key: "FAKE-secret-01" }))
+    const store = new MapStore()
+    store.write("wf-1", "check", 0, { key: "FAKE-secret-01" })
+    const output = await makeExecutor(store, false, { K: "FAKE-secret-01" }).executeWorkflow(graph(url))
+    expect(output.status).toBe("passed")
+    expect(evaluationOf(output)).toMatchObject({ outcome: "pass", detail: "Snapshot matched" })
+  })
+
+  it("drops the part of a secret a cut response body ends in", async () => {
+    const secret = "FAKE-secret-0123456789"
+    server = createServer((_request, response) => response.end(`${"a".repeat(1024 * 1024 - 10)}${secret}`))
+    await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", resolve))
+    const output = await makeExecutor(new MapStore(), false, { K: secret }).executeWorkflow(graph(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`))
+    const { body } = output.results.find((result) => result.nodeId === "fetch")!.response as { body: string }
+    expect(body).toBe("a".repeat(1024 * 1024 - 10))
   })
 
   it("ignores the paths the rule names, so a volatile field does not fail it", async () => {

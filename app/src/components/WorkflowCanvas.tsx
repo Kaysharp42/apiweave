@@ -744,7 +744,7 @@ function WorkflowCanvas({
       updateVariables(canvasState.variables);
       setBrowser(canvasState.browser);
       if (workflowId) {
-        useTabStore.getState().updateTabWorkflow(workflowId, source);
+        useTabStore.getState().replaceTabWorkflow(workflowId, source);
         // The canvas now shows exactly what the server has, so any lingering
         // unsaved-changes flag is a lie about this graph.
         useTabStore.getState().markClean(workflowId);
@@ -1609,7 +1609,7 @@ function WorkflowCanvas({
         // holds the pre-save workflow, or it re-hydrates from that.
         useTabStore
           .getState()
-          .updateTabWorkflow(workflowId ?? "", savedWorkflow);
+          .replaceTabWorkflow(workflowId ?? "", savedWorkflow);
         // Only if the canvas still holds what this save wrote: an edit made
         // while the request was in flight is not on the server, and with
         // auto-save off nothing else would clear the flag later — the tab's
@@ -1667,7 +1667,7 @@ function WorkflowCanvas({
       // Its graph is the one the canvas was hydrated from; claim it, or
       // hydration repaints the canvas over the user's unsaved edits.
       noteSavedWorkflow(savedWorkflow);
-      useTabStore.getState().updateTabWorkflow(workflowId, savedWorkflow);
+      useTabStore.getState().replaceTabWorkflow(workflowId, savedWorkflow);
     },
     [workflowId, noteSavedWorkflow],
   );

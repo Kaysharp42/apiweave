@@ -103,7 +103,7 @@ When APIWeave opens for the first time:
   - **Windows**: `%APPDATA%\APIWeave`
   - **macOS**: `~/Library/Application Support/APIWeave`
   - **Linux**: `~/.config/APIWeave`
-- A single SQLite database (`apiweave.db`) is created in that directory and migrations are applied. On every launch the database gets a quick integrity check. Before an update changes the database schema, a copy of the database is saved to `backups/` in the same directory; the five newest copies are kept. When deletes such as run-history pruning leave a quarter of the file empty, it is compacted at launch.
+- APIWeave checks `apiweave.db` on every launch. Before an update changes the database schema, APIWeave saves a copy to `backups/` in the same directory and keeps the five newest copies. Leave the progress window open while the upgrade runs. SQLite reuses space freed by run-history pruning, so the file may stay the same size.
 - The keyfile for the encrypted secret store is generated and written to the data directory as `keyfile.json`. Its key is sealed by the operating system keychain (Keychain on macOS, DPAPI on Windows, GNOME Keyring or KWallet on Linux), so the file opens only for the same user on the same machine. On Linux without a running keyring it is stored unsealed, and the log says so; it is sealed in place the first time a keyring is available. If you delete it, the secret store is gone for good. If it is missing but the database holds secrets, APIWeave does not silently make a new one: it asks whether to quit (so you can restore `keyfile.json` from the same backup as the database) or to delete the secrets it can no longer open and continue.
 - The app opens on the workspace's **Home** page, not on a workflow: Home offers **New workflow**, **Start tutorial** (or **Continue tutorial** once any tutorial progress exists) and **Open from git…**, with the workflow list in the sidebar. Open a workflow from the sidebar or from a run on Home to reach the canvas. No login is required. See [Home with no workflow open](../features/app-tour.md#home-with-no-workflow-open). A workspace can instead be tracked in git and synced with a remote you own — see [Keep Tests in a Git Repository](../guides/git-workflows.md).
 
@@ -229,6 +229,8 @@ The data folder is also the one **Settings › About** shows, with **Reveal** an
 - **Windows**: `%APPDATA%\APIWeave`
 - **macOS**: `~/Library/Application Support/APIWeave`
 - **Linux**: `~/.config/APIWeave`
+
+Unpackaged builds (`npm run dev`) use a separate `APIWeave-dev` folder alongside `APIWeave`, including their own database, MCP launcher and token.
 
 `<logs>` is the OS-standard log path:
 

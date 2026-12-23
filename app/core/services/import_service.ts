@@ -188,7 +188,7 @@ export class ImportService {
   ): Promise<WorkflowBundle> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     const workflow = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (!workflow) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (!workflow) throw new NotFoundError("workflow not found")
 
     const rawVariables = JSON.parse(JSON.stringify(workflow.variables ?? {})) as Record<string, JsonValue>
     const sanitizedVars = sanitizeVariablesForExport(rawVariables)
@@ -317,7 +317,7 @@ export class ImportService {
       // stays only if it exists in this workspace, and is cleared otherwise.
       nodes: retargetCallWorkflows(parseWorkflowNodes(rawNodes), (targetWorkflowId, node) => {
         if (this.workflows.getByIdInWorkspace(targetWorkflowId, targetWorkspaceId)) return targetWorkflowId
-        warnings.push(callTargetClearedWarning(node.label ?? node.nodeId, bundle.workflow.name, targetWorkflowId))
+        warnings.push(callTargetClearedWarning(node, name))
         return null
       }),
       edges: parseWorkflowEdges(bundle.workflow.edges ?? []),
@@ -716,7 +716,7 @@ export class ImportService {
 
     if (opts.workflowId) {
       const existing = this.workflows.getByIdInWorkspace(opts.workflowId, workspaceId)
-      if (!existing) throw new NotFoundError(`workflow ${opts.workflowId} not found`)
+      if (!existing) throw new NotFoundError("workflow not found")
 
       const existingIds = new Set(existing.nodes.map((n) => n.nodeId))
       const newNodes = httpNodes.filter((n) => !existingIds.has(n.nodeId))
@@ -752,7 +752,7 @@ export class ImportService {
 
       const workflowId = opts.workflowId
       const updated = this.workflows.update(workflowId, { nodes: mergedNodes, edges: mergedEdges }, "import")
-      if (!updated) throw new NotFoundError(`workflow ${workflowId} not found`)
+      if (!updated) throw new NotFoundError("workflow not found")
       return updated
     }
 
@@ -778,14 +778,14 @@ export class ImportService {
   ): Promise<Workflow> {
     await this.scopeResolver.assertWorkspaceVisible(workspaceId)
     const existing = this.workflows.getByIdInWorkspace(workflowId, workspaceId)
-    if (!existing) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (!existing) throw new NotFoundError("workflow not found")
 
     const existingTemplates = (existing.nodeTemplates ?? []) as JsonValue[]
     const newTemplates = templates.map((t) => JSON.parse(JSON.stringify(t)) as JsonValue)
     const merged = [...existingTemplates, ...newTemplates]
 
     const updated = this.workflows.update(workflowId, { nodeTemplates: merged }, "import")
-    if (!updated) throw new NotFoundError(`workflow ${workflowId} not found`)
+    if (!updated) throw new NotFoundError("workflow not found")
     return updated
   }
 

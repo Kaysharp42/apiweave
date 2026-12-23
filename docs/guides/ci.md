@@ -96,7 +96,7 @@ apiweave run login.json --var baseUrl=http://localhost:8080
 | `--bail` | Stop a project run at its first failed workflow, whatever its row says, a repository run at the first project that did not complete, and a data-driven run at its first failed iteration. |
 | `--timeout-request <ms>` | Timeout for every request, replacing each node's own timeout. |
 | `--contract <off\|warn\|fail>` | Override every node's contract check against its `responseSchemas` (default: each node's own setting, `fail` for OpenAPI-imported nodes). |
-| `--snapshots <file>` | Where `matchesSnapshot` baselines live (default `.apiweave-snapshots.json`). Commit it so CI compares against the accepted responses. Baselines are keyed by workflow id, and the CLI gives a file the same id on every run (the declared `workflowId`, or one derived from the workflow's name when the file has none), so renaming an id-less workflow orphans its baselines. |
+| `--snapshots <file>` | Where `matchesSnapshot` baselines live (default `.apiweave-snapshots.json`). Commit it so CI compares against the accepted responses. Secrets in a baseline are stored as `<SECRET>`, so a snapshot does not notice one secret replacing another. Baselines are keyed by workflow id, and the CLI gives a file the same id on every run (the declared `workflowId`, or one derived from the workflow's name when the file has none), so renaming an id-less workflow orphans its baselines. |
 | `--update-snapshots` | Record every snapshot baseline again instead of comparing. Use it when a response change is intended, then commit the updated file. |
 | `-k, --insecure` | Do not verify TLS certificates, for HTTP, SSE, WebSocket and gRPC nodes and for browser steps (self-signed test servers). TLS is still used. |
 | `--proxy <url>` | Send every request through this proxy. Default: the `HTTPS_PROXY` (or `HTTP_PROXY`) variable. See [Network](#network-proxy-and-certificates). |
@@ -230,7 +230,7 @@ apiweave run api.aweproject --env Staging --browser msedge --headed
 
 `--browser chrome|msedge|chromium|firefox` picks the browser. Without it the CLI starts the first of Google Chrome, Microsoft Edge and Playwright's Chromium that starts on the machine; Automatic never picks Firefox, and an explicit choice is never replaced. `--headed` opens its window, for watching a run locally. No display is needed when headless.
 
-GitHub Actions' `ubuntu-latest` runner has Google Chrome preinstalled, so the default finds it and a workflow that runs browser steps needs no browser install step. This repository proves it on every push: its quality workflow runs the built CLI on a browser workflow with `--browser chrome`.
+GitHub Actions' `ubuntu-latest` runner has Google Chrome preinstalled, so the default finds it and a workflow that runs browser steps needs no browser install step. On every pull request and push to `main`, the Quality workflow runs the built CLI on a browser workflow with `--browser chrome`. You can also run Quality manually on a branch before opening a pull request.
 
 A container or a machine without Chrome or Edge needs Playwright's Chromium at the exact version the CLI uses, `playwright-core` 1.64.1:
 

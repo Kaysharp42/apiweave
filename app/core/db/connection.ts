@@ -1,15 +1,16 @@
 import fs from "node:fs"
 import path from "node:path"
 import { runMigrations } from "./migrations"
-import { assertIntact, backupDatabase, backupsDirectory, vacuumIfFragmented } from "./maintenance"
+import { assertIntact, backupDatabase, backupsDirectory, timed } from "./maintenance"
 import { SyncStore } from "./kvstore"
-import { getLogger } from "../logging/logger"
 import type { Database, BetterSqlite3Factory } from "./sqlite-types"
 
 export type InitDatabaseOptions = {
   readonly userDataPath?: string
   readonly databasePath?: string
   readonly migrationsPath?: string
+  readonly log?: (message: string) => void
+  readonly beforeUpgrade?: () => void
 }
 
 export type InitializedDatabase = {
@@ -43,12 +44,14 @@ export function initDatabase(options: InitDatabaseOptions | string): Initialized
   const databasePath = resolveDatabasePath(options)
   const onDisk = databasePath !== ":memory:"
   const migrationsPath = typeof options === "string" ? undefined : options.migrationsPath
+  const log = typeof options === "string" ? undefined : options.log
   let database: Database | undefined
   let backupPath: string | undefined
   try {
     try {
-      database = openDatabase(options)
-      assertIntact(database)
+      const opened = openDatabase(options)
+      database = opened
+      timed(log, "quick_check", () => assertIntact(opened))
     } catch (error) {
       // Only corruption earns the "restore a backup" advice: a locked or
       // read-only file is intact, and restoring over it loses every write
@@ -67,36 +70,46 @@ export function initDatabase(options: InitDatabaseOptions | string): Initialized
       schemaVersion = runMigrations(opened, migrationsPath, (currentVersion) => {
         // A fresh file (version 0) has nothing to lose.
         if (onDisk && currentVersion > 0) {
-          backupPath = backupDatabase(opened, databasePath, currentVersion)
+          if (typeof options !== "string") options.beforeUpgrade?.()
+          backupPath = timed(log, "backup (VACUUM INTO)", () => backupDatabase(opened, databasePath, currentVersion))
         }
-      })
+      }, log)
     } catch (error) {
       if (backupPath === undefined) throw error
       throw new Error(`${errorMessage(error)}. The database was backed up before the upgrade to ${backupPath}.`)
     }
-    if (onDisk) {
-      // Compaction is an optimisation: a failed VACUUM (SQLITE_FULL on a
-      // nearly full disk, say) rolls back and leaves a healthy database.
-      try {
-        vacuumIfFragmented(opened)
-      } catch (error) {
-        getLogger("database").warn("startup VACUUM failed; continuing without compaction", error)
-      }
-    }
-    const kvStore = new SyncStore(opened)
-    return {
-      database: opened,
-      databasePath,
-      kvStore,
-      schemaVersion,
-      close: () => {
-        kvStore.clearStatements()
-        opened.close()
-      },
-    }
+    return attachStore(opened, databasePath, schemaVersion)
   } catch (error) {
     database?.close()
     throw error
+  }
+}
+
+/** Reopen only after the startup thread has checked, migrated and closed the file. */
+export function openPreparedDatabase(databasePath: string, schemaVersion: number): InitializedDatabase {
+  const database = openDatabase({ databasePath })
+  try {
+    if (database.pragma<number>("user_version", { simple: true }) !== schemaVersion) {
+      throw new Error("Database version changed during startup")
+    }
+    return attachStore(database, databasePath, schemaVersion)
+  } catch (error) {
+    database.close()
+    throw error
+  }
+}
+
+function attachStore(database: Database, databasePath: string, schemaVersion: number): InitializedDatabase {
+  const kvStore = new SyncStore(database)
+  return {
+    database,
+    databasePath,
+    kvStore,
+    schemaVersion,
+    close: () => {
+      kvStore.clearStatements()
+      database.close()
+    },
   }
 }
 

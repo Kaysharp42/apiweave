@@ -7,9 +7,6 @@ export const KEPT_BACKUPS = 5
 
 const BACKUP_FILE = /^apiweave-.+-v\d+\.db$/
 
-/** Free space at which startup compacts the file: a quarter of it, and at least 8 MiB. */
-const VACUUM_MIN_FREE_BYTES = 8 * 1024 * 1024
-
 export function backupsDirectory(databasePath: string): string {
   return path.join(path.dirname(databasePath), "backups")
 }
@@ -40,21 +37,16 @@ export function assertIntact(database: Database): void {
   }
 }
 
-/**
- * Rebuilds the file when deletes (run-history pruning, mostly) have left a
- * quarter of it free. Deciding from the freelist keeps it stateless and makes
- * the cost appear only when there is space to win back.
- *
- * ponytail: VACUUM blocks startup for the size of the file; switch to
- * auto_vacuum=INCREMENTAL if databases grow large enough for that to show.
- */
-export function vacuumIfFragmented(database: Database): boolean {
-  const pageCount = database.pragma<number>("page_count", { simple: true })
-  const freePages = database.pragma<number>("freelist_count", { simple: true })
-  const pageSize = database.pragma<number>("page_size", { simple: true })
-  if (freePages * 4 < pageCount || freePages * pageSize < VACUUM_MIN_FREE_BYTES) {
-    return false
+export function timed<T>(log: ((message: string) => void) | undefined, name: string, work: () => T): T {
+  if (!log) return work()
+  log(`${name} started`)
+  const start = performance.now()
+  let outcome = "failed"
+  try {
+    const result = work()
+    outcome = "finished"
+    return result
+  } finally {
+    log(`${name} ${outcome} in ${Math.round(performance.now() - start)} ms`)
   }
-  database.exec("VACUUM")
-  return true
 }
